@@ -47,8 +47,7 @@ fs.writeFileSync(root + "/tauri.json", JSON.stringify({
     appDirectoriesOverride: Object.fromEntries(["config", "data", "localData", "cache", "log"].map(name => [name, root + "/" + name])),
     windows: base.app.windows.map(window => ({ ...window, title: "Aleph Canvas Dev" })),
     security: {
-      devCsp: base.app.security.devCsp.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'")
-        .replace("ws://localhost:1420", "'self' ws://localhost:" + port),
+      devCsp: base.app.security.devCsp.replace("ws://localhost:1420", "'self' ws://localhost:" + port),
     },
   },
 }));

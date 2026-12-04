@@ -1,6 +1,6 @@
 # ADR 0132: エディタの右クリックに LSP のシンボル操作を出す
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

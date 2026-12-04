@@ -1,4 +1,4 @@
-import { contextActionsAt } from "../lsp/mount.ts";
+import { contextActionsAt, contextSymbolsAt } from "../lsp/mount.ts";
 // The editors of the open sheets (docs/adr/0006, docs/adr/0019): how each is made,
 // the status bar's grid and caret, and the editor settings. The panes and tabs
 // that hold them are in panes.ts (docs/adr/0024).
@@ -10,7 +10,7 @@ import { separatorOf } from "../separator.ts";
 import { markdownHook } from "../preview/render.ts";
 import { allDocs, type Doc, shownDoc } from "../store.ts";
 import { canVertical, PROSE } from "../toolbar.ts";
-import { useCanvasTrial } from "./canvas-trial/availability.ts";
+import { canvasEnabled, useCanvasTrial } from "./canvas-trial/availability.ts";
 import { mountPanes } from "./panes.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -20,7 +20,11 @@ export const charsOf = (doc: Doc, override: number | null) => (["gm", "md", "txt
 
 let canvasTrial: Factory | undefined;
 type Factory = typeof import("./canvas-trial/host.ts").createCanvasTrial;
-export const enableCanvasTrial = (factory: Factory) => { canvasTrial = factory; };
+let trialLauncher = false;
+export const enableCanvasTrial = (factory: Factory, canvasDefault: boolean) => {
+  canvasTrial = factory;
+  trialLauncher = canvasDefault;
+};
 
 let benchmarkPath: string | undefined;
 let benchmarkMode: "legacy" | "canvas" = "canvas";
@@ -32,7 +36,8 @@ export function setCanvasBenchmarkEditor(path: string | undefined, mode: "legacy
 const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller: HTMLElement | undefined): Editor => {
   const kindView = ctx.kindViews[doc.kind];
   if (kindView) return kindView(el, doc, ctx);
-  if (canvasTrial && useCanvasTrial(!benchmarkPath || doc.path !== benchmarkPath || benchmarkMode === "canvas", doc.kind, !!scroller)) {
+  const canvas = benchmarkPath === doc.path ? benchmarkMode === "canvas" : canvasEnabled(!!canvasTrial, trialLauncher, ctx.config.editorRenderer);
+  if (canvasTrial && useCanvasTrial(canvas, doc.kind, !!scroller)) {
     return canvasTrial(el, doc, ctx, charsOf(doc, ctx.config.charsOverride));
   }
   let self: Editor | null = null;
@@ -63,6 +68,7 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     onCompletionChange: () => keyContextChanged(ctx),
     onDiagnostics: () => ctx.refresh(["bottomPanel", "status"]),
     contextActions: (text, from, to) => contextActionsAt(ctx, doc.path, text, from, to),
+    contextSymbols: (text, at, current) => contextSymbolsAt(ctx, doc.path, text, at, current),
     plugins: ctx.editorPlugins.flatMap((f) => f(doc, ctx) ?? []),
     keys: (e) => dispatchKey(ctx, e, true),
     separator: () => separatorOf(doc.project, doc.path, ctx.editors.get(doc.path)?.text() ?? doc.text),
@@ -72,7 +78,7 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
 };
 
 export const mountEditors = (ctx: Ctx) => {
-  mountPanes(ctx, (el, doc, index, scroller) => editorFor(el, doc, ctx, index, scroller));
+  const updateRenderer = mountPanes(ctx, (el, doc, index, scroller) => editorFor(el, doc, ctx, index, scroller));
 
   // the grid and the caret in the status bar, of the shown sheet (docs/adr/0087)
   ctx.status.push((s) => {
@@ -83,11 +89,8 @@ export const mountEditors = (ctx: Ctx) => {
   });
   ctx.status.push((s) => {
     const d = shownDoc(s);
-    const core = (d && ctx.editors.get(d.path))?.edit?.core;
-    if (!core) return "";
-    const head = core.sel().head;
-    const line = core.doc().lineAt(head);
-    return `<span>行 ${line.number}, 列 ${head - line.from + 1}</span>`;
+    const caret = (d && ctx.editors.get(d.path))?.caret?.();
+    return caret ? `<span>行 ${caret.line}, 列 ${(caret.col ?? 0) + 1}</span>` : "";
   });
 
   // the screen that records input events for the editor's tests (docs/adr/0019)
@@ -104,8 +107,11 @@ export const mountEditors = (ctx: Ctx) => {
     id: "editor",
     label: "エディタ",
     group: "オプション",
-    render: (c) =>
-      item("1 行の字数", "空なら style.toml の [page.grid] characters", `<input class="field num" type="number" min="5" max="200" data-num="charsOverride" value="${c.config.charsOverride ?? ""}" placeholder="—">`) +
+    render: (c) => {
+      const canvas = canvasEnabled(!!canvasTrial, trialLauncher, c.config.editorRenderer);
+      const renderer = canvasTrial ? item("エディタの描画方式", "本文と Emet の単独タブに適用します。切り替えると取り消し履歴が区切られます。",
+        `<select class="field" data-editor-renderer aria-label="エディタの描画方式"><option value="legacy"${canvas ? "" : " selected"}>通常</option><option value="canvas"${canvas ? " selected" : ""}>Canvas</option></select>`) : "";
+      return renderer + item("1 行の字数", "空なら style.toml の [page.grid] characters", `<input class="field num" type="number" min="5" max="200" data-num="charsOverride" value="${c.config.charsOverride ?? ""}" placeholder="—">`) +
       item("本文の文字サイズ", "gm、md、txt のエディタ（縦書きも）と、本文のプレビュー（既定 16 px）", `<input class="field num" type="number" min="10" max="32" data-num="fontSize" value="${c.config.fontSize}"> px`) +
       item("コードの文字サイズ", "toml、emet などのエディタ（既定 13 px）", `<input class="field num" type="number" min="9" max="28" data-num="codeFontSize" value="${c.config.codeFontSize}"> px`) +
       item("行間", "文字の大きさに対する行の高さ（既定 1.75）", `<input class="field num" type="number" step="0.05" min="1" max="3" data-num="lineHeight" value="${c.config.lineHeight}">`) +
@@ -116,7 +122,8 @@ export const mountEditors = (ctx: Ctx) => {
         (["newline", "blank-line"] as const)
           .map((v) => `<span class="btn ${c.config.markdownBreaks === v ? "pri" : ""}" data-mdbreaks="${v}">${v === "newline" ? "改行をそのまま改行" : "空行で改行"}</span>`)
           .join(""),
-      ),
+      );
+    },
     onClick: async (el, c) => {
       const mb = el.closest<HTMLElement>("[data-mdbreaks]")?.dataset.mdbreaks;
       if (mb === "newline" || mb === "blank-line") {
@@ -134,6 +141,22 @@ export const mountEditors = (ctx: Ctx) => {
       return true;
     },
     onChange: async (el, c) => {
+      if (canvasTrial && el.hasAttribute("data-editor-renderer") && (el.value === "legacy" || el.value === "canvas")) {
+        if ([...c.editors.values()].some(editor => editor.composing?.())) {
+          c.toast("文字の変換を確定してから切り替えてください");
+          return true;
+        }
+        const previous = c.config.editorRenderer;
+        c.config.editorRenderer = el.value;
+        try { await c.saveConfig(); }
+        catch (error) {
+          c.config.editorRenderer = previous;
+          c.notify({ message: String(error), level: "error" });
+          return true;
+        }
+        updateRenderer();
+        return true;
+      }
       const k = el.dataset.num as "charsOverride" | "fontSize" | "codeFontSize" | "lineHeight" | undefined;
       if (!k) return false;
       const v = el.value === "" ? null : Number(el.value);

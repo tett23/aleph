@@ -170,7 +170,7 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 /* in vertical writing the number stands upright in one column (tate-chu-yoko) */
 .ed.vertical .ed-gut .ln { min-inline-size: 0; padding-inline: 2px 4px; font-size: 10.5px; text-combine-upright: all; }
 .chg { inline-size: 3px; border-radius: 1px; }
-.chg-add { background: var(--add); }
+.chg-add { margin-inline-start: 3px; background: var(--add); }
 .chg-mod { background: var(--mod); }
 .chg-del { inline-size: 0; block-size: 0; border-inline-start: 5px solid var(--del); border-block: 4px solid transparent; align-self: flex-start; margin-block-start: -4px; }
 .dg { width: 9px; height: 9px; border-radius: 50%; }
@@ -512,6 +512,10 @@ table.grid tr.dragged td { opacity: 0.45; }
 .dialog.small { width: 440px; height: auto; flex-direction: column; padding: 18px 20px; gap: 12px; }
 .dialog.small .mtitle { font-weight: 600; line-height: 1.6; }
 .dialog.small .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
+.dialog.lsp-locations { width: min(540px, 88vw); height: auto; max-height: 70vh; color: var(--text); border: 0; }
+.dialog.lsp-locations::backdrop { background: rgba(0, 0, 0, 0.32); }
+.lsp-location-list { display: grid; gap: 4px; padding: 4px; overflow: auto; }
+.lsp-location-list .btn { text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .field.wide { width: 100%; font-size: 13.5px; padding: 6px 8px; }
 /* the frame */
 .welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 10px; color: var(--text-2); text-align: center; line-height: 1.9; }

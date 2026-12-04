@@ -1,4 +1,4 @@
-import type { Ctx } from "../../ctx.ts";
+import type { At, Ctx } from "../../ctx.ts";
 import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
 import type { Diagnostic } from "../../diag/parse.ts";
 import { compareLines, markAtLine } from "../../diff.ts";
@@ -9,8 +9,8 @@ import { createDiffSource } from "../../ed/diff-source.ts";
 import type { Editor } from "../../ed/editor.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
-import { contextActionsAt, semanticTokensFor, subscribeSemanticTokens } from "../../lsp/mount.ts";
-import { applyChanges, type TokenRange } from "../../lsp/protocol.ts";
+import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
+import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { estimatePageBreaks } from "../../gm.ts";
 import { resolve } from "../../path.ts";
 import { separatorOf } from "../../separator.ts";
@@ -24,6 +24,8 @@ import { drawDecorations } from "./decorations.ts";
 import { loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
 const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
 import "./trial.css";
+
+export const canvasEngineAvailable = Boolean(engineUrl);
 
 const bytes = () => {
   if (!engineUrl) return Promise.reject(new Error("Run scripts/dev-canvas.sh to build the Wasm engine"));
@@ -76,6 +78,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let vertical = ctx.store.get().vertical && canVertical(doc.kind);
   let grid = doc.grid;
   let deferredFocus = false;
+  let pendingCaret: number | undefined;
   let timer = 0;
   let pages = new Map<number, number>();
   let semantic: TokenRange[] | undefined;
@@ -110,6 +113,16 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   function openLint() { ctx.statusActions["diag-lint"]?.(ctx); }
 
+  function applySymbolChanges(changes: Change[]) {
+    if (!mounted || mounted.composing() || !changes.length) return false;
+    const from = changes[0].from, to = changes[changes.length - 1].to;
+    const insert = applyChanges(mounted.text().slice(from, to), changes.map(edit => ({
+      ...edit, from: edit.from - from, to: edit.to - from,
+    })));
+    mounted.applyEdit({ from, to, insert }, mounted.revision());
+    return true;
+  }
+
   function showMenu(snapshot: ContextSelection) {
     const from = Math.min(snapshot.selection.anchor, snapshot.selection.head);
     const to = Math.max(snapshot.selection.anchor, snapshot.selection.head);
@@ -136,17 +149,16 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       items.push({ label: "lint を実行", run: () => { openLint(); void runDiag(ctx, project, "lint"); } });
     }
     const append = menu(canvas, items, { x: snapshot.x, y: snapshot.y });
+    void contextSymbolsAt(ctx, doc.path, snapshot.text, snapshot.at, current).then(items => {
+      if (items.length && current()) append(["-", ...items]);
+    });
     void contextActionsAt(ctx, doc.path, snapshot.text, from, to).then(results => {
       if (!current() || !results.length) return;
       append(["-", ...results.map(({ label, changes }) => ({
         label, run: () => {
           if (!current()) return;
-          const from = changes[0].from, to = changes[changes.length - 1].to;
-          const insert = applyChanges(snapshot.text.slice(from, to), changes.map(edit => ({
-            ...edit, from: edit.from - from, to: edit.to - from,
-          })));
           mounted?.focus();
-          mounted?.applyEdit({ from, to, insert }, snapshot.revision);
+          applySymbolChanges(changes);
         },
       }))]);
     });
@@ -201,11 +213,19 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     edit: null,
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
-    goto(line, col = 0) {
-      const row = documentText.line(line);
+    applySymbolChanges,
+    composing: () => mounted?.composing() ?? false,
+    caret(): At {
+      const offset = mounted?.selection().head ?? pendingCaret ?? 0;
+      const line = documentText.lineAt(offset);
+      return { line: line.number, col: offset - line.from };
+    },
+    goto(line, col = 0, focus = true) {
+      const row = documentText.line(Math.max(1, Math.min(line, documentText.lines)));
       const offset = Math.min(row.to, row.from + Math.max(0, col));
-      mounted?.select(offset, offset);
-      editor.focus();
+      if (mounted) mounted.goTo(offset);
+      else pendingCaret = offset;
+      if (focus) editor.focus();
     },
     focus() { deferredFocus = true; mounted?.focus(); },
     setWidth(chars) { width = chars; mounted?.setTypography(typography()); },
@@ -259,6 +279,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     root.classList.toggle("vertical", vertical);
     mounted = mountCanvasEditor(root, core, text, typography(), { vertical, breaks: pageOffsets() }, {
       onContextMenu: showMenu,
+      onHover: (text, at) => {
+        if (root.closest("[hidden]")) return Promise.resolve(null);
+        const line = documentText.lineAt(at);
+        return symbolHoverAt(ctx, doc.path, text, { line: line.number - 1, character: at - line.from });
+      },
       onChange(next) { changed(next); ctx.store.dispatch({ type: "edit", path: doc.path, text: next }); },
       onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); },
       onCaret(offset) {
@@ -272,6 +297,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
           comparison?.result.marks ?? new Map(), lint, pages);
       },
     });
+    if (pendingCaret !== undefined) mounted.goTo(pendingCaret);
+    pendingCaret = undefined;
     if (deferredFocus) mounted.focus();
     root.dataset.canvasReady = "true";
     root.dataset.kind = doc.kind;

@@ -1,6 +1,6 @@
 # ADR 0133: 開発版の設定でエディタを切り替える
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -1,3 +1,6 @@
+import type { At } from "../ctx.ts";
+import type { Change } from "../lsp/protocol.ts";
+import type { MenuItem } from "../ui/dom.ts";
 import type { ContextEdit } from "../lsp/context-actions.ts";
 import { contextSelection, isContextMenuKey } from "../ui/context-menu-model.ts";
 import { showContextMenu, textMenu } from "../ui/context-menu.ts";
@@ -61,11 +64,14 @@ export type Editor = {
   edit: TextEditor | null;
   text: () => string;
   setText: (text: string) => void;
+  applySymbolChanges?: (changes: Change[]) => boolean;
   /** The disk's text put in as one edit (⌘Z undoes it), the caret kept at its line and column (docs/adr/0063). */
   fromOutside?: (text: string) => void;
   /** Draws a view of a file again after it changed outside (PDF, images). */
   reload?: () => void;
-  goto: (line: number, col?: number) => void;
+  caret?: () => At;
+  composing?: () => boolean;
+  goto: (line: number, col?: number, focus?: boolean) => void;
   focus: () => void;
   setWidth: (chars: number) => void;
   setInvisibles: (on: boolean) => void;
@@ -92,6 +98,7 @@ export type EditorOptions = {
   /** The text to mark changes against: null when not in HEAD, false when there is nothing to compare with. */
   base: () => Promise<string | null | false>;
   contextActions?: (text: string, from: number, to: number) => Promise<ContextEdit[]>;
+  contextSymbols?: (text: string, at: number, current: () => boolean) => Promise<MenuItem[]>;
   onOpenDiff?: (snapshot: GutterSnapshot) => void;
   onChange: (text: string) => void;
   onSave: () => void;
@@ -384,7 +391,11 @@ export const createEditor = (o: EditorOptions): Editor => {
       const rect = view.coordsAt(at);
       if (rect) hoverEl = popup("ed-hover", rect, view.isVertical(), here.map(diagHtml).join(""));
     } }, "-");
+    hideHover();
     const append = showContextMenu(event, view.content, actions, point);
+    void o.contextSymbols?.(document.toString(), at, current).then(items => {
+      if (items.length && current()) append?.(["-", ...items]);
+    });
     void o.contextActions?.(document.toString(), from, to).then(results => {
       if (!current() || !results.length) return;
       append?.(["-", ...results.map(({ label, changes }) => ({
@@ -558,13 +569,19 @@ export const createEditor = (o: EditorOptions): Editor => {
         core.select(core.sel(), true);
         view.syncSelection();
       }),
-    goto: (line, col = 0) => {
+    caret: () => {
+      const offset = core.sel().head;
+      const line = core.doc().lineAt(offset);
+      return { line: line.number, col: offset - line.from };
+    },
+    composing: view.composing,
+    goto: (line, col = 0, focus = true) => {
       const l = core.doc().line(Math.max(1, Math.min(core.doc().lines, line)));
       const pos = Math.min(l.to, l.from + col);
       core.select({ anchor: pos, head: pos }, true);
       updateSelMatches();
       view.scrollToPos(pos, true);
-      view.focus();
+      if (focus) view.focus();
       o.onCaret?.();
     },
     focus: () => view.focus(),

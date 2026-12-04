@@ -204,9 +204,9 @@ const start = async () => {
   mountTools(ctx);
   mountAssistantSettings(ctx);
   const canvasTrial = import.meta.env.DEV && import.meta.env.VITE_ALEPH_CANVAS_TRIAL === "1";
-  if (canvasTrial) {
-    const { createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
-    enableCanvasTrial(createCanvasTrial);
+  if (import.meta.env.DEV) {
+    const { canvasEngineAvailable, createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
+    if (canvasEngineAvailable) enableCanvasTrial(createCanvasTrial, canvasTrial);
   }
   mountEditors(ctx);
   mountBottomPanel(ctx); // before the LSP: the counts sit left of its state in the status bar
