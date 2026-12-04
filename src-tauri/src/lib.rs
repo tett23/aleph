@@ -316,6 +316,33 @@ async fn library_inventory(
 }
 
 #[tauri::command]
+async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) -> R<Option<String>> {
+    library_window(&window)?;
+    let shared = config_paths(&kept_config(&app), "libraryDir")
+        .into_iter()
+        .next()
+        .ok_or("先に「選ぶ…」か「作る…」で共有ライブラリを設定してください。")?;
+    reach(&app)?.check(&shared, WR)?;
+    let Some(source) = picked(
+        app.dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Golem 用 Wasm を選ぶ")
+            .add_filter("WebAssembly", &["wasm"])
+            .blocking_pick_file(),
+    ) else {
+        return Ok(None);
+    };
+    blocking(move || {
+        let kept = app.state::<Kept>();
+        let config = kept.config.lock().map_err(err)?;
+        let current = config_paths(&config, "libraryDir").into_iter().next();
+        resource_library::add_golem_wasm(&shared, current.as_deref(), &source).map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn library_font_licenses(
     app: AppHandle,
     window: tauri::WebviewWindow,
@@ -882,7 +909,7 @@ async fn install_plugin(app: AppHandle) -> R<Option<String>> {
     let Some(src) = picked(
         app.dialog()
             .file()
-            .set_title("入れるプラグイン")
+            .set_title("追加する Aleph プラグイン")
             .add_filter("JavaScript", &["js"])
             .blocking_pick_file(),
     ) else {
@@ -895,7 +922,7 @@ async fn install_plugin(app: AppHandle) -> R<Option<String>> {
         .unwrap_or_default();
     if !confirm(
         &app,
-        "プラグインを入れる",
+        "Aleph プラグインを追加する",
         &format!("{name} を入れますか。\n\n{PLUGIN_WARNING}"),
         "入れる",
     ) {
@@ -906,7 +933,7 @@ async fn install_plugin(app: AppHandle) -> R<Option<String>> {
         guard::Install::Exists(n) => {
             if !confirm(
                 &app,
-                "プラグインを入れる",
+                "Aleph プラグインを追加する",
                 &format!("{n} はもう入っています。置き換えますか。"),
                 "置き換える",
             ) {
@@ -2247,6 +2274,7 @@ pub fn run_app() {
             list_tree,
             project_font_specimens,
             library_inventory,
+            library_add_golem_wasm,
             library_font_licenses,
             library_plan,
             library_apply,

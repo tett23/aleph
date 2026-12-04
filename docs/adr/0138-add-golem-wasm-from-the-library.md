@@ -1,6 +1,6 @@
 # ADR 0138: ライブラリのプラグイン一覧から Golem 用 Wasm を追加する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 
