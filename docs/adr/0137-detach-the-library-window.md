@@ -1,6 +1,6 @@
 # ADR 0137: ライブラリを別ウィンドウに切り離す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
