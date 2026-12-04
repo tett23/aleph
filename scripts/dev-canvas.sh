@@ -6,6 +6,7 @@ cargo build --manifest-path canvas-engine/Cargo.toml --target wasm32-unknown-unk
 cp canvas-engine/target/wasm32-unknown-unknown/release/canvas_editor_core.wasm app/editor/canvas-trial/engine.wasm
 
 ALEPH_CANVAS_PROFILE=$(mktemp -d "${TMPDIR:-/tmp}/aleph-canvas.XXXXXXXX")
+ALEPH_CANVAS_PROFILE=$(cd "$ALEPH_CANVAS_PROFILE" && pwd -P)
 export ALEPH_CANVAS_PROFILE
 export VITE_ALEPH_CANVAS_TRIAL=1
 project="$ALEPH_CANVAS_PROFILE/canvas-fixture"

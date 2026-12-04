@@ -160,8 +160,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const found = doc.project && (latest?.saved ?? doc.saved) === text
       ? golemResults(doc.project).find(result => result.kind === "lint")?.items ?? [] : [];
     lint = new Map();
+    const documentPath = resolve("/", doc.path);
     for (const diag of found) {
-      if (!diag.span || !doc.project || resolve(doc.project, diag.span.file) !== doc.path) continue;
+      if (!diag.span || !doc.project || resolve(doc.project, diag.span.file) !== documentPath) continue;
       const group = lint.get(diag.span.line) ?? [];
       group.push(diag);
       lint.set(diag.span.line, group);
