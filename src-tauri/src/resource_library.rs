@@ -422,6 +422,44 @@ fn license_files(source: &Path) -> Vec<PathBuf> {
     candidates
 }
 
+pub(super) fn add_golem_wasm(
+    selected_root: &Path,
+    current_root: Option<&Path>,
+    source: &Path,
+) -> Result<String> {
+    if current_root != Some(selected_root) {
+        return Err("共有ライブラリの登録先が変わりました。もう一度選んでください。".to_owned());
+    }
+    if Kind::of(source) != Some(Kind::Golem) || !regular(source) {
+        return Err(failure(source, "通常の .wasm ファイルを選んでください"));
+    }
+    let stem = source
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .ok_or("ファイル名を読み取れません")?;
+    let extension = source
+        .extension()
+        .and_then(|value| value.to_str())
+        .ok_or("拡張子を読み取れません")?;
+    let plugins = selected_root.join(Kind::Golem.folder());
+    for index in 1..=u32::MAX {
+        let name = if index == 1 {
+            format!("{stem}.{extension}")
+        } else {
+            format!("{stem}-{index}.{extension}")
+        };
+        let path = plugins.join(&name);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(failure(&path, error)),
+        }
+        crate::project_init::copy_new_file(selected_root, source, &path)?;
+        return Ok(name);
+    }
+    Err("利用できるファイル名がありません".to_owned())
+}
+
 pub(super) fn font_licenses(roots: &Roots, source: &Path) -> Result<Vec<PathBuf>> {
     if Kind::of(source) != Some(Kind::Font) || !regular(source) || !registered(roots, source) {
         return Err(failure(source, "登録されたフォントがありません"));

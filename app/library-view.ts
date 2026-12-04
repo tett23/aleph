@@ -89,8 +89,9 @@ export function mountLibraryView(
       <section class="resource-library-catalog" aria-label="一覧">
         <div class="resource-library-toolbar"><span data-library-count></span>
           <div data-library-plugin-tools><select data-library-plugin-kind aria-label="プラグインの種類">
-            <option value="all">すべて</option><option value="aleph">Aleph 用</option><option value="golem">Golem 用</option>
-          </select> <button type="button" data-act="install-plugin">Aleph 用を追加…</button></div>
+            <option value="all">すべて</option><option value="aleph">Aleph プラグイン</option><option value="golem">Golem 用</option>
+          </select> <button type="button" data-act="install-plugin">Aleph プラグインを追加…</button>
+            <button type="button" data-act="add-golem-wasm">Golem 用 Wasm を追加…</button></div>
         </div>
         <div data-library-rows></div>
         <div class="resource-library-drop">共有ライブラリに追加するファイルをドロップ</div>
@@ -116,7 +117,7 @@ export function mountLibraryView(
   function setBusy(value: boolean) {
     if (busy === value) return;
     busy = value;
-    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach]").forEach(el => {el.disabled = value;});
+    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach], [data-act=add-golem-wasm]").forEach(el => {el.disabled = value;});
     options.onBusy?.(value);
   }
 
@@ -483,6 +484,23 @@ export function mountLibraryView(
         void act(async () => {
           if (await api.installPlugin()) { options.onPluginReload?.(); options.onAssetsChanged?.(); await load(); }
         }, true); break;
+      case "add-golem-wasm":
+        if (!catalog.shared) { message("先に「選ぶ…」か「作る…」で共有ライブラリを設定してください。"); break; }
+        void act(async () => {
+          const name = await invoke<string | null>("library_add_golem_wasm");
+          if (name === null) return;
+          state.scope = "common";
+          state.kind = "plugin";
+          state.pluginKind = "golem";
+          state.query = name;
+          state.selected = null;
+          state.targets = [];
+          message(name + " を共有ライブラリに追加しました。");
+          options.onAssetsChanged?.();
+          await load();
+          publish();
+        }, true);
+        break;
       case "reload-plugin": options.onPluginReload?.(); void load(); break;
       case "toggle-plugin":
         if (item?.kind === "aleph") void act(async () => {

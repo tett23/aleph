@@ -111,16 +111,16 @@ export const mountPlugins = async (ctx: Ctx) => {
 
   ctx.settings.push({
     id: "plugins",
-    label: "Aleph のプラグイン",
+    label: "Aleph プラグイン",
     group: "オプション",
     // added and removed through native dialogs Rust opens (docs/adr/0042)
     render: () =>
       item(
-        "プラグインのフォルダ",
+        "Aleph プラグインのフォルダ",
         `${esc(dir)}<br>.js（ES モジュール、activate(aleph) を書き出す）を「追加…」で選んで入れる。フォルダに置いたものも読みなおすと読む。API の版は ${API_VERSION}`,
         `<span class="btn" data-plg="install">追加…</span><span class="btn" data-plg="open">フォルダを開く</span><span class="btn" data-plg="reload">読みなおす</span> <button type="button" class="btn" data-plg="library">ライブラリで開く</button>`,
       ) +
-      `<div class="warn-note">Aleph のプラグインは実験的な機能で、将来のリリースで廃止する場合があります。</div>` +
+      `<div class="warn-note">Aleph プラグインは実験的な機能で、将来のリリースで廃止する場合があります。</div>` +
       `<div class="warn-note">プラグインは隔離した画面で動き、登録したコマンド、ステータス、保存通知だけを使います。シートの情報を渡す前に権限を確認します。</div>` +
       (results.length
         ? results

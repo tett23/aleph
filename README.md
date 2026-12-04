@@ -50,6 +50,7 @@ The ribbon at the left edge shows every item you can use in the normal text colo
 The plot (“プロット”) can be used only when the project of the sheet you are working on, or of the open plot, has a `plot.csv` that Aleph can read. A `plot.csv` with only its header row counts. To start a plot, create `plot.csv` in the project's folder first. Point at a faint plot item to see why it is unavailable, such as a missing `plot.csv` or one that cannot be read. Aleph checks again when you switch projects or create, delete, or rename files, and once more just before opening the plot. The command palette and keyboard shortcuts follow the same rule.
 
 Open the Library from the ribbon or the app menu to find Emet files, plugins, and fonts across Aleph.
+Choose “Golem 用 Wasm を追加…” to copy a local Wasm plugin into the shared library. To install a JavaScript plugin in Aleph, choose “Aleph プラグインを追加…”.
 Filter the list to the shared library or a workspace or project. Select a file to see where it is installed and review the changes before copying it to another project.
 Select a font and type your own sample text to preview it. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
 

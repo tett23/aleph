@@ -196,3 +196,57 @@ fn adr0136_font_licenses_must_be_siblings_inside_a_registered_folder() {
     );
     assert!(font_licenses(&roots, &temp.join("Writer-Regular.otf")).is_err());
 }
+
+#[test]
+fn adr0138_i1_invalid_or_stale_selection_does_not_write() {
+    let temp = testdir::fresh("library-wasm-invalid");
+    let shared = temp.join("library");
+    let other = temp.join("changed");
+    fs::create_dir(&shared).unwrap();
+    fs::create_dir(&other).unwrap();
+    put(&temp, "bad.txt", "not a Wasm candidate");
+    put(&temp, "picked.wasm", "Wasm bytes");
+    let folder = temp.join("folder.wasm");
+    fs::create_dir(&folder).unwrap();
+    assert!(add_golem_wasm(&shared, None, &temp.join("picked.wasm")).is_err());
+    assert!(add_golem_wasm(&shared, Some(&other), &temp.join("picked.wasm")).is_err());
+    assert!(add_golem_wasm(&shared, Some(&shared), &temp.join("bad.txt")).is_err());
+    assert!(add_golem_wasm(&shared, Some(&shared), &folder).is_err());
+    #[cfg(unix)]
+    {
+        let symlink = temp.join("linked.wasm");
+        std::os::unix::fs::symlink(temp.join("picked.wasm"), &symlink).unwrap();
+        assert!(add_golem_wasm(&shared, Some(&shared), &symlink).is_err());
+    }
+    assert!(!shared.join("plugins").exists());
+    assert!(!other.join("plugins").exists());
+}
+
+#[test]
+fn adr0138_i2_uses_next_available_name_and_preserves_existing_files() {
+    let temp = testdir::fresh("library-wasm-conflict");
+    let shared = temp.join("library");
+    let source = temp.join("inbox/brush.WASM");
+    put(&temp, "inbox/brush.WASM", "new");
+    put(&shared, "plugins/brush.WASM", "original");
+    put(&shared, "plugins/brush-2.WASM", "second");
+    put(&shared, "manifest.toml", "preserved");
+    let name = add_golem_wasm(&shared, Some(&shared), &source).unwrap();
+    assert_eq!(name, "brush-3.WASM");
+    assert_eq!(
+        fs::read(shared.join("plugins/brush-3.WASM")).unwrap(),
+        b"new"
+    );
+    assert_eq!(
+        fs::read(shared.join("plugins/brush.WASM")).unwrap(),
+        b"original"
+    );
+    assert_eq!(
+        fs::read(shared.join("plugins/brush-2.WASM")).unwrap(),
+        b"second"
+    );
+    assert_eq!(
+        fs::read(shared.join("manifest.toml")).unwrap(),
+        b"preserved"
+    );
+}

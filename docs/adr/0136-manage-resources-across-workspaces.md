@@ -1,6 +1,6 @@
 # ADR 0136: Aleph 全体で Emet・プラグイン・フォントを管理する
 
-Status: accepted
+Status: superseded [{"part":"画面","by":["docs/adr/0138-add-golem-wasm-from-the-library.md"],"kind":"supplement"}]
 
 ## 文脈
 
