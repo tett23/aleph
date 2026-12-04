@@ -53,7 +53,7 @@ export const mountPlugins = async (ctx: Ctx) => {
       ? decisions.map((decision) => item(
         decision.name,
         `${decision.allowed ? "許可" : "拒否"} · ${esc(decision.action)}<br>${esc(decision.path)}`,
-        `<button type="button" class="btn" data-plg-forget="${esc(decision.id)}" data-plg-name="${esc(decision.name)}">取り消す</button>`,
+        `<button type="button" class="btn" data-plg-forget="${esc(decision.id)}">取り消す</button>`,
       )).join("")
       : item("権限の承認", "この起動中に許可または拒否した権限はありません。", "");
   };
@@ -143,7 +143,7 @@ export const mountPlugins = async (ctx: Ctx) => {
       if (!t) return false;
       if (t.dataset.plg === "library") {
         el.closest(".dialog")?.querySelector<HTMLElement>("[data-close]")?.click();
-        c.view.openLibrary?.("common");
+        c.view.openLibrary?.("common", "plugin");
         return false;
       }
       if (t.dataset.plgForget !== undefined) {

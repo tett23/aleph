@@ -189,22 +189,21 @@ impl Session {
         decisions
     }
 
-    pub(super) fn forget(&mut self, id: &str) {
+    pub(super) fn forget(&mut self, id: &str) -> Option<String> {
         let key = self
             .decisions
             .iter()
             .find(|(_, d)| d.prompt.id == id)
-            .map(|(key, _)| key.clone());
-        if let Some(key) = key {
-            self.decisions.remove(&key);
-            for binding in self
-                .bindings
-                .values_mut()
-                .filter(|b| b.plugin == key.plugin)
-            {
-                binding.grants.remove(&key.path);
-            }
+            .map(|(key, _)| key.clone())?;
+        self.decisions.remove(&key);
+        for binding in self
+            .bindings
+            .values_mut()
+            .filter(|b| b.plugin == key.plugin)
+        {
+            binding.grants.remove(&key.path);
         }
+        Some(key.plugin.name)
     }
 }
 
@@ -363,16 +362,9 @@ pub fn plugin_approval_list(app: AppHandle, webview: Webview) -> R<Vec<Decision>
 #[tauri::command]
 pub fn plugin_approval_forget(app: AppHandle, webview: Webview, id: String) -> R<()> {
     approval_manager(&webview)?;
-    let registry = app.state::<Registry>();
-    let mut session = registry.lock()?;
-    let revoked = session
-        .decisions()
-        .into_iter()
-        .find(|entry| entry.prompt.id == id);
-    session.forget(&id);
-    drop(session);
-    if let Some(entry) = revoked {
-        let _ = app.emit_to("main", "plugin-approval-revoked", entry.prompt.name);
+    let revoked = app.state::<Registry>().lock()?.forget(&id);
+    if let Some(name) = revoked {
+        let _ = app.emit_to("main", "plugin-approval-revoked", name);
     }
     refresh(&app);
     Ok(())

@@ -23,7 +23,9 @@ type ToMain =
   | { kind: "open"; path: string }
   | { kind: "font" | "sample"; font: LibraryFontRequest }
   | { kind: "failed"; message: string };
-type ToLibrary = { kind: "init"; state: LibraryViewState } | { kind: "scope"; scope: string } | { kind: "failed"; message: string };
+type ToLibrary = { kind: "init"; state: LibraryViewState }
+  | { kind: "filter"; scope?: string; assetKind?: LibraryViewState["kind"] }
+  | { kind: "failed"; message: string };
 type Mount = ReturnType<typeof mountLibraryView>;
 
 export const mountLibraryWindow = (ctx: Ctx) => {
@@ -178,17 +180,18 @@ export const mountLibraryWindow = (ctx: Ctx) => {
     };
   };
   ctx.view.canCloseLibrary = () => !busy && !fromLibrary.active;
-  ctx.view.openLibrary = (scope) => {
+  ctx.view.openLibrary = (scope, assetKind) => {
     if (fromLibrary.active) {
       if (fromLibrary.detached && win) {
-        if (scope) void send(LABEL, fromLibrary.active, { kind: "scope", scope } satisfies ToLibrary).catch((error) => info(describe(error)));
+        if (scope || assetKind) void send(LABEL, fromLibrary.active, { kind: "filter", scope, assetKind } satisfies ToLibrary).catch((error) => info(describe(error)));
         const library = win;
         void library.unminimize().then(() => library.setFocus()).catch((error) => info(describe(error)));
       }
       return;
     }
-    if (scope && !busy) {
-      const state = { ...(tab?.snapshot() ?? saved), scope };
+    if ((scope || assetKind) && !busy) {
+      const previous = tab?.snapshot() ?? saved;
+      const state = { ...previous, scope: scope ?? previous.scope, kind: assetKind ?? previous.kind };
       saved = state;
       tab?.restore(state);
     }
@@ -268,8 +271,9 @@ export const startLibraryWindow = async (token: string) => {
       } catch (error) {
         notifyMain({ kind: "failed", message: describe(error) });
       }
-    } else if (message.kind === "scope" && view && !busy && !pending) {
-      view.restore({ ...view.snapshot(), scope: message.scope });
+    } else if (message.kind === "filter" && view && !busy && !pending) {
+      const previous = view.snapshot();
+      view.restore({ ...previous, scope: message.scope ?? previous.scope, kind: message.assetKind ?? previous.kind });
     } else if (message.kind === "failed") {
       container.inert = false;
       pending = false;

@@ -44,7 +44,7 @@ export type View = {
   fontSpecimenTab?: (body: HTMLElement, font: FontSpecimen) => () => void;
   /** The single Aleph-wide library tab, and its detached-window entry point. */
   libraryTab?: (body: HTMLElement) => () => void;
-  openLibrary?: (scope?: string) => void;
+  openLibrary?: (scope?: string, kind?: "emet" | "font" | "plugin") => void;
   canCloseLibrary?: () => boolean;
   reloadPlugins?: () => void;
   openLibraryFont?: (font: LibraryFontRequest) => void;
