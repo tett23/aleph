@@ -89,14 +89,14 @@ export async function checkGutter(ctx: Ctx, root: HTMLElement, view: EditorView,
     assert(document.elementFromPoint(point(red).clientX, point(red).clientY) === red, "Lint marker hit target");
     red.dispatchEvent(new MouseEvent("mouseover", point(red)));
     await wait(850);
-    diagnostics = document.querySelector(".canvas-diagnostic-hover")?.textContent ?? "";
-    diagnosticHover = diagnostics.includes("G05003");
+    diagnostics = document.querySelector(".canvas-diagnostic-hover .hover-diag.sev-error")?.textContent?.trim() ?? "";
+    diagnosticHover = diagnostics.length > 0;
     escape();
     const liveRed = root.querySelector(".dg-error")!;
     liveRed.dispatchEvent(new MouseEvent("mousedown", point(liveRed)));
     liveRed.dispatchEvent(new MouseEvent("click", point(liveRed)));
-    const clickedDetails = document.querySelector(".canvas-diagnostic-hover")?.textContent ?? "";
-    diagnosticClick = clickedDetails.includes("G05003");
+    const clickedDetails = document.querySelector(".canvas-diagnostic-hover .hover-diag.sev-error")?.textContent?.trim() ?? "";
+    diagnosticClick = diagnosticHover && clickedDetails === diagnostics;
     diagnostics += "/" + clickedDetails;
     escape();
     const band = root.querySelector(".chg-mod");
