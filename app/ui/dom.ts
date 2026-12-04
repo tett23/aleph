@@ -60,9 +60,9 @@ let closeMenu: (() => void) | undefined;
 
 export const dismissMenu = () => closeMenu?.();
 
-export const menu = (anchor: HTMLElement, items: MenuItem[], point?: { x: number; y: number }) => {
+export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: number; y: number } | true) => {
   closeMenu?.();
-  const m = h(`<div class="menu"${point ? ' role="menu"' : ""}></div>`);
+  const m = h(`<div class="menu"${context ? ' role="menu"' : ""}></div>`);
   const previousFocus = document.activeElement;
   const focusable: HTMLElement[] = [];
   const viewport = window.visualViewport;
@@ -74,13 +74,13 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], point?: { x: number
     m.style.minWidth = `min(220px, ${bounds.width}px)`;
     m.style.maxWidth = `${bounds.width}px`;
     m.style.maxHeight = `${bounds.height}px`;
-    const { left, top } = menuPosition(point ? { left: point.x, top: point.y, bottom: point.y } : anchor.getBoundingClientRect(), m.getBoundingClientRect(), bounds);
+    const { left, top } = menuPosition(context && context !== true ? { left: context.x, top: context.y, bottom: context.y } : anchor.getBoundingClientRect(), m.getBoundingClientRect(), bounds);
     m.style.left = `${left}px`;
     m.style.top = `${top}px`;
   };
   const onOutsidePress = (e: MouseEvent) => {
     const target = e.target as Node;
-    if (m.contains(target) || (point ? e.button !== 0 : anchor.contains(target))) return;
+    if (m.contains(target) || (context ? e.button !== 0 : anchor.contains(target))) return;
     close();
   };
   const close = () => {
@@ -93,15 +93,15 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], point?: { x: number
   };
 
   const appendItem = (it: MenuItem) => {
-    if (it === "-") return m.append(h(point ? '<hr role="separator">' : "<hr>"));
-    const d = h(`<div${point ? ' role="menuitem" tabindex="-1"' : ""}${it.disabled ? ' aria-disabled="true"' : ""}>${it.icon ?? ""}<span>${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : ""}</div>`);
+    if (it === "-") return m.append(h(context ? '<hr role="separator">' : "<hr>"));
+    const d = h(`<div${context ? ' role="menuitem" tabindex="-1"' : ""}${it.disabled ? ' aria-disabled="true"' : ""}>${it.icon ?? ""}<span>${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : ""}</div>`);
     const activate = () => {
       if (it.disabled) return;
       close();
       it.run();
     };
     d.onmouseup = e => { if (e.button === 0) activate(); };
-    if (point) {
+    if (context) {
       if (!it.disabled) focusable.push(d);
       d.onkeydown = event => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -117,7 +117,7 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], point?: { x: number
   document.body.append(m);
   place();
   closeMenu = close;
-  if (point) {
+  if (context) {
     m.addEventListener("keydown", event => {
       if (event.key === "Escape") {
         event.preventDefault();

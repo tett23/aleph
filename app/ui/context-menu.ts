@@ -35,10 +35,10 @@ export const textMenu = (target: TextContext): MenuItem[] =>
     },
   }));
 
-export const showContextMenu = (event: MouseEvent, anchor: HTMLElement, items: MenuItem[]) => {
+export const showContextMenu = (event: MouseEvent, anchor: HTMLElement, items: MenuItem[], atPointer = true) => {
   event.preventDefault();
   event.stopPropagation();
-  if (items.length) return menu(anchor, items, { x: event.clientX, y: event.clientY });
+  if (items.length) return menu(anchor, items, atPointer ? { x: event.clientX, y: event.clientY } : true);
 };
 
 const fieldMenu = (field: HTMLInputElement | HTMLTextAreaElement): MenuItem[] => {

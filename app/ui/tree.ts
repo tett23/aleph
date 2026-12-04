@@ -535,7 +535,7 @@ export const mountTree = (ctx: Ctx) => {
     }
     const items = treeMenus.flatMap((f) => f(path, row.dataset.dir !== undefined, ctx));
     if (!items.length) return;
-    showContextMenu(e, anchor, items);
+    showContextMenu(e, anchor, items, false);
   });
 
   // after saving a manifest or a style, chapters and grids are read again
