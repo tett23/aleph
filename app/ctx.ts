@@ -3,7 +3,7 @@
 import type { Config } from "./config.ts";
 import type { Handle, NotifyOpts } from "./notify.ts";
 import type { Editor, EditorPlugin } from "./ed/editor.ts";
-import type { Doc, SidebarPanelId, RightSidebarPanelId, State, Store } from "./store.ts";
+import type { Doc, FontSpecimen, SidebarPanelId, RightSidebarPanelId, State, Store } from "./store.ts";
 import type { PlotGate } from "./plot/availability.ts";
 
 export type SaveOptions = { explicit?: boolean; pageSave?: "automatic" | "intermediate"; beforeFormat?: string };
@@ -40,6 +40,8 @@ export type View = {
   diffTab?: (head: HTMLElement, body: HTMLElement, ctx: Ctx) => void;
   pauseDiffTab?: (body: HTMLElement) => void;
   closeDiffTab?: (body: HTMLElement) => void;
+  /** Mounts a font specimen tab and releases its resources when it closes. */
+  fontSpecimenTab?: (body: HTMLElement, font: FontSpecimen) => () => void;
   /** Draws the bottom panel under the editor area (docs/adr/0055, docs/adr/0082). */
   bottomPanel?: (el: HTMLElement, ctx: Ctx) => void;
 };

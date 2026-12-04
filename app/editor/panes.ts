@@ -10,7 +10,7 @@ import type { Ctx } from "../ctx.ts";
 import type { Editor } from "../ed/editor.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
-import { rel, stem } from "../path.ts";
+import { basename, rel, stem } from "../path.ts";
 import { loadManifest } from "../separator.ts";
 import { closeTarget, dirty, type Doc, type State, type Tab } from "../store.ts";
 import { canVertical } from "../toolbar.ts";
@@ -32,13 +32,14 @@ export const tabTitle = (ctx: Ctx, t: Tab) => {
   if (t.preview) return "プレビュー";
   if (t.diff) return "差分";
   if (t.plot) return "プロット";
+  if (t.fontSpecimen) return basename(t.fontSpecimen.path);
   const d = t.open[0];
   const name = d ? (ctx.titles.get(d.path) ?? stem(d.path)) : "";
   return t.open.length > 1 ? `${name} ほか ${t.open.length - 1} 章` : name;
 };
 
 /** A tab's DOM: its editors by sheet path (in the tab's order), kept while the tab lives. */
-type View = { el: HTMLElement; host: HTMLElement | null; editors: Map<string, Editor>; docs: ReturnType<typeof bindEditorDoc>[]; vertical: boolean; snapshot?: Tab["snapshot"] };
+type View = { el: HTMLElement; host: HTMLElement | null; editors: Map<string, Editor>; docs: ReturnType<typeof bindEditorDoc>[]; vertical: boolean; snapshot?: Tab["snapshot"]; cleanup?: () => void };
 
 const SPLIT_KEY = "splitRatio";
 
@@ -67,6 +68,10 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       if (t.diff) {
         view.el.classList.add("diff-tab");
         view.el.append(h(`<div class="dhead"></div>`), h(`<div class="dbody"></div>`));
+        return view;
+      }
+      if (t.fontSpecimen) {
+        view.cleanup = ctx.view.fontSpecimenTab?.(view.el, t.fontSpecimen);
         return view;
       }
       if (t.plot) {
@@ -102,6 +107,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       });
       if (v.el.classList.contains("preview-tab")) ctx.view.closePreviewTab?.(v.el.querySelector<HTMLElement>(".pbody")!);
       if (v.el.classList.contains("diff-tab")) ctx.view.closeDiffTab?.(v.el.querySelector<HTMLElement>(".dbody")!);
+      v.cleanup?.();
       v.el.remove();
       views.delete(key);
     };
@@ -111,7 +117,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const tabs = p.tabs
         .map((t, k) => {
           const mark = t.open.some(dirty) ? `<span class="dirty">●</span>` : "";
-          const tip = t.open[0] ? (t.open[0].workspace ? rel(t.open[0].workspace, t.open[0].path) : t.open[0].path) : "";
+          const tip = t.fontSpecimen?.path ?? (t.open[0] ? (t.open[0].workspace ? rel(t.open[0].workspace, t.open[0].path) : t.open[0].path) : "");
           return `<div class="tab ${k === p.active ? "on" : ""}" data-tab="${k}" title="${esc(tip)}"><span class="tl">${esc(tabTitle(ctx, t))}</span>${mark}<span class="iconbtn tx" data-tab-x="${k}" title="閉じる（⌘W）">${icon("x", 11)}</span></div>`;
         })
         .join("");
