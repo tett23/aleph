@@ -49,6 +49,10 @@ Right-click menus stay within the window, including when you open them near an e
 The ribbon at the left edge shows every item you can use in the normal text color, whether or not it is selected. The selected item also gets a gray background and a bar at the ribbon's edge. An item you cannot use is faint, is not highlighted under the pointer, and does nothing when you click it or press a key on it.
 The plot (“プロット”) can be used only when the project of the sheet you are working on, or of the open plot, has a `plot.csv` that Aleph can read. A `plot.csv` with only its header row counts. To start a plot, create `plot.csv` in the project's folder first. Point at a faint plot item to see why it is unavailable, such as a missing `plot.csv` or one that cannot be read. Aleph checks again when you switch projects or create, delete, or rename files, and once more just before opening the plot. The command palette and keyboard shortcuts follow the same rule.
 
+Open the Library from the ribbon or the app menu to find Emet files, plugins, and fonts across Aleph.
+Filter the list to the shared library or a workspace or project. Select a file to see where it is installed and review the changes before copying it to another project.
+Select a font and type your own sample text to preview it. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
+
 With page refresh on save enabled, ⌘S refreshes the PDF preview immediately when the saved content changes. Autosave waits for five seconds of idle time and skips rendering if the pages already match.
 
 Changes to a project's Emet files or its root `manifest.toml` and `style.toml` refresh its text and page previews. Aleph also picks up changes saved by another editor, even when the changed file is closed in Aleph. Page refresh follows the same setting and waits for the end of the idle period on external changes.

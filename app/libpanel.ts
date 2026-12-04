@@ -28,12 +28,6 @@ const fs: Fs = {
 };
 
 const LABEL = { font: ["フォント", "type"], plugin: ["プラグイン", "puzzle"], function: ["関数", "sigma"] } as const;
-const MARK: Record<LibState, [string, string]> = {
-  same: ["check", "同じものが入っている"],
-  changed: ["triangle-alert", "中身が違う（押すと共有ライブラリのもので上書きする）"],
-  absent: ["plus", "入っていない（押すと入れる）"],
-};
-
 const dropzone = `<div class="dropzone">.wasm、.emet、フォントとライセンスをここにドロップすると、<br>共有ライブラリの plugins/、functions/、fonts/ にコピーします。</div>`;
 
 const projectName = (ctx: Ctx, p: string) => {
@@ -60,40 +54,16 @@ const states = async (ctx: Ctx, projects: string[]) => {
 
 const noLibrary = `<div class="sec"><div class="muted">設定の「共有ライブラリ」でフォルダを決めると、フォント、プラグイン、関数をすべてのプロジェクトにまたがって管理できます。</div></div>`;
 
-const drawAll = async (el: HTMLElement, ctx: Ctx) => {
-  if (!ctx.config.libraryDir) return void (el.innerHTML = noLibrary);
-  el.innerHTML = `<div class="sec"><div class="muted">読んでいます…</div></div>`;
-  const rows = await states(ctx, ctx.projects);
-  el.innerHTML =
-    `<div class="libhost">` +
-    (["font", "plugin", "function"] as const)
-      .map((k) => {
-        const xs = rows.filter((x) => x.f.kind === k);
-        return `<div class="libsec"><div class="libh">${icon(LABEL[k][1], 13)}${LABEL[k][0]}<small>${xs.length}</small></div>${
-          xs
-            .map(
-              ({ f, at }) =>
-                `<div class="libitem"><div class="libname" title="${esc(f.from)}">${esc(f.name)}${
-                  at.some((a) => a.state !== "same") ? `<span class="btn tiny" data-all="${esc(f.from)}">すべてに入れる</span>` : ""
-                }</div>${at
-                  .map((a) => `<div class="libproj ${a.state}" ${a.state === "same" ? "" : `data-one="${esc(f.from)}" data-p="${esc(a.project)}"`} title="${MARK[a.state][1]}">${icon(MARK[a.state][0], 12)}<span>${esc(projectName(ctx, a.project))}</span></div>`)
-                  .join("")}</div>`,
-            )
-            .join("") || `<div class="muted libempty">ありません</div>`
-        }</div>`;
-      })
-      .join("") +
-    `<div class="libsec">${dropzone}<div class="muted libnote">${esc(ctx.config.libraryDir)}<br>プロジェクトにはコピーして入れます。プラグインは manifest.toml に宣言も足します。</div></div></div>`;
-  el.onclick = async (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>("[data-all],[data-one]");
-    const row = t && rows.find((x) => x.f.from === (t.dataset.all ?? t.dataset.one));
-    if (!t || !row) return;
-    const targets = t.dataset.all ? row.at : row.at.filter((a) => a.project === t.dataset.p);
-    if (await install(ctx, row.f, targets)) await drawAll(el, ctx);
-  };
+const manageButton = (ctx: Ctx, scope?: string) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn";
+  button.textContent = "ライブラリで開く";
+  button.onclick = () => ctx.view.openLibrary?.(scope);
+  return button;
 };
 
-const drawProject = async (el: HTMLElement, ctx: Ctx) => {
+const drawProjectContents = async (el: HTMLElement, ctx: Ctx) => {
   if (!ctx.config.libraryDir) return void (el.innerHTML = noLibrary);
   const project = shownDoc(ctx.store.get())?.project;
   if (!project) return void (el.innerHTML = `<div class="sec"><div class="muted">Golem のプロジェクトのシートを開くと、そのプロジェクトでの状態が出ます。</div>${dropzone}</div>`);
@@ -116,6 +86,15 @@ const drawProject = async (el: HTMLElement, ctx: Ctx) => {
     const row = rows.find((x) => x.f.from === from);
     if (row && (await install(ctx, row.f, row.at))) await drawProject(el, ctx);
   };
+};
+
+const drawProject = async (el: HTMLElement, ctx: Ctx) => {
+  const project = shownDoc(ctx.store.get())?.project;
+  await drawProjectContents(el, ctx);
+  const controls = document.createElement("div");
+  controls.className = "sec";
+  controls.append(manageButton(ctx, project ? "project:" + project : undefined));
+  el.prepend(controls);
 };
 
 const fontsFor = async (ctx: Ctx, project: string, quiet = false, reportMissing = false) => {
@@ -270,7 +249,7 @@ const mountDrops = (ctx: Ctx) => {
 };
 
 export const mountLibrary = (ctx: Ctx) => {
-  ctx.sidebar.library = { icon: "library-big", title: "共有ライブラリ", render: (el) => drawAll(el, ctx) };
+  ctx.sidebar.library = { icon: "library-big", title: "共有ライブラリ", render: (el) => el.replaceChildren(manageButton(ctx)) };
   ctx.rightSidebar.library = { icon: "library-big", title: "このプロジェクトの共有ライブラリ", render: (el) => drawProject(el, ctx) };
   mountDrops(ctx);
 
@@ -305,11 +284,16 @@ export const mountLibrary = (ctx: Ctx) => {
       item(
         "共有ライブラリのフォルダ",
         c.config.libraryDir ? `${esc(c.config.libraryDir)}<br>fonts/、plugins/（.wasm）、functions/（.emet）を置く` : "fonts/、plugins/（.wasm）、functions/（.emet）を置くフォルダ",
-        `<span class="btn" data-lib="pick">選ぶ</span><span class="btn" data-lib="make">作る</span>${c.config.libraryDir ? `<span class="btn" data-lib="clear">外す</span>` : ""}`,
+        `<span class="btn" data-lib="pick">選ぶ</span><span class="btn" data-lib="make">作る</span>${c.config.libraryDir ? `<span class="btn" data-lib="clear">外す</span>` : ""} <button type="button" class="btn" data-lib="open">ライブラリで開く</button>`,
       ),
     onClick: async (el, c) => {
       const k = el.closest<HTMLElement>("[data-lib]")?.dataset.lib;
       if (!k) return false;
+      if (k === "open") {
+        el.closest(".dialog")?.querySelector<HTMLElement>("[data-close]")?.click();
+        c.view.openLibrary?.("common");
+        return false;
+      }
       if (k === "clear") c.config.libraryDir = "";
       else {
         // Rust opens the dialog, makes the folders and keeps the path (docs/adr/0050)

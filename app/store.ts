@@ -26,7 +26,7 @@ export type PreviewMode = "plain" | "pages";
  * which holds no sheet and shows the workspace's diff against HEAD (docs/adr/0088).
  */
 export type FontSpecimen = { project: string; path: string };
-export type Tab = { id: number; open: Doc[]; focus: number; plot: string | null; preview: boolean; diff: boolean; snapshot?: SheetSnapshot; fontSpecimen?: FontSpecimen };
+export type Tab = { id: number; open: Doc[]; focus: number; plot: string | null; preview: boolean; diff: boolean; snapshot?: SheetSnapshot; fontSpecimen?: FontSpecimen; library?: true };
 /** A pane of the editor area: its tabs and the selected one. */
 export type Pane = { tabs: Tab[]; active: number };
 
@@ -99,6 +99,8 @@ export type Action =
   /** view.diff and the ribbon's button: shows the diff tab (docs/adr/0088). */
   | { type: "showDiff"; snapshot?: SheetSnapshot }
   | { type: "showFontSpecimen"; font: FontSpecimen }
+  | { type: "showLibrary"; location?: { pane: number; index: number } }
+  | { type: "hideLibrary" }
   | { type: "replaceDiffSnapshot"; previous: SheetSnapshot; snapshot: SheetSnapshot }
   /** After the assistant's edit is applied and saved: the diff tab where it does not hide the sheet (docs/adr/0088). */
   | { type: "showDiffAfterApply" }
@@ -174,8 +176,8 @@ const findDoc = (s: State, path: string) => {
 /** Whether a tab holds sheets: neither the preview tab, the diff tab nor a plot, and not empty (docs/adr/0087, docs/adr/0088). */
 const isSheetTab = (t: Tab | null | undefined): t is Tab => !!t && !t.preview && !t.diff && !t.plot && t.open.length > 0;
 
-/** The tabs that stay when a sheet is opened while they are selected: preview, diff and font specimen tabs. */
-const stays = (t: Tab | null | undefined) => !!t && (t.preview || t.diff || !!t.fontSpecimen);
+/** The tabs that stay when a sheet is opened while they are selected: preview, diff, font specimen and library tabs. */
+const stays = (t: Tab | null | undefined) => !!t && (t.preview || t.diff || !!t.fontSpecimen || !!t.library);
 
 /** Where a tab is, by its id. */
 const locate = (s: State, id: number): { pane: number; tab: number } | null => {
@@ -502,6 +504,27 @@ const step = (s: State, a: Action): State => {
       const p = n.panes[other];
       return withPanes(n, setPane(n.panes, other, { tabs: [...p.tabs, t], active: p.tabs.length }));
     }
+    case "showLibrary": {
+      const existing = findLibraryTab(s);
+      if (existing) return select(s, existing.pane, existing.index);
+      const tab: Content = { open: [], focus: 0, plot: null, preview: false, diff: false, library: true };
+      if (!a.location || !s.panes[a.location.pane]) return addTab(s, tab);
+      const { pane, index } = a.location;
+      const current = s.panes[pane];
+      const at = Math.min(index, current.tabs.length);
+      const tabs = [...current.tabs.slice(0, at), { ...tab, id: s.seq }, ...current.tabs.slice(at)];
+      return withPanes({ ...s, seq: s.seq + 1 }, setPane(s.panes, pane, { tabs, active: at }), pane);
+    }
+    case "hideLibrary": {
+      const existing = findLibraryTab(s);
+      if (!existing) return s;
+      const { pane, index } = existing;
+      // A temporary move out of the editor must preserve even an empty split pane.
+      const prior = s.panes[pane];
+      const tabs = prior.tabs.filter((_, i) => i !== index);
+      const active = Math.max(0, Math.min(prior.active - Number(index < prior.active), tabs.length - 1));
+      return withPanes(s, setPane(s.panes, pane, { tabs, active }));
+    }
     case "showFontSpecimen": {
       for (const [pane, p] of s.panes.entries()) {
         const index = p.tabs.findIndex(t => t.fontSpecimen?.project === a.font.project && t.fontSpecimen.path === a.font.path);
@@ -562,6 +585,15 @@ const findDiff = (s: State) => s.panes.flatMap((p, pi) => p.tabs.flatMap((t, ti)
 /** The sheets of every tab of every pane. */
 export const allDocs = (s: State): Doc[] => s.panes.flatMap((p) => p.tabs.flatMap((t) => t.open));
 
+/** The active library presentation when it is shown in the editor. */
+export const findLibraryTab = (s: State): { pane: number; index: number } | null => {
+  for (const [pane, p] of s.panes.entries()) {
+    const index = p.tabs.findIndex((tab) => tab.library);
+    if (index >= 0) return { pane, index };
+  }
+  return null;
+};
+
 /** The sheets with changes to save before a tab closes. */
 export const closeTarget = (s: State, pane: number, index: number): Doc[] => (s.panes[pane]?.tabs[index]?.open ?? []).filter((d) => d.text !== d.saved);
 
@@ -572,9 +604,9 @@ export type TabsUi = { pane: number; panes: { active: number; tabs: TabUi[] }[] 
 export const writeTabs = (s: State): TabsUi => ({
   pane: s.pane,
   panes: s.panes.map(p => {
-    const tabs = p.tabs.filter(t => !t.fontSpecimen).map((t): TabUi =>
+    const tabs = p.tabs.filter(t => !t.fontSpecimen && !t.library).map((t): TabUi =>
       t.preview ? { preview: true } : t.diff ? { diff: true } : t.plot ? { plot: t.plot } : { paths: t.open.map(d => d.path), focus: t.focus });
-    const beforeActive = p.tabs.slice(0, p.active).filter(t => !t.fontSpecimen).length;
+    const beforeActive = p.tabs.slice(0, p.active).filter(t => !t.fontSpecimen && !t.library).length;
     return { active: Math.min(beforeActive, Math.max(0, tabs.length - 1)), tabs };
   }),
 });

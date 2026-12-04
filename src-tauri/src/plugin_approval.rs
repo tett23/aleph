@@ -219,6 +219,7 @@ impl Registry {
 
 fn refresh(app: &AppHandle) {
     let _ = app.emit_to("main", CHANGED, ());
+    let _ = app.emit_to("library", CHANGED, ());
 }
 
 fn sheet(app: &AppHandle, path: &Path) -> R<PathBuf> {
@@ -345,16 +346,34 @@ pub async fn plugin_approval_reply(
     .await
 }
 
+fn approval_manager(webview: &Webview) -> R<()> {
+    if webview.label() == "library" && webview.window().label() == "library" {
+        Ok(())
+    } else {
+        tab_ipc::host(webview)
+    }
+}
+
 #[tauri::command]
 pub fn plugin_approval_list(app: AppHandle, webview: Webview) -> R<Vec<Decision>> {
-    tab_ipc::host(&webview)?;
+    approval_manager(&webview)?;
     Ok(app.state::<Registry>().lock()?.decisions())
 }
 
 #[tauri::command]
 pub fn plugin_approval_forget(app: AppHandle, webview: Webview, id: String) -> R<()> {
-    tab_ipc::host(&webview)?;
-    app.state::<Registry>().lock()?.forget(&id);
+    approval_manager(&webview)?;
+    let registry = app.state::<Registry>();
+    let mut session = registry.lock()?;
+    let revoked = session
+        .decisions()
+        .into_iter()
+        .find(|entry| entry.prompt.id == id);
+    session.forget(&id);
+    drop(session);
+    if let Some(entry) = revoked {
+        let _ = app.emit_to("main", "plugin-approval-revoked", entry.prompt.name);
+    }
     refresh(&app);
     Ok(())
 }

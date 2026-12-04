@@ -1,0 +1,188 @@
+use super::*;
+use crate::fsops::testdir;
+
+fn put(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+#[test]
+fn adr0136_i1_catalog_resolves_scope_and_preserves_distinct_names() {
+    let temp = testdir::fresh("library-catalog");
+    let a = temp.join("first");
+    let b = temp.join("second");
+    let plugins = temp.join("aleph");
+    put(&a, "manifest.toml", "[metadata]\nlanguage = 'ja'\n");
+    put(&a, "functions/shared.emet", "a");
+    put(&a, "build/generated.emet", "generated");
+    put(
+        &b,
+        "book/manifest.toml",
+        "[plugins.mark]\npath = 'plugins/mark.wasm'\n",
+    );
+    put(&b, "book/functions/shared.emet", "b");
+    put(&b, "book/plugins/mark.wasm", "wasm");
+    put(&b, "outside.emet", "workspace-only");
+    put(&plugins, "writer.js", "export function activate() {}");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(plugins.join("writer.js"), b.join("escape.emet")).unwrap();
+    let roots = Roots {
+        workspaces: vec![a, b],
+        shared: None,
+        plugins,
+        disabled: vec![],
+    };
+    let catalog = inventory(&roots);
+    assert!(catalog.errors.is_empty());
+    assert_eq!(
+        catalog
+            .items
+            .iter()
+            .filter(|a| a.name == "shared.emet")
+            .count(),
+        2
+    );
+    assert!(catalog
+        .items
+        .iter()
+        .any(|a| a.name == "outside.emet" && a.project.is_none()));
+    assert!(catalog
+        .items
+        .iter()
+        .any(|a| a.name == "mark.wasm" && a.declaration.is_some()));
+    assert!(catalog
+        .items
+        .iter()
+        .any(|a| a.name == "writer.js" && a.kind == Kind::Aleph));
+    assert!(!catalog
+        .items
+        .iter()
+        .any(|a| matches!(a.name.as_str(), "generated.emet" | "escape.emet")));
+}
+
+#[test]
+fn adr0136_i3_i4_planned_copy_rejects_stale_target_without_mutating_manifest() {
+    let temp = testdir::fresh("library-copy");
+    let shared = temp.join("shared");
+    let workspace = temp.join("workspace");
+    let destination = workspace.join("project");
+    put(&shared, "plugins/mark.wasm", "ours");
+    put(
+        &destination,
+        "manifest.toml",
+        "[metadata]\nlanguage = 'ja'\n",
+    );
+    let roots = Roots {
+        workspaces: vec![workspace],
+        shared: Some(shared.clone()),
+        plugins: temp.join("aleph"),
+        disabled: vec![],
+    };
+    let source = shared.join("plugins/mark.wasm");
+    let p = plan(&roots, &source, &destination).unwrap();
+    put(
+        &destination,
+        "plugins/mark.wasm",
+        "changed while confirming",
+    );
+    assert!(apply(&roots, &source, &destination, &p.revision, true, |_| Ok(())).is_err());
+    assert_eq!(
+        fs::read_to_string(destination.join("plugins/mark.wasm")).unwrap(),
+        "changed while confirming"
+    );
+    assert!(!fs::read_to_string(destination.join("manifest.toml"))
+        .unwrap()
+        .contains("[plugins."));
+}
+
+#[test]
+fn adr0136_i6_multi_file_project_copy_rolls_back_its_previous_write() {
+    let temp = testdir::fresh("library-rollback");
+    let shared = temp.join("shared");
+    let destination = temp.join("workspace");
+    put(&shared, "plugins/mark.wasm", "ours");
+    put(&destination, "plugins/mark.wasm", "old");
+    let manifest = "[metadata]\nlanguage = 'ja'\n";
+    put(&destination, "manifest.toml", manifest);
+    let roots = Roots {
+        workspaces: vec![destination.clone()],
+        shared: Some(shared.clone()),
+        plugins: temp.join("aleph"),
+        disabled: vec![],
+    };
+    let source = shared.join("plugins/mark.wasm");
+    let (_, edits) = prepare(&roots, &source, &destination).unwrap();
+    assert!(commit(edits, |path, bytes| {
+        if path.ends_with("manifest.toml") {
+            Err("write failed".to_owned())
+        } else {
+            replace(path, bytes)
+        }
+    })
+    .is_err());
+    assert_eq!(
+        fs::read_to_string(destination.join("plugins/mark.wasm")).unwrap(),
+        "old"
+    );
+    assert_eq!(
+        fs::read_to_string(destination.join("manifest.toml")).unwrap(),
+        manifest
+    );
+}
+
+#[test]
+fn adr0136_a2_distinguishes_equal_wasm_and_missing_or_conflicting_declaration() {
+    let temp = testdir::fresh("library-declaration");
+    let shared = temp.join("shared");
+    let workspace = temp.join("workspace");
+    let matching = workspace.join("matching");
+    let conflicting = workspace.join("conflicting");
+    let source = shared.join("plugins/mark.wasm");
+    put(&shared, "plugins/mark.wasm", "same wasm");
+    put(&matching, "plugins/mark.wasm", "same wasm");
+    put(&matching, "manifest.toml", "[metadata]\nlanguage = 'ja'\n");
+    put(
+        &conflicting,
+        "manifest.toml",
+        "[plugins.mark]\npath = 'plugins/different.wasm'\n",
+    );
+    let roots = Roots {
+        workspaces: vec![workspace],
+        shared: Some(shared),
+        plugins: temp.join("aleph"),
+        disabled: vec!["separate.js".to_owned()],
+    };
+    assert!(plan(&roots, &source, &conflicting).is_err());
+    let pending = plan(&roots, &source, &matching).unwrap();
+    assert_eq!(pending.changes.len(), 2);
+    assert!(!pending.overwrite);
+    apply(&roots, &source, &matching, &pending.revision, false, |_| {
+        Ok(())
+    })
+    .unwrap();
+    let manifest = fs::read_to_string(matching.join("manifest.toml")).unwrap();
+    assert!(manifest.contains("path = \"plugins/mark.wasm\""));
+    assert_eq!(roots.disabled, ["separate.js"]);
+}
+
+#[test]
+fn adr0136_font_licenses_must_be_siblings_inside_a_registered_folder() {
+    let temp = testdir::fresh("library-font-license");
+    let shared = temp.join("shared");
+    put(&shared, "fonts/Writer-Regular.otf", "font");
+    put(&shared, "fonts/LICENSE-writer.txt", "writer license");
+    put(&shared, "fonts/LICENSE-other.txt", "other license");
+    let source = shared.join("fonts/Writer-Regular.otf");
+    let roots = Roots {
+        workspaces: vec![],
+        shared: Some(shared.clone()),
+        plugins: temp.join("aleph"),
+        disabled: vec![],
+    };
+    assert_eq!(
+        font_licenses(&roots, &source).unwrap(),
+        vec![shared.join("fonts/LICENSE-writer.txt")]
+    );
+    assert!(font_licenses(&roots, &temp.join("Writer-Regular.otf")).is_err());
+}

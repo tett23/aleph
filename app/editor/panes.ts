@@ -33,6 +33,7 @@ export const tabTitle = (ctx: Ctx, t: Tab) => {
   if (t.preview) return "プレビュー";
   if (t.diff) return "差分";
   if (t.plot) return "プロット";
+  if (t.library) return "ライブラリ";
   if (t.fontSpecimen) return basename(t.fontSpecimen.path);
   const d = t.open[0];
   const name = d ? (ctx.titles.get(d.path) ?? stem(d.path)) : "";
@@ -46,7 +47,9 @@ const SPLIT_KEY = "splitRatio";
 
 /** Closes a tab after saving its sheets with changes. */
 export const closeTab = async (ctx: Ctx, pane: number, index: number) => {
-  const docs = closeTarget(ctx.store.get(), pane, index);
+  const state = ctx.store.get();
+  if (state.panes[pane]?.tabs[index]?.library && ctx.view.canCloseLibrary?.() === false) return;
+  const docs = closeTarget(state, pane, index);
   if (docs.length) await ctx.save(docs.map((d) => d.path));
   ctx.store.dispatch({ type: "closeTab", pane, index });
 };
@@ -70,6 +73,11 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       if (t.diff) {
         view.el.classList.add("diff-tab");
         view.el.append(h(`<div class="dhead"></div>`), h(`<div class="dbody"></div>`));
+        return view;
+      }
+      if (t.library) {
+        view.el.classList.add("library-tab");
+        view.cleanup = ctx.view.libraryTab?.(view.el);
         return view;
       }
       if (t.fontSpecimen) {

@@ -1,0 +1,561 @@
+// The app-wide library and copy inspection (Aleph ADR 0136).
+import { invoke } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { api } from "./api.ts";
+import { esc } from "./esc.ts";
+import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
+import { libSubdir, freeName } from "./library.ts";
+import {
+  initialLibraryViewState, libraryEntryKey, matchesLibraryEntry,
+  type LibraryCatalog, type LibraryEntry, type LibraryViewState,
+} from "./library-view-model.ts";
+import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
+import type { LoadResult } from "./plugins/host.ts";
+import { basename } from "./path.ts";
+import "./library-view.css";
+
+export { initialLibraryViewState, type LibraryViewState } from "./library-view-model.ts";
+export type LibraryFont = { origin: string; path: string; language: string; text: string };
+export type LibraryViewOptions = {
+  initial?: LibraryViewState;
+  onDetach?: () => void;
+  onAttach?: () => void;
+  onOpenFile?: (path: string) => void;
+  onFontSpecimen?: (font: LibraryFont) => void;
+  onSampleChange?: (font: LibraryFont) => void;
+  onPluginReload?: () => void;
+  onAssetsChanged?: () => void;
+  onBusy?: (busy: boolean) => void;
+  onChange?: () => void;
+};
+
+type Plan = {
+  target: string;
+  revision: string;
+  changes: {path: string; state: "same" | "changed" | "absent" | "manifest"; manifest: string | null}[];
+  license_missing: boolean;
+  overwrite: boolean;
+};
+
+type Inspection = { target: string; plan?: Plan; error?: string };
+
+const states = { same: "同じ内容", changed: "中身が違う", absent: "未配置", manifest: "宣言を追加" };
+const option = (value: string, label: string) => `<option value="${esc(value)}">${esc(label)}</option>`;
+const displayPath = (path: string | null, fallback: string) => path ? basename(path) : fallback;
+const origin = (item: LibraryEntry, catalog: LibraryCatalog) => item.project ?? item.workspace ?? catalog.shared ?? "";
+const owner = (item: LibraryEntry) => item.kind === "aleph" ? "Aleph 本体" : item.shared ? "共有ライブラリ"
+  : item.project && item.workspace ? `${basename(item.workspace)} / ${basename(item.project)}` : displayPath(item.workspace, "ワークスペース");
+
+export function mountLibraryView(
+  root: HTMLElement,
+  options: LibraryViewOptions,
+): { snapshot: () => LibraryViewState; restore: (state: LibraryViewState) => void; destroy: () => void } {
+  const doc = root.ownerDocument;
+  let state = structuredClone(options.initial ?? initialLibraryViewState());
+  let catalog: LibraryCatalog = { projects: [], shared: null, items: [], errors: [], workspaces: [] };
+  let pluginStatuses: LoadResult[] = [];
+  let approvals: PluginApprovalDecision[] = [];
+  let inventoryEpoch = 0, detailEpoch = 0;
+  let note = "";
+  let loading = true;
+  let mounted = true;
+  let busy = false;
+  let inspectDialog: HTMLDialogElement | null = null;
+  let font: FontFace | undefined;
+  let fontEpoch = 0;
+  const cleanup: (() => void)[] = [];
+  let watcher: ReturnType<typeof setTimeout> | undefined;
+  let shown: LibraryEntry[] = [];
+  let serial = 0;
+  root.classList.add("resource-library");
+  root.innerHTML = `<header class="resource-library-head">
+      <div><h2>ライブラリ</h2><div class="resource-library-actions">
+        ${options.onDetach ? '<button type="button" data-act="detach">別ウィンドウで開く</button>' : ""}
+        ${options.onAttach ? '<button type="button" data-act="attach">タブに戻す</button>' : ""}
+      </div></div>
+      <div class="resource-library-filters">
+        <select data-library-scope aria-label="検索範囲"></select>
+        <input type="search" data-library-query aria-label="ライブラリを検索" placeholder="名前・パス・プロジェクトで検索">
+        <button type="button" data-act="refresh">更新</button>
+      </div>
+      <div class="resource-library-kinds" aria-label="ファイルの種類">
+        <button type="button" data-kind="emet">Emet</button>
+        <button type="button" data-kind="plugin">プラグイン</button>
+        <button type="button" data-kind="font">フォント</button>
+      </div>
+    </header>
+    <div class="resource-library-layout">
+      <section class="resource-library-catalog" aria-label="一覧">
+        <div class="resource-library-toolbar"><span data-library-count></span>
+          <div data-library-plugin-tools><select data-library-plugin-kind aria-label="プラグインの種類">
+            <option value="all">すべて</option><option value="aleph">Aleph 用</option><option value="golem">Golem 用</option>
+          </select> <button type="button" data-act="install-plugin">Aleph 用を追加…</button></div>
+        </div>
+        <div data-library-rows></div>
+        <div class="resource-library-drop">共有ライブラリに追加するファイルをドロップ</div>
+        <div class="resource-library-folder"><span data-library-location></span>
+          <button type="button" data-act="pick-library">選ぶ…</button> <button type="button" data-act="make-library">作る…</button></div>
+        <p data-library-note role="status" aria-live="polite"></p>
+      </section>
+      <section data-library-detail class="resource-library-detail" aria-label="詳細"></section>
+    </div>`;
+  const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const scope = q<HTMLSelectElement>("[data-library-scope]");
+  const query = q<HTMLInputElement>("[data-library-query]");
+  const pluginKind = q<HTMLSelectElement>("[data-library-plugin-kind]");
+  const detail = q<HTMLElement>("[data-library-detail]");
+
+  function publish() { options.onChange?.(); }
+
+  function message(text: string) {
+    note = text;
+    q("[data-library-note]").textContent = text;
+  }
+
+  function setBusy(value: boolean) {
+    if (busy === value) return;
+    busy = value;
+    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach]").forEach(el => {el.disabled = value;});
+    options.onBusy?.(value);
+  }
+
+  function controls() {
+    scope.innerHTML = [
+      option("all", "Aleph 全体"),
+      option("common", "Aleph 共通"),
+      ...catalog.workspaces.map(path => option("workspace:" + path, basename(path))),
+      ...catalog.projects.map(project => option("project:" + project.path, `${basename(project.workspace)} / ${basename(project.path)}`)),
+    ].join("");
+    scope.value = [...scope.options].some(o => o.value === state.scope) ? state.scope : "all";
+    query.value = state.query;
+    pluginKind.value = state.pluginKind;
+    root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.kind === state.kind));
+    });
+    q("[data-library-plugin-tools]").hidden = state.kind !== "plugin";
+    q("[data-library-location]").textContent = catalog.shared || "共有ライブラリは未設定";
+  }
+
+  function assetStatus(item: LibraryEntry) {
+    if (item.kind === "aleph") {
+      const host = pluginStatuses.find(status => status.name === item.name);
+      return item.disabled ? "無効" : host?.state === "failed" ? "読めません" : host?.state === "ok" ? "読み込み済み" : "有効";
+    }
+    if (item.kind === "golem") return item.declaration ? item.copyable ? "配置済み・宣言済み" : "宣言あり" : item.shared ? "共有用" : "未宣言";
+    return "";
+  }
+
+  function drawRows(reset = true) {
+    shown = catalog.items.filter(item => matchesLibraryEntry(item, state));
+    const active = shown.find(item => libraryEntryKey(item) === state.selected);
+    if (!active && state.selected !== null && !loading) {
+      state.selected = null;
+      state.targets = [];
+    }
+    q("[data-library-count]").textContent = loading ? "読んでいます…" : shown.length + " 件";
+    const rows = shown.map((item, i) => `<button type="button" class="resource-library-row" data-entry="${i}"
+      aria-pressed="${libraryEntryKey(item) === state.selected}">
+      <span><strong>${esc(item.name)}</strong><small>${esc(item.relative)}</small></span>
+      <span>${esc(owner(item))}</span><small>${esc(assetStatus(item))}</small></button>`).join("");
+    const errors = catalog.errors.length ? `<details class="resource-library-error"><summary>読み込めない範囲が ${catalog.errors.length} 件あります</summary>
+      <ul>${catalog.errors.map(error => "<li>" + esc(error) + "</li>").join("")}</ul></details>` : "";
+    q("[data-library-rows]").innerHTML = errors + (rows ? `<div class="resource-library-row resource-library-columns"><span>名前・パス</span><span>所属</span><span>状態</span></div>${rows}` : loading ? "" : "<p>一致する項目はありません。</p>");
+    if (reset) drawDetail(active);
+  }
+
+  function updateSample(item: LibraryEntry, lang: SpecimenLanguage, text: string) {
+    const base = origin(item, catalog);
+    state.samples[base] = { language: lang, text };
+    const sample = detail.querySelector<HTMLElement>("[data-library-specimen-text]");
+    if (sample) { sample.lang = lang; sample.textContent = text; }
+    const expanded = inspectDialog?.querySelector<HTMLElement>("[data-library-expanded-text]");
+    if (expanded) { expanded.lang = lang; expanded.textContent = text; }
+    options.onSampleChange?.({ origin: base, path: item.relative, language: lang, text });
+    publish();
+  }
+
+  function fontSample(item: LibraryEntry): SpecimenSample {
+    const base = origin(item, catalog);
+    const language = specimenLanguage(catalog.projects.find(p => p.path === item.project)?.language ?? null);
+    return state.samples[base] ?? { language, text: defaultSample(language) };
+  }
+
+  function drawFont(item: LibraryEntry) {
+    const sample = fontSample(item);
+    const pane = detail.querySelector<HTMLElement>("[data-library-font]")!;
+    pane.innerHTML = `<h4>フォント見本</h4>
+      <label>言語 <select aria-label="見本の言語" data-library-language>${Object.entries(specimenLanguages).map(([id,[label]]) => option(id,label)).join("")}</select></label>
+      <button type="button" data-act="reset-font">既定に戻す</button>
+      <label class="resource-library-sample-label">見本文字列<textarea spellcheck="false" rows="3" data-library-sample></textarea></label>
+      <p data-library-font-status role="status">フォントを読み込んでいます…</p>
+      <div class="resource-library-sample" data-library-specimen-text dir="auto" hidden></div>
+      <small>収録されていない文字は代替フォントで表示されます。</small>
+      <div><button type="button" data-act="expand-font">大きく表示</button></div>`;
+    const input = pane.querySelector<HTMLTextAreaElement>("textarea")!;
+    const language = pane.querySelector<HTMLSelectElement>("select")!;
+    const preview = pane.querySelector<HTMLElement>("[data-library-specimen-text]")!;
+    const status = pane.querySelector<HTMLElement>("[data-library-font-status]")!;
+    input.value = sample.text;
+    preview.textContent = sample.text;
+    preview.lang = sample.language;
+    language.value = sample.language;
+    input.oninput = () => updateSample(item, language.value as SpecimenLanguage, input.value);
+    language.onchange = () => {
+      input.value = defaultSample(language.value as SpecimenLanguage);
+      updateSample(item, language.value as SpecimenLanguage, input.value);
+    };
+    const epoch = fontEpoch;
+    void api.readBytes(item.path).then(async bytes => {
+      if (epoch !== fontEpoch) return;
+      const family = "aleph-library-" + (++serial) + "-" + Date.now();
+      const face = await new FontFace(family, bytes).load();
+      if (epoch !== fontEpoch) return;
+      font = face;
+      doc.fonts.add(face);
+      preview.style.fontFamily = family;
+      status.hidden = true;
+      preview.hidden = false;
+    }).catch(() => { if (epoch === fontEpoch) status.textContent = "このフォントを読み込めませんでした。"; });
+  }
+
+  function drawDetail(item: LibraryEntry | undefined) {
+    detailEpoch++;
+    fontEpoch++;
+    if (font) { doc.fonts.delete(font); font = undefined; }
+    if (!item) { detail.innerHTML = "<p>項目を選択してください。</p>"; return; }
+    const epoch = detailEpoch;
+    const base = `<header><h3>${esc(item.name)}</h3><p>${esc(owner(item))}</p><code>${esc(item.relative)}</code></header>`;
+    if (item.kind === "aleph") {
+      const host = pluginStatuses.find(status => status.name === item.name);
+      const entries = approvals.filter(a => a.name === item.name);
+      detail.innerHTML = base + `<h4>アプリでの状態</h4><p>${esc(assetStatus(item))}${host?.error ? " — " + esc(host.error) : ""}</p>
+        <button type="button" data-act="toggle-plugin">${item.disabled ? "有効にする" : "無効にする"}</button>
+        <button type="button" data-act="reload-plugin">読み直す</button>
+        <h4>権限</h4>${entries.length ? entries.map((a, i) => `<div class="resource-library-approval">
+          <span>${esc(a.action)} — ${a.allowed ? "許可" : "拒否"}<small>${esc(a.path)}</small></span>
+          <button type="button" data-revoke="${i}">取り消す</button></div>`).join("") : "<p>この起動中の承認はありません。</p>"}`;
+      detail.querySelectorAll<HTMLButtonElement>("[data-revoke]").forEach(button => { button.onclick = () => {
+        const entry = entries[Number(button.dataset.revoke)];
+        if (entry) void act(async () => { await api.pluginApprovalForget(entry.id); await refreshApprovals(true); });
+      }; });
+      return;
+    }
+    const declaration = item.declaration ? `<div class="resource-library-declaration"><h4>プラグインの宣言</h4>
+      <code>${esc(item.declaration.name)} — ${esc(item.declaration.reference)}</code>
+      <button type="button" data-act="open-declaration">宣言を開く</button></div>` : "";
+    const open = item.kind === "emet" ? '<button type="button" data-act="open-file">エディタで開く</button>'
+      : item.copyable ? '<button type="button" data-act="reveal-file">Finder で表示</button>' : "";
+    detail.innerHTML = base + `<div class="resource-library-actions">${open}</div>${declaration}
+      ${item.kind === "font" ? '<div data-library-font></div><section data-library-license><h4>ライセンス</h4><p>確認中…</p></section>' : ""}
+      ${item.copyable ? '<section data-library-copy></section>' : ""}`;
+    if (item.kind === "font") {
+      drawFont(item);
+      void drawLicenses(item, epoch);
+    }
+    if (item.copyable) void inspect(item, detailEpoch);
+  }
+
+  async function drawLicenses(item: LibraryEntry, epoch: number) {
+    const section = detail.querySelector<HTMLElement>("[data-library-license]")!;
+    try {
+      const paths = await invoke<string[]>("library_font_licenses", { source: item.path });
+      if (epoch !== detailEpoch) return;
+      section.lastElementChild?.remove();
+      if (!paths.length) {
+        section.insertAdjacentHTML("beforeend", "<p>対応するファイルを確認できません。</p>");
+        return;
+      }
+      for (const path of paths) {
+        const button = doc.createElement("button");
+        button.type = "button";
+        button.textContent = basename(path);
+        button.title = "Finder で表示";
+        button.onclick = () => void act(() => api.revealPath(path));
+        section.append(button);
+      }
+    } catch {
+      if (epoch === detailEpoch) section.lastElementChild!.textContent = "ライセンスを読み込めませんでした。";
+    }
+  }
+
+  function targetName(path: string) {
+    if (path === catalog.shared) return "共有ライブラリ";
+    const project = catalog.projects.find(p => p.path === path);
+    return project ? `${basename(project.workspace)} / ${basename(path)}` : path;
+  }
+
+  function drawTargets(container: HTMLElement, results: Inspection[], working: boolean) {
+    container.innerHTML = `<h4>コピー先を選択</h4>${results.map(({ target, plan, error }, i) => {
+      const change = plan?.changes[0];
+      const enabled = plan?.changes.some(c => c.state !== "same") === true;
+      const hasDeclaration = plan?.changes.some(c => c.manifest);
+      const description = error ? "確認できません" : !change ? "確認中" : states[change.state];
+      return `<label class="resource-library-target" title="${esc(error ?? target)}">
+        <input type="checkbox" data-target="${i}" ${enabled ? "" : "disabled"} ${enabled && state.targets.includes(target) ? "checked" : ""}>
+        <span>${esc(targetName(target))}<small>${esc(description)}${hasDeclaration ? "・宣言を追加" : ""}</small>
+        ${error ? '<small class="resource-library-error">' + esc(error) + "</small>" : ""}</span></label>`;
+    }).join("") || "<p>配置先にできるプロジェクトがありません。</p>"}
+    <button type="button" data-copy-plan disabled>コピー内容を確認…</button>`;
+    const submit = container.querySelector<HTMLButtonElement>("[data-copy-plan]")!;
+    const ready = () => results.filter(x => x.plan && x.plan.changes.some(c => c.state !== "same") && state.targets.includes(x.target));
+    submit.disabled = working || !ready().length;
+    container.querySelectorAll<HTMLInputElement>("[data-target]").forEach(checkbox => { checkbox.onchange = () => {
+      const target = results[Number(checkbox.dataset.target)].target;
+      state.targets = state.targets.filter(value => value !== target);
+      if (checkbox.checked) state.targets.push(target);
+      submit.disabled = working || !ready().length;
+      publish();
+    }; });
+    submit.onclick = () => {
+      const item = shown.find(row => libraryEntryKey(row) === state.selected);
+      if (item) confirmCopy(item, ready().map(x => x.plan!));
+    };
+  }
+
+  async function inspect(item: LibraryEntry, epoch: number) {
+    const container = detail.querySelector<HTMLElement>("[data-library-copy]");
+    if (!container) return;
+    const folder = { emet: "functions", font: "fonts", golem: "plugins", aleph: "" }[item.kind];
+    const targets = [...(catalog.shared ? [catalog.shared] : []), ...catalog.projects.map(p => p.path)]
+      .filter(target => target + "/" + folder + "/" + item.name !== item.path);
+    const results: Inspection[] = [...new Set(targets)].map(target => ({ target }));
+    drawTargets(container, results, true);
+    let cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(results.length, 4) }, async () => {
+      while (epoch === detailEpoch && mounted && cursor < results.length) {
+        const row = results[cursor++];
+        try { row.plan = await invoke<Plan>("library_plan", { source: item.path, target: row.target }); }
+        catch (error) { row.error = String(error); }
+      }
+    }));
+    if (mounted && epoch === detailEpoch) drawTargets(container, results, false);
+  }
+
+  function showDialog(content: string) {
+    inspectDialog?.close();
+    const dialog = doc.createElement("dialog");
+    dialog.className = "resource-library-dialog";
+    dialog.innerHTML = content;
+    root.append(dialog);
+    inspectDialog = dialog;
+    setBusy(true);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (inspectDialog === dialog) { inspectDialog = null; setBusy(false); }
+    });
+    dialog.showModal();
+    return dialog;
+  }
+
+  function confirmCopy(item: LibraryEntry, plans: Plan[]) {
+    if (!plans.length) return;
+    const dialog = showDialog(`<h3>コピー内容の確認</h3><p>コピー元　${esc(item.path)}</p>
+      <div class="resource-library-plan">${plans.map(plan => `<section><h4>${esc(targetName(plan.target))}</h4>
+        <ul>${plan.changes.map(c => `<li><code>${esc(c.path)}</code><span>${c.state === "manifest" ? "宣言を追加 " + esc(c.manifest ?? "")
+          : c.state === "changed" ? "上書き" : c.state === "absent" ? "新規追加" : "変更なし"}</span></li>`).join("")}</ul>
+        ${plan.license_missing ? '<p>対応するフォントのライセンスを確認できません。</p>' : ""}</section>`).join("")}</div>
+      <p data-copy-results role="status"></p>
+      <div class="resource-library-actions"><button type="button" data-close-dialog>キャンセル</button>
+        <button type="button" data-apply-plan>適用する</button></div>`);
+    const cancel = dialog.querySelector<HTMLButtonElement>("[data-close-dialog]")!;
+    const apply = dialog.querySelector<HTMLButtonElement>("[data-apply-plan]")!;
+    const results = dialog.querySelector<HTMLElement>("[data-copy-results]")!;
+    cancel.onclick = () => dialog.close();
+    apply.onclick = async () => {
+      apply.disabled = cancel.disabled = true;
+      const prevent = (event: Event) => event.preventDefault();
+      dialog.addEventListener("cancel", prevent);
+      const outcome: string[] = [];
+      let changed = false;
+      for (const plan of plans) {
+        try {
+          await invoke("library_apply", { source: item.path, target: plan.target, revision: plan.revision, overwrite: plan.overwrite });
+          outcome.push(targetName(plan.target) + "：完了");
+          changed = true;
+        } catch (error) { outcome.push(targetName(plan.target) + "：" + String(error)); }
+        results.textContent = outcome.join("\n");
+      }
+      cancel.textContent = "閉じる";
+      cancel.disabled = false;
+      dialog.removeEventListener("cancel", prevent);
+      if (changed) options.onAssetsChanged?.();
+      await load();
+    };
+  }
+
+  function expandFont(item: LibraryEntry) {
+    const sample = fontSample(item);
+    if (options.onFontSpecimen) {
+      options.onFontSpecimen({ origin: origin(item, catalog), path: item.relative, ...sample });
+      return;
+    }
+    const dialog = showDialog(`<h3>${esc(item.name)}</h3><label>見本文字列<textarea rows="3"></textarea></label>
+      <div class="resource-library-sample resource-library-expanded" data-library-expanded-text dir="auto"></div>
+      <button type="button" data-close-dialog>閉じる</button>`);
+    const field = dialog.querySelector("textarea")!;
+    const preview = dialog.querySelector<HTMLElement>("[data-library-expanded-text]")!;
+    field.value = preview.textContent = sample.text;
+    preview.lang = sample.language;
+    if (font) preview.style.fontFamily = font.family;
+    field.oninput = () => {
+      const entry = detail.querySelector<HTMLTextAreaElement>("[data-library-sample]");
+      if (entry) entry.value = field.value;
+      updateSample(item, sample.language, field.value);
+    };
+    dialog.querySelector<HTMLButtonElement>("[data-close-dialog]")!.onclick = () => dialog.close();
+  }
+
+  async function refreshApprovals(draw: boolean) {
+    approvals = await api.pluginApprovalList().catch(() => []);
+    if (mounted && draw && state.kind === "plugin") drawRows();
+  }
+
+  async function load() {
+    const epoch = ++inventoryEpoch;
+    try {
+      const next = await invoke<LibraryCatalog>("library_inventory");
+      if (!mounted || epoch !== inventoryEpoch) return;
+      catalog = next;
+    } catch (error) {
+      if (!mounted || epoch !== inventoryEpoch) return;
+      catalog = { ...catalog, errors: [String(error)] };
+    }
+    if (!mounted || epoch !== inventoryEpoch) return;
+    loading = false;
+    controls();
+    drawRows();
+    if (note) message(note);
+  }
+
+  async function act(operation: () => Promise<void>, writes = false) {
+    if (writes && busy) return;
+    if (writes) setBusy(true);
+    try { await operation(); }
+    catch (error) { message(String(error)); }
+    finally { if (writes) setBusy(false); }
+  }
+
+  const onClick = (event: MouseEvent) => {
+    const element = (event.target as HTMLElement).closest<HTMLElement>("[data-entry],[data-act],[data-kind]");
+    if (!element) return;
+    if (element.dataset.entry !== undefined) {
+      const row = shown[Number(element.dataset.entry)];
+      if (row && libraryEntryKey(row) !== state.selected) {
+        state.selected = libraryEntryKey(row);
+        state.targets = [];
+        drawRows();
+        root.querySelector<HTMLButtonElement>('[aria-pressed="true"][data-entry]')?.focus();
+        publish();
+      }
+      return;
+    }
+    if (element.dataset.kind) {
+      state.kind = element.dataset.kind as LibraryViewState["kind"];
+      controls();
+      drawRows();
+      publish();
+      return;
+    }
+    const item = shown.find(row => libraryEntryKey(row) === state.selected);
+    switch (element.dataset.act) {
+      case "detach": if (!busy) options.onDetach?.(); break;
+      case "attach": if (!busy) options.onAttach?.(); break;
+      case "refresh": void load(); break;
+      case "open-file": if (item) options.onOpenFile?.(item.path); break;
+      case "open-declaration": if (item?.declaration) options.onOpenFile?.(item.declaration.manifest); break;
+      case "reveal-file": if (item) void act(() => api.revealPath(item.path)); break;
+      case "reset-font": detail.querySelector("select")?.dispatchEvent(new Event("change")); break;
+      case "expand-font": if (item?.kind === "font") expandFont(item); break;
+      case "pick-library":
+      case "make-library":
+        void act(async () => {
+          if (await api.chooseLibrary(element.dataset.act === "make-library")) { options.onAssetsChanged?.(); await load(); }
+        }, true); break;
+      case "install-plugin":
+        void act(async () => {
+          if (await api.installPlugin()) { options.onPluginReload?.(); options.onAssetsChanged?.(); await load(); }
+        }, true); break;
+      case "reload-plugin": options.onPluginReload?.(); void load(); break;
+      case "toggle-plugin":
+        if (item?.kind === "aleph") void act(async () => {
+          await invoke("library_set_plugin_enabled", { name: item.name, enabled: item.disabled });
+          options.onPluginReload?.();
+          await load();
+        }, true);
+        break;
+    }
+  };
+
+  const filters = () => {
+    state.scope = scope.value;
+    state.query = query.value;
+    state.pluginKind = pluginKind.value as LibraryViewState["pluginKind"];
+    drawRows();
+    publish();
+  };
+  root.addEventListener("click", onClick);
+  scope.onchange = pluginKind.onchange = query.oninput = filters;
+
+  function waitFor(off: Promise<() => void>) {
+    void off.then(stop => { if (mounted) cleanup.push(stop); else stop(); }).catch(() => { /* when previewing without Tauri */ });
+  }
+
+  waitFor(listen("aleph:fs", () => {
+    if (watcher !== undefined) clearTimeout(watcher);
+    watcher = setTimeout(() => { if (mounted) void load(); }, 220);
+  }));
+  waitFor(listen("plugin-approval-changed", () => void refreshApprovals(true)));
+  waitFor(listen<LoadResult[]>("aleph:library-plugin-status", event => {
+    pluginStatuses = event.payload;
+    if (mounted && state.kind === "plugin") drawRows();
+  }).then(off => {
+    void emitTo("main", "aleph:library-plugin-status-request").catch(() => {});
+    return off;
+  }));
+  waitFor(getCurrentWebview().onDragDropEvent(event => {
+    const payload = event.payload;
+    if (payload.type !== "drop") return;
+    const ratio = doc.defaultView?.devicePixelRatio ?? 1;
+    const at = doc.elementFromPoint(payload.position.x / ratio, payload.position.y / ratio);
+    if (!at || !root.contains(at) || !at.closest(".resource-library-drop")) return;
+    void act(async () => {
+      if (!catalog.shared) { message("先に共有ライブラリを設定してください。"); return; }
+      let copied = 0;
+      const errors: string[] = [];
+      for (const path of payload.paths) {
+        const kind = libSubdir(path);
+        if (!kind) { errors.push("対象外：" + basename(path)); continue; }
+        const directory = catalog.shared + "/" + kind;
+        try {
+          const name = await freeName({ exists: api.exists } as Parameters<typeof freeName>[0], directory, basename(path));
+          await api.copyFile(path, directory + "/" + name, catalog.shared);
+          copied++;
+        } catch (error) { errors.push(basename(path) + "：" + String(error)); }
+      }
+      if (copied) options.onAssetsChanged?.();
+      message([`${copied} 件を共有ライブラリに追加しました。`, ...errors].join("\n"));
+      await load();
+    }, true);
+  }));
+  controls();
+  drawRows();
+  void load();
+  void refreshApprovals(false);
+  return {
+    snapshot: () => structuredClone(state),
+    restore: next => { state = structuredClone(next); controls(); drawRows(); },
+    destroy: () => {
+      mounted = false;
+      detailEpoch++;
+      fontEpoch++;
+      if (watcher !== undefined) clearTimeout(watcher);
+      for (const stop of cleanup) stop();
+      if (font) doc.fonts.delete(font);
+      if (inspectDialog?.open) inspectDialog.close();
+      root.removeEventListener("click", onClick);
+      root.classList.remove("resource-library");
+      root.replaceChildren();
+    },
+  };
+}

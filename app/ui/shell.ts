@@ -25,7 +25,7 @@ const RIBBON: [SidebarPanelId | "plot" | "diff", string, string][] = [
   ["diff", "git-compare", "差分"],
   ["plot", "table-2", "プロット"],
   ["diagnostics", "list-checks", "診断（check、lint、preflight）"],
-  ["library", "library-big", "共有ライブラリ（すべてのプロジェクト）"],
+  ["library", "library-big", "ライブラリ"],
   ["fonts", "type", "フォント見本"],
   ["trash", "trash-2", "ゴミ箱"],
 ];
@@ -58,7 +58,7 @@ export const ribbonHtml = () => `
 
 /** The command whose check an item uses: the plot's and the diff's, and the sidebar's panels that have one. */
 const ribbonCommand = (ctx: Ctx, k: RibbonId) => {
-  const id = k === "plot" ? "view.plot" : k === "diff" ? "view.diff" : `view.sidebar.${k}`;
+  const id = k === "plot" ? "view.plot" : k === "diff" ? "view.diff" : k === "library" ? "view.library" : `view.sidebar.${k}`;
   return ctx.commands.find((c) => c.id === id);
 };
 
@@ -71,7 +71,10 @@ export const ribbonItem = (k: RibbonId, s: State, ctx: Ctx): { selected: boolean
   const c = ribbonCommand(ctx, k);
   // a panel without a command is always enabled; the plot and the diff without theirs are not
   const disabled = c ? !c.when(s) : k === "plot" || k === "diff";
-  const selected = !disabled && ((s.showSidebar && k === s.sidebarPanel) || (k === "plot" && s.plot !== null) || (k === "diff" && diffSelected(s)));
+  const pane = s.panes[s.pane];
+  const selected = !disabled && (k === "library"
+    ? !!pane.tabs[pane.active]?.library
+    : (s.showSidebar && k === s.sidebarPanel) || (k === "plot" && s.plot !== null) || (k === "diff" && diffSelected(s)));
   const reason = disabled && k === "plot" ? plotReason(ctx.plotGate?.availability(s) ?? { kind: "noTarget" }) : null;
   return { selected, disabled, title: reason ? `${label}（${reason}）` : label };
 };
@@ -81,8 +84,7 @@ const pressRibbon = (ctx: Ctx, t: HTMLElement) => {
   if (t.dataset.settings !== undefined) return void openSettingsDialog(ctx);
   const k = t.dataset.rib as RibbonId | undefined;
   if (!k || (t as HTMLButtonElement).disabled) return;
-  if (k === "plot" || k === "diff") {
-    // the diff tab, through its command (docs/adr/0088); the plot, through view.plot (docs/adr/0098)
+  if (k === "plot" || k === "diff" || k === "library") {
     const c = ribbonCommand(ctx, k);
     if (c && c.when(ctx.store.get())) void runCommand(ctx, c);
     return;
