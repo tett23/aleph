@@ -151,6 +151,11 @@ git config core.hooksPath .githooks
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made.
 
+To try the Canvas editor in a disposable development profile, install the Rust
+`wasm32-unknown-unknown` target and put `golem` on PATH, then run
+`sh scripts/dev-canvas.sh`. Set `ALEPH_CANVAS_BENCHMARK=1` to compare first-edit
+latency with the current editor in both writing directions.
+
 ## License
 
 [MIT](LICENSE)

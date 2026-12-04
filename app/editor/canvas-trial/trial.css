@@ -1,0 +1,23 @@
+.canvas-trial { position: relative; width: 100%; height: 100%; color: var(--text); }
+.canvas-trial .scroller { position: absolute; inset: 0; overflow: auto; }
+.canvas-trial .spacer { position: absolute; top: 0; left: 0; pointer-events: none; }
+.canvas-trial canvas { display: block; position: sticky; top: 0; left: 0; width: 100%; height: 100%; background: var(--bg); }
+.canvas-trial textarea { position: absolute; width: 24px; height: 24px; opacity: .02; padding: 0; border: 0; resize: none; pointer-events: none; font: 20px var(--body); }
+.canvas-trial textarea.composing { opacity: 1; width: 7em; height: 1.5em; }
+.canvas-trial textarea.composing[style*="vertical-rl"] { width: 1.5em; height: 7em; }
+.canvas-trial-menu { padding: 4px; }
+.canvas-trial-menu button { font: inherit; }
+.canvas-trial-menu { display: grid; gap: 2px; min-width: 140px; }
+.canvas-trial-menu[hidden] { display: none; }
+.canvas-trial-menu button { text-align: start; border: 0; background: transparent; color: var(--text); border-radius: 4px; padding: 4px 8px; }
+.canvas-trial-menu button:disabled { color: var(--faint); }
+.canvas-trial-menu button:focus-visible, .canvas-trial-menu button:not(:disabled):hover { background: var(--sel); }
+.canvas-decorations { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.canvas-gutter-row { inset: auto; }
+.canvas-decorations.vertical .canvas-gutter-row, .canvas-decorations.vertical .canvas-page-break { writing-mode: vertical-rl; }
+.canvas-gutter-row button { pointer-events: auto; cursor: pointer; padding: 0; }
+.canvas-gutter-row .chg-add, .canvas-gutter-row .chg-mod, .canvas-gutter-row .dg { border: 0; }
+.canvas-gutter-row .chg-del { border-block: 4px solid transparent; border-inline-start: 5px solid var(--del); border-inline-end: 0; }
+.canvas-page-break { position: absolute; white-space: nowrap; overflow: hidden; }
+.canvas-trial .scroller { overflow-anchor: none; }
+.canvas-gutter-row .dg-slot:has(.dg), .canvas-gutter-row .chg-slot:has(.chg) { pointer-events: auto; }

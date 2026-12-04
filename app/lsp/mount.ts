@@ -35,6 +35,19 @@ const diagnostics = new Map<string, LspDiagnostic[]>();
 const tokens = new Map<string, { version: number; ranges: TokenRange[] }>();
 const views = new Map<string, TextEditor>();
 
+const canvasTokens = new Set<(path: string) => void>();
+
+export const subscribeSemanticTokens = (listener: (path: string) => void) => {
+  canvasTokens.add(listener);
+  return () => { canvasTokens.delete(listener); };
+};
+
+export const semanticTokensFor = (path: string, text: string) => {
+  const tk = tokens.get(path);
+  const state = synced.get(path);
+  return tk && state && tk.version === state.version && text === state.text ? tk.ranges : undefined;
+};
+
 const lspDoc = (d: Doc) => !!d.project && LSP_KINDS.includes(d.kind);
 const renameDoc = (d: Doc) => !!d.project && ["toml", "md", "csv"].includes(d.kind);
 const languageId = (path: string) => (path.endsWith(".emet") ? "emet" : "golem");
@@ -116,6 +129,7 @@ const requestTokens = async (c: Client, path: string) => {
   if (!r || synced.get(path) !== s || s.version !== version || clients.get(s.project) !== c) return;
   tokens.set(path, { version, ranges: tokenRanges(s.text, decodeSemanticTokens(r.data, legend), path.endsWith(".emet") ? "emet" : "gm") });
   paint(path);
+  canvasTokens.forEach(listener => listener(path));
 };
 
 /** Sends a pending change now (before formatting, completion and hover). */
@@ -150,6 +164,7 @@ const sync = (ctx: Ctx, s: State, prev: State | null) => {
     synced.delete(path);
     diagnostics.delete(path);
     tokens.delete(path);
+    canvasTokens.forEach(listener => listener(path));
     const view = views.get(path);
     view?.setLayer("st", []);
     view?.setFallbackColors(true);

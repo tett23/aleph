@@ -1,0 +1,542 @@
+import { arrowMove, wordMove } from "./navigation.ts";
+import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
+
+type SelectionRange = { anchor: number; head: number };
+type Position = { x: number; y: number; offset: number };
+type Rectangle = { x: number; y: number; width: number; height: number };
+type DrawLine = { page: boolean; x: number; y: number; stops: Position[]; glyphs: Glyph[] };
+export type Frame = {
+  vertical: boolean;
+  width: number;
+  height: number;
+  totalLines: number;
+  scrollX: number | null;
+  scrollY: number | null;
+  measuredSegments: number | null;
+  lines: DrawLine[];
+  selectionRects: Rectangle[];
+  caret: Position | null;
+};
+type State = { text: string; selection: SelectionRange; revision: number; vertical: boolean; composing: boolean };
+type StateReply = Omit<State, "text"> & { text?: string };
+export type View = Rectangle & { affinity: number | null; from_right?: number };
+type EditorOptions = { vertical: boolean; inline_limit: number; strict: boolean; hanging: boolean; font_size: number; line_step: number; block_tail: number };
+export type Typography = { fontSize: number; lineStep: number; chars: number; family: string };
+export type ContextSelection = State & { x: number; y: number };
+export type HostEdit = { from: number; to: number; insert: string };
+
+type CoreExports = WebAssembly.Exports & {
+  memory: WebAssembly.Memory;
+  request_buffer(length: number): number;
+  response_buffer(): number;
+  dispatch(): number;
+  hit_test(x: number, y: number, w: number): number;
+};
+
+export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
+  const { instance } = await WebAssembly.instantiate(bytes);
+  const core = instance.exports as CoreExports;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+
+  function request<T>(op: string, fields: Record<string, unknown> = {}): T {
+    const data = encoder.encode(JSON.stringify({ op, ...fields }));
+    const address = core.request_buffer(data.byteLength);
+    new Uint8Array(core.memory.buffer, address, data.byteLength).set(data);
+    const size = core.dispatch();
+    const response = decoder.decode(new Uint8Array(core.memory.buffer, core.response_buffer(), size));
+    const value = JSON.parse(response);
+    if (value?.error) throw new Error(value.error);
+    return value as T;
+  }
+  return { request, hitTest: core.hit_test };
+}
+
+export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnType<typeof loadCore>>, initial: string, typography: Typography,
+  initialView: { vertical: boolean; breaks: number[] },
+  callbacks: {
+    onChange(text: string): void;
+    onContextMenu(snapshot: ContextSelection): void;
+    onFocus(): void;
+    onCaret(offset: number): void;
+    onSave(): void;
+    paintDecorations(frame: Frame, port: View): void;
+    glyphStyle(offset: number, theme: CSSStyleDeclaration): { font?: string; color?: string };
+  }) {
+  const canvas = container.querySelector("canvas")!;
+  const input = container.querySelector("textarea")!;
+  const scroller = container.querySelector<HTMLElement>(".scroller")!;
+  const spacer = container.querySelector<HTMLElement>(".spacer")!;
+  const ctx = canvas.getContext("2d")!;
+  const makeRuns = createTextRuns(ctx);
+  const options: EditorOptions = {
+    vertical: initialView.vertical,
+    inline_limit: Math.min(typography.chars * typography.fontSize,
+      Math.max(24, (initialView.vertical ? scroller.clientHeight : scroller.clientWidth) - 88)),
+    strict: true, hanging: false,
+    font_size: typography.fontSize, line_step: typography.lineStep,
+    block_tail: initialView.vertical ? innerWidth * .3 : innerHeight * .4,
+  };
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  let font = typography.fontSize + "px " + typography.family;
+  let breaks = initialView.breaks;
+
+  let queuedText: string | null = null;
+  let state: State = { text: initial, ...core.request<StateReply>("open", { text: initial }) };
+  let frame: Frame;
+  let affinity: number | null = null;
+  let preferredInline: number | null = null;
+  let dragAnchor: number | null = null;
+  let pendingPaint = false;
+  const measuredGlyphs = new Set<string>();
+  let styledAdvances: Record<string, number> = {};
+  let glyphLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
+
+  function view(): View {
+    return {
+      x: scroller.scrollLeft, y: scroller.scrollTop, width: scroller.clientWidth, height: scroller.clientHeight, affinity,
+    };
+  }
+
+  function readFrame(port: View, overlayOnly: boolean): Frame {
+    return core.request<Frame>("view", { ...port, overlay_only: overlayOnly });
+  }
+
+  function updateMetrics(choices = core.request<string[]>("missing_metrics")) {
+    const missing = new Set(choices.filter(text => !measuredGlyphs.has(text)));
+    if (missing.size === 0) return false;
+    ctx.font = font;
+    const widths = Object.fromEntries([...missing].map(text => [text, ctx.measureText(text).width]));
+    core.request<StateReply>("metrics", { widths });
+    missing.forEach(text => measuredGlyphs.add(text));
+    return true;
+  }
+
+  function applyRunAdvances(runs: GlyphRun[]) {
+    const widths: Record<string, number> = {};
+    for (const run of runs) {
+      if (run.upright) continue;
+      run.glyphs.forEach((glyph, i) => { widths[glyph.offset] = run.advances[i + 1] - run.advances[i]; });
+    }
+    const offsets = Object.keys(widths);
+    if (offsets.length === Object.keys(styledAdvances).length
+        && offsets.every(offset => Math.abs(widths[offset] - styledAdvances[offset]) < 0.01)) return false;
+    styledAdvances = widths;
+    core.request<StateReply>("advances", { widths: offsets.map(offset => [Number(offset), widths[offset]]) });
+    return true;
+  }
+
+  function drawGlyphs(target: CanvasRenderingContext2D, runs: GlyphRun[], port: View, scale: number) {
+    target.setTransform(scale, 0, 0, scale, -port.x * scale, -port.y * scale);
+    target.textBaseline = "middle";
+    runs.forEach(run => drawTextRun(target, run));
+  }
+
+  function paint(atStart = false) {
+    let port = view();
+    if (state.vertical) port.from_right = atStart ? 0 : Math.max(0, scroller.scrollWidth - port.width - port.x);
+    const scale = devicePixelRatio;
+    const w = Math.round(port.width * scale);
+    const h = Math.round(port.height * scale);
+    const theme = getComputedStyle(container);
+    const glyphKey = (p: View) => JSON.stringify([state.revision, state.vertical, p.x, p.y, w, h, scale, theme.getPropertyValue("--text")]);
+    const overlayOnly = glyphLayer?.key === glyphKey(port);
+    let nextFrame = readFrame(port, overlayOnly);
+    let runs: GlyphRun[] = [];
+    if (!overlayOnly) {
+      const compile = () => makeRuns(nextFrame.lines, nextFrame.vertical,
+        offset => callbacks.glyphStyle(offset, theme), font, theme.getPropertyValue("--text").trim() || "#27272a");
+      // Wrapped lines can change when measured widths replace estimates.
+      runs = compile();
+      for (let attempt = 0; attempt < 3 && applyRunAdvances(runs); attempt++) {
+        if (nextFrame.scrollX !== null) {
+          port.x = nextFrame.scrollX;
+          if (state.vertical) port.from_right = Math.max(0, nextFrame.width - port.width - port.x);
+        }
+        if (nextFrame.scrollY !== null) port.y = nextFrame.scrollY;
+        nextFrame = readFrame(port, false);
+        runs = compile();
+      }
+    }
+    frame = overlayOnly ? { ...nextFrame, lines: frame.lines } : nextFrame;
+    spacer.style.width = frame.width + "px";
+    spacer.style.height = frame.height + "px";
+    if (frame.scrollX !== null || frame.scrollY !== null) {
+      if (frame.scrollX !== null && Math.abs(scroller.scrollLeft - frame.scrollX) > 0.5) scroller.scrollLeft = frame.scrollX;
+      if (frame.scrollY !== null && Math.abs(scroller.scrollTop - frame.scrollY) > 0.5) scroller.scrollTop = frame.scrollY;
+      port = view();
+    }
+    const key = glyphKey(port);
+    if (!overlayOnly) {
+      container.dataset.visibleRows = String(frame.lines.length);
+      const visible = frame.lines.find(line => frame.vertical
+        ? line.x >= port.x && line.x <= port.x + port.width
+        : line.y >= port.y && line.y <= port.y + port.height);
+      container.dataset.firstOffset = String(visible?.stops[0]?.offset ?? 0);
+    }
+    container.dataset.measuredSegments = String(frame.measuredSegments ?? 0);
+    if (w <= 0 || h <= 0) return frame;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    if (!overlayOnly || !glyphLayer) {
+      const layer = glyphLayer?.canvas ?? document.createElement("canvas");
+      layer.width = w;
+      layer.height = h;
+      drawGlyphs(layer.getContext("2d")!, runs, port, scale);
+      glyphLayer = { canvas: layer, key };
+    }
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    const style = getComputedStyle(container);
+    ctx.fillStyle = style.getPropertyValue("--bg").trim() || "#faf9f5";
+    ctx.fillRect(0, 0, port.width, port.height);
+    ctx.fillStyle = style.getPropertyValue("--sel").trim() || "#dbdbe5";
+    for (const rect of frame.selectionRects) {
+      ctx.fillRect(rect.x - port.x, rect.y - port.y, rect.width, rect.height);
+    }
+    ctx.drawImage(glyphLayer.canvas, 0, 0, port.width, port.height);
+    if (frame.caret) {
+      const x = frame.caret.x - port.x;
+      const y = frame.caret.y - port.y;
+      if (document.activeElement === input && state.selection.anchor === state.selection.head && !state.composing) {
+        const size = options.font_size + 2;
+        ctx.fillStyle = "#49456f";
+        if (frame.vertical) ctx.fillRect(x - size / 2, y, size, 1);
+        else ctx.fillRect(x, y - size / 2, 1, size);
+      }
+      if (!state.composing) {
+        input.style.left = Math.max(0, Math.min(port.width - 24, x - (frame.vertical ? 12 : 0))) + "px";
+        input.style.top = Math.max(0, Math.min(port.height - 24, y - (frame.vertical ? 0 : 13))) + "px";
+        input.style.writingMode = frame.vertical ? "vertical-rl" : "horizontal-tb";
+      }
+    }
+    callbacks.paintDecorations(frame, port);
+    return frame;
+  }
+
+  function schedulePaint() {
+    if (pendingPaint) return;
+    pendingPaint = true;
+    requestAnimationFrame(() => {
+      pendingPaint = false;
+      if (!signal.aborted) paint();
+    });
+  }
+
+  function apply(op: string, fields: Record<string, unknown> = {}) {
+    const oldRevision = state.revision;
+    state = { ...state, ...core.request<StateReply>(op, fields) };
+    if (state.revision !== oldRevision) {
+      styledAdvances = {};
+      affinity = null;
+      preferredInline = null;
+      updateMetrics();
+      callbacks.onChange(state.text);
+    }
+    return paint();
+  }
+
+  function hitTest(x: number, y: number): Position {
+    return { x, y, offset: core.hitTest(x, y, scroller.clientWidth) };
+  }
+
+  function screenPosition(event: MouseEvent) {
+    const bounds = canvas.getBoundingClientRect();
+    return hitTest(event.clientX - bounds.left + scroller.scrollLeft, event.clientY - bounds.top + scroller.scrollTop);
+  }
+
+  function select(anchor: number, head: number, at?: Position, retainInline = false) {
+    if (!retainInline) preferredInline = null;
+    affinity = at ? (state.vertical ? at.x : at.y) : null;
+    state.selection = core.request<SelectionRange>("select", { selection: { anchor, head } });
+    paint();
+    callbacks.onCaret(state.selection.head);
+  }
+
+  function revealPoint(point: Position, center = false) {
+    const port = view();
+    const block = state.vertical ? "x" : "y";
+    const size = state.vertical ? port.width : port.height;
+    const start = port[block];
+    const pad = 24;
+    const p = point[block];
+    const next = center ? p - size / 2 : p < start + pad ? p - pad : p > start + size - pad ? p - size + pad : start;
+    if (Math.abs(next - start) <= .5) return;
+    if (state.vertical) scroller.scrollLeft = next;
+    else scroller.scrollTop = next;
+    paint();
+  }
+
+  function pointAt(offset: number): Position | null {
+    if (frame.caret?.offset === offset) return frame.caret;
+    return frame.lines.flatMap(line => line.stops).find(stop => stop.offset === offset)
+      ?? core.request<Position | null>("point_at", { at: offset, viewport: view() });
+  }
+
+  function navigate(event: KeyboardEvent) {
+    const move = arrowMove(event, state.vertical);
+    if (!move) return false;
+    const current = state.selection;
+    const forward = "doc" in move ? move.doc === "end" : move.direction === "forward";
+    const extend = "doc" in move ? move.extend : move.alter === "extend";
+    let head = current.head;
+    let position: Position | undefined;
+    let across = false;
+
+    if ("doc" in move) {
+      head = forward ? state.text.length : 0;
+    } else if (move.granularity === "character") {
+      if (!extend && current.anchor !== current.head) {
+        head = forward ? Math.max(current.anchor, current.head) : Math.min(current.anchor, current.head);
+      } else {
+        head = core.request<number>("step_character", { at: head, forward });
+      }
+    } else if (move.granularity === "word") {
+      head = wordMove(state.text, head, forward, words);
+    } else if (move.granularity === "paragraphboundary") {
+      const line = core.request<SelectionRange>("line_selection", { at: head });
+      head = forward ? line.head : line.anchor;
+    } else {
+      const axis = state.vertical ? "y" : "x";
+      const block = state.vertical ? "x" : "y";
+      const caret = pointAt(head);
+      if (!caret) return true;
+      let row = frame.lines.findIndex(line => line[block] === caret[block]);
+      if (row < 0) {
+        revealPoint(caret, true);
+        row = frame.lines.findIndex(line => line.stops.some(stop => stop.offset === head));
+      }
+      if (row < 0) return true;
+      if (move.granularity === "lineboundary") {
+        const stops = frame.lines[row].stops;
+        position = forward ? stops.at(-1) : stops[0];
+      } else {
+        across = true;
+        preferredInline ??= caret[axis];
+        const goal = preferredInline;
+        if (!extend && current.anchor !== current.head) {
+          const edge = forward ? Math.max(current.anchor, current.head) : Math.min(current.anchor, current.head);
+          const edgePoint = pointAt(edge);
+          if (edgePoint) {
+            let edgeRow = frame.lines.findIndex(line => line[block] === edgePoint[block]);
+            if (edgeRow < 0) {
+              revealPoint(edgePoint, true);
+              edgeRow = frame.lines.findIndex(line => line.stops.some(stop => stop.offset === edge));
+            }
+            if (edgeRow >= 0) row = edgeRow;
+          }
+        }
+        const next = frame.lines[row + (forward ? 1 : -1)];
+        if (!next) {
+          const stops = frame.lines[row].stops;
+          position = forward ? stops.at(-1) : stops[0];
+        } else {
+          position = next.stops.reduce<Position | undefined>((best, candidate) =>
+            !best || Math.abs(candidate[axis] - goal) < Math.abs(best[axis] - goal) ? candidate : best, undefined);
+        }
+      }
+      if (position) head = position.offset;
+    }
+
+    select(extend ? current.anchor : head, head, position, across);
+    const next = frame.caret ?? pointAt(head);
+    if (next) revealPoint(next);
+    return true;
+  }
+
+  function focus() { input.focus({ preventScroll: true }); }
+
+  function setVertical(on: boolean) {
+    if (!state.composing) {
+      options.vertical = on;
+      options.block_tail = on ? innerWidth * .3 : innerHeight * .4;
+      options.inline_limit = Math.min(typography.chars * typography.fontSize,
+        Math.max(24, (on ? scroller.clientHeight : scroller.clientWidth) - 88));
+      affinity = null;
+      preferredInline = null;
+      styledAdvances = {};
+      state = { ...state, ...core.request<StateReply>("options", { options }) };
+      glyphLayer = null;
+      scroller.scrollTop = 0;
+      scroller.scrollLeft = 0;
+      const first = paint(true);
+      if (on && first.scrollX === null) scroller.scrollLeft = first.width;
+    }
+    return paint();
+  }
+
+  input.addEventListener("focus", () => {
+    callbacks.onFocus();
+    schedulePaint();
+  }, { signal });
+  input.addEventListener("blur", schedulePaint, { signal });
+
+  canvas.addEventListener("pointerdown", event => {
+    if (state.composing || event.button !== 0 || event.ctrlKey) return;
+    event.preventDefault();
+    const at = screenPosition(event);
+    dragAnchor = event.shiftKey ? state.selection.anchor : at.offset;
+    select(dragAnchor, at.offset, at);
+    focus();
+  }, { signal });
+  window.addEventListener("pointermove", event => {
+    if (dragAnchor !== null && event.buttons & 1) {
+      const at = screenPosition(event);
+      select(dragAnchor, at.offset, at);
+    }
+  }, { signal });
+  const stopDrag = () => { dragAnchor = null; };
+  window.addEventListener("pointerup", stopDrag, { signal });
+  window.addEventListener("pointercancel", stopDrag, { signal });
+  const words = new Intl.Segmenter(document.documentElement.lang || "ja", { granularity: "word" });
+  canvas.addEventListener("click", event => {
+    if (state.composing || event.button !== 0 || event.ctrlKey || (event.detail !== 2 && event.detail !== 3)) return;
+    const point = screenPosition(event);
+    const axis = frame.vertical ? "y" : "x";
+    const block = frame.vertical ? "x" : "y";
+    const row = frame.lines.reduce<DrawLine | undefined>((best, line) =>
+      !best || Math.abs(line[block] - point[block]) < Math.abs(best[block] - point[block]) ? line : best, undefined);
+    const stops = row?.stops ?? [];
+    const after = stops.findIndex(stop => stop[axis] > point[axis]);
+    const lastGlyph = Math.max(0, stops.length - 2);
+    const at = stops[Math.min(lastGlyph, after < 0 ? lastGlyph : Math.max(0, after - 1))]?.offset ?? point.offset;
+    const line = core.request<SelectionRange>("line_selection", { at });
+    const word = event.detail === 2 && words.segment(state.text.slice(line.anchor, line.head)).containing(at - line.anchor);
+    if (word) select(line.anchor + word.index, line.anchor + word.index + word.segment.length, point);
+    else select(line.anchor, line.head, point);
+    focus();
+  }, { signal });
+  canvas.addEventListener("contextmenu", event => {
+    if (state.composing) return;
+    event.preventDefault();
+    const point = screenPosition(event);
+    state.selection = core.request<SelectionRange>("context_selection", { at: point.offset });
+    paint();
+    callbacks.onContextMenu({ ...state, x: event.clientX, y: event.clientY });
+  }, { signal });
+  canvas.addEventListener("wheel", event => {
+    if (state.vertical && event.deltaX === 0 && !event.ctrlKey) {
+      event.preventDefault();
+      scroller.scrollLeft -= event.deltaY;
+    }
+  }, { passive: false, signal });
+  scroller.addEventListener("scroll", schedulePaint, { signal });
+
+  input.addEventListener("compositionstart", () => {
+    apply("start_composition");
+    input.classList.add("composing");
+  }, { signal });
+  input.addEventListener("compositionend", event => {
+    input.classList.remove("composing");
+    input.value = "";
+    apply("end_composition", { text: event.data });
+    if (queuedText !== null) setText(queuedText);
+  }, { signal });
+  input.addEventListener("input", event => {
+    if (state.composing || (event as InputEvent).isComposing || !input.value) return;
+    const text = input.value;
+    input.value = "";
+    apply("insert", { text });
+  }, { signal });
+  input.addEventListener("keydown", event => {
+    if (state.composing || event.isComposing || event.keyCode === 229) return;
+    if (navigate(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (event.metaKey && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      event.stopPropagation();
+      callbacks.onSave();
+    } else if (event.key === "Backspace") {
+      event.preventDefault();
+      apply("backspace");
+    } else if (event.metaKey && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      apply(event.shiftKey ? "redo" : "undo");
+    }
+  }, { signal });
+
+  function setText(text: string) {
+    if (state.composing) {
+      queuedText = text;
+      return;
+    }
+    queuedText = null;
+    if (text === state.text) return;
+    state = { text, ...core.request<StateReply>("open", { text }) };
+    glyphLayer = null;
+    measuredGlyphs.clear();
+    updateMetrics();
+    styledAdvances = {};
+    state = { ...state, ...core.request<StateReply>("options", { options }) };
+    core.request<State>("page_breaks", { offsets: breaks });
+    paint();
+  }
+
+  const resize = new ResizeObserver(() => {
+    const next = Math.min(typography.chars * typography.fontSize,
+      Math.max(24, (state.vertical ? scroller.clientHeight : scroller.clientWidth) - 88));
+    const tail = state.vertical ? innerWidth * .3 : innerHeight * .4;
+    if ((options.inline_limit !== next || options.block_tail !== tail) && !state.composing) {
+      options.inline_limit = next;
+      options.block_tail = tail;
+      styledAdvances = {};
+      state = { ...state, ...core.request<StateReply>("options", { options }) };
+      glyphLayer = null;
+    }
+    schedulePaint();
+  });
+  resize.observe(scroller);
+  const appearance = new MutationObserver(schedulePaint);
+  appearance.observe(document.documentElement, { attributes: true });
+  appearance.observe(document.body, { attributes: true });
+  updateMetrics();
+  state = { ...state, ...core.request<StateReply>("options", { options }) };
+  core.request<State>("page_breaks", { offsets: breaks });
+  const first = paint(true);
+  if (state.vertical && first.scrollX === null && scroller.scrollWidth > scroller.clientWidth) {
+    scroller.scrollLeft = first.width;
+    paint();
+  }
+  return {
+    ready: () => frame, text: () => state.text, revision: () => state.revision,
+    selection: () => ({ ...state.selection }), select, focus, hitTest, setVertical,
+    applyEdit: (edit: HostEdit, revision: number) => apply("external_edit", { ...edit, revision, text: edit.insert }),
+    undo: () => apply("undo"),
+    setText,
+    repaint: paint,
+    repaintText() { glyphLayer = null; return paint(); },
+    setBreaks(offsets: number[]) {
+      if (offsets.length === breaks.length && offsets.every((offset, i) => offset === breaks[i])) return;
+      breaks = offsets;
+      core.request<State>("page_breaks", { offsets });
+      glyphLayer = null;
+    },
+    setTypography(next: Typography) {
+      if (state.composing) return;
+      const nextFont = next.fontSize + "px " + next.family;
+      typography = next;
+      options.font_size = next.fontSize;
+      options.line_step = next.lineStep;
+      options.inline_limit = Math.min(next.chars * next.fontSize,
+        Math.max(24, (state.vertical ? scroller.clientHeight : scroller.clientWidth) - 88));
+      if (font !== nextFont) {
+        font = nextFont;
+        measuredGlyphs.clear();
+        core.request<State>("clear_metrics");
+        updateMetrics();
+      }
+      styledAdvances = {};
+      state = { ...state, ...core.request<StateReply>("options", { options }) };
+      glyphLayer = null;
+      paint();
+    },
+    destroy() {
+      lifetime.abort();
+      resize.disconnect();
+      appearance.disconnect();
+    },
+  };
+}

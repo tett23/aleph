@@ -1,0 +1,367 @@
+import type { Ctx } from "../../ctx.ts";
+import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
+import type { Diagnostic } from "../../diag/parse.ts";
+import { compareLines, markAtLine } from "../../diff.ts";
+import { attachDiffHover } from "../../ed/diff-hover.ts";
+import type { GutterSnapshot } from "../../difftab/snapshot.ts";
+import { attachDiagnosticHover } from "./diagnostic-hover.ts";
+import { createDiffSource } from "../../ed/diff-source.ts";
+import type { Editor } from "../../ed/editor.ts";
+import { createHighlighter, languageOf } from "../../ed/lang.ts";
+import { textOf } from "../../ed/text.ts";
+import { semanticTokensFor, subscribeSemanticTokens } from "../../lsp/mount.ts";
+import type { TokenRange } from "../../lsp/protocol.ts";
+import { estimatePageBreaks } from "../../gm.ts";
+import { resolve } from "../../path.ts";
+import { separatorOf } from "../../separator.ts";
+import type { Doc } from "../../store.ts";
+import { canVertical } from "../../toolbar.ts";
+import { copyText } from "../../ui/notices.ts";
+import { checkArrowKeys, checkGutter } from "./interaction-probe.ts";
+import { checkTypography } from "./typography-probe.ts";
+import { drawDecorations } from "./decorations.ts";
+import { loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
+const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
+import "./trial.css";
+
+const bytes = () => {
+  if (!engineUrl) return Promise.reject(new Error("Run scripts/dev-canvas.sh to build the Wasm engine"));
+  return fetch(engineUrl).then(response => {
+    if (!response.ok) throw new Error("Wasm HTTP " + response.status);
+    return response.arrayBuffer();
+  });
+};
+let wasmBytes: Promise<ArrayBuffer> | undefined;
+
+const rubyExamples = new Map([
+  ["雨", "[ruby あめ: 雨]"],
+  ["五月雨", "[ruby さみだれ: 五月雨]"],
+]);
+function tokenAt(tokens: TokenRange[], offset: number) {
+  let lo = 0;
+  let hi = tokens.length;
+  while (lo < hi) {
+    const mid = lo + ((hi - lo) >>> 1);
+    if (tokens[mid].from <= offset) lo = mid + 1;
+    else hi = mid;
+  }
+  const token = tokens[lo - 1];
+  return token && offset < token.to ? token : undefined;
+}
+
+const colorFor: Record<string, string> = Object.fromEntries([
+  ...["t-mark", "t-comment", "t-escape", "t-meta", "t-punct"].map(token => [token, "--faint"]),
+  ...["t-cmd", "t-keyword", "t-operator", "t-attr", "t-tag"].map(token => [token, "--cmd"]),
+  ...["t-expr", "t-string", "t-type", "t-number"].map(token => [token, "--expr"]),
+  ["t-quote", "--text-2"], ["t-link", "--text-2"], ["t-wikilink", "--accent"],
+]);
+
+export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initialWidth: number): Editor {
+  const root = document.createElement("div");
+  const code = doc.kind === "emet";
+  root.className = "ed canvas-trial" + (code ? " code" : "");
+  root.innerHTML = '<div class="scroller"><div class="spacer"></div><canvas aria-hidden="true"></canvas></div><div class="canvas-decorations"></div><textarea aria-label="本文" autocomplete="off" spellcheck="false"></textarea>';
+  parent.append(root);
+  const layer = root.querySelector<HTMLElement>(".canvas-decorations")!;
+  const canvas = root.querySelector("canvas")!;
+  const menu = document.createElement("div");
+  menu.className = "ed-popup canvas-trial-menu";
+  menu.hidden = true;
+  root.append(menu);
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  const source = createDiffSource(() => ctx.baseText(doc));
+  const highlighter = createHighlighter(languageOf(doc.kind));
+  let mounted: ReturnType<typeof mountCanvasEditor> | null = null;
+  let text = doc.text;
+  let documentText = textOf(text);
+  let width = initialWidth;
+  let vertical = ctx.store.get().vertical && canVertical(doc.kind);
+  let grid = doc.grid;
+  let deferredFocus = false;
+  let timer = 0;
+  let pages = new Map<number, number>();
+  let semantic: TokenRange[] | undefined;
+  const updateSemantic = () => {
+    semantic = semanticTokensFor(doc.path, text);
+    root.dataset.semanticTokens = String(semantic?.length ?? 0);
+    mounted?.repaintText();
+  };
+  const offSemantic = subscribeSemanticTokens(path => {
+    if (path === doc.path) updateSemantic();
+  });
+  let lint = new Map<number, Diagnostic[]>();
+  let comparison: { base: string | null; text: string; result: ReturnType<typeof compareLines> } | undefined;
+
+  const typography = (): Typography => {
+    const fontSize = code ? ctx.config.codeFontSize : ctx.config.fontSize;
+    const family = getComputedStyle(root).getPropertyValue(code ? "--mono" : "--body").trim();
+    return { fontSize, lineStep: fontSize * (code ? 1.65 : ctx.config.lineHeight), family, chars: width };
+  };
+
+  const scroller = root.querySelector<HTMLElement>(".scroller")!;
+  const diagnosticPopup = attachDiagnosticHover(layer, scroller, line => lint.get(line) ?? []);
+  const diffPopup = attachDiffHover(layer, line => {
+    if (!comparison) return null;
+    const { base, text, result } = comparison;
+    const selected = markAtLine(result, line);
+    return selected.length ? { base, text, runs: result.runs, selected, line } : null;
+  }, (snapshot: GutterSnapshot) => {
+    ctx.store.dispatch({ type: "showDiff", snapshot: { ...snapshot, path: doc.path, workspace: doc.workspace } });
+  }, diagnosticPopup.close, { lineSelector: ".canvas-gutter-row" });
+  scroller.addEventListener("scroll", diffPopup.close, { signal });
+
+  function dismiss() { menu.hidden = true; }
+
+  function openLint() { ctx.statusActions["diag-lint"]?.(ctx); }
+
+  function showMenu(snapshot: ContextSelection) {
+    const from = Math.min(snapshot.selection.anchor, snapshot.selection.head);
+    const to = Math.max(snapshot.selection.anchor, snapshot.selection.head);
+    const picked = snapshot.text.slice(from, to);
+    const entry = (id: string, label: string, run?: () => void, title?: string) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.action = id;
+      button.textContent = label;
+      button.disabled = run === undefined;
+      if (title) button.title = title;
+      button.onclick = () => {
+        dismiss();
+        mounted?.focus();
+        run?.();
+      };
+      return button;
+    };
+    const items = [
+      entry("copy", "コピー", picked ? () => { void copyText(picked); } : undefined),
+      entry("select-all", "すべて選択", () => mounted?.select(0, snapshot.text.length)),
+    ];
+    if (doc.kind === "gm") {
+      const insert = rubyExamples.get(picked);
+      items.push(entry("ruby", "ルビ記法を適用",
+        insert ? () => { setTimeout(() => mounted?.applyEdit({ from, to, insert }, snapshot.revision), 45); } : undefined,
+        "試験用の応答は「雨」と「五月雨」に対応しています"));
+    }
+    if (doc.project) {
+      const project = doc.project;
+      items.push(entry("lint", "lint を実行", () => { openLint(); void runDiag(ctx, project, "lint"); }));
+    }
+    menu.replaceChildren(...items);
+    menu.hidden = false;
+    menu.style.left = Math.max(0, Math.min(snapshot.x, innerWidth - menu.offsetWidth)) + "px";
+    menu.style.top = Math.max(0, Math.min(snapshot.y, innerHeight - menu.offsetHeight)) + "px";
+    items.find(item => !item.disabled)?.focus({ preventScroll: true });
+  }
+
+  function updateLint() {
+    const latest = ctx.store.get().panes.flatMap(pane => pane.tabs)
+      .flatMap(tab => tab.open).find(sheet => sheet.path === doc.path);
+    const found = doc.project && (latest?.saved ?? doc.saved) === text
+      ? golemResults(doc.project).find(result => result.kind === "lint")?.items ?? [] : [];
+    lint = new Map();
+    for (const diag of found) {
+      if (!diag.span || !doc.project || resolve(doc.project, diag.span.file) !== doc.path) continue;
+      const group = lint.get(diag.span.line) ?? [];
+      group.push(diag);
+      lint.set(diag.span.line, group);
+    }
+    mounted?.repaint();
+  }
+
+  const offLint = subscribeGolemResults((project, kind) => {
+    if (project === doc.project && kind === "lint") updateLint();
+  });
+
+  function pageOffsets() {
+    pages = new Map(doc.kind === "gm"
+      ? estimatePageBreaks(text, grid, separatorOf(doc.project, doc.path, text)).map(page => [page.line, page.page]) : []);
+    return [...pages.keys()].map(line => documentText.line(line + 1).from);
+  }
+
+  function updatePages() {
+    mounted?.setBreaks(pageOffsets());
+  }
+
+  function changed(next: string) {
+    if (next === text) return;
+    diagnosticPopup.close();
+    diffPopup.close();
+    text = next;
+    documentText = textOf(next);
+    highlighter.reset();
+    semantic = undefined;
+    comparison = undefined;
+    lint = new Map();
+    updatePages();
+    clearTimeout(timer);
+    timer = window.setTimeout(() => { void editor.refreshMarks(); updateLint(); }, 400);
+  }
+
+  const editor: Editor = {
+    edit: null,
+    text: () => mounted?.text() ?? text,
+    setText(next) { changed(next); mounted?.setText(next); },
+    goto(line, col = 0) {
+      const row = documentText.line(line);
+      const offset = Math.min(row.to, row.from + Math.max(0, col));
+      mounted?.select(offset, offset);
+      editor.focus();
+    },
+    focus() { deferredFocus = true; mounted?.focus(); },
+    setWidth(chars) { width = chars; mounted?.setTypography(typography()); },
+    setInvisibles: () => {},
+    setGrid(next) { grid = next; updatePages(); mounted?.repaint(); },
+    refreshMarks: async (reset = false, forget = false) => {
+      if (forget) { comparison = undefined; source.invalidate(); diffPopup.close(); }
+      const base = await source.get(reset)();
+      if (base === undefined || signal.aborted) return;
+      comparison = base === false ? undefined : { base, text, result: compareLines(base, text) };
+      updatePages();
+      mounted?.repaint();
+    },
+    closeDiffHover: diffPopup.close,
+    setVertical(on) { diagnosticPopup.close(); diffPopup.close(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
+    destroy() {
+      lifetime.abort();
+      offLint();
+      offSemantic();
+      diagnosticPopup.destroy();
+      diffPopup.destroy();
+      source.invalidate();
+      clearTimeout(timer);
+      mounted?.destroy();
+      mounted = null;
+      root.remove();
+    },
+  };
+  window.addEventListener("pointerdown", event => {
+    if (event.target instanceof Node && !menu.contains(event.target)) dismiss();
+  }, { signal });
+  menu.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      dismiss();
+      mounted?.focus();
+    }
+  }, { signal });
+
+  function styleGlyph(offset: number, theme: CSSStyleDeclaration) {
+    const line = documentText.lineAt(offset);
+    const lexical = highlighter.tokens(documentText, line.number)
+      .find(token => token.from <= offset - line.from && offset - line.from < token.to)?.cls;
+    const semanticClass = semantic && tokenAt(semantic, offset)?.cls;
+    const className = lexical ?? "";
+    const colorClass = semanticClass ? "t-" + semanticClass : semantic ? "" : className;
+    const color = colorFor[colorClass] ? theme.getPropertyValue(colorFor[colorClass]).trim() : undefined;
+    const monospace = ["t-cmd", "t-expr", "t-keyword", "t-string", "t-code"].includes(className)
+      || semanticClass === "cmd" || semanticClass === "expr";
+    const size = code ? ctx.config.codeFontSize : ctx.config.fontSize;
+    const family = theme.getPropertyValue(monospace || code ? "--mono" : "--body").trim();
+    const font = (semanticClass === "heading" || className === "t-heading" || className === "t-strong"
+      ? "600 " : className === "t-em" ? "italic " : "")
+      + size * (monospace && !code && className !== "t-code" ? .86 : 1) + "px " + family;
+    return { color, font };
+  }
+
+  wasmBytes ??= bytes();
+  void wasmBytes.then(binary => loadCore(new Uint8Array(binary))).then(core => {
+    if (signal.aborted) return;
+    root.classList.toggle("vertical", vertical);
+    mounted = mountCanvasEditor(root, core, text, typography(), { vertical, breaks: pageOffsets() }, {
+      onContextMenu: showMenu,
+      onChange(next) { changed(next); ctx.store.dispatch({ type: "edit", path: doc.path, text: next }); },
+      onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); },
+      onCaret(offset) {
+        const line = documentText.lineAt(offset);
+        root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
+      },
+      onSave() { void ctx.save([doc.path], { explicit: true }); },
+      glyphStyle: styleGlyph,
+      paintDecorations(frame, port) {
+        drawDecorations(layer, canvas, frame, port, documentText, typography(),
+          comparison?.result.marks ?? new Map(), lint, pages);
+      },
+    });
+    if (deferredFocus) mounted.focus();
+    root.dataset.canvasReady = "true";
+    root.dataset.kind = doc.kind;
+    root.dataset.fontSize = String(typography().fontSize);
+    void editor.refreshMarks();
+    updateLint();
+    updateSemantic();
+    void verifyFixture(mounted);
+  }).catch(error => {
+    if (!signal.aborted) root.textContent = "Canvas エディタの起動に失敗しました。 " + String(error);
+    void fetch("/__canvas_trial_error?" + new URLSearchParams({ error: String(error) }), { method: "POST" });
+  });
+
+  async function verifyFixture(view: ReturnType<typeof mountCanvasEditor>) {
+    if (!doc.path.includes("/canvas-fixture/")) return;
+    const stop = performance.now() + 5000;
+    while (!signal.aborted && performance.now() < stop) {
+      const marks = layer.querySelectorAll(".chg");
+      const diagnostics = layer.querySelectorAll(".dg");
+      const pageBreaks = layer.querySelectorAll(".canvas-page-break");
+      if (marks.length && (code || (diagnostics.length && pageBreaks.length)) && canvas.clientWidth && semantic?.length) {
+        const priorFocus = document.activeElement;
+        const bounds = canvas.getBoundingClientRect();
+        const frame = view.ready();
+        const first = frame.lines[0]?.stops[0];
+        if (!first) return;
+        canvas.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true,
+          clientX: bounds.left + first.x, clientY: bounds.top + first.y }));
+        const generic = !menu.hidden && !!menu.querySelector('[data-action="select-all"]');
+        dismiss();
+        if (priorFocus instanceof HTMLElement) priorFocus.focus({ preventScroll: true });
+        try {
+          const proof = checkTypography(root, view, styleGlyph, code ? "count" : "import");
+          void fetch("/__canvas_trial_typography?" + new URLSearchParams({
+            ...proof, kind: doc.kind, vertical: String(frame.vertical), doubleClick: "ok", tripleClick: "ok",
+          }), { method: "POST" });
+        } catch (error) {
+          void fetch("/__canvas_trial_typography_error?" + new URLSearchParams({
+            kind: doc.kind, error: String(error),
+          }), { method: "POST" });
+        }
+        if (!code) {
+          try {
+            checkArrowKeys(root, view);
+            const savedOrientation = vertical;
+            try {
+              for (const direction of [false, true]) {
+                editor.setVertical(direction);
+                const gutter = await checkGutter(ctx, root, view, doc.path);
+                void fetch("/__canvas_trial_interaction?" + new URLSearchParams({
+                  arrowsHorizontal: "ok", arrowsVertical: "ok", shift: "ok", gutterVertical: String(direction),
+                  diagnosticHover: String(gutter.diagnosticHover), diagnosticClick: String(gutter.diagnosticClick),
+                  gitHover: String(gutter.gitHover), gitClick: String(gutter.gitClick),
+                }), { method: "POST" });
+              }
+            } finally {
+              editor.setVertical(savedOrientation);
+            }
+          } catch (error) {
+            void fetch("/__canvas_trial_interaction_error?" + new URLSearchParams({ error: String(error) }), { method: "POST" });
+          }
+        }
+        const lineNumbers = layer.querySelectorAll(".ln").length;
+        const color = getComputedStyle(root).getPropertyValue("--cmd").trim();
+        const ink = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
+        const colors = new Set<number>();
+        for (let i = 0; i < ink.length; i += 4) {
+          if (ink[i + 3] === 255) colors.add((ink[i] << 16) | (ink[i + 1] << 8) | ink[i + 2]);
+        }
+        void fetch("/__canvas_trial_visual?" + new URLSearchParams({
+          kind: doc.kind, font: String(typography().fontSize), lines: String(lineNumbers),
+          git: String(marks.length), lint: String(diagnostics.length), pages: String(pageBreaks.length),
+          genericMenu: String(generic), semantic: String(semantic.length),
+          commandThemeColor: color, pixelColors: String(colors.size),
+        }), { method: "POST" });
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 75));
+    }
+  }
+  return editor;
+}

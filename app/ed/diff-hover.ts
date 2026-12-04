@@ -24,7 +24,6 @@ const markedSlot = (t: EventTarget | null) => {
   const el = t instanceof Element ? t.closest<HTMLElement>(".ed-gut .chg-slot:has(.chg)") : null;
   return el;
 };
-const lineOf = (slot: HTMLElement) => Number(slot.closest<HTMLElement>(".ed-line")?.dataset.line) - 1;
 const rectOf = (slot: HTMLElement) => slot.querySelector(".chg")!.getBoundingClientRect();
 
 const build = (snapshot: GutterSnapshot) => {
@@ -89,7 +88,10 @@ export const attachDiffHover = (
   snapshotAt: (line: number) => GutterSnapshot | null,
   open: (snapshot: GutterSnapshot) => void,
   suppressOtherHover: () => void,
+  options: { lineSelector?: string } = {},
 ) => {
+  const lineSelector = options.lineSelector ?? ".ed-line";
+  const lineOf = (slot: HTMLElement) => Number(slot.closest<HTMLElement>(lineSelector)?.dataset.line) - 1;
   const lifecycle = new AbortController();
   const signal = lifecycle.signal;
   let timer = 0;
@@ -110,7 +112,7 @@ export const attachDiffHover = (
     anchor = null;
     layout = "";
   };
-  const slotAtLine = () => content.querySelector<HTMLElement>(`.ed-line[data-line="${line + 1}"] .chg-slot:has(.chg)`);
+  const slotAtLine = () => content.querySelector<HTMLElement>(`${lineSelector}[data-line="${line + 1}"] .chg-slot:has(.chg)`);
   const place = () => {
     if (!popup || !anchor) return;
     const slot = slotAtLine();

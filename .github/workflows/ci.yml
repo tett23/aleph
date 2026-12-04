@@ -158,3 +158,11 @@ jobs:
         if: steps.app.outputs.dir != ''
         working-directory: ${{ steps.app.outputs.dir }}/src-tauri
         run: cargo test --locked
+
+      - name: Test the isolated Canvas engine
+        if: steps.app.outputs.dir != '' && hashFiles('canvas-engine/Cargo.toml') != ''
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo fmt --manifest-path canvas-engine/Cargo.toml --check
+          cargo test --manifest-path canvas-engine/Cargo.toml --locked
+          cargo build --manifest-path canvas-engine/Cargo.toml --target wasm32-unknown-unknown --release --locked

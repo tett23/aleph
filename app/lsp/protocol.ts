@@ -1,6 +1,8 @@
 // The parts of the LSP that are pure data: URIs, positions, formatting edits and
 // semantic tokens (docs/adr/0009). Positions are in UTF-16 units, as CodeMirror's are.
 
+import { textOf } from "../ed/text.ts";
+
 export type Position = { line: number; character: number };
 export type Range = { start: Position; end: Position };
 export type TextEdit = { range: Range; newText: string };
@@ -68,13 +70,18 @@ export const classOf = (type: string, text: string, kind = "gm"): TokenClass | n
 };
 
 /** Tokens as ranges of the editor's document, each with its class. */
-export const tokenRanges = (text: string, tokens: SemanticToken[], kind = "gm"): TokenRange[] =>
-  tokens.flatMap((t) => {
-    const from = offsetOf(text, { line: t.line, character: t.start });
-    const to = offsetOf(text, { line: t.line, character: t.start + t.length });
+export const tokenRanges = (text: string, tokens: SemanticToken[], kind = "gm"): TokenRange[] => {
+  if (!tokens.length) return [];
+  const doc = textOf(text);
+  return tokens.flatMap((t) => {
+    if (t.line >= doc.lines) return [];
+    const line = doc.line(t.line + 1);
+    const from = Math.min(line.from + t.start, line.to);
+    const to = Math.min(line.from + t.start + t.length, line.to);
     const cls = classOf(t.type, text.slice(from, to), kind);
     return cls && to > from ? [{ from, to, cls }] : [];
   });
+};
 
 /** Where completion starts in the text before the caret: the start of the word, after `[` or a space unless asked for; null when it does not start. */
 export const completionStart = (before: string, explicit: boolean): number | null => {

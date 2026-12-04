@@ -13,6 +13,12 @@ const KINDS: Kind[] = ["check", "lint", "preflight"];
 
 const results = new Map<string, { result: Result; at: string }>();
 const running = new Set<string>();
+const resultListeners = new Set<(project: string, kind: Kind) => void>();
+
+export const subscribeGolemResults = (listener: (project: string, kind: Kind) => void) => {
+  resultListeners.add(listener);
+  return () => { resultListeners.delete(listener); };
+};
 const key = (project: string, kind: Kind) => `${project}\n${kind}`;
 let shown: { project: string | null; kind: Kind } = { project: null, kind: "check" };
 
@@ -28,6 +34,7 @@ export const runDiag = async (ctx: Ctx, project: string, kind: Kind) => {
   const done = { result: r.raw === "" && out.code !== 0 ? { items: [], raw: out.stdout.trim() || `終了コード ${out.code}` } : r, at: new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) };
   results.set(k, done);
   running.delete(k);
+  resultListeners.forEach(listener => listener(project, kind));
   ctx.refresh(["status", "sidebar", "bottomPanel"]);
   return done.result;
 };
