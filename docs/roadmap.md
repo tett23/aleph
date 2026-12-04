@@ -44,10 +44,6 @@
 
 メンテナーが求めた (2026-11-18)。
 
-## Golem LSP のシンボル操作
-
-- **実際の Golem LSP で設定名と型の操作を確かめる**。対応した Golem を Aleph につなぎ、設定と原稿の名前の補完・ホバー・定義への移動・改名、型の定義への移動、Emet のコードアクションの適用を画面で確かめる（[ADR 0134](adr/0134-use-project-names-and-type-navigation.md)）。
-
 ## 手で確かめる項目
 
 - **アシスタントの手の確かめ（[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md) A2、A4、A5）**：[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md) の、ネットワークを切った Mac でダウンロードなしに答えが返ること（A2、A4）と、ログアウトした Claude Code でローカルに頼み直すこと（A5）を、`scripts/bundle-tools.sh` で同梱したデバッグ版で確かめる。同じ ADR の A3 と A6、[ADR 0088](adr/0088-diff-tab-and-commit-before-applying.md) の A1〜A4 は、2026-11-18 にデバッグ版で確かめ、結果をこの項目を短くしたプルリクエストに書いた。
