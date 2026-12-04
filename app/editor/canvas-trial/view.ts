@@ -411,6 +411,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   canvas.addEventListener("contextmenu", event => {
     if (state.composing) return;
     event.preventDefault();
+    event.stopPropagation();
     const point = screenPosition(event);
     state.selection = core.request<SelectionRange>("context_selection", { at: point.offset });
     paint();

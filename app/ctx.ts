@@ -46,7 +46,7 @@ export type View = {
   bottomPanel?: (el: HTMLElement, ctx: Ctx) => void;
 };
 
-export type OpenOpts = { newTab?: boolean };
+export type OpenOpts = { newTab?: boolean; otherPane?: boolean };
 
 /** Where to put the caret after opening (1-based line, 0-based column). */
 export type At = { line: number; col?: number };

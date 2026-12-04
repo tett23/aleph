@@ -1,3 +1,4 @@
+import { showContextMenu } from "../../ui/context-menu.ts";
 import { sortDiagnostics, type Diagnostic } from "../../diag/parse.ts";
 import { popup } from "../../ed/panels.ts";
 import { esc } from "../../esc.ts";
@@ -52,6 +53,10 @@ export function attachDiagnosticHover(layer: HTMLElement, scroller: HTMLElement,
     if (!activeLine || lineOf(slotOf(event.relatedTarget)) === activeLine
         || (event.relatedTarget instanceof Node && el?.contains(event.relatedTarget))) return;
     close();
+  }, { signal });
+  layer.addEventListener("contextmenu", event => {
+    const slot = slotOf(event.target);
+    if (slot) showContextMenu(event, slot, [{ label: "診断の詳細を表示", run: () => show(slot) }]);
   }, { signal });
   layer.addEventListener("mousedown", event => {
     const slot = slotOf(event.target);

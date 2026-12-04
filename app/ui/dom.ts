@@ -58,9 +58,13 @@ export const onPress = (el: HTMLElement, f: (e: MouseEvent) => void) =>
 
 let closeMenu: (() => void) | undefined;
 
-export const menu = (anchor: HTMLElement, items: MenuItem[]) => {
+export const dismissMenu = () => closeMenu?.();
+
+export const menu = (anchor: HTMLElement, items: MenuItem[], point?: { x: number; y: number }) => {
   closeMenu?.();
-  const m = h(`<div class="menu"></div>`);
+  const m = h(`<div class="menu"${point ? ' role="menu"' : ""}></div>`);
+  const previousFocus = document.activeElement;
+  const focusable: HTMLElement[] = [];
   const viewport = window.visualViewport;
 
   const place = () => {
@@ -70,13 +74,13 @@ export const menu = (anchor: HTMLElement, items: MenuItem[]) => {
     m.style.minWidth = `min(220px, ${bounds.width}px)`;
     m.style.maxWidth = `${bounds.width}px`;
     m.style.maxHeight = `${bounds.height}px`;
-    const { left, top } = menuPosition(anchor.getBoundingClientRect(), m.getBoundingClientRect(), bounds);
+    const { left, top } = menuPosition(point ? { left: point.x, top: point.y, bottom: point.y } : anchor.getBoundingClientRect(), m.getBoundingClientRect(), bounds);
     m.style.left = `${left}px`;
     m.style.top = `${top}px`;
   };
   const onOutsidePress = (e: MouseEvent) => {
     const target = e.target as Node;
-    if (m.contains(target) || anchor.contains(target)) return;
+    if (m.contains(target) || (point ? e.button !== 0 : anchor.contains(target))) return;
     close();
   };
   const close = () => {
@@ -88,24 +92,58 @@ export const menu = (anchor: HTMLElement, items: MenuItem[]) => {
     closeMenu = undefined;
   };
 
-  items.forEach((it) => {
-    if (it === "-") return m.append(h("<hr>"));
-    const d = h(`<div${it.disabled ? ' aria-disabled="true"' : ""}>${it.icon ?? ""}<span>${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : ""}</div>`);
-    d.onmouseup = (e) => {
-      if (e.button !== 0 || it.disabled) return;
+  const appendItem = (it: MenuItem) => {
+    if (it === "-") return m.append(h(point ? '<hr role="separator">' : "<hr>"));
+    const d = h(`<div${point ? ' role="menuitem" tabindex="-1"' : ""}${it.disabled ? ' aria-disabled="true"' : ""}>${it.icon ?? ""}<span>${esc(it.label)}</span>${it.hint ? `<kbd>${esc(it.hint)}</kbd>` : ""}</div>`);
+    const activate = () => {
+      if (it.disabled) return;
       close();
       it.run();
     };
+    d.onmouseup = e => { if (e.button === 0) activate(); };
+    if (point) {
+      if (!it.disabled) focusable.push(d);
+      d.onkeydown = event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        event.stopPropagation();
+        activate();
+      };
+    }
     m.append(d);
-  });
+  };
+  items.forEach(appendItem);
   m.style.overflow = "auto";
   document.body.append(m);
   place();
   closeMenu = close;
+  if (point) {
+    m.addEventListener("keydown", event => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        const index = focusable.indexOf(document.activeElement as HTMLElement);
+        const dir = event.key === "ArrowDown" ? 1 : -1;
+        focusable[(index + dir + focusable.length) % focusable.length]?.focus();
+      }
+    });
+    focusable[0]?.focus({ preventScroll: true });
+  }
   document.addEventListener("mouseup", onOutsidePress, { capture: true });
   window.addEventListener("resize", place);
   viewport?.addEventListener("resize", place);
   viewport?.addEventListener("scroll", place);
+  return (more: MenuItem[]) => {
+    if (!m.isConnected || !more.length) return;
+    more.forEach(appendItem);
+    place();
+  };
 };
 
 /** A question with several answers (docs/adr/0063): the index chosen, or null when cancelled. The last is the main one. */

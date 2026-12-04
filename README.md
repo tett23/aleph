@@ -106,6 +106,9 @@ The **Font specimens** ribbon panel lists a project’s font files.
 Open a font from the list to see its specimen in an editor tab.
 Edit the sample in the sidebar to update every open specimen of that project.
 
+Right-click a sheet, tab, or selection to see the actions available for that target.
+Control-click does the same on macOS.
+
 ## Status
 
 The first version is implemented: one editor for horizontal and vertical writing, golem lsp, previews of the text and the pages, saving and Git, goals and notes, the plot and its Gantt chart, the shared library, diagnostics and search, building the project, and the conversion from Markdown.

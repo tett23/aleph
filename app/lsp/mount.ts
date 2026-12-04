@@ -9,6 +9,8 @@ import type { Diag, EditorPlugin, TextEditor } from "../ed/editor.ts";
 import { argPath, rel } from "../path.ts";
 import { allDocs, type Doc, type State, shownDoc } from "../store.ts";
 import { golem } from "../tools.ts";
+import { textOf } from "../ed/text.ts";
+import { contextEdits } from "./context-actions.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { movedPath, withinMove } from "../tree-move.ts";
 import { treeEntries, treeReloaded } from "../ui/tree.ts";
@@ -273,6 +275,31 @@ const hoverText = (contents: unknown): string => {
   if (Array.isArray(contents)) return contents.map(hoverText).filter(Boolean).join("\n\n");
   const c = contents as { value?: string };
   return c.value ?? "";
+};
+
+export const contextActionsAt = async (ctx: Ctx, path: string, text: string, from: number, to: number) => {
+  const client = readyClient(path);
+  if (!client?.supportsCodeActions?.()) return [];
+  flushLatest(ctx, path);
+  const state = synced.get(path);
+  if (!state || state.text !== text) return [];
+  const version = state.version;
+  const doc = textOf(text);
+  const position = (offset: number) => {
+    const line = doc.lineAt(offset);
+    return { line: line.number - 1, character: offset - line.from };
+  };
+  const uri = uriOf(path);
+  const response = await client.request<unknown>("textDocument/codeAction", {
+    textDocument: { uri },
+    range: { start: position(from), end: position(to) },
+    context: {
+      triggerKind: 1,
+      diagnostics: (diagnostics.get(path) ?? []).filter(d => offsetOf(text, d.range.start) <= to && offsetOf(text, d.range.end) >= from),
+    },
+  }).catch(() => null);
+  if (synced.get(path) !== state || state.version !== version || readyClient(path) !== client) return [];
+  return contextEdits(response, path, text, version);
 };
 
 const positionAt = (t: TextEditor, pos: number) => {

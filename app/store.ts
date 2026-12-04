@@ -66,7 +66,7 @@ export type State = {
 export type Action =
   | { type: "workspaces"; workspaces: string[] }
   | { type: "workspace"; path: string | null }
-  | { type: "open"; docs: Doc[]; newTab?: boolean }
+  | { type: "open"; docs: Doc[]; newTab?: boolean; otherPane?: boolean }
   | { type: "openFromDiff"; docs: Doc[]; newTab?: boolean; destination: DiffDestination }
   | { type: "plotFromDiff"; project: string; newTab?: boolean; destination: DiffDestination }
   | { type: "close" }
@@ -330,11 +330,13 @@ const step = (s: State, a: Action): State => {
         anchor: a.docs.length === 1 ? a.docs[0].path : s.anchor,
       };
       // a sheet opens once: one already open (alone or among chapters) is selected where it is
+      const other = a.type === "open" && a.otherPane && a.docs.length === 1;
       if (a.docs.length === 1) {
         const at = findDoc(s, a.docs[0].path);
         if (at) {
           if (destination && (at.pane !== destination.targetPane || s.panes[at.pane].tabs[at.tab].id !== destination.targetId)) return s;
-          return { ...select(s, at.pane, at.tab, at.doc), ...tree };
+          const existing = select(s, at.pane, at.tab, at.doc);
+          return { ...(other && at.pane === s.pane ? step(existing, { type: "split" }) : existing), ...tree };
         }
       } else {
         const same = s.panes.flatMap((p, pi) => p.tabs.flatMap((t, ti) => (t.open.map((d) => d.path).join("\n") === a.docs.map((d) => d.path).join("\n") ? [{ pi, ti }] : [])))[0];
@@ -353,6 +355,12 @@ const step = (s: State, a: Action): State => {
             : removeTab(base, at.pane, at.tab);
         }
       const tab: Content = { open: a.docs, focus: 0, plot: null, preview: false, diff: false };
+      if (other) {
+        const pane = 1 - s.pane;
+        const there = s.panes[pane] ? select(s, pane, s.panes[pane].active)
+          : withPanes(s, [...s.panes, { active: 0, tabs: [] }], pane);
+        return { ...addTab(there, tab), ...tree };
+      }
       return { ...(destination ? placeDiff(base, tab, a.newTab, destination) : place(base, tab, a.newTab)), ...tree };
     }
     case "close":

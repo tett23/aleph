@@ -1,3 +1,4 @@
+import { showContextMenu } from "../ui/context-menu.ts";
 // The editor area's panes and tabs (docs/adr/0024): one or two panes side by
 // side, each with a row of tabs. A tab's editors are kept, hidden, while
 // another tab is shown, so the caret, the scroll and the undo history stay.
@@ -18,7 +19,6 @@ import { uiState } from "../uistate.ts";
 import { openCommandPalette } from "../palette.ts";
 import { api } from "../api.ts";
 import { revealItems, tabTarget } from "../reveal.ts";
-import { menu } from "../ui/dom.ts";
 
 import { bindEditorDoc } from "./binding.ts";
 import { dragScroll, edges, reveal, wheelAmount } from "./tabscroll.ts";
@@ -307,10 +307,29 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const tab = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
       const pane = Number(tab?.closest<HTMLElement>(".pane")?.dataset.pane);
       const t = tab ? ctx.store.get().panes[pane]?.tabs[Number(tab.dataset.tab)] : undefined;
-      const path = t ? tabTarget(t) : null;
-      if (!tab || !path) return;
-      e.preventDefault();
-      menu(tab, revealItems(path, (x) => void api.revealPath(x).catch((err) => notifyError(String(err))), icon("folder", 14)));
+      if (!tab || !t) return;
+      const path = tabTarget(t);
+      const state = ctx.store.get();
+      const locate = () => {
+        for (const [pi, p] of ctx.store.get().panes.entries()) {
+          const index = p.tabs.findIndex(candidate => candidate.id === t.id);
+          if (index >= 0) return { pane: pi, index };
+        }
+        return null;
+      };
+      showContextMenu(e, tab, [
+        { label: "タブを閉じる", run: () => {
+          const found = locate();
+          if (found) void closeTab(ctx, found.pane, found.index);
+        } },
+        ...(state.panes.length > 1 || state.panes[pane].tabs.length > 1 ? [{ label: "別ペインへ移動", run: () => {
+          const found = locate();
+          if (!found) return;
+          ctx.store.dispatch({ type: "selectTab", ...found });
+          ctx.store.dispatch({ type: "split" });
+        } }] : []),
+        ...(path ? revealItems(path, x => void api.revealPath(x).catch(err => notifyError(String(err))), icon("folder", 14)) : []),
+      ]);
     });
 
     const dragTab = (down: MouseEvent, pane: number, index: number) => {

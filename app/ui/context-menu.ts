@@ -1,0 +1,87 @@
+import { api } from "../api.ts";
+import { textContextItems, type TextItem } from "./context-menu-model.ts";
+import { dismissMenu, menu, type MenuItem } from "./dom.ts";
+import { notifyError } from "./notices.ts";
+
+const items: Record<TextItem, { label: string; hint: string }> = {
+  cut: { label: "切り取り", hint: "⌘X" },
+  copy: { label: "コピー", hint: "⌘C" },
+  paste: { label: "貼り付け", hint: "⌘V" },
+  selectAll: { label: "すべて選択", hint: "⌘A" },
+};
+
+export type TextContext = {
+  selected: string;
+  current: () => boolean;
+  replace?: (text: string, action: "paste" | "cut") => void;
+  selectAll?: () => void;
+};
+
+export const textMenu = (target: TextContext): MenuItem[] =>
+  textContextItems({ selected: !!target.selected, editable: !!target.replace, selectAll: !!target.selectAll }).map(id => ({
+    ...items[id], run: () => {
+      if (!target.current()) return;
+      if (id === "selectAll") return target.selectAll?.();
+      const operation = async () => {
+        if (id === "paste") {
+          const text = await api.pasteText();
+          if (text !== null && target.current()) target.replace?.(text, "paste");
+        } else {
+          await api.copyText(target.selected);
+          if (id === "cut" && target.current()) target.replace?.("", "cut");
+        }
+      };
+      void operation().catch(error => notifyError(String(error)));
+    },
+  }));
+
+export const showContextMenu = (event: MouseEvent, anchor: HTMLElement, items: MenuItem[]) => {
+  event.preventDefault();
+  event.stopPropagation();
+  if (items.length) return menu(anchor, items, { x: event.clientX, y: event.clientY });
+};
+
+const fieldMenu = (field: HTMLInputElement | HTMLTextAreaElement): MenuItem[] => {
+  const from = field.selectionStart, to = field.selectionEnd, value = field.value;
+  if (field.disabled || from === null || to === null || (field instanceof HTMLInputElement && field.type === "password")) return [];
+  return textMenu({
+    selected: value.slice(from, to),
+    current: () => field.isConnected && value === field.value && field.selectionStart === from && field.selectionEnd === to,
+    replace: field.readOnly ? undefined : text => {
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(from, to);
+      // Use the browser's editing transaction on ordinary form fields, preserving undo and input events.
+      if (text) document.execCommand("insertText", false, text);
+      else document.execCommand("delete");
+    },
+    selectAll: value ? () => { field.focus({ preventScroll: true }); field.select(); } : undefined,
+  });
+};
+
+export const installContextMenus = () => {
+  // Also covers the frontend when served without a Tauri WebView.
+  document.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    dismissMenu();
+  }, { capture: true });
+  window.addEventListener("contextmenu", event => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.closest(".menu")) return;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+      showContextMenu(event, target, fieldMenu(target));
+      return;
+    }
+    if (target.closest(".ed")) return;
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+    const selected = range && !selection?.isCollapsed && range.intersectsNode(target) ? selection?.toString() ?? "" : "";
+    const scope = target.closest(".as-ans, .preview-tab, .bottom-panel");
+    const whole = scope?.querySelector<HTMLButtonElement>("button[data-copy-answer],button[data-copy-preview],button[data-copy-problems]");
+    const actions = textMenu({ selected, current: () => target.isConnected });
+    if (whole && !whole.disabled) actions.push({
+      label: whole.textContent ?? "表示内容をコピー",
+      run: () => { if (whole.isConnected && !whole.disabled) whole.click(); },
+    });
+    if (actions.length) showContextMenu(event, target, actions);
+  });
+};

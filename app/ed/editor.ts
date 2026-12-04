@@ -1,3 +1,6 @@
+import type { ContextEdit } from "../lsp/context-actions.ts";
+import { contextSelection } from "../ui/context-menu-model.ts";
+import { showContextMenu, textMenu } from "../ui/context-menu.ts";
 // The editor of a sheet (docs/adr/0019), in horizontal or vertical writing:
 // the core and the view, with the change marks, line numbers, page breaks,
 // key bindings, search, diagnostics, and what plugins (the LSP) add.
@@ -88,6 +91,7 @@ export type EditorOptions = {
   scroller?: HTMLElement;
   /** The text to mark changes against: null when not in HEAD, false when there is nothing to compare with. */
   base: () => Promise<string | null | false>;
+  contextActions?: (text: string, from: number, to: number) => Promise<ContextEdit[]>;
   onOpenDiff?: (snapshot: GutterSnapshot) => void;
   onChange: (text: string) => void;
   onSave: () => void;
@@ -353,6 +357,54 @@ export const createEditor = (o: EditorOptions): Editor => {
     },
     true,
   );
+  view.content.addEventListener("contextmenu", event => {
+    if (view.composing() || isChangeMarker(event.target)) return;
+    const mark = markAt(event.target);
+    if (mark) {
+      showContextMenu(event, view.content, [{ label: "診断の詳細を表示", run: () => showLineDiags(mark) }]);
+      return;
+    }
+    const at = view.posAtCoords(event.clientX, event.clientY);
+    if (at === null) return;
+    const selection = contextSelection(core.sel(), at);
+    core.select(selection, true);
+    view.syncSelection();
+    onUpdate(null);
+    const document = core.doc();
+    const { from, to } = core.range();
+    const current = () => view.root.isConnected && !view.root.closest("[hidden]") && !view.composing()
+      && core.doc() === document && core.sel().anchor === selection.anchor && core.sel().head === selection.head;
+    const actions = textMenu({
+      selected: document.slice(from, to), current,
+      replace: (insert, action) => {
+        const text = insert.replace(/\r\n?/g, "\n");
+        const caret = from + text.length;
+        view.focus();
+        core.apply([{ from, to, insert: text }], "input." + action, { anchor: caret, head: caret });
+        view.revealCaret();
+      },
+      selectAll: () => { view.focus(); selectAll(); },
+    });
+    const here = currentDiags().filter(d => d.from <= at && at <= d.to);
+    if (here.length) actions.unshift({ label: "診断の詳細を表示", run: () => {
+      if (!current()) return;
+      hideHover();
+      const rect = view.coordsAt(at);
+      if (rect) hoverEl = popup("ed-hover", rect, view.isVertical(), here.map(diagHtml).join(""));
+    } }, "-");
+    const append = showContextMenu(event, view.content, actions);
+    void o.contextActions?.(document.toString(), from, to).then(results => {
+      if (!current() || !results.length) return;
+      append?.(["-", ...results.map(({ label, changes }) => ({
+        label, run: () => {
+          if (!current()) return;
+          view.focus();
+          core.apply(changes, "input.codeAction");
+          view.revealCaret();
+        },
+      }))]);
+    });
+  });
   view.content.addEventListener("mousemove", onMouseMove);
   view.content.addEventListener("mouseleave", (e) => {
     if (!hoverEl?.contains(e.relatedTarget as Node)) hideHover();

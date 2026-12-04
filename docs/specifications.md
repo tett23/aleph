@@ -170,6 +170,14 @@ Rust のタブ用 IPC は、メイン画面が仲介するテキストのシー�
 
 [ADR 0082](adr/0082-ui-names-and-glossary.md) より前の版が書いた `config.json` は、読むときに古い名前を新しい名前に読みかえる。`ui` の鍵 `left`、`showLeft`、`right`、`showRight`、`side`、`showProblems`、`problemsHeight`、`problemsTab` は、順に `sidebarPanel`、`showSidebar`、`rightSidebarPanel`、`showRightSidebar`、`previewMode`、`showBottomPanel`、`bottomPanelHeight`、`bottomPanelTab` として読む。`bottomPanelTab` の値 `notes` と `build` は、`notifications` と `build-log` として読む。`keyBindings` と `ui` の `recentCommands` のコマンドの ID `view.toggleLeft`、`view.toggleRight`、`view.left.<パネル>`、`view.right.<パネル>`、`view.problems` は、順に `view.toggleSidebar`、`view.toggleRightSidebar`、`view.sidebar.<パネル>`、`view.rightSidebar.<パネル>`、`view.bottomPanel` として読む（`view.left.<パネル>` は [ADR 0083](adr/0083-rename-sidebar-panel-command-ids.md)）。読みかえて同じ ID が二つになる最近使ったコマンドは、最初の一つだけを残す。古い名前と新しい名前の両方があるときは、新しい名前の値を使う。書くときは新しい名前だけを書くので、古い名前は次に書くときに消える。読みかえの表は `app/legacy-names.ts` だけに置く。
 
+## コンテキストメニュー
+
+Aleph のウィンドウで右クリックか Control＋クリックをすると、操作対象に応じたメニューを表示する。
+項目のない場所ではメニューを出さない。
+本文では、選択内の右クリックで選択を保ち、切り取り、コピー、貼り付けなどを実行できる。
+ファイルツリーの本文シートは、メニューから別ペインに開ける。
+shem で描けない PDF は、既定の PDF アプリで開ける。 [ADR 0129](adr/0129-app-context-menus.md)
+
 ## ワークスペースとプロジェクト
 
 **ワークスペース** は、設定で登録したディレクトリである（[ADR 0004](adr/0004-workspaces-and-projects.md)）。

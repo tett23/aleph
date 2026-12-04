@@ -1,3 +1,4 @@
+import { contextActionsAt } from "../lsp/mount.ts";
 // The editors of the open sheets (docs/adr/0006, docs/adr/0019): how each is made,
 // the status bar's grid and caret, and the editor settings. The panes and tabs
 // that hold them are in panes.ts (docs/adr/0024).
@@ -61,6 +62,7 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     onCaret: () => ctx.refresh(["status"]),
     onCompletionChange: () => keyContextChanged(ctx),
     onDiagnostics: () => ctx.refresh(["bottomPanel", "status"]),
+    contextActions: (text, from, to) => contextActionsAt(ctx, doc.path, text, from, to),
     plugins: ctx.editorPlugins.flatMap((f) => f(doc, ctx) ?? []),
     keys: (e) => dispatchKey(ctx, e, true),
     separator: () => separatorOf(doc.project, doc.path, ctx.editors.get(doc.path)?.text() ?? doc.text),

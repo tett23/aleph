@@ -2,6 +2,7 @@
 import "./style.css";
 import { api } from "./api.ts";
 import { normalize, type Config } from "./config.ts";
+import { installContextMenus } from "./ui/context-menu.ts";
 import { applyTheme, mountAppearance } from "./theme.ts";
 import { chooseTheme, THEME_EVENT, themeChoicesHtml } from "./appearance.ts";
 import { createUiState, setUiState, uiState } from "./uistate.ts";
@@ -268,6 +269,7 @@ const start = async () => {
 };
 
 // links never move a window; http(s) opens in the browser after asking (docs/adr/0044)
+installContextMenus();
 guardLinks(api.openUrl, confirmDialog);
 const view = new URLSearchParams(location.search).get("view");
 if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "");

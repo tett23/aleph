@@ -684,6 +684,36 @@ async fn copy_files(app: AppHandle, paths: Vec<String>) -> R<()> {
 }
 
 #[tauri::command]
+async fn paste_text(app: AppHandle) -> R<Option<String>> {
+    on_main(&app, handout::paste_text).await
+}
+
+#[tauri::command]
+async fn open_pdf(app: AppHandle, path: String) -> R<()> {
+    may(&app, &path, RD)?;
+    if !Path::new(&path).is_absolute()
+        || !Path::new(&path).is_file()
+        || !Path::new(&path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+    {
+        return Err("PDF の絶対パスが必要です".into());
+    }
+    blocking(move || {
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg(path)
+            .status()
+            .map_err(err)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("PDF を開けませんでした".into())
+        }
+    })
+    .await
+}
+
+#[tauri::command]
 async fn copy_text(app: AppHandle, text: String) -> R<()> {
     on_main(&app, move || handout::copy_text(&text)).await
 }
@@ -1994,6 +2024,11 @@ fn bundled_version(name: &str) -> String {
 pub fn run_app() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("suppress-context-menu")
+                .js_init_script_on_all_frames(include_str!("../../app/ui/suppress-context-menu.js"))
+                .build(),
+        )
         // windows stay on the app's pages (docs/adr/0044)
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("navigation")
@@ -2071,6 +2106,8 @@ pub fn run_app() {
             zip_folder,
             copy_files,
             copy_text,
+            paste_text,
+            open_pdf,
             pasteboard_state,
             paste_files,
             drag_out,

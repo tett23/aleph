@@ -89,7 +89,7 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
       menuElement = null;
       listeners.get("contextmenu")?.({
         target: { closest: (selector: string) => name === "plot.csv" && selector.includes(":not([data-plot])") ? null : Object.assign(element(), { dataset: { file: path } }) },
-        preventDefault: () => {},
+        preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20,
       });
       assert.equal((menuElement as FakeElement | null)?.children.some((child: FakeElement) => child.innerHTML.includes("名前を変える")) ?? false, false);
     }
@@ -102,7 +102,7 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
     assert.equal(treeMenus.flatMap((f: (p: string, d: boolean, c: Ctx) => unknown[]) => f("/w/book/chapters/old.gm", false, ctx)).some((x: { label?: string }) => x.label === "名前を変える"), true);
 
     answer = "renamed";
-    listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { dir: "/w/book/chapters" } }) }, preventDefault: () => {} });
+    listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { dir: "/w/book/chapters" } }) }, preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20 });
     const renameItem = (menuElement as FakeElement | null)?.children.find((child: FakeElement) => child.innerHTML.includes("名前を変える"));
     assert.ok(renameItem);
     renameItem.onmouseup?.({ button: 0 });
@@ -139,7 +139,7 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
     (ctx.store as unknown as { dispatch: (action: { type: string; paths?: string[] }) => void }).dispatch = (action) => {
       if (action.type === "select") (state as { selected: string[] }).selected = action.paths ?? [];
     };
-    listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { file: "/w/book/b.gm" } }) }, preventDefault: () => {} });
+    listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { file: "/w/book/b.gm" } }) }, preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20 });
     assert.deepEqual((state as { selected: string[] }).selected, ["/w/book/b.gm", "/w/book/a.gm"]);
     await t.test("ADR 0095 I1: selecting an unselected file anchors its menu to the redrawn row", () => {
       const file = "/w/book/manifest.toml";
@@ -150,7 +150,7 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
         dispatch(action);
         oldRow.isConnected = false;
       };
-      listeners.get("contextmenu")?.({ target: { closest: () => oldRow }, preventDefault: () => {} });
+      listeners.get("contextmenu")?.({ target: { closest: () => oldRow }, preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20 });
       assert.deepEqual((state as { selected: string[] }).selected, [file]);
       assert.equal((menuElement as FakeElement | null)?.style.top, "149px");
       ctx.store.dispatch = dispatch;

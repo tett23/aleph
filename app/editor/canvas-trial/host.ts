@@ -9,14 +9,15 @@ import { createDiffSource } from "../../ed/diff-source.ts";
 import type { Editor } from "../../ed/editor.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
-import { semanticTokensFor, subscribeSemanticTokens } from "../../lsp/mount.ts";
-import type { TokenRange } from "../../lsp/protocol.ts";
+import { contextActionsAt, semanticTokensFor, subscribeSemanticTokens } from "../../lsp/mount.ts";
+import { applyChanges, type TokenRange } from "../../lsp/protocol.ts";
 import { estimatePageBreaks } from "../../gm.ts";
 import { resolve } from "../../path.ts";
 import { separatorOf } from "../../separator.ts";
 import type { Doc } from "../../store.ts";
 import { canVertical } from "../../toolbar.ts";
-import { copyText } from "../../ui/notices.ts";
+import { textMenu } from "../../ui/context-menu.ts";
+import { menu } from "../../ui/dom.ts";
 import { checkArrowKeys, checkGutter } from "./interaction-probe.ts";
 import { checkTypography } from "./typography-probe.ts";
 import { drawDecorations } from "./decorations.ts";
@@ -64,10 +65,6 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   parent.append(root);
   const layer = root.querySelector<HTMLElement>(".canvas-decorations")!;
   const canvas = root.querySelector("canvas")!;
-  const menu = document.createElement("div");
-  menu.className = "ed-popup canvas-trial-menu";
-  menu.hidden = true;
-  root.append(menu);
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const source = createDiffSource(() => ctx.baseText(doc));
@@ -111,47 +108,48 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   }, diagnosticPopup.close, { lineSelector: ".canvas-gutter-row" });
   scroller.addEventListener("scroll", diffPopup.close, { signal });
 
-  function dismiss() { menu.hidden = true; }
-
   function openLint() { ctx.statusActions["diag-lint"]?.(ctx); }
 
   function showMenu(snapshot: ContextSelection) {
     const from = Math.min(snapshot.selection.anchor, snapshot.selection.head);
     const to = Math.max(snapshot.selection.anchor, snapshot.selection.head);
     const picked = snapshot.text.slice(from, to);
-    const entry = (id: string, label: string, run?: () => void, title?: string) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.action = id;
-      button.textContent = label;
-      button.disabled = run === undefined;
-      if (title) button.title = title;
-      button.onclick = () => {
-        dismiss();
-        mounted?.focus();
-        run?.();
-      };
-      return button;
+    const current = () => {
+      const selection = mounted?.selection();
+      return root.isConnected && !root.closest("[hidden]") && mounted?.revision() === snapshot.revision
+        && selection?.anchor === snapshot.selection.anchor && selection.head === snapshot.selection.head;
     };
-    const items = [
-      entry("copy", "コピー", picked ? () => { void copyText(picked); } : undefined),
-      entry("select-all", "すべて選択", () => mounted?.select(0, snapshot.text.length)),
-    ];
-    if (doc.kind === "gm") {
-      const insert = rubyExamples.get(picked);
-      items.push(entry("ruby", "ルビ記法を適用",
-        insert ? () => { setTimeout(() => mounted?.applyEdit({ from, to, insert }, snapshot.revision), 45); } : undefined,
-        "試験用の応答は「雨」と「五月雨」に対応しています"));
-    }
+    const items = textMenu({
+      selected: picked, current,
+      replace: (insert) => {
+        mounted?.focus();
+        mounted?.applyEdit({ from, to, insert: insert.replace(/\r\n?/g, "\n") }, snapshot.revision);
+      },
+      selectAll: () => { mounted?.focus(); mounted?.select(0, snapshot.text.length); },
+    });
+    const ruby = doc.kind === "gm" ? rubyExamples.get(picked) : undefined;
+    if (ruby) items.push({ label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
+      if (current()) mounted?.applyEdit({ from, to, insert: ruby }, snapshot.revision);
+    } });
     if (doc.project) {
       const project = doc.project;
-      items.push(entry("lint", "lint を実行", () => { openLint(); void runDiag(ctx, project, "lint"); }));
+      items.push({ label: "lint を実行", run: () => { openLint(); void runDiag(ctx, project, "lint"); } });
     }
-    menu.replaceChildren(...items);
-    menu.hidden = false;
-    menu.style.left = Math.max(0, Math.min(snapshot.x, innerWidth - menu.offsetWidth)) + "px";
-    menu.style.top = Math.max(0, Math.min(snapshot.y, innerHeight - menu.offsetHeight)) + "px";
-    items.find(item => !item.disabled)?.focus({ preventScroll: true });
+    const append = menu(canvas, items, { x: snapshot.x, y: snapshot.y });
+    void contextActionsAt(ctx, doc.path, snapshot.text, from, to).then(results => {
+      if (!current() || !results.length) return;
+      append(["-", ...results.map(({ label, changes }) => ({
+        label, run: () => {
+          if (!current()) return;
+          const from = changes[0].from, to = changes[changes.length - 1].to;
+          const insert = applyChanges(snapshot.text.slice(from, to), changes.map(edit => ({
+            ...edit, from: edit.from - from, to: edit.to - from,
+          })));
+          mounted?.focus();
+          mounted?.applyEdit({ from, to, insert }, snapshot.revision);
+        },
+      }))]);
+    });
   }
 
   function updateLint() {
@@ -236,16 +234,6 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       root.remove();
     },
   };
-  window.addEventListener("pointerdown", event => {
-    if (event.target instanceof Node && !menu.contains(event.target)) dismiss();
-  }, { signal });
-  menu.addEventListener("keydown", event => {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      dismiss();
-      mounted?.focus();
-    }
-  }, { signal });
 
   function styleGlyph(offset: number, theme: CSSStyleDeclaration) {
     const line = documentText.lineAt(offset);
@@ -312,8 +300,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         if (!first) return;
         canvas.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true,
           clientX: bounds.left + first.x, clientY: bounds.top + first.y }));
-        const generic = !menu.hidden && !!menu.querySelector('[data-action="select-all"]');
-        dismiss();
+        const generic = document.querySelector('[role="menu"]')?.textContent?.includes("すべて選択") ?? false;
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         if (priorFocus instanceof HTMLElement) priorFocus.focus({ preventScroll: true });
         try {
           const proof = checkTypography(root, view, styleGlyph, code ? "count" : "import");

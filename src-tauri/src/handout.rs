@@ -97,6 +97,14 @@ mod mac {
         }
     }
 
+    pub fn paste_text() -> Result<Option<String>, String> {
+        MainThreadMarker::new().ok_or("メインスレッドの外からは読めません")?;
+        let kind = unsafe { NSPasteboardTypeString };
+        Ok(NSPasteboard::generalPasteboard()
+            .stringForType(kind)
+            .map(|s| s.to_string()))
+    }
+
     pub fn copy_text(text: &str) -> Result<(), String> {
         MainThreadMarker::new().ok_or("メインスレッドの外からは書けません")?;
         let board = NSPasteboard::generalPasteboard();
@@ -204,6 +212,14 @@ pub fn pasteboard() -> Result<(isize, Vec<PathBuf>), String> {
 #[cfg(target_os = "macos")]
 pub fn copy(paths: &[PathBuf]) -> Result<(), String> {
     mac::copy(paths)
+}
+
+#[cfg(target_os = "macos")]
+pub use mac::paste_text;
+
+#[cfg(not(target_os = "macos"))]
+pub fn paste_text() -> Result<Option<String>, String> {
+    Err("テキストの貼り付けは macOS だけで使えます".into())
 }
 
 /// Writes plain text to the general pasteboard (main thread only).
