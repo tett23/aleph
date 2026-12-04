@@ -12,7 +12,7 @@ Status: accepted
 ところが、用語集や仕様書だけを変えるプルリクエストは、[ADR 0080](0080-skip-app-checks-for-docs-only-changes.md) で文書だけの変更とみなされ、`app` のジョブが走らない。
 そのため、用語集や仕様書だけを変えて名前の決まりを破っても、CI はそれを見つけない。
 
-本人の全リポジトリ共通の決まり (dotfiles ADR 0129) は、標準の構成の `docs/` のパスの中だけの変更でも、ビルドやテストの入力になるファイルの変更ではビルドとテストを省かないとしている。
+本人の全リポジトリ共通の決まり ([dotfiles ADR 0129](https://github.com/tett23/dotfiles/blob/2a92b34ce54086b69367502e6530683282fd969c/docs/adr/0129-standard-docs-layout.md)) は、標準の構成の `docs/` のパスの中だけの変更でも、ビルドやテストの入力になるファイルの変更ではビルドとテストを省かないとしている。
 この ADR は、テストが読む文書を、文書だけの変更から外すことを決める。
 
 ## 調査した事項
@@ -75,4 +75,4 @@ Status: accepted
 
 - [ADR 0080](0080-skip-app-checks-for-docs-only-changes.md)
 - [ADR 0082](0082-ui-names-and-glossary.md)
-- 本人の全リポジトリ共通の決まり (dotfiles の CLAUDE.md の「docs/ の構成」と「GitHub actions」、dotfiles ADR 0129)
+- 本人の全リポジトリ共通の決まり (dotfiles の CLAUDE.md の「docs/ の構成」と「GitHub actions」、[dotfiles ADR 0129](https://github.com/tett23/dotfiles/blob/2a92b34ce54086b69367502e6530683282fd969c/docs/adr/0129-standard-docs-layout.md))
