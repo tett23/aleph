@@ -59,6 +59,27 @@ const fieldMenu = (field: HTMLInputElement | HTMLTextAreaElement): MenuItem[] =>
 };
 
 export const installContextMenus = () => {
+  let controlPress: { x: number; y: number; at: number } | undefined;
+  const lastControlPress = (event: MouseEvent) => controlPress
+    && event.timeStamp - controlPress.at < 800
+    && event.clientX === controlPress.x && event.clientY === controlPress.y;
+  window.addEventListener("mousedown", event => {
+    controlPress = undefined;
+    if (event.button !== 0 || !event.ctrlKey || !(event.target instanceof Element)) return;
+    controlPress = { x: event.clientX, y: event.clientY, at: event.timeStamp };
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    event.target.dispatchEvent(new MouseEvent("contextmenu", {
+      bubbles: true, cancelable: true, button: 2, clientX: event.clientX, clientY: event.clientY,
+    }));
+  }, true);
+  for (const name of ["mouseup", "click", "contextmenu"] as const) {
+    window.addEventListener(name, event => {
+      if (!event.isTrusted || !lastControlPress(event) || (name !== "contextmenu" && event.button !== 0)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  }
   // Also covers the frontend when served without a Tauri WebView.
   document.addEventListener("contextmenu", event => {
     event.preventDefault();
