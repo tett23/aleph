@@ -32,3 +32,40 @@ export const specimenLanguage = (tag: string | null): SpecimenLanguage => {
 
 export const specimenProject = (projects: readonly string[], shown: string | null): string | null =>
   shown && projects.includes(shown) ? shown : projects.length === 1 ? projects[0] : null;
+
+export type SpecimenSample = { language: SpecimenLanguage; text: string };
+
+export const createSpecimenSamples = () => {
+  const samples = new Map<string, SpecimenSample>();
+  const listeners = new Map<string, Set<(sample: SpecimenSample) => void>>();
+  return {
+    ensure(project: string, language: SpecimenLanguage): SpecimenSample {
+      const existing = samples.get(project);
+      if (existing) return existing;
+      const sample = { language, text: defaultSample(language) };
+      samples.set(project, sample);
+      return sample;
+    },
+    set(project: string, sample: SpecimenSample) {
+      samples.set(project, sample);
+      listeners.get(project)?.forEach(listener => listener(sample));
+    },
+    watch(project: string, listener: (sample: SpecimenSample) => void) {
+      const group = listeners.get(project) ?? new Set();
+      group.add(listener);
+      listeners.set(project, group);
+      const sample = samples.get(project);
+      if (sample) listener(sample);
+      return () => {
+        group.delete(listener);
+        if (!group.size) listeners.delete(project);
+      };
+    },
+  };
+};
+
+export const loadSpecimenFace = async <T>(signal: AbortSignal, load: () => Promise<T>): Promise<T | undefined> => {
+  if (signal.aborted) return;
+  const face = await load();
+  if (!signal.aborted) return face;
+};

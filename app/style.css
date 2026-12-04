@@ -926,9 +926,12 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 }
 .font-specimens textarea { resize: vertical; }
 .font-specimen-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-bottom: 8px; }
-.font-specimen-row { border-top: 1px solid var(--border); padding: 10px 0; }
-.font-specimen-row:first-child { margin-top: 10px; }
-.font-specimen-path { color: var(--text-2); overflow-wrap: anywhere; font-size: 11px; }
-.font-specimen-text { font-size: 20px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.font-specimen-error { font-size: 12px; }
-.font-specimens small { display: block; color: var(--text-2); }
+.font-specimen-list { display: grid; gap: 4px; margin-top: 10px; }
+.font-specimen-list button { text-align: start; overflow-wrap: anywhere; }
+.font-specimen-list button:hover { background: var(--hover); }
+.font-specimen-tab { padding: 24px; overflow: auto; }
+.font-specimen-tab h2 { font-size: 15px; margin: 0; }
+.font-specimen-tab header p { color: var(--text-2); overflow-wrap: anywhere; margin: 4px 0 20px; }
+.font-specimen-text { font-size: 28px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.font-specimen-tab small { color: var(--text-2); }
+.font-specimen-tab small:not([hidden]) { display: block; margin-top: 20px; }

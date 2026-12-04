@@ -25,7 +25,8 @@ export type PreviewMode = "plain" | "pages";
  * the preview tab, which holds no sheet and shows the followed tab's (docs/adr/0087), or the diff tab,
  * which holds no sheet and shows the workspace's diff against HEAD (docs/adr/0088).
  */
-export type Tab = { id: number; open: Doc[]; focus: number; plot: string | null; preview: boolean; diff: boolean; snapshot?: SheetSnapshot };
+export type FontSpecimen = { project: string; path: string };
+export type Tab = { id: number; open: Doc[]; focus: number; plot: string | null; preview: boolean; diff: boolean; snapshot?: SheetSnapshot; fontSpecimen?: FontSpecimen };
 /** A pane of the editor area: its tabs and the selected one. */
 export type Pane = { tabs: Tab[]; active: number };
 
@@ -97,6 +98,7 @@ export type Action =
   | { type: "showPreview"; mode?: PreviewMode }
   /** view.diff and the ribbon's button: shows the diff tab (docs/adr/0088). */
   | { type: "showDiff"; snapshot?: SheetSnapshot }
+  | { type: "showFontSpecimen"; font: FontSpecimen }
   | { type: "replaceDiffSnapshot"; previous: SheetSnapshot; snapshot: SheetSnapshot }
   /** After the assistant's edit is applied and saved: the diff tab where it does not hide the sheet (docs/adr/0088). */
   | { type: "showDiffAfterApply" }
@@ -173,7 +175,7 @@ const findDoc = (s: State, path: string) => {
 const isSheetTab = (t: Tab | null | undefined): t is Tab => !!t && !t.preview && !t.diff && !t.plot && t.open.length > 0;
 
 /** The tabs that stay when a sheet is opened while they are selected: the preview tab and the diff tab (docs/adr/0087, docs/adr/0088). */
-const stays = (t: Tab | null | undefined) => !!t && (t.preview || t.diff);
+const stays = (t: Tab | null | undefined) => !!t && (t.preview || t.diff || !!t.fontSpecimen);
 
 /** Where a tab is, by its id. */
 const locate = (s: State, id: number): { pane: number; tab: number } | null => {
@@ -492,6 +494,13 @@ const step = (s: State, a: Action): State => {
       const p = n.panes[other];
       return withPanes(n, setPane(n.panes, other, { tabs: [...p.tabs, t], active: p.tabs.length }));
     }
+    case "showFontSpecimen": {
+      for (const [pane, p] of s.panes.entries()) {
+        const index = p.tabs.findIndex(t => t.fontSpecimen?.project === a.font.project && t.fontSpecimen.path === a.font.path);
+        if (index >= 0) return select(s, pane, index);
+      }
+      return addTab(s, { open: [], focus: 0, plot: null, preview: false, diff: false, fontSpecimen: a.font });
+    }
     case "showDiff": {
       const at = findDiff(s);
       if (!a.snapshot && !diffAvailable(s) && !at) return s;
@@ -554,7 +563,12 @@ export type TabsUi = { pane: number; panes: { active: number; tabs: TabUi[] }[] 
 
 export const writeTabs = (s: State): TabsUi => ({
   pane: s.pane,
-  panes: s.panes.map((p) => ({ active: p.active, tabs: p.tabs.map((t): TabUi => (t.preview ? { preview: true } : t.diff ? { diff: true } : t.plot ? { plot: t.plot } : { paths: t.open.map((d) => d.path), focus: t.focus })) })),
+  panes: s.panes.map(p => {
+    const tabs = p.tabs.filter(t => !t.fontSpecimen).map((t): TabUi =>
+      t.preview ? { preview: true } : t.diff ? { diff: true } : t.plot ? { plot: t.plot } : { paths: t.open.map(d => d.path), focus: t.focus });
+    const beforeActive = p.tabs.slice(0, p.active).filter(t => !t.fontSpecimen).length;
+    return { active: Math.min(beforeActive, Math.max(0, tabs.length - 1)), tabs };
+  }),
 });
 
 const isStrs = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
@@ -634,7 +648,7 @@ export const diffAvailable = (s: State): boolean => s.workspace !== null;
 export const diffSelected = (s: State): boolean => !!activeTab(s)?.diff;
 
 /** Whether preview.plain and the toolbar's preview button can run: some tab is open (docs/adr/0087). */
-export const previewAvailable = (s: State): boolean => s.panes.some((p) => p.tabs.length > 0);
+export const previewAvailable = (s: State): boolean => s.panes.some((p) => p.tabs.some(t => !t.fontSpecimen));
 
 /** Whether preview.pages can run: some tab is open and the shown sheet is a chapter of Golem (docs/adr/0087). */
 export const pagesAvailable = (s: State): boolean => previewAvailable(s) && shownDoc(s)?.kind === "gm";
