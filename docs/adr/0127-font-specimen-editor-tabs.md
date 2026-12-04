@@ -1,6 +1,6 @@
 # ADR 0127: フォント見本をエディタ領域のタブに表示する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
