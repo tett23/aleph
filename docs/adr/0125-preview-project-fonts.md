@@ -1,6 +1,6 @@
 # ADR 0125: プロジェクト内のフォントを見本パネルで比べる
 
-Status: accepted
+Status: superseded [{"part":"見本文字列","by":["docs/adr/0127-font-specimen-editor-tabs.md"]},{"part":"フォントの列挙と描画","by":["docs/adr/0127-font-specimen-editor-tabs.md"]}]
 
 ## 文脈
 
