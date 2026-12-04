@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "vite";
 
 type Style = Record<string, string>;
-type FakeElement = {
+type FakeElement = EventTarget & {
   children: FakeElement[];
   style: Style;
   html: string;
@@ -15,8 +15,9 @@ type FakeElement = {
 };
 const element = (): FakeElement => {
   const children: FakeElement[] = [];
-  const node = {
+  const node = Object.assign(new EventTarget(), {
     children,
+    focus() {},
     style: {} as Style,
     html: "",
     onmouseup: (_event: { button: number }) => {},
@@ -38,7 +39,8 @@ const element = (): FakeElement => {
       const left = parseFloat(node.style.left);
       return { width, height, top, left, right: left + width, bottom: top + height };
     },
-  };
+  });
+  Object.defineProperty(node, "isConnected", { get: () => menus.includes(node) });
   return node;
 };
 const menus: FakeElement[] = [];
@@ -112,6 +114,23 @@ test("ADR 0095 I1, I2, I3: the mounted menu fits, scrolls and releases its liste
     assert.equal(outsideChecks, 1);
     resize.dispatchEvent(new Event("resize"));
     viewportEvents.dispatchEvent(new Event("scroll"));
+
+    Object.assign(viewport, { width: 310, height: 200, offsetLeft: 0, offsetTop: 0 });
+    menu(anchor, [items[0]], true);
+    const treeWidth = menus[0].style.minWidth;
+    assert.equal(treeWidth, "min(260px, 302px)");
+
+    const append = menu(anchor, [items[0]], { x: 240, y: 180 });
+    const editor = menus[0];
+    assert.equal(editor.style.minWidth, treeWidth);
+    append(["-", { label: "型の定義へ移動", run() {} }]);
+    assert.equal(editor.style.minWidth, treeWidth);
+    assert.equal(editor.children.length, 3);
+
+    viewport.width = 130;
+    viewportEvents.dispatchEvent(new Event("resize"));
+    assert.equal(editor.style.minWidth, "min(260px, 122px)");
+    assert.equal(editor.style.maxWidth, "122px");
   } finally {
     menus.length = 0;
     await server.close();

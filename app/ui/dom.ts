@@ -71,7 +71,7 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
     const bounds = menuBounds(viewport
       ? { left: viewport.offsetLeft, top: viewport.offsetTop, width: viewport.width, height: viewport.height }
       : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
-    m.style.minWidth = `min(220px, ${bounds.width}px)`;
+    m.style.minWidth = `min(${context ? 260 : 220}px, ${bounds.width}px)`;
     m.style.maxWidth = `${bounds.width}px`;
     m.style.maxHeight = `${bounds.height}px`;
     const { left, top } = menuPosition(context && context !== true ? { left: context.x, top: context.y, bottom: context.y } : anchor.getBoundingClientRect(), m.getBoundingClientRect(), bounds);
