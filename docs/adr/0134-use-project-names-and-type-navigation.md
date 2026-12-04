@@ -1,6 +1,6 @@
 # ADR 0134: 設定の名前と型への操作を Golem LSP につなぐ
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
