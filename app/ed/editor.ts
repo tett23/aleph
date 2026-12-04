@@ -20,7 +20,7 @@ import { allSources, clampDiagnostics, diagLines, lineDiagnostics, withSource, t
 import { createView, type View } from "./view.ts";
 
 export type { Diag };
-export type CompletionItem = { label: string; detail?: string; apply: string };
+export type CompletionItem = { label: string; detail?: string; apply: string; filterText?: string };
 
 /** What a plugin (the LSP) adds to an editor. */
 export type EditorPlugin = {
@@ -255,9 +255,10 @@ export const createEditor = (o: EditorOptions): Editor => {
     clearTimeout(completeTimer);
     const seq = ++completeSeq;
     completeTimer = window.setTimeout(async () => {
-      const pos = core.sel().head;
+      const selection = core.sel();
+      const pos = selection.head;
       const r = await p.complete!(pos, explicit).catch(() => null);
-      if (seq !== completeSeq || core.sel().head !== pos || view.composing()) return;
+      if (seq !== completeSeq || core.sel() !== selection || view.composing()) return;
       closeCompletion();
       if (!r) return;
       const items = filterItems(r.items, core.doc().slice(r.from, pos));

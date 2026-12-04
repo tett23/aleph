@@ -16,7 +16,7 @@ import { sheetsOf } from "../quickopen.ts";
 import { IMAGE_KINDS, kindOf, projectOf, TEXT_KINDS, workspaceOf } from "../workspace.ts";
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
 import { applyFileRenamePlans, openRenameWikiBuffers, pathOfFileUri, planFileRename, type Snapshot, type WorkspaceEdit } from "./file-rename.ts";
-import { completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, uriOf, type TextEdit, type TokenRange } from "./protocol.ts";
+import { completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, tomlCompletionStart, uriOf, type TextEdit, type TokenRange } from "./protocol.ts";
 
 export const LSP_KINDS = ["gm", "emet"];
 const CHANGE_DELAY = 250;
@@ -143,8 +143,7 @@ const flush = (path: string) => {
 };
 
 /** Capture the editor's current text even when its store update has not run. */
-const flushLatest = (ctx: Ctx, path: string) => {
-  const current = ctx.editors.get(path)?.text();
+const flushLatest = (ctx: Ctx, path: string, current = ctx.editors.get(path)?.text()) => {
   const state = synced.get(path);
   if (current !== undefined && state && current !== state.text) {
     clearTimeout(state.timer);
@@ -285,9 +284,41 @@ type Item = { label: string; detail?: string; insertText?: string };
 const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
   // Bind the view for the lifetime of the sheet; the store may give a
   // standalone sheet a project while its editor is still open (ADR 0101).
-  if (!LSP_KINDS.includes(doc.kind)) return null;
+  const sheet = LSP_KINDS.includes(doc.kind);
+  if (!sheet && (doc.kind !== "toml" || !doc.path.endsWith("/style.toml"))) return null;
   let editor: TextEditor | null = null;
   const current = () => allDocs(ctx.store.get()).find((d) => d.path === doc.path) ?? doc;
+  const complete: NonNullable<EditorPlugin["complete"]> = async (pos, explicit) => {
+    const path = doc.path;
+    if (!sheet) {
+      const project = current().project;
+      if (!project || path !== `${project}/style.toml`) return null;
+    }
+    const c = readyClient(path);
+    if (!c || !editor) return null;
+    const line = editor.core.doc().lineAt(pos);
+    const before = line.text.slice(0, pos - line.from);
+    const start = (sheet ? completionStart : tomlCompletionStart)(before, explicit);
+    if (start === null) return null;
+    if (sheet) flush(path);
+    else flushLatest(ctx, path, editor.core.text());
+    const r = await c
+      .request<{ items: Item[] } | Item[] | null>("textDocument/completion", { textDocument: { uri: uriOf(path) }, position: positionAt(editor, pos) })
+      .catch(() => null);
+    const items = Array.isArray(r) ? r : (r?.items ?? []);
+    if (!items.length) return null;
+    return {
+      from: line.from + start,
+      items: items.map((i) => ({
+        label: i.label,
+        detail: i.detail,
+        apply: i.insertText ?? i.label,
+        // Golem quotes labels of value candidates when the input is bare.
+        filterText: sheet ? undefined : i.label.replace(/^"(.*)"$/, "$1"),
+      })),
+    };
+  };
+  if (!sheet) return { attach: (t) => { editor = t; }, complete };
   const forProject = (run: (doc: Doc) => Promise<unknown>) => () => {
     const d = current();
     if (!d.project) return false;
@@ -317,21 +348,7 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
       const r = await c.request<{ contents: unknown } | null>("textDocument/hover", { textDocument: { uri: uriOf(path) }, position: positionAt(editor, pos) }).catch(() => null);
       return hoverText(r?.contents).trim() || null;
     },
-    complete: async (pos, explicit) => {
-      const path = doc.path;
-      const c = readyClient(path);
-      if (!c || !editor) return null;
-      const line = editor.core.doc().lineAt(pos);
-      const start = completionStart(line.text.slice(0, pos - line.from), explicit);
-      if (start === null) return null;
-      const from = line.from + start;
-      flush(path);
-      const r = await c
-        .request<{ items: Item[] } | Item[] | null>("textDocument/completion", { textDocument: { uri: uriOf(path) }, position: positionAt(editor, pos) })
-        .catch(() => null);
-      const items = Array.isArray(r) ? r : (r?.items ?? []);
-      return items.length ? { from, items: items.map((i) => ({ label: i.label, detail: i.detail, apply: i.insertText ?? i.label })) } : null;
-    },
+    complete,
   };
 };
 
