@@ -33,7 +33,7 @@ const element = (): FakeElement => {
     },
     getBoundingClientRect() {
       assert.ok(menus.includes(node), "measure the mounted menu");
-      const width = Math.min(173, parseFloat(node.style.maxWidth) || Infinity);
+      const width = Math.min(parseFloat(node.style.width) || 173, parseFloat(node.style.maxWidth) || Infinity);
       const height = Math.min(90, parseFloat(node.style.maxHeight) || Infinity);
       const top = parseFloat(node.style.top);
       const left = parseFloat(node.style.left);
@@ -117,19 +117,19 @@ test("ADR 0095 I1, I2, I3: the mounted menu fits, scrolls and releases its liste
 
     Object.assign(viewport, { width: 310, height: 200, offsetLeft: 0, offsetTop: 0 });
     menu(anchor, [items[0]], true);
-    const treeWidth = menus[0].style.minWidth;
-    assert.equal(treeWidth, "min(260px, 302px)");
+    const treeWidth = menus[0].getBoundingClientRect().width;
+    assert.equal(treeWidth, 260);
 
     const append = menu(anchor, [items[0]], { x: 240, y: 180 });
     const editor = menus[0];
-    assert.equal(editor.style.minWidth, treeWidth);
+    assert.equal(editor.getBoundingClientRect().width, treeWidth);
     append(["-", { label: "型の定義へ移動", run() {} }]);
-    assert.equal(editor.style.minWidth, treeWidth);
+    assert.equal(editor.getBoundingClientRect().width, treeWidth);
     assert.equal(editor.children.length, 3);
 
     viewport.width = 130;
     viewportEvents.dispatchEvent(new Event("resize"));
-    assert.equal(editor.style.minWidth, "min(260px, 122px)");
+    assert.equal(editor.getBoundingClientRect().width, 122);
     assert.equal(editor.style.maxWidth, "122px");
   } finally {
     menus.length = 0;
