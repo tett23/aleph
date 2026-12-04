@@ -142,7 +142,14 @@ export function mountLibraryView(
       const host = pluginStatuses.find(status => status.name === item.name);
       return item.disabled ? "無効" : host?.state === "failed" ? "読めません" : host?.state === "ok" ? "読み込み済み" : "有効";
     }
-    if (item.kind === "golem") return item.declaration ? item.copyable ? "配置済み・宣言済み" : "宣言あり" : item.shared ? "共有用" : "未宣言";
+    if (item.kind === "golem") {
+      const declaration = item.declaration;
+      if (declaration) {
+        if (!declaration.local) return "リモート宣言";
+        return declaration.placed ? "配置済み・宣言済み" : "未配置・宣言済み";
+      }
+      return item.shared ? "共有用" : "配置済み・未宣言";
+    }
     return "";
   }
 
@@ -242,7 +249,7 @@ export function mountLibraryView(
       return;
     }
     const declaration = item.declaration ? `<div class="resource-library-declaration"><h4>プラグインの宣言</h4>
-      <code>${esc(item.declaration.name)} — ${esc(item.declaration.reference)}</code>
+      <code>${esc(item.declaration.name)} — ${esc(item.declaration.reference)}</code><p>${esc(assetStatus(item))}</p>
       <button type="button" data-act="open-declaration">宣言を開く</button></div>` : "";
     const open = item.kind === "emet" ? '<button type="button" data-act="open-file">エディタで開く</button>'
       : item.copyable ? '<button type="button" data-act="reveal-file">Finder で表示</button>' : "";

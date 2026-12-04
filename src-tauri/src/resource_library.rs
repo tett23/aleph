@@ -61,6 +61,8 @@ pub struct Declaration {
     manifest: PathBuf,
     name: String,
     reference: String,
+    local: bool,
+    placed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -143,6 +145,8 @@ fn scan(
                         reference: local
                             .map(str::to_owned)
                             .unwrap_or_else(|| plugin.to_string()),
+                        local: local.is_some(),
+                        placed: false,
                     };
                     if let Some(path) = local.and_then(local_reference) {
                         declarations
@@ -220,6 +224,9 @@ fn scan(
             .iter_mut()
             .find(|a| a.kind == Kind::Golem && a.path == path)
         {
+            for declaration in &mut values {
+                declaration.placed = true;
+            }
             asset.declaration = values.pop();
         }
         for declaration in values {

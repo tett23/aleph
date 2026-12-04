@@ -8,7 +8,7 @@ export type LibraryEntry = {
   workspace: string | null;
   project: string | null;
   shared: boolean;
-  declaration: { manifest: string; name: string; reference: string } | null;
+  declaration: { manifest: string; name: string; reference: string; local: boolean; placed: boolean } | null;
   copyable: boolean;
   disabled: boolean;
 };

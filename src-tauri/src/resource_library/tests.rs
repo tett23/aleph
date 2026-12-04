@@ -19,7 +19,7 @@ fn adr0136_i1_catalog_resolves_scope_and_preserves_distinct_names() {
     put(
         &b,
         "book/manifest.toml",
-        "[plugins.mark]\npath = 'plugins/mark.wasm'\n",
+        "[plugins.mark]\npath = 'plugins/mark.wasm'\n[plugins.missing]\npath = 'plugins/missing.wasm'\n[plugins.remote]\ngit = 'https://example.com/remote'\n",
     );
     put(&b, "book/functions/shared.emet", "b");
     put(&b, "book/plugins/mark.wasm", "wasm");
@@ -50,7 +50,17 @@ fn adr0136_i1_catalog_resolves_scope_and_preserves_distinct_names() {
     assert!(catalog
         .items
         .iter()
-        .any(|a| a.name == "mark.wasm" && a.declaration.is_some()));
+        .any(|a| a.name == "mark.wasm"
+            && a.declaration.as_ref().is_some_and(|d| d.local && d.placed)));
+    assert!(catalog.items.iter().any(|a| {
+        a.name == "missing" && a.declaration.as_ref().is_some_and(|d| d.local && !d.placed)
+    }));
+    assert!(catalog.items.iter().any(|a| {
+        a.name == "remote"
+            && a.declaration
+                .as_ref()
+                .is_some_and(|d| !d.local && !d.placed)
+    }));
     assert!(catalog
         .items
         .iter()
