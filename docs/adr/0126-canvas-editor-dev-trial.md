@@ -1,6 +1,6 @@
 # ADR 0126: 開発版で独立した Canvas エディタを試す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

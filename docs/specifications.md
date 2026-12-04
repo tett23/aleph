@@ -506,6 +506,12 @@ Markdown のプレビューの改行の扱いを設定で選び、GFM の拡張�
 改ページの位置を正確に出すため、Golem に、PDF の各ページが原稿のどこから始まるかを出す機能を依頼する。
 その機能が入るまでは、上の見積もりを使う。
 
+### 開発版の Canvas エディタ
+
+`scripts/dev-canvas.sh` で起動する試験版は、専用プロファイルの本文シートと Emet を Canvas で描画する。
+大型の原稿では、WebView 上の Wasm エンジンが表示範囲とその前後を組む。
+複数章をまとめて開く場合と通常の起動では現行エディタを使う。 [ADR 0126](adr/0126-canvas-editor-dev-trial.md)
+
 ## JSON の仲間
 
 `.json`、`.jsonc`、`.json5`、`.jsonl` を、テキストとして開く形式として扱う（[ADR 0021](adr/0021-json-files.md)）。

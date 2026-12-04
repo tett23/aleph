@@ -9,6 +9,7 @@ import { separatorOf } from "../separator.ts";
 import { markdownHook } from "../preview/render.ts";
 import { allDocs, type Doc, shownDoc } from "../store.ts";
 import { canVertical, PROSE } from "../toolbar.ts";
+import { useCanvasTrial } from "./canvas-trial/availability.ts";
 import { mountPanes } from "./panes.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -16,9 +17,23 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 /** The characters per line for a sheet: the setting, or style.toml's; code is wide. */
 export const charsOf = (doc: Doc, override: number | null) => (["gm", "md", "txt"].includes(doc.kind) ? (override ?? doc.grid.chars) : 110);
 
+let canvasTrial: Factory | undefined;
+type Factory = typeof import("./canvas-trial/host.ts").createCanvasTrial;
+export const enableCanvasTrial = (factory: Factory) => { canvasTrial = factory; };
+
+let benchmarkPath: string | undefined;
+let benchmarkMode: "legacy" | "canvas" = "canvas";
+export function setCanvasBenchmarkEditor(path: string | undefined, mode: "legacy" | "canvas" = "canvas") {
+  benchmarkPath = path;
+  benchmarkMode = mode;
+}
+
 const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller: HTMLElement | undefined): Editor => {
   const kindView = ctx.kindViews[doc.kind];
   if (kindView) return kindView(el, doc, ctx);
+  if (canvasTrial && useCanvasTrial(!benchmarkPath || doc.path !== benchmarkPath || benchmarkMode === "canvas", doc.kind, !!scroller)) {
+    return canvasTrial(el, doc, ctx, charsOf(doc, ctx.config.charsOverride));
+  }
   let self: Editor | null = null;
   const made = createEditor({
     parent: el,

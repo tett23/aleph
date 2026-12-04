@@ -25,7 +25,7 @@ import { mountTools } from "./tools.ts";
 import { gitFailure, gitOperation } from "./git-ipc.ts";
 import { mountAssistantSettings } from "./assistant/models.ts";
 import { startRecorder } from "./ed/recorder.ts";
-import { mountEditors } from "./editor/host.ts";
+import { enableCanvasTrial, mountEditors } from "./editor/host.ts";
 import { mountJson } from "./jsonfeature.ts";
 import { mountCommands } from "./palette.ts";
 import { cleanKeyBindings, mountKeybind } from "./keybind.ts";
@@ -202,6 +202,11 @@ const start = async () => {
   mountTree(ctx);
   mountTools(ctx);
   mountAssistantSettings(ctx);
+  const canvasTrial = import.meta.env.DEV && import.meta.env.VITE_ALEPH_CANVAS_TRIAL === "1";
+  if (canvasTrial) {
+    const { createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
+    enableCanvasTrial(createCanvasTrial);
+  }
   mountEditors(ctx);
   mountBottomPanel(ctx); // before the LSP: the counts sit left of its state in the status bar
   mountAssistant(ctx);
@@ -254,7 +259,9 @@ const start = async () => {
   store.subscribe((s, prev) => draw(s, prev));
   draw(store.get(), null);
   // the tabs of the last launch, or else the newest recent sheet
-  void restoreTabs(ctx).then((done) => (done ? undefined : reopenLast(ctx)));
+  void restoreTabs(ctx).then((done) => (done ? undefined : reopenLast(ctx))).then(() => {
+    if (canvasTrial) void import("./editor/canvas-trial/benchmark.ts").then(module => module.maybeBenchmark(ctx));
+  });
   keepTabs(ctx);
   // plugins load last: a slow or failing one does not hold up the window
   void mountPlugins(ctx);
