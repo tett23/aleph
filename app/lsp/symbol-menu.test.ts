@@ -38,10 +38,10 @@ test("ADR 0132 I3: a late result or a stale menu cannot act on the old snapshot"
   let current = true;
   let ran = 0;
   const run = () => { ran++; };
-  const items = symbolMenuItems(true, [location], [], () => current, { definition: run, references: run, rename: run });
+  const items = symbolMenuItems({ rename: true, definitions: [location], typeDefinitions: [], references: [] }, () => current, { definition: run, typeDefinition: run, references: run, rename: run });
   assert.deepEqual(items.map(item => item.label), ["定義へ移動", "名前の変更"]);
   current = false;
   items.forEach(item => item.run());
   assert.equal(ran, 0);
-  assert.deepEqual(symbolMenuItems(true, [location], [], () => current, { definition: run, references: run, rename: run }), []);
+  assert.deepEqual(symbolMenuItems({ rename: true, definitions: [location], typeDefinitions: [], references: [] }, () => current, { definition: run, typeDefinition: run, references: run, rename: run }), []);
 });

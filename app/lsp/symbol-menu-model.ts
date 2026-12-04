@@ -1,7 +1,7 @@
 import type { MenuItem } from "../ui/dom.ts";
 import { kindOf, TEXT_KINDS } from "../workspace.ts";
-import { pathOfFileUri, type TextDocumentEdit } from "./file-rename.ts";
-import type { Position } from "./protocol.ts";
+import { pathOfFileUri, validPosition, type TextDocumentEdit } from "./file-rename.ts";
+import { offsetOf, type Position, type Range } from "./protocol.ts";
 
 export type SymbolLocation = { path: string; position: Position };
 
@@ -28,6 +28,19 @@ export const lspLocations = (root: string, response: unknown): SymbolLocation[] 
   return [...found.values()];
 };
 
+export const preparedRenameName = (text: string, response: unknown): string | undefined => {
+  if (!response || typeof response !== "object") return;
+  const result = response as { range?: Range; placeholder?: unknown } & Partial<Range>;
+  const range = result.range ?? result;
+  if (!validPosition(text, range.start) || !validPosition(text, range.end)) return;
+  const start = offsetOf(text, range.start);
+  const end = offsetOf(text, range.end);
+  if (start >= end) return;
+  // Golem uses the placeholder form. A bare LSP Range names the text it covers.
+  if (typeof result.placeholder === "string") return result.placeholder.trim() ? result.placeholder : undefined;
+  return text.slice(start, end);
+};
+
 export const renameEdits = (root: string, response: unknown): TextDocumentEdit[] => {
   if (response == null) return [];
   if (typeof response !== "object") throw new Error("Golem LSP からの改名応答を読み取れません");
@@ -47,16 +60,23 @@ export const renameEdits = (root: string, response: unknown): TextDocumentEdit[]
   return edits;
 };
 
-export const symbolMenuItems = (rename: boolean, definitions: SymbolLocation[], references: SymbolLocation[], current: () => boolean, run: {
+export const symbolMenuItems = (targets: {
+  rename: boolean;
+  definitions: SymbolLocation[];
+  typeDefinitions: SymbolLocation[];
+  references: SymbolLocation[];
+}, current: () => boolean, run: {
   definition: (locations: SymbolLocation[]) => void;
+  typeDefinition: (locations: SymbolLocation[]) => void;
   references: (locations: SymbolLocation[]) => void;
   rename: () => void;
 }): Exclude<MenuItem, "-">[] => {
   if (!current()) return [];
   const item = (label: string, action: () => void) => ({ label, run: () => { if (current()) action(); } });
   const items = [];
-  if (definitions.length) items.push(item("定義へ移動", () => run.definition(definitions)));
-  if (references.length) items.push(item("参照を表示", () => run.references(references)));
-  if (rename) items.push(item("名前の変更", run.rename));
+  if (targets.definitions.length) items.push(item("定義へ移動", () => run.definition(targets.definitions)));
+  if (targets.typeDefinitions.length) items.push(item("型の定義へ移動", () => run.typeDefinition(targets.typeDefinitions)));
+  if (targets.references.length) items.push(item("参照を表示", () => run.references(targets.references)));
+  if (targets.rename) items.push(item("名前の変更", run.rename));
   return items;
 };

@@ -12,7 +12,7 @@ export type LspDiagnostic = {
 
 export type ClientState = "starting" | "ready" | "failed" | "stopped";
 
-export type SymbolCapabilities = { definition: boolean; references: boolean; rename: boolean; hover: boolean };
+export type SymbolCapabilities = { definition: boolean; typeDefinition: boolean; references: boolean; rename: boolean; prepareRename: boolean; hover: boolean };
 
 export type Client = {
   root: string;
@@ -48,7 +48,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
   let legend: Legend | null = null;
   let supportsFileRename = false;
   let supportsCodeActions = false;
-  let symbols: SymbolCapabilities = { definition: false, references: false, rename: false, hover: false };
+  let symbols: SymbolCapabilities = { definition: false, typeDefinition: false, references: false, rename: false, prepareRename: false, hover: false };
   let supportsFileMove = false;
   let supportsMovedReferences = false;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
@@ -117,7 +117,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
       }),
     );
     await api.lspStart(id, root);
-    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | object; hoverProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
+    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; typeDefinitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | { prepareProvider?: boolean }; hoverProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
       processId: null,
       rootUri: uriOf(root),
       workspaceFolders: [{ uri: uriOf(root), name: root.split("/").pop() }],
@@ -133,8 +133,9 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
           publishDiagnostics: {},
           hover: { contentFormat: ["plaintext", "markdown"] },
           definition: { linkSupport: true },
+          typeDefinition: { linkSupport: true },
           references: {},
-          rename: {},
+          rename: { prepareSupport: true },
           completion: { completionItem: { snippetSupport: false } },
           formatting: {},
           codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ["", "quickfix", "refactor", "refactor.rewrite"] } } },
@@ -146,8 +147,10 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     supportsCodeActions = !!init.capabilities.codeActionProvider;
     symbols = {
       definition: !!init.capabilities.definitionProvider,
+      typeDefinition: !!init.capabilities.typeDefinitionProvider,
       references: !!init.capabilities.referencesProvider,
       rename: !!init.capabilities.renameProvider,
+      prepareRename: typeof init.capabilities.renameProvider === "object" && init.capabilities.renameProvider?.prepareProvider === true,
       hover: !!init.capabilities.hoverProvider,
     };
     supportsFileRename = !!init.capabilities.workspace?.fileOperations?.willRename && !!init.capabilities.workspace?.fileOperations?.didRename;

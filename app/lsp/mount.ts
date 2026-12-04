@@ -7,7 +7,7 @@ import { withPreviewInputFormatting } from "../preview/project-inputs.ts";
 import type { Ctx } from "../ctx.ts";
 import { textOf } from "../ed/text.ts";
 import type { Diag, EditorPlugin, TextEditor } from "../ed/editor.ts";
-import { argPath, rel } from "../path.ts";
+import { argPath, basename, dirname, rel } from "../path.ts";
 import { allDocs, type Doc, type State, shownDoc } from "../store.ts";
 import { golem } from "../tools.ts";
 import { contextActionParams, contextEdits } from "./context-actions.ts";
@@ -19,9 +19,9 @@ import { treeEntries, treeReloaded } from "../ui/tree.ts";
 import { sheetsOf } from "../quickopen.ts";
 import { IMAGE_KINDS, kindOf, projectOf, TEXT_KINDS, workspaceOf } from "../workspace.ts";
 import { chooseSymbolLocation } from "./symbol-locations.ts";
-import { lspLocations, renameEdits, symbolMenuItems, type SymbolLocation } from "./symbol-menu-model.ts";
+import { lspLocations, preparedRenameName, renameEdits, symbolMenuItems, type SymbolLocation } from "./symbol-menu-model.ts";
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
-import { applyFileRenamePlans, openRenameWikiBuffers, pathOfFileUri, planFileRename, type Snapshot, type WorkspaceEdit } from "./file-rename.ts";
+import { applyFileRenamePlans, openRenameWikiBuffers, pathOfFileUri, planFileRename, validPosition, type Snapshot, type WorkspaceEdit } from "./file-rename.ts";
 import { completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, tomlCompletionStart, uriOf, type Position, type TextEdit, type TokenRange } from "./protocol.ts";
 
 export const LSP_KINDS = ["gm", "emet"];
@@ -56,7 +56,10 @@ export const semanticTokensFor = (path: string, text: string) => {
 
 const lspDoc = (d: Doc) => !!d.project && LSP_KINDS.includes(d.kind);
 const renameDoc = (d: Doc) => !!d.project && ["toml", "md", "csv"].includes(d.kind);
-const languageId = (path: string) => (path.endsWith(".emet") ? "emet" : "golem");
+const settingsFile = (path: string) => ["style.toml", "manifest.toml"].includes(basename(path));
+const projectSettings = (path: string, project: string | null) => !!project && dirname(path) === project && settingsFile(path);
+const symbolDocument = (path: string, project: string) => LSP_KINDS.includes(kindOf(path)) || projectSettings(path, project);
+const languageId = (path: string) => path.endsWith(".emet") ? "emet" : path.endsWith(".toml") ? "toml" : "golem";
 
 // ---- semantic colours and diagnostics in the editor ----
 
@@ -296,15 +299,17 @@ export const contextActionsAt = async (ctx: Ctx, path: string, text: string, fro
 
 export const symbolHoverAt = async (ctx: Ctx, path: string, text: string, position: Position) => {
   const client = readyClient(path);
-  if (!client || client.symbolCapabilities?.().hover === false || !LSP_KINDS.includes(kindOf(path))) return null;
-  flushLatest(ctx, path);
   const state = synced.get(path);
-  if (!state || state.text !== text) return null;
+  if (!client || !state || client.symbolCapabilities?.().hover === false || !symbolDocument(path, state.project)) return null;
+  flushLatest(ctx, path);
+  if (state.text !== text) return null;
   const version = state.version;
   const result = await client.request<{ contents: unknown } | null>("textDocument/hover", {
     textDocument: { uri: uriOf(path) }, position,
   }).catch(() => null);
   if (synced.get(path) !== state || state.version !== version || readyClient(path) !== client) return null;
+  const live = ctx.editors.get(path)?.text();
+  if (live !== undefined && live !== text) return null;
   return hoverText(result?.contents).trim() || null;
 };
 
@@ -368,34 +373,51 @@ const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: o
 export const contextSymbolsAt = async (ctx: Ctx, path: string, text: string, at: number, valid: () => boolean) => {
   const client = readyClient(path);
   const capabilities = client?.symbolCapabilities?.();
-  if (!client || !capabilities || !LSP_KINDS.includes(kindOf(path))) return [];
-  const doc = textOf(text);
-  const row = doc.lineAt(at);
+  const state = synced.get(path);
+  if (!client || !capabilities || !state || !symbolDocument(path, state.project) || !valid() || at < 0 || at > text.length) return [];
+  const row = textOf(text).lineAt(at);
   const local = at - row.from;
-  const name = [...row.text.matchAll(/[\p{L}_][\p{L}\p{M}\p{N}_-]*/gu)]
-    .find(match => match.index <= local && local <= match.index + match[0].length)?.[0];
-  if (!name) return [];
+  const fallbackName = capabilities.rename && !capabilities.prepareRename
+    ? [...row.text.matchAll(/[\p{L}_][\p{L}\p{M}\p{N}_-]*/gu)]
+      .find(match => match.index <= local && local <= match.index + match[0].length)?.[0]
+    : undefined;
 
   flushLatest(ctx, path);
-  const state = synced.get(path);
-  if (!state || state.text !== text) return [];
+  if (state.text !== text) return [];
   const { project, version } = state;
   const workspace = ctx.store.get().workspace;
   const current = () => valid() && readyClient(path) === client && synced.get(path) === state
     && state.version === version && ctx.store.get().workspace === workspace;
   const params = { textDocument: { uri: uriOf(path) }, position: { line: row.number - 1, character: local } };
-  const [definitions, references] = await Promise.all([
+  const [definitions, references, types, prepared] = await Promise.all([
     capabilities.definition ? client.request<unknown>("textDocument/definition", params).catch(() => null) : null,
     capabilities.references ? client.request<unknown>("textDocument/references", { ...params, context: { includeDeclaration: true } }).catch(() => null) : null,
+    capabilities.typeDefinition ? client.request<unknown>("textDocument/typeDefinition", params).catch(() => null) : null,
+    capabilities.rename && capabilities.prepareRename ? client.request<unknown>("textDocument/prepareRename", params).catch(() => null) : null,
   ]);
-  const openLocation = async (title: string, locations: SymbolLocation[], list: boolean) => {
+  if (!current()) return [];
+  const name = capabilities.prepareRename ? preparedRenameName(text, prepared) : fallbackName;
+  const readText = async (file: string) => ctx.editors.get(file)?.text() ?? await api.readText(file).catch(() => null);
+  const typeLocations = lspLocations(project, types);
+  const typeTexts = new Map(await Promise.all([...new Set(typeLocations.map(location => location.path))]
+    .map(async file => [file, await readText(file)] as const)));
+  const typeDefinitions = typeLocations.filter(({ path, position }) => {
+    const target = typeTexts.get(path);
+    return target != null && validPosition(target, position);
+  });
+  const openLocation = async (title: string, locations: SymbolLocation[], list: boolean, validateType = false) => {
     const target = list || locations.length !== 1 ? await chooseSymbolLocation(title, project, locations) : locations[0];
-    if (target && current()) await ctx.open([target.path], { line: target.position.line + 1, col: target.position.character });
+    if (!target || !current()) return;
+    if (validateType && await readText(target.path) !== typeTexts.get(target.path)) return;
+    if (current()) await ctx.open([target.path], { line: target.position.line + 1, col: target.position.character });
   };
-  return symbolMenuItems(capabilities.rename, lspLocations(project, definitions), lspLocations(project, references), current, {
+  return symbolMenuItems({
+    rename: !!name, definitions: lspLocations(project, definitions), references: lspLocations(project, references), typeDefinitions,
+  }, current, {
     definition: locations => { void openLocation("定義", locations, false).catch(showSymbolError); },
+    typeDefinition: locations => { void openLocation("型の定義", locations, false, true).catch(showSymbolError); },
     references: locations => { void openLocation("参照", locations, true).catch(showSymbolError); },
-    rename: () => { void renameSymbol(ctx, client, project, params, name, current).catch(showSymbolError); },
+    rename: () => { if (name) void renameSymbol(ctx, client, project, params, name, current).catch(showSymbolError); },
   });
 };
 
@@ -410,26 +432,26 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
   // Bind the view for the lifetime of the sheet; the store may give a
   // standalone sheet a project while its editor is still open (ADR 0101).
   const sheet = LSP_KINDS.includes(doc.kind);
-  if (!sheet && (doc.kind !== "toml" || !doc.path.endsWith("/style.toml"))) return null;
+  if (!sheet && (doc.kind !== "toml" || !settingsFile(doc.path))) return null;
   let editor: TextEditor | null = null;
   const current = () => allDocs(ctx.store.get()).find((d) => d.path === doc.path) ?? doc;
   const complete: NonNullable<EditorPlugin["complete"]> = async (pos, explicit) => {
     const path = doc.path;
-    if (!sheet) {
-      const project = current().project;
-      if (!project || path !== `${project}/style.toml`) return null;
-    }
+    if (!sheet && !projectSettings(path, current().project)) return null;
     const c = readyClient(path);
     if (!c || !editor) return null;
     const line = editor.core.doc().lineAt(pos);
     const before = line.text.slice(0, pos - line.from);
     const start = (sheet ? completionStart : tomlCompletionStart)(before, explicit);
     if (start === null) return null;
-    if (sheet) flush(path);
-    else flushLatest(ctx, path, editor.core.text());
+    const source = editor.core.doc();
+    flushLatest(ctx, path, source.toString());
+    const state = synced.get(path);
+    const version = state?.version;
     const r = await c
       .request<{ items: Item[] } | Item[] | null>("textDocument/completion", { textDocument: { uri: uriOf(path) }, position: positionAt(editor, pos) })
       .catch(() => null);
+    if (editor?.core.doc() !== source || synced.get(path) !== state || state?.version !== version || readyClient(path) !== c) return null;
     const items = Array.isArray(r) ? r : (r?.items ?? []);
     if (!items.length) return null;
     return {
@@ -443,7 +465,8 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
       })),
     };
   };
-  if (!sheet) return { attach: (t) => { editor = t; }, complete };
+  const hover = (pos: number) => editor ? symbolHoverAt(ctx, doc.path, editor.core.text(), positionAt(editor, pos)) : Promise.resolve(null);
+  if (!sheet) return { attach: (t) => { editor = t; }, complete, hover };
   const forProject = (run: (doc: Doc) => Promise<unknown>) => () => {
     const d = current();
     if (!d.project) return false;
@@ -465,7 +488,7 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
       };
     },
     get keys() { return current().project ? keys : []; },
-    hover: (pos) => editor ? symbolHoverAt(ctx, doc.path, editor.core.text(), positionAt(editor, pos)) : Promise.resolve(null),
+    hover,
     complete,
   };
 };
