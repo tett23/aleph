@@ -1,3 +1,4 @@
+import { showContextMenu } from "./context-menu.ts";
 // The file tree of the current workspace (docs/adr/0004).
 import { api, type Entry } from "../api.ts";
 import { notifyError } from "./notices.ts";
@@ -15,7 +16,7 @@ import { flatten, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, sele
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
-import { ask, choiceDialog, menu, toast, type MenuItem } from "./dom.ts";
+import { ask, choiceDialog, toast, type MenuItem } from "./dom.ts";
 import { keepScroll } from "./scroll.ts";
 import { item, toggle } from "./settings.ts";
 import { revealItems } from "../reveal.ts";
@@ -499,6 +500,10 @@ export const mountTree = (ctx: Ctx) => {
   treeMenus.push((path, dir) => {
     if (dir) return [];
     const items: MenuItem[] = [];
+    if (["gm", "md", "txt"].includes(kindOf(path))) items.push(
+      { label: "開く", run: () => void ctx.open([path]) },
+      { label: "別ペインで開く", run: () => void ctx.open([path], undefined, { otherPane: true }) },
+    );
     const project = projectOf(path, ctx.projects);
     if (kindOf(path) === "gm" && project) {
       const registered = (chapters.get(project) ?? []).includes(path);
@@ -530,8 +535,7 @@ export const mountTree = (ctx: Ctx) => {
     }
     const items = treeMenus.flatMap((f) => f(path, row.dataset.dir !== undefined, ctx));
     if (!items.length) return;
-    e.preventDefault();
-    menu(anchor, items);
+    showContextMenu(e, anchor, items, false);
   });
 
   // after saving a manifest or a style, chapters and grids are read again

@@ -1,0 +1,62 @@
+import type { MenuItem } from "../ui/dom.ts";
+import { kindOf, TEXT_KINDS } from "../workspace.ts";
+import { pathOfFileUri, type TextDocumentEdit } from "./file-rename.ts";
+import type { Position } from "./protocol.ts";
+
+export type SymbolLocation = { path: string; position: Position };
+
+const projectTextPath = (root: string, uri: string) => {
+  const path = pathOfFileUri(uri);
+  if (!path.startsWith(root + "/") || path.slice(root.length + 1).split("/").some(part => !part || part === "." || part === "..")
+    || path.includes("\0") || !TEXT_KINDS.includes(kindOf(path))) throw new Error(`プロジェクト外またはテキスト以外のファイル: ${path}`);
+  return path;
+};
+
+export const lspLocations = (root: string, response: unknown): SymbolLocation[] => {
+  const found = new Map<string, SymbolLocation>();
+  for (const item of Array.isArray(response) ? response : [response]) {
+    if (!item || typeof item !== "object") continue;
+    const uri = item.targetUri ?? item.uri;
+    const position = (item.targetSelectionRange ?? item.range)?.start as Position | undefined;
+    if (typeof uri !== "string" || !position || !Number.isInteger(position.line) || !Number.isInteger(position.character)
+      || position.line < 0 || position.character < 0) continue;
+    try {
+      const path = projectTextPath(root, uri);
+      found.set(JSON.stringify([path, position.line, position.character]), { path, position });
+    } catch { continue; }
+  }
+  return [...found.values()];
+};
+
+export const renameEdits = (root: string, response: unknown): TextDocumentEdit[] => {
+  if (response == null) return [];
+  if (typeof response !== "object") throw new Error("Golem LSP からの改名応答を読み取れません");
+  const { changes, documentChanges } = response as { changes?: Record<string, unknown>; documentChanges?: unknown };
+  if (changes && documentChanges) throw new Error("Golem LSP から二種類の編集が返りました");
+  const edits = changes && typeof changes === "object" && !Array.isArray(changes)
+    ? Object.entries(changes).map(([uri, edits]) => ({ textDocument: { uri, version: null }, edits }))
+    : documentChanges;
+  if (!Array.isArray(edits)) throw new Error("Golem LSP からテキスト編集が返りませんでした");
+  for (const item of edits) {
+    const document = item?.textDocument;
+    if (item?.kind !== undefined || typeof document?.uri !== "string" || !Array.isArray(item.edits)
+      || !item.edits.every((edit: TextDocumentEdit["edits"][number]) => typeof edit?.newText === "string" && edit.range?.start && edit.range.end))
+      throw new Error("Golem LSP からのテキスト編集を読み取れません");
+    projectTextPath(root, document.uri);
+  }
+  return edits;
+};
+
+export const symbolMenuItems = (rename: boolean, definitions: SymbolLocation[], references: SymbolLocation[], current: () => boolean, run: {
+  definition: (locations: SymbolLocation[]) => void;
+  references: (locations: SymbolLocation[]) => void;
+  rename: () => void;
+}): Exclude<MenuItem, "-">[] => {
+  if (!current()) return [];
+  const item = (label: string, action: () => void) => ({ label, run: () => { if (current()) action(); } });
+  const items = [];
+  if (definitions.length) items.push(item("定義へ移動", () => run.definition(definitions)));
+  if (references.length) items.push(item("参照を表示", () => run.references(references)));
+  if (rename) items.push(item("名前の変更", run.rename));
+  return items;
+};

@@ -34,6 +34,7 @@ test("ADR 0101 I5: an attached standalone editor gains LSP features when its wor
             ready: Promise.resolve().then(() => { state = "ready"; return true; }), state: () => state,
             legend: () => ({ tokenTypes: ["function"], tokenModifiers: [] }),
             notify: fixture.notify,
+            symbolCapabilities: () => ({ definition: false, references: false, rename: false, hover: true }),
             request: async (method) => ({
               "textDocument/hover": { contents: "hovered" },
               "textDocument/completion": [{ label: "candidate" }],
@@ -54,7 +55,7 @@ test("ADR 0101 I5: an attached standalone editor gains LSP features when its wor
     const core = createCore(original);
     const painted: string[] = [];
     const ctx = {
-      store, editorPlugins: [] as ((doc: Doc, ctx: unknown) => EditorPlugin | null)[],
+      store, editors: new Map([[path, { text: () => core.text() }]]), editorPlugins: [] as ((doc: Doc, ctx: unknown) => EditorPlugin | null)[],
       refresh() {}, onRename: [], status: [], settings: [], titles: new Map(),
     };
     store.dispatch({ type: "open", docs: [doc] });

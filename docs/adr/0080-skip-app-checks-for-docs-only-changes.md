@@ -4,7 +4,7 @@ Status: superseded [{"part":"文書のパスの一覧","by":["docs/adr/0084-docs
 
 ## 文脈
 
-本人の全リポジトリ共通の決まり (dotfiles の CLAUDE.md の「GitHub actions」と「docs/ の構成」、dotfiles ADR 0129) は、CI について次のことを定めている。
+本人の全リポジトリ共通の決まり (dotfiles の CLAUDE.md の「GitHub actions」と「docs/ の構成」、[dotfiles ADR 0129](https://github.com/tett23/dotfiles/blob/2a92b34ce54086b69367502e6530683282fd969c/docs/adr/0129-standard-docs-layout.md)) は、CI について次のことを定めている。
 
 - 文書だけの変更では、ビルドとテストを省く。README と CONTRIBUTING (英語版と日本語版) も、文書に含む。
 - ビルドやテストの入力になるファイル、コード、依存、設定、CI のワークフローを変えたときは、省かない。
@@ -145,5 +145,5 @@ README の「The checks CI runs」の節に、同じことを書き足し、READ
 - [ADR 0003](0003-application-architecture.md)
 - [ADR 0049](0049-dependency-audit-in-ci.md)
 - [ADR 0076](0076-update-adr-guard-to-v0.13.1.md)
-- dotfiles の CLAUDE.md の「GitHub actions」と「docs/ の構成」(dotfiles ADR 0129)
+- dotfiles の CLAUDE.md の「GitHub actions」と「docs/ の構成」([dotfiles ADR 0129](https://github.com/tett23/dotfiles/blob/2a92b34ce54086b69367502e6530683282fd969c/docs/adr/0129-standard-docs-layout.md))
 - GitHub Docs, Using conditions to control job execution. https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/using-conditions-to-control-job-execution

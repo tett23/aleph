@@ -1,3 +1,6 @@
+import { popup } from "../../ed/panels.ts";
+import { esc } from "../../esc.ts";
+import { isContextMenuKey } from "../../ui/context-menu-model.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
 
@@ -22,7 +25,7 @@ type StateReply = Omit<State, "text"> & { text?: string };
 export type View = Rectangle & { affinity: number | null; from_right?: number };
 type EditorOptions = { vertical: boolean; inline_limit: number; strict: boolean; hanging: boolean; font_size: number; line_step: number; block_tail: number };
 export type Typography = { fontSize: number; lineStep: number; chars: number; family: string };
-export type ContextSelection = State & { x: number; y: number };
+export type ContextSelection = State & { at: number; x: number; y: number };
 export type HostEdit = { from: number; to: number; insert: string };
 
 type CoreExports = WebAssembly.Exports & {
@@ -57,6 +60,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   callbacks: {
     onChange(text: string): void;
     onContextMenu(snapshot: ContextSelection): void;
+    onHover(text: string, at: number): Promise<string | null>;
     onFocus(): void;
     onCaret(offset: number): void;
     onSave(): void;
@@ -373,7 +377,36 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }, { signal });
   input.addEventListener("blur", schedulePaint, { signal });
 
+  let hover: HTMLElement | undefined;
+  let hoverTimer = 0;
+  let hoverRequest = 0;
+  const hideHover = () => {
+    hoverRequest++;
+    clearTimeout(hoverTimer);
+    hover?.remove();
+    hover = undefined;
+  };
+  canvas.addEventListener("pointermove", event => {
+    hideHover();
+    if (event.buttons || state.composing) return;
+    const request = hoverRequest;
+    hoverTimer = window.setTimeout(async () => {
+      const { x, y, offset } = screenPosition(event);
+      const point = pointAt(offset);
+      if (!point || Math.hypot(x - point.x, y - point.y) > 32 || state.composing) return;
+      const revision = state.revision;
+      const description = await callbacks.onHover(state.text, offset).catch(() => null);
+      if (!description || request !== hoverRequest || state.revision !== revision || state.composing) return;
+      const bounds = canvas.getBoundingClientRect();
+      const port = view();
+      const caret = new DOMRect(bounds.left + point.x - port.x, bounds.top + point.y - port.y, 1, 1);
+      hover = popup("ed-hover", caret, frame.vertical, `<div class="hover">${esc(description)}</div>`);
+    }, 350);
+  }, { signal });
+  canvas.addEventListener("pointerleave", hideHover, { signal });
+  signal.addEventListener("abort", hideHover, { once: true });
   canvas.addEventListener("pointerdown", event => {
+    hideHover();
     if (state.composing || event.button !== 0 || event.ctrlKey) return;
     event.preventDefault();
     const at = screenPosition(event);
@@ -411,10 +444,12 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   canvas.addEventListener("contextmenu", event => {
     if (state.composing) return;
     event.preventDefault();
+    event.stopPropagation();
     const point = screenPosition(event);
     state.selection = core.request<SelectionRange>("context_selection", { at: point.offset });
     paint();
-    callbacks.onContextMenu({ ...state, x: event.clientX, y: event.clientY });
+    hideHover();
+    callbacks.onContextMenu({ ...state, at: point.offset, x: event.clientX, y: event.clientY });
   }, { signal });
   canvas.addEventListener("wheel", event => {
     if (state.vertical && event.deltaX === 0 && !event.ctrlKey) {
@@ -422,7 +457,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       scroller.scrollLeft -= event.deltaY;
     }
   }, { passive: false, signal });
-  scroller.addEventListener("scroll", schedulePaint, { signal });
+  scroller.addEventListener("scroll", () => { hideHover(); schedulePaint(); }, { signal });
 
   input.addEventListener("compositionstart", () => {
     apply("start_composition");
@@ -441,8 +476,22 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     apply("insert", { text });
   }, { signal });
   input.addEventListener("keydown", event => {
+    hideHover();
     if (state.composing || event.isComposing || event.keyCode === 229) return;
-    if (navigate(event)) {
+    if (isContextMenuKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const caret = pointAt(state.selection.head);
+      if (caret) revealPoint(caret);
+      const bounds = canvas.getBoundingClientRect();
+      const port = view();
+      callbacks.onContextMenu({
+        ...state,
+        at: state.selection.head,
+        x: bounds.left + (caret ? caret.x - port.x : 0),
+        y: bounds.top + (caret ? caret.y - port.y : 0),
+      });
+    } else if (navigate(event)) {
       event.preventDefault();
       event.stopPropagation();
     } else if (event.metaKey && event.key.toLowerCase() === "s") {
@@ -502,7 +551,12 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }
   return {
     ready: () => frame, text: () => state.text, revision: () => state.revision,
-    selection: () => ({ ...state.selection }), select, focus, hitTest, setVertical,
+    selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, setVertical,
+    goTo(offset: number) {
+      select(offset, offset);
+      const point = pointAt(offset);
+      if (point) revealPoint(point, true);
+    },
     applyEdit: (edit: HostEdit, revision: number) => apply("external_edit", { ...edit, revision, text: edit.insert }),
     undo: () => apply("undo"),
     setText,

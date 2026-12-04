@@ -2,6 +2,7 @@
 import "./style.css";
 import { api } from "./api.ts";
 import { normalize, type Config } from "./config.ts";
+import { installContextMenus } from "./ui/context-menu.ts";
 import { applyTheme, mountAppearance } from "./theme.ts";
 import { chooseTheme, THEME_EVENT, themeChoicesHtml } from "./appearance.ts";
 import { createUiState, setUiState, uiState } from "./uistate.ts";
@@ -203,9 +204,9 @@ const start = async () => {
   mountTools(ctx);
   mountAssistantSettings(ctx);
   const canvasTrial = import.meta.env.DEV && import.meta.env.VITE_ALEPH_CANVAS_TRIAL === "1";
-  if (canvasTrial) {
-    const { createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
-    enableCanvasTrial(createCanvasTrial);
+  if (import.meta.env.DEV) {
+    const { canvasEngineAvailable, createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
+    if (canvasEngineAvailable) enableCanvasTrial(createCanvasTrial, canvasTrial);
   }
   mountEditors(ctx);
   mountBottomPanel(ctx); // before the LSP: the counts sit left of its state in the status bar
@@ -268,6 +269,7 @@ const start = async () => {
 };
 
 // links never move a window; http(s) opens in the browser after asking (docs/adr/0044)
+installContextMenus();
 guardLinks(api.openUrl, confirmDialog);
 const view = new URLSearchParams(location.search).get("view");
 if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "");

@@ -56,9 +56,11 @@ export const loadDoc = async (path: string, ctx: Ctx): Promise<Doc> => {
 
 export const openPaths = async (ctx: Ctx, paths: string[], at?: At, opts?: OpenOpts) => {
   if (paths.length === 1) for (const o of ctx.openers) if (await o(paths[0], ctx, opts)) return;
+  const workspace = ctx.store.get().workspace;
   const docs = await Promise.all(paths.map((p) => loadDoc(p, ctx)));
+  if (opts?.otherPane && ctx.store.get().workspace !== workspace) return;
   ctx.pendingAt = at ?? null;
-  ctx.store.dispatch({ type: "open", docs, newTab: opts?.newTab });
+  ctx.store.dispatch({ type: "open", docs, newTab: opts?.newTab, otherPane: opts?.otherPane });
 };
 
 /** The destination of a diff request is fixed at click time, before file I/O. */

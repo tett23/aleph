@@ -1,3 +1,4 @@
+import { showContextMenu } from "../ui/context-menu.ts";
 // The editor area's panes and tabs (docs/adr/0024): one or two panes side by
 // side, each with a row of tabs. A tab's editors are kept, hidden, while
 // another tab is shown, so the caret, the scroll and the undo history stay.
@@ -6,7 +7,7 @@
 // Nor does the diff tab: the diff tab's module reads and draws them (docs/adr/0088).
 import { addCommands } from "../commands.ts";
 import { notifyError } from "../ui/notices.ts";
-import type { Ctx } from "../ctx.ts";
+import type { At, Ctx } from "../ctx.ts";
 import type { Editor } from "../ed/editor.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
@@ -18,8 +19,8 @@ import { uiState } from "../uistate.ts";
 import { openCommandPalette } from "../palette.ts";
 import { api } from "../api.ts";
 import { revealItems, tabTarget } from "../reveal.ts";
-import { menu } from "../ui/dom.ts";
 
+import { useCanvasTrial } from "./canvas-trial/availability.ts";
 import { bindEditorDoc } from "./binding.ts";
 import { dragScroll, edges, reveal, wheelAmount } from "./tabscroll.ts";
 
@@ -51,6 +52,7 @@ export const closeTab = async (ctx: Ctx, pane: number, index: number) => {
 };
 
 export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, index: number, scroller: HTMLElement | undefined) => Editor) => {
+  let updateEditorRenderer: (() => void) | undefined;
   ctx.view.editorArea = (el) => {
     const root = h(`<div class="panes"></div>`);
     el.append(root);
@@ -307,10 +309,29 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const tab = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
       const pane = Number(tab?.closest<HTMLElement>(".pane")?.dataset.pane);
       const t = tab ? ctx.store.get().panes[pane]?.tabs[Number(tab.dataset.tab)] : undefined;
-      const path = t ? tabTarget(t) : null;
-      if (!tab || !path) return;
-      e.preventDefault();
-      menu(tab, revealItems(path, (x) => void api.revealPath(x).catch((err) => notifyError(String(err))), icon("folder", 14)));
+      if (!tab || !t) return;
+      const path = tabTarget(t);
+      const state = ctx.store.get();
+      const locate = () => {
+        for (const [pi, p] of ctx.store.get().panes.entries()) {
+          const index = p.tabs.findIndex(candidate => candidate.id === t.id);
+          if (index >= 0) return { pane: pi, index };
+        }
+        return null;
+      };
+      showContextMenu(e, tab, [
+        { label: "タブを閉じる", run: () => {
+          const found = locate();
+          if (found) void closeTab(ctx, found.pane, found.index);
+        } },
+        ...(state.panes.length > 1 || state.panes[pane].tabs.length > 1 ? [{ label: "別ペインへ移動", run: () => {
+          const found = locate();
+          if (!found) return;
+          ctx.store.dispatch({ type: "selectTab", ...found });
+          ctx.store.dispatch({ type: "split" });
+        } }] : []),
+        ...(path ? revealItems(path, x => void api.revealPath(x).catch(err => notifyError(String(err))), icon("folder", 14)) : []),
+      ]);
     });
 
     const dragTab = (down: MouseEvent, pane: number, index: number) => {
@@ -381,12 +402,26 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       document.addEventListener("mouseup", up, true);
     };
 
+    updateEditorRenderer = () => {
+      const state = ctx.store.get();
+      const carets = new Map<string, At>();
+      for (const pane of state.panes) for (const tab of pane.tabs) {
+        if (tab.open.length !== 1 || !useCanvasTrial(true, tab.open[0].kind, false)) continue;
+        const path = tab.open[0].path;
+        const caret = views.get(tabKey(tab))?.editors.get(path)?.caret?.();
+        if (caret) carets.set(path, caret);
+        destroy(tabKey(tab));
+      }
+      draw(state, state);
+      for (const [path, caret] of carets) ctx.editors.get(path)?.goto(caret.line, caret.col, false);
+    };
     draw(ctx.store.get(), null);
     const off = ctx.store.subscribe((s, prev) => {
       if (s.panes !== prev.panes || s.pane !== prev.pane || s.vertical !== prev.vertical || s.workspaces !== prev.workspaces) draw(s, prev);
     });
     return () => {
       off();
+      updateEditorRenderer = undefined;
       for (const key of [...views.keys()]) destroy(key);
       root.remove();
     };
@@ -426,4 +461,5 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       run: (c) => c.store.dispatch({ type: "split" }),
     },
   );
+  return () => updateEditorRenderer?.();
 };

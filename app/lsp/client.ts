@@ -12,12 +12,16 @@ export type LspDiagnostic = {
 
 export type ClientState = "starting" | "ready" | "failed" | "stopped";
 
+export type SymbolCapabilities = { definition: boolean; references: boolean; rename: boolean; hover: boolean };
+
 export type Client = {
   root: string;
   ready: Promise<boolean>;
   state: () => ClientState;
   legend: () => Legend | null;
   supportsFileRename: () => boolean;
+  supportsCodeActions?: () => boolean;
+  symbolCapabilities?: () => SymbolCapabilities;
   supportsFileMove: () => boolean;
   /** Golem root ADR 0426: the reference edits after a move made outside (docs/adr/0108). */
   supportsMovedReferences: () => boolean;
@@ -43,6 +47,8 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
   let state: ClientState = "starting";
   let legend: Legend | null = null;
   let supportsFileRename = false;
+  let supportsCodeActions = false;
+  let symbols: SymbolCapabilities = { definition: false, references: false, rename: false, hover: false };
   let supportsFileMove = false;
   let supportsMovedReferences = false;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
@@ -78,6 +84,8 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     state: () => state,
     legend: () => legend,
     supportsFileRename: () => supportsFileRename,
+    supportsCodeActions: () => supportsCodeActions,
+    symbolCapabilities: () => symbols,
     supportsFileMove: () => supportsFileMove,
     supportsMovedReferences: () => supportsMovedReferences,
     request,
@@ -109,7 +117,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
       }),
     );
     await api.lspStart(id, root);
-    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
+    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | object; hoverProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
       processId: null,
       rootUri: uriOf(root),
       workspaceFolders: [{ uri: uriOf(root), name: root.split("/").pop() }],
@@ -124,13 +132,24 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
           synchronization: { didSave: true, dynamicRegistration: false },
           publishDiagnostics: {},
           hover: { contentFormat: ["plaintext", "markdown"] },
+          definition: { linkSupport: true },
+          references: {},
+          rename: {},
           completion: { completionItem: { snippetSupport: false } },
           formatting: {},
+          codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ["", "quickfix", "refactor", "refactor.rewrite"] } } },
           semanticTokens: { requests: { full: true }, tokenTypes: TOKEN_TYPES, tokenModifiers: TOKEN_MODIFIERS, formats: ["relative"] },
         },
       },
     });
     legend = init.capabilities.semanticTokensProvider?.legend ?? null;
+    supportsCodeActions = !!init.capabilities.codeActionProvider;
+    symbols = {
+      definition: !!init.capabilities.definitionProvider,
+      references: !!init.capabilities.referencesProvider,
+      rename: !!init.capabilities.renameProvider,
+      hover: !!init.capabilities.hoverProvider,
+    };
     supportsFileRename = !!init.capabilities.workspace?.fileOperations?.willRename && !!init.capabilities.workspace?.fileOperations?.didRename;
     supportsFileMove = init.capabilities.experimental?.golem?.planFileMove === 1;
     supportsMovedReferences = init.capabilities.experimental?.golem?.planMovedReferences === 1;

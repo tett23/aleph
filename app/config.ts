@@ -5,6 +5,7 @@ import { defaultProofread, readProofread, type ProofreadConfig } from "./proofre
 import type { ProjectOrder } from "./project-order.ts";
 import { readKeyBindings, readUi } from "./legacy-names.ts";
 
+export type EditorRenderer = "legacy" | "canvas";
 export type Theme = "auto" | "light" | "dark";
 export const assistantContextLimits = [8192, 16384, 32768, 65536, 131072, 262144] as const;
 type AssistantContextLimit = (typeof assistantContextLimits)[number];
@@ -21,6 +22,7 @@ export type Config = {
   theme: Theme;
   fontSize: number;
   codeFontSize: number;
+  editorRenderer: EditorRenderer | null;
   lineHeight: number;
   showInvisibles: boolean;
   showHiddenFiles: boolean;
@@ -57,6 +59,7 @@ export const defaults = (): Config => ({
   theme: "auto",
   fontSize: 16,
   codeFontSize: 13,
+  editorRenderer: null,
   lineHeight: 1.75,
   showInvisibles: false,
   showHiddenFiles: false,
@@ -111,6 +114,7 @@ export const normalize = (raw: unknown): Config => {
     theme: r.theme === "light" || r.theme === "dark" || r.theme === "auto" ? r.theme : d.theme,
     fontSize: clamp(r.fontSize, 10, 32, d.fontSize),
     codeFontSize: clamp(r.codeFontSize, 9, 28, d.codeFontSize),
+    editorRenderer: r.editorRenderer === "legacy" || r.editorRenderer === "canvas" ? r.editorRenderer : null,
     lineHeight: clamp(r.lineHeight, 1, 3, d.lineHeight),
     showInvisibles: bool(r.showInvisibles, d.showInvisibles),
     showHiddenFiles: bool(r.showHiddenFiles, d.showHiddenFiles),

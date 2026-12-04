@@ -8,7 +8,8 @@ import { esc } from "./esc.ts";
 import { collectKeywords, plotKeywords, plotSheetsWith, removeEverywhere, renameEverywhere, sheetsWith, type PlotKeywords, type Root } from "./keywords.ts";
 import { basename, rel } from "./path.ts";
 import { plotRows } from "./plot/mount.ts";
-import { ask, confirmDialog, menu } from "./ui/dom.ts";
+import { showContextMenu } from "./ui/context-menu.ts";
+import { ask, confirmDialog } from "./ui/dom.ts";
 import { icon } from "./icons.ts";
 
 /** The chosen keywords: the writer's (several, with ⌘) or one of the plot's. */
@@ -88,8 +89,7 @@ export const mountKeywords = (ctx: Ctx) => {
         const row = (e.target as HTMLElement).closest<HTMLElement>("[data-kw]");
         const k = row?.dataset.kw;
         if (!row || k === undefined) return;
-        e.preventDefault();
-        menu(row, [
+        showContextMenu(e, row, [
           {
             label: "名前を変える",
             icon: icon("pencil", 14),

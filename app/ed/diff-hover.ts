@@ -1,3 +1,4 @@
+import { showContextMenu } from "../ui/context-menu.ts";
 import { snapshotCharacterSpans, type GutterSnapshot } from "../difftab/snapshot.ts";
 import { hoverBounds, hoverPosition } from "./diff-hover-placement.ts";
 
@@ -151,11 +152,11 @@ export const attachDiffHover = (
     }
     frame = requestAnimationFrame(place);
   };
-  const show = () => {
+  const show = (explicit = false) => {
     timer = 0;
     const current = slotAtLine();
     const snapshot = snapshotAt(line);
-    if (!current?.getClientRects().length || !snapshot || !contains(current.getBoundingClientRect(), point)) return close();
+    if (!current?.getClientRects().length || !snapshot || (!explicit && !contains(current.getBoundingClientRect(), point))) return close();
     popup = build(snapshot);
     popup.hover.addEventListener("mousedown", (e) => {
       if (e.target === popup?.details) e.preventDefault();
@@ -175,9 +176,27 @@ export const attachDiffHover = (
       close();
       line = next;
       anchor = slot!.getBoundingClientRect();
-      timer = window.setTimeout(show, 300);
+      timer = window.setTimeout(() => show(), 300);
     } else if (line >= 0 && (!popup || !anchor || !withinBridge(anchor, popup.hover.getBoundingClientRect(), point))) close();
   }, { signal, capture: true });
+  content.addEventListener("contextmenu", event => {
+    const slot = markedSlot(event.target);
+    if (!slot) return;
+    const targetLine = lineOf(slot);
+    const snapshot = snapshotAt(targetLine);
+    if (!snapshot) return;
+    close();
+    suppressOtherHover();
+    showContextMenu(event, slot, [
+      { label: "変更内容を表示", run: () => {
+        if (!slot.isConnected) return;
+        close();
+        line = targetLine;
+        show(true);
+      } },
+      { label: "差分タブで開く", run: () => { if (slot.isConnected) open(snapshot); } },
+    ]);
+  }, { signal });
   content.addEventListener("mousedown", (e) => {
     const slot = markedSlot(e.target);
     if (!slot || e.button !== 0 || !snapshotAt(lineOf(slot))) return;

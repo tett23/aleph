@@ -510,7 +510,7 @@ export const openWindow = async (ctx: Ctx, view: "plain" | "pages", project: str
 
 // ---- PDF and images in place of the editor ----
 
-/** A PDF: shem first (the subset Golem writes), the WebView's viewer otherwise. */
+/** A PDF: shem in Aleph, or the default PDF app if shem cannot draw it. */
 const pdfView = (el: HTMLElement, doc: Doc, ctx: Ctx): Editor => {
   const pane = document.createElement("div");
   pane.className = "pbody";
@@ -521,10 +521,14 @@ const pdfView = (el: HTMLElement, doc: Doc, ctx: Ctx): Editor => {
     const cwd = doc.project ?? dirname(doc.path);
     const r = await rasterize(ctx, cwd, doc.path, autoDpi({ width: pane.clientWidth, ratio: devicePixelRatio, zoom: 1, inches: 8.27, fixed: ctx.config.dpi })).catch(() => null);
     if (r?.ok) return renderPageImages(pane, await Promise.all(r.pngs.map(fileUrl)), 1);
-    const url = await fileUrl(doc.path);
-    renderHint(pane, "");
-    pane.querySelector(".pview")!.innerHTML = `<div class="hint">shem で描けない PDF です。WebView で表示します。</div><iframe src="${url}"></iframe>`;
-    pane.querySelector<HTMLElement>(".pview")!.className = "pview media";
+    renderHint(pane, "shem で描けない PDF です。");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = "既定の PDF アプリで開く";
+    button.onclick = () => void api.openPdf(doc.path).catch(error =>
+      ctx.notify({ level: "error", message: String(error) }));
+    pane.querySelector(".hint")?.append(button);
   })();
   };
   draw();
