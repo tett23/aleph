@@ -14,7 +14,7 @@ golem new "$project" --no-fonts
 mkdir -p "$project/fn" "$ALEPH_CANVAS_PROFILE/config"
 printf 'pub fn count :: Nat -> Nat\ncount n = n + 1\n' > "$project/fn/sample.emet"
 cat > "$project/chapters/01.gm" <<'GM'
-@import fn/sample.emet * as sample
+@import fn/sample.emet as sample
 
 # Canvas の試験
 
@@ -28,6 +28,8 @@ GM
 git -C "$project" init -q
 git -C "$project" add .
 git -C "$project" -c user.name='Aleph Canvas Dev' -c user.email='canvas-dev@localhost' -c commit.gpgSign=false commit -qm 'Create Canvas trial fixture'
+sed '1s/ as sample/ * as sample/' "$project/chapters/01.gm" > "$project/chapters/.01.gm"
+mv "$project/chapters/.01.gm" "$project/chapters/01.gm"
 printf '\n五月雨のあとに ABC12 が並ぶ。\n' >> "$project/chapters/01.gm"
 printf 'pub fn count :: Nat -> Nat\ncount n = n + 2\n' > "$project/fn/sample.emet"
 
