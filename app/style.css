@@ -916,3 +916,19 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .ed-diff-hover.whole-scroll { display: block; overflow: auto; }
 .whole-scroll .ed-diff-scroll { overflow: visible; }
 .whole-scroll .ed-diff-details { display: block; margin-inline-start: auto; }
+
+.font-specimens { padding: 12px; display: grid; gap: 10px; }
+.font-specimens h2 { margin: 0; font-size: 14px; }
+.font-specimens label { display: grid; gap: 4px; }
+.font-specimens select, .font-specimens textarea, .font-specimens button {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 4px; padding: 4px 6px; min-width: 0;
+}
+.font-specimens textarea { resize: vertical; }
+.font-specimen-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-bottom: 8px; }
+.font-specimen-row { border-top: 1px solid var(--border); padding: 10px 0; }
+.font-specimen-row:first-child { margin-top: 10px; }
+.font-specimen-path { color: var(--text-2); overflow-wrap: anywhere; font-size: 11px; }
+.font-specimen-text { font-size: 20px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.font-specimen-error { font-size: 12px; }
+.font-specimens small { display: block; color: var(--text-2); }

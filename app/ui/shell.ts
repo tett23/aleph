@@ -26,6 +26,7 @@ const RIBBON: [SidebarPanelId | "plot" | "diff", string, string][] = [
   ["plot", "table-2", "プロット"],
   ["diagnostics", "list-checks", "診断（check、lint、preflight）"],
   ["library", "library-big", "共有ライブラリ（すべてのプロジェクト）"],
+  ["fonts", "type", "フォント見本"],
   ["trash", "trash-2", "ゴミ箱"],
 ];
 

@@ -9,6 +9,7 @@ mod assistant_trial;
 mod chapter_export;
 mod connectors;
 mod dropcopy;
+mod font_specimens;
 mod fsevents;
 mod fsops;
 mod git;
@@ -268,6 +269,15 @@ fn tree_now(
         Ok(()) => fsops::tree_with_visibility(Path::new(root), show_hidden, show_ignored),
         Err(_) => vec![],
     }
+}
+
+#[tauri::command]
+async fn project_font_specimens(app: AppHandle, project: String) -> R<font_specimens::Inventory> {
+    blocking(move || {
+        may(&app, &project, RD)?;
+        font_specimens::inventory(Path::new(&project)).map_err(err)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2080,6 +2090,7 @@ pub fn run_app() {
             config_load,
             config_save,
             list_tree,
+            project_font_specimens,
             spell_check,
             proofread_number_ranges,
             write_bytes,

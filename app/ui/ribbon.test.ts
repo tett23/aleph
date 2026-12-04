@@ -229,3 +229,24 @@ test("ADR 0098 I3: the diff item follows view.diff's check, and a disabled one d
     assert.equal(diff.disabled, false);
   });
 });
+
+test("ADR 0125 A1: the font specimen ribbon button opens and closes its panel", async () => {
+  await withShell(async ({ ribbonHtml, wireRibbon, renderRibbon }, server) => {
+    const state = { s: initialState() };
+    const { ctx, dispatched } = await makeCtx(server, {}, state);
+    const fonts = button("fonts");
+    const root = { querySelectorAll: () => [fonts] };
+    const handlers = new Map<string, (event: unknown) => void>();
+    wireRibbon({ addEventListener: (name: string, callback: (event: unknown) => void) => handlers.set(name, callback) }, ctx);
+    assert.match(ribbonHtml(), /data-rib="fonts" aria-label="フォント見本"/);
+    handlers.get("click")!({ detail: 0, target: fonts });
+    state.s = run(dispatched.splice(0), state.s);
+    renderRibbon(root, state.s, ctx);
+    assert.equal(state.s.sidebarPanel, "fonts");
+    assert.equal(fonts.getAttribute("aria-pressed"), "true");
+    handlers.get("click")!({ detail: 0, target: fonts });
+    state.s = run(dispatched, state.s);
+    renderRibbon(root, state.s, ctx);
+    assert.equal(fonts.getAttribute("aria-pressed"), "false");
+  });
+});

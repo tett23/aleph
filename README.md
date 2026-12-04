@@ -102,6 +102,9 @@ Aleph bundles Git support through libgit2. Its Git panel initializes repositorie
 
 For push and pull, configure a tracking branch on an SSH or HTTPS remote. SSH uses your agent and verifies the server against your known hosts. HTTPS verifies the server certificate and asks for a username and password or token when the server requires them.
 
+The **Font specimens** ribbon button opens a project’s font files side by side.
+The sample starts in the project language and can be edited for all fonts at once.
+
 ## Status
 
 The first version is implemented: one editor for horizontal and vertical writing, golem lsp, previews of the text and the pages, saving and Git, goals and notes, the plot and its Gantt chart, the shared library, diagnostics and search, building the project, and the conversion from Markdown.
