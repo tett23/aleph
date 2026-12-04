@@ -90,7 +90,9 @@ Choose the app's appearance under “一般” (General) → “外観” (Appea
 
 In the text editor, press Escape or Control-E to dismiss suggestions. With suggestions closed, Control-E moves to the end of the logical line. Each shortcut’s context can be changed in the key binding settings.
 
-In a Golem manuscript or an Emet file, right-click a command or selection to show the edits offered by Golem LSP. Press Shift+F10 to open the menu at the caret. The menu also offers definition, references, and rename where supported. Hover over a function or name to see its type information from Golem LSP.
+In a Golem manuscript or an Emet file, right-click a command or selection to show the edits offered by Golem LSP. Press Shift+F10 to open the menu at the caret. Where Golem supports the operation, you can go to a definition or type definition, show references, or rename a symbol. Hover over a name to see the type or kind reported by Golem.
+
+Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.
 
 In a development build with the Canvas engine, switch between the standard editor and Canvas under Settings → Editor. The switch preserves unsaved text and starts a new undo history.
 

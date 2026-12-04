@@ -38,8 +38,8 @@ export const pathOfFileUri = (uri: string): string => {
   return decodeURIComponent(parsed.pathname);
 };
 
-const validPosition = (text: string, p: Position): boolean => {
-  if (!Number.isInteger(p.line) || !Number.isInteger(p.character) || p.line < 0 || p.character < 0) return false;
+export const validPosition = (text: string, p: Position | null | undefined): p is Position => {
+  if (!p || !Number.isInteger(p.line) || !Number.isInteger(p.character) || p.line < 0 || p.character < 0) return false;
   const line = text.split("\n")[p.line];
   if (line === undefined || p.character > line.length) return false;
   if (p.character > 0 && p.character < line.length) {

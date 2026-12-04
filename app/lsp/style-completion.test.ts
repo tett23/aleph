@@ -14,7 +14,11 @@ const until = async (condition: () => boolean) => {
 test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and editor panel", async (t) => {
   type Item = { label: string; detail?: string; insertText?: string };
   const sent: { project: string; method: string; params: unknown }[] = [];
+  const prompts: string[] = [];
   const fixtures = {
+    supportsPrepare: true,
+    symbolResponse: (_method: string): Promise<unknown> => Promise.resolve(null),
+    ask: async (_label: string, value: string) => { prompts.push(value); return null; },
     key: (_event: KeyboardEvent): boolean => false,
     respond: (): Promise<Item[] | { items: Item[] } | null> => Promise.resolve(null),
     send: (project: string, method: string, params: unknown) => { sent.push({ project, method, params }); },
@@ -46,9 +50,11 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       name: "style-completion-test", enforce: "pre",
       resolveId(source, importer) {
         if (source === "./client.ts" && importer?.endsWith("/lsp/mount.ts")) return "virtual:style-completion-client";
+        if (source === "../ui/dom.ts" && importer?.endsWith("/lsp/mount.ts")) return "virtual:style-completion-rename-dialog";
         if (source === "./view.ts" && importer?.endsWith("/ed/editor.ts")) return "virtual:style-completion-view";
       },
       load(id) {
+        if (id === "virtual:style-completion-rename-dialog") return "export const ask = (...args) => globalThis.__styleCompletion.ask(...args);";
         if (id === "virtual:style-completion-client") return `
           export const startClient = (project) => {
             const fixture = globalThis.__styleCompletion;
@@ -56,8 +62,15 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
             return {
               ready: Promise.resolve().then(() => { state = "ready"; return true; }), state: () => state,
               legend: () => ({ tokenTypes: ["function"], tokenModifiers: [] }),
+              supportsCodeActions: () => true,
+              symbolCapabilities: () => ({
+                definition: true, references: true, rename: true, hover: true, typeDefinition: true, prepareRename: fixture.supportsPrepare,
+              }),
               notify: (method, params) => fixture.send(project, method, params),
-              request: (method, params) => { fixture.send(project, method, params); return fixture.respond(); },
+              request: (method, params) => {
+                fixture.send(project, method, params);
+                return method === "textDocument/completion" ? fixture.respond() : fixture.symbolResponse(method);
+              },
             };
           }; `;
         if (id === "virtual:style-completion-view") return `
@@ -75,18 +88,20 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
   const editors = new Map<string, Editor>();
   try {
     const { createEditor } = await server.ssrLoadModule("/app/ed/editor.ts");
-    const { mountLsp } = await server.ssrLoadModule("/app/lsp/mount.ts");
+    const { contextActionsAt, contextSymbolsAt, mountLsp } = await server.ssrLoadModule("/app/lsp/mount.ts");
     const project = "/workspace/本の企画";
     const stylePath = project + "/style.toml";
     const grid = { chars: 40, lines: 20, vertical: false };
     const store = createStore({ ...initialState(), workspace: "/workspace", workspaces: ["/workspace"] });
-    const ctx = { store, editors, editorPlugins: [] as ((doc: Doc, ctx: unknown) => EditorPlugin | null)[],
+    const openedLocations: [string[], { line: number; col: number }][] = [];
+    const ctx = { store, editors, open: async (paths: string[], at: { line: number; col: number }) => { openedLocations.push([paths, at]); },
+      editorPlugins: [] as ((doc: Doc, ctx: unknown) => EditorPlugin | null)[],
       refresh() {}, onRename: [], status: [], settings: [], titles: new Map() };
     mountLsp(ctx);
     let sendEditsToStore = true;
-    const open = (path: string, text: string, root: string | null = project) => {
-      const doc: Doc = { path, workspace: "/workspace", project: root, kind: "toml", text, saved: text, grid };
-      store.dispatch({ type: "open", docs: [doc] });
+    const open = (path: string, text: string, root: string | null = project, kind: Doc["kind"] = "toml") => {
+      const doc: Doc = { path, workspace: "/workspace", project: root, kind, text, saved: text, grid };
+      store.dispatch({ type: "open", docs: [doc], newTab: true });
       const plugin = ctx.editorPlugins[0](doc, ctx);
       const editor: Editor = createEditor({
         parent: {}, kind: doc.kind, text, grid, chars: 40, invisibles: false, vertical: false, style: "code",
@@ -100,8 +115,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
     const requests = () => sent.filter(({ method }) => method === "textDocument/completion");
     const press = (key: string, code = key, ctrlKey = false) => fixtures.key({ key, code, ctrlKey, metaKey: false, altKey: false, shiftKey: false, isComposing: false } as KeyboardEvent);
     const manual = () => assert.equal(press(" ", "Space", true), true);
-    const { editor, plugin } = open(stylePath, "[fonts.body]\nunicode-f");
-    assert.equal(plugin?.hover, undefined);
+    const { editor } = open(stylePath, "[fonts.body]\nunicode-f");
     assert.equal(editor.edit?.hasCommand("editor.format"), false);
     const core = editor.edit!.core;
     const select = (pos: number) => core.select({ anchor: pos, head: pos });
@@ -186,17 +200,109 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       }
     });
 
-    await t.test("ADR 0128 I1: other TOML files cannot request completion", async () => {
-      for (const [path, root] of [[project + "/manifest.toml", project], [project + "/nested/style.toml", project], ["/workspace/style.toml", null]]) {
-        const { editor: other } = open(path!, "unicode-fo", root);
+    await t.test("ADR 0134 I4: other TOML files cannot request completion, hover, or symbol operations", async () => {
+      for (const [path, root] of [[project + "/nested/manifest.toml", project], [project + "/nested/style.toml", project], ["/workspace/style.toml", null]]) {
+        const { editor: other, plugin } = open(path!, "unicode-fo", root);
         other.edit!.core.select({ anchor: 10, head: 10 });
         const count = requests().length;
         manual();
         await delay(20);
         assert.equal(other.edit!.completionVisible(), false);
         assert.equal(requests().length, count);
+        assert.equal(await plugin?.hover?.(4) ?? null, null);
+        assert.deepEqual(await contextSymbolsAt(ctx, path!, other.text(), 4, () => true), []);
       }
       assert.ok(sent.every(({ method }) => !["textDocument/semanticTokens/full", "textDocument/hover", "textDocument/formatting"].includes(method)));
+    });
+
+    await t.test("ADR 0134 I4: the project manifest requests completion and hover using current unsaved text", async () => {
+      const manifest = project + "/manifest.toml";
+      const { editor: manifestEditor, plugin } = open(manifest, "[vars]\nprice = 7");
+      const manifestCore = manifestEditor.edit!.core;
+      sendEditsToStore = false;
+      manifestEditor.setText("[vars]\nprice = 8");
+      respond({ label: "price" });
+      assert.equal((await plugin?.complete?.(10, true))?.items[0].label, "price");
+      fixtures.symbolResponse = async method => method === "textDocument/hover" ? { contents: "price : Nat" } : null;
+      assert.equal(await plugin?.hover?.(10), "price : Nat");
+      assert.deepEqual(sent.slice(-3).map(x => [x.method, x.params]), [
+        ["textDocument/didChange", { textDocument: { uri: uriOf(manifest), version: 2 }, contentChanges: [{ text: manifestCore.text() }] }],
+        ["textDocument/completion", { textDocument: { uri: uriOf(manifest) }, position: { line: 1, character: 3 } }],
+        ["textDocument/hover", { textDocument: { uri: uriOf(manifest) }, position: { line: 1, character: 3 } }],
+      ]);
+      sendEditsToStore = true;
+    });
+
+    await t.test("ADR 0134: Emet sends the selected UTF-16 range and uses only current edits", async () => {
+      const path = project + "/library.emet";
+      const { editor: emet } = open(path, "😀x", project, "emet");
+      const uri = uriOf(path);
+      const range = { start: { line: 0, character: 2 }, end: { line: 0, character: 3 } };
+      await until(() => sent.some(({ method, params }) =>
+        method === "textDocument/didOpen" && (params as { textDocument: { uri: string } }).textDocument.uri === uri));
+      const action = (version: number) => ({
+        title: "Rename unused parameter",
+        edit: { documentChanges: [{ textDocument: { uri, version }, edits: [{ range, newText: "_x" }] }] },
+      });
+      fixtures.symbolResponse = async method => method === "textDocument/codeAction" ? [action(1), action(2)] : null;
+      const edits = await contextActionsAt(ctx, path, emet.text(), 2, 3);
+      assert.deepEqual(edits, [{ label: "Rename unused parameter", changes: [{ from: 2, to: 3, insert: "_x" }] }]);
+      assert.deepEqual(sent.at(-1), { project, method: "textDocument/codeAction",
+        params: { textDocument: { uri }, range, context: { triggerKind: 1, diagnostics: [] } } });
+      emet.edit!.apply(edits[0].changes, "input.codeAction");
+      assert.equal(emet.text(), "😀_x");
+    });
+
+    await t.test("ADR 0134 I1, I2, I3: rename uses prepareRename, rejects stale replies, and filters invalid type locations", async () => {
+      const text = 'font = "body"';
+      editor.setText(text);
+      const position = { line: 0, character: 8 };
+      const range = { start: position, end: { line: 0, character: 12 } };
+      const goto = { targetUri: uriOf(stylePath), targetSelectionRange: range };
+      const accepted = { range, placeholder: "server spelling" };
+      const request = (current = () => true) => contextSymbolsAt(ctx, stylePath, text, 9, current);
+      fixtures.symbolResponse = async method => ({
+        "textDocument/prepareRename": accepted,
+        "textDocument/typeDefinition": [goto,
+          { ...goto, targetUri: "file:///outside.emet" },
+          { ...goto, targetSelectionRange: { start: { line: 0, character: 90 } } },
+        ],
+      })[method as "textDocument/prepareRename" | "textDocument/typeDefinition"] ?? null;
+
+      assert.equal(editor.text(), text);
+      const items = await request();
+      assert.ok(sent.slice(-4).some(x => x.method === "textDocument/prepareRename"));
+      assert.deepEqual(items.map((item: { label: string }) => item.label), ["型の定義へ移動", "名前の変更"]);
+      items[0].run();
+      items[1].run();
+      await until(() => prompts.length === 1 && openedLocations.length === 1);
+      assert.deepEqual(prompts, ["server spelling"]);
+      assert.deepEqual(openedLocations, [[[stylePath], { line: 1, col: 8 }]]);
+
+      for (const reply of [null, { range: { start: position, end: { line: 9, character: 0 } }, placeholder: "bad" }]) {
+        fixtures.symbolResponse = async method => method === "textDocument/prepareRename" ? reply : null;
+        assert.deepEqual(await request(), []);
+      }
+
+      let resolve!: (value: typeof accepted) => void;
+      let current = true;
+      fixtures.symbolResponse = async method => method === "textDocument/prepareRename"
+        ? new Promise<typeof accepted>(done => { resolve = done; }) : null;
+      const stale = request(() => current);
+      await until(() => !!resolve);
+      current = false;
+      resolve(accepted);
+      assert.deepEqual(await stale, []);
+
+      fixtures.supportsPrepare = false;
+      fixtures.symbolResponse = async () => null;
+      const before = sent.length;
+      const fallback = await request();
+      assert.deepEqual(fallback.map((item: { label: string }) => item.label), ["名前の変更"]);
+      fallback[0].run();
+      await until(() => prompts.length === 2);
+      assert.equal(prompts[1], "body");
+      assert.ok(!sent.slice(before).some(x => x.method === "textDocument/prepareRename"));
     });
   } finally {
     editors.forEach((editor) => editor.destroy());

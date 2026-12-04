@@ -46,7 +46,7 @@
 
 ## Golem LSP のシンボル操作
 
-- **設定名の操作と型の定義への移動（未実装）**：Golem が提供する改名の事前確認、設定名の操作、型への移動、Emet のコードアクションをエディタにつなぐ（[ADR 0134](adr/0134-use-project-names-and-type-navigation.md)）。
+- **実際の Golem LSP で設定名と型の操作を確かめる**。対応した Golem を Aleph につなぎ、設定と原稿の名前の補完・ホバー・定義への移動・改名、型の定義への移動、Emet のコードアクションの適用を画面で確かめる（[ADR 0134](adr/0134-use-project-names-and-type-navigation.md)）。
 
 ## 手で確かめる項目
 
