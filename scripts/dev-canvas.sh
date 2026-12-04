@@ -28,6 +28,7 @@ git -C "$project" init -q
 git -C "$project" add .
 git -C "$project" -c user.name='Aleph Canvas Dev' -c user.email='canvas-dev@localhost' -c commit.gpgSign=false commit -qm 'Create Canvas trial fixture'
 printf '\n五月雨のあとに ABC12 が並ぶ。\n' >> "$project/chapters/01.gm"
+printf 'pub fn count :: Nat -> Nat\ncount n = n + 2\n' > "$project/fn/sample.emet"
 
 node --input-type=module <<'JS'
 import fs from "node:fs";
@@ -62,6 +63,7 @@ fs.writeFileSync(root + "/config/config.json", JSON.stringify({
     },
   },
   autosaveSeconds: 0,
+  autoCommit: false,
 }));
 if (process.env.ALEPH_CANVAS_BENCHMARK === "1") {
   const path = project + "/chapters/canvas-benchmark.gm";
