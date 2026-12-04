@@ -63,6 +63,7 @@ export const dismissMenu = () => closeMenu?.();
 export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: number; y: number } | true) => {
   closeMenu?.();
   const m = h(`<div class="menu"${context ? ' role="menu"' : ""}></div>`);
+  if (context) m.style.width = "260px";
   const previousFocus = document.activeElement;
   const focusable: HTMLElement[] = [];
   const viewport = window.visualViewport;
@@ -71,7 +72,7 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
     const bounds = menuBounds(viewport
       ? { left: viewport.offsetLeft, top: viewport.offsetTop, width: viewport.width, height: viewport.height }
       : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
-    m.style.minWidth = `min(220px, ${bounds.width}px)`;
+    if (!context) m.style.minWidth = `min(220px, ${bounds.width}px)`;
     m.style.maxWidth = `${bounds.width}px`;
     m.style.maxHeight = `${bounds.height}px`;
     const { left, top } = menuPosition(context && context !== true ? { left: context.x, top: context.y, bottom: context.y } : anchor.getBoundingClientRect(), m.getBoundingClientRect(), bounds);
