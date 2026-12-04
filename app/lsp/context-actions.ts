@@ -1,6 +1,24 @@
+import { textOf } from "../ed/text.ts";
+import type { LspDiagnostic } from "./client.ts";
 import { dirname } from "../path.ts";
 import { planFileRename, type TextDocumentEdit } from "./file-rename.ts";
-import { type Change, type TextEdit, uriOf } from "./protocol.ts";
+import { type Change, type TextEdit, offsetOf, uriOf } from "./protocol.ts";
+
+export const contextActionParams = (path: string, text: string, from: number, to: number, diagnostics: LspDiagnostic[]) => {
+  const doc = textOf(text);
+  const position = (offset: number) => {
+    const line = doc.lineAt(offset);
+    return { line: line.number - 1, character: offset - line.from };
+  };
+  return {
+    textDocument: { uri: uriOf(path) },
+    range: { start: position(from), end: position(to) },
+    context: {
+      triggerKind: 1,
+      diagnostics: diagnostics.filter(d => offsetOf(text, d.range.start) <= to && offsetOf(text, d.range.end) >= from),
+    },
+  };
+};
 
 type Action = {
   title?: unknown;

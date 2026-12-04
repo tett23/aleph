@@ -1,3 +1,4 @@
+import { isContextMenuKey } from "../../ui/context-menu-model.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
 
@@ -443,7 +444,19 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }, { signal });
   input.addEventListener("keydown", event => {
     if (state.composing || event.isComposing || event.keyCode === 229) return;
-    if (navigate(event)) {
+    if (isContextMenuKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const caret = pointAt(state.selection.head);
+      if (caret) revealPoint(caret);
+      const bounds = canvas.getBoundingClientRect();
+      const port = view();
+      callbacks.onContextMenu({
+        ...state,
+        x: bounds.left + (caret ? caret.x - port.x : 0),
+        y: bounds.top + (caret ? caret.y - port.y : 0),
+      });
+    } else if (navigate(event)) {
       event.preventDefault();
       event.stopPropagation();
     } else if (event.metaKey && event.key.toLowerCase() === "s") {

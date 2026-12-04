@@ -4,6 +4,10 @@ export const contextSelection = (selection: ContextSelection, at: number | null)
   at === null || (at >= Math.min(selection.anchor, selection.head) && at <= Math.max(selection.anchor, selection.head))
     ? selection : { anchor: at, head: at };
 
+export const isContextMenuKey = (event: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey">) =>
+  !event.altKey && !event.ctrlKey && !event.metaKey &&
+  (event.shiftKey ? event.key === "F10" : event.key === "ContextMenu");
+
 export type TextItem = "cut" | "copy" | "paste" | "selectAll";
 
 export const textContextItems = ({ selected, editable, selectAll }: {

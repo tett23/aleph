@@ -1,5 +1,5 @@
 import type { ContextEdit } from "../lsp/context-actions.ts";
-import { contextSelection } from "../ui/context-menu-model.ts";
+import { contextSelection, isContextMenuKey } from "../ui/context-menu-model.ts";
 import { showContextMenu, textMenu } from "../ui/context-menu.ts";
 // The editor of a sheet (docs/adr/0019), in horizontal or vertical writing:
 // the core and the view, with the change marks, line numbers, page breaks,
@@ -357,15 +357,7 @@ export const createEditor = (o: EditorOptions): Editor => {
     },
     true,
   );
-  view.content.addEventListener("contextmenu", event => {
-    if (view.composing() || isChangeMarker(event.target)) return;
-    const mark = markAt(event.target);
-    if (mark) {
-      showContextMenu(event, view.content, [{ label: "診断の詳細を表示", run: () => showLineDiags(mark) }]);
-      return;
-    }
-    const at = view.posAtCoords(event.clientX, event.clientY);
-    if (at === null) return;
+  const openEditorMenu = (event: MouseEvent | KeyboardEvent, at: number, point?: { x: number; y: number }) => {
     const selection = contextSelection(core.sel(), at);
     core.select(selection, true);
     view.syncSelection();
@@ -392,7 +384,7 @@ export const createEditor = (o: EditorOptions): Editor => {
       const rect = view.coordsAt(at);
       if (rect) hoverEl = popup("ed-hover", rect, view.isVertical(), here.map(diagHtml).join(""));
     } }, "-");
-    const append = showContextMenu(event, view.content, actions);
+    const append = showContextMenu(event, view.content, actions, point);
     void o.contextActions?.(document.toString(), from, to).then(results => {
       if (!current() || !results.length) return;
       append?.(["-", ...results.map(({ label, changes }) => ({
@@ -404,7 +396,24 @@ export const createEditor = (o: EditorOptions): Editor => {
         },
       }))]);
     });
+  };
+  view.content.addEventListener("contextmenu", event => {
+    if (view.composing() || isChangeMarker(event.target)) return;
+    const mark = markAt(event.target);
+    if (mark) {
+      showContextMenu(event, view.content, [{ label: "診断の詳細を表示", run: () => showLineDiags(mark) }]);
+      return;
+    }
+    const at = view.posAtCoords(event.clientX, event.clientY);
+    if (at !== null) openEditorMenu(event, at);
   });
+  view.content.addEventListener("keydown", event => {
+    if (view.composing() || event.isComposing || event.keyCode === 229 || !isContextMenuKey(event)) return;
+    const at = core.sel().head;
+    view.revealCaret();
+    const rect = view.coordsAt(at);
+    openEditorMenu(event, at, rect ? { x: rect.left, y: rect.bottom } : undefined);
+  }, true);
   view.content.addEventListener("mousemove", onMouseMove);
   view.content.addEventListener("mouseleave", (e) => {
     if (!hoverEl?.contains(e.relatedTarget as Node)) hideHover();

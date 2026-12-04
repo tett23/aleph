@@ -52,3 +52,31 @@ test("ADR 0129 I4: opening a sheet from its menu targets the other pane", async 
   assert.deepEqual(split.panes.map(pane => pane.tabs.map(tab => tab.open[0]?.path)), [[first.path], [next.path]]);
   assert.equal(split.pane, 1);
 });
+
+test("the context-menu shortcut preserves the current caret or selection", async () => {
+  const { isContextMenuKey } = await import("./ui/context-menu-model.ts");
+  const key = (key: string, shiftKey = false) => ({ key, shiftKey, altKey: false, ctrlKey: false, metaKey: false });
+  assert.equal(isContextMenuKey(key("ContextMenu")), true);
+  assert.equal(isContextMenuKey(key("F10", true)), true);
+  assert.equal(isContextMenuKey(key("F10")), false);
+  assert.equal(isContextMenuKey({ ...key("F10", true), ctrlKey: true }), false);
+});
+
+test("Emet sends the caret or the full selection to codeAction using UTF-16 positions", async () => {
+  const { contextActionParams, contextEdits } = await import("./lsp/context-actions.ts");
+  const path = "/w/functions/sample.emet";
+  const uri = "file:///w/functions/sample.emet";
+  const text = '// 🌊\nlet name = "海"';
+  const caret = { line: 1, character: 5 };
+  assert.deepEqual(contextActionParams(path, text, 11, 11, []), {
+    textDocument: { uri }, range: { start: caret, end: caret }, context: { triggerKind: 1, diagnostics: [] },
+  });
+  const range = { start: { line: 0, character: 5 }, end: { line: 1, character: 8 } };
+  const diagnostic = { range: { start: caret, end: caret }, message: "sample" };
+  assert.deepEqual(contextActionParams(path, text, 5, 14, [diagnostic]), {
+    textDocument: { uri }, range, context: { triggerKind: 1, diagnostics: [diagnostic] },
+  });
+  assert.deepEqual(contextEdits([{ title: "名前を修正", edit: { changes: { [uri]: [{
+    range: { start: { line: 1, character: 4 }, end: range.end }, newText: "title",
+  }] } } }], path, text, 1), [{ label: "名前を修正", changes: [{ from: 10, to: 14, insert: "title" }] }]);
+});
