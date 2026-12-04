@@ -1,6 +1,6 @@
 # ADR 0132: エディタの右クリックに LSP のシンボル操作を出す
 
-Status: accepted
+Status: superseded [{"part":"改名の事前確認と型の定義への移動","by":["docs/adr/0134-use-project-names-and-type-navigation.md"],"kind":"supplement"}]
 
 ## 文脈
 

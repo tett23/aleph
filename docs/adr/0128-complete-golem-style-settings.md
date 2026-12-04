@@ -1,6 +1,6 @@
 # ADR 0128: style.toml の LSP 補完と合成フォントの表示名
 
-Status: accepted
+Status: superseded [{"part":"TOML の補完対象と不変条件 I1","by":["docs/adr/0134-use-project-names-and-type-navigation.md"],"kind":"replace"}]
 
 ## 文脈
 
