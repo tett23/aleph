@@ -57,6 +57,7 @@ export const api = {
   /** The English words spelled wrong, by macOS (docs/adr/0030). */
   spellCheck: (words: string[]) => invoke<string[]>("spell_check", { words }),
   proofreadNumberRanges: (text: string) => invoke<{ from: number; to: number }[]>("proofread_number_ranges", { text }),
+  projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),
   exists: (path: string) => invoke<boolean>("exists", { path }),

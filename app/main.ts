@@ -42,6 +42,7 @@ import { keepTabs, restoreTabs } from "./tabsui.ts";
 import { mountLsp } from "./lsp/mount.ts";
 import { mountAttach } from "./attach.ts";
 import { mountLibrary } from "./libpanel.ts";
+import { mountFontPanel } from "./fontpanel.ts";
 import { mountDragOut } from "./dragout.ts";
 import { mountDiagnostics } from "./diag/mount.ts";
 import { mountSearch } from "./searchpanel.ts";
@@ -215,6 +216,7 @@ const start = async () => {
   mountPlotFeature(ctx);
   mountAttach(ctx);
   mountLibrary(ctx);
+  mountFontPanel(ctx);
   mountDragOut(ctx);
   mountSearch(ctx);
   mountMdConvert(ctx);

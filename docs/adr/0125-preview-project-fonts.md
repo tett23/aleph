@@ -1,6 +1,6 @@
 # ADR 0125: プロジェクト内のフォントを見本パネルで比べる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
