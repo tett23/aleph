@@ -189,22 +189,21 @@ impl Session {
         decisions
     }
 
-    pub(super) fn forget(&mut self, id: &str) {
+    pub(super) fn forget(&mut self, id: &str) -> Option<String> {
         let key = self
             .decisions
             .iter()
             .find(|(_, d)| d.prompt.id == id)
-            .map(|(key, _)| key.clone());
-        if let Some(key) = key {
-            self.decisions.remove(&key);
-            for binding in self
-                .bindings
-                .values_mut()
-                .filter(|b| b.plugin == key.plugin)
-            {
-                binding.grants.remove(&key.path);
-            }
+            .map(|(key, _)| key.clone())?;
+        self.decisions.remove(&key);
+        for binding in self
+            .bindings
+            .values_mut()
+            .filter(|b| b.plugin == key.plugin)
+        {
+            binding.grants.remove(&key.path);
         }
+        Some(key.plugin.name)
     }
 }
 
@@ -219,6 +218,7 @@ impl Registry {
 
 fn refresh(app: &AppHandle) {
     let _ = app.emit_to("main", CHANGED, ());
+    let _ = app.emit_to("library", CHANGED, ());
 }
 
 fn sheet(app: &AppHandle, path: &Path) -> R<PathBuf> {
@@ -345,16 +345,27 @@ pub async fn plugin_approval_reply(
     .await
 }
 
+fn approval_manager(webview: &Webview) -> R<()> {
+    if webview.label() == "library" && webview.window().label() == "library" {
+        Ok(())
+    } else {
+        tab_ipc::host(webview)
+    }
+}
+
 #[tauri::command]
 pub fn plugin_approval_list(app: AppHandle, webview: Webview) -> R<Vec<Decision>> {
-    tab_ipc::host(&webview)?;
+    approval_manager(&webview)?;
     Ok(app.state::<Registry>().lock()?.decisions())
 }
 
 #[tauri::command]
 pub fn plugin_approval_forget(app: AppHandle, webview: Webview, id: String) -> R<()> {
-    tab_ipc::host(&webview)?;
-    app.state::<Registry>().lock()?.forget(&id);
+    approval_manager(&webview)?;
+    let revoked = app.state::<Registry>().lock()?.forget(&id);
+    if let Some(name) = revoked {
+        let _ = app.emit_to("main", "plugin-approval-revoked", name);
+    }
     refresh(&app);
     Ok(())
 }

@@ -1,0 +1,11 @@
+.library-window-content,
+.library-tab {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.library-window-content {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}

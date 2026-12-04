@@ -1,6 +1,6 @@
 # ADR 0014: 共有ライブラリと画像のアセット
 
-Status: accepted
+Status: superseded [{"part":"横断の管理","by":["docs/adr/0136-manage-resources-across-workspaces.md"],"kind":"replace"}]
 
 ## 文脈
 

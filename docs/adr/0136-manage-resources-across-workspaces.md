@@ -1,6 +1,6 @@
 # ADR 0136: Aleph 全体で Emet・プラグイン・フォントを管理する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

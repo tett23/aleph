@@ -1,7 +1,7 @@
 // Aleph's plugins in the app (docs/adr/0017): loaded from the plugins folder at
 // start, their commands in the toolbar's menu, their text in the status bar,
 // called after saves; turned on and off in the settings.
-import { listen } from "@tauri-apps/api/event";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import { addCommands } from "../commands.ts";
 import { api } from "../api.ts";
 import type { Command, Ctx } from "../ctx.ts";
@@ -16,6 +16,9 @@ import { spawnPlugin } from "./sandbox.ts";
 const current = (s: State, d = focused(s)): Current => (d ? { path: d.path, kind: d.kind, text: d.text, project: d.project } : null);
 
 export const mountPlugins = async (ctx: Ctx) => {
+  const publishLibraryStatus = () => {
+    for (const label of ["main", "library"]) void emitTo(label, "aleph:library-plugin-status", results).catch(() => {});
+  };
   const fail = (error: unknown) => void ctx.notify({ message: String(error), level: "error", sticky: true });
   const requesting = new Map<string, Promise<string | null>>();
   const host = createHost(ctx.toast, fail, spawnPlugin, {
@@ -50,7 +53,7 @@ export const mountPlugins = async (ctx: Ctx) => {
       ? decisions.map((decision) => item(
         decision.name,
         `${decision.allowed ? "許可" : "拒否"} · ${esc(decision.action)}<br>${esc(decision.path)}`,
-        `<button type="button" class="btn" data-plg-forget="${esc(decision.id)}" data-plg-name="${esc(decision.name)}">取り消す</button>`,
+        `<button type="button" class="btn" data-plg-forget="${esc(decision.id)}">取り消す</button>`,
       )).join("")
       : item("権限の承認", "この起動中に許可または拒否した権限はありません。", "");
   };
@@ -71,6 +74,7 @@ export const mountPlugins = async (ctx: Ctx) => {
     if (generation !== loadGeneration) return;
     dir = folder;
     results = loaded;
+    publishLibraryStatus();
     // the menu's items follow what is loaded now
     for (const c of mine) ctx.commands.splice(ctx.commands.indexOf(c), 1);
     // ids plugin.<name>.<n> (docs/adr/0023); the name is the file's without .js, other characters as "-"
@@ -114,7 +118,7 @@ export const mountPlugins = async (ctx: Ctx) => {
       item(
         "プラグインのフォルダ",
         `${esc(dir)}<br>.js（ES モジュール、activate(aleph) を書き出す）を「追加…」で選んで入れる。フォルダに置いたものも読みなおすと読む。API の版は ${API_VERSION}`,
-        `<span class="btn" data-plg="install">追加…</span><span class="btn" data-plg="open">フォルダを開く</span><span class="btn" data-plg="reload">読みなおす</span>`,
+        `<span class="btn" data-plg="install">追加…</span><span class="btn" data-plg="open">フォルダを開く</span><span class="btn" data-plg="reload">読みなおす</span> <button type="button" class="btn" data-plg="library">ライブラリで開く</button>`,
       ) +
       `<div class="warn-note">Aleph のプラグインは実験的な機能で、将来のリリースで廃止する場合があります。</div>` +
       `<div class="warn-note">プラグインは隔離した画面で動き、登録したコマンド、ステータス、保存通知だけを使います。シートの情報を渡す前に権限を確認します。</div>` +
@@ -137,10 +141,14 @@ export const mountPlugins = async (ctx: Ctx) => {
     onClick: async (el, c) => {
       const t = el.closest<HTMLElement>("[data-plg],[data-plg-rm],[data-plg-forget],[data-toggle]");
       if (!t) return false;
+      if (t.dataset.plg === "library") {
+        el.closest(".dialog")?.querySelector<HTMLElement>("[data-close]")?.click();
+        c.view.openLibrary?.("common", "plugin");
+        return false;
+      }
       if (t.dataset.plgForget !== undefined) {
         try {
           await api.pluginApprovalForget(t.dataset.plgForget);
-          host.clearStatus(t.dataset.plgName);
           await refreshApprovals();
         } catch (error) {
           fail(error);
@@ -167,5 +175,8 @@ export const mountPlugins = async (ctx: Ctx) => {
     },
   });
 
+  void listen("aleph:library-plugin-status-request", publishLibraryStatus).catch(fail);
+  void listen<string>("plugin-approval-revoked", ({ payload }) => host.clearStatus(payload)).catch(fail);
+  ctx.view.reloadPlugins = () => void load().catch(fail);
   await load().catch(fail);
 };

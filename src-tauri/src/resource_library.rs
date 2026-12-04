@@ -1,0 +1,663 @@
+//! The app-wide library inventory and inspected copies (Aleph ADR 0136).
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[cfg(test)]
+mod tests;
+
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Emet,
+    Font,
+    Golem,
+    Aleph,
+}
+
+impl Kind {
+    fn of(path: &Path) -> Option<Self> {
+        Some(
+            match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+                "emet" => Self::Emet,
+                "otf" | "ttf" | "ttc" | "woff" | "woff2" => Self::Font,
+                "wasm" => Self::Golem,
+                _ => return None,
+            },
+        )
+    }
+
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Emet => "functions",
+            Self::Font => "fonts",
+            Self::Golem | Self::Aleph => "plugins",
+        }
+    }
+}
+
+pub struct Roots {
+    pub workspaces: Vec<PathBuf>,
+    pub shared: Option<PathBuf>,
+    pub plugins: PathBuf,
+    pub disabled: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Project {
+    path: PathBuf,
+    workspace: PathBuf,
+    language: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Declaration {
+    manifest: PathBuf,
+    name: String,
+    reference: String,
+    local: bool,
+    placed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Asset {
+    kind: Kind,
+    name: String,
+    path: PathBuf,
+    relative: PathBuf,
+    workspace: Option<PathBuf>,
+    project: Option<PathBuf>,
+    shared: bool,
+    declaration: Option<Declaration>,
+    copyable: bool,
+    disabled: bool,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Inventory {
+    pub items: Vec<Asset>,
+    pub errors: Vec<String>,
+    projects: Vec<Project>,
+    workspaces: Vec<PathBuf>,
+    shared: Option<PathBuf>,
+}
+
+fn failure(path: &Path, error: impl std::fmt::Display) -> String {
+    format!("{}: {error}", path.display())
+}
+
+fn regular(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
+}
+
+fn local_reference(s: &str) -> Option<&Path> {
+    let path = Path::new(s);
+    (!path.as_os_str().is_empty() && path.components().all(|c| matches!(c, Component::Normal(_))))
+        .then_some(path)
+}
+
+fn manifest_plugins(manifest: &toml::Table) -> impl Iterator<Item = (&String, &toml::Value)> {
+    manifest
+        .get("plugins")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+}
+
+fn scan(
+    root: &Path,
+    workspace: &Path,
+    parent_project: Option<&Path>,
+    shared: bool,
+    catalog: &mut Inventory,
+) {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) => return catalog.errors.push(failure(root, e)),
+    };
+    let mut declarations = BTreeMap::new();
+    let mut project = parent_project;
+    let manifest = root.join("manifest.toml");
+    if !shared && project.is_none() && regular(&manifest) {
+        project = Some(root);
+        let parsed = fs::read_to_string(&manifest)
+            .map_err(|e| failure(&manifest, e))
+            .and_then(|s| s.parse::<toml::Table>().map_err(|e| failure(&manifest, e)));
+        let mut language = None;
+        match parsed {
+            Ok(value) => {
+                language = value
+                    .get("metadata")
+                    .and_then(|v| v.get("language"))
+                    .and_then(toml::Value::as_str)
+                    .map(str::to_owned);
+                for (name, plugin) in manifest_plugins(&value) {
+                    let local = plugin.get("path").and_then(toml::Value::as_str);
+                    let declaration = Declaration {
+                        manifest: manifest.clone(),
+                        name: name.clone(),
+                        reference: local
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| plugin.to_string()),
+                        local: local.is_some(),
+                        placed: false,
+                    };
+                    if let Some(path) = local.and_then(local_reference) {
+                        declarations
+                            .entry(root.join(path))
+                            .or_insert_with(Vec::new)
+                            .push(declaration);
+                    } else {
+                        add_declaration(catalog, workspace, root, declaration);
+                    }
+                }
+            }
+            Err(e) => catalog.errors.push(e),
+        }
+        catalog.projects.push(Project {
+            path: root.to_owned(),
+            workspace: workspace.to_owned(),
+            language,
+        });
+    }
+    let entry_start = catalog.items.len();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                catalog.errors.push(failure(root, e));
+                continue;
+            }
+        };
+        let path = entry.path();
+        let ty = match entry.file_type() {
+            Ok(ty) => ty,
+            Err(e) => {
+                catalog.errors.push(failure(&path, e));
+                continue;
+            }
+        };
+        if ty.is_dir() {
+            let name = entry.file_name();
+            if name != ".git" && !(name == "build" && project == Some(root)) {
+                scan(&path, workspace, project, shared, catalog);
+            }
+        } else if ty.is_file() {
+            if let Some(kind) = Kind::of(&path) {
+                if shared
+                    && path
+                        .strip_prefix(workspace)
+                        .ok()
+                        .and_then(|p| p.iter().next())
+                        != Some(std::ffi::OsStr::new(kind.folder()))
+                {
+                    continue;
+                }
+                if let Some(name) = entry.file_name().to_str() {
+                    catalog.items.push(Asset {
+                        kind,
+                        name: name.to_owned(),
+                        relative: path
+                            .strip_prefix(project.unwrap_or(workspace))
+                            .unwrap_or(&path)
+                            .to_owned(),
+                        path,
+                        workspace: (!shared).then(|| workspace.to_owned()),
+                        project: project.map(Path::to_owned),
+                        shared,
+                        declaration: None,
+                        copyable: true,
+                        disabled: false,
+                    });
+                }
+            }
+        }
+    }
+    for (path, mut values) in declarations {
+        if let Some(asset) = catalog.items[entry_start..]
+            .iter_mut()
+            .find(|a| a.kind == Kind::Golem && a.path == path)
+        {
+            for declaration in &mut values {
+                declaration.placed = true;
+            }
+            asset.declaration = values.pop();
+        }
+        for declaration in values {
+            add_declaration(catalog, workspace, root, declaration);
+        }
+    }
+}
+
+fn add_declaration(
+    catalog: &mut Inventory,
+    workspace: &Path,
+    root: &Path,
+    declaration: Declaration,
+) {
+    catalog.items.push(Asset {
+        kind: Kind::Golem,
+        name: declaration.name.clone(),
+        relative: PathBuf::from("manifest.toml"),
+        path: declaration.manifest.clone(),
+        workspace: Some(workspace.to_owned()),
+        project: Some(root.to_owned()),
+        shared: false,
+        declaration: Some(declaration),
+        copyable: false,
+        disabled: false,
+    });
+}
+
+pub fn inventory(roots: &Roots) -> Inventory {
+    let mut catalog = Inventory {
+        workspaces: roots.workspaces.clone(),
+        shared: roots.shared.clone(),
+        ..Default::default()
+    };
+    if let Some(shared) = roots.shared.as_deref() {
+        scan(shared, shared, None, true, &mut catalog);
+    }
+    for workspace in &roots.workspaces {
+        scan(workspace, workspace, None, false, &mut catalog);
+    }
+    match fs::read_dir(&roots.plugins) {
+        Ok(entries) => {
+            for entry in entries {
+                match entry {
+                    Ok(entry) if regular(&entry.path()) => {
+                        let path = entry.path();
+                        if path.extension().is_some_and(|ext| ext == "js") {
+                            let name = entry.file_name().to_string_lossy().into_owned();
+                            catalog.items.push(Asset {
+                                kind: Kind::Aleph,
+                                disabled: roots.disabled.contains(&name),
+                                relative: PathBuf::from("plugins").join(&name),
+                                name,
+                                path,
+                                workspace: None,
+                                project: None,
+                                shared: false,
+                                declaration: None,
+                                copyable: false,
+                            });
+                        }
+                    }
+                    Ok(_) => (),
+                    Err(e) => catalog.errors.push(failure(&roots.plugins, e)),
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Err(e) => catalog.errors.push(failure(&roots.plugins, e)),
+    }
+    catalog.items.sort_by(|a, b| {
+        (&a.name, &a.path, a.declaration.as_ref().map(|d| &d.name)).cmp(&(
+            &b.name,
+            &b.path,
+            b.declaration.as_ref().map(|d| &d.name),
+        ))
+    });
+    catalog
+        .items
+        .dedup_by(|a, b| a.path == b.path && a.name == b.name && a.shared == b.shared);
+    catalog.projects.sort_by(|a, b| a.path.cmp(&b.path));
+    catalog.projects.dedup_by(|a, b| a.path == b.path);
+    catalog
+}
+
+fn registered(roots: &Roots, path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .components()
+            .all(|c| !matches!(c, Component::ParentDir | Component::CurDir))
+        && roots
+            .workspaces
+            .iter()
+            .chain(roots.shared.iter())
+            .any(|root| {
+                path.starts_with(root)
+                    && root.canonicalize().ok().is_some_and(|real_root| {
+                        crate::guard::resolve(path)
+                            .is_some_and(|resolved| resolved.starts_with(real_root))
+                    })
+            })
+}
+
+fn project_target(roots: &Roots, path: &Path) -> bool {
+    registered(roots, path)
+        && roots.workspaces.iter().any(|workspace| {
+            path.starts_with(workspace)
+                && path
+                    .ancestors()
+                    .take_while(|a| a.starts_with(workspace))
+                    .find(|a| regular(&a.join("manifest.toml")))
+                    == Some(path)
+                && !path
+                    .parent()
+                    .into_iter()
+                    .flat_map(Path::ancestors)
+                    .take_while(|a| a.starts_with(workspace))
+                    .any(|a| regular(&a.join("manifest.toml")))
+        })
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Change {
+    path: PathBuf,
+    state: &'static str,
+    #[serde(rename = "manifest")]
+    declaration: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Plan {
+    pub target: PathBuf,
+    pub revision: String,
+    changes: Vec<Change>,
+    license_missing: bool,
+    pub overwrite: bool,
+}
+
+struct Edit {
+    path: PathBuf,
+    before: Option<Vec<u8>>,
+    after: Vec<u8>,
+    declaration: Option<String>,
+}
+
+impl Edit {
+    fn state(&self) -> &'static str {
+        match self.before.as_deref() {
+            Some(before) if before == self.after => "same",
+            Some(_) => "changed",
+            None => "absent",
+        }
+    }
+}
+
+fn read_existing(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => fs::read(path).map(Some).map_err(|e| failure(path, e)),
+        Ok(_) => Err(failure(path, "通常のファイルではありません")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(failure(path, e)),
+    }
+}
+
+fn license_files(source: &Path) -> Vec<PathBuf> {
+    let Some(stem) = source.file_stem().and_then(|s| s.to_str()) else {
+        return vec![];
+    };
+    let family = stem.split('-').next().unwrap_or(stem).to_ascii_lowercase();
+    let Some(parent) = source.parent() else {
+        return vec![];
+    };
+    let mut candidates: Vec<PathBuf> = fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|path| {
+            regular(path)
+                && path.file_name().is_some_and(|n| {
+                    n.to_string_lossy()
+                        .to_ascii_lowercase()
+                        .starts_with("license")
+                })
+        })
+        .collect();
+    candidates.sort();
+    if candidates.len() > 1 {
+        candidates.retain(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains(&family))
+        });
+    }
+    candidates
+}
+
+pub(super) fn font_licenses(roots: &Roots, source: &Path) -> Result<Vec<PathBuf>> {
+    if Kind::of(source) != Some(Kind::Font) || !regular(source) || !registered(roots, source) {
+        return Err(failure(source, "登録されたフォントがありません"));
+    }
+    Ok(license_files(source)
+        .into_iter()
+        .filter(|path| registered(roots, path))
+        .collect())
+}
+
+fn copy_edit(roots: &Roots, source: &Path, target: PathBuf) -> Result<Edit> {
+    if !registered(roots, source) || !registered(roots, &target) {
+        return Err("登録されたフォルダの外にはコピーできません".to_owned());
+    }
+    let after = read_existing(source)?.ok_or_else(|| failure(source, "ファイルがありません"))?;
+    let before = read_existing(&target)?;
+    Ok(Edit {
+        path: target,
+        before,
+        after,
+        declaration: None,
+    })
+}
+
+fn plugin_edit(roots: &Roots, target: &Path, source: &Path, dest: &Path) -> Result<Option<Edit>> {
+    let path = target.join("manifest.toml");
+    if !registered(roots, &path) {
+        return Err(failure(&path, "登録されたフォルダの外です"));
+    }
+    let before = read_existing(&path)?.ok_or_else(|| failure(&path, "マニフェストがありません"))?;
+    let text = std::str::from_utf8(&before).map_err(|e| failure(&path, e))?;
+    let parsed = text.parse::<toml::Table>().map_err(|e| failure(&path, e))?;
+    let relative = dest
+        .strip_prefix(target)
+        .map_err(|e| failure(dest, e))?
+        .to_string_lossy();
+    if manifest_plugins(&parsed).any(|(_, d)| {
+        d.get("path")
+            .and_then(toml::Value::as_str)
+            .is_some_and(|p| p == relative)
+    }) {
+        return Ok(None);
+    }
+    let name = source
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or("プラグイン名がありません")?;
+    if parsed
+        .get("plugins")
+        .is_some_and(|p| !p.is_table() || p.get(name).is_some())
+    {
+        return Err(failure(
+            &path,
+            format!("別の参照先を持つ同名の宣言があります: {name}"),
+        ));
+    }
+    let section = format!("[plugins.{}]", toml::Value::String(name.to_owned()));
+    let after = format!(
+        "{}\n\n{section}\npath = {}\n",
+        text.trim_end_matches(['\r', '\n']),
+        toml::Value::String(relative.into_owned()),
+    );
+    Ok(Some(Edit {
+        path,
+        before: Some(before),
+        after: after.into_bytes(),
+        declaration: Some(section),
+    }))
+}
+
+fn prepare(roots: &Roots, source: &Path, target: &Path) -> Result<(Plan, Vec<Edit>)> {
+    let kind = Kind::of(source).ok_or("共有できるファイル形式ではありません")?;
+    let shared = roots.shared.as_deref() == Some(target) && target.is_dir();
+    if !shared && !project_target(roots, target) {
+        return Err(failure(
+            target,
+            "登録されたプロジェクトまたは共有ライブラリではありません",
+        ));
+    }
+    let file = source.file_name().ok_or("ファイル名がありません")?;
+    let folder = target.join(kind.folder());
+    let dest = folder.join(file);
+    if source == dest {
+        return Err("コピー元と配置先が同じです".to_owned());
+    }
+
+    let mut edits = vec![copy_edit(roots, source, dest.clone())?];
+    let mut license_missing = false;
+    if kind == Kind::Font {
+        let licenses = font_licenses(roots, source)?;
+        license_missing = licenses.is_empty();
+        for license in licenses {
+            if let Some(name) = license.file_name() {
+                edits.push(copy_edit(roots, &license, folder.join(name))?);
+            }
+        }
+    }
+    if kind == Kind::Golem && !shared {
+        if let Some(edit) = plugin_edit(roots, target, source, &dest)? {
+            edits.push(edit);
+        }
+    }
+
+    let mut hash = DefaultHasher::new();
+    source.hash(&mut hash);
+    target.hash(&mut hash);
+    for edit in &edits {
+        edit.path.hash(&mut hash);
+        edit.before.hash(&mut hash);
+        edit.after.hash(&mut hash);
+    }
+    let changes = edits
+        .iter()
+        .map(|edit| Change {
+            path: edit.path.clone(),
+            state: if edit.declaration.is_some() {
+                "manifest"
+            } else {
+                edit.state()
+            },
+            declaration: edit.declaration.clone(),
+        })
+        .collect();
+    let overwrite = edits
+        .iter()
+        .any(|e| e.declaration.is_none() && e.state() == "changed");
+    Ok((
+        Plan {
+            target: target.to_owned(),
+            revision: format!("{:016x}", hash.finish()),
+            changes,
+            license_missing,
+            overwrite,
+        },
+        edits,
+    ))
+}
+
+pub fn plan(roots: &Roots, source: &Path, target: &Path) -> Result<Plan> {
+    prepare(roots, source, target).map(|(plan, _)| plan)
+}
+
+static COPYING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static TEMP: AtomicU64 = AtomicU64::new(0);
+
+fn replace(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
+    let Some(bytes) = bytes else {
+        return fs::remove_file(path).map_err(|e| failure(path, e));
+    };
+    let parent = path
+        .parent()
+        .ok_or_else(|| failure(path, "配置先のフォルダがありません"))?;
+    fs::create_dir_all(parent).map_err(|e| failure(parent, e))?;
+    let mut staged = None;
+    for _ in 0..16 {
+        let tmp = parent.join(format!(
+            ".aleph-library-{}-{}",
+            std::process::id(),
+            TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+        {
+            Ok(file) => {
+                staged = Some((tmp, file));
+                break;
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(failure(path, error)),
+        }
+    }
+    let (tmp, mut file) = staged.ok_or_else(|| failure(path, "作業用ファイルを作れません"))?;
+    let result = file.write_all(bytes).and_then(|_| {
+        drop(file);
+        fs::rename(&tmp, path)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result.map_err(|e| failure(path, e))
+}
+
+fn commit(edits: Vec<Edit>, mutate: impl Fn(&Path, Option<&[u8]>) -> Result<()>) -> Result<()> {
+    let mut applied: Vec<Edit> = Vec::new();
+    for edit in edits {
+        if edit.state() == "same" {
+            continue;
+        }
+        let result = read_existing(&edit.path).and_then(|before| {
+            if before != edit.before {
+                return Err(failure(&edit.path, "確認後に変更されました"));
+            }
+            mutate(&edit.path, Some(&edit.after))
+        });
+        if let Err(mut error) = result {
+            for saved in applied.into_iter().rev() {
+                let restored = read_existing(&saved.path).and_then(|current| {
+                    if current.as_deref() != Some(&saved.after) {
+                        return Err(failure(&saved.path, "別の変更があるため戻せませんでした"));
+                    }
+                    mutate(&saved.path, saved.before.as_deref())
+                });
+                if let Err(rollback) = restored {
+                    error.push_str(&format!("\n{rollback}"));
+                }
+            }
+            return Err(error);
+        }
+        applied.push(edit);
+    }
+    Ok(())
+}
+
+pub fn apply(
+    roots: &Roots,
+    source: &Path,
+    target: &Path,
+    revision: &str,
+    overwrite: bool,
+    authorize: impl Fn(&Path) -> Result<()>,
+) -> Result<()> {
+    let _guard = COPYING.lock().map_err(|e| e.to_string())?;
+    let (plan, edits) = prepare(roots, source, target)?;
+    if plan.revision != revision || (plan.overwrite && !overwrite) {
+        return Err(
+            "確認後に変更されたか、上書きが確認されていません。もう一度確認してください。"
+                .to_owned(),
+        );
+    }
+    for edit in &edits {
+        authorize(&edit.path)?;
+    }
+    commit(edits, |path, bytes| {
+        authorize(path)?;
+        replace(path, bytes)
+    })
+}

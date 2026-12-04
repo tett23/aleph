@@ -123,7 +123,7 @@ fn adr0120_i5_forgetting_an_approval_invalidates_all_related_grants() {
     session.reply(&prompt, true, true).unwrap();
     let first = session.issue(&a, &scope()).unwrap().unwrap();
     let second = session.issue(&b, &scope()).unwrap().unwrap();
-    session.forget(&prompt);
+    assert_eq!(session.forget(&prompt).as_deref(), Some("one.js"));
     assert!(!session.allows(&a, &scope(), &first));
     assert!(!session.allows(&b, &scope(), &second));
     assert!(matches!(

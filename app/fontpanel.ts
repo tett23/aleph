@@ -10,6 +10,14 @@ import { shownDoc } from "./store.ts";
 
 export const mountFontPanel = (ctx: Ctx) => {
   const samples = createSpecimenSamples();
+  ctx.view.updateLibraryFont = (font) => samples.set(font.origin, {
+    language: specimenLanguage(font.language),
+    text: font.text,
+  });
+  ctx.view.openLibraryFont = (font) => {
+    ctx.view.updateLibraryFont?.(font);
+    ctx.store.dispatch({ type: "showFontSpecimen", font: { project: font.origin, path: font.path } });
+  };
   let workspace: string | null = null;
   let project: string | null = null;
   let view: HTMLElement | null = null;

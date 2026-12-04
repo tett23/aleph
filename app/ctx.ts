@@ -42,9 +42,18 @@ export type View = {
   closeDiffTab?: (body: HTMLElement) => void;
   /** Mounts a font specimen tab and releases its resources when it closes. */
   fontSpecimenTab?: (body: HTMLElement, font: FontSpecimen) => () => void;
+  /** The single Aleph-wide library tab, and its detached-window entry point. */
+  libraryTab?: (body: HTMLElement) => () => void;
+  openLibrary?: (scope?: string, kind?: "emet" | "font" | "plugin") => void;
+  canCloseLibrary?: () => boolean;
+  reloadPlugins?: () => void;
+  openLibraryFont?: (font: LibraryFontRequest) => void;
+  updateLibraryFont?: (font: LibraryFontRequest) => void;
   /** Draws the bottom panel under the editor area (docs/adr/0055, docs/adr/0082). */
   bottomPanel?: (el: HTMLElement, ctx: Ctx) => void;
 };
+
+export type LibraryFontRequest = { origin: string; path: string; language: string; text: string };
 
 export type OpenOpts = { newTab?: boolean; otherPane?: boolean };
 

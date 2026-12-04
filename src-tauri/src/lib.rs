@@ -28,6 +28,7 @@ mod process;
 mod project_init;
 mod proofread_numbers;
 mod replace;
+mod resource_library;
 mod search;
 mod sha256;
 mod spell;
@@ -278,6 +279,119 @@ async fn project_font_specimens(app: AppHandle, project: String) -> R<font_speci
         font_specimens::inventory(Path::new(&project)).map_err(err)
     })
     .await
+}
+
+/// The same trusted library view may be docked or in its dedicated window.
+fn library_window(window: &tauri::WebviewWindow) -> R<()> {
+    match window.label() {
+        "main" | "library" => Ok(()),
+        _ => Err("ライブラリの操作はライブラリ画面に限ります".to_owned()),
+    }
+}
+
+fn library_roots(app: &AppHandle) -> R<resource_library::Roots> {
+    let config = kept_config(app);
+    Ok(resource_library::Roots {
+        workspaces: config_paths(&config, "workspaces"),
+        shared: config_paths(&config, "libraryDir").into_iter().next(),
+        plugins: plugins_path(app)?,
+        disabled: config
+            .get("disabledPlugins")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+    })
+}
+
+#[tauri::command]
+async fn library_inventory(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<resource_library::Inventory> {
+    library_window(&window)?;
+    blocking(move || Ok(resource_library::inventory(&library_roots(&app)?))).await
+}
+
+#[tauri::command]
+async fn library_font_licenses(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    source: PathBuf,
+) -> R<Vec<PathBuf>> {
+    library_window(&window)?;
+    blocking(move || {
+        reach(&app)?.check(&source, RD)?;
+        resource_library::font_licenses(&library_roots(&app)?, &source)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_plan(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    source: PathBuf,
+    target: PathBuf,
+) -> R<resource_library::Plan> {
+    library_window(&window)?;
+    blocking(move || {
+        let reach = reach(&app)?;
+        reach.check(&source, RD)?;
+        reach.check(&target, WR)?;
+        resource_library::plan(&library_roots(&app)?, &source, &target)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_apply(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    source: PathBuf,
+    target: PathBuf,
+    revision: String,
+    overwrite: bool,
+) -> R<()> {
+    library_window(&window)?;
+    blocking(move || {
+        let reach = reach(&app)?;
+        reach.check(&source, RD)?;
+        reach.check(&target, WR)?;
+        resource_library::apply(
+            &library_roots(&app)?,
+            &source,
+            &target,
+            &revision,
+            overwrite,
+            |path| reach.check(path, WR),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+fn library_set_plugin_enabled(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    name: String,
+    enabled: bool,
+) -> R<()> {
+    library_window(&window)?;
+    let path = guard::plugin_file(&plugins_path(&app)?, &name)?;
+    if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        return Err("インストールされたプラグインがありません".to_owned());
+    }
+    let mut config = kept_config(&app);
+    let mut disabled = library_roots(&app)?.disabled;
+    disabled.retain(|n| n != &name);
+    if !enabled {
+        disabled.push(name);
+    }
+    config["disabledPlugins"] = serde_json::json!(disabled);
+    write_config(&app, config).map(|_| ())
 }
 
 #[tauri::command]
@@ -1924,6 +2038,7 @@ fn quit(app: AppHandle) {
 fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
     let quit = MenuItem::with_id(app, "quit", "Aleph を終了", true, Some("CmdOrCtrl+Q"))?;
+    let library = MenuItem::with_id(app, "open-library", "ライブラリを開く", true, None::<&str>)?;
     // ⌘W closes a tab in the page (docs/adr/0024); the window closes with ⇧⌘W
     let close = MenuItem::with_id(
         app,
@@ -1938,6 +2053,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         true,
         &[
             &P::about(app, None, None)?,
+            &library,
             &P::separator(app)?,
             &P::hide(app, None)?,
             &P::hide_others(app, None)?,
@@ -2058,6 +2174,8 @@ pub fn run_app() {
         .on_menu_event(|app, e| {
             if e.id() == "quit" {
                 request_quit(app)
+            } else if e.id() == "open-library" {
+                let _ = app.emit_to("main", "aleph:library-open", ());
             } else if e.id() == "close_window" {
                 if let Some(w) = app
                     .webview_windows()
@@ -2128,6 +2246,11 @@ pub fn run_app() {
             config_save,
             list_tree,
             project_font_specimens,
+            library_inventory,
+            library_font_licenses,
+            library_plan,
+            library_apply,
+            library_set_plugin_enabled,
             spell_check,
             proofread_number_ranges,
             write_bytes,
