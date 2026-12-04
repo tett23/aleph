@@ -454,8 +454,10 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
     if (editor?.core.doc() !== source || synced.get(path) !== state || state?.version !== version || readyClient(path) !== c) return null;
     const items = Array.isArray(r) ? r : (r?.items ?? []);
     if (!items.length) return null;
+    // Golem returns only the next key of a project variable path.
+    const from = doc.kind === "gm" && before.startsWith("vars.", start) ? before.lastIndexOf(".") + 1 : start;
     return {
-      from: line.from + start,
+      from: line.from + from,
       items: items.map((i) => ({
         label: i.label,
         detail: i.detail,

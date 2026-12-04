@@ -79,7 +79,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
             const destroy = o.core.listen(o.onUpdate);
             return { content: { addEventListener() {} }, root: {}, composing: () => false,
               coordsAt: () => ({ left: 0, right: 0, top: 0, bottom: 0 }), isVertical: () => false,
-              whenIdle(f) { f(); }, setMarks() {}, revealCaret() {}, setDiagLines() {}, layersChanged() {},
+              whenIdle(f) { f(); }, setMarks() {}, setBreaks() {}, revealCaret() {}, setDiagLines() {}, layersChanged() {},
               selectionMatchesChanged() {}, destroy };
           }; `;
       },
@@ -231,6 +231,19 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
         ["textDocument/hover", { textDocument: { uri: uriOf(manifest) }, position: { line: 1, character: 3 } }],
       ]);
       sendEditsToStore = true;
+    });
+
+    await t.test("ADR 0134: project variable completion preserves the dotted path", async () => {
+      const path = project + "/chapter.gm";
+      const source = "[= vars.book.pr]";
+      const { editor: chapter } = open(path, source, project, "gm");
+      const at = source.indexOf("]");
+      chapter.edit!.core.select({ anchor: at, head: at });
+      respond({ label: "price" });
+      manual();
+      await until(() => chapter.edit!.completionVisible());
+      assert.equal(press("Enter"), true);
+      assert.equal(chapter.text(), "[= vars.book.price]");
     });
 
     await t.test("ADR 0134: Emet sends the selected UTF-16 range and uses only current edits", async () => {
