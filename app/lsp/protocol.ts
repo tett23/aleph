@@ -89,3 +89,16 @@ export const completionStart = (before: string, explicit: boolean): number | nul
   const prev = before.slice(Math.max(0, from - 1), from);
   return explicit || prev === "[" || prev === " " ? from : null;
 };
+
+/** Locates the fragment to replace without reading the settings schema. */
+export const tomlCompletionStart = (before: string, explicit: boolean): number | null => {
+  // Skip closed strings and comments. A partial quoted value may include spaces or dots.
+  const fragments = /"(?:\\.|[^"\\])*"|'[^']*'|#.*$|("(?:\\.|[^"\\])*\\?$|'[^']*$)|([^\s#"'\[\]{}=,.]+)/gu;
+  let from = before.length;
+  for (const match of before.matchAll(fragments)) {
+    if (match.index + match[0].length !== before.length) continue;
+    if (match[1]) from = match.index + 1;
+    if (match[2]) from = match.index;
+  }
+  return explicit || from < before.length ? from : null;
+};

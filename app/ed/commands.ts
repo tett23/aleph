@@ -21,5 +21,5 @@ export const indent = (doc: Text, sel: { from: number; to: number }, dir: 1 | -1
 };
 
 /** The completion items matching the word typed so far. */
-export const filterItems = <T extends { label: string }>(items: T[], word: string): T[] =>
-  items.filter((i) => i.label.toLowerCase().startsWith(word.toLowerCase()));
+export const filterItems = <T extends { label: string; filterText?: string }>(items: T[], word: string): T[] =>
+  items.filter((i) => (i.filterText ?? i.label).toLowerCase().startsWith(word.toLowerCase()));
