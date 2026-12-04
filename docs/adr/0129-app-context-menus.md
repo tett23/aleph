@@ -1,6 +1,6 @@
 # ADR 0129: 右クリックのメニューを Aleph で表示する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
