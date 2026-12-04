@@ -174,7 +174,7 @@ const findDoc = (s: State, path: string) => {
 /** Whether a tab holds sheets: neither the preview tab, the diff tab nor a plot, and not empty (docs/adr/0087, docs/adr/0088). */
 const isSheetTab = (t: Tab | null | undefined): t is Tab => !!t && !t.preview && !t.diff && !t.plot && t.open.length > 0;
 
-/** The tabs that stay when a sheet is opened while they are selected: the preview tab and the diff tab (docs/adr/0087, docs/adr/0088). */
+/** The tabs that stay when a sheet is opened while they are selected: preview, diff and font specimen tabs. */
 const stays = (t: Tab | null | undefined) => !!t && (t.preview || t.diff || !!t.fontSpecimen);
 
 /** Where a tab is, by its id. */

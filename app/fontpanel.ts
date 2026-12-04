@@ -21,7 +21,8 @@ export const mountFontPanel = (ctx: Ctx) => {
     loading?.abort();
     view?.remove();
     view = null;
-    project = workspace = null;
+    if (s.workspace !== workspace) project = null;
+    workspace = s.workspace;
   });
 
   ctx.view.fontSpecimenTab = (root, font) => {
