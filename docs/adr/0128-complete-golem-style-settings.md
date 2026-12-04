@@ -1,6 +1,6 @@
 # ADR 0128: style.toml の LSP 補完と合成フォントの表示名
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
