@@ -476,6 +476,20 @@ async fn library_ktav_copy(
 }
 
 #[tauri::command]
+async fn library_ktav_specimen(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> R<ktav_library::Specimen> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::specimen(&shared, &ktav, &id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn library_ktav_import(
     app: AppHandle,
     window: tauri::WebviewWindow,
@@ -624,12 +638,13 @@ async fn render_font_specimen(
     path: String,
     text: String,
     ppem: u32,
+    face: Option<u32>,
 ) -> R<Vec<Option<String>>> {
     library_window(&window)?;
     blocking(move || {
         may(&app, &path, RD)?;
         let sofel = resolve_tool_path(&app, "sofel")?;
-        sofel_specimen::render(&sofel, Path::new(&path), &text, ppem)
+        sofel_specimen::render(&sofel, Path::new(&path), &text, ppem, face.unwrap_or(0))
     })
     .await
 }
@@ -2538,6 +2553,7 @@ pub fn run_app() {
             library_ktav_search,
             library_ktav_catalog_update,
             library_ktav_copy,
+            library_ktav_specimen,
             library_ktav_import,
             library_ktav_compose,
             library_ktav_recipe,

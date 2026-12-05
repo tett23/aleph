@@ -397,3 +397,47 @@ fn adr0154_i2_package_documents_follow_the_font_in_a_project_copy() {
     assert!(!plan.license_missing);
     assert_eq!(plan.changes.len(), 3);
 }
+
+#[test]
+fn adr0163_i1_i2_uses_a_workspace_asset_as_a_copy_source() {
+    let temp = testdir::fresh("tree-library-copy");
+    let shared = temp.join("shared");
+    let workspace = temp.join("workspace");
+    let source = workspace.join("sample.emet");
+    let destination = shared.join("functions/sample.emet");
+    fs::create_dir_all(&shared).unwrap();
+    put(&workspace, "sample.emet", "workspace source");
+    let roots = Roots {
+        workspaces: vec![workspace],
+        shared: Some(shared.clone()),
+        plugins: temp.join("plugins"),
+        disabled: vec![],
+    };
+
+    let pending = plan(&roots, &source, &shared).unwrap();
+    assert!(!pending.overwrite);
+    apply(&roots, &source, &shared, &pending.revision, false, |_| {
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&destination).unwrap(),
+        "workspace source"
+    );
+    assert_eq!(fs::read_to_string(&source).unwrap(), "workspace source");
+
+    fs::write(&source, "changed workspace source").unwrap();
+    let conflict = plan(&roots, &source, &shared).unwrap();
+    assert!(conflict.overwrite);
+    assert!(
+        apply(&roots, &source, &shared, &conflict.revision, false, |_| Ok(
+            ()
+        ))
+        .is_err()
+    );
+    assert_eq!(fs::read_to_string(destination).unwrap(), "workspace source");
+    assert_eq!(
+        fs::read_to_string(source).unwrap(),
+        "changed workspace source"
+    );
+}

@@ -1,4 +1,5 @@
 import { showContextMenu } from "./context-menu.ts";
+import { invoke } from "@tauri-apps/api/core";
 // The file tree of the current workspace (docs/adr/0004).
 import { api, type Entry } from "../api.ts";
 import { notifyError } from "./notices.ts";
@@ -24,6 +25,7 @@ import { canRenameTreeItem, renameTarget } from "../tree-rename.ts";
 import { createdPath, SHEET_KINDS } from "../tree-create.ts";
 import { moveProject, orderProjectEntries, projectNeighbors } from "../project-order.ts";
 import { clip, cutItem, pasteInto } from "../tree-paste.ts";
+import { copyTreeAsset, offersSharedCopy } from "./tree-library-copy.ts";
 
 const ICONS: Record<string, string> = {
   gm: "file-text",
@@ -481,6 +483,12 @@ export const mountTree = (ctx: Ctx) => {
       : []),
     ...(dir ? [{ label: "zip で書き出す…", icon: icon("folder", 14), run: () => void zipFolder(ctx, p) }] : []),
   ]);
+  treeMenus.push((p, dir, c) => offersSharedCopy(p, dir, c.config.libraryDir)
+    ? [{label: "共有ライブラリにコピー", icon: icon("copy", 14), run: () => void copyTreeAsset(
+        p, c.config.libraryDir, invoke,
+        (message, level) => level === "error" ? notifyError(message) : c.toast(message),
+      )}]
+    : []);
   treeMenus.push((p) =>
     canRenameTreeItem(p, editingWorkspaces(ctx.store.get()), ctx.projects)
       ? [{ label: "名前を変える", icon: icon("pencil", 14), run: () => void renameTreeItem(ctx, p) }]

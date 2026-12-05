@@ -1,6 +1,6 @@
 # ADR 0163: ファイルツリーから共有ライブラリへコピーする
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

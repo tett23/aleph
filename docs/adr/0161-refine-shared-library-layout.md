@@ -1,6 +1,6 @@
 # ADR 0161: 共有アセットの表示範囲とライブラリのレイアウト
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -42,3 +42,13 @@ test("Aleph ADR 0149 I1: images with the same name retain their owners and relat
   assert(matchesLibraryEntry(project, { ...state, query: "images/logo" }));
   assert(!matchesLibraryEntry(shared, { ...state, scope: "project:/w/book" }));
 });
+
+test("Aleph ADR 0161 I1: shared font assets omit workspace and project fonts regardless of the remembered scope", () => {
+  const shared = file({ kind: "font", name: "Mincho.ttf", path: "/shared/fonts/Mincho.ttf", relative: "fonts/Mincho.ttf", shared: true, workspace: null, project: null });
+  const workspace = file({ kind: "font", name: shared.name, path: "/w/fonts/Mincho.ttf", relative: shared.relative, project: null });
+  const project = file({ kind: "font", name: shared.name, path: "/w/book/fonts/Mincho.ttf", relative: shared.relative });
+  for (const scope of ["all", "common", "workspace:/w", "project:/w/book"]) {
+    const state = { ...initialLibraryViewState(scope), kind: "font" as const, query: "mincho" };
+    assert.deepEqual([shared, workspace, project].filter(entry => matchesLibraryEntry(entry, state)), [shared]);
+  }
+});

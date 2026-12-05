@@ -1,6 +1,6 @@
 //! Fixed ktav operations for the shared library (Aleph ADR 0154).
 use crate::project_init::relative;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::ffi::OsStr;
 use std::fs;
@@ -208,6 +208,24 @@ fn install_result(result: &mut Value, stage: &Path, package: &Path) -> Result<()
     Ok(())
 }
 
+fn copy_edition(shared: &Path, ktav: &Path, id: &str, destination: &Path) -> Result<Value> {
+    let result = run(
+        shared,
+        ktav,
+        &[
+            "copy".into(),
+            "--to".into(),
+            path_text(destination)?,
+            "--".into(),
+            id.into(),
+        ],
+    )?;
+    if result.get("font_id").and_then(Value::as_str) != Some(id) {
+        return Err("ktav の結果に選んだ版が含まれていません".to_owned());
+    }
+    Ok(result)
+}
+
 pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
     let digest = catalog_digest(id)?;
     let fonts = fonts_root(shared)?;
@@ -216,24 +234,48 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
         return Err(failure(&package, "この版はすでに共有ライブラリにあります"));
     }
     let temporary = start_stage(&fonts)?;
-    let mut result = run(
-        shared,
-        ktav,
-        &[
-            "copy".into(),
-            "--to".into(),
-            path_text(&temporary.0)?,
-            "--".into(),
-            id.into(),
-        ],
-    )?;
-    if result.get("font_id").and_then(Value::as_str) != Some(id) {
-        return Err("ktav の結果に選んだ版が含まれていません".to_owned());
-    }
+    let mut result = copy_edition(shared, ktav, id, &temporary.0)?;
     install_result(&mut result, &temporary.0, &package)?;
     crate::fsops::rename_without_replacing(&temporary.0, &package)
         .map_err(|err| failure(&package, err))?;
     Ok(result)
+}
+
+#[derive(Serialize)]
+pub(crate) struct Specimen {
+    path: String,
+    face: u32,
+}
+
+fn specimen_root(shared: &Path, id: &str) -> Result<PathBuf> {
+    let digest = catalog_digest(id)?;
+    let state = child_dir(shared, ".ktav", 0o700)?;
+    let root = child_dir(&state, "specimens", 0o700)?;
+    child_dir(&root, digest, 0o700)
+}
+
+fn specimen_face(entry: &Value, id: &str) -> Result<u32> {
+    if entry.get("id").and_then(Value::as_str) != Some(id) {
+        return Err("ktav の結果に選んだ版が含まれていません".to_owned());
+    }
+    entry["face"]
+        .as_u64()
+        .and_then(|face| u32::try_from(face).ok())
+        .ok_or_else(|| "ktav のフォントのフェイス番号が不正です".to_owned())
+}
+
+pub(crate) fn specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
+    catalog_digest(id)?;
+    let edition = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
+    let face = specimen_face(&edition, id)?;
+    let root = specimen_root(shared, id)?;
+    let mut result = copy_edition(shared, ktav, id, &root)?;
+    install_result(&mut result, &root, &root)?;
+    let path = result["font"]
+        .as_str()
+        .ok_or("ktav のフォントの出力パスが不正です")?
+        .to_owned();
+    Ok(Specimen { path, face })
 }
 
 pub(crate) fn approved_font_drop(path: &Path, dropped: &[PathBuf]) -> Result<PathBuf> {
@@ -276,6 +318,28 @@ pub(crate) fn import(shared: &Path, ktav: &Path, path: &Path) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+
+    #[test]
+    fn adr0162_i1_i2_specimen_uses_only_its_catalog_edition_and_private_destination() {
+        let shared = testdir::fresh("ktav-specimen");
+        let id = format!("catalog:{}", "a".repeat(64));
+        let base = specimen_root(&shared, &id).unwrap();
+        assert_eq!(base, shared.join(".ktav/specimens").join("a".repeat(64)));
+        assert!(!shared.join("fonts").exists());
+        assert!(specimen_root(&shared, "catalog:../outside").is_err());
+
+        let valid = json!({"id": id, "face": 2});
+        assert_eq!(specimen_face(&valid, &id).unwrap(), 2);
+        assert!(specimen_face(&json!({"id": "other", "face": 0}), &id).is_err());
+        assert!(specimen_face(&json!({"id": id, "face": -1}), &id).is_err());
+
+        let escaped = shared.join("outside");
+        fs::create_dir(&escaped).unwrap();
+        fs::remove_dir(&base).unwrap();
+        std::os::unix::fs::symlink(&escaped, &base).unwrap();
+        assert!(specimen_root(&shared, &id).is_err());
+        assert!(fs::read_dir(escaped).unwrap().next().is_none());
+    }
 
     #[test]
     fn adr0154_i1_i3_paths_are_derived_and_import_requires_an_exact_drop() {

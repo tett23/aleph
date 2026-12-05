@@ -130,6 +130,8 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
     (state as { expanded: string[] }).expanded = ["/w/book"];
     await (await server.ssrLoadModule("/app/ui/tree.ts")).reloadTree(ctx);
     const menuFor = (path: string) => treeMenus.flatMap((f: (p: string, d: boolean, c: Ctx) => { label?: string; run?: () => void }[]) => f(path, false, ctx));
+    assert.ok(menuFor("/w/book/ruby.emet").some((item: { label?: string }) => item.label === "共有ライブラリにコピー"), "Aleph ADR 0163 A1");
+    assert.equal(menuFor("/w/book/notes.md").some((item: { label?: string }) => item.label === "共有ライブラリにコピー"), false);
     const exportItem = menuFor("/w/book/a.gm").find((item: { label?: string }) => item.label === "選択した原稿を書き出す");
     assert.ok(exportItem?.run, "ADR 0066 invariant 2: selected gm files have an export action");
     exportItem.run();

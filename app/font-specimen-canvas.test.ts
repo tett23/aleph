@@ -108,6 +108,13 @@ test("ADR 0159 A1: the shared view sends text to Sofel and paints the returned p
   assert.equal(ink.children[0].style.width, "1px");
   assert.equal(blank.children.length, 0);
   assert.equal(status.hidden, true);
+
+  const catalogView = mountSofelSpecimen(root as unknown as HTMLElement, status as unknown as HTMLElement, "/cache/Collection.ttc", 24, 2);
+  t.after(catalogView.destroy);
+  catalogView.draw("AV", "en");
+  t.mock.timers.tick(120);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.at(-1), { command: "render_font_specimen", args: { path: "/cache/Collection.ttc", text: "AV", ppem: 48, face: 2 } });
 });
 
 test("ADR 0159 I2: concurrent tabs limit CLI requests and skip a superseded queued render", async t => {

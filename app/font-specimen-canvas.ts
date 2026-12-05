@@ -96,14 +96,14 @@ export function createSpecimenRenderer(
   };
 }
 
-export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path: string, size: number) {
+export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path: string, size: number, face?: number) {
   const doc = root.ownerDocument;
   const ppem = Math.min(128, Math.max(1, Math.round(size * (doc.defaultView?.devicePixelRatio || 1))));
   const ratio = ppem / size;
   root.classList.add("sofel-specimen");
   root.setAttribute("role", "img");
   const renderer = createSpecimenRenderer(
-    text => invoke<(string | null)[]>("render_font_specimen", { path, text, ppem }),
+    text => invoke<(string | null)[]>("render_font_specimen", face === undefined ? { path, text, ppem } : { path, text, ppem, face }),
     frame => {
       root.replaceChildren();
       status.hidden = frame.kind !== "busy" && frame.kind !== "failed";

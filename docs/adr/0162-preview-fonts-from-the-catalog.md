@@ -1,6 +1,6 @@
 # ADR 0162: フォントカタログから見本を描画する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -13,9 +13,12 @@ pub(super) fn render(
     font: &Path,
     text: &str,
     ppem: u32,
+    face: u32,
 ) -> Result<Vec<Option<String>>, String> {
     check_font(font)?;
-    render_lines(text, ppem, |line| render_line(sofel, font, line, ppem))
+    render_lines(text, ppem, |line| {
+        render_line(sofel, font, line, ppem, face)
+    })
 }
 
 fn check_font(path: &Path) -> Result<(), String> {
@@ -80,9 +83,23 @@ fn render_lines(
         .collect()
 }
 
-fn render_line(sofel: &Path, font: &Path, text: &str, ppem: u32) -> Result<Vec<u8>, String> {
+fn render_line(
+    sofel: &Path,
+    font: &Path,
+    text: &str,
+    ppem: u32,
+    face: u32,
+) -> Result<Vec<u8>, String> {
     let mut child = Command::new(sofel)
-        .args(["render", "--ppem", &ppem.to_string(), "--text", text])
+        .args([
+            "render",
+            "--ppem",
+            &ppem.to_string(),
+            "--face",
+            &face.to_string(),
+            "--text",
+            text,
+        ])
         .arg(font)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
