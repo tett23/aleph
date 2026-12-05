@@ -725,13 +725,13 @@ mod tests {
     fn adr0160_i2_sofel_path_is_rust_owned() {
         let key = binary_key("sofel").expect("sofel is configurable");
         assert_eq!(key, "sofelPath");
-        let config = json!({"sofelPath": ""});
+        let unconfirmed = json!({"sofelPath": "/unconfirmed"});
+        let config = json!({});
+        assert!(merge(&config, unconfirmed.clone()).get(key).is_none());
         let selected = set_path(&config, key, "/custom/sofel");
-        assert_eq!(selected[key], "/custom/sofel");
-        assert_eq!(set_path(&selected, key, "")[key], "");
-        assert!(merge(&config, json!({"sofelPath": "/unconfirmed"}))
-            .get(key)
-            .is_none());
+        assert_eq!(merge(&selected, unconfirmed.clone())[key], "/custom/sofel");
+        let reset = set_path(&selected, key, "");
+        assert_eq!(merge(&reset, unconfirmed)[key], "");
     }
 
     #[test]
