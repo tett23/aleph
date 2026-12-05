@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { isCompositeFont, renderCompositeRecipe } from "./library-composite-recipe.ts";
 import { chooseSharedLibrary } from "./library-first-open.ts";
-import { dropClientPoint } from "./dropin.ts";
+import { dropClientPoint, dropZoneContains } from "./dropin.ts";
 import { esc } from "./esc.ts";
 import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import "./font-specimen-canvas.css";
@@ -781,13 +781,9 @@ export function mountLibraryView(
     if (imported) ktavPane?.refresh?.();
   }
 
-  waitFor(getCurrentWebview().onDragDropEvent(event => {
-    const payload = event.payload;
-    if (payload.type !== "drop") return;
-    const { x, y } = dropClientPoint(payload.position);
-    const at = doc.elementFromPoint(x, y);
+  waitFor(getCurrentWebview().listen<{ paths: string[]; position: { x: number; y: number } }>("aleph:library-native-drop", ({ payload }) => {
     const drop = q("[data-library-drop]");
-    if (drop.hidden || !at || !drop.contains(at)) return;
+    if (!dropZoneContains(drop, dropClientPoint(payload.position))) return;
     void act(async () => {
       if (!catalog.shared) { message("先に共有ライブラリを設定してください。"); return; }
       let copied = 0;

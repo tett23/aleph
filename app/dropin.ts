@@ -23,6 +23,16 @@ export const dropClientPoint = (
   pixelRatio = devicePixelRatio,
 ) => /^Win/.test(platform) ? { x: x / pixelRatio, y: y / pixelRatio } : { x, y };
 
+// A native drop can hit a different DOM element even within the visible drop zone.
+export function dropZoneContains(
+  zone: { hidden: HTMLElement["hidden"]; getBoundingClientRect(): Pick<DOMRectReadOnly, "left" | "top" | "right" | "bottom"> },
+  { x, y }: { x: number; y: number },
+): boolean {
+  if (zone.hidden) return false;
+  const { left, top, right, bottom } = zone.getBoundingClientRect();
+  return x >= left && x < right && y >= top && y < bottom;
+}
+
 /** The folder a drop goes into; null where the tree takes nothing. */
 export const dropTarget = (hit: Hit, workspace: string | null): string | null => {
   if (!hit) return null;

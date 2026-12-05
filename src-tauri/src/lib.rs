@@ -2726,14 +2726,24 @@ pub fn run_app() {
         })
         .on_window_event(|win, ev| {
             // what the writer drops from Finder may be read while the app runs (docs/adr/0050)
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = ev {
-                let kept = win.app_handle().state::<Kept>();
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = ev
+            {
+                let app = win.app_handle();
+                let kept = app.state::<Kept>();
                 if let Ok(mut d) = kept.dropped.lock() {
                     d.extend(paths.iter().cloned());
                 }
                 if matches!(win.label(), "main" | "library") {
-                    if let Ok(mut dropped) = kept.ktav_dropped.lock() {
+                    let recorded = kept.ktav_dropped.lock().map(|mut dropped| {
                         dropped.insert(win.label().to_owned(), paths.clone());
+                    });
+                    if recorded.is_ok() {
+                        // Deliver this only after the paths for the receiving library are authorized.
+                        let _ = app.emit_to(
+                            tauri::EventTarget::webview(win.label()),
+                            "aleph:library-native-drop",
+                            serde_json::json!({ "paths": paths, "position": position }),
+                        );
                     }
                 }
             }
