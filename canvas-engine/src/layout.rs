@@ -16,6 +16,7 @@ pub(crate) const PAGE_GAP: f32 = 24.0;
 pub(crate) struct Options {
     pub(crate) vertical: bool,
     pub(crate) inline_limit: f32,
+    pub(crate) horizontal_reference_width: Option<f32>,
     pub(crate) strict: bool,
     pub(crate) hanging: bool,
     pub(crate) font_size: f32,
@@ -29,12 +30,22 @@ impl Default for Options {
         Self {
             vertical: true,
             inline_limit: CELL * 7.0,
+            horizontal_reference_width: None,
             strict: true,
             hanging: false,
             font_size: CELL,
             line_step: STEP,
             block_tail: 0.0,
         }
+    }
+}
+
+impl Options {
+    pub(crate) fn horizontal_origin(&self, viewport_width: f32) -> f32 {
+        GUTTER
+            + self.horizontal_reference_width.map_or(0.0, |reference| {
+                ((viewport_width - reference) / 2.0).max(0.0)
+            })
     }
 }
 
@@ -313,15 +324,15 @@ impl Layout {
 
     pub(crate) fn extent(&self, viewport_width: f32, viewport_height: f32) -> (f32, f32) {
         let block_extent = self.block + self.options.block_tail;
-        let inline_extent = self.longest + GUTTER + PAD;
+        let inline_extent = self.longest + PAD;
         if self.options.vertical {
             (
                 viewport_width.max(block_extent),
-                viewport_height.max(inline_extent),
+                viewport_height.max(inline_extent + GUTTER),
             )
         } else {
             (
-                viewport_width.max(inline_extent),
+                viewport_width.max(inline_extent + self.options.horizontal_origin(viewport_width)),
                 viewport_height.max(block_extent),
             )
         }
@@ -339,7 +350,10 @@ impl Layout {
                 advance + GUTTER,
             )
         } else {
-            (advance + GUTTER, line.block)
+            (
+                advance + self.options.horizontal_origin(viewport_width),
+                line.block,
+            )
         }
     }
 
@@ -367,7 +381,7 @@ impl Layout {
         let (block, inline) = if self.options.vertical {
             (self.extent(viewport_width, 0.0).0 - x, y - GUTTER)
         } else {
-            (y, x - GUTTER)
+            (y, x - self.options.horizontal_origin(viewport_width))
         };
         let next_line = self.lines.partition_point(|line| line.block < block);
         let previous_line = &self.lines[next_line.saturating_sub(1)];

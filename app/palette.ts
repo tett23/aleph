@@ -7,6 +7,7 @@ import { esc } from "./esc.ts";
 import { fuzzy } from "./fuzzy.ts";
 import { icon } from "./icons.ts";
 import { hintOf } from "./keybind.ts";
+import { formatNow } from "./lsp/mount.ts";
 import { openWindow } from "./preview/mount.ts";
 import { plotReason } from "./plot/availability.ts";
 import { focused, pagesAvailable, previewAvailable, shownDoc, type SidebarPanelId, type RightSidebarPanelId, type PreviewMode, type State } from "./store.ts";
@@ -262,9 +263,27 @@ export const mountCommands = (ctx: Ctx) => {
     ["editor.indent", "字下げ", "chevron-right", ["Tab"]],
     ["editor.outdent", "字下げを戻す", "chevron-down", ["Shift-Tab"]],
     ["editor.complete", "補完", "sparkles", ["Ctrl-Space"]],
-    ["editor.format", "整形", "wand-sparkles", ["Shift-Alt-f"], true],
   ];
   for (const [id, label, ic, keys, menu] of editorCommands) add(withEdit(id, editorCommand(id, label, ic, keys, menu)));
+  add({
+    id: "editor.format", label: "整形", icon: "wand-sparkles", keys: ["Shift-Alt-f"], menu: true,
+    scope: "editor",
+    when: (s) => {
+      const doc = focused(s);
+      if (!doc) return false;
+      const editor = ctx.editors.get(doc.path);
+      return !!editor?.edit?.hasCommand("editor.format") || (!!doc.project && ["gm", "emet"].includes(doc.kind) && !!editor && !editor.edit);
+    },
+    run: (c) => {
+      const doc = focused(c.store.get());
+      if (!doc) return;
+      const editor = c.editors.get(doc.path);
+      if (editor?.edit?.hasCommand("editor.format")) {
+        editor.edit.view.focus();
+        editor.edit.command("editor.format");
+      } else if (editor && !editor.edit && doc.project && ["gm", "emet"].includes(doc.kind)) void formatNow(c, doc);
+    },
+  });
   add({
     ...editorCommand("editor.dismissCompletion", "サジェストを閉じる", "x", ["Escape", "Ctrl-e"]),
     keyContexts: ["completionVisible"],

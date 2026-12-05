@@ -65,6 +65,8 @@ export type Editor = {
   text: () => string;
   setText: (text: string) => void;
   applySymbolChanges?: (changes: Change[]) => boolean;
+  /** Canvas's document revision, for rejecting asynchronous edits after any intervening change. */
+  revision?: () => number | undefined;
   /** The disk's text put in as one edit (⌘Z undoes it), the caret kept at its line and column (docs/adr/0063). */
   fromOutside?: (text: string) => void;
   /** Draws a view of a file again after it changed outside (PDF, images). */

@@ -44,8 +44,16 @@ const element = (): FakeElement => {
   return node;
 };
 const menus: FakeElement[] = [];
+const press = (type: "pointerdown" | "mouseup", target: object, button = 0) => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    target: { value: target },
+    button: { value: button },
+  });
+  return event;
+};
 
-test("ADR 0095 I1, I2, I3: the mounted menu fits, scrolls and releases its listeners on close", async () => {
+test("ADR 0095 I1, I2, I3, ADR 0143 I1, I2: the menu fits and releases its outside press listeners", async () => {
   const mouseup = new EventTarget();
   const viewportEvents = new EventTarget();
   const viewport = Object.assign(viewportEvents, { width: 310, height: 200, offsetLeft: 0, offsetTop: 0 });
@@ -78,7 +86,7 @@ test("ADR 0095 I1, I2, I3: the mounted menu fits, scrolls and releases its liste
   Object.assign(globalThis, { document: doc, window: win, innerWidth: 310 });
   const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
   try {
-    const { menu } = await server.ssrLoadModule("/app/ui/dom.ts");
+    const { menu, dismissMenu } = await server.ssrLoadModule("/app/ui/dom.ts");
     const runs: string[] = [];
     const items = [
       { label: "first", run: () => runs.push("first") },
@@ -108,6 +116,8 @@ test("ADR 0095 I1, I2, I3: the mounted menu fits, scrolls and releases its liste
     replacement.children[2].onmouseup({ button: 0 });
     assert.deepEqual(runs, ["last"]);
     menu(anchor, items);
+    mouseup.dispatchEvent(press("pointerdown", {}, 0));
+    assert.equal(menus.length, 1, "dropdowns still dismiss on mouseup");
     mouseup.dispatchEvent(new Event("mouseup"));
     assert.equal(menus.length, 0);
     mouseup.dispatchEvent(new Event("mouseup"));
@@ -131,6 +141,30 @@ test("ADR 0095 I1, I2, I3: the mounted menu fits, scrolls and releases its liste
     viewportEvents.dispatchEvent(new Event("resize"));
     assert.equal(editor.getBoundingClientRect().width, 122);
     assert.equal(editor.style.maxWidth, "122px");
+
+    mouseup.dispatchEvent(press("pointerdown", editor.children[0]));
+    assert.equal(menus.length, 1, "pressing a menu item keeps the context menu open");
+    mouseup.dispatchEvent(press("pointerdown", {}, 2));
+    assert.equal(menus.length, 1, "a secondary press does not dismiss the menu");
+    let reachedOtherListener = false;
+    mouseup.addEventListener("pointerdown", () => { reachedOtherListener = true; }, { once: true });
+    const outside = press("pointerdown", {});
+    mouseup.dispatchEvent(outside);
+    assert.equal(menus.length, 0, "pointerdown alone dismisses a context menu");
+    assert.equal(outside.defaultPrevented, false);
+    assert.equal(reachedOtherListener, true);
+
+    menu(anchor, [items[0]], true);
+    mouseup.dispatchEvent(press("mouseup", {}));
+    assert.equal(menus.length, 0, "mouseup still handles the title bar");
+    menu(anchor, [items[0]], true);
+    mouseup.dispatchEvent(press("pointerdown", {}));
+    assert.equal(menus.length, 0);
+    menu(anchor, [items[0]], true);
+    mouseup.dispatchEvent(press("pointerdown", menus[0].children[0]));
+    assert.equal(menus.length, 1, "closed menus release their outside listeners");
+    dismissMenu();
+    assert.equal(menus.length, 0, "a stale listener cannot unset the current close action");
   } finally {
     menus.length = 0;
     await server.close();

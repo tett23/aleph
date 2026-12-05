@@ -198,11 +198,14 @@ impl VirtualLayout {
 
     fn extent(&self, width: f32, height: f32) -> (f32, f32) {
         let block = self.blocks.at(self.segments.len()) + PAD + self.options.block_tail;
-        let inline = self.options.inline_limit + GUTTER + PAD;
+        let inline = self.options.inline_limit + PAD;
         if self.options.vertical {
-            (width.max(block), height.max(inline))
+            (width.max(block), height.max(inline + GUTTER))
         } else {
-            (width.max(inline), height.max(block))
+            (
+                width.max(inline + self.options.horizontal_origin(width)),
+                height.max(block),
+            )
         }
     }
 

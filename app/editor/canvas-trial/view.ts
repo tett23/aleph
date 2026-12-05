@@ -1,7 +1,9 @@
 import { popup } from "../../ed/panels.ts";
 import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
+import { isPostCompositionInput, lineContext, nativeLineEdit } from "./composition-context.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
+import { createSelectionMatchCache, visibleMatchRects } from "./selection-matches.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
 
 type SelectionRange = { anchor: number; head: number };
@@ -23,7 +25,7 @@ export type Frame = {
 type State = { text: string; selection: SelectionRange; revision: number; vertical: boolean; composing: boolean };
 type StateReply = Omit<State, "text"> & { text?: string };
 export type View = Rectangle & { affinity: number | null; from_right?: number };
-type EditorOptions = { vertical: boolean; inline_limit: number; strict: boolean; hanging: boolean; font_size: number; line_step: number; block_tail: number };
+type EditorOptions = { vertical: boolean; inline_limit: number; horizontal_reference_width: number | null; strict: boolean; hanging: boolean; font_size: number; line_step: number; block_tail: number };
 export type Typography = { fontSize: number; lineStep: number; chars: number; family: string };
 export type ContextSelection = State & { at: number; x: number; y: number };
 export type HostEdit = { from: number; to: number; insert: string };
@@ -64,6 +66,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     onFocus(): void;
     onCaret(offset: number): void;
     onSave(): void;
+    onKey(event: KeyboardEvent): boolean;
     paintDecorations(frame: Frame, port: View): void;
     glyphStyle(offset: number, theme: CSSStyleDeclaration): { font?: string; color?: string };
   }) {
@@ -73,10 +76,19 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   const spacer = container.querySelector<HTMLElement>(".spacer")!;
   const ctx = canvas.getContext("2d")!;
   const makeRuns = createTextRuns(ctx);
+  const findSelectionMatches = createSelectionMatchCache();
+  const referenceWidth = Number.parseFloat(getComputedStyle(container).getPropertyValue("--ed-horizontal-reference-width"));
+  const horizontalReferenceWidth = Number.isFinite(referenceWidth) && referenceWidth > 0 ? referenceWidth : null;
+  function inlineLimit(vertical: boolean): number {
+    const size = vertical ? scroller.clientHeight : scroller.clientWidth;
+    const inset = !vertical && horizontalReferenceWidth !== null ? Math.max(0, (size - horizontalReferenceWidth) / 2) : 0;
+    return Math.min(typography.chars * typography.fontSize, Math.max(24, size - 88 - inset));
+  }
+
   const options: EditorOptions = {
     vertical: initialView.vertical,
-    inline_limit: Math.min(typography.chars * typography.fontSize,
-      Math.max(24, (initialView.vertical ? scroller.clientHeight : scroller.clientWidth) - 88)),
+    inline_limit: inlineLimit(initialView.vertical),
+    horizontal_reference_width: horizontalReferenceWidth,
     strict: true, hanging: false,
     font_size: typography.fontSize, line_step: typography.lineStep,
     block_tail: initialView.vertical ? innerWidth * .3 : innerHeight * .4,
@@ -96,6 +108,9 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   const measuredGlyphs = new Set<string>();
   let styledAdvances: Record<string, number> = {};
   let glyphLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
+  let mirrored: ReturnType<typeof lineContext> = null;
+  let composingRow: ReturnType<typeof lineContext> = null;
+  let committedText: string | null = null;
 
   function view(): View {
     return {
@@ -164,6 +179,15 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       }
     }
     frame = overlayOnly ? { ...nextFrame, lines: frame.lines } : nextFrame;
+    if (!state.composing) {
+      mirrored = lineContext(state.text, state.selection, frame.lines, frame.caret, frame.vertical);
+      if (mirrored) {
+        if (input.value !== mirrored.value) input.value = mirrored.value;
+        if (input.selectionStart !== mirrored.start || input.selectionEnd !== mirrored.end) {
+          input.setSelectionRange(mirrored.start, mirrored.end, mirrored.direction);
+        }
+      } else if (input.value) input.value = "";
+    }
     spacer.style.width = frame.width + "px";
     spacer.style.height = frame.height + "px";
     if (frame.scrollX !== null || frame.scrollY !== null) {
@@ -201,6 +225,36 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       ctx.fillRect(rect.x - port.x, rect.y - port.y, rect.width, rect.height);
     }
     ctx.drawImage(glyphLayer.canvas, 0, 0, port.width, port.height);
+    const matches = findSelectionMatches(state.text, state.selection.anchor, state.selection.head);
+    const outlines = visibleMatchRects(matches, frame.lines, port, frame.vertical, options.font_size + 2);
+    if (outlines.length) {
+      ctx.save();
+      ctx.strokeStyle = style.getPropertyValue("--text").trim() || "#27272a";
+      ctx.globalAlpha = .42;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const rect of outlines) {
+        ctx.roundRect(rect.x - port.x + .5, rect.y - port.y + .5, Math.max(0, rect.width - 1), Math.max(0, rect.height - 1), 2);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    const inputRow = state.composing ? composingRow : mirrored;
+    if (inputRow) {
+      const { line } = inputRow;
+      input.style.font = font;
+      input.style.lineHeight = typography.lineStep + "px";
+      input.style.writingMode = frame.vertical ? "vertical-rl" : "horizontal-tb";
+      input.style.left = (line.x - port.x - (frame.vertical ? typography.lineStep / 2 : 0)) + "px";
+      input.style.top = (line.y - port.y - (frame.vertical ? 0 : typography.lineStep / 2)) + "px";
+      input.style.width = (frame.vertical ? typography.lineStep : Math.max(typography.fontSize, Math.min(options.inline_limit, port.width - line.x + port.x))) + "px";
+      input.style.height = (frame.vertical ? Math.max(typography.fontSize, Math.min(options.inline_limit, port.height - line.y + port.y)) : typography.lineStep) + "px";
+      if (state.composing) {
+        ctx.fillStyle = style.getPropertyValue("--bg").trim() || "#faf9f5";
+        if (frame.vertical) ctx.fillRect(line.x - port.x - typography.lineStep / 2, line.y - port.y, typography.lineStep, options.inline_limit);
+        else ctx.fillRect(line.x - port.x, line.y - port.y - typography.lineStep / 2, options.inline_limit, typography.lineStep);
+      }
+    }
     if (frame.caret) {
       const x = frame.caret.x - port.x;
       const y = frame.caret.y - port.y;
@@ -209,11 +263,6 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
         ctx.fillStyle = "#49456f";
         if (frame.vertical) ctx.fillRect(x - size / 2, y, size, 1);
         else ctx.fillRect(x, y - size / 2, 1, size);
-      }
-      if (!state.composing) {
-        input.style.left = Math.max(0, Math.min(port.width - 24, x - (frame.vertical ? 12 : 0))) + "px";
-        input.style.top = Math.max(0, Math.min(port.height - 24, y - (frame.vertical ? 0 : 13))) + "px";
-        input.style.writingMode = frame.vertical ? "vertical-rl" : "horizontal-tb";
       }
     }
     callbacks.paintDecorations(frame, port);
@@ -356,8 +405,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     if (!state.composing) {
       options.vertical = on;
       options.block_tail = on ? innerWidth * .3 : innerHeight * .4;
-      options.inline_limit = Math.min(typography.chars * typography.fontSize,
-        Math.max(24, (on ? scroller.clientHeight : scroller.clientWidth) - 88));
+      options.inline_limit = inlineLimit(on);
       affinity = null;
       preferredInline = null;
       styledAdvances = {};
@@ -460,25 +508,60 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   scroller.addEventListener("scroll", () => { hideHover(); schedulePaint(); }, { signal });
 
   input.addEventListener("compositionstart", () => {
+    committedText = null;
+    composingRow = mirrored;
     apply("start_composition");
     input.classList.add("composing");
   }, { signal });
   input.addEventListener("compositionend", event => {
     input.classList.remove("composing");
-    input.value = "";
+    composingRow = null;
+    committedText = event.data;
     apply("end_composition", { text: event.data });
     if (queuedText !== null) setText(queuedText);
   }, { signal });
   input.addEventListener("input", event => {
-    if (state.composing || (event as InputEvent).isComposing || !input.value) return;
-    const text = input.value;
-    input.value = "";
-    apply("insert", { text });
+    if (state.composing) return;
+    const native = event as InputEvent;
+    if (isPostCompositionInput(native, committedText)) {
+      committedText = null;
+      paint();
+      return;
+    }
+    committedText = null;
+    if (native.isComposing) return;
+    if (!mirrored) {
+      const text = native.data ?? input.value;
+      if (text) apply("insert", { text });
+      else if (native.inputType === "deleteContentBackward") apply("backspace");
+      else if (native.inputType === "deleteContentForward") {
+        const { anchor, head } = state.selection;
+        const from = Math.min(anchor, head);
+        const to = anchor === head ? core.request<number>("step_character", { at: head, forward: true }) : Math.max(anchor, head);
+        apply("external_edit", { from, to, text: "", revision: state.revision });
+      } else paint();
+      return;
+    }
+    const edit = nativeLineEdit(mirrored, input.value, input.selectionStart, input.selectionEnd);
+    if (!edit) return;
+    const selected = state.selection;
+    if (Math.min(selected.anchor, selected.head) < mirrored.from || Math.max(selected.anchor, selected.head) > mirrored.to) {
+      apply("insert", { text: edit.insert });
+    } else if (state.text.slice(edit.from, edit.to) === edit.insert) {
+      const offset = edit.from + edit.insert.length;
+      select(offset, offset);
+    } else {
+      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision });
+    }
   }, { signal });
   input.addEventListener("keydown", event => {
     hideHover();
+    if (event.keyCode !== 229) committedText = null;
     if (state.composing || event.isComposing || event.keyCode === 229) return;
-    if (isContextMenuKey(event)) {
+    if (callbacks.onKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (isContextMenuKey(event)) {
       event.preventDefault();
       event.stopPropagation();
       const caret = pointAt(state.selection.head);
@@ -525,8 +608,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }
 
   const resize = new ResizeObserver(() => {
-    const next = Math.min(typography.chars * typography.fontSize,
-      Math.max(24, (state.vertical ? scroller.clientHeight : scroller.clientWidth) - 88));
+    const next = inlineLimit(state.vertical);
     const tail = state.vertical ? innerWidth * .3 : innerHeight * .4;
     if ((options.inline_limit !== next || options.block_tail !== tail) && !state.composing) {
       options.inline_limit = next;
@@ -574,8 +656,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       typography = next;
       options.font_size = next.fontSize;
       options.line_step = next.lineStep;
-      options.inline_limit = Math.min(next.chars * next.fontSize,
-        Math.max(24, (state.vertical ? scroller.clientHeight : scroller.clientWidth) - 88));
+      options.inline_limit = inlineLimit(state.vertical);
       if (font !== nextFont) {
         font = nextFont;
         measuredGlyphs.clear();
