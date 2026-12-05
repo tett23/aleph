@@ -12,6 +12,7 @@ mod dropcopy;
 mod font_import;
 mod font_specimens;
 mod fsevents;
+mod font_output;
 mod fsops;
 mod git;
 mod guard;
@@ -2190,7 +2191,59 @@ async fn tool(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R
 fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<process::Out> {
     guard::allowed(&name, &args)?;
     may(&app, &cwd, RD)?;
-    process::run(&tool_path(&app, &name)?, Path::new(&cwd), &args)
+    let program = tool_path(&app, &name)?;
+    let project = Path::new(&cwd);
+    if name == "golem" && args.first().is_some_and(|arg| arg == "build") {
+        may(&app, &cwd, WR)?;
+        return font_output::build(&program, project, &args, &mut |ktav_args| {
+            let (shared, ktav) = library_ktav_paths(&app)?;
+            ktav_library::run(&shared, &ktav, ktav_args)
+        });
+    }
+    process::run(&program, project, &args)
+}
+
+fn output_font_catalog(app: &AppHandle) -> R<serde_json::Value> {
+    let (shared, ktav) = library_ktav_paths(app)?;
+    ktav_library::run(&shared, &ktav, &["search".into()])
+}
+
+#[tauri::command]
+async fn review_output_fonts(
+    app: AppHandle,
+    cwd: String,
+    args: Vec<String>,
+) -> R<Vec<font_output::Review>> {
+    blocking(move || {
+        may(&app, &cwd, RD)?;
+        font_output::review(&tool_path(&app, "golem")?, Path::new(&cwd), &args, || {
+            output_font_catalog(&app)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn remember_output_fonts(
+    app: AppHandle,
+    cwd: String,
+    args: Vec<String>,
+    selections: Vec<font_output::Choice>,
+) -> R<()> {
+    blocking(move || {
+        may(&app, &cwd, WR)?;
+        font_output::remember(
+            &tool_path(&app, "golem")?,
+            Path::new(&cwd),
+            &args,
+            selections,
+            |id| {
+                let (shared, ktav) = library_ktav_paths(&app)?;
+                ktav_library::run(&shared, &ktav, &["show".into(), "--".into(), id.to_owned()])
+            },
+        )
+    })
+    .await
 }
 
 /// Initializes exactly one registered workspace root (ADR 0101).
@@ -2700,6 +2753,8 @@ pub fn run_app() {
             git_global_identity,
             git_save_global_identity,
             tool,
+            review_output_fonts,
+            remember_output_fonts,
             tool_info,
             lsp_start,
             lsp_send,

@@ -23,6 +23,15 @@ export type Found = { hits: Hit[]; truncated: boolean };
 export type Spot = { line: number; column: number; matched: string };
 export type SearchArgs = { roots: string[]; pattern: string; regex: boolean; case_sensitive: boolean; kinds: string[]; limit: number };
 
+export type OutputFontChoice = { path: string; face: number; sha256: string; id: string };
+export type OutputFontCandidate = {
+  id: string; family: string; style: string; source: string; version: string | null;
+  license_kind: string | null; licenses: { path: string; sha256: string }[];
+};
+export type OutputFontReview = Omit<OutputFontChoice, "id"> & {
+  documents: string[]; candidates: OutputFontCandidate[]; selected: string | null;
+};
+
 export type ToolInfo = { path: string; version: string; bundled: string };
 
 /** A message of the local connector's chat (app/assistant/prompt.ts). */
@@ -85,6 +94,10 @@ export const api = {
   tempDir: (name: string) => invoke<string>("temp_dir", { name }),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
+  reviewOutputFonts: (cwd: string, args: string[]) =>
+    invoke<OutputFontReview[]>("review_output_fonts", { cwd, args }),
+  rememberOutputFonts: (cwd: string, args: string[], selections: OutputFontChoice[]) =>
+    invoke<void>("remember_output_fonts", { cwd, args, selections }),
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),
   /** Watches the workspaces and the shared library with FSEvents again (docs/adr/0063); false when it could not. */
   watchRoots: () => invoke<boolean>("watch_roots"),

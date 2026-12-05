@@ -1,6 +1,6 @@
 // Building a project from Aleph (docs/adr/0058): the toolbar's button and its
 // popup, the commands, the status item, and the diagnostics for the bottom panel.
-import { api } from "./api.ts";
+import { api, type OutputFontCandidate, type OutputFontChoice } from "./api.ts";
 import { createBuildLogs, revealBuildAction } from "./buildlog.ts";
 import { withBuildDir } from "./buildlock.ts";
 import { addCommands } from "./commands.ts";
@@ -25,6 +25,7 @@ import {
 import { focused, shownDoc } from "./store.ts";
 import { golem } from "./tools.ts";
 import { uiState } from "./uistate.ts";
+import { choiceDialog } from "./ui/dom.ts";
 import { notifications } from "./ui/notices.ts";
 import { reloadTree } from "./ui/tree.ts";
 
@@ -39,10 +40,56 @@ const LABEL: Record<string, string> = { all: "すべて", none: "なし", japane
 const seg = <T extends string>(name: string, list: T[], on: T) =>
   `<span class="seg" data-opt="${name}">${list.map((v) => `<span data-v="${v}" class="${v === on ? "on" : ""}">${esc(LABEL[v] ?? v)}</span>`).join("")}</span>`;
 
+const describeVersion = (font: OutputFontCandidate) =>
+  [font.family, font.style, font.version, font.source, font.license_kind].filter(Boolean).join(" · ");
+
 export const mountProjectBuild = (ctx: Ctx) => {
   const options = () => readBuildOptions(uiState().get<unknown>(KEY, {}));
   // the toolbar's build button follows the shown sheet (docs/adr/0087)
   const projectNow = () => shownDoc(ctx.store.get())?.project ?? null;
+
+  const reviewing = new Set<string>();
+  const reviewFonts = async (project: string) => {
+    if (reviewing.has(project)) return;
+    reviewing.add(project);
+    const key = `build:fonts:${project}`;
+    const args = buildArgs(options());
+    ctx.notify({ message: "出力フォントを照合中…", key, sticky: true });
+    try {
+      const rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args));
+      notifications().dismissKey(key);
+      if (rows.length === 0) return ctx.toast("この出力に含まれるフォントファイルはありません");
+      const missing = rows.find((row) => row.candidates.length === 0);
+      if (missing) throw new Error(`「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);
+      const selections: OutputFontChoice[] = [];
+      const summary: string[] = [];
+      for (const { path, face, sha256, candidates, documents, selected } of rows) {
+        const label = `${path}（フェイス ${face}）`;
+        const descriptions = candidates.map((font) => {
+          const saved = font.id === selected ? "（現在の選択）" : "";
+          const notices = font.licenses.map((doc) => basename(doc.path)).join("、");
+          return [describeVersion(font) + saved, notices].filter(Boolean).join(" · ");
+        });
+        const index = candidates.length === 1 ? 0
+          : await choiceDialog(label, "ktav のフォントの版を選んでください", descriptions);
+        if (index === null) return;
+        selections.push({ path, face, sha256, id: candidates[index].id });
+        const attachment = documents.length ? `添付文書　${documents.join("、")}` : "";
+        summary.push([label, descriptions[index], attachment].filter(Boolean).join("\n"));
+      }
+      const message = `${summary.join("\n\n")}
+
+出力時に形式ごとの許諾を確認します。`;
+      if (await choiceDialog("出力フォントの版を確定", message, ["確定"]) === null) return;
+      await withBuildDir(project, () => api.rememberOutputFonts(project, args, selections));
+      ctx.toast("出力フォントの版を確定しました");
+    } catch (error) {
+      ctx.notify({ message: error instanceof Error ? error.message : String(error), level: "error", sticky: true });
+    } finally {
+      notifications().dismissKey(key);
+      reviewing.delete(project);
+    }
+  };
 
   const run = createRunner(async (project) => {
     const started = performance.now();
@@ -57,7 +104,11 @@ export const mountProjectBuild = (ctx: Ctx) => {
     ctx.refresh(["status", "bottomPanel", "sidebar"]);
     const errors = r.items.filter((d) => d.severity === "error").length;
     const open = [{ label: "下部パネルを開く", run: () => ctx.statusActions.problems?.(ctx) }];
-    if (r.failed) ctx.notify({ message: "ビルドできませんでした", level: "error", sticky: true, actions: open, key: `build:${project}` });
+    if (r.failed) {
+      const reason = o.code === -1 ? r.items[0]?.message : undefined;
+      const actions = reason ? [{ label: "出力フォントを確認…", run: () => void reviewFonts(project) }, ...open] : open;
+      ctx.notify({ message: reason || "ビルドできませんでした", level: "error", sticky: true, actions, key: `build:${project}` });
+    }
     else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります`, level: "error", sticky: true, actions: open, key: `build:${project}` });
     else {
       // the last build's failure no longer holds
@@ -90,7 +141,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
         <div class="row"><label>ターゲット</label>${seg("target", TARGETS, o.target)}</div>
         <div class="row"><label>プロファイル</label>${seg("profile", PROFILES, o.profile)}</div>
         ${marksApply(o) ? `<div class="row"><label>トンボ</label>${seg("marks", MARKS, o.marks)}</div>` : ""}
-        <div class="btns"><span class="btn" data-act="reveal">build/ を Finder で表示</span><span class="btn pri" data-act="build">ビルド（⇧⌘B）</span></div>`;
+        <div class="btns"><span class="btn" data-act="fonts">出力フォントを確認…</span><span class="btn" data-act="reveal">build/ を Finder で表示</span><span class="btn pri" data-act="build">ビルド（⇧⌘B）</span></div>`;
     };
     popup = h(`<div class="buildpop" tabindex="-1"></div>`);
     document.body.append(popup);
@@ -117,6 +168,10 @@ export const mountProjectBuild = (ctx: Ctx) => {
       }
       const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
       if (act === "reveal") return reveal(`${project}/build`);
+      if (act === "fonts") {
+        closePopup();
+        void reviewFonts(project);
+      }
       if (act === "build") {
         closePopup();
         void run(project);
@@ -149,6 +204,10 @@ export const mountProjectBuild = (ctx: Ctx) => {
   addCommands(
     ctx.commands,
     { id: "project.build", label: "ビルド", icon: "hammer", keys: ["Mod-Shift-b"], menu: true, when: (s) => !!focused(s)?.project, run: build },
+    { id: "project.reviewOutputFonts", label: "出力フォントを確認…", icon: "hammer", when: (s) => !!focused(s)?.project, run: () => {
+      const project = projectNow();
+      if (project) void reviewFonts(project);
+    } },
     { id: "project.buildOptions", label: "ビルドの設定", icon: "hammer", when: (s) => !!focused(s)?.project, run: openPopup },
   );
 };

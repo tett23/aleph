@@ -80,6 +80,9 @@ The writing checks for `.gm`, `.md`, and `.txt` skip absolute HTTP and HTTPS URL
 In `.gm`, the writing checks skip Golem number shorthand such as `##1##` and `##3:tcy##`. Prose slots are still checked.
 
 After a manual build, click the build status to read its command and output. The success notification can reveal the project’s output folder in Finder.
+
+Before exporting PDF, HTML, or EPUB, use “出力フォントを確認…” in the build settings to confirm the font editions. Aleph checks ktav’s decision for each output and verifies the font file against the recorded SHA-256. If a font fails a check, Aleph preserves the previous output and reports which font needs attention. This check requires compatible Golem and ktav executables. [ADR 0178](docs/adr/0178-check-font-licenses-and-digests-before-output.md)
+
 The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
 
 Press the error, warning or other count beside the “問題” (Problems) tab in the bottom panel to show only diagnostics of that severity; press the same count again to show them all.
