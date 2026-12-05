@@ -61,7 +61,9 @@ Choose “テンプレートワークスペースを開く” to edit your templ
 
 Select a font and type your own sample text to preview it. Sofel draws the sample in the Library and the project’s font specimen tabs. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
 
-In the Library’s Fonts section, open the catalog to download a font for preview. Edit the labeled sample field above the preview to see Sofel render your own text. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md) Choose Add to Shared Assets to copy it with its license. The Shared Assets font list shows fonts in the shared library. Drop font files and ZIP archives onto the drop area at the bottom of the Library or select them together in the file picker. The imported fonts appear under “取り込み”. A toast explains import failures and names the affected files when available.
+In the Library’s Fonts section, open the catalog and use the buttons beside the font name to download a preview or add the font to Shared Assets with its license. The font’s style, version, source, and license appear below its name. Edit the sample field above the Sofel preview to try your own text. The field expands and shrinks with the text and is always at least two lines high. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md), [ADR 0174](docs/adr/0174-compact-the-catalog-font-detail-header.md)
+
+The Shared Assets font list shows fonts in the shared library. Drop font files and ZIP archives onto the drop area at the bottom of the Library or select them together in the file picker. The imported fonts appear under “取り込み”. A toast explains import failures and names the affected files when available.
 
 Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
 

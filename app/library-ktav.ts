@@ -86,6 +86,16 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
   let working = false;
 
   let sampleText = defaultSample("en");
+  let sampleWidth = 0;
+  let sampleResizeFrame = 0;
+  const sampleResize = new ResizeObserver(([entry]) => {
+    const input = entry.target as HTMLTextAreaElement;
+    if (input.getBoundingClientRect().width === sampleWidth || sampleResizeFrame) return;
+    sampleResizeFrame = requestAnimationFrame(() => {
+      sampleResizeFrame = 0;
+      fitSample(input);
+    });
+  });
   let renderer: ReturnType<typeof mountSofelSpecimen> | undefined;
   const specimen = createCatalogSpecimenLoader(actions.specimen, () => {
     if (active) renderDetail();
@@ -101,40 +111,63 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
   function specimenMarkup(frame: SpecimenState) {
     if (frame.kind === "ready") return `<div class="ktav-catalog-specimen">
       <label class="ktav-catalog-specimen-label">見本文字列
-        <textarea spellcheck="false" rows="3" data-ktav-sample></textarea>
+        <textarea spellcheck="false" rows="2" data-ktav-sample></textarea>
       </label>
       <p role="status" data-ktav-render-status hidden></p>
       <div class="resource-library-sample" data-ktav-preview tabindex="0"></div>
     </div>`;
-    const busy = frame.kind === "busy";
-    return `<div class="ktav-catalog-specimen">
-      <button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>
-      ${busy ? '<p role="status">見本を取得しています…</p>' : ""}
-      ${frame.kind === "failed" ? `<p role="status">${esc(frame.message)}</p>` : ""}
-    </div>`;
+    if (frame.kind === "busy") return '<p class="ktav-specimen-status" role="status">見本を取得しています…</p>';
+    if (frame.kind === "failed") return `<p class="ktav-specimen-status" role="status">${esc(frame.message)}</p>`;
+    return "";
+  }
+
+  function fitSample(input: HTMLTextAreaElement) {
+    sampleWidth = input.getBoundingClientRect().width;
+    // Reset to the native two-row height before measuring so the field can also shrink.
+    input.style.height = "";
+    const border = input.offsetHeight - input.clientHeight;
+    input.style.height = `${input.scrollHeight + border}px`;
+  }
+
+  function stopSampleResize() {
+    sampleResize.disconnect();
+    cancelAnimationFrame(sampleResizeFrame);
+    sampleResizeFrame = 0;
   }
 
   function renderDetail() {
+    stopSampleResize();
     renderer?.destroy();
     renderer = undefined;
     const frame = specimen.state();
-    detail.innerHTML = selected ? `<h3>${esc(selected.family)}</h3>
-      <p>${esc(selected.style)}${selected.version ? " · " + esc(selected.version) : ""}</p>
-      ${selected.source && catalog ? `<p>${esc(selected.source)}</p>` : ""}
-      <p>ライセンス ${esc(ktavLicenseText(selected))}</p>
-      ${catalog ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
-      ${installed?.id === selected.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
-      ${catalog ? specimenMarkup(frame) : ""}`
-      : "<p>フォントを選択してください。</p>";
-    if (!catalog || !selected || frame.kind !== "ready") return;
+    if (!selected) {
+      detail.innerHTML = "<p>フォントを選択してください。</p>";
+      return;
+    }
+    const metadata = [selected.style, selected.version, catalog ? selected.source : null, "ライセンス " + ktavLicenseText(selected)];
+    detail.innerHTML = `<header class="ktav-font-detail-header">
+      <div class="ktav-font-detail-top">
+        <h3>${esc(selected.family)}</h3>
+        ${catalog ? `<div class="ktav-font-detail-actions">
+          <button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>
+          ${frame.kind !== "ready" ? `<button type="button" data-ktav-specimen ${frame.kind === "busy" ? "disabled" : ""}>見本をダウンロード</button>` : ""}
+          ${installed?.id === selected.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
+        </div>` : ""}
+      </div>
+      <ul class="ktav-font-detail-metadata">${metadata.map(value => value ? `<li>${esc(value)}</li>` : "").join("")}</ul>
+    </header>${catalog ? specimenMarkup(frame) : ""}`;
+    if (!catalog || frame.kind !== "ready") return;
     const input = detail.querySelector<HTMLTextAreaElement>("[data-ktav-sample]")!;
     const preview = detail.querySelector<HTMLElement>("[data-ktav-preview]")!;
     const status = detail.querySelector<HTMLElement>("[data-ktav-render-status]")!;
     input.value = sampleText;
+    fitSample(input);
+    sampleResize.observe(input);
     const mounted = mountSofelSpecimen(preview, status, frame.path, 24, frame.face);
     renderer = mounted;
     input.oninput = () => {
       sampleText = input.value;
+      fitSample(input);
       mounted.draw(sampleText, "en");
     };
     mounted.draw(sampleText, "en");
@@ -202,6 +235,7 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
     destroy: () => {
       active = false;
       specimen.reset();
+      stopSampleResize();
       renderer?.destroy();
       root.onclick = null;
       root.replaceChildren();

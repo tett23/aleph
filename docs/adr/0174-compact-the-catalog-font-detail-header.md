@@ -1,6 +1,6 @@
 # ADR 0174: カタログのフォント詳細をヘッダーにまとめる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
