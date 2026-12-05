@@ -1,6 +1,6 @@
 # ADR 0165: 原稿と Emet の編集幅を決める
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
