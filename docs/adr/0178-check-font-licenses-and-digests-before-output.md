@@ -1,6 +1,6 @@
 # ADR 0178: PDF、HTML、EPUB の出力前にフォントの許諾と SHA-256 を確認する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
