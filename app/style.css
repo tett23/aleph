@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "Aleph IBM Plex Mono";
+  src: url("./fonts/IBMPlexMono-Regular.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 :root {
   --lh: 1.75;
   --fs-body: 16px;
@@ -21,6 +29,9 @@
   --ui: -apple-system, "Hiragino Sans", "Helvetica Neue", sans-serif;
   --body: "Hiragino Mincho ProN", "Yu Mincho", serif;
   --mono: "SF Mono", Menlo, "Hiragino Sans", monospace;
+  --code-block-font: "Aleph IBM Plex Mono", Menlo, "Hiragino Kaku Gothic ProN", "Hiragino Sans", monospace;
+  --code-block-fallback: Menlo, "Hiragino Kaku Gothic ProN", "Hiragino Sans", monospace;
+  --code-block-weight: 400;
   --paper: #fffefb;
   color-scheme: light;
 }
@@ -184,6 +195,7 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .t-mark { font-weight: 400; }
 .t-cmd, .t-expr, .t-keyword, .t-string { font-family: var(--mono); font-size: 0.86em; }
 .t-code { font-family: var(--mono); }
+.t-code-block { font-family: var(--code-block-font); font-weight: var(--code-block-weight); }
 .t-em { font-style: italic; }
 .t-strong { font-weight: 600; }
 .t-del { text-decoration: line-through; }

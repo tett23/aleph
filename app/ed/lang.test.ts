@@ -19,7 +19,9 @@ test(".gm: commands, expressions, comments, headings, escapes, from gm.ts", () =
 
 test(".gm: a comment and a code block span lines", () => {
   assert.deepEqual(toks("gm", "本文%% 続く\nまだ %%後", 2), [["まだ %%", "t-comment"]]);
-  assert.deepEqual(toks("gm", "```\n[ruby: x|y]\n```", 2), [["[ruby: x|y]", "t-code"]]);
+  assert.deepEqual(toks("gm", "```\n[ruby: x|y]\n```", 2), [["[ruby: x|y]", "t-code-block"]]);
+  assert.deepEqual(toks("gm", "```\n[ruby: x|y]\n```", 1), [["```", "t-meta"]]);
+  assert.deepEqual(toks("gm", "```\n[ruby: x|y]\n```", 3), [["```", "t-meta"]]);
 });
 
 test(".emet: keywords, types, strings, numbers, operators, comments over lines", () => {
@@ -33,7 +35,9 @@ test(".md: headings, lists, quotes, code, emphasis, links, fences", () => {
   assert.deepEqual(toks("md", "# 題"), [["# 題", "t-heading"]]);
   assert.deepEqual(toks("md", "- **強** `c` [l](u)"), [["- ", "t-keyword"], ["**強**", "t-strong"], ["`c`", "t-code"], ["[l](u)", "t-link"]]);
   assert.deepEqual(toks("md", "> 引用"), [[">", "t-quote"]]);
-  assert.deepEqual(toks("md", "```\n# not\n```", 2), [["# not", "t-code"]]);
+  assert.deepEqual(toks("md", "```\n# not\n```", 2), [["# not", "t-code-block"]]);
+  assert.deepEqual(toks("md", "```\n# not\n```", 1), [["```", "t-meta"]]);
+  assert.deepEqual(toks("md", "```\n# not\n```", 3), [["```", "t-meta"]]);
 });
 
 test(".toml: tables, keys, strings, numbers, booleans, comments, multi-line strings", () => {
