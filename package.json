@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "sh scripts/build-canvas.sh && tsc --noEmit && vite build",
     "test": "node --test $(find app scripts bench -name '*.test.ts' | sort)",
     "tauri": "tauri"
   },

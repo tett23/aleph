@@ -1,6 +1,6 @@
 # ADR 0133: 開発版の設定でエディタを切り替える
 
-Status: accepted
+Status: superseded [{"part":"実装すること","by":["docs/adr/0139-offer-canvas-editor-in-production.md"],"kind":"replace","note":"製品版で描画方式の切り替えを表示するかどうか"}]
 
 ## 文脈
 

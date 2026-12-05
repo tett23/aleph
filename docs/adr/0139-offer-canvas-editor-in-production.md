@@ -1,6 +1,6 @@
 # ADR 0139: 本番版で通常エディタと Canvas を切り替える
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 
