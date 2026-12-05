@@ -1,6 +1,6 @@
 # ADR 0179: フォントの版と用途を指定して出力の許可を記録する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
