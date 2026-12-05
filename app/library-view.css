@@ -28,7 +28,7 @@
 .resource-library-filters { display: flex; align-items: stretch; gap: 8px; margin: 8px 0; }
 .resource-library-filters select { max-width: 42%; }
 .resource-library-filters input { flex: 1; }
-.resource-library-kinds { display: flex; gap: 8px; padding-bottom: 4px; }
+.resource-library-kinds { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 4px; }
 .resource-library-kinds button { border-color: transparent; }
 .resource-library-kinds button[aria-pressed=true] { border-bottom-color: var(--accent); color: var(--accent); }
 .resource-library-layout { display: grid; grid-template-columns: minmax(0, 1.64fr) minmax(230px, 1fr); border-top: 1px solid var(--border); flex: 1; min-height: 0; }
@@ -65,6 +65,8 @@
 .resource-library-sample-label { display: block; margin-top: 6px; }
 .resource-library textarea { display: block; width: 100%; min-width: 0; resize: vertical; user-select: text; }
 .resource-library-sample { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 5px; font-size: 24px; line-height: 1.45; padding: 8px; margin: 6px 0; min-height: 64px; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.resource-library [data-library-image] { border: 1px solid var(--border); border-radius: 5px; background: var(--bg); margin: 9px 0; padding: 8px; text-align: center; }
+.resource-library [data-library-image] img { display: block; max-width: 100%; max-height: 45vh; margin: auto; object-fit: contain; }
 .resource-library .resource-library-expanded { font-size: 34px; max-height: 49vh; }
 .resource-library-dialog { width: min(650px,calc(100vw - 38px)); max-height: 84vh; overflow: auto; background: var(--bg); color: var(--text); border: 1px solid var(--border); padding: 16px; border-radius: 8px; }
 .resource-library-dialog::backdrop { background: #0005; }

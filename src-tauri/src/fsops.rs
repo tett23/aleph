@@ -19,7 +19,8 @@ pub struct Entry {
 const HIDDEN_DIRS: [&str; 4] = ["build", "node_modules", "target", "dist"];
 
 pub(crate) fn shown(name: &str, dir: bool, show_hidden: bool, project: bool) -> bool {
-    (show_hidden || !name.starts_with('.'))
+    !name.starts_with(".aleph-template-")
+        && (show_hidden || !name.starts_with('.'))
         && !(dir && HIDDEN_DIRS.contains(&name) && !(project && name == "build"))
 }
 
@@ -641,6 +642,25 @@ mod tests {
         assert_eq!(names, vec!["b", "c", "a.gm"]);
         assert_eq!(t[0].children.len(), 1);
         assert!(t[1].children.is_empty(), ".hidden is not shown");
+    }
+
+    #[test]
+    fn adr0150_i3_staging_is_hidden_even_with_hidden_files_enabled() {
+        let root = testdir::fresh("template-stage-tree");
+        write_text(
+            &root.join(".aleph-template-12-1/manifest.toml"),
+            "title = 'unfinished'",
+        )
+        .unwrap();
+        write_text(&root.join(".ordinary/keep.gm"), "keep").unwrap();
+        let names: Vec<_> = tree_with_visibility(&root, true, true)
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert!(names.contains(&".ordinary".to_owned()));
+        assert!(!names
+            .iter()
+            .any(|name| name.starts_with(".aleph-template-")));
     }
 
     fn all_paths(entries: &[Entry], root: &Path) -> Vec<String> {

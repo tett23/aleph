@@ -1,6 +1,6 @@
 # Aleph 用語集
 
-この用語集は、Aleph の画面の要素の正式な名前を一か所に定める。
+この用語集は、Aleph の画面の要素と、画面や文書で使う用語の正式な名前を一か所に定める。
 名前は [ADR 0082](adr/0082-ui-names-and-glossary.md) が決めた。
 仕様書と、これから書く ADR と README は、ここの正式な名前を使う。
 ただし、コミット済みの ADR は直さないので、古い ADR には古い名前が残る。
@@ -57,6 +57,14 @@
 | 設定のダイアログ | Settings dialog | 設定を変えるダイアログ。その中の一つを「〜の節」と呼ぶ | 「設定」 | `openSettingsDialog` | `openSettings` | (無し) |
 | コネクタの行 | Connector row | 設定のダイアログの「アシスタント」の節の、Claude Code と Codex の一つずつの行。コネクタの名前と、見つかったかと承認したかの状態を出す ([ADR 0089](adr/0089-revoke-connector-approval.md)) | (無し) | `connectorRowHtml`、`connectorRow` | (無し) | (無し) |
 | 承認を取り消す | Revoke approval | コネクタの行の、Claude Code か Codex の承認を取り消すボタン ([ADR 0089](adr/0089-revoke-connector-approval.md)) | 「承認を取り消す」 | `data-revoke`、`assistant_revoke` | (無し) | (無し) |
+
+## ライブラリの用語
+
+**ライブラリ**（Library）は、Aleph 全体の Emet、プラグイン、フォント、画像、プロジェクトテンプレートを探し、配置や登録を行う画面である。リボンまたはアプリメニューの「ライブラリ」から開く。[ADR 0136](adr/0136-manage-resources-across-workspaces.md)
+
+**共有ライブラリ**（Shared library）は、複数のプロジェクトで使うアセットを置くフォルダである。設定で保存先を選ぶ。[ADR 0014](adr/0014-shared-library-and-assets.md)
+
+**アセット**（Asset）は、再利用するために共有ライブラリに登録したファイルである。Emet、Golem 用 Wasm プラグイン、フォント、ロゴなどの画像が該当する。プロジェクトテンプレートは、ひな形に含まれるファイルをフォルダにまとめ、一つのアセットとして扱う。[ADR 0149](adr/0149-manage-image-assets-in-the-library.md)、[ADR 0150](adr/0150-manage-project-template-assets.md)
 
 ## 名前を足すとき
 

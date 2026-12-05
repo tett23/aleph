@@ -1,7 +1,7 @@
 import type { SpecimenSample } from "./font-specimens.ts";
 
 export type LibraryEntry = {
-  kind: "emet" | "font" | "golem" | "aleph";
+  kind: "emet" | "font" | "golem" | "aleph" | "image";
   name: string;
   path: string;
   relative: string;
@@ -15,6 +15,7 @@ export type LibraryEntry = {
 
 export type LibraryCatalog = {
   items: LibraryEntry[];
+  templates: { name: string; path: string }[];
   errors: string[];
   projects: { path: string; workspace: string; language: string | null }[];
   workspaces: string[];
@@ -24,7 +25,7 @@ export type LibraryCatalog = {
 export type LibraryViewState = {
   scope: string;
   query: string;
-  kind: "emet" | "font" | "plugin";
+  kind: "emet" | "font" | "plugin" | "template" | "image";
   pluginKind: "all" | "golem" | "aleph";
   selected: string | null;
   targets: string[];

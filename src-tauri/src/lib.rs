@@ -316,6 +316,47 @@ async fn library_inventory(
 }
 
 #[tauri::command]
+async fn library_register_template(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    source: PathBuf,
+    name: String,
+) -> R<PathBuf> {
+    library_window(&window)?;
+    blocking(move || {
+        let roots = library_roots(&app)?;
+        let shared = roots
+            .shared
+            .as_deref()
+            .ok_or("共有ライブラリが設定されていません")?;
+        let reach = reach(&app)?;
+        reach.check(&source, RD)?;
+        reach.check(shared, WR)?;
+        resource_library::templates::register(&roots, &source, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_create_from_template(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    source: PathBuf,
+    workspace: PathBuf,
+    name: String,
+) -> R<PathBuf> {
+    library_window(&window)?;
+    blocking(move || {
+        let roots = library_roots(&app)?;
+        let reach = reach(&app)?;
+        reach.check(&source, RD)?;
+        reach.check(&workspace, WR)?;
+        resource_library::templates::create(&roots, &source, &workspace, &name)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) -> R<Option<String>> {
     library_window(&window)?;
     let shared = config_paths(&kept_config(&app), "libraryDir")
@@ -2274,6 +2315,8 @@ pub fn run_app() {
             list_tree,
             project_font_specimens,
             library_inventory,
+            library_register_template,
+            library_create_from_template,
             library_add_golem_wasm,
             library_font_licenses,
             library_plan,

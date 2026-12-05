@@ -7,6 +7,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub mod templates;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,7 @@ type Result<T> = std::result::Result<T, String>;
 pub enum Kind {
     Emet,
     Font,
+    Image,
     Golem,
     Aleph,
 }
@@ -27,6 +29,7 @@ impl Kind {
             match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
                 "emet" => Self::Emet,
                 "otf" | "ttf" | "ttc" | "woff" | "woff2" => Self::Font,
+                "png" | "jpg" | "jpeg" | "svg" | "pdf" => Self::Image,
                 "wasm" => Self::Golem,
                 _ => return None,
             },
@@ -37,6 +40,7 @@ impl Kind {
         match self {
             Self::Emet => "functions",
             Self::Font => "fonts",
+            Self::Image => "images",
             Self::Golem | Self::Aleph => "plugins",
         }
     }
@@ -82,6 +86,7 @@ pub struct Asset {
 #[derive(Debug, Default, Serialize)]
 pub struct Inventory {
     pub items: Vec<Asset>,
+    pub templates: Vec<templates::Template>,
     pub errors: Vec<String>,
     projects: Vec<Project>,
     workspaces: Vec<PathBuf>,
@@ -185,7 +190,11 @@ fn scan(
         };
         if ty.is_dir() {
             let name = entry.file_name();
-            if name != ".git" && !(name == "build" && project == Some(root)) {
+            if name != ".git"
+                && !name.to_string_lossy().starts_with(".aleph-template-")
+                && !(shared && root == workspace && name == "templates")
+                && !(name == "build" && project == Some(root))
+            {
                 scan(&path, workspace, project, shared, catalog);
             }
         } else if ty.is_file() {
@@ -263,6 +272,7 @@ pub fn inventory(roots: &Roots) -> Inventory {
     };
     if let Some(shared) = roots.shared.as_deref() {
         scan(shared, shared, None, true, &mut catalog);
+        catalog.templates = templates::list(shared, &mut catalog.errors);
     }
     for workspace in &roots.workspaces {
         scan(workspace, workspace, None, false, &mut catalog);

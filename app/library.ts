@@ -1,5 +1,5 @@
-// The shared library (docs/adr/0014): fonts/, plugins/*.wasm and functions/*.emet
-// in one folder, copied into projects; and images put into a project as assets.
+// The shared library (docs/adr/0014, 0149): fonts/, plugins/, functions/ and images/
+// in one folder, copied into projects.
 // File operations come in as `Fs`, so the logic runs in tests over node:fs.
 import { basename, rel, stem } from "./path.ts";
 import { projectOf } from "./workspace.ts";
@@ -13,7 +13,7 @@ export type Fs = {
   listDir: (p: string) => Promise<string[]>;
 };
 
-export type LibKind = "font" | "plugin" | "function";
+export type LibKind = "font" | "plugin" | "function" | "image";
 export type LibFile = { kind: LibKind; sub: string; from: string; name: string };
 export type LibState = "same" | "changed" | "absent";
 
@@ -22,6 +22,7 @@ const DIRS: [LibKind, string, RegExp][] = [
   ["font", "fonts", FONT],
   ["plugin", "plugins", /\.wasm$/i],
   ["function", "functions", /\.emet$/i],
+  ["image", "images", /\.(png|jpe?g|svg|pdf)$/i],
 ];
 
 export const libraryFiles = async (fs: Fs, lib: string): Promise<LibFile[]> => {
@@ -87,7 +88,7 @@ export const copyFonts = async (fs: Fs, lib: string, project: string): Promise<s
 
 /** Where a dropped file goes in the library; null when it is not one the library keeps. */
 export const libSubdir = (p: string): string | null =>
-  /\.wasm$/i.test(p) ? "plugins" : /\.emet$/i.test(p) ? "functions" : FONT.test(p) || /^LICENSE/i.test(basename(p)) ? "fonts" : null;
+  /\.wasm$/i.test(p) ? "plugins" : /\.emet$/i.test(p) ? "functions" : FIGURE_KINDS.test(p) ? "images" : FONT.test(p) || /^LICENSE/i.test(basename(p)) ? "fonts" : null;
 
 /** A name in `dir` that does not overwrite: name, name-2, name-3, … */
 export const freeName = async (fs: Fs, dir: string, name: string): Promise<string> => {
@@ -100,6 +101,8 @@ export const freeName = async (fs: Fs, dir: string, name: string): Promise<strin
 };
 
 export const FIGURE_KINDS = /\.(png|jpe?g|svg|pdf)$/i;
+export const imagePreviewMime = (path: string): string | null =>
+  /\.png$/i.test(path) ? "image/png" : /\.jpe?g$/i.test(path) ? "image/jpeg" : /\.svg$/i.test(path) ? "image/svg+xml" : null;
 
 /**
  * An image dragged from the tree onto a chapter of `project` (docs/adr/0018): referenced

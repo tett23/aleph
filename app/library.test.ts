@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { addPluginDecl, copyFonts, figureInsert, fontsWanted, freeName, installItem, libraryFiles, libSubdir, stateOf, type Fs } from "./library.ts";
+import { addPluginDecl, copyFonts, figureInsert, fontsWanted, freeName, imagePreviewMime, installItem, libraryFiles, libSubdir, stateOf, type Fs } from "./library.ts";
 
 /** The app's file operations over node:fs, for tests in a temporary directory. */
 const nodeFs: Fs = {
@@ -42,6 +42,23 @@ test("the library's files by kind", async () => {
     (await libraryFiles(nodeFs, d)).map((f) => [f.kind, f.name]),
     [["font", "A.otf"], ["plugin", "ruby.wasm"], ["function", "book.emet"]],
   );
+});
+
+test("Aleph ADR 0149: image files belong to images and can be listed", async () => {
+  const d = tmp();
+  for (const name of ["logo.png", "photo.JPEG", "mark.svg", "page.pdf"]) put(`${d}/images/${name}`, "image");
+  assert.deepEqual((await libraryFiles(nodeFs, d)).map(f => [f.kind, f.name]), [
+    ["image", "logo.png"], ["image", "mark.svg"], ["image", "page.pdf"], ["image", "photo.JPEG"],
+  ]);
+  for (const name of ["logo.png", "photo.JPEG", "mark.svg", "page.pdf"]) assert.equal(libSubdir(`/tmp/${name}`), "images");
+  assert.equal(libSubdir("/tmp/LICENSE.svg"), "images");
+});
+
+test("Aleph ADR 0149 I3: raster and SVG previews use image MIME types, while PDF opens in Finder", () => {
+  assert.equal(imagePreviewMime("logo.PNG"), "image/png");
+  assert.equal(imagePreviewMime("photo.jpeg"), "image/jpeg");
+  assert.equal(imagePreviewMime("mark.svg"), "image/svg+xml");
+  assert.equal(imagePreviewMime("page.pdf"), null);
 });
 
 test("a plugin's declaration is added once, also to a manifest without a final newline", () => {
