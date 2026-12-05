@@ -1,6 +1,6 @@
 # ADR 0152: ライブラリを初めて開いたときに保存先を案内する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

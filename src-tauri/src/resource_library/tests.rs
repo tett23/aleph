@@ -328,3 +328,24 @@ fn adr0138_i2_uses_next_available_name_and_preserves_existing_files() {
         b"preserved"
     );
 }
+
+#[test]
+fn adr0152_i1_i2_empty_folder_is_available_but_missing_or_regular_file_is_not() {
+    let tmp = testdir::fresh("library-first-open");
+    let empty = tmp.join("empty");
+    let missing = tmp.join("missing");
+    let file = tmp.join("file");
+    fs::create_dir(&empty).unwrap();
+    fs::write(&file, "not a directory").unwrap();
+
+    for (shared, offer) in [
+        (None, true),
+        (Some(missing), true),
+        (Some(file), true),
+        (Some(empty), false),
+    ] {
+        let opened = std::sync::atomic::AtomicBool::new(false);
+        assert_eq!(offer_shared_folder(&opened, shared.as_deref()), offer);
+        assert!(!offer_shared_folder(&opened, None));
+    }
+}

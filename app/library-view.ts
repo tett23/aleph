@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
+import { chooseSharedLibrary } from "./library-first-open.ts";
 import { esc } from "./esc.ts";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
 import { libSubdir, freeName, imagePreviewMime } from "./library.ts";
@@ -19,6 +20,7 @@ import "./library-view.css";
 export { initialLibraryViewState, type LibraryViewState } from "./library-view-model.ts";
 export type LibraryFont = { origin: string; path: string; language: string; text: string };
 export type LibraryViewOptions = {
+  promptOnFirstOpen?: () => Promise<boolean>;
   onOpenTemplateWorkspace?: () => void;
   initial?: LibraryViewState;
   onDetach?: () => void;
@@ -122,7 +124,7 @@ export function mountLibraryView(
   function setBusy(value: boolean) {
     if (busy === value) return;
     busy = value;
-    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach], [data-act=add-golem-wasm]").forEach(el => {el.disabled = value;});
+    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach], [data-act=pick-library], [data-act=make-library], [data-act=add-golem-wasm]").forEach(el => {el.disabled = value;});
     options.onBusy?.(value);
   }
 
@@ -498,6 +500,12 @@ export function mountLibraryView(
     finally { if (writes) setBusy(false); }
   }
 
+  const chooseLibrary = (make: boolean) =>
+    chooseSharedLibrary(() => api.chooseLibrary(make), async () => {
+      options.onAssetsChanged?.();
+      await load();
+    });
+
   const onClick = (event: MouseEvent) => {
     const element = (event.target as HTMLElement).closest<HTMLElement>("[data-entry],[data-act],[data-kind],[data-template-path]");
     if (!element) return;
@@ -539,9 +547,8 @@ export function mountLibraryView(
       case "expand-font": if (item?.kind === "font") expandFont(item); break;
       case "pick-library":
       case "make-library":
-        void act(async () => {
-          if (await api.chooseLibrary(element.dataset.act === "make-library")) { options.onAssetsChanged?.(); await load(); }
-        }, true); break;
+        void act(() => chooseLibrary(element.dataset.act === "make-library"), true);
+        break;
       case "install-plugin":
         void act(async () => {
           if (await api.installPlugin()) { options.onPluginReload?.(); options.onAssetsChanged?.(); await load(); }
@@ -654,6 +661,10 @@ export function mountLibraryView(
   drawRows();
   void load();
   void refreshApprovals(false);
+  const firstOpen = options.promptOnFirstOpen;
+  if (firstOpen) void act(async () => {
+    if (await firstOpen() && mounted) await chooseLibrary(false);
+  }, true);
   return {
     snapshot: () => structuredClone(state),
     restore: next => { state = structuredClone(next); controls(); drawRows(); },

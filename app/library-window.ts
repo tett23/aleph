@@ -6,6 +6,7 @@ import { api } from "./api.ts";
 import { addCommands } from "./commands.ts";
 import { adopt, normalize } from "./config.ts";
 import type { Ctx, LibraryFontRequest } from "./ctx.ts";
+import { createFirstLibraryPrompt } from "./library-first-open.ts";
 import { createLibraryHandoff } from "./library-window-state.ts";
 import { initialLibraryViewState, mountLibraryView, type LibraryViewState } from "./library-view.ts";
 import { findLibraryTab, workspaceSettings } from "./store.ts";
@@ -30,6 +31,7 @@ type Mount = ReturnType<typeof mountLibraryView>;
 
 export const mountLibraryWindow = (ctx: Ctx) => {
   const main = getCurrentWebviewWindow();
+  const promptOnFirstOpen = createFirstLibraryPrompt(api.libraryNeedsSharedFolder);
   const info = (message: string) => void ctx.notify({ message, level: "error", sticky: true });
   let tab: Mount | null = null;
   let tabRoot: HTMLElement | null = null;
@@ -176,6 +178,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
     const mounted = mountLibraryView(root, {
       initial: saved,
       onDetach: () => void detach(),
+      promptOnFirstOpen,
       onOpenTemplateWorkspace: ctx.view.openTemplateWorkspace,
       onOpenFile: (path) => void openFile(path).catch((error) => info(describe(error))),
       onFontSpecimen: openFont,
