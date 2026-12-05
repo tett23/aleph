@@ -9,7 +9,7 @@ Status: accepted-pending
 ## 調査した事項
 
 同梱 ktav v1.0.0-rc1 の検索元は `catalog` と `local` である。
-OS フォント検索と選択可否は ktav [ADR 0018](0018-drag-image-from-tree.md) で採択済みである。
+OS フォント検索と選択可否は [ktav ADR 0018](https://github.com/tett23/ktav/blob/232c85f7644693873ff9169cc6cb5e730fc4b241/docs/adr/0018-read-embedded-licenses-for-system-and-imported-fonts.md) で採択済みである。
 
 ## 実装すること
 
