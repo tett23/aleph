@@ -9,7 +9,7 @@ test("ADR 0153: tools settings", async t => {
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts") as typeof import("./api.ts");
     const { mountTools } = await server.ssrLoadModule("/app/tools.ts") as typeof import("./tools.ts");
-    await t.test("ADR 0153 A1, I1: the three settings rows show the binary actually found and its version", async t => {
+    await t.test("ADR 0153 A1, I1; Aleph ADR 0160 I2: tool rows show the binary actually found and its version", async t => {
       const read = t.mock.method(api, "toolInfo", async (name: string) => ({
         path: "/bin/" + name, version: name + " 1.2.3", bundled: "",
       }));
@@ -17,9 +17,10 @@ test("ADR 0153: tools settings", async t => {
       mountTools(ctx);
       const section = ctx.settings[0];
       const html = await section.render(ctx);
-      assert.equal(section.label, "Golem・shem・ktav");
-      assert.deepEqual(read.mock.calls.map(call => call.arguments[0]), ["golem", "shem", "ktav"]);
+      assert.equal(section.label, "Golem・shem・ktav・Sofel");
+      assert.deepEqual(read.mock.calls.map(call => call.arguments[0]), ["golem", "shem", "ktav", "sofel"]);
       assert.match(html, /ktav 1\.2\.3（\/bin\/ktav）/);
+      assert.match(html, /sofel 1\.2\.3（\/bin\/sofel）/);
     });
 
     await t.test("ADR 0153 I3: refreshing ktav changes only its row and leaves Golem LSP connected", async t => {
@@ -53,6 +54,24 @@ test("ADR 0153: tools settings", async t => {
       assert.deepEqual(set.mock.calls.map(call => call.arguments), [["ktav", "/new/ktav"]]);
       assert.equal(ctx.config.ktavPath, "/existing/ktav");
       assert.equal(saves, 0);
+    });
+
+    await t.test("Aleph ADR 0160 I2: Sofel selection and reset use the same configured tool", async t => {
+      const pick = t.mock.method(api, "chooseBinary", async () => JSON.stringify({sofelPath: "/custom/sofel"}));
+      const set = t.mock.method(api, "setBinary", async () => JSON.stringify({sofelPath: ""}));
+      const read = t.mock.method(api, "toolInfo", async () => ({path: "/custom/sofel", version: "版情報なし", bundled: "v1.0.0-rc1"}));
+      let saves = 0;
+      const ctx = {settings: [], config: normalize({}), saveConfig: async () => { saves++; }, notify() {}} as unknown as Ctx;
+      mountTools(ctx);
+      const element = (selector: string, key: string) => ({closest: (s: string) => s === selector ? {dataset: {[key]: "sofelPath"}} : null}) as unknown as HTMLElement;
+      assert.equal(await ctx.settings[0].onClick?.(element("[data-pick]", "pick"), ctx), true);
+      assert.equal(ctx.config.sofelPath, "/custom/sofel");
+      assert.deepEqual(pick.mock.calls.map(call => call.arguments), [["sofel"]]);
+      assert.deepEqual(read.mock.calls.map(call => call.arguments), [["sofel"]]);
+      assert.equal(await ctx.settings[0].onClick?.(element("[data-reset]", "reset"), ctx), true);
+      assert.equal(ctx.config.sofelPath, "");
+      assert.deepEqual(set.mock.calls.map(call => call.arguments), [["sofel", ""]]);
+      assert.equal(saves, 2);
     });
   } finally {
     await server.close();

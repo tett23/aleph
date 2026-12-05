@@ -6,6 +6,8 @@ import { api } from "./api.ts";
 import { isCompositeFont, renderCompositeRecipe } from "./library-composite-recipe.ts";
 import { chooseSharedLibrary } from "./library-first-open.ts";
 import { esc } from "./esc.ts";
+import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
+import "./font-specimen-canvas.css";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
 import { libSubdir, freeName, imagePreviewMime } from "./library.ts";
 import {
@@ -70,13 +72,12 @@ export function mountLibraryView(
   let mounted = true;
   let busy = false;
   let inspectDialog: HTMLDialogElement | null = null;
-  let font: FontFace | undefined;
+  let detailSpecimen: ReturnType<typeof mountSofelSpecimen> | null = null;
+  let expandedSpecimen: ReturnType<typeof mountSofelSpecimen> | null = null;
   let imageUrl: string | null = null;
-  let fontEpoch = 0;
   const cleanup: (() => void)[] = [];
   let watcher: ReturnType<typeof setTimeout> | undefined;
   let shown: LibraryEntry[] = [];
-  let serial = 0;
   let ktavPane: { mode: LibraryViewState["fontMode"]; shared: string | null; destroy: () => void; refresh?: () => void } | null = null;
   root.classList.add("resource-library");
   root.innerHTML = `<header class="resource-library-head">
@@ -278,10 +279,8 @@ export function mountLibraryView(
   function updateSample(item: LibraryEntry, lang: SpecimenLanguage, text: string) {
     const base = origin(item, catalog);
     state.samples[base] = { language: lang, text };
-    const sample = detail.querySelector<HTMLElement>("[data-library-specimen-text]");
-    if (sample) { sample.lang = lang; sample.textContent = text; }
-    const expanded = inspectDialog?.querySelector<HTMLElement>("[data-library-expanded-text]");
-    if (expanded) { expanded.lang = lang; expanded.textContent = text; }
+    detailSpecimen?.draw(text, lang);
+    expandedSpecimen?.draw(text, lang);
     options.onSampleChange?.({ origin: base, path: item.relative, language: lang, text });
     publish();
   }
@@ -299,41 +298,28 @@ export function mountLibraryView(
       <label>言語 <select aria-label="見本の言語" data-library-language>${Object.entries(specimenLanguages).map(([id,[label]]) => option(id,label)).join("")}</select></label>
       <button type="button" data-act="reset-font">既定に戻す</button>
       <label class="resource-library-sample-label">見本文字列<textarea spellcheck="false" rows="3" data-library-sample></textarea></label>
-      <p data-library-font-status role="status">フォントを読み込んでいます…</p>
-      <div class="resource-library-sample" data-library-specimen-text dir="auto" hidden></div>
-      <small>収録されていない文字は代替フォントで表示されます。</small>
+      <p data-library-font-status role="status" hidden></p>
+      <div class="resource-library-sample" data-library-specimen-text></div>
       <div><button type="button" data-act="expand-font">大きく表示</button></div>`;
     const input = pane.querySelector<HTMLTextAreaElement>("textarea")!;
     const language = pane.querySelector<HTMLSelectElement>("select")!;
     const preview = pane.querySelector<HTMLElement>("[data-library-specimen-text]")!;
     const status = pane.querySelector<HTMLElement>("[data-library-font-status]")!;
     input.value = sample.text;
-    preview.textContent = sample.text;
-    preview.lang = sample.language;
     language.value = sample.language;
     input.oninput = () => updateSample(item, language.value as SpecimenLanguage, input.value);
     language.onchange = () => {
       input.value = defaultSample(language.value as SpecimenLanguage);
       updateSample(item, language.value as SpecimenLanguage, input.value);
     };
-    const epoch = fontEpoch;
-    void api.readBytes(item.path).then(async bytes => {
-      if (epoch !== fontEpoch) return;
-      const family = "aleph-library-" + (++serial) + "-" + Date.now();
-      const face = await new FontFace(family, bytes).load();
-      if (epoch !== fontEpoch) return;
-      font = face;
-      doc.fonts.add(face);
-      preview.style.fontFamily = family;
-      status.hidden = true;
-      preview.hidden = false;
-    }).catch(() => { if (epoch === fontEpoch) status.textContent = "このフォントを読み込めませんでした。"; });
+    detailSpecimen = mountSofelSpecimen(preview, status, item.path, 24);
+    detailSpecimen.draw(sample.text, sample.language);
   }
 
   function drawDetail(item: LibraryEntry | undefined) {
     detailEpoch++;
-    fontEpoch++;
-    if (font) { doc.fonts.delete(font); font = undefined; }
+    detailSpecimen?.destroy();
+    detailSpecimen = null;
     if (imageUrl) { URL.revokeObjectURL(imageUrl); imageUrl = null; }
     if (!item) { detail.innerHTML = "<p>項目を選択してください。</p>"; return; }
     const epoch = detailEpoch;
@@ -548,13 +534,20 @@ export function mountLibraryView(
       return;
     }
     const dialog = showDialog(`<h3>${esc(item.name)}</h3><label>見本文字列<textarea rows="3"></textarea></label>
-      <div class="resource-library-sample resource-library-expanded" data-library-expanded-text dir="auto"></div>
+      <p data-library-font-status role="status" hidden></p>
+      <div class="resource-library-sample resource-library-expanded" data-library-expanded-text></div>
       <button type="button" data-close-dialog>閉じる</button>`);
-    const field = dialog.querySelector("textarea")!;
+    const field = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
     const preview = dialog.querySelector<HTMLElement>("[data-library-expanded-text]")!;
-    field.value = preview.textContent = sample.text;
-    preview.lang = sample.language;
-    if (font) preview.style.fontFamily = font.family;
+    const status = dialog.querySelector<HTMLElement>("[data-library-font-status]")!;
+    field.value = sample.text;
+    const specimen = mountSofelSpecimen(preview, status, item.path, 34);
+    expandedSpecimen = specimen;
+    specimen.draw(sample.text, sample.language);
+    dialog.addEventListener("close", () => {
+      specimen.destroy();
+      if (expandedSpecimen === specimen) expandedSpecimen = null;
+    }, { once: true });
     field.oninput = () => {
       const entry = detail.querySelector<HTMLTextAreaElement>("[data-library-sample]");
       if (entry) entry.value = field.value;
@@ -793,10 +786,10 @@ export function mountLibraryView(
       mounted = false;
       ktavPane?.destroy();
       detailEpoch++;
-      fontEpoch++;
+      detailSpecimen?.destroy();
+      expandedSpecimen?.destroy();
       if (watcher !== undefined) clearTimeout(watcher);
       for (const stop of cleanup) stop();
-      if (font) doc.fonts.delete(font);
       if (imageUrl) URL.revokeObjectURL(imageUrl);
       if (inspectDialog?.open) inspectDialog.close();
       root.removeEventListener("click", onClick);

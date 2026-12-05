@@ -20,8 +20,8 @@ const infoHtml = (i: ToolInfo) => {
 const errorHtml = (error: unknown) => `<span class="ng">${esc(String(error))}</span>`;
 const info = (name: ConfigurableTool) => api.toolInfo(name).then(infoHtml, errorHtml);
 
-export const TOOL_SETTINGS_LABEL = "Golem・shem・ktav";
-const PROGRAM = { golemPath: "golem", shemPath: "shem", ktavPath: "ktav" } as const;
+export const TOOL_SETTINGS_LABEL = "Golem・shem・ktav・Sofel";
+const PROGRAM = { golemPath: "golem", shemPath: "shem", ktavPath: "ktav", sofelPath: "sofel" } as const;
 type Key = keyof typeof PROGRAM;
 
 /** A row's buttons: 選択, 再読み込み, and デフォルトに戻す while a path is saved (docs/adr/0112). */
@@ -57,14 +57,15 @@ export const mountTools = (ctx: Ctx) => {
     render: async (c) =>
       item("Golem のバイナリ", `${await info("golem")}<br>空なら、同梱のもの、~/.local/bin、Homebrew、PATH の順に探す`, `<div class="binctl"><input class="field" data-path="golemPath" value="${esc(c.config.golemPath)}" placeholder="同梱">${buttons("golemPath", c.config.golemPath)}</div>`) +
       item("shem のバイナリ", `${await info("shem")}<br>ページのプレビューで PDF を PNG にする`, `<div class="binctl"><input class="field" data-path="shemPath" value="${esc(c.config.shemPath)}" placeholder="同梱">${buttons("shemPath", c.config.shemPath)}</div>`) +
-      item("ktav のバイナリ", `<span data-binary-info>${await info("ktav")}</span><br>フォントとライセンスを管理する`, `<div class="binctl"><input class="field" data-path="ktavPath" value="${esc(c.config.ktavPath)}" placeholder="既定の検索順">${buttons("ktavPath", c.config.ktavPath)}</div>`),
+      item("ktav のバイナリ", `<span data-binary-info>${await info("ktav")}</span><br>フォントとライセンスを管理する`, `<div class="binctl"><input class="field" data-path="ktavPath" value="${esc(c.config.ktavPath)}" placeholder="既定の検索順">${buttons("ktavPath", c.config.ktavPath)}</div>`) +
+      item("Sofel のバイナリ", `<span data-binary-info>${await info("sofel")}</span><br>フォント見本を描画する`, `<div class="binctl"><input class="field" data-path="sofelPath" value="${esc(c.config.sofelPath)}" placeholder="既定の検索順">${buttons("sofelPath", c.config.sofelPath)}</div>`),
     onClick: async (el, c) => {
       const reloaded = el.closest<HTMLElement>("[data-reload]")?.dataset.reload as Key | undefined;
       if (reloaded) {
-        const ktav = reloaded === "ktavPath";
-        const row = ktav ? el.closest(".item")?.querySelector<HTMLElement>("[data-binary-info]") : null;
+        const infoOnly = reloaded === "ktavPath" || reloaded === "sofelPath";
+        const row = infoOnly ? el.closest(".item")?.querySelector<HTMLElement>("[data-binary-info]") : null;
         await reload(PROGRAM[reloaded], deps(c, row));
-        return !ktav;
+        return !infoOnly;
       }
       const d = deps(c);
       const reset = el.closest<HTMLElement>("[data-reset]")?.dataset.reset as Key | undefined;

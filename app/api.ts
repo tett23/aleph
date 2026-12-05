@@ -40,7 +40,7 @@ export type Answered = { answer: string; connector: ConnectorId; model: string |
 export type AssistantSnapshot = { path: string; text: string };
 export type AssistantReference = { target: string; snapshots: AssistantSnapshot[] };
 export type Tool = "golem" | "shem";
-export type ConfigurableTool = Tool | "ktav";
+export type ConfigurableTool = Tool | "ktav" | "sofel";
 
 export const api = {
   exportChapters: (parts: { path: string; live: string | null }[]) => invoke<boolean>("export_chapters", { parts }),
