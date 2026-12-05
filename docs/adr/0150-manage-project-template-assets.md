@@ -1,6 +1,6 @@
 # ADR 0150: ライブラリでプロジェクトテンプレートを管理する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

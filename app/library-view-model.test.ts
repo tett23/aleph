@@ -30,3 +30,15 @@ test("Aleph ADR 0136 I4: app and Golem plugins can be filtered independently", (
   assert(!matchesLibraryEntry(golem, { ...state, pluginKind: "aleph" }));
   assert(matchesLibraryEntry(golem, { ...state, pluginKind: "golem" }));
 });
+
+test("Aleph ADR 0149 I1: images with the same name retain their owners and relative paths in search", () => {
+  const state = { ...initialLibraryViewState(), kind: "image" as const, query: "logo" };
+  const shared = file({ kind: "image", name: "logo.svg", path: "/shared/images/logo.svg", relative: "images/logo.svg", shared: true, workspace: null, project: null });
+  const project = file({ kind: "image", name: "logo.svg", path: "/w/book/images/logo.svg", relative: "images/logo.svg" });
+  assert(matchesLibraryEntry(shared, state));
+  assert(matchesLibraryEntry(project, state));
+  assert.notEqual(shared.path, project.path);
+  assert(matchesLibraryEntry(project, { ...state, query: "book" }));
+  assert(matchesLibraryEntry(project, { ...state, query: "images/logo" }));
+  assert(!matchesLibraryEntry(shared, { ...state, scope: "project:/w/book" }));
+});

@@ -1,6 +1,6 @@
 # ADR 0149: ライブラリで画像アセットを管理する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

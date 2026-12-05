@@ -1,0 +1,436 @@
+//! Project snapshots in the app-wide library (Aleph ADR 0150).
+use super::{failure, project_target, regular, Roots};
+use crate::project_init::relative;
+use serde::Serialize;
+use std::fs;
+use std::fs::File;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Template {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+static STAGE: AtomicU64 = AtomicU64::new(0);
+
+fn name_component(name: &str) -> bool {
+    let path = Path::new(name);
+    !name.is_empty()
+        && !name.starts_with(".aleph-template-")
+        && path.file_name() == Some(std::ffi::OsStr::new(name))
+        && path.components().count() == 1
+        && matches!(path.components().next(), Some(Component::Normal(_)))
+}
+
+fn directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir())
+}
+
+fn source_files(directory: &File, from: &Path, to: &Path, root: bool) -> Result<(), String> {
+    let mut entries = Vec::new();
+    relative::names(directory, |name| {
+        entries.push(name.to_os_string());
+        true
+    })
+    .map_err(|error| failure(from, error))?;
+    for name in entries {
+        if name == ".git" || name == ".aleph" {
+            continue;
+        }
+        let source = from.join(&name);
+        let target = to.join(&name);
+        let kind =
+            relative::entry_kind(directory, &name).map_err(|error| failure(&source, error))?;
+        if root && name == "build" && kind == libc::S_IFDIR {
+            continue;
+        }
+        if kind == libc::S_IFDIR {
+            let child =
+                relative::open_dir(directory, &name).map_err(|error| failure(&source, error))?;
+            fs::create_dir(&target).map_err(|error| failure(&target, error))?;
+            source_files(&child, &source, &target, false)?;
+        } else if kind == libc::S_IFREG {
+            let mut input =
+                relative::open_entry(directory, &name).map_err(|error| failure(&source, error))?;
+            let metadata = input.metadata().map_err(|error| failure(&source, error))?;
+            if !metadata.is_file() {
+                return Err(failure(&source, "通常ファイルではありません"));
+            }
+            let mut output = File::create(&target).map_err(|error| failure(&target, error))?;
+            io::copy(&mut input, &mut output).map_err(|error| failure(&source, error))?;
+            output
+                .set_permissions(metadata.permissions())
+                .map_err(|error| failure(&target, error))?;
+        } else {
+            return Err(failure(
+                &source,
+                "シンボリックリンクまたは通常でない項目があります",
+            ));
+        }
+    }
+    Ok(())
+}
+
+struct Staging(PathBuf);
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> {
+    if !directory(source) || !regular(&source.join("manifest.toml")) {
+        return Err(failure(source, "プロジェクトの manifest.toml がありません"));
+    }
+    if !directory(parent) {
+        return Err(failure(parent, "保存先のフォルダがありません"));
+    }
+    let source_root = source
+        .canonicalize()
+        .map_err(|error| failure(source, error))?;
+    let parent_root = parent
+        .canonicalize()
+        .map_err(|error| failure(parent, error))?;
+    if parent_root.starts_with(&source_root) {
+        return Err(failure(parent, "コピー元の内側には保存できません"));
+    }
+    let held = relative::directory(&source_root).map_err(|error| failure(source, error))?;
+    if relative::entry_kind(&held, std::ffi::OsStr::new("manifest.toml"))
+        .map_err(|error| failure(&source.join("manifest.toml"), error))?
+        != libc::S_IFREG
+    {
+        return Err(failure(source, "プロジェクトの manifest.toml がありません"));
+    }
+    let destination = parent.join(name);
+    if fs::symlink_metadata(&destination).is_ok() {
+        return Err(failure(&destination, "同じ名前の項目があります"));
+    }
+    for _ in 0..32 {
+        let temporary = parent.join(format!(
+            ".aleph-template-{}-{}",
+            std::process::id(),
+            STAGE.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::create_dir(&temporary) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(failure(&temporary, error)),
+            Ok(()) => {
+                let stage = Staging(temporary);
+                source_files(&held, source, &stage.0, true)?;
+                crate::fsops::rename_without_replacing(&stage.0, &destination)
+                    .map_err(|error| failure(&destination, error))?;
+                return Ok(destination);
+            }
+        }
+    }
+    Err(failure(parent, "作業用フォルダを作れません"))
+}
+
+pub fn list(shared: &Path, errors: &mut Vec<String>) -> Vec<Template> {
+    let folder = shared.join("templates");
+    if fs::symlink_metadata(&folder).is_ok_and(|meta| !meta.file_type().is_dir()) {
+        errors.push(failure(&folder, "テンプレートのフォルダではありません"));
+        return vec![];
+    }
+    let entries = match fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return vec![],
+        Err(error) => {
+            errors.push(failure(&folder, error));
+            return vec![];
+        }
+    };
+    let mut templates = vec![];
+    for entry in entries {
+        match entry {
+            Ok(entry) => {
+                let path = entry.path();
+                if entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".aleph-template-")
+                {
+                    continue;
+                }
+                if directory(&path) && regular(&path.join("manifest.toml")) {
+                    templates.push(Template {
+                        name: entry.file_name().to_string_lossy().into_owned(),
+                        path,
+                    });
+                }
+            }
+            Err(error) => errors.push(failure(&folder, error)),
+        }
+    }
+    templates.sort_by(|a, b| (&a.name, &a.path).cmp(&(&b.name, &b.path)));
+    templates
+}
+
+pub fn register(roots: &Roots, source: &Path, name: &str) -> Result<PathBuf, String> {
+    if !name_component(name) || !project_target(roots, source) || !directory(source) {
+        return Err(failure(
+            source,
+            "登録済みワークスペースのプロジェクトと一つの名前を選んでください",
+        ));
+    }
+    let shared = roots
+        .shared
+        .as_deref()
+        .ok_or("共有ライブラリが設定されていません")?;
+    if !directory(shared) {
+        return Err(failure(shared, "共有ライブラリがありません"));
+    }
+    let source_root = source
+        .canonicalize()
+        .map_err(|error| failure(source, error))?;
+    let shared_root = shared
+        .canonicalize()
+        .map_err(|error| failure(shared, error))?;
+    if shared_root.starts_with(source_root) {
+        return Err(failure(shared, "コピー元の内側には保存できません"));
+    }
+    let folder = shared.join("templates");
+    if fs::symlink_metadata(&folder).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        fs::create_dir(&folder).map_err(|error| failure(&folder, error))?;
+    }
+    if !directory(&folder) {
+        return Err(failure(&folder, "テンプレートのフォルダではありません"));
+    }
+    publish(source, &folder, name)
+}
+
+pub fn create(
+    roots: &Roots,
+    source: &Path,
+    workspace: &Path,
+    name: &str,
+) -> Result<PathBuf, String> {
+    if !name_component(name)
+        || !roots.workspaces.iter().any(|root| root == workspace)
+        || !directory(workspace)
+    {
+        return Err(failure(
+            workspace,
+            "登録済みワークスペースと一つのフォルダ名を選んでください",
+        ));
+    }
+    let shared = roots
+        .shared
+        .as_deref()
+        .ok_or("共有ライブラリが設定されていません")?;
+    if !directory(&shared.join("templates")) {
+        return Err(failure(
+            source,
+            "共有ライブラリのテンプレートではありません",
+        ));
+    }
+    let Some(template_name) = source
+        .parent()
+        .filter(|parent| *parent == shared.join("templates"))
+        .and_then(|_| source.file_name())
+        .and_then(|name| name.to_str())
+    else {
+        return Err(failure(
+            source,
+            "共有ライブラリのテンプレートではありません",
+        ));
+    };
+    if !name_component(template_name) || !directory(source) {
+        return Err(failure(
+            source,
+            "共有ライブラリのテンプレートではありません",
+        ));
+    }
+    publish(source, workspace, name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fsops::testdir;
+
+    fn put(root: &Path, rel: &str, bytes: &[u8]) {
+        let path = root.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn adr0150_i1_i2_register_and_create_preserve_files_and_exclude_state() {
+        let temp = testdir::fresh("project-template");
+        let first = temp.join("first");
+        let second = temp.join("second");
+        let shared = temp.join("shared");
+        fs::create_dir_all(&second).unwrap();
+        fs::create_dir_all(&shared).unwrap();
+        let project = first.join("book");
+        put(&project, "manifest.toml", b"title = 'A'\n");
+        put(&project, "style.toml", b"[page]\n");
+        put(&project, "chapters/01.gm", "本文".as_bytes());
+        put(&project, "images/logo.png", &[0, 1, 2]);
+        put(&project, "fonts/face.ttf", &[3, 4, 5]);
+        put(&project, "scripts/run.sh", b"#!/bin/sh\nexit 0\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                project.join("scripts/run.sh"),
+                fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+        }
+        put(&project, ".git/config", b"secret");
+        put(&project, ".aleph/state", b"state");
+        put(&project, "build/output.pdf", b"pdf");
+        put(&project, "chapters/build/keep.gm", b"keep");
+        let roots = Roots {
+            workspaces: vec![first, second.clone()],
+            shared: Some(shared.clone()),
+            plugins: temp.join("plugins"),
+            disabled: vec![],
+        };
+        let saved = register(&roots, &project, "Reusable").unwrap();
+        assert_eq!(saved, shared.join("templates/Reusable"));
+        assert_eq!(list(&shared, &mut vec![]).len(), 1);
+        let catalog = super::super::inventory(&roots);
+        assert_eq!(catalog.templates.len(), 1);
+        assert!(!catalog
+            .items
+            .iter()
+            .any(|item| item.path.starts_with(&saved)));
+        let made = create(&roots, &saved, &second, "new-book").unwrap();
+        for rel in [
+            "manifest.toml",
+            "style.toml",
+            "chapters/01.gm",
+            "images/logo.png",
+            "fonts/face.ttf",
+            "scripts/run.sh",
+            "chapters/build/keep.gm",
+        ] {
+            assert_eq!(
+                fs::read(project.join(rel)).unwrap(),
+                fs::read(made.join(rel)).unwrap(),
+                "{rel}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(made.join("scripts/run.sh"))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o111,
+                0o111
+            );
+        }
+        for rel in [".git", ".aleph", "build"] {
+            assert!(!made.join(rel).exists(), "{rel}");
+        }
+    }
+
+    #[test]
+    fn adr0150_i2_i3_links_and_collisions_leave_source_and_destination_untouched() {
+        let temp = testdir::fresh("template-invalid");
+        let first = temp.join("first");
+        let second = temp.join("second");
+        let shared = temp.join("shared");
+        fs::create_dir_all(&second).unwrap();
+        fs::create_dir_all(&shared).unwrap();
+        let project = first.join("book");
+        put(&project, "manifest.toml", b"title = 'A'\n");
+        let roots = Roots {
+            workspaces: vec![first, second.clone()],
+            shared: Some(shared.clone()),
+            plugins: temp.join("plugins"),
+            disabled: vec![],
+        };
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(project.join("manifest.toml"), project.join("linked.gm"))
+                .unwrap();
+            assert!(register(&roots, &project, "Bad").is_err());
+            assert!(!shared.join("templates/Bad").exists());
+            assert_eq!(fs::read_dir(shared.join("templates")).unwrap().count(), 0);
+            fs::remove_file(project.join("linked.gm")).unwrap();
+        }
+        let saved = register(&roots, &project, "Good").unwrap();
+        put(&second, "taken/keep", b"old");
+        assert!(create(&roots, &saved, &second, "taken").is_err());
+        assert_eq!(fs::read(second.join("taken/keep")).unwrap(), b"old");
+        assert!(register(&roots, &project, "Good").is_err());
+        assert_eq!(
+            fs::read(project.join("manifest.toml")).unwrap(),
+            b"title = 'A'\n"
+        );
+        assert!(register(&roots, &project, "../escape").is_err());
+    }
+
+    #[test]
+    fn adr0150_i3_rejects_a_library_nested_in_the_source_before_staging() {
+        let temp = testdir::fresh("template-recursion");
+        let workspace = temp.join("workspace");
+        let project = workspace.join("book");
+        let shared = project.join("library");
+        put(&project, "manifest.toml", b"title = 'A'\n");
+        fs::create_dir_all(&shared).unwrap();
+        let roots = Roots {
+            workspaces: vec![workspace],
+            shared: Some(shared.clone()),
+            plugins: temp.join("plugins"),
+            disabled: vec![],
+        };
+        assert!(register(&roots, &project, "Nested").is_err());
+        assert!(!shared.join("templates").exists());
+        assert!(!shared.join("templates/Nested").exists());
+        assert_eq!(
+            fs::read(project.join("manifest.toml")).unwrap(),
+            b"title = 'A'\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adr0150_i2_template_folder_link_and_stage_are_not_inventory_entries() {
+        let temp = testdir::fresh("template-inventory");
+        let shared = temp.join("shared");
+        let real = temp.join("real");
+        put(&real, "reusable/manifest.toml", b"title = 'A'\n");
+        fs::create_dir_all(&shared).unwrap();
+        std::os::unix::fs::symlink(&real, shared.join("templates")).unwrap();
+        let mut errors = vec![];
+        assert!(list(&shared, &mut errors).is_empty());
+        assert_eq!(errors.len(), 1);
+        let workspace = temp.join("workspace");
+        fs::create_dir_all(&workspace).unwrap();
+        let roots = Roots {
+            workspaces: vec![workspace.clone()],
+            shared: Some(shared.clone()),
+            plugins: temp.join("plugins"),
+            disabled: vec![],
+        };
+        assert!(create(
+            &roots,
+            &shared.join("templates/reusable"),
+            &workspace,
+            "book"
+        )
+        .is_err());
+        fs::remove_file(shared.join("templates")).unwrap();
+        put(
+            &shared,
+            "templates/.aleph-template-123/manifest.toml",
+            b"title = 'stage'\n",
+        );
+        put(&shared, "templates/Good/manifest.toml", b"title = 'good'\n");
+        let listed = list(&shared, &mut vec![]);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "Good");
+    }
+}

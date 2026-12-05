@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { esc } from "./esc.ts";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
-import { libSubdir, freeName } from "./library.ts";
+import { libSubdir, freeName, imagePreviewMime } from "./library.ts";
 import {
   initialLibraryViewState, libraryEntryKey, matchesLibraryEntry,
   type LibraryCatalog, type LibraryEntry, type LibraryViewState,
@@ -13,6 +13,7 @@ import {
 import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
 import type { LoadResult } from "./plugins/host.ts";
 import { basename } from "./path.ts";
+import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
 import "./library-view.css";
 
 export { initialLibraryViewState, type LibraryViewState } from "./library-view-model.ts";
@@ -53,7 +54,7 @@ export function mountLibraryView(
 ): { snapshot: () => LibraryViewState; restore: (state: LibraryViewState) => void; destroy: () => void } {
   const doc = root.ownerDocument;
   let state = structuredClone(options.initial ?? initialLibraryViewState());
-  let catalog: LibraryCatalog = { projects: [], shared: null, items: [], errors: [], workspaces: [] };
+  let catalog: LibraryCatalog = { projects: [], shared: null, items: [], templates: [], errors: [], workspaces: [] };
   let pluginStatuses: LoadResult[] = [];
   let approvals: PluginApprovalDecision[] = [];
   let inventoryEpoch = 0, detailEpoch = 0;
@@ -63,6 +64,7 @@ export function mountLibraryView(
   let busy = false;
   let inspectDialog: HTMLDialogElement | null = null;
   let font: FontFace | undefined;
+  let imageUrl: string | null = null;
   let fontEpoch = 0;
   const cleanup: (() => void)[] = [];
   let watcher: ReturnType<typeof setTimeout> | undefined;
@@ -76,13 +78,15 @@ export function mountLibraryView(
       </div></div>
       <div class="resource-library-filters">
         <select data-library-scope aria-label="検索範囲"></select>
-        <input type="search" data-library-query aria-label="ライブラリを検索" placeholder="名前・パス・プロジェクトで検索">
+        <input type="search" data-library-query aria-label="アセットを検索" placeholder="名前・パス・プロジェクトで検索">
         <button type="button" data-act="refresh">更新</button>
       </div>
-      <div class="resource-library-kinds" aria-label="ファイルの種類">
+      <div class="resource-library-kinds" aria-label="アセットの種類">
         <button type="button" data-kind="emet">Emet</button>
         <button type="button" data-kind="plugin">プラグイン</button>
         <button type="button" data-kind="font">フォント</button>
+        <button type="button" data-kind="image">画像</button>
+        <button type="button" data-kind="template">プロジェクトテンプレート</button>
       </div>
     </header>
     <div class="resource-library-layout">
@@ -94,7 +98,7 @@ export function mountLibraryView(
             <button type="button" data-act="add-golem-wasm">Golem 用 Wasm を追加…</button></div>
         </div>
         <div data-library-rows></div>
-        <div class="resource-library-drop">共有ライブラリに追加するファイルをドロップ</div>
+        <div class="resource-library-drop">共有ライブラリに登録するアセットをドロップ</div>
         <div class="resource-library-folder"><span data-library-location></span>
           <button type="button" data-act="pick-library">選ぶ…</button> <button type="button" data-act="make-library">作る…</button></div>
         <p data-library-note role="status" aria-live="polite"></p>
@@ -135,6 +139,8 @@ export function mountLibraryView(
       button.setAttribute("aria-pressed", String(button.dataset.kind === state.kind));
     });
     q("[data-library-plugin-tools]").hidden = state.kind !== "plugin";
+    scope.hidden = state.kind === "template";
+    q(".resource-library-drop").hidden = state.kind === "template";
     q("[data-library-location]").textContent = catalog.shared || "共有ライブラリは未設定";
   }
 
@@ -154,7 +160,27 @@ export function mountLibraryView(
     return "";
   }
 
+  function inventoryErrors() {
+    return catalog.errors.length ? `<details class="resource-library-error"><summary>読み込めない範囲が ${catalog.errors.length} 件あります</summary>
+      <ul>${catalog.errors.map(error => "<li>" + esc(error) + "</li>").join("")}</ul></details>` : "";
+  }
+
+  function drawTemplateRows() {
+    shown = [];
+    drawDetail(undefined);
+    const templates = filterLibraryTemplates(catalog.templates, state.query);
+    const selected = templates.find(template => template.path === state.selected) ?? null;
+    q("[data-library-count]").textContent = loading ? "読んでいます…" : templates.length + " 件";
+    q("[data-library-rows]").innerHTML = inventoryErrors() + (templates.length ? templates.map(template =>
+      `<button type="button" class="resource-library-row" data-template-path="${esc(template.path)}"
+        aria-pressed="${template.path === state.selected}"><strong>${esc(template.name)}</strong><span>共有ライブラリ</span></button>`).join("")
+      : loading ? "" : "<p>一致するテンプレートはありません。</p>");
+    detail.innerHTML = templateCreationForm(selected, catalog.workspaces)
+      + templateRegistrationForm(catalog.projects, catalog.shared);
+  }
+
   function drawRows(reset = true) {
+    if (state.kind === "template") { drawTemplateRows(); return; }
     shown = catalog.items.filter(item => matchesLibraryEntry(item, state));
     const active = shown.find(item => libraryEntryKey(item) === state.selected);
     if (!active && state.selected !== null && !loading) {
@@ -166,9 +192,7 @@ export function mountLibraryView(
       aria-pressed="${libraryEntryKey(item) === state.selected}">
       <span><strong>${esc(item.name)}</strong><small>${esc(item.relative)}</small></span>
       <span>${esc(owner(item))}</span><small>${esc(assetStatus(item))}</small></button>`).join("");
-    const errors = catalog.errors.length ? `<details class="resource-library-error"><summary>読み込めない範囲が ${catalog.errors.length} 件あります</summary>
-      <ul>${catalog.errors.map(error => "<li>" + esc(error) + "</li>").join("")}</ul></details>` : "";
-    q("[data-library-rows]").innerHTML = errors + (rows ? `<div class="resource-library-row resource-library-columns"><span>名前・パス</span><span>所属</span><span>状態</span></div>${rows}` : loading ? "" : "<p>一致する項目はありません。</p>");
+    q("[data-library-rows]").innerHTML = inventoryErrors() + (rows ? `<div class="resource-library-row resource-library-columns"><span>名前・パス</span><span>所属</span><span>状態</span></div>${rows}` : loading ? "" : "<p>一致する項目はありません。</p>");
     if (reset) drawDetail(active);
   }
 
@@ -231,6 +255,7 @@ export function mountLibraryView(
     detailEpoch++;
     fontEpoch++;
     if (font) { doc.fonts.delete(font); font = undefined; }
+    if (imageUrl) { URL.revokeObjectURL(imageUrl); imageUrl = null; }
     if (!item) { detail.innerHTML = "<p>項目を選択してください。</p>"; return; }
     const epoch = detailEpoch;
     const base = `<header><h3>${esc(item.name)}</h3><p>${esc(owner(item))}</p><code>${esc(item.relative)}</code></header>`;
@@ -256,10 +281,35 @@ export function mountLibraryView(
       : item.copyable ? '<button type="button" data-act="reveal-file">Finder で表示</button>' : "";
     detail.innerHTML = base + `<div class="resource-library-actions">${open}</div>${declaration}
       ${item.kind === "font" ? '<div data-library-font></div><section data-library-license><h4>ライセンス</h4><p>確認中…</p></section>' : ""}
+      ${item.kind === "image" ? imagePreviewMime(item.path) ? '<div data-library-image><p role="status">画像を読み込んでいます…</p><img hidden alt=""></div>' : '<p>PDF は Finder で表示できます。</p>' : ""}
       ${item.copyable ? '<section data-library-copy></section>' : ""}`;
     if (item.kind === "font") {
       drawFont(item);
       void drawLicenses(item, epoch);
+    }
+    if (item.kind === "image") {
+      const mime = imagePreviewMime(item.path);
+      if (mime) {
+        const pane = detail.querySelector<HTMLElement>("[data-library-image]")!;
+        const image = pane.querySelector("img")!;
+        const status = pane.querySelector("p")!;
+        void api.readBytes(item.path).then(bytes => {
+          if (epoch !== detailEpoch || !mounted) return;
+          imageUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+          image.alt = item.name;
+          image.onload = () => {
+            if (epoch !== detailEpoch || !mounted) return;
+            image.hidden = false;
+            status.hidden = true;
+          };
+          image.onerror = () => {
+            if (epoch !== detailEpoch || !mounted) return;
+            status.textContent = "画像を表示できませんでした。";
+            image.hidden = true;
+          };
+          image.src = imageUrl;
+        }).catch(() => { if (epoch === detailEpoch && mounted) status.textContent = "画像を読み込めませんでした。"; });
+      }
     }
     if (item.copyable) void inspect(item, detailEpoch);
   }
@@ -324,7 +374,7 @@ export function mountLibraryView(
   async function inspect(item: LibraryEntry, epoch: number) {
     const container = detail.querySelector<HTMLElement>("[data-library-copy]");
     if (!container) return;
-    const folder = { emet: "functions", font: "fonts", golem: "plugins", aleph: "" }[item.kind];
+    const folder = { emet: "functions", font: "fonts", image: "images", golem: "plugins", aleph: "" }[item.kind];
     const targets = [...(catalog.shared ? [catalog.shared] : []), ...catalog.projects.map(p => p.path)]
       .filter(target => target + "/" + folder + "/" + item.name !== item.path);
     const results: Inspection[] = [...new Set(targets)].map(target => ({ target }));
@@ -431,6 +481,7 @@ export function mountLibraryView(
     }
     if (!mounted || epoch !== inventoryEpoch) return;
     loading = false;
+    if (!busy && state.kind === "template" && doc.activeElement?.closest("[data-template-action]")) return;
     controls();
     drawRows();
     if (note) message(note);
@@ -445,8 +496,15 @@ export function mountLibraryView(
   }
 
   const onClick = (event: MouseEvent) => {
-    const element = (event.target as HTMLElement).closest<HTMLElement>("[data-entry],[data-act],[data-kind]");
+    const element = (event.target as HTMLElement).closest<HTMLElement>("[data-entry],[data-act],[data-kind],[data-template-path]");
     if (!element) return;
+    if (element.dataset.templatePath) {
+      state.selected = element.dataset.templatePath;
+      drawTemplateRows();
+      root.querySelector<HTMLButtonElement>('[data-template-path][aria-pressed="true"]')?.focus();
+      publish();
+      return;
+    }
     if (element.dataset.entry !== undefined) {
       const row = shown[Number(element.dataset.entry)];
       if (row && libraryEntryKey(row) !== state.selected) {
@@ -519,6 +577,31 @@ export function mountLibraryView(
     drawRows();
     publish();
   };
+  const onTemplateSubmit = (event: SubmitEvent) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.dataset.templateAction) return;
+    event.preventDefault();
+    const fields = new FormData(form);
+    const name = String(fields.get("name") ?? "").trim();
+    if (!name) return;
+    const register = form.dataset.templateAction === "register";
+    const source = register ? String(fields.get("source") ?? "") : state.selected;
+    const workspace = register ? "" : String(fields.get("workspace") ?? "");
+    if (!source || (!register && !workspace)) return;
+    void act(async () => {
+      const path = await invoke<string>(register ? "library_register_template" : "library_create_from_template",
+        register ? { source, name } : { source, workspace, name });
+      if (register && state.kind === "template") {
+        state.query = "";
+        state.selected = path;
+      }
+      message(`${basename(path)} を${register ? "テンプレートとして登録" : "作成"}しました。`);
+      options.onAssetsChanged?.();
+      await load();
+      publish();
+    }, true);
+  };
+  root.addEventListener("submit", onTemplateSubmit);
   root.addEventListener("click", onClick);
   scope.onchange = pluginKind.onchange = query.oninput = filters;
 
@@ -543,7 +626,7 @@ export function mountLibraryView(
     if (payload.type !== "drop") return;
     const ratio = doc.defaultView?.devicePixelRatio ?? 1;
     const at = doc.elementFromPoint(payload.position.x / ratio, payload.position.y / ratio);
-    if (!at || !root.contains(at) || !at.closest(".resource-library-drop")) return;
+    if (state.kind === "template" || !at || !root.contains(at) || !at.closest(".resource-library-drop")) return;
     void act(async () => {
       if (!catalog.shared) { message("先に共有ライブラリを設定してください。"); return; }
       let copied = 0;
@@ -577,8 +660,10 @@ export function mountLibraryView(
       if (watcher !== undefined) clearTimeout(watcher);
       for (const stop of cleanup) stop();
       if (font) doc.fonts.delete(font);
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
       if (inspectDialog?.open) inspectDialog.close();
       root.removeEventListener("click", onClick);
+      root.removeEventListener("submit", onTemplateSubmit);
       root.classList.remove("resource-library");
       root.replaceChildren();
     },

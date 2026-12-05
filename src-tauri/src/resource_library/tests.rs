@@ -1,6 +1,84 @@
 use super::*;
 use crate::fsops::testdir;
 
+#[test]
+fn adr0149_i1_i2_images_are_distinct_and_copy_requires_overwrite() {
+    let temp = testdir::fresh("library-images");
+    let shared = temp.join("shared");
+    let workspace = temp.join("workspace");
+    let project = workspace.join("book");
+    put(&shared, "images/logo.svg", "shared logo");
+    put(&shared, "images/chart.jpg", "jpeg");
+    put(&shared, "images/print.pdf", "pdf");
+    put(&project, "manifest.toml", "[metadata]\nlanguage = 'ja'\n");
+    put(&project, "images/logo.svg", "project logo");
+    put(&project, "images/photo.png", "photo");
+    let roots = Roots {
+        workspaces: vec![workspace],
+        shared: Some(shared.clone()),
+        plugins: temp.join("plugins"),
+        disabled: vec![],
+    };
+    let catalog = inventory(&roots);
+    let logos: Vec<_> = catalog
+        .items
+        .iter()
+        .filter(|asset| asset.name == "logo.svg")
+        .collect();
+    assert_eq!(logos.len(), 2);
+    assert!(logos
+        .iter()
+        .all(|asset| asset.kind == Kind::Image && asset.relative == Path::new("images/logo.svg")));
+    assert!(logos.iter().any(|asset| asset.shared));
+    assert!(logos
+        .iter()
+        .any(|asset| asset.project.as_deref() == Some(project.as_path())));
+    for name in ["chart.jpg", "print.pdf", "photo.png"] {
+        assert!(catalog
+            .items
+            .iter()
+            .any(|asset| asset.name == name && asset.kind == Kind::Image));
+    }
+    let source = shared.join("images/logo.svg");
+    let pending = plan(&roots, &source, &project).unwrap();
+    assert!(pending.overwrite);
+    assert_eq!(pending.changes[0].state, "changed");
+    assert!(
+        apply(&roots, &source, &project, &pending.revision, false, |_| Ok(
+            ()
+        ))
+        .is_err()
+    );
+    assert_eq!(
+        fs::read_to_string(project.join("images/logo.svg")).unwrap(),
+        "project logo"
+    );
+    apply(&roots, &source, &project, &pending.revision, true, |_| {
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(project.join("images/logo.svg")).unwrap(),
+        "shared logo"
+    );
+    let photo = project.join("images/photo.png");
+    let into_shared = plan(&roots, &photo, &shared).unwrap();
+    assert!(!into_shared.overwrite);
+    apply(
+        &roots,
+        &photo,
+        &shared,
+        &into_shared.revision,
+        false,
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(shared.join("images/photo.png")).unwrap(),
+        "photo"
+    );
+}
+
 fn put(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     fs::create_dir_all(path.parent().unwrap()).unwrap();

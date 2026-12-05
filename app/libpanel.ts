@@ -28,7 +28,7 @@ const fs: Fs = {
 };
 
 const LABEL = { font: ["フォント", "type"], plugin: ["プラグイン", "puzzle"], function: ["関数", "sigma"] } as const;
-const dropzone = `<div class="dropzone">.wasm、.emet、フォントとライセンスをここにドロップすると、<br>共有ライブラリの plugins/、functions/、fonts/ にコピーします。</div>`;
+const dropzone = `<div class="dropzone">Emet、Wasm、フォント、画像をここにドロップすると、<br>アセットとして共有ライブラリに登録します。</div>`;
 
 const projectName = (ctx: Ctx, p: string) => {
   const ws = workspaceOf(p, ctx.config.workspaces);
@@ -49,10 +49,10 @@ const install = async (ctx: Ctx, f: LibFile, targets: { project: string; state: 
 
 const states = async (ctx: Ctx, projects: string[]) => {
   const files = await libraryFiles(fs, ctx.config.libraryDir);
-  return Promise.all(files.map(async (f) => ({ f, at: await Promise.all(projects.map(async (project) => ({ project, state: await stateOf(fs, f.from, targetIn(project, f)) }))) })));
+  return Promise.all(files.filter(f => f.kind !== "image").map(async (f) => ({ f, at: await Promise.all(projects.map(async (project) => ({ project, state: await stateOf(fs, f.from, targetIn(project, f)) }))) })));
 };
 
-const noLibrary = `<div class="sec"><div class="muted">設定の「共有ライブラリ」でフォルダを決めると、フォント、プラグイン、関数をすべてのプロジェクトにまたがって管理できます。</div></div>`;
+const noLibrary = `<div class="sec"><div class="muted">設定の「共有ライブラリ」でフォルダを決めると、複数のプロジェクトでアセットを共有できます。</div></div>`;
 
 const manageButton = (ctx: Ctx, scope?: string) => {
   const button = document.createElement("button");
@@ -125,8 +125,10 @@ const dropIntoLibrary = async (ctx: Ctx, paths: string[]) => {
     const sub = libSubdir(p);
     if (!sub) skipped.push(basename(p));
     else {
-      await api.copyFile(p, `${ctx.config.libraryDir}/${sub}/${basename(p)}`);
-      done.push(`${sub}/${basename(p)}`);
+      const dir = `${ctx.config.libraryDir}/${sub}`;
+      const name = sub === "images" ? await freeName(fs, dir, basename(p)) : basename(p);
+      await api.copyFile(p, `${dir}/${name}`, sub === "images" ? ctx.config.libraryDir : undefined);
+      done.push(`${sub}/${name}`);
     }
   }
   ctx.toast([done.length ? `共有ライブラリにコピーしました：${done.join("、")}` : "", skipped.length ? `扱えないファイル：${skipped.join("、")}` : ""].filter(Boolean).join("\n"));
