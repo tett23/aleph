@@ -173,6 +173,8 @@ Rust のタブ用 IPC は、メイン画面が仲介するテキストのシー�
 本番版と Wasm を含む開発版では「設定」→「エディタ」で「通常」と「Canvas」を切り替える。単独の本文・Emet タブの未保存の本文とカーソルの位置を引き継ぎ、取り消し履歴を区切る（[ADR 0133](adr/0133-switch-editor-renderers-in-development-settings.md)）。
 本番版は Canvas の Wasm を同梱する。描画方式をまだ選んでいない本番版では通常を使い、一度選ぶと次の起動にも引き継ぐ。[ADR 0139](adr/0139-offer-canvas-editor-in-production.md)
 
+設定のセレクトと数値入力は、枠の高さを 24 CSS px にそろえる。セレクトの最小幅は 120 CSS px とする。[ADR 0141](adr/0141-size-settings-selects.md)
+
 ## コンテキストメニュー
 
 Aleph のウィンドウで右クリックか Control＋クリックをすると、操作対象に応じたメニューを表示する。
