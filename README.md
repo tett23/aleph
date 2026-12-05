@@ -100,6 +100,7 @@ In a Golem manuscript or an Emet file, right-click a command or selection to sho
 Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.
 
 In a production build or a development build with the Canvas engine, switch between the standard editor and Canvas under Settings → Editor. The switch preserves unsaved text and starts a new undo history.
+In Settings, drop-down selectors and numeric fields use the same control height.
 
 When the Japanese input method uses Escape to cancel conversion, that press cancels only the conversion.
 For example, you can continue typing the name of a new sheet in the same dialog.

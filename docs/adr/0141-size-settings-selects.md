@@ -1,6 +1,6 @@
 # ADR 0141: 設定のセレクトの枠を数値入力と同じ高さにする
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

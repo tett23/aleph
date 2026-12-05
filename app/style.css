@@ -339,6 +339,19 @@ table.grid td:has(.chips) .cell { height: auto; font-size: 11px; color: var(--fa
 .item .d div { font-size: 13.5px; }
 .item .d small { color: var(--text-2); font-size: 12px; display: block; overflow-wrap: anywhere; }
 .item input.field { width: 300px; min-width: 120px; flex: 0 1 300px; font-family: var(--mono); font-size: 12px; }
+.msec .item > select.field,
+.msec .item > input.field[type="number"] { block-size: 24px; padding-block: 0; }
+.msec .item > select.field {
+  appearance: none;
+  min-inline-size: 120px;
+  padding-inline-end: 24px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%),
+    linear-gradient(135deg, var(--text-2) 50%, transparent 50%);
+  background-position: right 13px center, right 9px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+.msec .item > select.field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .item > .btn, .item > .toggle { flex: none; }
 .item input.num { width: 70px; }
 /* a binary row: the label and description on their own line, the path and its three buttons on the next (docs/adr/0112) */
