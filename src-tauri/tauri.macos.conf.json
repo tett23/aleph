@@ -1,0 +1,8 @@
+{
+  "build": {
+    "beforeBundleCommand": {
+      "cwd": "..",
+      "script": "sh scripts/bundle-tools.sh --ktav"
+    }
+  }
+}

@@ -1,0 +1,265 @@
+// The library's ktav composition form (Aleph ADR 0155).
+
+export type KtavFont = {
+  id: string;
+  family: string;
+  style: string;
+  version?: string | null;
+  origin?: "catalog" | "local" | "import";
+  source?: string | null;
+  available?: boolean;
+};
+
+type Adjustment = {
+  font: string;
+  size: number;
+  baseline: number;
+  "vertical-scale": number;
+  "horizontal-scale": number;
+  "scale-from-center": boolean;
+};
+
+export type Recipe = {
+  family: string;
+  kanji: Adjustment;
+  kana: Adjustment;
+  "fullwidth-punctuation": Adjustment;
+  "fullwidth-symbols": Adjustment;
+  "halfwidth-latin": Adjustment;
+  "halfwidth-digits": Adjustment;
+  special: (Adjustment & { characters: string })[];
+};
+
+export type AdjustmentSelection = {
+  font: string;
+  size: number;
+  baseline: number;
+  verticalScale: number;
+  horizontalScale: number;
+  scaleFromCenter: boolean;
+  characters?: string;
+};
+
+type Role = keyof Pick<Recipe, "kanji" | "kana" | "fullwidth-punctuation" | "fullwidth-symbols" | "halfwidth-latin" | "halfwidth-digits">;
+type RoleSelections = Record<Role, AdjustmentSelection>;
+
+const roles: readonly [Role, string][] = [
+  ["kanji", "漢字"], ["kana", "かな"], ["fullwidth-punctuation", "全角約物"],
+  ["fullwidth-symbols", "全角記号"], ["halfwidth-latin", "半角欧文"], ["halfwidth-digits", "半角数字"],
+];
+
+export { roles as ktavCompositionRoles };
+
+const adjustment = (selected: AdjustmentSelection, name: string, centerAllowed: boolean): Adjustment => {
+  if (!selected.font) throw new Error(`${name}のフォントを選んでください。`);
+  if (![selected.size, selected.baseline, selected.verticalScale, selected.horizontalScale].every(Number.isFinite)
+      || selected.size <= 0 || selected.verticalScale <= 0 || selected.horizontalScale <= 0) {
+    throw new Error(`${name}のサイズと比率には正の数値を入力してください。`);
+  }
+  if (selected.scaleFromCenter && (!centerAllowed || selected.baseline !== 0)) {
+    throw new Error(`${name}で中央を基準に伸縮するときはベースラインを 0 にしてください。`);
+  }
+  return {
+    font: selected.font, size: selected.size, baseline: selected.baseline,
+    "vertical-scale": selected.verticalScale, "horizontal-scale": selected.horizontalScale,
+    "scale-from-center": selected.scaleFromCenter,
+  };
+};
+
+export function buildRecipe(family: string, selected: RoleSelections, special: AdjustmentSelection[]): Recipe {
+  const name = family.trim();
+  if (!name || /[\u0000-\u001f\u007f-\u009f]/.test(name)) throw new Error("ファミリー名を入力してください。制御文字は使えません。");
+  const entries = Object.fromEntries(roles.map(([role, label]) =>
+    [role, adjustment(selected[role], label, role === "kana")])) as Pick<Recipe, Role>;
+  return {
+    family: name, ...entries,
+    special: special.map((entry, index) => {
+      if (!entry.characters) throw new Error(`特例文字 ${index + 1} の文字を入力してください。`);
+      return { characters: entry.characters, ...adjustment(entry, `特例文字 ${index + 1}`, true) };
+    }),
+  };
+}
+
+const rowMarkup = (label: string, role?: Role) => `<div class="ktav-compose-row" ${role ? `data-role="${role}"` : "data-special"}>
+  <div class="ktav-compose-row-head"><strong>${label}</strong>${role ? "" : '<button type="button" data-remove-special>削除</button>'}</div>
+  ${role ? "" : '<label>対象文字 <input data-characters type="text" required placeholder="例：『』"></label>'}
+  <div class="ktav-compose-font">
+    <label>検索元 <select data-source><option value="catalog">公式カタログ</option><option value="local">手元のフォント</option></select></label>
+    <label>書体を探す <input data-query type="search" placeholder="ファミリー名など"></label>
+    <label>書体 <select data-font required><option value="">検索して選択</option></select></label>
+  </div>
+  <div class="ktav-compose-adjustments">
+    <label>サイズ % <input data-size type="number" min="0.1" step="any" value="100" required></label>
+    <label>ベースライン % <input data-baseline type="number" step="any" value="0" required></label>
+    <label>垂直比率 % <input data-vertical-scale type="number" min="0.1" step="any" value="100" required></label>
+    <label>水平比率 % <input data-horizontal-scale type="number" min="0.1" step="any" value="100" required></label>
+    ${role === "kana" || !role ? '<label class="ktav-compose-center"><input data-center type="checkbox">中央を基準に伸縮</label>' : ""}
+  </div>
+  <p data-search-status role="status"></p>
+</div>`;
+
+const field = <T extends HTMLElement>(row: HTMLElement, selector: string) => row.querySelector<T>(selector)!;
+
+const readRow = (row: HTMLElement): AdjustmentSelection => ({
+  font: field<HTMLSelectElement>(row, "[data-font]").value,
+  size: Number(field<HTMLInputElement>(row, "[data-size]").value),
+  baseline: Number(field<HTMLInputElement>(row, "[data-baseline]").value),
+  verticalScale: Number(field<HTMLInputElement>(row, "[data-vertical-scale]").value),
+  horizontalScale: Number(field<HTMLInputElement>(row, "[data-horizontal-scale]").value),
+  scaleFromCenter: row.querySelector<HTMLInputElement>("[data-center]")?.checked ?? false,
+  ...(row.hasAttribute("data-special") ? { characters: field<HTMLInputElement>(row, "[data-characters]").value } : {}),
+});
+
+const errorText = (error: unknown) => error instanceof Error ? error.message
+  : error && typeof error === "object" && "message" in error ? String(error.message) : String(error);
+
+export function mountKtavCompose(root: HTMLElement, options: {
+  search: (query: string, source: "catalog" | "local") => Promise<KtavFont[]>;
+  compose: (recipe: Recipe) => Promise<{ font: string }>;
+  onCreated: (path: string) => void;
+}): () => void {
+  let mounted = true;
+  let busy = false;
+  const requests = new WeakMap<HTMLElement, number>();
+  const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+  root.classList.add("ktav-compose");
+  root.innerHTML = `<form data-ktav-compose>
+    <h3>合成フォントを作成</h3>
+    <p>六つの文字種に書体を割り当て、共有ライブラリに保存します。</p>
+    <label class="ktav-compose-family">ファミリー名 <input data-family type="text" required maxlength="255" placeholder="例：灯台 合成"></label>
+    <div data-role-rows>${roles.map(([role, label]) => rowMarkup(label, role)).join("")}</div>
+    <h4>特例文字</h4><div data-special-rows></div>
+    <p><button type="button" data-add-special>特例文字を追加</button></p>
+    <p data-compose-status role="status" aria-live="polite"></p>
+    <p><button type="submit" data-submit>共有ライブラリに作成</button></p>
+  </form>`;
+  const form = root.querySelector<HTMLFormElement>("[data-ktav-compose]")!;
+  const status = field<HTMLElement>(form, "[data-compose-status]");
+  const submit = field<HTMLButtonElement>(form, "[data-submit]");
+
+  function lookup(row: HTMLElement) {
+    const source = field<HTMLSelectElement>(row, "[data-source]").value as "catalog" | "local";
+    const query = field<HTMLInputElement>(row, "[data-query]").value.trim();
+    const key = `${source}\0${query}`;
+    if (row.dataset.loadedKey === key) return;
+    const token = (requests.get(row) ?? 0) + 1;
+    requests.set(row, token);
+    const message = field<HTMLElement>(row, "[data-search-status]");
+    message.dataset.state = "busy";
+    message.textContent = "書体を探しています…";
+    void options.search(query, source).then(fonts => {
+      if (!mounted || !root.contains(row) || requests.get(row) !== token) return;
+      const select = field<HTMLSelectElement>(row, "[data-font]");
+      const old = select.value;
+      const oldLabel = select.selectedOptions[0]?.textContent ?? old;
+      select.replaceChildren(new Option("検索して選択", ""));
+      for (const font of fonts) {
+        const version = font.version ? ` · ${font.version}` : "";
+        select.add(new Option(`${font.family} ${font.style}${version}`, font.id));
+      }
+      if (old && !fonts.some(font => font.id === old)) select.add(new Option(oldLabel, old));
+      select.value = old;
+      row.dataset.loadedKey = key;
+      message.dataset.state = "ready";
+      message.textContent = `${fonts.length} 件の候補`;
+    }).catch(error => {
+      if (mounted && root.contains(row) && requests.get(row) === token) {
+        message.dataset.state = "error";
+        message.textContent = `検索できませんでした：${errorText(error)}`;
+      }
+    });
+  }
+
+  function scheduleLookup(row: HTMLElement) {
+    const old = timers.get(row);
+    if (old) clearTimeout(old);
+    timers.set(row, setTimeout(() => { timers.delete(row); lookup(row); }, 180));
+  }
+
+  const onFocus = (event: FocusEvent) => {
+    const target = event.target as HTMLElement;
+    if (!target.matches("[data-query],[data-font]")) return;
+    const row = target.closest<HTMLElement>(".ktav-compose-row");
+    if (row) lookup(row);
+  };
+  const onInput = (event: Event) => {
+    const target = event.target as HTMLElement;
+    if (!target.matches("[data-query]")) return;
+    const row = target.closest<HTMLElement>(".ktav-compose-row");
+    if (row) scheduleLookup(row);
+  };
+  const onChange = (event: Event) => {
+    const target = event.target as HTMLElement;
+    const row = target.closest<HTMLElement>(".ktav-compose-row");
+    if (!row) return;
+    if (target.matches("[data-source]")) {
+      field<HTMLSelectElement>(row, "[data-font]").value = "";
+      lookup(row);
+    } else if (target.matches("[data-center]")) {
+      const baseline = field<HTMLInputElement>(row, "[data-baseline]");
+      if ((target as HTMLInputElement).checked) baseline.value = "0";
+      baseline.disabled = (target as HTMLInputElement).checked;
+    }
+  };
+  const onClick = (event: MouseEvent) => {
+    const target = event.target as HTMLElement;
+    if (target.closest("[data-add-special]")) {
+      field<HTMLElement>(form, "[data-special-rows]").insertAdjacentHTML("beforeend", rowMarkup("特例文字"));
+    } else {
+      const remove = target.closest("[data-remove-special]");
+      if (!remove) return;
+      const row = remove.closest<HTMLElement>(".ktav-compose-row");
+      if (!row) return;
+      const timer = timers.get(row);
+      if (timer) clearTimeout(timer);
+      timers.delete(row);
+      row.remove();
+    }
+  };
+  const onSubmit = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    try {
+      const selected = Object.fromEntries(roles.map(([role]) =>
+        [role, readRow(field<HTMLElement>(form, `[data-role="${role}"]`))])) as RoleSelections;
+      const special = [...form.querySelectorAll<HTMLElement>("[data-special]")].map(readRow);
+      const recipe = buildRecipe(field<HTMLInputElement>(form, "[data-family]").value, selected, special);
+      busy = true;
+      submit.disabled = true;
+      status.dataset.state = "busy";
+      status.textContent = "合成フォントを作成しています…";
+      void Promise.resolve().then(() => options.compose(recipe)).then(result => {
+        if (!mounted) return;
+        status.dataset.state = "ready";
+        status.textContent = "合成フォントを共有ライブラリに保存しました。";
+        options.onCreated(result.font);
+      }).catch(error => {
+        if (mounted) {
+          status.dataset.state = "error";
+          status.textContent = `作成できませんでした：${errorText(error)}`;
+        }
+      }).finally(() => { if (mounted) { busy = false; submit.disabled = false; } });
+    } catch (error) {
+      status.dataset.state = "error";
+      status.textContent = `入力を確認してください：${errorText(error)}`;
+    }
+  };
+
+  root.addEventListener("focusin", onFocus);
+  root.addEventListener("input", onInput);
+  root.addEventListener("change", onChange);
+  root.addEventListener("click", onClick);
+  form.addEventListener("submit", onSubmit);
+  return () => {
+    mounted = false;
+    for (const timer of timers.values()) clearTimeout(timer);
+    timers.clear();
+    root.removeEventListener("focusin", onFocus);
+    root.removeEventListener("input", onInput);
+    root.removeEventListener("change", onChange);
+    root.removeEventListener("click", onClick);
+    form.removeEventListener("submit", onSubmit);
+    root.classList.remove("ktav-compose");
+    root.replaceChildren();
+  };
+}

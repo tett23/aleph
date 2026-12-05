@@ -6,6 +6,7 @@
 /src-tauri/gen/
 /src-tauri/resources/golem
 /src-tauri/resources/shem
+/src-tauri/resources/ktav
 /src-tauri/resources/licenses/*
 !/src-tauri/resources/licenses/git2/
 /src-tauri/resources/llama.cpp/

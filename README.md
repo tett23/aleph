@@ -61,6 +61,10 @@ Choose “テンプレートワークスペースを開く” to edit your templ
 
 Select a font and type your own sample text to preview it. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
 
+In the Library’s Fonts section, open the catalog to add a font with its license to Shared Assets. Drop a local font onto the Library to import a copy, then find it under Imports.
+
+Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
+
 With page refresh on save enabled, ⌘S refreshes the PDF preview immediately when the saved content changes. Autosave waits for five seconds of idle time and skips rendering if the pages already match.
 
 Changes to a project's Emet files or its root `manifest.toml` and `style.toml` refresh its text and page previews. Aleph also picks up changes saved by another editor, even when the changed file is closed in Aleph. Page refresh follows the same setting and waits for the end of the idle period on external changes.
@@ -96,7 +100,7 @@ In a project's `.gm` sheets, the editor wraps lines with the kinsoku (line-break
 
 In the project's root `style.toml`, press Ctrl+Space or start typing a key or value to see suggestions from Golem. With a compatible Golem, the editor shows composite font display names beside their role names. The editor inserts the role name when you choose a font.
 
-In the settings, each of the Golem and shem rows has “選択” (choose), “再読み込み” (reload) and “デフォルトに戻す” (back to default). After installing a new Golem at the same path, press “再読み込み” to use it without restarting Aleph: the language server connections start again with the new binary. “デフォルトに戻す” clears the path, so Aleph searches the bundled copy, `~/.local/bin`, Homebrew and PATH again.
+In the settings, each of the Golem, shem, and ktav rows has “選択” (choose), “再読み込み” (reload) and “デフォルトに戻す” (back to default). After installing a new Golem at the same path, press “再読み込み” to use it without restarting Aleph: the language server connections start again with the new binary. “デフォルトに戻す” clears the path, so Aleph searches the bundled copy, `~/.local/bin`, Homebrew and PATH again.
 
 Choose the app's appearance under “一般” (General) → “外観” (Appearance) in the settings: “OS に合わせる” (match the OS, the default), “ライト” (light), or “ダーク” (dark). Light and dark stay fixed when the OS appearance changes. The saved choice applies to the main window and to the separate text preview, page preview, and plot windows. Windows opened later use it too, and it is kept after a restart. It changes only the app's colors, not the manuscript, the typesetting colors, or exported PDFs.
 
@@ -155,6 +159,8 @@ Install Node.js (the latest LTS), Rust, and [Golem](https://github.com/tett23/go
 npm ci
 npx tauri dev
 ```
+
+When packaging Aleph for macOS on Apple Silicon, Tauri fetches and verifies ktav. The app includes the ktav executable and its license.
 
 To build the app with golem, shem, llama-server, the default assistant model (Qwen3.5-4B, about 2.7 GB to download), and the Golem manual inside it:
 

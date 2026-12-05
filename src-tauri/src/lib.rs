@@ -15,6 +15,8 @@ mod fsops;
 mod git;
 mod guard;
 mod handout;
+mod ktav_compose;
+mod ktav_library;
 mod llama;
 mod lsp;
 mod mdconvert;
@@ -65,6 +67,7 @@ fn cache_dir(app: &AppHandle) -> R<PathBuf> {
 struct Kept {
     config: std::sync::Mutex<serde_json::Value>,
     dropped: std::sync::Mutex<Vec<PathBuf>>,
+    ktav_dropped: std::sync::Mutex<Vec<PathBuf>>,
 }
 
 fn read_config(app: &AppHandle) -> serde_json::Value {
@@ -416,6 +419,106 @@ async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) ->
         let config = kept.config.lock().map_err(err)?;
         let current = config_paths(&config, "libraryDir").into_iter().next();
         resource_library::add_golem_wasm(&shared, current.as_deref(), &source).map(Some)
+    })
+    .await
+}
+
+fn library_ktav_paths(app: &AppHandle) -> R<(PathBuf, PathBuf)> {
+    let config = kept_config(app);
+    let shared =
+        guard::shared_library(&config).ok_or("先に共有ライブラリのフォルダを設定してください")?;
+    reach(app)?.check(shared, WR)?;
+    let ktav = resolve_tool_path(app, "ktav")?;
+    Ok((shared.to_owned(), ktav))
+}
+
+#[tauri::command]
+async fn library_ktav_search(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    query: String,
+    source: ktav_library::Source,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::search(&shared, &ktav, query, source)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_catalog_update(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::catalog_update(&shared, &ktav)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_copy(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::copy(&shared, &ktav, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_import(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: PathBuf,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let path = {
+            let kept = app.state::<Kept>();
+            let dropped = kept.ktav_dropped.lock().map_err(err)?;
+            ktav_library::approved_font_drop(&path, &dropped)?
+        };
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::import(&shared, &ktav, &path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_compose(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    recipe: ktav_compose::Recipe,
+) -> R<PathBuf> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_compose::compose(&shared, &ktav, recipe)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_recipe(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    source: PathBuf,
+) -> R<ktav_compose::Recipe> {
+    library_window(&window)?;
+    blocking(move || {
+        let config = kept_config(&app);
+        let shared = guard::shared_library(&config).ok_or("共有ライブラリが設定されていません")?;
+        reach(&app)?.check(shared, RD)?;
+        ktav_compose::inspect_recipe(shared, &source)
     })
     .await
 }
@@ -1127,7 +1230,7 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
     .map(Some)
 }
 
-/// Picks the program to use for golem or shem.
+/// Picks an external program from the settings.
 #[tauri::command]
 async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
     let key = guard::binary_key(&name).ok_or_else(|| format!("unknown program {name}"))?;
@@ -1936,6 +2039,10 @@ fn tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
     if name != "golem" && name != "shem" {
         return Err(format!("unknown tool {name}"));
     }
+    resolve_tool_path(app, name)
+}
+
+fn resolve_tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
     let r = roots(app);
     let bin = configured(app, name);
     process::find(name, bin.as_deref(), &process::TOOL_ORDER, &r).ok_or_else(|| {
@@ -2233,13 +2340,24 @@ async fn tool_info(app: AppHandle, name: String) -> R<ToolInfo> {
 }
 
 fn tool_info_now(app: AppHandle, name: String) -> R<ToolInfo> {
-    let bundled = bundled_version(&name);
-    let path = tool_path(&app, &name)?;
+    let path = if name == "ktav" {
+        resolve_tool_path(&app, &name)?
+    } else {
+        tool_path(&app, &name)?
+    };
     let out = process::run(&path, Path::new("/"), &["--version".into()])?;
+    let version = out.stdout.trim();
+    if name == "ktav" && (out.code != 0 || version.is_empty()) {
+        return Err(format!(
+            "ktav の版を確認できません（{}、終了コード {}）",
+            path.display(),
+            out.code
+        ));
+    }
     Ok(ToolInfo {
         path: path.display().to_string(),
-        version: out.stdout.trim().into(),
-        bundled,
+        version: version.into(),
+        bundled: bundled_version(&name),
     })
 }
 
@@ -2322,8 +2440,14 @@ pub fn run_app() {
         .on_window_event(|win, ev| {
             // what the writer drops from Finder may be read while the app runs (docs/adr/0050)
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = ev {
-                if let Ok(mut d) = win.app_handle().state::<Kept>().dropped.lock() {
+                let kept = win.app_handle().state::<Kept>();
+                if let Ok(mut d) = kept.dropped.lock() {
                     d.extend(paths.iter().cloned());
+                }
+                if matches!(win.label(), "main" | "library") {
+                    if let Ok(mut dropped) = kept.ktav_dropped.lock() {
+                        dropped.extend(paths.iter().cloned());
+                    }
                 }
             }
             if matches!(
@@ -2371,6 +2495,12 @@ pub fn run_app() {
             library_register_template,
             library_create_from_template,
             library_add_golem_wasm,
+            library_ktav_search,
+            library_ktav_catalog_update,
+            library_ktav_copy,
+            library_ktav_import,
+            library_ktav_compose,
+            library_ktav_recipe,
             library_font_licenses,
             library_plan,
             library_apply,

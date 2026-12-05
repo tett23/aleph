@@ -39,9 +39,9 @@ test("ADR 0147 I1, I2: only stopped LSP status explains the existing recovery co
     fixture.__statusLsp.state = "stopped";
     const stopped = status(store.get());
     assert.match(stopped, /LSP 停止/);
-    for (const label of ["title=", "設定", "Golem と shem", "Golem", "再読み込み", "選択"]) assert.ok(stopped.includes(label), label);
+    for (const label of ["title=", "設定", "Golem・shem・ktav", "Golem", "再読み込み", "選択"]) assert.ok(stopped.includes(label), label);
     fixture.__statusLsp.state = "failed";
-    assert.match(status(store.get()), /title="設定 → Golem と shem/);
+    assert.match(status(store.get()), /title="設定 → Golem・shem・ktav/);
     assert.equal(fixture.__statusLsp.starts, 1);
   } finally {
     delete fixture.__statusLsp;
