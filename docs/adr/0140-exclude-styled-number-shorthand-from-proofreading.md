@@ -1,6 +1,6 @@
 # ADR 0140: 表記名付きの数の糖衣構文を校正から除く
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

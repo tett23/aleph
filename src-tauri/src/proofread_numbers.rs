@@ -129,8 +129,7 @@ fn scan_line(
             if suffix[body_end..].starts_with(b"##") {
                 let body = &suffix[2..body_end];
                 if !matches!(context, Some(Context::Prose { code: true }))
-                    && (body.len() == 1 || body[0] != b'0')
-                    && body.iter().all(u8::is_ascii_digit)
+                    && valid_number_body(body)
                 {
                     let from = previous_offset + line[previous_end..index].encode_utf16().count();
                     let to = from + body_end + 2;
@@ -210,6 +209,30 @@ fn number_body_end(bytes: &[u8]) -> usize {
         .unwrap_or(bytes.len())
 }
 
+fn valid_number_body(body: &[u8]) -> bool {
+    let mut parts = body.splitn(2, |&byte| byte == b':');
+    let mut decimal = parts
+        .next()
+        .unwrap_or_default()
+        .splitn(2, |&byte| byte == b'.');
+    let whole = decimal.next().unwrap_or_default();
+    let digits = |bytes: &[u8]| !bytes.is_empty() && bytes.iter().all(u8::is_ascii_digit);
+
+    digits(whole)
+        && (whole.len() == 1 || !whole.starts_with(b"0"))
+        && decimal.next().is_none_or(digits)
+        && parts.next().is_none_or(valid_style_name)
+}
+
+fn valid_style_name(bytes: &[u8]) -> bool {
+    bytes.split_first().is_some_and(|(first, rest)| {
+        first.is_ascii_lowercase()
+            && rest
+                .iter()
+                .all(|&byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,6 +280,55 @@ mod tests {
         let source = "- item\n  ```rs\n  ##1##\n  ```still-in-code\n  ##2##\n  ```\n  ##3##\n\
                       [style \"code\": ##4##] [style \"co\\de\": ##5##] [style coder: ##6##]";
         assert_eq!(inside(source), ["##3##", "##6##"]);
+    }
+
+    #[test]
+    fn adr0140_i1_valid_styled_and_decimal_numbers() {
+        let source = "##3:tcy####0.1##、##1.2:kanji-digits##、##0.10:custom-9##。";
+        assert_eq!(
+            inside(source),
+            [
+                "##3:tcy##",
+                "##0.1##",
+                "##1.2:kanji-digits##",
+                "##0.10:custom-9##"
+            ]
+        );
+        let context = "[number-text ##1:tcy##] [code: ##2:tcy##]\n\
+                       [strong: ##3:tcy##|##4:custom-9##] %% ##5:tcy## %%";
+        assert_eq!(inside(context), ["##3:tcy##", "##4:custom-9##"]);
+    }
+
+    #[test]
+    fn adr0140_i1_i2_prose_slot_utf16_offsets() {
+        let text = "🦊\n[strong: 𠮷見れる##3:tcy##食べれる😀##0.10:tcy##]";
+        assert_eq!(
+            ranges(text),
+            [Range { from: 17, to: 26 }, Range { from: 32, to: 44 }]
+        );
+    }
+
+    #[test]
+    fn adr0140_i3_escaped_and_malformed_shorthand_stays_outside_exclusions() {
+        for invalid in [
+            r"\##3:tcy##",
+            "##3:tcy",
+            "##3:##",
+            "##3::tcy##",
+            "##3: tcy##",
+            "##3:Tcy##",
+            "##3:9tcy##",
+            "##3:t_cy##",
+            "##3:tcy-９##",
+            "##00.1:tcy##",
+            "##1.##",
+            "##1.２##",
+            "##1.2.3##",
+            "##-3:tcy##",
+        ] {
+            assert!(ranges(invalid).is_empty(), "{invalid}");
+        }
+        assert_eq!(inside("##3:####4:tcy##"), ["##4:tcy##"]);
     }
 
     #[test]

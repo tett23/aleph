@@ -1,6 +1,6 @@
 # ADR 0123: Golem の数の糖衣構文を文章の検査から除く
 
-Status: accepted
+Status: superseded [{"part":"実装すること","by":["docs/adr/0140-exclude-styled-number-shorthand-from-proofreading.md"],"kind":"supplement","note":"表記名と小数を含む数の糖衣構文の除外"}]
 
 ## 文脈
 

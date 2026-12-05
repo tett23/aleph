@@ -38,6 +38,22 @@ test("ADR 0123 I1/ADR 0123 I2: number ranges separate the prose and retain UTF-1
   ]);
 });
 
+test("ADR 0140 A1: only the surrounding prose is checked in a Golem prose slot", () => {
+  const shorthand = "##3:tcy##";
+  const src = `[strong: 𠮷見れる wrold${shorthand}teh 食べれる]`;
+  const from = src.indexOf(shorthand);
+  const prose = segments("gm", src, [{ from, to: from + shorthand.length }]);
+  assert.deepEqual(checkText("gm", src, all, { prose }).map(d => [d.from, src.slice(d.from, d.to)]), [
+    [src.indexOf("見れる"), "見れる"], [src.indexOf("食べれる"), "食べれる"],
+  ]);
+  const words = englishWords(prose, src);
+  const asked = toAsk(words.map(w => w.word), new Map());
+  assert.deepEqual(asked, ["wrold", "teh"]);
+  assert.deepEqual(spellDiags(words, new Set(asked), []).map(d => [d.from, src.slice(d.from, d.to)]), [
+    [src.indexOf("wrold"), "wrold"], [src.indexOf("teh"), "teh"],
+  ]);
+});
+
 test("ADR 0123 I3: the Rust Golem ranges do not change Markdown or plain text", () => {
   for (const kind of ["md", "txt"]) {
     assert.deepEqual(segments(kind, "x##1##y", [{ from: 1, to: 6 }]), [{ from: 0, to: 7 }]);
