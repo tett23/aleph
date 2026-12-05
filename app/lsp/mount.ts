@@ -223,24 +223,39 @@ const readyClient = (path: string) => {
 
 /** Formats a sheet in its editor as one change (undone by one ⌘Z); returns whether anything changed. */
 export const format = async (ctx: Ctx, doc: Doc, duringSave = false): Promise<boolean | null | "skipped"> => {
-  const view = views.get(doc.path);
+  const editor = ctx.editors.get(doc.path);
+  const view = editor?.edit;
   const c = readyClient(doc.path);
-  if (view && c) {
-    flush(doc.path);
-    const before = view.core.text();
+  if (editor && c && (view || editor.applySymbolChanges)) {
+    if (editor.composing?.()) return false;
+    flushLatest(ctx, doc.path);
+    const before = editor.text();
+    const revision = editor.revision?.();
+    const state = synced.get(doc.path);
+    const version = state?.version;
     const edits = await c.request<TextEdit[] | null>("textDocument/formatting", { textDocument: { uri: uriOf(doc.path) }, options: { tabSize: 2, insertSpaces: true } }).catch(() => null);
     if (edits === null) return null;
-    if (view.core.text() !== before) return false; // typed while waiting: the edits no longer fit
+    if (ctx.editors.get(doc.path) !== editor || editor.text() !== before || editor.composing?.()
+      || editor.revision?.() !== revision || synced.get(doc.path) !== state || state?.version !== version
+      || readyClient(doc.path) !== c) return false;
     const changes = editsToChanges(before, edits);
-    if (changes.length) view.apply(changes, "format");
+    if (changes.length && view) view.apply(changes, "format");
+    else if (changes.length && !editor.applySymbolChanges?.(changes)) return false;
     return changes.length > 0;
   }
   // without the server: golem fmt on the saved file, read back into the editor
   if (!doc.project) return null;
   const project = doc.project;
+  const beforeEditor = ctx.editors.get(doc.path);
+  if (beforeEditor?.composing?.()) return false;
+  const beforeText = beforeEditor?.text();
+  const beforeRevision = beforeEditor?.revision?.();
+  const unchanged = () => ctx.editors.get(doc.path) === beforeEditor && !beforeEditor?.composing?.()
+    && beforeEditor?.text() === beforeText && beforeEditor?.revision?.() === beforeRevision;
   return withPreviewInputFormatting(doc.path, async () => {
     const written = await ctx.save([doc.path], { explicit: true, pageSave: "intermediate" });
     if (!written.has(doc.path)) return "skipped";
+    if (!unchanged()) return false;
     // not while a build reads the project (docs/adr/0062)
     const out = await withBuildDir(project, () => golem(ctx, project, ["fmt", argPath(rel(project, doc.path))])).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
     if (out.code !== 0) {
@@ -252,15 +267,16 @@ export const format = async (ctx: Ctx, doc: Doc, duringSave = false): Promise<bo
       return null;
     }
     const text = await api.readText(doc.path);
+    if (!unchanged()) return false;
     const ed = ctx.editors.get(doc.path);
     const current = ed?.text() ?? doc.text;
-    if (text !== current) ed?.setText(text);
+    if (text !== current) (ed?.fromOutside ?? ed?.setText)?.(text);
     ctx.store.dispatch({ type: "saved", path: doc.path, text, beforeFormat: doc.saved, pageSave: duringSave ? "intermediate" : undefined });
     return text !== current;
   });
 };
 
-const formatNow = async (ctx: Ctx, doc: Doc, duringSave = false) => {
+export const formatNow = async (ctx: Ctx, doc: Doc, duringSave = false) => {
   const r = await format(ctx, doc, duringSave);
   if (r === "skipped") return false;
   if (r !== null) ctx.toast(r ? "整形しました" : "変更はありません");
@@ -653,7 +669,10 @@ export const mountLsp = (ctx: Ctx) => {
     const c = clients.get(d.project!);
     const st = c?.state() ?? "failed";
     const label = { starting: "LSP 起動中", ready: "LSP", failed: "LSP 停止", stopped: "LSP 停止" }[st];
-    return `<span class="${st === "ready" ? "ok" : st === "starting" ? "" : "ng"}">● ${label}</span>`;
+    const recovery = st === "failed" || st === "stopped"
+      ? ' title="設定 → Golem と shem → Golem の行の「再読み込み」を押してください。Golem が見つからない場合は「選択」でバイナリを指定してください。"'
+      : "";
+    return `<span class="${st === "ready" ? "ok" : st === "starting" ? "" : "ng"}"${recovery}>● ${label}</span>`;
   });
   ctx.settings.push({
     id: "lsp",

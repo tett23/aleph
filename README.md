@@ -102,6 +102,14 @@ Golem also provides completion, hover, and symbol operations for supported names
 In a production build or a development build with the Canvas engine, switch between the standard editor and Canvas under Settings → Editor. The switch preserves unsaved text and starts a new undo history.
 In Settings, drop-down selectors and numeric fields use the same control height.
 
+In Canvas, horizontal text and line numbers use the same left margin as the standard editor.
+Selecting text outlines its other exact matches in the same sheet, up to 10,000.
+Japanese conversion appears inline with the editor font and uses the system candidate controls.
+Click outside a context menu to close it and continue at the clicked position.
+
+To format the open Golem or Emet sheet in Canvas, choose “整形” (Format) from the toolbar’s “…” menu or the command palette, or press Option-Shift-F.
+If the status bar shows “LSP 停止” (LSP stopped), hover over it for the steps to reload Golem.
+
 When the Japanese input method uses Escape to cancel conversion, that press cancels only the conversion.
 For example, you can continue typing the name of a new sheet in the same dialog.
 A separate press of Escape after conversion ends performs the usual action.

@@ -11,6 +11,7 @@ import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
 import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
+import { dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { estimatePageBreaks } from "../../gm.ts";
 import { resolve } from "../../path.ts";
 import { separatorOf } from "../../separator.ts";
@@ -216,6 +217,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
     applySymbolChanges,
+    revision: () => mounted?.revision(),
+    fromOutside(next) {
+      if (!mounted || mounted.composing() || next === mounted.text()) return;
+      mounted.applyEdit({ from: 0, to: mounted.text().length, insert: next }, mounted.revision());
+    },
     composing: () => mounted?.composing() ?? false,
     caret(): At {
       const offset = mounted?.selection().head ?? pendingCaret ?? 0;
@@ -287,12 +293,13 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         return symbolHoverAt(ctx, doc.path, text, { line: line.number - 1, character: at - line.from });
       },
       onChange(next) { changed(next); ctx.store.dispatch({ type: "edit", path: doc.path, text: next }); },
-      onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); },
+      onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); keyContextChanged(ctx, true); },
       onCaret(offset) {
         const line = documentText.lineAt(offset);
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
       },
       onSave() { void ctx.save([doc.path], { explicit: true }); },
+      onKey: event => dispatchKey(ctx, event, true),
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),

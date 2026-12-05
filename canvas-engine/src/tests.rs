@@ -274,3 +274,47 @@ fn adr0126_i8_character_movement_respects_grapheme_and_crlf_boundaries() {
         assert_eq!(editor.step_character(pair[1], false), pair[0]);
     }
 }
+
+#[test]
+fn adr0142_i1_i2_horizontal_layout_geometry_uses_one_centered_origin() {
+    for large in [false, true] {
+        let mut editor = Editor::new("abcdef\n".repeat(if large { 40_000 } else { 1 }));
+        assert_eq!(editor.uses_virtual_layout(), large);
+        editor.options = serde_json::from_value(serde_json::json!({
+            "vertical": false,
+            "inline_limit": 160.0,
+            "strict": true,
+            "hanging": false,
+            "font_size": 20.0,
+            "line_step": 28.0,
+            "horizontal_reference_width": 760.0
+        }))
+        .unwrap();
+        editor.select(Selection { anchor: 0, head: 2 });
+        for (width, origin) in [(600.0, 64.0), (760.0, 64.0), (1200.0, 284.0)] {
+            let port = Viewport {
+                x: 0.0,
+                y: 0.0,
+                width,
+                height: 200.0,
+                affinity: None,
+                overlay_only: false,
+                from_right: None,
+            };
+            let frame = editor.frame(port);
+            let start = frame.lines[0].stops[0];
+            let stop = frame.lines[0].stops[2];
+            assert_eq!(start.x, origin, "{width}px viewport, large={large}");
+            assert_eq!(frame.width, width);
+            assert_eq!(frame.caret.unwrap().x, stop.x);
+            let displayed = serde_json::to_value(frame).unwrap();
+            assert_eq!(displayed["lines"][0]["x"], origin);
+            assert_eq!(displayed["lines"][0]["glyphs"][0]["x"], origin);
+            assert_eq!(displayed["selectionRects"][0]["x"], origin);
+            assert_eq!(displayed["selectionRects"][0]["width"], stop.x - origin);
+            assert_eq!(editor.hit(start.x, start.y, width), 0);
+            assert_eq!(editor.hit(stop.x, stop.y, width), 2);
+            assert_eq!(editor.point_at_offset(2, port).unwrap().x, stop.x);
+        }
+    }
+}

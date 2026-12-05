@@ -86,6 +86,7 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
   };
   const close = () => {
     m.remove();
+    if (context) document.removeEventListener("pointerdown", onOutsidePress, { capture: true });
     document.removeEventListener("mouseup", onOutsidePress, { capture: true });
     window.removeEventListener("resize", place);
     viewport?.removeEventListener("resize", place);
@@ -136,6 +137,7 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
     });
     focusable[0]?.focus({ preventScroll: true });
   }
+  if (context) document.addEventListener("pointerdown", onOutsidePress, { capture: true });
   document.addEventListener("mouseup", onOutsidePress, { capture: true });
   window.addEventListener("resize", place);
   viewport?.addEventListener("resize", place);

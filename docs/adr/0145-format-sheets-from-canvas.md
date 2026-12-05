@@ -1,6 +1,6 @@
 # ADR 0145: Canvas からシートを整形する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

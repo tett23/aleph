@@ -1,6 +1,6 @@
 # ADR 0146: Canvas の IME 変換を本文の中に表示する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

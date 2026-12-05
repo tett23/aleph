@@ -1,6 +1,6 @@
 # ADR 0144: Canvas で選択文字列の一致箇所を表示する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0143: コンテキストメニューを外側のクリックで閉じる
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0147: LSP 停止の表示に復帰手順を添える
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

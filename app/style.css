@@ -148,13 +148,13 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .welcome { margin: auto; text-align: center; color: var(--text-2); line-height: 2; }
 .welcome img { width: 96px; margin-bottom: 8px; }
 /* the editor (docs/adr/0019): one view for horizontal and vertical writing; logical properties put the gutter left of each line, or above it */
-.ed { position: relative; --fs: var(--fs-body); --elh: var(--lh); --gw: 64px; height: 100%; font: var(--fs)/var(--elh) var(--body); color: var(--text); }
+.ed { position: relative; --fs: var(--fs-body); --elh: var(--lh); --gw: 64px; --ed-horizontal-reference-width: 760px; height: 100%; font: var(--fs)/var(--elh) var(--body); color: var(--text); }
 .ed.code { --fs: var(--fs-code); --elh: 1.65; font-family: var(--mono); }
 .ed.vertical { --gw: 46px; }
 .ed-scroll { height: 100%; overflow: auto; }
 /* the width is the block size in vertical-rl: fixed to the pane, so the editor scrolls (from the right) instead of growing */
 .ed.vertical .ed-scroll { writing-mode: vertical-rl; width: 100%; }
-.ed-content { outline: none; caret-color: var(--text); white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; line-height: var(--elh); box-sizing: content-box; max-inline-size: calc(var(--chars) * 1em + 2px); margin-inline-start: max(var(--gw), calc((100% - 760px) / 2 + var(--gw))); padding-block: 24px 40vh; padding-inline-end: 24px; }
+.ed-content { outline: none; caret-color: var(--text); white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; line-height: var(--elh); box-sizing: content-box; max-inline-size: calc(var(--chars) * 1em + 2px); margin-inline-start: max(var(--gw), calc((100% - var(--ed-horizontal-reference-width)) / 2 + var(--gw))); padding-block: 24px 40vh; padding-inline-end: 24px; }
 .ed.vertical .ed-content { margin-inline-start: var(--gw); padding-block: 24px 30vw; letter-spacing: 0; }
 /* hung 。．、， need room past the line end (docs/adr/0090) */
 .ed.hang .ed-content { padding-inline-end: max(24px, 1.5em); }

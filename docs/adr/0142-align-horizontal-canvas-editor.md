@@ -1,6 +1,6 @@
 # ADR 0142: 横書きの Canvas エディタをタブ中央に配置する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 
