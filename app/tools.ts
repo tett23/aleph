@@ -20,6 +20,25 @@ const infoHtml = (i: ToolInfo) => {
 const errorHtml = (error: unknown) => `<span class="ng">${esc(String(error))}</span>`;
 const info = (name: ConfigurableTool) => api.toolInfo(name).then(infoHtml, errorHtml);
 
+const cacheSize = (bytes: number): string => {
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  const unit = bytes === 0 ? 0 : Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 1 }).format(bytes / 1024 ** unit)} ${units[unit]}`;
+};
+
+const fontCache = async (): Promise<string> => {
+  try {
+    const bytes = await api.fontCacheSize();
+    const detail = bytes === null
+      ? "共有ライブラリのフォルダを設定してください。"
+      : `現在の容量 ${cacheSize(bytes)}<br>見本用フォントとカタログから再取得できるファイル`;
+    return item("フォントキャッシュ", detail,
+      `<button class="btn" type="button" data-clear-font-cache${bytes ? "" : " disabled"}>キャッシュを削除</button>`);
+  } catch (error) {
+    return item("フォントキャッシュ", errorHtml(error), "");
+  }
+};
+
 export const TOOL_SETTINGS_LABEL = "Golem・shem・ktav・Sofel";
 const PROGRAM = { golemPath: "golem", shemPath: "shem", ktavPath: "ktav", sofelPath: "sofel" } as const;
 type Key = keyof typeof PROGRAM;
@@ -58,8 +77,21 @@ export const mountTools = (ctx: Ctx) => {
       item("Golem のバイナリ", `${await info("golem")}<br>空なら、同梱のもの、~/.local/bin、Homebrew、PATH の順に探す`, `<div class="binctl"><input class="field" data-path="golemPath" value="${esc(c.config.golemPath)}" placeholder="同梱">${buttons("golemPath", c.config.golemPath)}</div>`) +
       item("shem のバイナリ", `${await info("shem")}<br>ページのプレビューで PDF を PNG にする`, `<div class="binctl"><input class="field" data-path="shemPath" value="${esc(c.config.shemPath)}" placeholder="同梱">${buttons("shemPath", c.config.shemPath)}</div>`) +
       item("ktav のバイナリ", `<span data-binary-info>${await info("ktav")}</span><br>フォントとライセンスを管理する`, `<div class="binctl"><input class="field" data-path="ktavPath" value="${esc(c.config.ktavPath)}" placeholder="既定の検索順">${buttons("ktavPath", c.config.ktavPath)}</div>`) +
-      item("Sofel のバイナリ", `<span data-binary-info>${await info("sofel")}</span><br>フォント見本を描画する`, `<div class="binctl"><input class="field" data-path="sofelPath" value="${esc(c.config.sofelPath)}" placeholder="既定の検索順">${buttons("sofelPath", c.config.sofelPath)}</div>`),
+      item("Sofel のバイナリ", `<span data-binary-info>${await info("sofel")}</span><br>フォント見本を描画する`, `<div class="binctl"><input class="field" data-path="sofelPath" value="${esc(c.config.sofelPath)}" placeholder="既定の検索順">${buttons("sofelPath", c.config.sofelPath)}</div>`) +
+      await fontCache(),
     onClick: async (el, c) => {
+      const clear = el.closest<HTMLButtonElement>("[data-clear-font-cache]");
+      if (clear) {
+        if (clear.disabled) return false;
+        clear.disabled = true;
+        try {
+          await api.clearFontCache();
+          void c.notify({ message: "フォントキャッシュを削除しました。", level: "info" });
+        } catch (error) {
+          void c.notify({ message: String(error), level: "error", sticky: true });
+        }
+        return true;
+      }
       const reloaded = el.closest<HTMLElement>("[data-reload]")?.dataset.reload as Key | undefined;
       if (reloaded) {
         const infoOnly = reloaded === "ktavPath" || reloaded === "sofelPath";

@@ -61,7 +61,7 @@ Choose “テンプレートワークスペースを開く” to edit your templ
 
 Select a font and type your own sample text to preview it. Sofel draws the sample in the Library and the project’s font specimen tabs. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
 
-In the Library’s Fonts section, open the catalog to download a font for preview. Edit the labeled sample field above the preview to see Sofel render your own text. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md) Choose Add to Shared Assets to copy it with its license. The Shared Assets font list shows fonts in the shared library. Drop a local font onto the Library to import a copy, then find it under Imports.
+In the Library’s Fonts section, open the catalog to download a font for preview and edit the sample text. Open “フォント情報” to check the version, enable or disable OpenType features, or try the available font styles and variable axes. Select “gm” to render Golem markup on macOS. Choose “共有アセットに追加” to copy a catalog font with its license. To import local fonts, drop multiple files or ZIP archives into the Library or select them in the file picker, then find the copies under “取り込み”. The administration screen shows the font cache size and lets you clear it.
 
 Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
 

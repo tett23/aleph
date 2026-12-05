@@ -36,10 +36,13 @@ const calls: Render[] = [];
 let finishOld: ((result: string[]) => void) | undefined;
 Object.assign(window, {__TAURI_INTERNALS__: {
   invoke: (command: string, args: Render) => {
+    if (command === "inspect_font_specimen") return Promise.resolve({axes: []});
     if (command !== "render_font_specimen") throw new Error(command);
     calls.push(args);
     if (actual && calls.length === 1) return Promise.resolve([actual.pgm]);
-    if (args.text === "遅い") return new Promise(resolve => { finishOld = resolve; });
+    if (args.text === "遅い" && args.path === files[0].path) {
+      return new Promise(resolve => { finishOld = resolve; });
+    }
     return Promise.resolve(args.text.split("\n").map((line, i) => line ? pixels(1500, i ? 128 : 0) : null));
   },
 }});
@@ -49,16 +52,25 @@ const files = [
   {id: "next", family: "Next", style: "Regular", version: "2", path: "/specimens/Next.ttc", face: 3},
 ];
 async function run() {
+  const cached = new Set<string>();
   const catalog = mountKtavCatalog(root, "catalog", {
     search: async () => ({fonts: files, catalog_available: true}),
     update: async () => "1",
     add: async () => ({font: ""}),
-    specimen: async id => files.find(font => font.id === id)!,
+    specimen: async id => {
+      cached.add(id);
+      return files.find(font => font.id === id)!;
+    },
+    row: async id => cached.has(id) ? {state: "cached", image: pixels(100, 0)} : {},
   });
   await until(() => find("[data-ktav-font='0']"));
   click("[data-ktav-font='0']");
   click("[data-ktav-specimen]");
   await until(() => preview()?.querySelector("canvas"));
+  const cachedRow = () => find("[data-ktav-font='0']");
+  await until(() => cachedRow()?.querySelector("canvas"));
+  check("A new download immediately refreshes its family drawing and status",
+    cachedRow()?.querySelector("[data-ktav-row-status]")?.getAttribute("aria-label") === "見本取得済み");
   const edit = (text: string, inputType = "insertText") => {
     sample().value = text;
     sample().dispatchEvent(new InputEvent("input", {bubbles: true, inputType}));
@@ -116,8 +128,18 @@ async function run() {
   check("ADR 0164 I1: switching selection removes the old specimen", !preview());
   click("[data-ktav-specimen]");
   await until(() => sample());
-  edit("確定\n", "insertCompositionText");
   await until(() => preview().querySelector("canvas"));
+  const beforeComposition = calls.length;
+  sample().dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true}));
+  edit("かくてい", "insertCompositionText");
+  await wait(1050);
+  check("Composition does not send intermediate text to Sofel", calls.length === beforeComposition);
+  sample().value = "確定\n";
+  sample().dispatchEvent(new CompositionEvent("compositionend", {bubbles: true, data: "確定"}));
+  await wait(100);
+  check("The previous Canvas stays visible while the confirmed sample is waiting",
+    calls.length === beforeComposition && Boolean(preview().querySelector("canvas")));
+  await until(() => preview().getAttribute("aria-label") === "確定\n");
   finishOld!([pixels(10, 0)]);
   await wait(30);
   check("ADR 0164 I1: only the current edition paints", calls.at(-1)?.path === files[1].path

@@ -22,7 +22,8 @@
 .resource-library button:hover:not(:disabled) { background: var(--hover); }
 .resource-library button:disabled { opacity: .5; }
 .resource-library button:focus-visible,.resource-library select:focus-visible,.resource-library textarea:focus-visible,
-.resource-library input[type=search]:focus-visible,.ktav-catalog-specimen textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.resource-library input[type=search]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.resource-library .ktav-catalog-specimen textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .resource-library-head { flex: none; padding: 15px 18px 0; }
 .resource-library-folder {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
@@ -89,6 +90,7 @@
 .resource-library-foot:has(> :not([hidden])) { border-top: 1px solid var(--border); }
 .resource-library-drop {
   box-sizing: border-box; display: grid; place-items: center; min-height: 68px; margin: 8px 18px;
+  gap: 6px;
   padding: 8px 12px; text-align: center; border: 1px dashed var(--border); border-radius: 6px;
   color: var(--text-2); background: var(--bg-2);
 }
@@ -146,9 +148,22 @@
 .resource-library .ktav-font-row { width: 100%; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 .ktav-font-row>* { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ktav-font-row[aria-pressed=true] { background: var(--sel); box-shadow: inset 2px 0 var(--accent); }
+.resource-library .ktav-font-row:disabled { background: var(--bg-2); color: var(--text-2); opacity: 1; }
+.ktav-font-row small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ktav-family { display: flex; align-items: center; gap: 7px; }
+.ktav-family [data-ktav-family] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ktav-family canvas { display: block; }
+.ktav-family [data-ktav-row-status] { color: var(--text-2); }
+.theme-dark .ktav-family canvas { filter: invert(1); }
 [data-ktav-status] { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 660px) {
   .ktav-font-layout { grid-template-columns: 1fr; }
   .ktav-font-detail { border-left: 0; border-top: 1px solid var(--border); }
   .ktav-search { flex-wrap: wrap; }
 }
+
+.ktav-font-controls { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ktav-font-controls > summary { cursor: pointer; }
+.ktav-font-controls details { margin: 8px 0; }
+.ktav-feature-options { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.ktav-font-controls [data-ktav-axes] label { display: flex; align-items: center; gap: 8px; }

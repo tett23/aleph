@@ -73,6 +73,22 @@ test("ADR 0153: tools settings", async t => {
       assert.deepEqual(set.mock.calls.map(call => call.arguments), [["sofel", ""]]);
       assert.equal(saves, 2);
     });
+
+    await t.test("ADR 0171 A1: settings show and refresh the current font cache size", async t => {
+      let bytes = 1536;
+      t.mock.method(api, "toolInfo", async () => ({ path: "/bin/tool", version: "1", bundled: "" }));
+      t.mock.method(api, "fontCacheSize", async () => bytes);
+      const clear = t.mock.method(api, "clearFontCache", async () => (bytes = 0));
+      const ctx = { settings: [], config: normalize({}), notify() {} } as unknown as Ctx;
+      mountTools(ctx);
+      assert.match(await ctx.settings[0].render(ctx), /1\.5 KiB/);
+      const button = { disabled: false };
+      const target = { closest: (selector: string) => selector === "[data-clear-font-cache]" ? button : null } as unknown as HTMLElement;
+      assert.equal(await ctx.settings[0].onClick?.(target, ctx), true);
+      assert.equal(clear.mock.calls.length, 1);
+      assert.match(await ctx.settings[0].render(ctx), /0 B/);
+      assert.match(await ctx.settings[0].render(ctx), /data-clear-font-cache disabled/);
+    });
   } finally {
     await server.close();
   }

@@ -58,6 +58,8 @@ export const api = {
   /** The English words spelled wrong, by macOS (docs/adr/0030). */
   spellCheck: (words: string[]) => invoke<string[]>("spell_check", { words }),
   libraryNeedsSharedFolder: () => invoke<boolean>("library_needs_shared_folder"),
+  fontCacheSize: () => invoke<number | null>("library_font_cache_size"),
+  clearFontCache: () => invoke<number>("library_font_cache_clear"),
   prepareTemplateWorkspace: () => invoke<string>("library_prepare_template_workspace"),
   proofreadNumberRanges: (text: string) => invoke<{ from: number; to: number }[]>("proofread_number_ranges", { text }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),

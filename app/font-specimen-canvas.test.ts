@@ -140,3 +140,30 @@ test("ADR 0159 I2: concurrent tabs limit CLI requests and skip a superseded queu
   calls.get("first")!.resolve([]);
   calls.get("latest")!.resolve([]);
 });
+
+test("ADR 0166 I1, I2, I3: delayed edits wait and composition cancels stale work", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const requests: string[] = [];
+  const frames: SpecimenFrame[] = [];
+  const old = deferred<Array<string | null>>();
+  const renderer = createSpecimenRenderer(text => {
+    requests.push(text);
+    return text === "old" ? old.promise : Promise.resolve([sample]);
+  }, frame => frames.push(frame), 0);
+  t.after(renderer.destroy);
+  const pending = renderer.draw("old");
+  renderer.cancel();
+  old.resolve([sample]);
+  await pending;
+  const before = frames.length;
+  renderer.draw("古い編集", 1000);
+  t.mock.timers.tick(700);
+  renderer.draw("最新", 1000);
+  t.mock.timers.tick(999);
+  assert.deepEqual(requests, ["old"]);
+  assert.equal(frames.length, before);
+  t.mock.timers.tick(1);
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, ["old", "最新"]);
+  assert.equal(frames.at(-1)?.kind, "ready");
+});

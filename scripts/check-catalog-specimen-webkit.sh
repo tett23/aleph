@@ -62,6 +62,7 @@ configuration.userContentController.add(probe, name: "report")
 configuration.userContentController.add(probe, name: "tab")
 let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
 window.contentView = web
+app.activate(ignoringOtherApps: true)
 window.makeKeyAndOrderFront(nil)
 window.makeFirstResponder(web)
 let fixture = URL(fileURLWithPath: CommandLine.arguments[1])

@@ -1,6 +1,8 @@
 // Aleph ADR 0159 prototype. Each rendered line arrives as a binary PGM.
 import { invoke } from "@tauri-apps/api/core";
 
+export type SpecimenControls = { features?: Record<string, boolean>; variations?: Record<string, number> };
+
 type SpecimenLine = { width: number; height: number; gray: Uint8Array };
 export type SpecimenFrame =
   | { kind: "busy" | "empty" }
@@ -64,8 +66,13 @@ export function createSpecimenRenderer(
   let generation = 0;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    generation++;
+    clearTimeout(timer);
+  };
   return {
-    draw(text: string) {
+    cancel,
+    draw(text: string, wait = delayMs) {
       if (stopped) return;
       const frame = ++generation;
       clearTimeout(timer);
@@ -73,9 +80,9 @@ export function createSpecimenRenderer(
         present({ kind: "empty" });
         return;
       }
-      present({ kind: "busy" });
       const render = async () => {
         if (generation !== frame) return;
+        present({ kind: "busy" });
         try {
           const result = await request(text);
           if (generation !== frame) return;
@@ -85,31 +92,39 @@ export function createSpecimenRenderer(
           if (generation === frame) present({ kind: "failed", message: error instanceof Error ? error.message : String(error) });
         }
       };
-      if (delayMs === 0) return enqueueRender(render);
-      timer = setTimeout(() => void enqueueRender(render), delayMs);
+      if (wait === 0) return enqueueRender(render);
+      timer = setTimeout(() => void enqueueRender(render), wait);
     },
     destroy() {
       stopped = true;
-      generation++;
-      clearTimeout(timer);
+      cancel();
     },
   };
 }
 
-export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path: string, size: number, face?: number) {
+export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path: string, size: number, face?: number,
+  options: {request?: (text: string, ppem: number, controls?: SpecimenControls) => Promise<(string | null)[]>} = {}) {
   const doc = root.ownerDocument;
   const ppem = Math.min(128, Math.max(1, Math.round(size * (doc.defaultView?.devicePixelRatio || 1))));
   const ratio = ppem / size;
   root.classList.add("sofel-specimen");
   root.setAttribute("role", "img");
+  let controls: SpecimenControls | undefined;
+  let renderingText = "";
   const renderer = createSpecimenRenderer(
-    text => invoke<(string | null)[]>("render_font_specimen", face === undefined ? { path, text, ppem } : { path, text, ppem, face }),
+    text => {
+      renderingText = text;
+      return options.request?.(text, ppem, controls)
+        ?? invoke<(string | null)[]>("render_font_specimen", { path, text, ppem, ...(face === undefined ? {} : { face }), ...(controls === undefined ? {} : { controls }) });
+    },
     frame => {
-      root.replaceChildren();
+      if (frame.kind !== "busy") root.replaceChildren();
       status.hidden = frame.kind !== "busy" && frame.kind !== "failed";
       if (frame.kind === "busy") status.textContent = "フォント見本を描画しています…";
       if (frame.kind === "failed") status.textContent = "フォント見本を描画できませんでした。 " + frame.message;
+      if (frame.kind === "empty" || frame.kind === "failed") root.setAttribute("aria-label", "");
       if (frame.kind !== "ready") return;
+      root.setAttribute("aria-label", renderingText);
       const rows = doc.createDocumentFragment();
       for (const line of frame.lines) {
         const row = doc.createElement("div");
@@ -134,10 +149,14 @@ export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path:
     },
   );
   return {
-    draw(text: string, language: string) {
+    setControls(next: SpecimenControls) { controls = next; },
+    cancel() {
+      renderer.cancel();
+      status.hidden = true;
+    },
+    draw(text: string, language: string, wait?: number) {
       root.lang = language;
-      root.setAttribute("aria-label", text);
-      void renderer.draw(text);
+      void renderer.draw(text, wait);
     },
     destroy: renderer.destroy,
   };

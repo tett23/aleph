@@ -8,6 +8,41 @@ const MAX_PPEM: u32 = 128;
 const MAX_LINE_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: usize = 12 * 1024 * 1024;
 
+pub(super) fn render_family_name(
+    sofel: &Path,
+    font: &Path,
+    family: &str,
+    ppem: u32,
+    face: u32,
+) -> Result<Option<String>, String> {
+    check_font(font)?;
+    if family.trim().is_empty() || family.len() > 256 || family.contains(['\r', '\n', '\0']) {
+        return Ok(None);
+    }
+    let output = Command::new(sofel)
+        .args(["shape", "--output-format=json", "--no-glyph-names"])
+        .arg(format!("--face-index={face}"))
+        .arg(format!("--text={family}"))
+        .arg(font)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    let glyphs: Vec<serde_json::Value> =
+        serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())?;
+    if !output.status.success()
+        || glyphs.is_empty()
+        || !glyphs
+            .iter()
+            .all(|glyph| glyph["g"].as_u64().is_some_and(|id| id > 0))
+    {
+        return Ok(None);
+    }
+    Ok(render(sofel, font, family, ppem, face)?
+        .into_iter()
+        .next()
+        .flatten())
+}
+
 pub(super) fn render(
     sofel: &Path,
     font: &Path,
@@ -15,10 +50,87 @@ pub(super) fn render(
     ppem: u32,
     face: u32,
 ) -> Result<Vec<Option<String>>, String> {
+    render_with(sofel, font, text, ppem, face, &Controls::default())
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+pub(super) struct Controls {
+    #[serde(default)]
+    pub(crate) features: std::collections::BTreeMap<String, bool>,
+    #[serde(default)]
+    pub(crate) variations: std::collections::BTreeMap<String, f64>,
+}
+
+impl Controls {
+    fn arguments(&self) -> Result<Vec<String>, String> {
+        let tag = |value: &String| {
+            value.len() == 4 && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        };
+        if self.features.len() > 256
+            || self.variations.len() > 64
+            || !self.features.keys().chain(self.variations.keys()).all(tag)
+            || !self.variations.values().all(|value| value.is_finite())
+        {
+            return Err("OpenType 機能または可変軸の指定が不正です".into());
+        }
+        let features = self
+            .features
+            .iter()
+            .map(|(tag, on)| format!("{tag}={}", u8::from(*on)))
+            .collect::<Vec<_>>()
+            .join(",");
+        let variations = self
+            .variations
+            .iter()
+            .map(|(tag, value)| format!("{tag}={value}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        Ok([("features", features), ("variations", variations)]
+            .into_iter()
+            .filter(|(_, value)| !value.is_empty())
+            .map(|(name, value)| format!("--{name}={value}"))
+            .collect())
+    }
+}
+
+pub(super) fn render_with(
+    sofel: &Path,
+    font: &Path,
+    text: &str,
+    ppem: u32,
+    face: u32,
+    controls: &Controls,
+) -> Result<Vec<Option<String>>, String> {
     check_font(font)?;
+    let args = controls.arguments()?;
     render_lines(text, ppem, |line| {
-        render_line(sofel, font, line, ppem, face)
+        render_line(sofel, font, line, ppem, face, &args)
     })
+}
+
+pub(super) fn inspect(sofel: &Path, font: &Path, face: u32) -> Result<serde_json::Value, String> {
+    check_font(font)?;
+    let result = Command::new(sofel)
+        .args(["info", "--json", "--face-index", &face.to_string()])
+        .arg(font)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !result.status.success() {
+        return Err(
+            "フォント情報を取得できませんでした。sofel info 対応版を設定してください。".into(),
+        );
+    }
+    let value: serde_json::Value =
+        serde_json::from_slice(&result.stdout).map_err(|error| error.to_string())?;
+    value["faces"]
+        .as_array()
+        .and_then(|faces| faces.first())
+        .filter(|entry| {
+            entry["face_index"].as_u64() == Some(u64::from(face)) && entry.get("error").is_none()
+        })
+        .cloned()
+        .ok_or_else(|| "フォント情報に選択中のフェイスがありません".into())
 }
 
 fn check_font(path: &Path) -> Result<(), String> {
@@ -89,6 +201,7 @@ fn render_line(
     text: &str,
     ppem: u32,
     face: u32,
+    controls: &[String],
 ) -> Result<Vec<u8>, String> {
     let mut child = Command::new(sofel)
         .args([
@@ -100,6 +213,7 @@ fn render_line(
             "--text",
             text,
         ])
+        .args(controls)
         .arg(font)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -163,7 +277,7 @@ fn valid_pgm(image: &[u8]) -> bool {
     }
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(super) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -254,4 +368,18 @@ mod tests {
             assert!(check_font(&path).is_err());
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn adr0169_i2_checked_controls_become_one_argument_each() {
+    let mut controls = Controls::default();
+    controls.features.insert("liga".into(), false);
+    controls.variations.insert("wght".into(), 650.0);
+    assert_eq!(
+        controls.arguments().unwrap(),
+        ["--features=liga=0", "--variations=wght=650"]
+    );
+    controls.features.insert("liga=1,xxxx".into(), true);
+    assert!(controls.arguments().is_err());
 }

@@ -9,6 +9,8 @@ mod assistant_trial;
 mod chapter_export;
 mod connectors;
 mod dropcopy;
+mod font_gm_specimen;
+mod font_import;
 mod font_specimens;
 mod fsevents;
 mod fsops;
@@ -68,7 +70,7 @@ fn cache_dir(app: &AppHandle) -> R<PathBuf> {
 struct Kept {
     config: std::sync::Mutex<serde_json::Value>,
     dropped: std::sync::Mutex<Vec<PathBuf>>,
-    ktav_dropped: std::sync::Mutex<Vec<PathBuf>>,
+    ktav_dropped: std::sync::Mutex<std::collections::HashMap<String, Vec<PathBuf>>>,
 }
 
 fn read_config(app: &AppHandle) -> serde_json::Value {
@@ -425,12 +427,20 @@ async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) ->
 }
 
 fn library_ktav_paths(app: &AppHandle) -> R<(PathBuf, PathBuf)> {
-    let config = kept_config(app);
     let shared =
-        guard::shared_library(&config).ok_or("先に共有ライブラリのフォルダを設定してください")?;
-    reach(app)?.check(shared, WR)?;
+        shared_font_library(app)?.ok_or("先に共有ライブラリのフォルダを設定してください")?;
+    reach(app)?.check(&shared, WR)?;
     let ktav = resolve_tool_path(app, "ktav")?;
-    Ok((shared.to_owned(), ktav))
+    Ok((shared, ktav))
+}
+
+fn shared_font_library(app: &AppHandle) -> R<Option<PathBuf>> {
+    let config = kept_config(app);
+    let Some(shared) = guard::shared_library(&config) else {
+        return Ok(None);
+    };
+    reach(app)?.check(shared, RD)?;
+    Ok(Some(shared.to_owned()))
 }
 
 #[tauri::command]
@@ -444,6 +454,84 @@ async fn library_ktav_search(
     blocking(move || {
         let (shared, ktav) = library_ktav_paths(&app)?;
         ktav_library::search(&shared, &ktav, query, source)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_row(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    ppem: u32,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, _) = library_ktav_paths(&app)?;
+        let sofel = resolve_tool_path(&app, "sofel")?;
+        ktav_library::render_catalog_row(&shared, &id, &sofel, ppem)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn render_system_font_specimen(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    text: String,
+    ppem: u32,
+    controls: Option<sofel_specimen::Controls>,
+) -> R<Vec<Option<String>>> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, _) = library_ktav_paths(&app)?;
+        let sofel = resolve_tool_path(&app, "sofel")?;
+        ktav_library::render_system_specimen(
+            &shared,
+            &id,
+            &sofel,
+            &text,
+            ppem,
+            &controls.unwrap_or_default(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn render_gm_font_specimen(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    system: Option<String>,
+    path: Option<String>,
+    face: Option<u32>,
+    text: String,
+    controls: Option<sofel_specimen::Controls>,
+) -> R<Vec<String>> {
+    library_window(&window)?;
+    blocking(move || {
+        let (font, face) = match (system, path) {
+            (Some(id), None) => {
+                let (shared, _) = library_ktav_paths(&app)?;
+                ktav_library::system_specimen_file(&shared, &id)?
+            }
+            (None, Some(path)) => {
+                may(&app, &path, RD)?;
+                (PathBuf::from(path), face.unwrap_or(0))
+            }
+            _ => return Err("見本のフォントが指定されていません。".into()),
+        };
+        let golem = resolve_tool_path(&app, "golem")?;
+        let shem = resolve_tool_path(&app, "shem")?;
+        font_gm_specimen::render(
+            &golem,
+            &shem,
+            &font,
+            face,
+            &text,
+            &controls.unwrap_or_default(),
+        )
     })
     .await
 }
@@ -482,11 +570,25 @@ async fn library_ktav_specimen(
     id: String,
 ) -> R<ktav_library::Specimen> {
     library_window(&window)?;
-    blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::specimen(&shared, &ktav, &id)
-    })
-    .await
+    let (shared, ktav) = library_ktav_paths(&app)?;
+    let epoch = ktav_library::cache_epoch(&shared)?;
+    blocking(move || ktav_library::specimen(&shared, &ktav, &id, epoch)).await
+}
+
+#[tauri::command]
+async fn library_font_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<Option<u64>> {
+    library_window(&window)?;
+    let shared = shared_font_library(&app)?;
+    blocking(move || shared.as_deref().map(ktav_library::cache_size).transpose()).await
+}
+
+#[tauri::command]
+async fn library_font_cache_clear(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
+    library_window(&window)?;
+    let (shared, ktav) = library_ktav_paths(&app)?;
+    let bytes = blocking(move || ktav_library::clear_cache(&shared, &ktav)).await?;
+    let _ = app.emit("aleph:font-cache-cleared", ());
+    Ok(bytes)
 }
 
 #[tauri::command]
@@ -496,16 +598,106 @@ async fn library_ktav_import(
     path: PathBuf,
 ) -> R<serde_json::Value> {
     library_window(&window)?;
+    let label = window.label().to_owned();
     blocking(move || {
         let path = {
             let kept = app.state::<Kept>();
             let dropped = kept.ktav_dropped.lock().map_err(err)?;
-            ktav_library::approved_font_drop(&path, &dropped)?
+            ktav_library::approved_font_drop(
+                &path,
+                dropped.get(&label).map(Vec::as_slice).unwrap_or_default(),
+            )?
         };
         let (shared, ktav) = library_ktav_paths(&app)?;
         ktav_library::import(&shared, &ktav, &path)
     })
     .await
+}
+
+fn import_approved_fonts(
+    app: &AppHandle,
+    inputs: &[PathBuf],
+    approved: &[PathBuf],
+) -> R<font_import::Report> {
+    if inputs.is_empty() {
+        return Ok(font_import::Report::default());
+    }
+    let (shared, ktav) = library_ktav_paths(app)?;
+    let mut rejected = font_import::Report::default();
+    let paths = inputs
+        .iter()
+        .filter_map(|path| match font_import::authorize(path, approved) {
+            Ok(path) => Some(path),
+            Err(error) => {
+                rejected.reject(path, error);
+                None
+            }
+        });
+    let mut report = font_import::run_batch(paths, |font, licenses, notices| {
+        let mut args = vec!["import".to_owned()];
+        for (flag, documents) in [("--license", licenses), ("--notice", notices)] {
+            for document in documents {
+                args.push(flag.to_owned());
+                args.push(
+                    document
+                        .to_str()
+                        .ok_or("パスを文字列として読めません")?
+                        .to_owned(),
+                );
+            }
+        }
+        args.push("--".to_owned());
+        args.push(
+            font.to_str()
+                .ok_or("パスを文字列として読めません")?
+                .to_owned(),
+        );
+        ktav_library::run(&shared, &ktav, &args).map(|_| ())
+    });
+    report.errors.append(&mut rejected.errors);
+    Ok(report)
+}
+
+#[tauri::command]
+async fn library_ktav_import_batch(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    paths: Vec<PathBuf>,
+) -> R<font_import::Report> {
+    library_window(&window)?;
+    let label = window.label().to_owned();
+    let dropped = app
+        .state::<Kept>()
+        .ktav_dropped
+        .lock()
+        .map_err(err)?
+        .get(&label)
+        .cloned()
+        .unwrap_or_default();
+    blocking(move || import_approved_fonts(&app, &paths, &dropped)).await
+}
+
+#[tauri::command]
+async fn library_ktav_pick_imports(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<Option<font_import::Report>> {
+    library_window(&window)?;
+    let Some(files) = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("取り込むフォントまたは ZIP を選ぶ")
+        .add_filter("フォントと ZIP", &["ttf", "otf", "ttc", "otc", "zip"])
+        .blocking_pick_files()
+    else {
+        return Ok(None);
+    };
+    let paths = files
+        .into_iter()
+        .map(|file| file.into_path().map_err(err))
+        .collect::<R<Vec<_>>>()?;
+    blocking(move || import_approved_fonts(&app, &paths, &paths).map(Some)).await
 }
 
 #[tauri::command]
@@ -639,12 +831,52 @@ async fn render_font_specimen(
     text: String,
     ppem: u32,
     face: Option<u32>,
+    controls: Option<sofel_specimen::Controls>,
 ) -> R<Vec<Option<String>>> {
     library_window(&window)?;
     blocking(move || {
         may(&app, &path, RD)?;
         let sofel = resolve_tool_path(&app, "sofel")?;
-        sofel_specimen::render(&sofel, Path::new(&path), &text, ppem, face.unwrap_or(0))
+        match controls {
+            Some(ref controls) => sofel_specimen::render_with(
+                &sofel,
+                Path::new(&path),
+                &text,
+                ppem,
+                face.unwrap_or(0),
+                controls,
+            ),
+            None => {
+                sofel_specimen::render(&sofel, Path::new(&path), &text, ppem, face.unwrap_or(0))
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+async fn inspect_font_specimen(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    system: Option<String>,
+    path: Option<String>,
+    face: Option<u32>,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (path, face) = match (system, path) {
+            (Some(id), None) => {
+                let (shared, _) = library_ktav_paths(&app)?;
+                ktav_library::system_specimen_file(&shared, &id)?
+            }
+            (None, Some(path)) => {
+                may(&app, &path, RD)?;
+                (PathBuf::from(path), face.unwrap_or(0))
+            }
+            _ => return Err("見本のフォントを一つ選んでください。".into()),
+        };
+        let sofel = resolve_tool_path(&app, "sofel")?;
+        sofel_specimen::inspect(&sofel, &path, face)
     })
     .await
 }
@@ -2501,9 +2733,15 @@ pub fn run_app() {
                 }
                 if matches!(win.label(), "main" | "library") {
                     if let Ok(mut dropped) = kept.ktav_dropped.lock() {
-                        dropped.extend(paths.iter().cloned());
+                        dropped.insert(win.label().to_owned(), paths.clone());
                     }
                 }
+            }
+            if matches!(ev, tauri::WindowEvent::Destroyed) {
+                let kept = win.app_handle().state::<Kept>();
+                if let Ok(mut dropped) = kept.ktav_dropped.lock() {
+                    dropped.remove(win.label());
+                };
             }
             if matches!(
                 ev,
@@ -2551,10 +2789,17 @@ pub fn run_app() {
             library_create_from_template,
             library_add_golem_wasm,
             library_ktav_search,
+            library_ktav_row,
+            render_system_font_specimen,
+            render_gm_font_specimen,
             library_ktav_catalog_update,
             library_ktav_copy,
+            library_font_cache_size,
+            library_font_cache_clear,
             library_ktav_specimen,
             library_ktav_import,
+            library_ktav_import_batch,
+            library_ktav_pick_imports,
             library_ktav_compose,
             library_ktav_recipe,
             library_font_licenses,
@@ -2573,6 +2818,7 @@ pub fn run_app() {
             mdconvert::update_manifest_chapter,
             read_bytes,
             render_font_specimen,
+            inspect_font_specimen,
             write_text,
             exists,
             make_dir,

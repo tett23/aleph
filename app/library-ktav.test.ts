@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCatalogSpecimenLoader, isKtavFontDrop, ktavLicenseText, ktavSearch } from "./library-ktav.ts";
+import { createCatalogSpecimenLoader, isKtavFontDrop, ktavLicenseText, ktavSearch, ktavFontSelectable, ktavFontStatus } from "./library-ktav.ts";
 
 test("ADR 0154 I3: only font files enter the managed import route, and unknown license stays visible", () => {
   for (const path of ["Font.TTC", "/tmp/A.otf", "/tmp/A.ttf", "/tmp/A.otc"]) {
@@ -33,4 +33,18 @@ test("ADR 0162 I2: only the current edition publishes a specimen", async () => {
   assert.deepEqual(shown, [
     {kind:"busy"}, {kind:"idle"}, {kind:"busy"}, {kind:"ready", path:"/second.ttc", face:2},
   ]);
+});
+
+test("ADR 0167 I2: disabled rows cannot be selected, even if their file is readable", () => {
+  const system = {id:"system:sample", origin:"system", family:"Sample", style:"Regular"} as const;
+  assert.equal(ktavFontSelectable({...system, available:true, selection:"disabled"}), false);
+  assert.equal(ktavFontSelectable({...system, available:false, selection:"enabled"}), false);
+  assert.equal(ktavFontSelectable({...system, available:true, selection:"enabled"}), true);
+  assert.equal(ktavFontSelectable({id:"catalog:sample", family:"Sample", style:"Regular"}), true);
+});
+
+test("ADR 0167 I3: a downloaded specimen does not count as installed", () => {
+  assert.equal(ktavFontStatus("system"), "OS にインストール済み");
+  assert.equal(ktavFontStatus("shared"), "共有ライブラリに追加済み");
+  assert.equal(ktavFontStatus("cached"), "見本取得済み");
 });
