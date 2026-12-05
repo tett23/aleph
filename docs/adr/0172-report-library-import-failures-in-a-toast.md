@@ -1,6 +1,6 @@
 # ADR 0172: ライブラリの取り込み失敗をトーストで知らせる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
