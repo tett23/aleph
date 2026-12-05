@@ -312,6 +312,20 @@ fn library_roots(app: &AppHandle) -> R<resource_library::Roots> {
     })
 }
 
+/// Claims the first library opening of this process, even if the main WebView reloads.
+#[tauri::command]
+async fn library_needs_shared_folder(app: AppHandle, window: tauri::WebviewWindow) -> R<bool> {
+    library_window(&window)?;
+    static OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    blocking(move || {
+        Ok(resource_library::offer_shared_folder(
+            &OPENED,
+            guard::shared_library(&kept_config(&app)),
+        ))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn library_inventory(
     app: AppHandle,
@@ -2352,6 +2366,7 @@ pub fn run_app() {
             list_tree,
             project_font_specimens,
             library_inventory,
+            library_needs_shared_folder,
             library_prepare_template_workspace,
             library_register_template,
             library_create_from_template,

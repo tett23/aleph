@@ -5,7 +5,7 @@ use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 pub mod templates;
 #[cfg(test)]
@@ -266,6 +266,10 @@ fn add_declaration(
         copyable: false,
         disabled: false,
     });
+}
+
+pub(super) fn offer_shared_folder(opened: &AtomicBool, shared: Option<&Path>) -> bool {
+    !opened.swap(true, Ordering::Relaxed) && !shared.is_some_and(Path::is_dir)
 }
 
 pub fn inventory(roots: &Roots) -> Inventory {

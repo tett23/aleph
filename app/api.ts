@@ -56,6 +56,7 @@ export const api = {
   updateManifestChapter: (project: string, chapter: string, mode: "add" | "toggle") => invoke<{ text: string; registered: boolean }>("update_manifest_chapter", { project, chapter, mode }),
   /** The English words spelled wrong, by macOS (docs/adr/0030). */
   spellCheck: (words: string[]) => invoke<string[]>("spell_check", { words }),
+  libraryNeedsSharedFolder: () => invoke<boolean>("library_needs_shared_folder"),
   prepareTemplateWorkspace: () => invoke<string>("library_prepare_template_workspace"),
   proofreadNumberRanges: (text: string) => invoke<{ from: number; to: number }[]>("proofread_number_ranges", { text }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
