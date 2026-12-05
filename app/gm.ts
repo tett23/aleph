@@ -1,7 +1,5 @@
-// Golem source (.gm) for the editor, without CodeMirror: a fallback tokenizer for
-// the time before the LSP's semantic tokens arrive, the text without commands, and
-// page break estimates (docs/adr/0006).
-import type { Grid } from "./store.ts";
+// Golem source (.gm): fallback tokens before LSP semantic tokens arrive,
+// and blocks for counting and document navigation (docs/adr/0006).
 
 export type TokenType = "command" | "expression" | "comment" | "heading" | "headingMark" | "escape" | "fence" | "code";
 export type Token = { from: number; to: number; type: TokenType };
@@ -247,52 +245,4 @@ export const gmBlocks = (src: string, separator: "blank-line" | "line" = "blank-
   });
   flush();
   return blocks;
-};
-
-export type PageBreak = { line: number; page: number };
-
-/**
- * Where page breaks fall, estimated: each paragraph takes ceil(chars / grid.chars) lines,
- * headings take 3 (level 1) or 2 lines, @page-break starts a page; paragraphs
- * follow the file's paragraph separator. Kinsoku, ruby and
- * line gaps are not counted, so this is only an estimate (docs/adr/0006).
- */
-export const estimatePageBreaks = (src: string, grid: Grid, separator: "blank-line" | "line" = "blank-line"): PageBreak[] => {
-  const result: PageBreak[] = [];
-  const lines = src.split("\n");
-  let used = 0;
-  let page = 1;
-  const next = (line: number) => {
-    page++;
-    used = 0;
-    result.push({ line, page });
-  };
-  for (const b of gmBlocks(src, separator)) {
-    if (b.kind === "break") {
-      if (b.line + 1 < lines.length) next(b.line + 1);
-      continue;
-    }
-    if (b.kind === "h") {
-      const need = b.level === 1 ? 3 : 2;
-      if (used + need > grid.lines && used > 0) next(b.line);
-      used += need;
-      continue;
-    }
-    // walk the source lines of the paragraph, to place a break inside it
-    let chars = 0;
-    let placed = 0;
-    let n = b.line;
-    const total = Math.max(1, Math.ceil([...b.text].length / grid.chars));
-    while (placed < total && n < lines.length) {
-      if (used >= grid.lines) next(n);
-      chars += [...inlinePlain(lines[n])].length;
-      const upto = Math.min(total, Math.max(placed, Math.ceil(chars / grid.chars)));
-      const add = Math.min(grid.lines - used, upto - placed);
-      used += add;
-      placed += add;
-      if (placed < upto) continue; // the page filled within this source line
-      n++;
-    }
-  }
-  return result;
 };

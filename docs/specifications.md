@@ -20,7 +20,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0003](adr/0003-application-architecture.md) | Tauri 2、TypeScript と Rust の受け持ち、状態の持ち方、依存の方針、テストと CI（実装済み） |
 | [ADR 0004](adr/0004-workspaces-and-projects.md) | ワークスペース（登録したディレクトリ）とプロジェクト（`manifest.toml` のあるディレクトリ）、ツリー、アプリの設定、ウィンドウの位置と大きさの記録（実装済み） |
 | [ADR 0005](adr/0005-layout-and-appearance.md) | 画面の構成（リボン、サイドバー、エディタの領域、右サイドバー、ステータスバー）と見た目（実装済み。右の区画の名前は [ADR 0082](adr/0082-ui-names-and-glossary.md) で「右サイドバー」に変えた。プレビューは [ADR 0087](adr/0087-preview-in-a-tab.md) でタブに移した。外観の三択の指定は [ADR 0099](adr/0099-explicit-light-and-dark-appearance.md) で認めた） |
-| [ADR 0006](adr/0006-horizontal-editor.md) | 横書きのエディタ：版面の字詰め、変更と診断の印、改ページの印、不可視文字、複数の章（実装済み。CodeMirror で作る部分と、複数の章を横書きとする部分は [ADR 0019](adr/0019-one-editor-for-both-writing-modes.md) で置き換えた） |
+| [ADR 0006](adr/0006-horizontal-editor.md) | 横書きのエディタ：版面の字詰め、変更と診断の印、不可視文字、複数の章（実装済み。CodeMirror で作る部分と、複数の章を横書きとする部分は [ADR 0019](adr/0019-one-editor-for-both-writing-modes.md) で置き換えた） |
 | [ADR 0007](adr/0007-vertical-editor.md) | 縦書きのエディタ：テキストエリアと行番号の影の層（[ADR 0019](adr/0019-one-editor-for-both-writing-modes.md) で置き換えた） |
 | [ADR 0008](adr/0008-golem-and-shem-binaries.md) | golem と shem を探す順と同梱（実装済み） |
 | [ADR 0009](adr/0009-lsp-and-formatting.md) | golem lsp との中継、診断、semantic tokens による色付け、整形と ⌘S（実装済み。縦書きで出さない部分は [ADR 0019](adr/0019-one-editor-for-both-writing-modes.md) で置き換えた） |
@@ -507,14 +507,13 @@ Markdown のプレビューの改行の扱いを設定で選び、GFM の拡張�
 
 - 編集する部分は `contenteditable` の一つの要素で、原稿の 1 行を一つのブロックに描く。ツールバーの「縦」「横」で、本文（`.gm`、`.md`、`.txt`）の `writing-mode` を `vertical-rl` と `horizontal-tb` で切り替える。切り替えてもエディタは作り直さず、内容、カーソル、取り消しの履歴を保つ。
 - 表示は仮想化する。見えている行と前後の余白の行だけを描き、ほかの行は大きさの合計を持つ空きの要素にする。行の大きさ（横書きでは高さ、縦書きでは幅）は描いたときに測り、まだ測っていない行は字数と 1 行の字数から見積もる。選択の両端と変換中の行は、見えていなくても描く。縦書きではスクロールが横の向きになり、開いたときは冒頭（右端）を出す。
-- 本文の列の長さ（横書きでは幅、縦書きでは高さ）は、`style.toml` の `[page.grid] characters` の字数にする。設定の「1 行の字数」があればそれを使う。ほかの形式は 110 字まで広げる。
+- 本文（`.gm`、`.md`、`.txt`）の字詰めには、Aleph の「1 行の字数」、`style.toml` の `[page.grid].characters`、40 字の順に、指定のある最初の値を使う。横書きでは幅、縦書きでは列の高さの上限とする。Emet は等幅フォントの半角 100 字分を上限にし、狭いタブでは表示幅で折り返す。ほかのコード形式は 110 字まで広げる。[ADR 0165](adr/0165-size-the-editor-by-document-kind.md)
 - 本文（`.gm`、`.md`、`.txt`）の折り返しは、禁則とぶら下げ組の設定に従う（[ADR 0090](adr/0090-editor-composition-settings.md)）。プロジェクトの `.gm` は、`golem kinsoku` がプロジェクトの `style.toml` から解決した値を使い、`style.toml` を保存すると読み直して、開いているそのプロジェクトのシートに当てる。プロジェクトの外の `.gm` と、`.md`、`.txt` は Golem の既定値（`strict`、ぶら下げない）を使う。コードと設定のファイルには当てない。
   - 画面は `lang="ja"` なので、WebKit は `line-break` の日本語の規則を使う。`kinsoku = "strict"` は `line-break: strict` で、`kinsoku = "loose"` は `line-break: auto` で、`hanging-punctuation = true` は `hanging-punctuation: allow-end` で表す。`auto` は、長音記号と小書きの仮名だけを行頭に許し、Golem の `loose` と同じに折り返す（[調査](research/2026-11-23-editor-kinsoku-probe.md)）。WebKit の `normal` と `loose` は、ほかの字も行頭に許すので使わない。ぶら下げるときは、行の外に 1.5 字分（24px より小さければ 24px）の余白を取る。1.5 字分は、ぶら下げた 1 字が余白に収まるように選んだ値である。
   - `golem kinsoku` が値を返さないときは、最後に読めた値を保ち、読めた値が無ければ既定値を使う。
   - `golem kinsoku` が終了コード 1 で終わったとき（`style.toml` の誤り）は、標準エラー出力を通知に出す。ほかの失敗（`kinsoku` を持たない Golem の終了コード 2、出力を読めない、起動できない）では、通知を出さない。同梱の Golem 0.1.0-rc4 は `kinsoku` を持たないので、設定で `kinsoku` を持つ Golem を選ぶまで既定値を使う。
 - 本文は明朝、それ以外（`.emet`、`.toml` など）は等幅で書く。`.gm` の中の命令の頭と引数、式は等幅にし、散文スロットは本文のフォントのままにする。文字サイズは本文とコードで別に、行間は本文に設定する。
 - 溝には、HEAD からの変更の印（追加、変更、削除）、行番号、診断の印を並べる。横書きでは行の左に、縦書きでは行の上に出す。折り返した行では、最初の折り返しにそろえる。HEAD にないファイルでは、空でない本文の各行を追加とする。
-- `.gm` には、縦書きでも横書きでも、改ページが入る位置の見積もりの印（「改ページ（見積もり） 2 → 3」）を行のあいだに出す。段落の字数を字詰めで割った行数と、見出しの行数（第 1 階層は 3 行、ほかは 2 行）から数え、`@page-break` と `@column-break` の後では必ずページを改める。禁則、ルビ、行アキは数えない。
 - 設定で、半角スペース（·）、全角スペース（□）、タブ（→）、改行（↵）を出せる。ゼロ幅の文字と制御文字は、設定によらず出す。
 - `.gm`、`.emet`、`.md`、`.toml`、`.svg`、Mermaid に色付けを持つ。字句の読み方は形式ごとに行の状態を引き継ぎ、変わった行から状態が元と同じになる行まで読み直す。サーバー（[ADR 0009](adr/0009-lsp-and-formatting.md)）が応えるまでのあいだの `.gm` の色付けは、角括弧の入れ子を追う簡単な字句の読み方で行う。
 - 文字の入力、削除、改行、貼り付け、⌘Z、⇧⌘Z は `beforeinput` などで受け、ブラウザに DOM を変えさせずに文書へ当てる。続けて打った文字は、入力が 500 ミリ秒止まるまで一つの取り消しにまとめる。整形、置換、`@figure` の差し込みは、それぞれ一つの取り消しとする。
@@ -535,8 +534,7 @@ Markdown のプレビューの改行の扱いを設定で選び、GFM の拡張�
 - ステータスバーに、字詰め（「38 字 × 16 行」）とカーソルの位置を出す。
 - ほかの操作（ツールバーの「…」）の「IME のイベントを記録（開発用）」で、入力のイベント（`keydown`、`beforeinput`、`input`、変換のイベント、選択）を記録する画面を開く。「JSON を書き出す」で `/tmp/aleph-ime-log.json` に書き、その JSON を `app/ed/fixtures/` に置くと、エディタのテストがその列を再生して確かめる。
 
-改ページの位置を正確に出すため、Golem に、PDF の各ページが原稿のどこから始まるかを出す機能を依頼する。
-その機能が入るまでは、上の見積もりを使う。
+改ページの位置はページプレビューで確認する。エディタでは、通常と Canvas の両方で `@page-break` と `@column-break` を原稿の文字列として表示する。[ADR 0165](adr/0165-size-the-editor-by-document-kind.md)
 
 ### 開発版の Canvas エディタ
 

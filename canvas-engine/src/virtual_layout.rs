@@ -6,7 +6,7 @@ use crate::layout::Point;
 
 use crate::{
     Selection,
-    layout::{Frame, GUTTER, Layout, Options, PAD, PAGE_GAP, Viewport},
+    layout::{Frame, GUTTER, Layout, Options, PAD, Viewport},
 };
 
 pub(crate) const MIN_BYTES: usize = 256 * 1024;
@@ -16,7 +16,6 @@ struct Segment {
     bytes: Range<usize>,
     start: usize,
     end: usize,
-    page: bool,
 }
 
 struct Heights {
@@ -85,7 +84,7 @@ pub(crate) struct VirtualLayout {
 }
 
 impl VirtualLayout {
-    pub(crate) fn new(text: &str, options: Options, breaks: &[usize]) -> Self {
+    pub(crate) fn new(text: &str, options: Options) -> Self {
         let mut segments = Vec::new();
         let mut sizes = Vec::new();
         let mut line = 0;
@@ -100,17 +99,12 @@ impl VirtualLayout {
             loop {
                 let next = chunk_end(paragraph, at);
                 let len = paragraph[at..next].encode_utf16().count();
-                let page = at == 0 && breaks.binary_search(&utf16).is_ok();
                 segments.push(Segment {
                     bytes: line + at..line + next,
                     start: utf16,
                     end: utf16 + len,
-                    page,
                 });
-                sizes.push(
-                    ((len as f32 / per_line).ceil().max(1.0)) * options.line_step
-                        + if page { PAGE_GAP } else { 0.0 },
-                );
+                sizes.push(((len as f32 / per_line).ceil().max(1.0)) * options.line_step);
                 utf16 += len;
                 if next == paragraph.len() {
                     break;
@@ -183,12 +177,10 @@ impl VirtualLayout {
             return;
         }
         let segment = &self.segments[i];
-        let breaks: &[usize] = if segment.page { &[0] } else { &[] };
-        let layout = Layout::with_page_breaks(
+        let layout = Layout::with_advances(
             &text[segment.bytes.clone()],
             self.options,
             widths,
-            breaks,
             (advances, segment.start),
         );
         self.blocks.set(i, layout.block_size());

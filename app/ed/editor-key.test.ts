@@ -19,7 +19,7 @@ test("ADR 0073 invariants 1, 3 and 5: editor key path dismisses once and then mo
         globalThis.__editorTestKey = options.onKey;
         return { content: { addEventListener() {} }, root: {}, composing: () => globalThis.__editorTestComposing,
           coordsAt: () => ({ left: 0, right: 0, top: 0, bottom: 0 }), isVertical: () => false,
-          setMarks() {}, setBreaks() {}, syncSelection() {}, revealCaret() {}, focus() {},
+          setMarks() {}, syncSelection() {}, revealCaret() {}, focus() {},
           whenIdle(f) { f(); }, destroy() {}, setChars() {}, setInvisibles() {}, setVertical() {},
           setDiagLines() {}, setLayer() {}, layersChanged() {}, selectionMatchesChanged() {}, toggleClass() {} };
       };`;

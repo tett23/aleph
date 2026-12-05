@@ -46,7 +46,6 @@ struct Editor {
     advances: HashMap<usize, f32>,
     layout: Option<Layout>,
     virtual_layout: Option<VirtualLayout>,
-    page_breaks: Vec<usize>,
 }
 
 impl Editor {
@@ -63,19 +62,12 @@ impl Editor {
             advances: HashMap::new(),
             layout: None,
             virtual_layout: None,
-            page_breaks: Vec::new(),
         }
     }
 
     fn layout(&mut self) -> &Layout {
         self.layout.get_or_insert_with(|| {
-            Layout::with_page_breaks(
-                &self.text,
-                self.options,
-                &self.metrics,
-                &self.page_breaks,
-                (&self.advances, 0),
-            )
+            Layout::with_advances(&self.text, self.options, &self.metrics, (&self.advances, 0))
         })
     }
 
@@ -97,15 +89,15 @@ impl Editor {
 
     fn virtual_layout(&mut self) -> &mut VirtualLayout {
         self.virtual_layout
-            .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options, &self.page_breaks))
+            .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options))
     }
 
     fn frame(&mut self, view: Viewport) -> Frame<'_> {
         let selection = self.selection;
         if self.uses_virtual_layout() {
-            let layout = self.virtual_layout.get_or_insert_with(|| {
-                VirtualLayout::new(&self.text, self.options, &self.page_breaks)
-            });
+            let layout = self
+                .virtual_layout
+                .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options));
             layout.frame(&self.text, &self.metrics, &self.advances, view, selection)
         } else {
             self.layout().frame(view, selection)
@@ -114,9 +106,9 @@ impl Editor {
 
     fn hit(&mut self, x: f32, y: f32, width: f32) -> usize {
         if self.uses_virtual_layout() {
-            let layout = self.virtual_layout.get_or_insert_with(|| {
-                VirtualLayout::new(&self.text, self.options, &self.page_breaks)
-            });
+            let layout = self
+                .virtual_layout
+                .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options));
             layout.hit(&self.text, (&self.metrics, &self.advances), x, y, width)
         } else {
             self.layout().hit(x, y, width)
@@ -125,9 +117,9 @@ impl Editor {
 
     fn point_at_offset(&mut self, offset: usize, view: Viewport) -> Option<Point> {
         if self.uses_virtual_layout() {
-            let layout = self.virtual_layout.get_or_insert_with(|| {
-                VirtualLayout::new(&self.text, self.options, &self.page_breaks)
-            });
+            let layout = self
+                .virtual_layout
+                .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options));
             layout.point_at_offset(&self.text, (&self.metrics, &self.advances), offset, view)
         } else {
             self.layout().point_at_offset(offset, view.width)

@@ -27,7 +27,6 @@ export function drawDecorations(
   typography: Typography,
   marks: Marks,
   lint: Lint,
-  pages: ReadonlyMap<number, number>,
 ) {
   layer.classList.toggle("vertical", frame.vertical);
   const out = document.createDocumentFragment();
@@ -68,8 +67,7 @@ export function drawDecorations(
       }
     }
     if (offset !== logical.from) continue;
-    const page = pages.get(logical.number - 1);
-    signature.push(logical.number, x, y, marks.get(logical.number - 1), visual.page ? page : null,
+    signature.push(logical.number, x, y, marks.get(logical.number - 1),
       diags.map(({ code, severity, message }) => [code, severity, message]));
 
     const row = document.createElement("div");
@@ -106,16 +104,6 @@ export function drawDecorations(
     row.append(change, number, diagnostic);
     out.append(row);
 
-    if (page && visual.page) {
-      const label = document.createElement("div");
-      label.className = "page-break canvas-page-break";
-      label.textContent = `改ページ（見積もり）　${page - 1} → ${page}`;
-      label.style.left = (frame.vertical ? x + typography.lineStep / 2 : x) + "px";
-      label.style.top = (frame.vertical ? y : y - typography.lineStep / 2 - 24) + "px";
-      const available = frame.vertical ? port.height - y : port.width - x;
-      label.style.inlineSize = Math.max(0, Math.min(available, typography.chars * typography.fontSize)) + "px";
-      out.append(label);
-    }
   }
   const key = JSON.stringify(signature);
   if (cached.get(layer) !== key) {

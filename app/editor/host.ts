@@ -6,7 +6,6 @@ import { addCommands } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
 import { createEditor, type Editor } from "../ed/editor.ts";
 import { dispatchKey, keyContextChanged } from "../keybind.ts";
-import { separatorOf } from "../separator.ts";
 import { markdownHook } from "../preview/render.ts";
 import { allDocs, type Doc, shownDoc } from "../store.ts";
 import { canVertical, PROSE } from "../toolbar.ts";
@@ -14,9 +13,10 @@ import { canvasEnabled, useCanvasTrial } from "./canvas-trial/availability.ts";
 import { mountPanes } from "./panes.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { charsOf } from "./sizing.ts";
 
 /** The characters per line for a sheet: the setting, or style.toml's; code is wide. */
-export const charsOf = (doc: Doc, override: number | null) => (["gm", "md", "txt"].includes(doc.kind) ? (override ?? doc.grid.chars) : 110);
+export { charsOf } from "./sizing.ts";
 
 let canvasTrial: Factory | undefined;
 type Factory = typeof import("./canvas-trial/host.ts").createCanvasTrial;
@@ -71,7 +71,6 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     contextSymbols: (text, at, current) => contextSymbolsAt(ctx, doc.path, text, at, current),
     plugins: ctx.editorPlugins.flatMap((f) => f(doc, ctx) ?? []),
     keys: (e) => dispatchKey(ctx, e, true),
-    separator: () => separatorOf(doc.project, doc.path, ctx.editors.get(doc.path)?.text() ?? doc.text),
   });
   self = made;
   return made;

@@ -5,7 +5,7 @@ import type { ContextEdit } from "../lsp/context-actions.ts";
 import { contextSelection, isContextMenuKey } from "../ui/context-menu-model.ts";
 import { showContextMenu, textMenu } from "../ui/context-menu.ts";
 // The editor of a sheet (docs/adr/0019), in horizontal or vertical writing:
-// the core and the view, with the change marks, line numbers, page breaks,
+// the core and the view, with the change marks and line numbers,
 // key bindings, search, diagnostics, and what plugins (the LSP) add.
 import { compareLines, markAtLine } from "../diff.ts";
 import type { GutterSnapshot } from "../difftab/snapshot.ts";
@@ -13,7 +13,6 @@ import { attachDiffHover, isChangeMarker } from "./diff-hover.ts";
 import { createDiffSource } from "./diff-source.ts";
 import { diffText } from "./ime.ts";
 import { caretAfter } from "../watch.ts";
-import { estimatePageBreaks } from "../gm.ts";
 import type { Grid } from "../store.ts";
 import { filterItems, indent } from "./commands.ts";
 import { createCore, type Core, type Tx } from "./core.ts";
@@ -77,7 +76,6 @@ export type Editor = {
   focus: () => void;
   setWidth: (chars: number) => void;
   setInvisibles: (on: boolean) => void;
-  setGrid: (g: Grid) => void;
   /** Refreshes the gutter comparison; forget it immediately when the sheet path changes. */
   refreshMarks: (reset?: boolean, forget?: boolean) => void;
   closeDiffHover?: () => void;
@@ -115,8 +113,6 @@ export type EditorOptions = {
    * commands are reached by id through `command`).
    */
   keys?: (e: KeyboardEvent) => boolean;
-  /** How the file's paragraphs are separated, for the page break estimates. */
-  separator?: () => "blank-line" | "line";
   /** After the diagnostics change (the bottom panel, docs/adr/0055). */
   onDiagnostics?: () => void;
 };
@@ -126,7 +122,6 @@ const HOVER_DELAY = 350;
 export const createEditor = (o: EditorOptions): Editor => {
   const core = createCore(o.text);
   const plugins = o.plugins ?? [];
-  let grid = o.grid;
   const diffSource = createDiffSource(o.base);
   let comparison: { base: string | null; text: string; result: ReturnType<typeof compareLines> } | undefined;
   let marksTimer = 0;
@@ -142,6 +137,7 @@ export const createEditor = (o: EditorOptions): Editor => {
     core,
     highlighter: createHighlighter(languageOf(o.kind)),
     style: o.style,
+    kind: o.kind,
     chars: o.chars,
     vertical: o.vertical,
     invisibles: o.invisibles,
@@ -590,10 +586,6 @@ export const createEditor = (o: EditorOptions): Editor => {
     focus: () => view.focus(),
     setWidth: (chars) => view.setChars(chars),
     setInvisibles: (on) => view.setInvisibles(on),
-    setGrid: (g) => {
-      grid = g;
-      editor.refreshMarks();
-    },
     refreshMarks: async (reset = false, forget = false) => {
       if (forget) {
         diffHover?.close();
@@ -611,7 +603,6 @@ export const createEditor = (o: EditorOptions): Editor => {
         comparison = { base, text: t, result: compareLines(base, t) };
       }
       view.setMarks(comparison?.result.marks ?? new Map());
-      if (o.kind === "gm") view.setBreaks(estimatePageBreaks(t, grid, o.separator?.() ?? "blank-line"));
     },
     closeDiffHover: diffHover ? diffHover.close : undefined,
     setVertical: (on) => view.setVertical(on),

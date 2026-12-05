@@ -1,6 +1,6 @@
 # ADR 0059: 縦書きの矢印キーを、見た目の向きに合わせる
 
-Status: accepted
+Status: superseded [{"part":"テスト設計の改ページの見積もりの印","by":["docs/adr/0165-size-the-editor-by-document-kind.md"]}]
 
 ## 文脈
 

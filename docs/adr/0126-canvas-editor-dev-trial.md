@@ -1,6 +1,6 @@
 # ADR 0126: 開発版で独立した Canvas エディタを試す
 
-Status: accepted
+Status: superseded [{"part":"改ページの見積もり","by":["docs/adr/0165-size-the-editor-by-document-kind.md"]}]
 
 ## 文脈
 

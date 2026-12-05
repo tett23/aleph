@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimatePageBreaks, gmBlocks, inlinePlain, startState, tokenizeLine, type LineState } from "./gm.ts";
+import { gmBlocks, inlinePlain, startState, tokenizeLine, type LineState } from "./gm.ts";
 
 /** Each character's class, one letter per character: c command, e expression, k comment, H heading, h mark, x escape, f fence, o code, . prose. */
 const classes = (line: string, st: LineState = startState()) => {
@@ -87,31 +87,4 @@ test("blocks in the line style: each line is a paragraph", () => {
     { kind: "p", text: "一", line: 0 },
     { kind: "p", text: "二", line: 1 },
   ]);
-});
-
-test("page breaks: @page-break starts a page after it", () => {
-  const src = "# 一\n\n本文\n\n@page-break\n\n# 二\n";
-  assert.deepEqual(estimatePageBreaks(src, { chars: 10, lines: 16, vertical: false }), [{ line: 5, page: 2 }]);
-});
-
-test("page breaks: a long paragraph breaks inside it", () => {
-  // 5 lines of 10 characters per source line, 8 lines a page: the break falls in the second source line
-  const line = "あ".repeat(50);
-  const src = `${line}\n${line}\n`;
-  assert.deepEqual(estimatePageBreaks(src, { chars: 10, lines: 8, vertical: false }), [{ line: 1, page: 2 }]);
-});
-
-test("page breaks: a heading that does not fit moves to the next page", () => {
-  const src = `${"あ".repeat(70)}\n\n# 見出し\n`;
-  assert.deepEqual(estimatePageBreaks(src, { chars: 10, lines: 8, vertical: false }), [{ line: 2, page: 2 }]);
-});
-
-test("page breaks follow the paragraph separator: the line style makes each line a paragraph", () => {
-  // two source lines of 15 characters, 10 characters a line, 3 lines a page:
-  // blank-line style: one paragraph of 30 characters, 3 lines, no break;
-  // line style: two paragraphs of 2 lines each, the second breaks onto page 2
-  const src = `${"あ".repeat(15)}\n${"い".repeat(15)}\n`;
-  const grid = { chars: 10, lines: 3, vertical: false };
-  assert.deepEqual(estimatePageBreaks(src, grid, "blank-line"), []);
-  assert.deepEqual(estimatePageBreaks(src, grid, "line"), [{ line: 1, page: 2 }]);
 });
