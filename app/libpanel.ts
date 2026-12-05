@@ -8,7 +8,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { adopt } from "./config.ts";
 import type { Ctx } from "./ctx.ts";
-import { copyWithProgress, dropTarget, type Hit, type Progress } from "./dropin.ts";
+import { copyWithProgress, dropClientPoint, dropTarget, type Hit, type Progress } from "./dropin.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
 import { isKtavFontDrop } from "./library-ktav.ts";
@@ -231,8 +231,7 @@ const dropIntoTree = async (ctx: Ctx, dir: string, paths: string[]) => {
 
 const mountDrops = (ctx: Ctx) => {
   const at = (p: { x: number; y: number }) => {
-    const x = p.x / devicePixelRatio;
-    const y = p.y / devicePixelRatio;
+    const { x, y } = dropClientPoint(p);
     return { x, y, el: document.elementFromPoint(x, y) as HTMLElement | null };
   };
   const overLibrary = (el: HTMLElement | null) => !!el?.closest(".libhost, .right-sidebar .rbody.library");

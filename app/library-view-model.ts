@@ -1,4 +1,5 @@
 import type { SpecimenSample } from "./font-specimens.ts";
+import type { NotifyOpts } from "./notify.ts";
 
 export type LibraryEntry = {
   kind: "emet" | "font" | "golem" | "aleph" | "image";
@@ -51,3 +52,20 @@ export const matchesLibraryEntry = (entry: LibraryEntry, state: LibraryViewState
   const query = state.query.trim().toLocaleLowerCase();
   return !query || [entry.name, entry.relative, entry.workspace, entry.project].some(value => value?.toLocaleLowerCase().includes(query));
 };
+
+export function libraryImportFeedback(
+  { imported, errors }: { imported: number; errors: readonly string[] },
+  copied = 0,
+): { footer: string; toast: NotifyOpts | null } {
+  const footer = [
+    copied ? `${copied} 件を共有アセットに追加しました。` : "",
+    imported ? `${imported} 件のフォントを取り込みました。` : "",
+    ...errors,
+  ].filter(Boolean).join("\n");
+  const toast: NotifyOpts | null = errors.length ? {
+    message: ["取り込めなかったファイルがあります。", ...errors].join("\n"),
+    level: imported || copied ? "warning" : "error",
+    sticky: true,
+  } : null;
+  return { footer, toast };
+}

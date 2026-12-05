@@ -1,7 +1,39 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyWithProgress, dropResult, dropTarget, PROGRESS_DELAY, progressValue, type Outcome, type Progress } from "./dropin.ts";
+import { copyWithProgress, dropClientPoint, dropResult, dropTarget, dropZoneContains, PROGRESS_DELAY, progressValue, type Outcome, type Progress } from "./dropin.ts";
 import { createNotifications } from "./notify.ts";
+
+test("Aleph ADR 0168 A1: a Finder drop keeps the native WKWebView client point on Retina", () => {
+  assert.deepEqual(dropClientPoint({ x: 412, y: 638 }, "MacIntel", 2), { x: 412, y: 638 });
+});
+
+test("native file drop positions follow WebKitGTK logical units and WebView2 physical pixels", () => {
+  assert.deepEqual(dropClientPoint({ x: 412, y: 638 }, "Linux x86_64", 2), { x: 412, y: 638 });
+  assert.deepEqual(dropClientPoint({ x: 824, y: 1276 }, "Win32", 2), { x: 412, y: 638 });
+});
+
+const dropZone = (hidden = false, right = 1082, bottom = 618) => ({
+  hidden,
+  getBoundingClientRect: () => ({ left: 62, top: 545, right, bottom }),
+  ownerDocument: { elementFromPoint: () => ({}) },
+  contains: () => false,
+});
+
+test("Aleph ADR 0168 A1: a Finder drop inside the gray zone is accepted even when hit testing returns another element", () => {
+  assert(dropZoneContains(dropZone(), { x: 436, y: 588 }));
+});
+
+test("Aleph ADR 0168 A1: a Finder drop must fall within a visible, non-empty drop zone", () => {
+  const zone = dropZone();
+  assert(dropZoneContains(zone, { x: 62, y: 545 }));
+  for (const point of [{ x: 61, y: 588 }, { x: 436, y: 544 }, { x: 1082, y: 588 }, { x: 436, y: 618 }]) {
+    assert(!dropZoneContains(zone, point));
+  }
+  const inside = { x: 436, y: 588 };
+  assert(!dropZoneContains(dropZone(true), inside));
+  assert(!dropZoneContains(dropZone(false, 62), { x: 62, y: 588 }));
+  assert(!dropZoneContains(dropZone(false, 1082, 545), { x: 436, y: 545 }));
+});
 
 // ---- I1: where a drop goes ----
 
