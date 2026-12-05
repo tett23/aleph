@@ -513,7 +513,7 @@ export const openWindow = async (ctx: Ctx, view: "plain" | "pages", project: str
 /** A PDF: shem in Aleph, or the default PDF app if shem cannot draw it. */
 const pdfView = (el: HTMLElement, doc: Doc, ctx: Ctx): Editor => {
   const pane = document.createElement("div");
-  pane.className = "pbody";
+  pane.className = "pbody file-preview";
   el.append(pane);
   const draw = () => {
   renderHint(pane, "描いています…");
@@ -538,7 +538,7 @@ const pdfView = (el: HTMLElement, doc: Doc, ctx: Ctx): Editor => {
 
 const imageView = (el: HTMLElement, doc: Doc): Editor => {
   const pane = document.createElement("div");
-  pane.className = "pbody";
+  pane.className = "pbody file-preview";
   el.append(pane);
   void renderImage(pane, doc.path);
   return stubEditor(() => pane.remove(), undefined, () => void renderImage(pane, doc.path));

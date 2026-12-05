@@ -564,6 +564,10 @@ table.grid tr.dragged td { opacity: 0.45; }
 .plain.md table { border-collapse: collapse; margin: 0 0 0.8em; }
 .plain.md td, .plain.md th { border: 1px solid var(--border); padding: 2px 8px; }
 .editor-area .pbody > .pbody { height: 100%; }
+/* PDF and image sheets scroll inside their editor slot (docs/adr/0010). */
+.single-host > .file-preview { height: 100%; }
+.single-host > .file-preview > .media { height: auto; }
+.single-host > .file-preview > .media img { max-height: none; }
 /* the window's whole width, whatever it shows: as a flex item of #app it would shrink to an error message's longest line */
 .pwin { height: 100vh; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-2); }
 .pwin .phead { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--text-2); font-size: 12px; border-bottom: 1px solid var(--border); flex: none; }

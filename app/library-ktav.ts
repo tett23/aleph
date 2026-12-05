@@ -100,9 +100,11 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
 
   function specimenMarkup(frame: SpecimenState) {
     if (frame.kind === "ready") return `<div class="ktav-catalog-specimen">
-      <label class="resource-library-sample-label">見本文字列<textarea spellcheck="false" rows="3" data-ktav-sample></textarea></label>
+      <label class="ktav-catalog-specimen-label">見本文字列
+        <textarea spellcheck="false" rows="3" data-ktav-sample></textarea>
+      </label>
       <p role="status" data-ktav-render-status hidden></p>
-      <div class="resource-library-sample" data-ktav-preview></div>
+      <div class="resource-library-sample" data-ktav-preview tabindex="0"></div>
     </div>`;
     const busy = frame.kind === "busy";
     return `<div class="ktav-catalog-specimen">
