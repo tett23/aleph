@@ -11,7 +11,7 @@ import { goalOf, metaFor, parseMeta, renameKey, writeMeta, type Meta } from "./n
 import { dirname, rel } from "./path.ts";
 import { linesCell, namesCell, rowsFor, targetFor } from "./plot/data.ts";
 import { plotRows, plotRowsNow } from "./plot/mount.ts";
-import { allDocs, shownDoc } from "./store.ts";
+import { editingWorkspaces, allDocs, shownDoc } from "./store.ts";
 import { item } from "./ui/settings.ts";
 import { kindOf, projectOf, workspaceOf } from "./workspace.ts";
 
@@ -19,7 +19,7 @@ import { kindOf, projectOf, workspaceOf } from "./workspace.ts";
 
 /** The root whose .aleph/notes.json holds the sheet's metadata: its project, else its workspace. */
 const rootOf = (ctx: Ctx, path: string): string | null =>
-  allDocs(ctx.store.get()).find((doc) => doc.path === path)?.project ?? projectOf(path, ctx.projects) ?? workspaceOf(path, ctx.store.get().workspaces);
+  allDocs(ctx.store.get()).find((doc) => doc.path === path)?.project ?? projectOf(path, ctx.projects) ?? workspaceOf(path, editingWorkspaces(ctx.store.get()));
 
 const metas = new Map<string, Meta>();
 const pendingMetaSaves = new Map<string, number>();

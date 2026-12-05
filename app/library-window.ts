@@ -8,7 +8,7 @@ import { adopt, normalize } from "./config.ts";
 import type { Ctx, LibraryFontRequest } from "./ctx.ts";
 import { createLibraryHandoff } from "./library-window-state.ts";
 import { initialLibraryViewState, mountLibraryView, type LibraryViewState } from "./library-view.ts";
-import { findLibraryTab } from "./store.ts";
+import { findLibraryTab, workspaceSettings } from "./store.ts";
 import { applyTheme, mountAppearance } from "./theme.ts";
 import { reloadTree } from "./ui/tree.ts";
 
@@ -18,7 +18,7 @@ const send = <Payload,>(to: "main" | typeof LABEL, token: string, content: Paylo
   emitTo({ kind: "WebviewWindow", label: to }, eventName(token, to), content);
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
 type ToMain =
-  | { kind: "ready" | "mounted" | "pluginReload" | "assetsChanged" }
+  | { kind: "ready" | "mounted" | "pluginReload" | "assetsChanged" | "openTemplateWorkspace" }
   | { kind: "state" | "return"; state: LibraryViewState }
   | { kind: "open"; path: string }
   | { kind: "font" | "sample"; font: LibraryFontRequest }
@@ -53,7 +53,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
       const libraryDir = ctx.config.libraryDir;
       adopt(ctx.config, written);
       if (ctx.config.libraryDir !== libraryDir) {
-        ctx.store.dispatch({ type: "workspaces", workspaces: ctx.config.workspaces });
+        ctx.store.dispatch(workspaceSettings(ctx.config));
       }
       return reloadTree(ctx);
     }).then(() => ctx.refresh(["sidebar", "rightSidebar"])).catch((error) => info(describe(error)));
@@ -65,6 +65,21 @@ export const mountLibraryWindow = (ctx: Ctx) => {
   const openFile = async (path: string) => {
     await ctx.open([path], undefined, { newTab: true });
     await main.setFocus();
+  };
+  ctx.view.openTemplateWorkspace = () => {
+    void (async () => {
+      const path = await api.prepareTemplateWorkspace();
+      if (ctx.store.get().templateWorkspace !== path) {
+        adopt(ctx.config, await api.configLoad());
+        ctx.store.dispatch(workspaceSettings(ctx.config));
+      }
+      if (ctx.store.get().templateWorkspace !== path) return;
+      if (ctx.store.get().workspace === path) ctx.store.dispatch({ type: "hideLibrary" });
+      else ctx.store.dispatch({ type: "openTemplateWorkspace", path });
+      const state = ctx.store.get();
+      if (state.sidebarPanel !== "files" || !state.showSidebar) ctx.store.dispatch({ type: "sidebarPanel", panel: "files" });
+      await main.setFocus();
+    })().catch((error) => info(describe(error)));
   };
   const openFont = (font: LibraryFontRequest) => {
     ctx.view.openLibraryFont?.(font);
@@ -129,6 +144,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
           else if (message.kind === "font") openFont(message.font);
           else if (message.kind === "sample") ctx.view.updateLibraryFont?.(message.font);
           else if (message.kind === "assetsChanged") assetsChanged();
+          else if (message.kind === "openTemplateWorkspace") ctx.view.openTemplateWorkspace?.();
           else if (message.kind === "pluginReload") void pluginReload().catch((error) => info(describe(error)));
         }
       });
@@ -160,6 +176,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
     const mounted = mountLibraryView(root, {
       initial: saved,
       onDetach: () => void detach(),
+      onOpenTemplateWorkspace: ctx.view.openTemplateWorkspace,
       onOpenFile: (path) => void openFile(path).catch((error) => info(describe(error))),
       onFontSpecimen: openFont,
       onSampleChange: (font) => ctx.view.updateLibraryFont?.(font),
@@ -254,6 +271,7 @@ export const startLibraryWindow = async (token: string) => {
         view = mountLibraryView(container, {
           initial: message.state,
           onAttach: attach,
+          onOpenTemplateWorkspace: () => notifyMain({ kind: "openTemplateWorkspace" }),
           onBusy: (state) => { busy = state; },
           onChange: () => {
             clearTimeout(changeTimer);

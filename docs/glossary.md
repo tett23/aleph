@@ -66,6 +66,8 @@
 
 **アセット**（Asset）は、再利用するために共有ライブラリに登録したファイルである。Emet、Golem 用 Wasm プラグイン、フォント、ロゴなどの画像が該当する。プロジェクトテンプレートは、ひな形に含まれるファイルをフォルダにまとめ、一つのアセットとして扱う。[ADR 0149](adr/0149-manage-image-assets-in-the-library.md)、[ADR 0150](adr/0150-manage-project-template-assets.md)
 
+**テンプレートワークスペース**（Template workspace）は、共有ライブラリに保存したプロジェクトテンプレートを編集するワークスペースである。ルートは共有ライブラリの `templates/` で、直下の各 Golem プロジェクトを一つのテンプレートとして扱う。[ADR 0151](adr/0151-edit-templates-in-a-workspace.md)
+
 ## 名前を足すとき
 
 新しい画面の要素を足す ADR は、その実装で、この表にも名前を足す。

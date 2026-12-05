@@ -10,7 +10,7 @@ import { allowedEdits, collectInventory, describe, liveDocuments, sameInventory 
 import { uriOf } from "./lsp/protocol.ts";
 import { moveMetadataRoots, planMoveMetadata } from "./notes-move.ts";
 import { forgetManifest, loadManifest } from "./separator.ts";
-import { allDocs, type Doc, type Grid } from "./store.ts";
+import { editingWorkspaces, allDocs, type Doc, type Grid } from "./store.ts";
 import { movedPath, treeDrop, withinMove } from "./tree-move.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { projectOf } from "./workspace.ts";
@@ -27,7 +27,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
   const initial = ctx.store.get();
   const workspace = initial.workspace;
   if (!workspace) return false;
-  const target = treeDrop(from, dir, workspace, initial.workspaces, ctx.projects);
+  const target = treeDrop(from, dir, workspace, editingWorkspaces(initial), ctx.projects);
   if (target.kind === "noop") return false;
   if (target.kind === "invalid") { ctx.notify({ message: target.reason, level: "warning" }); return false; }
   if (active.size) { ctx.notify({ message: `${workspace} で移動を実行中です`, level: "warning" }); return false; }
@@ -35,7 +35,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
   const { to } = target;
   try {
     const tree = await api.treeMoveInventory(workspace);
-    const current = treeDrop(from, dir, workspace, ctx.store.get().workspaces, tree.projects);
+    const current = treeDrop(from, dir, workspace, editingWorkspaces(ctx.store.get()), tree.projects);
     if (current.kind !== "move") {
       if (current.kind === "invalid") throw new Error(current.reason);
       return false;

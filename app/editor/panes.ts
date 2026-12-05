@@ -135,7 +135,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
     };
 
     const welcome = (s: State) =>
-      `<div class="welcome"><img src="/icon.svg" alt=""><div>${s.workspaces.length ? "左からシートを選んでください。" : "設定の「ワークスペース」で、Git のリポジトリなどのフォルダを足してください。"}</div></div>`;
+      `<div class="welcome"><img src="/icon.svg" alt=""><div>${(s.workspace || s.workspaces.length) ? "左からシートを選んでください。" : "設定の「ワークスペース」で、Git のリポジトリなどのフォルダを足してください。"}</div></div>`;
 
     // ---- the tab bar's scroll (docs/adr/0107) ----
 

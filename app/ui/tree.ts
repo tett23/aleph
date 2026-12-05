@@ -11,8 +11,8 @@ import { icon } from "../icons.ts";
 import { manifestChapters } from "../manifest.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
-import { allDocs, focused } from "../store.ts";
-import { flatten, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, selectChapters, titleOf, treeRows, workspaceRows, type Row } from "../workspace.ts";
+import { editingWorkspaces, allDocs, focused } from "../store.ts";
+import { collectProjects, flatten, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, selectChapters, titleOf, treeRows, workspaceRows, type Row } from "../workspace.ts";
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
@@ -62,9 +62,16 @@ export const reloadTree = async (ctx: Ctx) => {
   entries = ws && (ctx.config?.showHiddenFiles || ctx.config?.showGitignoredFiles === false)
     ? await api.listTree(ws, { showHidden: ctx.config?.showHiddenFiles ?? false, showIgnored: ctx.config?.showGitignoredFiles ?? true }).catch(() => [])
     : baseEntries;
-  const projects = new Set(ws ? projectsIn(ws, baseEntries) : []);
+  const templateWorkspace = ctx.store.get().templateWorkspace;
+  if (ws && ws === templateWorkspace) {
+    const completed = (entry: Entry) => !entry.name.startsWith(".aleph-template-");
+    baseEntries = baseEntries.filter(completed);
+    entries = entries.filter(completed);
+  }
+  const projects = new Set(ws && ws !== templateWorkspace ? projectsIn(ws, baseEntries) : collectProjects(baseEntries));
   // projects of every workspace, for the cross-project panels
-  for (const w of ctx.store.get().workspaces) if (w !== ws) projectsIn(w, await api.listTree(w).catch(() => [])).forEach((p) => projects.add(p));
+  for (const w of ctx.store.get().workspaces) if (w !== ws && w !== templateWorkspace) projectsIn(w, await api.listTree(w).catch(() => [])).forEach((p) => projects.add(p));
+  if (templateWorkspace) projects.delete(templateWorkspace);
   for (const [root, stage] of initializing) if (stage === 'placing') projects.delete(root);
   ctx.projects = [...projects];
   chapters.clear();
@@ -170,7 +177,7 @@ const targetDir = (ctx: Ctx) => {
 
 /** Both rename entry points operate on the row that was activated. */
 const renameTreeItem = async (ctx: Ctx, from: string) => {
-  if (!canRenameTreeItem(from, ctx.store.get().workspaces, ctx.projects)) return;
+  if (!canRenameTreeItem(from, editingWorkspaces(ctx.store.get()), ctx.projects)) return;
   const name = await ask("名前を変える", basename(from));
   if (name === null) return;
   const to = renameTarget(from, name);
@@ -232,7 +239,7 @@ const createAt = async (ctx: Ctx, parent: string, dir: boolean) => {
 
 /** Adds a folder the writer picks in a native dialog that Rust opens (docs/adr/0050). */
 export const addWorkspace = async (ctx: Ctx) => {
-  const written = await api.addWorkspace();
+  const written = await api.addWorkspace().catch(error => { notifyError(String(error)); return null; });
   if (!written) return;
   const before = ctx.config.workspaces;
   adopt(ctx.config, written);
@@ -301,7 +308,7 @@ const initializeProject = async (ctx: Ctx, root: string) => {
 
 /** The workspace menu is also available when the root has no tree row. */
 export const workspaceProjectItem = (ctx: Ctx, root: string | null): MenuItem | null =>
-  root && root === ctx.store.get().workspace
+  root && root === ctx.store.get().workspace && root !== ctx.store.get().templateWorkspace
     ? {
         label: ctx.projects.includes(root) ? "Golem プロジェクトに初期化（初期化済み）" : "Golem プロジェクトに初期化",
         icon: icon("book-plus", 14),
@@ -315,7 +322,7 @@ export const runTreeAct = async (ctx: Ctx, act: string) => {
   const s = ctx.store.get();
   switch (act) {
     case "init-project":
-      if (s.workspace) await initializeProject(ctx, s.workspace);
+      if (s.workspace && s.workspace !== s.templateWorkspace) await initializeProject(ctx, s.workspace);
       return;
     case "add-ws":
       return addWorkspace(ctx);
@@ -335,7 +342,10 @@ export const runTreeAct = async (ctx: Ctx, act: string) => {
     case "new-project": {
       const ws = s.workspace;
       const name = ws && (await ask("新しいプロジェクトの名前（golem new）"));
-      if (!ws || !name) return;
+      if (!ws || !name || ctx.store.get().workspace !== ws) return;
+      if (ws === s.templateWorkspace && (!createdPath(ws, name, null) || name.startsWith(".aleph-template-"))) {
+        return toast("プロジェクトのフォルダ名を一つ指定してください");
+      }
       // a name like an option is not passed to golem (docs/adr/0048)
       if (name.startsWith("-")) return toast("「-」で始まる名前のプロジェクトは作れません");
       // fonts come from the shared library, never from golem's download (docs/adr/0004, docs/adr/0014)
@@ -460,19 +470,19 @@ export const mountTree = (ctx: Ctx) => {
   // the files' URLs on the pasteboard, and a folder's zip (docs/adr/0077)
   treeMenus.push((p, dir) => [
     // cut and paste (docs/adr/0109): one movable item is cut; folders and projects take a paste
-    ...(canRenameTreeItem(p, ctx.store.get().workspaces, ctx.projects)
+    ...(canRenameTreeItem(p, editingWorkspaces(ctx.store.get()), ctx.projects)
       ? [clip.current()?.path === p
           ? { label: "切り取りをやめる", icon: icon("x", 14), run: () => clip.cancel() }
           : { label: "切り取り", icon: icon("scissors", 14), run: () => void cutItem(ctx, p, reloadTree) }]
       : []),
     { label: "コピー", icon: icon("files", 14), run: () => void copyFiles(ctx, p) },
-    ...(dir && !ctx.store.get().workspaces.includes(p)
+    ...(dir && !editingWorkspaces(ctx.store.get()).includes(p)
       ? [{ label: "貼り付け", icon: icon("clipboard-paste", 14), run: () => void pasteInto(ctx, p, reloadTree) }]
       : []),
     ...(dir ? [{ label: "zip で書き出す…", icon: icon("folder", 14), run: () => void zipFolder(ctx, p) }] : []),
   ]);
   treeMenus.push((p) =>
-    canRenameTreeItem(p, ctx.store.get().workspaces, ctx.projects)
+    canRenameTreeItem(p, editingWorkspaces(ctx.store.get()), ctx.projects)
       ? [{ label: "名前を変える", icon: icon("pencil", 14), run: () => void renameTreeItem(ctx, p) }]
       : [],
   );

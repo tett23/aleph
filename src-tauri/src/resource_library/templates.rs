@@ -130,6 +130,19 @@ fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> 
     Err(failure(parent, "作業用フォルダを作れません"))
 }
 
+pub(crate) fn ensure_workspace(shared: &Path) -> Result<PathBuf, String> {
+    let path = shared.join("templates");
+    let name = std::ffi::OsStr::new("templates");
+    let root = relative::directory(shared).map_err(|error| failure(shared, error))?;
+    match relative::new_dir(&root, name, 0o777) {
+        Ok(()) => (),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(failure(&path, error)),
+    }
+    relative::open_dir(&root, name).map_err(|error| failure(&path, error))?;
+    Ok(path)
+}
+
 pub fn list(shared: &Path, errors: &mut Vec<String>) -> Vec<Template> {
     let folder = shared.join("templates");
     if fs::symlink_metadata(&folder).is_ok_and(|meta| !meta.file_type().is_dir()) {
@@ -190,16 +203,16 @@ pub fn register(roots: &Roots, source: &Path, name: &str) -> Result<PathBuf, Str
     let shared_root = shared
         .canonicalize()
         .map_err(|error| failure(shared, error))?;
+    if source_root.starts_with(shared_root.join("templates")) {
+        return Err(failure(
+            source,
+            "テンプレートはテンプレートワークスペースで編集してください",
+        ));
+    }
     if shared_root.starts_with(source_root) {
         return Err(failure(shared, "コピー元の内側には保存できません"));
     }
-    let folder = shared.join("templates");
-    if fs::symlink_metadata(&folder).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
-        fs::create_dir(&folder).map_err(|error| failure(&folder, error))?;
-    }
-    if !directory(&folder) {
-        return Err(failure(&folder, "テンプレートのフォルダではありません"));
-    }
+    let folder = ensure_workspace(shared)?;
     publish(source, &folder, name)
 }
 
@@ -222,6 +235,12 @@ pub fn create(
         .shared
         .as_deref()
         .ok_or("共有ライブラリが設定されていません")?;
+    if crate::guard::matches_template_workspace(shared, workspace) {
+        return Err(failure(
+            workspace,
+            "作成先に通常のワークスペースを選んでください",
+        ));
+    }
     if !directory(&shared.join("templates")) {
         return Err(failure(
             source,
@@ -257,6 +276,77 @@ mod tests {
         let path = root.join(rel);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn adr0151_i1_ensures_a_directory_without_following_links() {
+        let temp = testdir::fresh("template-workspace");
+        let shared = temp.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let path = shared.join("templates");
+        assert_eq!(ensure_workspace(&shared).unwrap(), path);
+        put(&path, "kept", b"untouched");
+        assert_eq!(ensure_workspace(&shared).unwrap(), path);
+        assert_eq!(fs::read(path.join("kept")).unwrap(), b"untouched");
+        fs::remove_dir_all(&path).unwrap();
+        fs::write(&path, b"file").unwrap();
+        assert!(ensure_workspace(&shared).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"file");
+        #[cfg(unix)]
+        {
+            fs::remove_file(&path).unwrap();
+            let elsewhere = temp.join("elsewhere");
+            fs::create_dir(&elsewhere).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &path).unwrap();
+            assert!(ensure_workspace(&shared).is_err());
+            assert!(fs::read_dir(&elsewhere).unwrap().next().is_none());
+        }
+    }
+
+    #[test]
+    fn adr0151_i2_changes_are_used_only_by_future_copies() {
+        let temp = testdir::fresh("template-edit-workspace");
+        let normal = temp.join("normal");
+        let shared = temp.join("shared");
+        let original = normal.join("book");
+        fs::create_dir(&shared).unwrap();
+        put(&original, "manifest.toml", b"title = 'A'\n");
+        put(&original, "chapter.gm", b"Original");
+        let roots = Roots {
+            workspaces: vec![normal.clone()],
+            shared: Some(shared.clone()),
+            plugins: temp.join("plugins"),
+            disabled: vec![],
+        };
+        let template = register(&roots, &original, "Base").unwrap();
+        let before = create(&roots, &template, &normal, "Before").unwrap();
+        put(&template, "chapter.gm", b"Edited");
+        let after = create(&roots, &template, &normal, "After").unwrap();
+        assert_eq!(fs::read(original.join("chapter.gm")).unwrap(), b"Original");
+        assert_eq!(fs::read(before.join("chapter.gm")).unwrap(), b"Original");
+        assert_eq!(fs::read(after.join("chapter.gm")).unwrap(), b"Edited");
+    }
+
+    #[test]
+    fn adr0151_i3_keeps_templates_out_of_the_enclosing_registered_workspace_inventory() {
+        let temp = testdir::fresh("template-parent-registered");
+        let shared = temp.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let template_root = ensure_workspace(&shared).unwrap();
+        let template = template_root.join("New");
+        put(&template, "manifest.toml", b"title = 'New'\n");
+        let mut roots = Roots {
+            workspaces: vec![temp.clone()],
+            shared: Some(shared),
+            plugins: temp.join("plugins"),
+            disabled: vec![],
+        };
+        let catalog = super::super::inventory(&roots);
+        assert!(catalog.projects.is_empty());
+        assert_eq!(catalog.templates[0].path, template);
+        assert!(register(&roots, &template, "Another").is_err());
+        roots.workspaces.push(template_root.clone());
+        assert!(create(&roots, &template, &template_root, "Another").is_err());
     }
 
     #[test]

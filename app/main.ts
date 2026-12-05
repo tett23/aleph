@@ -11,7 +11,7 @@ import { startPreviewWindow } from "./preview/window.ts";
 import { mountPlotFeature, startPlotWindow } from "./plot/mount.ts";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { Ctx } from "./ctx.ts";
-import { createStore, initialState, readPreviewMode, type State } from "./store.ts";
+import { templateWorkspacePath, workspaceSettings, createStore, initialState, readPreviewMode, type State } from "./store.ts";
 import { confirmDialog, toast } from "./ui/dom.ts";
 import { notify, notifyError } from "./ui/notices.ts";
 import { finishWrite, mayWrite, mountWatch } from "./watchmount.ts";
@@ -87,8 +87,11 @@ const start = async () => {
   );
   // the preview and plot windows send their part (their zooms)
   void listen<Record<string, unknown>>("aleph:ui", (e) => uiState().merge(e.payload));
-  const store = createStore({ ...initialState(), ...kept(config.ui) });
-  store.dispatch({ type: "workspaces", workspaces: config.workspaces });
+  const restored = kept(config.ui);
+  if (restored.workspace && restored.workspace === templateWorkspacePath(config.libraryDir)
+      && await api.prepareTemplateWorkspace().catch(() => null) !== restored.workspace) restored.workspace = null;
+  const store = createStore({ ...initialState(), ...restored });
+  store.dispatch(workspaceSettings(config));
 
   const titles = new Map<string, string>();
   // the tree reads titles into ctx.titles; the toolbar shares the same map
@@ -100,7 +103,7 @@ const start = async () => {
       Object.assign(config, normalize(config));
       await api.configSave(JSON.stringify(config, null, 2));
       applyTheme(config);
-      store.dispatch({ type: "workspaces", workspaces: config.workspaces });
+      store.dispatch(workspaceSettings(config));
     },
     toast,
     notify,

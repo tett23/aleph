@@ -8,7 +8,7 @@ import type { Ctx } from "../ctx.ts";
 import { textOf } from "../ed/text.ts";
 import type { Diag, EditorPlugin, TextEditor } from "../ed/editor.ts";
 import { argPath, basename, dirname, rel } from "../path.ts";
-import { allDocs, type Doc, type State, shownDoc } from "../store.ts";
+import { editingWorkspaces, allDocs, type Doc, type State, shownDoc } from "../store.ts";
 import { golem } from "../tools.ts";
 import { contextActionParams, contextEdits } from "./context-actions.ts";
 import { ask } from "../ui/dom.ts";
@@ -92,7 +92,7 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
   const c = clients.get(project);
   if (c && c.state() !== "failed" && c.state() !== "stopped") return c;
   if (Date.now() - (failedAt.get(project) ?? 0) < RETRY_AFTER) return null;
-  const ws = workspaceOf(project, ctx.store.get().workspaces);
+  const ws = workspaceOf(project, editingWorkspaces(ctx.store.get()));
   const wikiSheets = ws && treeEntries().length
     ? sheetsOf(treeEntries(), ws, ctx.titles)
         .filter((sheet) => TEXT_KINDS.includes(kindOf(sheet.path)) || IMAGE_KINDS.includes(kindOf(sheet.path)))
@@ -516,7 +516,7 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
 export const mountLsp = (ctx: Ctx) => {
   treeReloaded.push((c) => {
     for (const [project, client] of [...clients]) {
-      const ws = workspaceOf(project, c.store.get().workspaces);
+      const ws = workspaceOf(project, editingWorkspaces(c.store.get()));
       const sheets = ws && treeEntries().length
         ? sheetsOf(treeEntries(), ws, c.titles)
             .filter((sheet) => TEXT_KINDS.includes(kindOf(sheet.path)) || IMAGE_KINDS.includes(kindOf(sheet.path)))
@@ -539,7 +539,7 @@ export const mountLsp = (ctx: Ctx) => {
     if (!client || !(await client.ready) || !client.supportsFileRename()) throw new Error("Golem LSP の参照更新が利用できません");
     if (!wikiReady.get(project)) c.notify({ message: "シートの一覧を取得できないため、Golem LSP による Wiki リンクの参照更新は利用できません", level: "warning" });
     const files = [{ oldUri: uriOf(from), newUri: uriOf(to) }];
-    const allowedRoot = wikiReady.get(project) ? workspaceOf(project, c.store.get().workspaces) ?? project : project;
+    const allowedRoot = wikiReady.get(project) ? workspaceOf(project, editingWorkspaces(c.store.get())) ?? project : project;
     const wikiBuffers = () => allDocs(c.store.get())
       .filter((d) => d.kind === "md" && d.path.startsWith(`${allowedRoot}/`) && synced.get(d.path)?.project !== project)
       .map((d) => ({ path: d.path, text: c.editors.get(d.path)?.text() ?? d.text }));

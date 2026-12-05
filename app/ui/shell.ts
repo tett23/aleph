@@ -143,7 +143,8 @@ export const mountShell = (root: HTMLElement, ctx: Ctx): Shell => {
     const s = ctx.store.get();
     const initialize = workspaceProjectItem(ctx, s.workspace);
     menu(t, [
-      ...s.workspaces.map((w) => ({ label: basename(w), icon: icon(w === s.workspace ? "check" : "dot", 14), run: () => ctx.store.dispatch({ type: "workspace", path: w }) })),
+      ...s.workspaces.filter(w => w !== s.templateWorkspace).map((w) => ({ label: basename(w), icon: icon(w === s.workspace ? "check" : "dot", 14), run: () => ctx.store.dispatch({ type: "workspace", path: w }) })),
+      ...(s.templateWorkspace ? [{ label: "テンプレートワークスペース", icon: icon(s.templateWorkspace === s.workspace ? "check" : "dot", 14), run: () => ctx.view.openTemplateWorkspace?.() }] : []),
       "-",
       ...(initialize ? [initialize] : []),
       { label: "ワークスペースを足す…", icon: icon("plus", 14), run: () => void openSettingsDialog(ctx, "workspaces") },
@@ -188,7 +189,7 @@ export const renderRibbon = (root: ParentNode, s: State, ctx: Ctx) =>
 
 export const renderWorkspaceBar = (root: HTMLElement, s: State, branch: string) => {
   const name = root.querySelector<HTMLElement>(".workspace-bar .name")!;
-  name.innerHTML = `${icon("chevrons-up-down", 13)}<span>${esc(s.workspace ? basename(s.workspace) : "ワークスペースなし")}</span>`;
+  name.innerHTML = `${icon("chevrons-up-down", 13)}<span>${esc(s.workspace ? s.workspace === s.templateWorkspace ? "テンプレートワークスペース" : basename(s.workspace) : "ワークスペースなし")}</span>`;
   root.querySelector<HTMLElement>(".workspace-bar .br")!.innerHTML = branch ? `${icon("git-branch", 12)}<span>${esc(branch)}</span>` : "";
 };
 

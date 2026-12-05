@@ -1,6 +1,6 @@
 # ADR 0151: テンプレートをワークスペースで編集する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

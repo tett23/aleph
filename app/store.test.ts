@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStore, dirty, focused, initialState, reduce, type Action, type Doc, type State } from "./store.ts";
+import { workspaceOf } from "./workspace.ts";
+import { createStore, dirty, editingWorkspaces, focused, initialState, reduce, type Action, type Doc, type State } from "./store.ts";
 
 const doc = (path: string, text = ""): Doc => ({
   path,
@@ -121,4 +122,34 @@ test("selecting sets the rows; the anchor stays unless one is given", () => {
   assert.deepEqual([b.selected, b.anchor], [["/w/a.gm", "/w/b.gm"], "/w/a.gm"]);
   const c = run([{ type: "select", paths: [], anchor: null }], b);
   assert.deepEqual([c.selected, c.anchor], [[], null]);
+});
+
+test("ADR 0151 I3: the template workspace is selected without registering a destination", () => {
+  const workspaces = ["/writer", "/editor"];
+  const templateWorkspace = "/writer/shared/templates";
+  const state = run([
+    { type: "workspaces", workspaces, templateWorkspace },
+    { type: "openTemplateWorkspace", path: templateWorkspace },
+  ]);
+  assert.equal(state.workspace, templateWorkspace);
+  assert.deepEqual(state.workspaces, workspaces);
+  assert.equal(workspaceOf(templateWorkspace + "/book/chapter.gm", editingWorkspaces(state)), templateWorkspace);
+  assert.equal(run([{ type: "workspaces", workspaces, templateWorkspace }], state).workspace, templateWorkspace);
+});
+
+test("ADR 0151 I4: changing or removing the shared library invalidates its old template workspace", () => {
+  const workspaces = ["/writer"];
+  const previous = "/first/templates";
+  const current = "/second/templates";
+  const opened = run([
+    { type: "workspaces", workspaces, templateWorkspace: previous },
+    { type: "openTemplateWorkspace", path: previous },
+  ]);
+  const switched = run([{ type: "workspaces", workspaces, templateWorkspace: current }], opened);
+  assert.equal(switched.workspace, "/writer");
+  assert.equal(run([{ type: "openTemplateWorkspace", path: previous }], switched), switched);
+  assert.equal(run([{ type: "openTemplateWorkspace", path: current }], switched).workspace, current);
+  const cleared = run([{ type: "workspaces", workspaces, templateWorkspace: null }], switched);
+  assert.equal(cleared.templateWorkspace, null);
+  assert.equal(run([{ type: "openTemplateWorkspace", path: current }], cleared), cleared);
 });
