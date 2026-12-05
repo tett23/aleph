@@ -16,6 +16,23 @@ export type Progress = { bytes: number; bytesTotal: number; files: number; files
 /** How long a copy goes before its progress toast shows. */
 export const PROGRESS_DELAY = 500;
 
+// Wry forwards logical coordinates from AppKit and GTK, and physical pixels from WebView2.
+export const dropClientPoint = (
+  { x, y }: { x: number; y: number },
+  platform = navigator.platform,
+  pixelRatio = devicePixelRatio,
+) => /^Win/.test(platform) ? { x: x / pixelRatio, y: y / pixelRatio } : { x, y };
+
+// A native drop can hit a different DOM element even within the visible drop zone.
+export function dropZoneContains(
+  zone: { hidden: HTMLElement["hidden"]; getBoundingClientRect(): Pick<DOMRectReadOnly, "left" | "top" | "right" | "bottom"> },
+  { x, y }: { x: number; y: number },
+): boolean {
+  if (zone.hidden) return false;
+  const { left, top, right, bottom } = zone.getBoundingClientRect();
+  return x >= left && x < right && y >= top && y < bottom;
+}
+
 /** The folder a drop goes into; null where the tree takes nothing. */
 export const dropTarget = (hit: Hit, workspace: string | null): string | null => {
   if (!hit) return null;

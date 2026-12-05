@@ -89,6 +89,7 @@
 .resource-library-foot:has(> :not([hidden])) { border-top: 1px solid var(--border); }
 .resource-library-drop {
   box-sizing: border-box; display: grid; place-items: center; min-height: 68px; margin: 8px 18px;
+  gap: 6px;
   padding: 8px 12px; text-align: center; border: 1px dashed var(--border); border-radius: 6px;
   color: var(--text-2); background: var(--bg-2);
 }

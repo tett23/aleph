@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { initialLibraryViewState, matchesLibraryEntry, type LibraryEntry } from "./library-view-model.ts";
+import { initialLibraryViewState, libraryImportFeedback, matchesLibraryEntry, type LibraryEntry } from "./library-view-model.ts";
 
 const file = (changes: Partial<LibraryEntry> = {}): LibraryEntry => ({
   kind: "emet", name: "見出し.emet", path: "/w/book/functions/見出し.emet", relative: "functions/見出し.emet",
@@ -51,4 +51,30 @@ test("Aleph ADR 0161 I1: shared font assets omit workspace and project fonts reg
     const state = { ...initialLibraryViewState(scope), kind: "font" as const, query: "mincho" };
     assert.deepEqual([shared, workspace, project].filter(entry => matchesLibraryEntry(entry, state)), [shared]);
   }
+});
+
+test("Aleph ADR 0172 I1: partial success keeps the footer and describes the failure in one toast", () => {
+  const error = "対象外：メモ.txt";
+  const result = libraryImportFeedback({ imported: 1, errors: [error] });
+  assert.equal(result.footer, `1 件のフォントを取り込みました。\n${error}`);
+  assert.deepEqual(result.toast, { message: `取り込めなかったファイルがあります。\n${error}`, level: "warning", sticky: true });
+});
+
+test("Aleph ADR 0172 I1: multiple failures list their original names and reasons on separate lines", () => {
+  const errors = ["broken.zip：ZIP を開けません", "font.otf：ファイルを読み込めません"];
+  const result = libraryImportFeedback({ imported: 0, errors });
+  assert.equal(result.footer, errors.join("\n"));
+  assert.deepEqual(result.toast, {
+    message: ["取り込めなかったファイルがあります。", ...errors].join("\n"),
+    level: "error",
+    sticky: true,
+  });
+});
+
+test("Aleph ADR 0172 I2: successful and empty results do not show a failure toast", () => {
+  assert.deepEqual(libraryImportFeedback({ imported: 1, errors: [] }, 2), {
+    footer: "2 件を共有アセットに追加しました。\n1 件のフォントを取り込みました。",
+    toast: null,
+  });
+  assert.deepEqual(libraryImportFeedback({ imported: 0, errors: [] }), { footer: "", toast: null });
 });

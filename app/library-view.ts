@@ -5,13 +5,14 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { isCompositeFont, renderCompositeRecipe } from "./library-composite-recipe.ts";
 import { chooseSharedLibrary } from "./library-first-open.ts";
+import { dropClientPoint, dropZoneContains } from "./dropin.ts";
 import { esc } from "./esc.ts";
 import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import "./font-specimen-canvas.css";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
 import { libSubdir, freeName, imagePreviewMime } from "./library.ts";
 import {
-  initialLibraryViewState, libraryEntryKey, matchesLibraryEntry,
+  initialLibraryViewState, libraryEntryKey, libraryImportFeedback, matchesLibraryEntry,
   type LibraryCatalog, type LibraryEntry, type LibraryViewState,
 } from "./library-view-model.ts";
 import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
@@ -20,11 +21,14 @@ import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
 import { isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
 import { mountKtavCompose, type Recipe } from "./library-ktav-compose.ts";
+import { notify } from "./ui/notices.ts";
 import "./library-view.css";
 import "./library-ktav-compose.css";
 
 export { initialLibraryViewState, type LibraryViewState } from "./library-view-model.ts";
 export type LibraryFont = { origin: string; path: string; language: string; text: string };
+type FontImportReport = { imported: number; errors: string[] };
+const isFontImport = (path: string) => isKtavFontDrop(path) || /\.zip$/i.test(path);
 export type LibraryViewOptions = {
   promptOnFirstOpen?: () => Promise<boolean>;
   onOpenTemplateWorkspace?: () => void;
@@ -125,7 +129,10 @@ export function mountLibraryView(
     </div>
     <section class="ktav-font-pane" data-ktav-pane hidden></section>
     <footer class="resource-library-foot">
-      <div class="resource-library-drop" data-library-drop>共有ライブラリに登録するアセットをドロップ</div>
+      <div class="resource-library-drop" data-library-drop>
+        <span data-library-drop-instructions>共有ライブラリに登録するアセットをドロップ</span>
+        <button type="button" data-act="pick-font-imports" hidden>フォントや ZIP を選ぶ…</button>
+      </div>
       <p data-library-note role="status" aria-live="polite" hidden></p>
     </footer>`;
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
@@ -148,7 +155,7 @@ export function mountLibraryView(
   function setBusy(value: boolean) {
     if (busy === value) return;
     busy = value;
-    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach], [data-act=pick-library], [data-act=make-library], [data-act=add-golem-wasm]").forEach(el => {el.disabled = value;});
+    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach], [data-act=pick-library], [data-act=make-library], [data-act=add-golem-wasm], [data-act=pick-font-imports]").forEach(el => {el.disabled = value;});
     options.onBusy?.(value);
   }
 
@@ -189,8 +196,10 @@ export function mountLibraryView(
     q(".resource-library-layout").hidden = mode !== "assets";
     ktavRoot.hidden = mode === "assets";
     const drop = q("[data-library-drop]");
-    drop.hidden = state.kind === "template" || mode === "compose" || mode === "catalog";
-    drop.textContent = mode === "local" ? "取り込むフォントをドロップ" : "共有ライブラリに登録するアセットをドロップ";
+    drop.hidden = state.kind === "template";
+    q("[data-library-drop-instructions]").textContent = font ? "取り込むフォントや ZIP をドロップ"
+      : "共有ライブラリに登録するアセットをドロップ";
+    q("[data-act=pick-font-imports]").hidden = !font;
     root.querySelectorAll<HTMLButtonElement>("[data-font-mode]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.fontMode === mode));
     });
@@ -659,6 +668,14 @@ export function mountLibraryView(
       case "make-library":
         void act(() => chooseLibrary(element.dataset.act === "make-library"), true);
         break;
+      case "pick-font-imports":
+        if (!catalog.shared) { message("先にヘッダーから共有ライブラリを設定してください。"); break; }
+        void act(async () => {
+          const report = await invoke<FontImportReport | null>("library_ktav_pick_imports")
+            .catch((error: unknown): FontImportReport => ({ imported: 0, errors: [String(error)] }));
+          if (report) await showImportResults(report);
+        }, true);
+        break;
       case "install-plugin":
         void act(async () => {
           if (await api.installPlugin()) { options.onPluginReload?.(); options.onAssetsChanged?.(); await load(); }
@@ -742,46 +759,49 @@ export function mountLibraryView(
     void emitTo("main", "aleph:library-plugin-status-request").catch(() => {});
     return off;
   }));
-  waitFor(getCurrentWebview().onDragDropEvent(event => {
-    const payload = event.payload;
-    if (payload.type !== "drop") return;
-    const ratio = doc.defaultView?.devicePixelRatio ?? 1;
-    const at = doc.elementFromPoint(payload.position.x / ratio, payload.position.y / ratio);
+
+  async function showImportResults(report: FontImportReport, copied = 0) {
+    const { imported } = report;
+    if (copied || imported) options.onAssetsChanged?.();
+    if (imported) {
+      state.kind = "font";
+      state.fontMode = "local";
+      publish();
+    }
+    const feedback = libraryImportFeedback(report, copied);
+    message(feedback.footer);
+    if (feedback.toast) notify(feedback.toast);
+    await load();
+    if (imported) ktavPane?.refresh?.();
+  }
+
+  waitFor(getCurrentWebview().listen<{ paths: string[]; position: { x: number; y: number } }>("aleph:library-native-drop", ({ payload }) => {
     const drop = q("[data-library-drop]");
-    if (drop.hidden || !at || !drop.contains(at)) return;
+    if (!dropZoneContains(drop, dropClientPoint(payload.position))) return;
     void act(async () => {
       if (!catalog.shared) { message("先に共有ライブラリを設定してください。"); return; }
       let copied = 0;
-      let imported = 0;
-      const errors: string[] = [];
-      for (const path of payload.paths) {
-        if (isKtavFontDrop(path)) {
-          try {
-            await invoke("library_ktav_import", {path});
-            imported++;
-          } catch (error) { errors.push(basename(path) + "：" + String(error)); }
-          continue;
+      const fonts = payload.paths.filter(isFontImport);
+      let report: FontImportReport = { imported: 0, errors: [] };
+      if (fonts.length) {
+        try {
+          report = await invoke<FontImportReport>("library_ktav_import_batch", {paths: fonts});
+        } catch (error) {
+          report.errors.push(String(error));
         }
+      }
+      for (const path of payload.paths) {
+        if (isFontImport(path)) continue;
         const kind = libSubdir(path);
-        if (!kind) { errors.push("対象外：" + basename(path)); continue; }
+        if (!kind) { report.errors.push("対象外：" + basename(path)); continue; }
         const directory = catalog.shared + "/" + kind;
         try {
           const name = await freeName({ exists: api.exists } as Parameters<typeof freeName>[0], directory, basename(path));
           await api.copyFile(path, directory + "/" + name, catalog.shared);
           copied++;
-        } catch (error) { errors.push(basename(path) + "：" + String(error)); }
+        } catch (error) { report.errors.push(basename(path) + "：" + String(error)); }
       }
-      if (copied || imported) options.onAssetsChanged?.();
-      if (imported) {
-        state.kind = "font";
-        state.fontMode = "local";
-        publish();
-      }
-      const summary = [copied ? `${copied} 件を共有アセットに追加しました。` : "",
-        imported ? `${imported} 件のフォントを取り込みました。` : "", ...errors].filter(Boolean).join("\n");
-      message(summary);
-      await load();
-      if (imported) ktavPane?.refresh?.();
+      await showImportResults(report, copied);
     }, true);
   }));
   controls();
