@@ -5,6 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { isCompositeFont, renderCompositeRecipe } from "./library-composite-recipe.ts";
 import { chooseSharedLibrary } from "./library-first-open.ts";
+import { dropClientPoint } from "./dropin.ts";
 import { esc } from "./esc.ts";
 import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import "./font-specimen-canvas.css";
@@ -783,8 +784,8 @@ export function mountLibraryView(
   waitFor(getCurrentWebview().onDragDropEvent(event => {
     const payload = event.payload;
     if (payload.type !== "drop") return;
-    const ratio = doc.defaultView?.devicePixelRatio ?? 1;
-    const at = doc.elementFromPoint(payload.position.x / ratio, payload.position.y / ratio);
+    const { x, y } = dropClientPoint(payload.position);
+    const at = doc.elementFromPoint(x, y);
     const drop = q("[data-library-drop]");
     if (drop.hidden || !at || !drop.contains(at)) return;
     void act(async () => {

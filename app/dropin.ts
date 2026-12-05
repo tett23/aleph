@@ -16,6 +16,13 @@ export type Progress = { bytes: number; bytesTotal: number; files: number; files
 /** How long a copy goes before its progress toast shows. */
 export const PROGRESS_DELAY = 500;
 
+// Wry forwards logical coordinates from AppKit and GTK, and physical pixels from WebView2.
+export const dropClientPoint = (
+  { x, y }: { x: number; y: number },
+  platform = navigator.platform,
+  pixelRatio = devicePixelRatio,
+) => /^Win/.test(platform) ? { x: x / pixelRatio, y: y / pixelRatio } : { x, y };
+
 /** The folder a drop goes into; null where the tree takes nothing. */
 export const dropTarget = (hit: Hit, workspace: string | null): string | null => {
   if (!hit) return null;

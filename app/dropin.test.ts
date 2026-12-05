@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyWithProgress, dropResult, dropTarget, PROGRESS_DELAY, progressValue, type Outcome, type Progress } from "./dropin.ts";
+import { copyWithProgress, dropClientPoint, dropResult, dropTarget, PROGRESS_DELAY, progressValue, type Outcome, type Progress } from "./dropin.ts";
 import { createNotifications } from "./notify.ts";
+
+test("Aleph ADR 0168 A1: a Finder drop keeps the native WKWebView client point on Retina", () => {
+  assert.deepEqual(dropClientPoint({ x: 412, y: 638 }, "MacIntel", 2), { x: 412, y: 638 });
+});
+
+test("native file drop positions follow WebKitGTK logical units and WebView2 physical pixels", () => {
+  assert.deepEqual(dropClientPoint({ x: 412, y: 638 }, "Linux x86_64", 2), { x: 412, y: 638 });
+  assert.deepEqual(dropClientPoint({ x: 824, y: 1276 }, "Win32", 2), { x: 412, y: 638 });
+});
 
 // ---- I1: where a drop goes ----
 
