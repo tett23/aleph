@@ -80,9 +80,9 @@ export function buildRecipe(family: string, selected: RoleSelections, special: A
   };
 }
 
-const rowMarkup = (label: string, role?: Role) => `<div class="ktav-compose-row" ${role ? `data-role="${role}"` : "data-special"}>
-  <div class="ktav-compose-row-head"><strong>${label}</strong>${role ? "" : '<button type="button" data-remove-special>削除</button>'}</div>
-  ${role ? "" : '<label>対象文字 <input data-characters type="text" required placeholder="例：『』"></label>'}
+const rowMarkup = (label: string, role?: Role) => `<fieldset class="ktav-compose-row" ${role ? `data-role="${role}"` : "data-special"}>
+  <legend>${label}</legend>
+  ${role ? "" : '<div class="ktav-compose-special-controls"><label>対象文字 <input data-characters type="text" required placeholder="例：『』"></label><button type="button" data-remove-special>削除</button></div>'}
   <div class="ktav-compose-font">
     <label>検索元 <select data-source><option value="catalog">公式カタログ</option><option value="local">手元のフォント</option></select></label>
     <label>書体を探す <input data-query type="search" placeholder="ファミリー名など"></label>
@@ -96,7 +96,7 @@ const rowMarkup = (label: string, role?: Role) => `<div class="ktav-compose-row"
     ${role === "kana" || !role ? '<label class="ktav-compose-center"><input data-center type="checkbox">中央を基準に伸縮</label>' : ""}
   </div>
   <p data-search-status role="status"></p>
-</div>`;
+</fieldset>`;
 
 const field = <T extends HTMLElement>(row: HTMLElement, selector: string) => row.querySelector<T>(selector)!;
 
@@ -124,14 +124,25 @@ export function mountKtavCompose(root: HTMLElement, options: {
   const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   root.classList.add("ktav-compose");
   root.innerHTML = `<form data-ktav-compose>
-    <h3>合成フォントを作成</h3>
-    <p>六つの文字種に書体を割り当て、共有ライブラリに保存します。</p>
-    <label class="ktav-compose-family">ファミリー名 <input data-family type="text" required maxlength="255" placeholder="例：灯台 合成"></label>
-    <div data-role-rows>${roles.map(([role, label]) => rowMarkup(label, role)).join("")}</div>
-    <h4>特例文字</h4><div data-special-rows></div>
-    <p><button type="button" data-add-special>特例文字を追加</button></p>
-    <p data-compose-status role="status" aria-live="polite"></p>
-    <p><button type="submit" data-submit>共有ライブラリに作成</button></p>
+    <header class="ktav-compose-intro">
+      <h3>合成フォントを作成</h3>
+      <label class="ktav-compose-family">ファミリー名 <input data-family type="text" required maxlength="255" placeholder="例：灯台 合成"></label>
+    </header>
+    <section class="ktav-compose-section" aria-labelledby="ktav-compose-roles">
+      <h4 id="ktav-compose-roles">文字種ごとの書体と調整</h4>
+      <div class="ktav-compose-rows" data-role-rows>${roles.map(([role, label]) => rowMarkup(label, role)).join("")}</div>
+    </section>
+    <section class="ktav-compose-section" aria-labelledby="ktav-compose-special">
+      <div class="ktav-compose-section-head">
+        <h4 id="ktav-compose-special">特例文字</h4>
+        <button type="button" data-add-special>特例文字を追加</button>
+      </div>
+      <div class="ktav-compose-rows" data-special-rows></div>
+    </section>
+    <footer class="ktav-compose-footer">
+      <button class="ktav-primary" type="submit" data-submit>共有ライブラリに作成</button>
+      <p data-compose-status role="status" aria-live="polite"></p>
+    </footer>
   </form>`;
   const form = root.querySelector<HTMLFormElement>("[data-ktav-compose]")!;
   const status = field<HTMLElement>(form, "[data-compose-status]");

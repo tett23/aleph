@@ -44,9 +44,10 @@ export const matchesLibraryEntry = (entry: LibraryEntry, state: LibraryViewState
     if (entry.kind !== "aleph" && entry.kind !== "golem") return false;
     if (state.pluginKind !== "all" && entry.kind !== state.pluginKind) return false;
   } else if (state.kind !== entry.kind) return false;
-  if (state.scope === "common" && !entry.shared && entry.kind !== "aleph") return false;
-  if (state.scope.startsWith("workspace:") && "workspace:" + entry.workspace !== state.scope) return false;
-  if (state.scope.startsWith("project:") && "project:" + entry.project !== state.scope) return false;
+  const scope = state.kind === "font" ? "common" : state.scope;
+  if (scope === "common" && !entry.shared && entry.kind !== "aleph") return false;
+  if (scope.startsWith("workspace:") && "workspace:" + entry.workspace !== scope) return false;
+  if (scope.startsWith("project:") && "project:" + entry.project !== scope) return false;
   const query = state.query.trim().toLocaleLowerCase();
   return !query || [entry.name, entry.relative, entry.workspace, entry.project].some(value => value?.toLocaleLowerCase().includes(query));
 };

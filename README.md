@@ -51,17 +51,17 @@ The plot (“プロット”) can be used only when the project of the sheet you
 
 Open the Library from the ribbon or the app menu to find Emet files, plugins, fonts, images, and project templates across Aleph. Files registered in the shared library are assets.
 
-The first time you open the Library after launching Aleph, it asks you to choose a folder if the shared library has no usable folder configured. You can cancel and keep using the Library. To set up the shared library later, choose “選ぶ…” or “作る…”. [ADR 0152](docs/adr/0152-prompt-for-a-missing-shared-library.md)
+The first time you open the Library after launching Aleph, it asks you to choose a folder if the shared library has no usable folder configured. You can cancel and keep using the Library. To set up the shared library later, choose “フォルダを選ぶ…” or “フォルダを作る…” in the Library header. [ADR 0152](docs/adr/0152-prompt-for-a-missing-shared-library.md)
 
 Choose “Golem 用 Wasm を追加…” to copy a local Wasm plugin into the shared library. To install a JavaScript plugin in Aleph, choose “Aleph プラグインを追加…”.
 Filter the list to the shared library or a workspace or project. Select a file to see where it is installed and review the changes before copying it to another project.
-Add a reusable image by dropping it into the Library. Open “プロジェクトテンプレート” to save a Golem project as a template and create a project from it in another workspace. [ADR 0149](docs/adr/0149-manage-image-assets-in-the-library.md), [ADR 0150](docs/adr/0150-manage-project-template-assets.md)
+Add a reusable image by dropping it into the Library. To copy an asset from the file tree, right-click it and choose “共有ライブラリにコピー”. Open “プロジェクトテンプレート” to save a Golem project as a template and create a project from it in another workspace. [ADR 0149](docs/adr/0149-manage-image-assets-in-the-library.md), [ADR 0150](docs/adr/0150-manage-project-template-assets.md)
 
 Choose “テンプレートワークスペースを開く” to edit your templates in the regular file tree and editor. Saved changes apply to projects you create from the template after the edit. [ADR 0151](docs/adr/0151-edit-templates-in-a-workspace.md)
 
 Select a font and type your own sample text to preview it. Sofel draws the sample in the Library and the project’s font specimen tabs. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
 
-In the Library’s Fonts section, open the catalog to add a font with its license to Shared Assets. Drop a local font onto the Library to import a copy, then find it under Imports.
+In the Library’s Fonts section, open the catalog to download a font and try your own sample text in the detail pane. Choose Add to Shared Assets to copy it with its license. The Shared Assets font list shows fonts in the shared library. Drop a local font onto the Library to import a copy, then find it under Imports.
 
 Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
 

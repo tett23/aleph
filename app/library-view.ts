@@ -85,6 +85,13 @@ export function mountLibraryView(
         ${options.onDetach ? '<button type="button" data-act="detach">別ウィンドウで開く</button>' : ""}
         ${options.onAttach ? '<button type="button" data-act="attach">タブに戻す</button>' : ""}
       </div></div>
+      <div class="resource-library-folder" aria-label="共有ライブラリ">
+        <span data-library-location></span>
+        <div class="resource-library-actions">
+          <button type="button" data-act="pick-library">フォルダを選ぶ…</button>
+          <button type="button" data-act="make-library">フォルダを作る…</button>
+        </div>
+      </div>
       <div class="resource-library-filters">
         <select data-library-scope aria-label="検索範囲"></select>
         <input type="search" data-library-query aria-label="アセットを検索" placeholder="名前・パス・プロジェクトで検索">
@@ -113,14 +120,14 @@ export function mountLibraryView(
             <button type="button" data-act="add-golem-wasm">Golem 用 Wasm を追加…</button></div>
         </div>
         <div data-library-rows></div>
-        <div class="resource-library-drop">共有ライブラリに登録するアセットをドロップ</div>
-        <div class="resource-library-folder"><span data-library-location></span>
-          <button type="button" data-act="pick-library">選ぶ…</button> <button type="button" data-act="make-library">作る…</button></div>
-        <p data-library-note role="status" aria-live="polite"></p>
       </section>
       <section data-library-detail class="resource-library-detail" aria-label="詳細"></section>
     </div>
-    <section class="ktav-font-pane" data-ktav-pane hidden></section>`;
+    <section class="ktav-font-pane" data-ktav-pane hidden></section>
+    <footer class="resource-library-foot">
+      <div class="resource-library-drop" data-library-drop>共有ライブラリに登録するアセットをドロップ</div>
+      <p data-library-note role="status" aria-live="polite" hidden></p>
+    </footer>`;
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const scope = q<HTMLSelectElement>("[data-library-scope]");
   const query = q<HTMLInputElement>("[data-library-query]");
@@ -133,7 +140,9 @@ export function mountLibraryView(
 
   function message(text: string) {
     note = text;
-    q("[data-library-note]").textContent = text;
+    const status = q("[data-library-note]");
+    status.textContent = text;
+    status.hidden = !text;
   }
 
   function setBusy(value: boolean) {
@@ -157,9 +166,11 @@ export function mountLibraryView(
       button.setAttribute("aria-pressed", String(button.dataset.kind === state.kind));
     });
     q("[data-library-plugin-tools]").hidden = state.kind !== "plugin";
-    scope.hidden = state.kind === "template";
-    q(".resource-library-drop").hidden = state.kind === "template";
-    q("[data-library-location]").textContent = catalog.shared || "共有ライブラリは未設定";
+    scope.hidden = state.kind === "template" || state.kind === "font";
+    query.placeholder = state.kind === "font" ? "名前・パスで検索" : "名前・パス・プロジェクトで検索";
+    const location = q("[data-library-location]");
+    location.textContent = catalog.shared || "共有ライブラリは未設定";
+    location.title = catalog.shared ?? "";
     showKtavPane();
   }
 
@@ -177,6 +188,9 @@ export function mountLibraryView(
     q(".resource-library-filters").hidden = mode !== "assets";
     q(".resource-library-layout").hidden = mode !== "assets";
     ktavRoot.hidden = mode === "assets";
+    const drop = q("[data-library-drop]");
+    drop.hidden = state.kind === "template" || mode === "compose" || mode === "catalog";
+    drop.textContent = mode === "local" ? "取り込むフォントをドロップ" : "共有ライブラリに登録するアセットをドロップ";
     root.querySelectorAll<HTMLButtonElement>("[data-font-mode]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.fontMode === mode));
     });
@@ -186,7 +200,7 @@ export function mountLibraryView(
     if (mode === "assets") return;
     const shared = catalog.shared;
     if (!shared) {
-      ktavRoot.innerHTML = '<p class="ktav-setup">共有アセットで共有ライブラリのフォルダを設定してください。</p>';
+      ktavRoot.innerHTML = '<p class="ktav-setup">ヘッダーから共有ライブラリのフォルダを選んでください。</p>';
       ktavPane = {mode, shared, destroy: () => ktavRoot.replaceChildren()};
       return;
     }
@@ -197,7 +211,6 @@ export function mountLibraryView(
         onCreated: (path) => {
           options.onAssetsChanged?.();
           state.fontMode = "assets";
-          state.scope = "common";
           state.query = "";
           state.selected = JSON.stringify(["font", path, ""]);
           message("合成フォントを共有アセットに追加しました。");
@@ -210,6 +223,7 @@ export function mountLibraryView(
     }
     const view = mountKtavCatalog(ktavRoot, mode, {
       search: searchKtav,
+      specimen: id => invoke<{path: string; face: number}>("library_ktav_specimen", {id}),
       update: () => writeKtav(() => invoke<string>("library_ktav_catalog_update")),
       add: (id) => writeKtav(async () => {
         const result = await invoke<{font: string}>("library_ktav_copy", {id});
@@ -650,7 +664,7 @@ export function mountLibraryView(
           if (await api.installPlugin()) { options.onPluginReload?.(); options.onAssetsChanged?.(); await load(); }
         }, true); break;
       case "add-golem-wasm":
-        if (!catalog.shared) { message("先に「選ぶ…」か「作る…」で共有ライブラリを設定してください。"); break; }
+        if (!catalog.shared) { message("先にヘッダーから共有ライブラリを設定してください。"); break; }
         void act(async () => {
           const name = await invoke<string | null>("library_add_golem_wasm");
           if (name === null) return;
@@ -678,7 +692,6 @@ export function mountLibraryView(
   };
 
   const filters = () => {
-    state.scope = scope.value;
     state.query = query.value;
     state.pluginKind = pluginKind.value as LibraryViewState["pluginKind"];
     drawRows();
@@ -710,7 +723,8 @@ export function mountLibraryView(
   };
   root.addEventListener("submit", onTemplateSubmit);
   root.addEventListener("click", onClick);
-  scope.onchange = pluginKind.onchange = query.oninput = filters;
+  scope.onchange = () => { state.scope = scope.value; filters(); };
+  pluginKind.onchange = query.oninput = filters;
 
   function waitFor(off: Promise<() => void>) {
     void off.then(stop => { if (mounted) cleanup.push(stop); else stop(); }).catch(() => { /* when previewing without Tauri */ });
@@ -733,7 +747,8 @@ export function mountLibraryView(
     if (payload.type !== "drop") return;
     const ratio = doc.defaultView?.devicePixelRatio ?? 1;
     const at = doc.elementFromPoint(payload.position.x / ratio, payload.position.y / ratio);
-    if (state.kind === "template" || !at || !root.contains(at) || !at.closest(".resource-library-drop")) return;
+    const drop = q("[data-library-drop]");
+    if (drop.hidden || !at || !drop.contains(at)) return;
     void act(async () => {
       if (!catalog.shared) { message("先に共有ライブラリを設定してください。"); return; }
       let copied = 0;
@@ -767,8 +782,6 @@ export function mountLibraryView(
       message(summary);
       await load();
       if (imported) ktavPane?.refresh?.();
-      const importStatus = ktavRoot.querySelector<HTMLElement>("[data-ktav-drop] + [data-ktav-status]");
-      if (importStatus) importStatus.textContent = summary;
     }, true);
   }));
   controls();

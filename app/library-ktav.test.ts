@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isKtavFontDrop, ktavLicenseText, ktavSearch } from "./library-ktav.ts";
+import { createCatalogSpecimenLoader, isKtavFontDrop, ktavLicenseText, ktavSearch } from "./library-ktav.ts";
 
 test("ADR 0154 I3: only font files enter the managed import route, and unknown license stays visible", () => {
   for (const path of ["Font.TTC", "/tmp/A.otf", "/tmp/A.ttf", "/tmp/A.otc"]) {
@@ -17,4 +17,20 @@ test("ADR 0154 A1: catalog search sends the query and source to the typed comman
   const search = ktavSearch(async (command, args) => { calls.push([command,args]); return {fonts:[],catalog_available:true}; });
   assert.deepEqual(await search("  Andika ", "catalog"), {fonts:[],catalog_available:true});
   assert.deepEqual(calls, [["library_ktav_search",{query:"Andika",source:"catalog"}]]);
+});
+
+test("ADR 0162 I2: only the current edition publishes a specimen", async () => {
+  const pending = new Map<string, (value: {path: string; face: number}) => void>();
+  const shown: unknown[] = [];
+  const loader = createCatalogSpecimenLoader(id => new Promise(resolve => pending.set(id, resolve)), state => shown.push(state));
+  const old = loader.load("first");
+  loader.reset();
+  const current = loader.load("second");
+  pending.get("second")!({path:"/second.ttc", face:2});
+  await current;
+  pending.get("first")!({path:"/first.ttf", face:0});
+  await old;
+  assert.deepEqual(shown, [
+    {kind:"busy"}, {kind:"idle"}, {kind:"busy"}, {kind:"ready", path:"/second.ttc", face:2},
+  ]);
 });
