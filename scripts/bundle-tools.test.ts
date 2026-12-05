@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "bundle-tools.sh");
+const tauriMacConfig = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "tauri.macos.conf.json");
 
 /** A fake release of `name` with an archive holding an executable that prints `out`. */
 const release = (base: string, name: string, tag: string, out: string, tamper = false) => {
@@ -82,6 +83,75 @@ test("archives that match SHA256SUMS are unpacked into the resources with their 
   assert.equal(execFileSync(join(r.res, "golem"), { encoding: "utf8" }), "golem-1\n");
   assert.equal(execFileSync(join(r.res, "shem"), { encoding: "utf8" }), "shem-2\n");
   assert.ok(existsSync(join(r.res, "licenses", "golem", "LICENSE")));
+});
+
+test("ADR 0154: the flat ktav release uses its own checksum and includes the license", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-ktav-release-"));
+  const build = mkdtempSync(join(tmpdir(), "aleph-ktav-archive-"));
+  const dl = join(base, "ktav", "releases", "download", "v1.0.0-rc1");
+  mkdirSync(dl, {recursive: true});
+  writeFileSync(join(build, "ktav"), "#!/bin/sh\necho ktav 1.0.0-rc1\n", {mode: 0o755});
+  writeFileSync(join(build, "LICENSE"), "MIT\n");
+  const leaf = "ktav-v1.0.0-rc1-aarch64-apple-darwin.tar.gz";
+  const archive = join(dl, leaf);
+  execFileSync("tar", ["-czf", archive, "-C", build, "ktav", "LICENSE"]);
+  const checksum = archive + ".sha256";
+  const versions = 'ktav v1.0.0-rc1 ktav-{tag}-aarch64-apple-darwin.tar.gz\n';
+  writeFileSync(checksum, `${sha256(archive)}  ${leaf}\n`);
+  const ok = run(versions, base);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(execFileSync(join(ok.res, "ktav"), {encoding: "utf8"}), "ktav 1.0.0-rc1\n");
+  assert.equal(readFileSync(join(ok.res, "licenses", "ktav", "LICENSE"), "utf8"), "MIT\n");
+  writeFileSync(checksum, `${"0".repeat(64)}  ${leaf}\n`);
+  const bad = run(versions, base);
+  assert.equal(bad.status, 1);
+  assert.ok(!existsSync(join(bad.res, "ktav")));
+});
+
+test("ADR 0157 I1: the macOS bundle hook runs only the pinned ktav installer", () => {
+  const config = JSON.parse(readFileSync(tauriMacConfig, "utf8")) as {build: {beforeBundleCommand: {cwd: string; script: string}}};
+  assert.deepEqual(config.build.beforeBundleCommand, {cwd: "..", script: "sh scripts/bundle-tools.sh --ktav"});
+});
+
+test("ADR 0157 I1, I2: --ktav leaves other tools alone and fails without changing installed files", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-ktav-hook-"));
+  const build = mkdtempSync(join(tmpdir(), "aleph-ktav-build-"));
+  const dl = join(base, "ktav", "releases", "download", "v1.0.0-rc1");
+  mkdirSync(dl, {recursive: true});
+  writeFileSync(join(build, "ktav"), "#!/bin/sh\necho ktav 1.0.0-rc1\n", {mode: 0o755});
+  writeFileSync(join(build, "LICENSE"), "ktav license\n");
+  const leaf = "ktav-v1.0.0-rc1-aarch64-apple-darwin.tar.gz";
+  const archive = join(dl, leaf);
+  execFileSync("tar", ["-czf", archive, "-C", build, "ktav", "LICENSE"]);
+  const checksum = archive + ".sha256";
+  writeFileSync(checksum, `${sha256(archive)}  ${leaf}\n`);
+  const dir = mkdtempSync(join(tmpdir(), "aleph-ktav-only-"));
+  const versions = join(dir, "tools.versions");
+  const resources = join(dir, "resources");
+  writeFileSync(versions, `golem v9 missing.tar.gz\nktav v1.0.0-rc1 ktav-{tag}-aarch64-apple-darwin.tar.gz\n`);
+  mkdirSync(resources);
+  writeFileSync(join(resources, "golem"), "keep golem");
+  const runKtav = () => spawnSync("sh", [script, "--ktav", versions, resources], {
+    env: {...process.env, ALEPH_RELEASES_URL: `file://${base}`, TAURI_ENV_ARCH: "aarch64"}, encoding: "utf8",
+  });
+  const success = runKtav();
+  assert.equal(success.status, 0, success.stderr);
+  assert.equal(execFileSync(join(resources, "ktav"), {encoding: "utf8"}), "ktav 1.0.0-rc1\n");
+  assert.equal(readFileSync(join(resources, "licenses", "ktav", "LICENSE"), "utf8"), "ktav license\n");
+  assert.equal(readFileSync(join(resources, "golem"), "utf8"), "keep golem");
+  const wrongArch = spawnSync("sh", [script, "--ktav", versions, resources], {
+    env: {...process.env, ALEPH_RELEASES_URL: `file://${base}`, TAURI_ENV_ARCH: "x86_64"}, encoding: "utf8",
+  });
+  assert.equal(wrongArch.status, 1);
+  assert.match(wrongArch.stderr, /Apple Silicon/);
+  writeFileSync(checksum, `${"0".repeat(64)}  ${leaf}\n`);
+  assert.equal(runKtav().status, 1);
+  assert.equal(readFileSync(join(resources, "ktav"), "utf8"), "#!/bin/sh\necho ktav 1.0.0-rc1\n");
+  writeFileSync(checksum, `${sha256(archive)}  ${leaf}\n`);
+  assert.equal(spawnSync("sh", [script, "--ktav", versions, resources], {
+    env: {...process.env, ALEPH_RELEASES_URL: "file:///nonexistent", TAURI_ENV_ARCH: "aarch64"}, encoding: "utf8",
+  }).status, 1);
+  assert.equal(readFileSync(join(resources, "golem"), "utf8"), "keep golem");
 });
 
 test("an archive that does not match stops the script and is not installed", () => {

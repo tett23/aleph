@@ -28,7 +28,7 @@ impl Kind {
         Some(
             match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
                 "emet" => Self::Emet,
-                "otf" | "ttf" | "ttc" | "woff" | "woff2" => Self::Font,
+                "otf" | "ttf" | "ttc" | "otc" | "woff" | "woff2" => Self::Font,
                 "png" | "jpg" | "jpeg" | "svg" | "pdf" => Self::Image,
                 "wasm" => Self::Golem,
                 _ => return None,
@@ -195,6 +195,8 @@ fn scan(
                     crate::guard::matches_template_workspace(library, &path)
                 });
             if name != ".git"
+                && name != ".ktav"
+                && !name.to_string_lossy().starts_with(".aleph-ktav-stage-")
                 && !name.to_string_lossy().starts_with(".aleph-template-")
                 && !template_root
                 && !(name == "build" && project == Some(root))
@@ -331,21 +333,34 @@ pub fn inventory(roots: &Roots) -> Inventory {
 }
 
 fn registered(roots: &Roots, path: &Path) -> bool {
-    path.is_absolute()
-        && path
+    if !path.is_absolute()
+        || path
             .components()
-            .all(|c| !matches!(c, Component::ParentDir | Component::CurDir))
-        && roots
-            .workspaces
-            .iter()
-            .chain(roots.shared.iter())
-            .any(|root| {
-                path.starts_with(root)
-                    && root.canonicalize().ok().is_some_and(|real_root| {
-                        crate::guard::resolve(path)
-                            .is_some_and(|resolved| resolved.starts_with(real_root))
-                    })
-            })
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return false;
+    }
+    let Some(resolved) = crate::guard::resolve(path) else {
+        return false;
+    };
+    if roots.shared.as_ref().is_some_and(|shared| {
+        path.starts_with(shared.join(".ktav"))
+            || shared
+                .canonicalize()
+                .is_ok_and(|root| resolved.starts_with(root.join(".ktav")))
+    }) {
+        return false;
+    }
+    roots
+        .workspaces
+        .iter()
+        .chain(roots.shared.iter())
+        .any(|root| {
+            path.starts_with(root)
+                && root
+                    .canonicalize()
+                    .is_ok_and(|root| resolved.starts_with(root))
+        })
 }
 
 fn project_target(roots: &Roots, path: &Path) -> bool {
@@ -409,7 +424,7 @@ fn read_existing(path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-fn license_files(source: &Path) -> Vec<PathBuf> {
+fn license_files(source: &Path, edition_package: bool) -> Vec<PathBuf> {
     let Some(stem) = source.file_stem().and_then(|s| s.to_str()) else {
         return vec![];
     };
@@ -423,15 +438,19 @@ fn license_files(source: &Path) -> Vec<PathBuf> {
         .filter_map(|entry| entry.ok().map(|e| e.path()))
         .filter(|path| {
             regular(path)
-                && path.file_name().is_some_and(|n| {
-                    n.to_string_lossy()
-                        .to_ascii_lowercase()
-                        .starts_with("license")
-                })
+                && if edition_package {
+                    path != source && Kind::of(path) != Some(Kind::Font)
+                } else {
+                    path.file_name().is_some_and(|n| {
+                        n.to_string_lossy()
+                            .to_ascii_lowercase()
+                            .starts_with("license")
+                    })
+                }
         })
         .collect();
     candidates.sort();
-    if candidates.len() > 1 {
+    if !edition_package && candidates.len() > 1 {
         candidates.retain(|p| {
             p.file_name()
                 .is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().contains(&family))
@@ -482,7 +501,15 @@ pub(super) fn font_licenses(roots: &Roots, source: &Path) -> Result<Vec<PathBuf>
     if Kind::of(source) != Some(Kind::Font) || !regular(source) || !registered(roots, source) {
         return Err(failure(source, "登録されたフォントがありません"));
     }
-    Ok(license_files(source)
+    // A ktav edition package holds precisely one font and its redistribution documents.
+    let edition_package = source.parent().is_some_and(|parent| {
+        crate::ktav_library::is_catalog_package(parent)
+            && roots
+                .shared
+                .as_ref()
+                .is_some_and(|shared| parent.parent() == Some(&shared.join("fonts")))
+    });
+    Ok(license_files(source, edition_package)
         .into_iter()
         .filter(|path| registered(roots, path))
         .collect())

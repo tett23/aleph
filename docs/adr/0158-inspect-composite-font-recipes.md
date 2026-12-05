@@ -1,6 +1,6 @@
 # ADR 0158: 合成フォントの保存先とレシピの表示
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -349,3 +349,51 @@ fn adr0152_i1_i2_empty_folder_is_available_but_missing_or_regular_file_is_not() 
         assert!(!offer_shared_folder(&opened, None));
     }
 }
+
+#[test]
+fn adr0154_i4_ktav_state_is_neither_listed_nor_a_copy_source() {
+    let temp = testdir::fresh("ktav-inventory");
+    let shared = temp.join("shared");
+    let workspace = temp.join("project");
+    put(&shared, ".ktav/local/fonts/private.ttf", "private");
+    put(&shared, "fonts/shared.ttf", "shared");
+    put(&workspace, "manifest.toml", "[metadata]\nlanguage = 'ja'\n");
+    let roots = Roots {
+        workspaces: vec![temp.clone(), workspace.clone()],
+        shared: Some(shared.clone()),
+        plugins: temp.join("plugins"),
+        disabled: vec![],
+    };
+    let catalog = inventory(&roots);
+    assert!(catalog.items.iter().any(|item| item.name == "shared.ttf"));
+    assert!(!catalog.items.iter().any(|item| item.name == "private.ttf"));
+    assert!(plan(
+        &roots,
+        &shared.join(".ktav/local/fonts/private.ttf"),
+        &workspace
+    )
+    .is_err());
+}
+
+#[test]
+fn adr0154_i2_package_documents_follow_the_font_in_a_project_copy() {
+    let temp = testdir::fresh("ktav-package-licenses");
+    let shared = temp.join("shared");
+    let target = temp.join("project");
+    let package = format!("fonts/ktav-{}", "a".repeat(64));
+    put(&shared, &format!("{package}/Font.ttf"), "font");
+    put(&shared, &format!("{package}/LICENSE-OFL.txt"), "license");
+    put(&shared, &format!("{package}/NOTICE.txt"), "notice");
+    put(&target, "manifest.toml", "[metadata]\nlanguage = 'ja'\n");
+    let roots = Roots {
+        workspaces: vec![target.clone()],
+        shared: Some(shared.clone()),
+        plugins: temp.join("plugins"),
+        disabled: vec![],
+    };
+    let source = shared.join(package).join("Font.ttf");
+    assert_eq!(font_licenses(&roots, &source).unwrap().len(), 2);
+    let plan = plan(&roots, &source, &target).unwrap();
+    assert!(!plan.license_missing);
+    assert_eq!(plan.changes.len(), 3);
+}

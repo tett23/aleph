@@ -1,6 +1,6 @@
 # ADR 0154: 共有ライブラリのフォントを ktav で扱う
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -1,0 +1,29 @@
+.ktav-compose { color: var(--text); min-width: 0; }
+.ktav-compose h3 { margin: 0 0 6px; font-size: 16px; }
+.ktav-compose h4 { margin: 18px 0 8px; font-size: 13px; }
+.ktav-compose p { color: var(--text-2); margin: 6px 0 12px; }
+.ktav-compose label { display: grid; gap: 4px; color: var(--text-2); font-size: 12px; min-width: 0; }
+.ktav-compose input,.ktav-compose select,.ktav-compose button {
+  box-sizing: border-box; min-width: 0; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--bg); color: var(--text); font: inherit; padding: 5px 7px;
+}
+.ktav-compose input:focus-visible,.ktav-compose select:focus-visible,.ktav-compose button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.ktav-compose button:hover:not(:disabled) { background: var(--hover); }
+.ktav-compose button:disabled { opacity: .55; }
+.ktav-compose-family { max-width: 420px; margin: 12px 0 16px; }
+.ktav-compose-row { border: 1px solid var(--border); border-radius: 6px; background: var(--bg); padding: 10px; margin: 8px 0; }
+.ktav-compose-row-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ktav-compose-row-head strong { font-size: 13px; }
+.ktav-compose-font { display: grid; grid-template-columns: minmax(110px,.65fr) minmax(130px,1fr) minmax(160px,1.5fr); gap: 8px; }
+.ktav-compose-adjustments { display: grid; grid-template-columns: repeat(4,minmax(72px,1fr)); gap: 8px; margin-top: 8px; }
+.ktav-compose-center { display: flex !important; align-items: center; gap: 5px !important; grid-column: 1 / -1; }
+.ktav-compose-center input { margin: 0; accent-color: var(--accent); }
+.ktav-compose [data-search-status] { font-size: 11px; margin: 6px 0 0; min-height: 1em; }
+.ktav-compose [data-compose-status] { min-height: 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ktav-compose [data-state=error] { color: var(--del); }
+@media (max-width: 720px) {
+  .ktav-compose-font { grid-template-columns: 1fr; }
+  .ktav-compose-adjustments { grid-template-columns: repeat(2,minmax(72px,1fr)); }
+}

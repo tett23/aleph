@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
+import { isCompositeFont, renderCompositeRecipe } from "./library-composite-recipe.ts";
 import { chooseSharedLibrary } from "./library-first-open.ts";
 import { esc } from "./esc.ts";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
@@ -15,7 +16,10 @@ import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
 import type { LoadResult } from "./plugins/host.ts";
 import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
+import { isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
+import { mountKtavCompose, type Recipe } from "./library-ktav-compose.ts";
 import "./library-view.css";
+import "./library-ktav-compose.css";
 
 export { initialLibraryViewState, type LibraryViewState } from "./library-view-model.ts";
 export type LibraryFont = { origin: string; path: string; language: string; text: string };
@@ -73,6 +77,7 @@ export function mountLibraryView(
   let watcher: ReturnType<typeof setTimeout> | undefined;
   let shown: LibraryEntry[] = [];
   let serial = 0;
+  let ktavPane: { mode: LibraryViewState["fontMode"]; shared: string | null; destroy: () => void; refresh?: () => void } | null = null;
   root.classList.add("resource-library");
   root.innerHTML = `<header class="resource-library-head">
       <div><h2>ライブラリ</h2><div class="resource-library-actions">
@@ -91,6 +96,12 @@ export function mountLibraryView(
         <button type="button" data-kind="image">画像</button>
         <button type="button" data-kind="template">プロジェクトテンプレート</button>
       </div>
+      <nav class="ktav-font-nav" aria-label="フォント管理" data-ktav-nav hidden>
+        <button type="button" data-font-mode="assets">共有アセット</button>
+        <button type="button" data-font-mode="catalog">カタログ</button>
+        <button type="button" data-font-mode="local">取り込み</button>
+        <button type="button" data-font-mode="compose">合成フォント</button>
+      </nav>
     </header>
     <div class="resource-library-layout">
       <section class="resource-library-catalog" aria-label="一覧">
@@ -107,12 +118,15 @@ export function mountLibraryView(
         <p data-library-note role="status" aria-live="polite"></p>
       </section>
       <section data-library-detail class="resource-library-detail" aria-label="詳細"></section>
-    </div>`;
+    </div>
+    <section class="ktav-font-pane" data-ktav-pane hidden></section>`;
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const scope = q<HTMLSelectElement>("[data-library-scope]");
   const query = q<HTMLInputElement>("[data-library-query]");
   const pluginKind = q<HTMLSelectElement>("[data-library-plugin-kind]");
   const detail = q<HTMLElement>("[data-library-detail]");
+  const ktavRoot = q<HTMLElement>("[data-ktav-pane]");
+  const searchKtav = ktavSearch(invoke);
 
   function publish() { options.onChange?.(); }
 
@@ -145,6 +159,66 @@ export function mountLibraryView(
     scope.hidden = state.kind === "template";
     q(".resource-library-drop").hidden = state.kind === "template";
     q("[data-library-location]").textContent = catalog.shared || "共有ライブラリは未設定";
+    showKtavPane();
+  }
+
+  async function writeKtav<T>(write: () => Promise<T>): Promise<T> {
+    if (busy) throw new Error("フォントの操作が終わるまでお待ちください。");
+    setBusy(true);
+    try { return await write(); }
+    finally { setBusy(false); }
+  }
+
+  function showKtavPane() {
+    const font = state.kind === "font";
+    const mode = font ? state.fontMode ?? "assets" : "assets";
+    q("[data-ktav-nav]").hidden = !font;
+    q(".resource-library-filters").hidden = mode !== "assets";
+    q(".resource-library-layout").hidden = mode !== "assets";
+    ktavRoot.hidden = mode === "assets";
+    root.querySelectorAll<HTMLButtonElement>("[data-font-mode]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.fontMode === mode));
+    });
+    if (ktavPane?.mode === mode && ktavPane.shared === catalog.shared) return;
+    ktavPane?.destroy();
+    ktavPane = null;
+    if (mode === "assets") return;
+    const shared = catalog.shared;
+    if (!shared) {
+      ktavRoot.innerHTML = '<p class="ktav-setup">共有アセットで共有ライブラリのフォルダを設定してください。</p>';
+      ktavPane = {mode, shared, destroy: () => ktavRoot.replaceChildren()};
+      return;
+    }
+    if (mode === "compose") {
+      const destroy = mountKtavCompose(ktavRoot, {
+        search: async (query, source) => (await searchKtav(query, source)).fonts,
+        compose: recipe => writeKtav(async () => ({font: await invoke<string>("library_ktav_compose", {recipe})})),
+        onCreated: (path) => {
+          options.onAssetsChanged?.();
+          state.fontMode = "assets";
+          state.scope = "common";
+          state.query = "";
+          state.selected = JSON.stringify(["font", path, ""]);
+          message("合成フォントを共有アセットに追加しました。");
+          publish();
+          void load();
+        },
+      });
+      ktavPane = {mode, shared, destroy};
+      return;
+    }
+    const view = mountKtavCatalog(ktavRoot, mode, {
+      search: searchKtav,
+      update: () => writeKtav(() => invoke<string>("library_ktav_catalog_update")),
+      add: (id) => writeKtav(async () => {
+        const result = await invoke<{font: string}>("library_ktav_copy", {id});
+        options.onAssetsChanged?.();
+        await load();
+        return result;
+      }),
+      reveal: path => void act(() => api.revealPath(path)),
+    });
+    ktavPane = {mode, shared, ...view};
   }
 
   function assetStatus(item: LibraryEntry) {
@@ -284,12 +358,15 @@ export function mountLibraryView(
       <button type="button" data-act="open-declaration">宣言を開く</button></div>` : "";
     const open = item.kind === "emet" ? '<button type="button" data-act="open-file">エディタで開く</button>'
       : item.copyable ? '<button type="button" data-act="reveal-file">Finder で表示</button>' : "";
+    const composite = item.kind === "font" && item.shared && isCompositeFont(item.relative);
     detail.innerHTML = base + `<div class="resource-library-actions">${open}</div>${declaration}
       ${item.kind === "font" ? '<div data-library-font></div><section data-library-license><h4>ライセンス</h4><p>確認中…</p></section>' : ""}
+      ${composite ? '<details class="resource-library-recipe" data-library-recipe><summary>レシピ</summary><div aria-live="polite" data-recipe-content></div></details>' : ""}
       ${item.kind === "image" ? imagePreviewMime(item.path) ? '<div data-library-image><p role="status">画像を読み込んでいます…</p><img hidden alt=""></div>' : '<p>PDF は Finder で表示できます。</p>' : ""}
       ${item.copyable ? '<section data-library-copy></section>' : ""}`;
     if (item.kind === "font") {
       drawFont(item);
+      if (composite) wireCompositeRecipe(item, epoch);
       void drawLicenses(item, epoch);
     }
     if (item.kind === "image") {
@@ -317,6 +394,23 @@ export function mountLibraryView(
       }
     }
     if (item.copyable) void inspect(item, detailEpoch);
+  }
+
+  function wireCompositeRecipe(item: LibraryEntry, epoch: number) {
+    const recipe = detail.querySelector<HTMLDetailsElement>("[data-library-recipe]")!;
+    const content = recipe.querySelector<HTMLElement>("[data-recipe-content]")!;
+    let requested = false;
+    recipe.ontoggle = () => {
+      if (!recipe.open || requested) return;
+      requested = true;
+      content.textContent = "レシピを読み込んでいます…";
+      void invoke<Recipe>("library_ktav_recipe", { source: item.path }).then(saved => {
+        if (mounted && epoch === detailEpoch) content.innerHTML = renderCompositeRecipe(saved);
+      }).catch(error => {
+        requested = false;
+        if (mounted && epoch === detailEpoch) content.textContent = "レシピを読み込めませんでした。 " + String(error);
+      });
+    };
   }
 
   async function drawLicenses(item: LibraryEntry, epoch: number) {
@@ -507,8 +601,17 @@ export function mountLibraryView(
     });
 
   const onClick = (event: MouseEvent) => {
-    const element = (event.target as HTMLElement).closest<HTMLElement>("[data-entry],[data-act],[data-kind],[data-template-path]");
+    const element = (event.target as HTMLElement).closest<HTMLElement>("[data-entry],[data-act],[data-kind],[data-template-path],[data-font-mode]");
     if (!element) return;
+    const fontMode = element.dataset.fontMode as LibraryViewState["fontMode"];
+    if (fontMode) {
+      if (busy) return;
+      state.fontMode = fontMode;
+      controls();
+      drawRows();
+      publish();
+      return;
+    }
     if (element.dataset.templatePath) {
       state.selected = element.dataset.templatePath;
       drawTemplateRows();
@@ -641,8 +744,16 @@ export function mountLibraryView(
     void act(async () => {
       if (!catalog.shared) { message("先に共有ライブラリを設定してください。"); return; }
       let copied = 0;
+      let imported = 0;
       const errors: string[] = [];
       for (const path of payload.paths) {
+        if (isKtavFontDrop(path)) {
+          try {
+            await invoke("library_ktav_import", {path});
+            imported++;
+          } catch (error) { errors.push(basename(path) + "：" + String(error)); }
+          continue;
+        }
         const kind = libSubdir(path);
         if (!kind) { errors.push("対象外：" + basename(path)); continue; }
         const directory = catalog.shared + "/" + kind;
@@ -652,9 +763,19 @@ export function mountLibraryView(
           copied++;
         } catch (error) { errors.push(basename(path) + "：" + String(error)); }
       }
-      if (copied) options.onAssetsChanged?.();
-      message([`${copied} 件を共有ライブラリに追加しました。`, ...errors].join("\n"));
+      if (copied || imported) options.onAssetsChanged?.();
+      if (imported) {
+        state.kind = "font";
+        state.fontMode = "local";
+        publish();
+      }
+      const summary = [copied ? `${copied} 件を共有アセットに追加しました。` : "",
+        imported ? `${imported} 件のフォントを取り込みました。` : "", ...errors].filter(Boolean).join("\n");
+      message(summary);
       await load();
+      if (imported) ktavPane?.refresh?.();
+      const importStatus = ktavRoot.querySelector<HTMLElement>("[data-ktav-drop] + [data-ktav-status]");
+      if (importStatus) importStatus.textContent = summary;
     }, true);
   }));
   controls();
@@ -670,6 +791,7 @@ export function mountLibraryView(
     restore: next => { state = structuredClone(next); controls(); drawRows(); },
     destroy: () => {
       mounted = false;
+      ktavPane?.destroy();
       detailEpoch++;
       fontEpoch++;
       if (watcher !== undefined) clearTimeout(watcher);

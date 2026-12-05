@@ -1,6 +1,6 @@
 # ADR 0153: ktav を外部ツールの設定に加える
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

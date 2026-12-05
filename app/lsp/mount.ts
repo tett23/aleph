@@ -9,7 +9,7 @@ import { textOf } from "../ed/text.ts";
 import type { Diag, EditorPlugin, TextEditor } from "../ed/editor.ts";
 import { argPath, basename, dirname, rel } from "../path.ts";
 import { editingWorkspaces, allDocs, type Doc, type State, shownDoc } from "../store.ts";
-import { golem } from "../tools.ts";
+import { golem, TOOL_SETTINGS_LABEL } from "../tools.ts";
 import { contextActionParams, contextEdits } from "./context-actions.ts";
 import { ask } from "../ui/dom.ts";
 import { notifyError } from "../ui/notices.ts";
@@ -670,7 +670,7 @@ export const mountLsp = (ctx: Ctx) => {
     const st = c?.state() ?? "failed";
     const label = { starting: "LSP 起動中", ready: "LSP", failed: "LSP 停止", stopped: "LSP 停止" }[st];
     const recovery = st === "failed" || st === "stopped"
-      ? ' title="設定 → Golem と shem → Golem の行の「再読み込み」を押してください。Golem が見つからない場合は「選択」でバイナリを指定してください。"'
+      ? ` title="設定 → ${TOOL_SETTINGS_LABEL} → Golem の行の「再読み込み」を押してください。Golem が見つからない場合は「選択」でバイナリを指定してください。"`
       : "";
     return `<span class="${st === "ready" ? "ok" : st === "starting" ? "" : "ng"}"${recovery}>● ${label}</span>`;
   });

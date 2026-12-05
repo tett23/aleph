@@ -1,6 +1,6 @@
 # ADR 0155: ライブラリで ktav の合成フォントを作る
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

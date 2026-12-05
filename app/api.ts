@@ -40,6 +40,7 @@ export type Answered = { answer: string; connector: ConnectorId; model: string |
 export type AssistantSnapshot = { path: string; text: string };
 export type AssistantReference = { target: string; snapshots: AssistantSnapshot[] };
 export type Tool = "golem" | "shem";
+export type ConfigurableTool = Tool | "ktav";
 
 export const api = {
   exportChapters: (parts: { path: string; live: string | null }[]) => invoke<boolean>("export_chapters", { parts }),
@@ -84,7 +85,7 @@ export const api = {
   tempDir: (name: string) => invoke<string>("temp_dir", { name }),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
-  toolInfo: (name: Tool) => invoke<ToolInfo>("tool_info", { name }),
+  toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),
   /** Watches the workspaces and the shared library with FSEvents again (docs/adr/0063); false when it could not. */
   watchRoots: () => invoke<boolean>("watch_roots"),
   lspStart: (id: string, cwd: string) => invoke<void>("lsp_start", { id, cwd }),
@@ -121,8 +122,8 @@ export const api = {
   /** Paths the writer picks in native dialogs (docs/adr/0050): the settings written, or null. */
   addWorkspace: () => invoke<string | null>("add_workspace"),
   chooseLibrary: (make: boolean) => invoke<string | null>("choose_library", { make }),
-  chooseBinary: (name: Tool) => invoke<string | null>("choose_binary", { name }),
-  setBinary: (name: Tool, path: string) => invoke<string | null>("set_binary", { name, path }),
+  chooseBinary: (name: ConfigurableTool) => invoke<string | null>("choose_binary", { name }),
+  setBinary: (name: ConfigurableTool, path: string) => invoke<string | null>("set_binary", { name, path }),
   search: (args: SearchArgs) => invoke<Found>("search_files", { args }),
   /** Replacing across files (docs/adr/0032); the open sheets in `leave` are replaced in their editors. */
   replaceFiles: (args: Omit<SearchArgs, "limit"> & { with: string; only: Record<string, Spot[]> | null; leave: string[] }) =>

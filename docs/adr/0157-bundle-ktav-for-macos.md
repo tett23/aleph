@@ -1,6 +1,6 @@
 # ADR 0157: macOS のパッケージ作成時に ktav を同梱する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

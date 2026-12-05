@@ -194,10 +194,11 @@ pub fn allowed(program: &str, args: &[String]) -> Result<(), String> {
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
 
-const PATHS: [&str; 5] = [
+const PATHS: [&str; 6] = [
     "libraryDir",
     "golemPath",
     "shemPath",
+    "ktavPath",
     "claudePath",
     "codexPath",
 ];
@@ -317,6 +318,7 @@ pub fn binary_key(name: &str) -> Option<&'static str> {
     match name {
         "golem" => Some("golemPath"),
         "shem" => Some("shemPath"),
+        "ktav" => Some("ktavPath"),
         "claude" => Some("claudePath"),
         "codex" => Some("codexPath"),
         _ => None,
@@ -694,6 +696,27 @@ mod tests {
         assert_eq!(binary_key("git"), None);
         assert_eq!(binary_key("shem"), Some("shemPath"));
         assert_eq!(binary_key("sh"), None);
+    }
+
+    #[test]
+    fn adr0153_i2_i4_ktav_path_is_rust_owned_and_not_an_execution_tool() {
+        let key = binary_key("ktav").expect("ktav should be a configurable binary");
+        assert_eq!(key, "ktavPath");
+        let config = json!({"golemPath": "/golem", "shemPath": "/shem"});
+        assert!(merge(&config, json!({"ktavPath": "/unconfirmed"}))
+            .get(key)
+            .is_none());
+        let selected = set_path(&config, key, "/custom/ktav");
+        assert_eq!(
+            merge(&selected, json!({"ktavPath": "/unconfirmed"}))[key],
+            "/custom/ktav"
+        );
+        let reset = set_path(&selected, key, "");
+        assert_eq!(reset[key], "");
+        assert_eq!(reset["golemPath"], "/golem");
+        assert_eq!(reset["shemPath"], "/shem");
+        assert!(allowed("ktav", &["--version".into()]).is_err());
+        assert!(allowed("ktav", &["list".into()]).is_err());
     }
 
     #[test]

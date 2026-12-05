@@ -24,7 +24,7 @@
 #
 # {tag} in <archive> is replaced with the tag.
 #
-#   bundle-tools.sh [versions file] [resources dir]
+#   bundle-tools.sh [--ktav] [versions file] [resources dir]
 #
 # ALEPH_RELEASES_URL replaces https://github.com/tett23, ALEPH_GITHUB_URL
 # https://github.com, ALEPH_RAW_URL https://raw.githubusercontent.com and
@@ -32,11 +32,15 @@
 # ALEPH_SKIP_MODELS set to anything but the empty string, the model rows are
 # skipped and the installed models are left as they are (the benchmark, which
 # needs golem only). Every file is fetched and checked before anything is
-# installed, so a failure leaves the resources as they were.
+# installed, so a failure leaves the resources as they were. --ktav selects
+# only the pinned Apple Silicon ktav row for Tauri's macOS bundle hook.
 # Exit status: 0 bundled, 1 a download or a check failed, 64 usage.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+only_ktav=0
+if [ "${1:-}" = --ktav ]; then only_ktav=1; shift; fi
+[ "$#" -le 2 ] || { echo "bundle-tools: too many arguments" >&2; exit 64; }
 versions=${1:-$root/tools.versions}
 resources=${2:-$root/src-tauri/resources}
 releases=${ALEPH_RELEASES_URL:-https://github.com/tett23}
@@ -45,6 +49,10 @@ raw=${ALEPH_RAW_URL:-https://raw.githubusercontent.com}
 hf=${ALEPH_HF_URL:-https://huggingface.co}
 skip_models=${ALEPH_SKIP_MODELS:-}
 [ -f "$versions" ] || { echo "bundle-tools: no $versions" >&2; exit 64; }
+if [ "$only_ktav" -eq 1 ] && [ -n "${TAURI_ENV_ARCH:-}" ] && [ "$TAURI_ENV_ARCH" != aarch64 ]; then
+  echo "bundle-tools: the pinned ktav archive requires an Apple Silicon target" >&2
+  exit 1
+fi
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
@@ -67,6 +75,14 @@ stage="$work/stage"
 mkdir -p "$stage"
 
 grep -v '^[[:space:]]*#' "$versions" | grep -v '^[[:space:]]*$' > "$work/rows" || true
+if [ "$only_ktav" -eq 1 ]; then
+  awk '$1 == "ktav" { if (NF != 3 || $3 !~ /aarch64-apple-darwin[.]tar[.]gz$/) exit 1; print; count++ }
+    END { if (count != 1) exit 1 }' "$work/rows" > "$work/ktav-rows" || {
+      echo "bundle-tools: exactly one Apple Silicon ktav row is required" >&2
+      exit 64
+    }
+  mv "$work/ktav-rows" "$work/rows"
+fi
 golem_tag=$(awk '$1 == "golem" { print $2; exit }' "$work/rows")
 if grep -Eq '^[[:space:]]*manual(-manifest|-label)?[[:space:]]' "$work/rows" && [ -z "$golem_tag" ]; then
   echo "bundle-tools: manual rows need a golem row for the tag" >&2
@@ -81,11 +97,14 @@ released() { # name tag pattern
   dir="$work/$name"
   mkdir -p "$dir"
   fetch "$url/$archive" "$dir/$archive"
-  fetch "$url/SHA256SUMS" "$dir/SHA256SUMS"
-  want=$(awk -v a="$archive" '$2 == a || $2 == "*" a { print $1 }' "$dir/SHA256SUMS")
-  [ -n "$want" ] && [ "$want" = "$(sha256 "$dir/$archive")" ] || fail "$archive does not match SHA256SUMS"
+  checksum=SHA256SUMS
+  if [ "$name" = ktav ]; then checksum="$archive.sha256"; fi
+  fetch "$url/$checksum" "$dir/$checksum"
+  want=$(awk -v a="$archive" '$2 == a || $2 == "*" a { print $1 }' "$dir/$checksum")
+  [ -n "$want" ] && [ "$want" = "$(sha256 "$dir/$archive")" ] || fail "$archive does not match $checksum"
   tar -xzf "$dir/$archive" -C "$dir"
   top="$dir/$(basename "$archive" .tar.gz)"
+  if [ "$name" = ktav ]; then top="$dir"; fi
   [ -x "$top/$name" ] || fail "no $name in $archive"
   cp "$top/$name" "$stage/$name"
   mkdir -p "$stage/licenses/$name"

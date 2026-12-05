@@ -2,6 +2,7 @@
 // left, the open project's on the right, files dropped on them, fonts copied to
 // projects, and images dropped on the editor; files and folders dropped on the tree (docs/adr/0078).
 import { addCommands } from "./commands.ts";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
@@ -10,6 +11,7 @@ import type { Ctx } from "./ctx.ts";
 import { copyWithProgress, dropTarget, type Hit, type Progress } from "./dropin.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
+import { isKtavFontDrop } from "./library-ktav.ts";
 import { FIGURE_KINDS, copyFonts, figureInsert, fontsWanted, freeName, installItem, libSubdir, libraryFiles, stateOf, targetIn, type Fs, type LibFile, type LibState } from "./library.ts";
 import { basename, rel } from "./path.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
@@ -120,8 +122,18 @@ const fontsFor = async (ctx: Ctx, project: string, quiet = false, reportMissing 
 const dropIntoLibrary = async (ctx: Ctx, paths: string[]) => {
   if (!ctx.config.libraryDir) return ctx.toast("設定で共有ライブラリのフォルダを決めてください");
   const done: string[] = [];
+  const imported: string[] = [];
   const skipped: string[] = [];
   for (const p of paths) {
+    if (isKtavFontDrop(p)) {
+      try {
+        await invoke("library_ktav_import", {path: p});
+        imported.push(basename(p));
+      } catch (error) {
+        skipped.push(`${basename(p)}：${String(error)}`);
+      }
+      continue;
+    }
     const sub = libSubdir(p);
     if (!sub) skipped.push(basename(p));
     else {
@@ -131,7 +143,9 @@ const dropIntoLibrary = async (ctx: Ctx, paths: string[]) => {
       done.push(`${sub}/${name}`);
     }
   }
-  ctx.toast([done.length ? `共有ライブラリにコピーしました：${done.join("、")}` : "", skipped.length ? `扱えないファイル：${skipped.join("、")}` : ""].filter(Boolean).join("\n"));
+  ctx.toast([done.length ? `共有ライブラリにコピーしました：${done.join("、")}` : "",
+    imported.length ? `フォントを取り込みました：${imported.join("、")}` : "",
+    skipped.length ? `取り込めなかったファイル：${skipped.join("、")}` : ""].filter(Boolean).join("\n"));
   ctx.refresh(["sidebar", "rightSidebar"]);
 };
 
