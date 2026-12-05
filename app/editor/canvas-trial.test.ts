@@ -18,3 +18,19 @@ test("ADR 0133 I1: a saved choice takes precedence over the dev launcher only wh
   assert.equal(canvasEnabled(true, false, null), false);
   assert.equal(canvasEnabled(false, true, "canvas"), false);
 });
+
+test("ADR 0139 I2: production starts with the standard editor and respects saved choices", async () => {
+  const { canvasEnabled, canvasTrialLaunch } = await import("./canvas-trial/availability.ts");
+  const launch = canvasTrialLaunch(false, "1");
+  assert.equal(canvasEnabled(true, launch, null), false);
+  assert.equal(canvasEnabled(true, launch, "legacy"), false);
+  assert.equal(canvasEnabled(true, launch, "canvas"), true);
+});
+
+test("ADR 0139 I3: development benchmarks require the trial launcher", async () => {
+  const { canvasTrialLaunch } = await import("./canvas-trial/availability.ts");
+  assert.equal(canvasTrialLaunch(false, "1"), false);
+  assert.equal(canvasTrialLaunch(true, undefined), false);
+  assert.equal(canvasTrialLaunch(true, "0"), false);
+  assert.equal(canvasTrialLaunch(true, "1"), true);
+});

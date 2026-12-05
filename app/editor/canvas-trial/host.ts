@@ -25,10 +25,12 @@ import { loadCore, mountCanvasEditor, type ContextSelection, type Typography } f
 const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
 import "./trial.css";
 
+const probeTrial = import.meta.env.DEV && import.meta.env.VITE_ALEPH_CANVAS_TRIAL === "1";
+
 export const canvasEngineAvailable = Boolean(engineUrl);
 
 const bytes = () => {
-  if (!engineUrl) return Promise.reject(new Error("Run scripts/dev-canvas.sh to build the Wasm engine"));
+  if (!engineUrl) return Promise.reject(new Error("Run sh scripts/build-canvas.sh to build the Wasm engine"));
   return fetch(engineUrl).then(response => {
     if (!response.ok) throw new Error("Wasm HTTP " + response.status);
     return response.arrayBuffer();
@@ -306,10 +308,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     void editor.refreshMarks();
     updateLint();
     updateSemantic();
-    void verifyFixture(mounted);
+    if (probeTrial) void verifyFixture(mounted);
   }).catch(error => {
     if (!signal.aborted) root.textContent = "Canvas エディタの起動に失敗しました。 " + String(error);
-    void fetch("/__canvas_trial_error?" + new URLSearchParams({ error: String(error) }), { method: "POST" });
+    if (probeTrial) void fetch("/__canvas_trial_error?" + new URLSearchParams({ error: String(error) }), { method: "POST" });
   });
 
   async function verifyFixture(view: ReturnType<typeof mountCanvasEditor>) {

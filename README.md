@@ -99,7 +99,7 @@ In a Golem manuscript or an Emet file, right-click a command or selection to sho
 
 Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.
 
-In a development build with the Canvas engine, switch between the standard editor and Canvas under Settings → Editor. The switch preserves unsaved text and starts a new undo history.
+In a production build or a development build with the Canvas engine, switch between the standard editor and Canvas under Settings → Editor. The switch preserves unsaved text and starts a new undo history.
 
 When the Japanese input method uses Escape to cancel conversion, that press cancels only the conversion.
 For example, you can continue typing the name of a new sheet in the same dialog.
@@ -143,6 +143,7 @@ npx tauri dev
 To build the app with golem, shem, llama-server, the default assistant model (Qwen3.5-4B, about 2.7 GB to download), and the Golem manual inside it:
 
 ```sh
+rustup target add wasm32-unknown-unknown
 sh scripts/bundle-tools.sh
 npx tauri build
 ```

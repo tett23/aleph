@@ -2,8 +2,7 @@
 # Start the development trial in a new profile with a disposable Golem project.
 set -eu
 cd "$(dirname "$0")/.."
-cargo build --manifest-path canvas-engine/Cargo.toml --target wasm32-unknown-unknown --locked --release --target-dir canvas-engine/target
-cp canvas-engine/target/wasm32-unknown-unknown/release/canvas_editor_core.wasm app/editor/canvas-trial/engine.wasm
+sh scripts/build-canvas.sh
 
 ALEPH_CANVAS_PROFILE=$(mktemp -d "${TMPDIR:-/tmp}/aleph-canvas.XXXXXXXX")
 ALEPH_CANVAS_PROFILE=$(cd "$ALEPH_CANVAS_PROFILE" && pwd -P)
@@ -47,7 +46,7 @@ fs.writeFileSync(root + "/tauri.json", JSON.stringify({
     appDirectoriesOverride: Object.fromEntries(["config", "data", "localData", "cache", "log"].map(name => [name, root + "/" + name])),
     windows: base.app.windows.map(window => ({ ...window, title: "Aleph Canvas Dev" })),
     security: {
-      devCsp: base.app.security.devCsp.replace("ws://localhost:1420", "'self' ws://localhost:" + port),
+      devCsp: base.app.security.devCsp.replace("ws://localhost:1420", "ws://localhost:" + port),
     },
   },
 }));

@@ -99,7 +99,7 @@ Golem の原稿や Emet ファイルで命令や選択範囲を右クリック�
 
 プロジェクト直下の `style.toml` と `manifest.toml` でも、Golem が対応する補完、ホバー、名前の操作を使えます。
 
-Canvas の Wasm がある開発版では「設定」→「エディタ」で通常エディタと Canvas を切り替えられます。未保存の本文は引き継ぎ、取り消し履歴は切り替え時に区切ります。
+本番版と Canvas の Wasm がある開発版では「設定」→「エディタ」で通常エディタと Canvas を切り替えられます。未保存の本文は引き継ぎ、取り消し履歴は切り替え時に区切ります。
 
 日本語入力で変換を取り消す Esc は、変換の取り消しだけに使います。
 たとえば、新しいシートの名前は同じダイアログで続けて入力できます。
@@ -150,6 +150,7 @@ npx tauri dev
 golem、shem、アシスタントの llama-server と既定のモデル（Qwen3.5-4B、ダウンロードは約 2.7 GB）、Golem のマニュアルを中に入れてアプリを作るには、次のようにします。
 
 ```sh
+rustup target add wasm32-unknown-unknown
 sh scripts/bundle-tools.sh
 npx tauri build
 ```
