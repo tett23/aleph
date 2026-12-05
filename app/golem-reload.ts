@@ -22,7 +22,7 @@ export type ReloadDeps = {
 };
 
 const MOVING = "移動が終わってから読み込みなおしてください";
-const NAME: Record<ConfigurableTool, string> = { golem: "Golem", shem: "shem", ktav: "ktav" };
+const NAME: Record<ConfigurableTool, string> = { golem: "Golem", shem: "shem", ktav: "ktav", sofel: "Sofel" };
 
 /** The Golem reload (I1–I4, I6, I9, I10). */
 export const reloadGolem = async (d: ReloadDeps) => {

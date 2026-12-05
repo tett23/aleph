@@ -1,6 +1,6 @@
 # ADR 0159: フォント見本を Sofel で描画する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

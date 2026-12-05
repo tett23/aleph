@@ -1,0 +1,15 @@
+.sofel-specimen {
+  min-width: 0;
+  overflow: auto;
+}
+.sofel-specimen-row {
+  width: max-content;
+  min-width: 100%;
+}
+.sofel-specimen-row canvas {
+  display: block;
+  max-width: none;
+}
+.theme-dark .sofel-specimen-row canvas {
+  filter: invert(1);
+}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSpecimenSamples, loadSpecimenFace } from "./font-specimens.ts";
+import { createSpecimenRenderer, type SpecimenFrame } from "./font-specimen-canvas.ts";
+import { createSpecimenSamples } from "./font-specimens.ts";
 import { initialState, reduce, writeTabs } from "./store.ts";
 
 test("ADR 0127 I1, A1: distinct relative paths open distinct temporary tabs, and reselection follows a moved tab", () => {
@@ -31,12 +32,13 @@ test("ADR 0127 I2, A2: a project updates its open views together and retains its
   assert.match(samples.ensure("/b", "en").text, /^The quick brown fox/);
 });
 
-test("ADR 0127 I3: closing while a face loads discards that result", async () => {
-  const closed = new AbortController();
-  let finish!: (value: string) => void;
-  const pending = loadSpecimenFace(closed.signal, () => new Promise<string>(resolve => { finish = resolve; }));
-  closed.abort();
-  finish("old");
-  assert.equal(await pending, undefined);
-  assert.equal(await loadSpecimenFace(new AbortController().signal, async () => "new"), "new");
+test("ADR 0127 I3: closing a tab ignores its unfinished render", async () => {
+  const frames: SpecimenFrame[] = [];
+  let finish!: (lines: (string | null)[]) => void;
+  const renderer = createSpecimenRenderer(() => new Promise(resolve => { finish = resolve; }), frame => frames.push(frame), 0);
+  const pending = renderer.draw("AV");
+  renderer.destroy();
+  finish([null]);
+  await pending;
+  assert.deepEqual(frames, [{ kind: "busy" }]);
 });

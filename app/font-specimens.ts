@@ -63,9 +63,3 @@ export const createSpecimenSamples = () => {
     },
   };
 };
-
-export const loadSpecimenFace = async <T>(signal: AbortSignal, load: () => Promise<T>): Promise<T | undefined> => {
-  if (signal.aborted) return;
-  const face = await load();
-  if (!signal.aborted) return face;
-};

@@ -2,7 +2,7 @@
   "build": {
     "beforeBundleCommand": {
       "cwd": "..",
-      "script": "sh scripts/bundle-tools.sh --ktav"
+      "script": "sh scripts/bundle-tools.sh --macos"
     }
   }
 }

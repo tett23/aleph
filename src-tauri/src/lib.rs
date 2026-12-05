@@ -33,6 +33,7 @@ mod replace;
 mod resource_library;
 mod search;
 mod sha256;
+mod sofel_specimen;
 mod spell;
 mod tab_ipc;
 mod tree_move;
@@ -614,6 +615,23 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
     std::fs::read(path)
         .map(tauri::ipc::Response::new)
         .map_err(err)
+}
+
+#[tauri::command]
+async fn render_font_specimen(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+    text: String,
+    ppem: u32,
+) -> R<Vec<Option<String>>> {
+    library_window(&window)?;
+    blocking(move || {
+        may(&app, &path, RD)?;
+        let sofel = resolve_tool_path(&app, "sofel")?;
+        sofel_specimen::render(&sofel, Path::new(&path), &text, ppem)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1958,6 +1976,7 @@ mod tests {
     fn the_bundled_versions_come_from_tools_versions() {
         assert!(super::bundled_version("golem").starts_with('v'));
         assert!(super::bundled_version("shem").starts_with('v'));
+        assert_eq!(super::bundled_version("sofel"), "v1.0.0-rc1");
         assert_eq!(super::bundled_version("none"), "");
     }
 
@@ -2333,20 +2352,32 @@ struct ToolInfo {
     bundled: String,
 }
 
-/// The binary in use, its `--version`, and the version bundled with this build of Aleph.
+/// The binary in use, its version if available, and the version bundled with Aleph.
 #[tauri::command]
 async fn tool_info(app: AppHandle, name: String) -> R<ToolInfo> {
     blocking(move || tool_info_now(app, name)).await
 }
 
 fn tool_info_now(app: AppHandle, name: String) -> R<ToolInfo> {
-    let path = if name == "ktav" {
+    let path = if name == "ktav" || name == "sofel" {
         resolve_tool_path(&app, &name)?
     } else {
         tool_path(&app, &name)?
     };
-    let out = process::run(&path, Path::new("/"), &["--version".into()])?;
+    let args = if name == "sofel" {
+        vec!["help".into(), "render".into()]
+    } else {
+        vec!["--version".into()]
+    };
+    let out = process::run(&path, Path::new("/"), &args)?;
     let version = out.stdout.trim();
+    if name == "sofel" && out.code != 0 {
+        return Err(format!(
+            "Sofel の描画機能を確認できません（{}、終了コード {}）",
+            path.display(),
+            out.code
+        ));
+    }
     if name == "ktav" && (out.code != 0 || version.is_empty()) {
         return Err(format!(
             "ktav の版を確認できません（{}、終了コード {}）",
@@ -2356,7 +2387,16 @@ fn tool_info_now(app: AppHandle, name: String) -> R<ToolInfo> {
     }
     Ok(ToolInfo {
         path: path.display().to_string(),
-        version: version.into(),
+        version: if name == "sofel" {
+            let bundled = roots(&app).resources.map(|d| d.join("sofel"));
+            if bundled.as_deref() == Some(path.as_path()) {
+                bundled_version("sofel")
+            } else {
+                "版情報なし".into()
+            }
+        } else {
+            version.into()
+        },
         bundled: bundled_version(&name),
     })
 }
@@ -2516,6 +2556,7 @@ pub fn run_app() {
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,
             read_bytes,
+            render_font_specimen,
             write_text,
             exists,
             make_dir,

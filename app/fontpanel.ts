@@ -1,8 +1,10 @@
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
+import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
+import "./font-specimen-canvas.css";
 import {
-  createSpecimenSamples, defaultSample, loadSpecimenFace, specimenLanguage, specimenLanguages, specimenProject,
+  createSpecimenSamples, defaultSample, specimenLanguage, specimenLanguages, specimenProject,
   type SpecimenLanguage,
 } from "./font-specimens.ts";
 import { basename } from "./path.ts";
@@ -22,7 +24,6 @@ export const mountFontPanel = (ctx: Ctx) => {
   let project: string | null = null;
   let view: HTMLElement | null = null;
   let loading: AbortController | null = null;
-  let nextFace = 0;
 
   ctx.store.subscribe(s => {
     if (s.showSidebar && s.sidebarPanel === "fonts" && s.workspace === workspace) return;
@@ -34,40 +35,17 @@ export const mountFontPanel = (ctx: Ctx) => {
   });
 
   ctx.view.fontSpecimenTab = (root, font) => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    let registered: FontFace | undefined;
     root.classList.add("font-specimen-tab");
     root.innerHTML = `<header><h2>${esc(basename(font.project))}</h2><p>${esc(font.path)}</p></header>
-      <p data-font-status role="status">フォントを読み込んでいます…</p>
-      <div class="font-specimen-text" dir="auto" hidden></div>
-      <small data-font-note hidden>収録されていない文字は代替フォントで表示されることがあります。</small>`;
+      <p data-font-status role="status" hidden></p>
+      <div class="font-specimen-text"></div>`;
     const status = root.querySelector<HTMLElement>("[data-font-status]")!;
     const sample = root.querySelector<HTMLElement>(".font-specimen-text")!;
-    const note = root.querySelector<HTMLElement>("[data-font-note]")!;
-    const family = "aleph-specimen-" + nextFace++;
-    const off = samples.watch(font.project, value => {
-      sample.textContent = value.text;
-      sample.lang = value.language;
-    });
-    void loadSpecimenFace(signal, async () => {
-      const bytes = await api.readBytes(font.project + "/" + font.path);
-      if (signal.aborted) return;
-      return new FontFace(family, bytes).load();
-    }).then(face => {
-      if (signal.aborted || !face) return;
-      document.fonts.add(face);
-      registered = face;
-      sample.style.fontFamily = family;
-      status.hidden = true;
-      sample.hidden = note.hidden = false;
-    }).catch(() => {
-      if (!signal.aborted) status.textContent = "このフォントを読み込めませんでした。";
-    });
+    const specimen = mountSofelSpecimen(sample, status, font.project + "/" + font.path, 28);
+    const off = samples.watch(font.project, value => specimen.draw(value.text, value.language));
     return () => {
-      controller.abort();
       off();
-      if (registered) document.fonts.delete(registered);
+      specimen.destroy();
     };
   };
 

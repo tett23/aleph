@@ -108,9 +108,50 @@ test("ADR 0154: the flat ktav release uses its own checksum and includes the lic
   assert.ok(!existsSync(join(bad.res, "ktav")));
 });
 
-test("ADR 0157 I1: the macOS bundle hook runs only the pinned ktav installer", () => {
+test("ADR 0157 I1, Aleph ADR 0160 I1: the macOS hook runs the pinned tool installer", () => {
   const config = JSON.parse(readFileSync(tauriMacConfig, "utf8")) as {build: {beforeBundleCommand: {cwd: string; script: string}}};
-  assert.deepEqual(config.build.beforeBundleCommand, {cwd: "..", script: "sh scripts/bundle-tools.sh --ktav"});
+  assert.deepEqual(config.build.beforeBundleCommand, {cwd: "..", script: "sh scripts/bundle-tools.sh --macos"});
+});
+
+test("Aleph ADR 0160 I1: macOS hook checks Sofel and ktav before installing either", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-sofel-hook-"));
+  const dir = mkdtempSync(join(tmpdir(), "aleph-sofel-fixture-"));
+  const resources = join(dir, "resources");
+  const versions = join(dir, "tools.versions");
+  const ktavBuild = join(dir, "ktav-build");
+  const sofelBuild = join(dir, "sofel-build");
+  const ktavDl = join(base, "ktav", "releases", "download", "v1");
+  const sofelDl = join(base, "sofel", "releases", "download", "v1");
+  mkdirSync(ktavBuild); mkdirSync(sofelBuild);
+  mkdirSync(ktavDl, {recursive: true}); mkdirSync(sofelDl, {recursive: true});
+  writeFileSync(join(ktavBuild, "ktav"), "#!/bin/sh\necho ktav\n", {mode: 0o755});
+  writeFileSync(join(ktavBuild, "LICENSE"), "ktav license\n");
+  const ktavArchive = "ktav-v1-aarch64-apple-darwin.tar.gz";
+  execFileSync("tar", ["-czf", join(ktavDl, ktavArchive), "-C", ktavBuild, "ktav", "LICENSE"]);
+  writeFileSync(join(ktavDl, ktavArchive + ".sha256"), `${sha256(join(ktavDl, ktavArchive))}  ${ktavArchive}\n`);
+  const sofelTop = "sofel-v1-aarch64-apple-darwin";
+  mkdirSync(join(sofelBuild, sofelTop, "bin"), {recursive: true});
+  writeFileSync(join(sofelBuild, sofelTop, "bin", "sofel"), "#!/bin/sh\necho sofel\n", {mode: 0o755});
+  writeFileSync(join(sofelBuild, sofelTop, "LICENSE"), "sofel license\n");
+  writeFileSync(join(sofelBuild, sofelTop, "THIRD_PARTY_NOTICES.md"), "notices\n");
+  const sofelArchive = `${sofelTop}.tar.gz`;
+  execFileSync("tar", ["-czf", join(sofelDl, sofelArchive), "-C", sofelBuild, sofelTop]);
+  const sum = sha256(join(sofelDl, sofelArchive));
+  const checksum = join(sofelDl, "SHA256SUMS");
+  writeFileSync(checksum, `${sum}  ${sofelArchive}\n`);
+  writeFileSync(versions, `ktav v1 ktav-{tag}-aarch64-apple-darwin.tar.gz\nsofel v1 sofel-{tag}-aarch64-apple-darwin.tar.gz\n`);
+  const runMac = () => spawnSync("sh", [script, "--macos", versions, resources], {env: {...process.env, ALEPH_RELEASES_URL: `file://${base}`, TAURI_ENV_ARCH: "aarch64"}, encoding: "utf8"});
+  assert.equal(runMac().status, 0);
+  assert.equal(execFileSync(join(resources, "sofel"), {encoding: "utf8"}), "sofel\n");
+  assert.equal(readFileSync(join(resources, "licenses", "sofel", "LICENSE"), "utf8"), "sofel license\n");
+  assert.equal(readFileSync(join(resources, "licenses", "sofel", "THIRD_PARTY_NOTICES.md"), "utf8"), "notices\n");
+  assert.equal(execFileSync(join(resources, "ktav"), {encoding: "utf8"}), "ktav\n");
+  writeFileSync(checksum, `${"0".repeat(64)}  ${sofelArchive}\n`);
+  assert.equal(runMac().status, 1);
+  assert.equal(readFileSync(join(resources, "sofel"), "utf8"), "#!/bin/sh\necho sofel\n");
+  const wrongArch = spawnSync("sh", [script, "--macos", versions, resources], {env: {...process.env, ALEPH_RELEASES_URL: `file://${base}`, TAURI_ENV_ARCH: "x86_64"}, encoding: "utf8"});
+  assert.equal(wrongArch.status, 1);
+  assert.match(wrongArch.stderr, /Apple Silicon/);
 });
 
 test("ADR 0157 I1, I2: --ktav leaves other tools alone and fails without changing installed files", () => {

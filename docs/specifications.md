@@ -118,7 +118,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 - 画面からファイルを読み書きできるのは、ワークスペース、共有ライブラリ、アプリの一時のディレクトリの下に限る。アプリの設定のディレクトリ（`config.json`、`plugins/`、`trash/`）は読めるが、書けるのはゴミ箱だけである。パスは `canonicalize` してから確かめるので、`..` やシンボリックリンクで外へ出るものも拒む。範囲の外は誤りを返し、`exists` は偽を、ツリーと一覧は空を返す。
 - Finder から落としたファイルとフォルダは、アプリが動いているあいだだけ、コピーの元として読める。
 - golem と shem の実行ファイルは、Rust の側が設定から決める。サブコマンドは golem の `build`、`check`、`fmt`、`lint`、`new`、`preflight`、`lsp`、`--version`、`kinsoku`（[ADR 0090](adr/0090-editor-composition-settings.md)）と、shem の `render`、`--version` に限る。組み込みの Git は型付きの操作を受け付ける（[ADR 0105](adr/0105-use-libgit2-without-git-executable.md)）。Rust 側で対象のパスを正規化し、読み取りと書き込みの許可範囲を確かめる。
-- 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath` は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
+- 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath` は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で決めた。
 - ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。アプリが読み込む `blob:` と隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。プレビューのリンクを押しても、ウィンドウは移らない。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
 
@@ -271,16 +271,16 @@ Aleph は、組版、診断、整形、LSP を golem に、PDF のラスタラ�
 それぞれ、次の順に探して最初に見つかったものを使う。
 
 1. 設定の値（絶対パス）。設定した場所になければ、ほかの場所は探さない。
-2. アプリに同梱したもの（アプリのリソースの `resources/golem`、`resources/shem`、`resources/ktav`）
+2. アプリに同梱したもの（アプリのリソースの `resources/golem`、`resources/shem`、`resources/ktav`、`resources/sofel`）
 3. `~/.local/bin`
 4. Homebrew（`/opt/homebrew/bin`）
 5. PATH
 
-設定の「Golem・shem・ktav」に、使っているバイナリのパスと `--version` の出力を出し、同梱の版と違えば同梱の版も出す。
+設定の「Golem・shem・ktav・Sofel」に、使っているバイナリのパスを出す。Golem、shem、ktav では `--version` の出力を出し、同梱の版と違えば同梱の版も出す。Sofel は `help render` で利用可否を確認し、同梱版のリリースタグを表示する（[ADR 0160](adr/0160-manage-and-bundle-sofel.md)）。
 golem と shem に渡す相対のパスには `./` を付け、オプションとして読まれないようにする。`-` で始まる名前のプロジェクトは作らない（[ADR 0048](adr/0048-paths-in-arguments-and-data-files.md)）。
 見つからないときは、探した場所を出す。
 
-設定の「Golem・shem・ktav」の各行には、「選択」「再読み込み」「デフォルトに戻す」のボタンを並べる（[ADR 0112](adr/0112-reload-golem-and-shem-binaries.md)）。どれもアプリケーションを起動しなおさない。
+設定の「Golem・shem・ktav・Sofel」の各行には、「選択」「再読み込み」「デフォルトに戻す」のボタンを並べる（[ADR 0112](adr/0112-reload-golem-and-shem-binaries.md)）。どれもアプリケーションを起動しなおさない。
 
 - 「選択」は、ネイティブのダイアログでバイナリを選ばせ、Rust の側が設定に書く。
 - 「デフォルトに戻す」は、欄の文字を消したときと同じく、Rust の側の `set_binary` に空のパスを渡し、設定のパスを空にする。設定に保存したパスが空のときは押せない。
@@ -294,7 +294,7 @@ golem と shem に渡す相対のパスには `./` を付け、オプション�
 同梱する版は、リポジトリの根の `tools.versions` に書く。
 `scripts/bundle-tools.sh` が、GitHub Releases から配布物と `SHA256SUMS` を取り、照合してから、バイナリとライセンスを `src-tauri/resources/` に入れる。
 
-Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `scripts/bundle-tools.sh --ktav` を実行する。スクリプトは `tools.versions` に固定した ktav のアーカイブを取得し、配布元の `.sha256` と照合する。取得と照合に成功すると、実行ファイルとライセンスを同梱する。どちらかが失敗すると、パッケージの作成を止める（[ADR 0157](adr/0157-bundle-ktav-for-macos.md)）。
+Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `scripts/bundle-tools.sh --macos` を実行する。スクリプトは `tools.versions` に固定した ktav と Sofel のアーカイブを取得し、配布元のチェックサムと照合する。取得と照合に成功すると、実行ファイルとライセンス文書を同梱する。どちらかが失敗すると、パッケージの作成を止める（[ADR 0157](adr/0157-bundle-ktav-for-macos.md)、[ADR 0160](adr/0160-manage-and-bundle-sofel.md)）。
 
 アシスタントの `llama-server` も同梱する（[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md)）。`tools.versions` の llama.cpp の行は、配布元のリポジトリ（`ggml-org/llama.cpp`）、ビルド番号のタグ、アーカイブの名前、アーカイブの SHA-256、写すファイルを持ち、`bundle-tools.sh` はアーカイブをその SHA-256 で照らす。`llama-server` と、それが読む動的ライブラリは `src-tauri/resources/llama.cpp/` に、`LICENSE` は `src-tauri/resources/licenses/llama.cpp/` に入れる。
 アシスタントに渡す Golem マニュアルも同梱する。同梱の golem と同じタグから、マニュアルのマニフェストと、`tools.versions` に指定した見出しラベルの `.gm` 原本を取る。SHA-256 を照合し、`src-tauri/resources/manual/` に入れる。外部コネクタ用の既存のファイル名も用意する。 [ADR 0121](adr/0121-preload-golem-manual-for-local-assistant.md)
@@ -498,6 +498,8 @@ Markdown のプレビューの改行の扱いを設定で選び、GFM の拡張�
 入力は同じプロジェクトで開いているすべての見本タブに反映する。
 パネルを閉じても、開いた見本タブは表示できる。 [ADR 0125](adr/0125-preview-project-fonts.md)、[ADR 0127](adr/0127-font-specimen-editor-tabs.md)
 
+見本タブ、ライブラリの詳細と拡大表示で同じ Sofel の描画処理を使う。見本文字列は改行ごとに描画し、長い行は横スクロールで読める。[ADR 0159](adr/0159-render-font-specimens-with-sofel.md)
+
 ## エディタ
 
 シートは、縦書きと横書きの両方を書ける一つのエディタで書く（[ADR 0019](adr/0019-one-editor-for-both-writing-modes.md)）。
@@ -584,7 +586,7 @@ IME の変換中は、変換位置の近くの表示行を本文と同じフォ�
   LSP の整形結果は一回の変更として当てる。
   応答を待つ間に本文の版やエディタが変わった場合と、IME 変換中は結果を当てない（[ADR 0145](adr/0145-format-sheets-from-canvas.md)）。
 - サーバーが使えないときは、保存したファイルに `golem fmt` を実行し、結果をエディタに読み直す。
-- ステータスバーの「LSP 停止」にポインターを置くと、設定の「Golem・shem・ktav」にある Golem の「再読み込み」を案内する。
+- ステータスバーの「LSP 停止」にポインターを置くと、設定の「Golem・shem・ktav・Sofel」にある Golem の「再読み込み」を案内する。
   Golem が見つからないときは、同じ行の「選択」でバイナリを指定する（[ADR 0147](adr/0147-guide-recovery-from-stopped-lsp.md)）。
 
 ## プレビュー

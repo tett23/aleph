@@ -1,6 +1,6 @@
 # ADR 0160: Sofel を同梱して設定から管理する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

@@ -89,7 +89,7 @@ test("the settings Rust wrote replace only the paths it keeps (docs/adr/0050)", 
   const c = defaults();
   c.theme = "dark";
   c.workspaces = ["/w/a"];
-  const written = JSON.stringify({ workspaces: ["/w/a", "/w/b"], libraryDir: "/lib", gitPath: "/g", golemPath: "/go", shemPath: "/s", ktavPath: "/kt", theme: "light" });
+  const written = JSON.stringify({ workspaces: ["/w/a", "/w/b"], libraryDir: "/lib", gitPath: "/g", golemPath: "/go", shemPath: "/s", ktavPath: "/kt", sofelPath: "/sf", theme: "light" });
   adopt(c, written);
   assert.deepEqual(c.workspaces, ["/w/a", "/w/b"]);
   assert.equal(c.libraryDir, "/lib");
@@ -97,6 +97,7 @@ test("the settings Rust wrote replace only the paths it keeps (docs/adr/0050)", 
   assert.equal(c.golemPath, "/go");
   assert.equal(c.shemPath, "/s");
   assert.equal(c.ktavPath, "/kt");
+  assert.equal(c.sofelPath, "/sf");
   assert.equal(c.theme, "dark", "the rest is the webview's");
 });
 

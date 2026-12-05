@@ -194,11 +194,12 @@ pub fn allowed(program: &str, args: &[String]) -> Result<(), String> {
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
 
-const PATHS: [&str; 6] = [
+const PATHS: [&str; 7] = [
     "libraryDir",
     "golemPath",
     "shemPath",
     "ktavPath",
+    "sofelPath",
     "claudePath",
     "codexPath",
 ];
@@ -319,6 +320,7 @@ pub fn binary_key(name: &str) -> Option<&'static str> {
         "golem" => Some("golemPath"),
         "shem" => Some("shemPath"),
         "ktav" => Some("ktavPath"),
+        "sofel" => Some("sofelPath"),
         "claude" => Some("claudePath"),
         "codex" => Some("codexPath"),
         _ => None,
@@ -717,6 +719,19 @@ mod tests {
         assert_eq!(reset["shemPath"], "/shem");
         assert!(allowed("ktav", &["--version".into()]).is_err());
         assert!(allowed("ktav", &["list".into()]).is_err());
+    }
+
+    #[test]
+    fn adr0160_i2_sofel_path_is_rust_owned() {
+        let key = binary_key("sofel").expect("sofel is configurable");
+        assert_eq!(key, "sofelPath");
+        let config = json!({"sofelPath": ""});
+        let selected = set_path(&config, key, "/custom/sofel");
+        assert_eq!(selected[key], "/custom/sofel");
+        assert_eq!(set_path(&selected, key, "")[key], "");
+        assert!(merge(&config, json!({"sofelPath": "/unconfirmed"}))
+            .get(key)
+            .is_none());
     }
 
     #[test]
