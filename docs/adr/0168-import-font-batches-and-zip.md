@@ -1,6 +1,6 @@
 # ADR 0168: フォントを複数ファイルと ZIP から取り込む
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

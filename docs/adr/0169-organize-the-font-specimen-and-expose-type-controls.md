@@ -1,6 +1,6 @@
 # ADR 0169: フォント見本を整理して OpenType 機能を試せるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

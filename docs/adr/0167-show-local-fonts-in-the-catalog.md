@@ -1,6 +1,6 @@
 # ADR 0167: フォントカタログに取得状態と OS フォントを表示する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
