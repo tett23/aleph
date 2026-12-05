@@ -403,10 +403,7 @@ mod tests {
             "existing folder must not be replaced"
         ))
         .is_err());
-        assert_eq!(
-            fs::read(target.parent().unwrap().join("composition.json")).is_ok(),
-            true
-        );
+        assert!(fs::read(target.parent().unwrap().join("composition.json")).is_ok());
     }
 
     #[test]
