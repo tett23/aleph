@@ -12,7 +12,6 @@ import type { Editor } from "../ed/editor.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
 import { basename, rel, stem } from "../path.ts";
-import { loadManifest } from "../separator.ts";
 import { closeTarget, dirty, type Doc, type State, type Tab } from "../store.ts";
 import { canVertical } from "../toolbar.ts";
 import { uiState } from "../uistate.ts";
@@ -93,9 +92,6 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const host = h(`<div class="${many ? "multi" : "single"}${view.vertical ? " vertical" : ""}"></div>`);
       view.host = host;
       view.el.append(host);
-      // the manifest decides the paragraph separator of the page break estimates
-      for (const p of new Set(t.open.flatMap((d) => (d.project ? [d.project] : []))))
-        void loadManifest(p).then(() => t.open.forEach((d) => d.project === p && ctx.editors.get(d.path)?.refreshMarks()));
       t.open.forEach((doc, i) => {
         const sec = many
           ? h(`<section class="msec"><div class="mhead">${esc(ctx.titles.get(doc.path) ?? stem(doc.path))}<small>${esc(doc.workspace ? rel(doc.workspace, doc.path) : doc.path)}</small></div><div class="mhost"></div></section>`)
@@ -233,7 +229,6 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
             v.editors.forEach((ed, path) => ctx.editors.set(path, ed));
             for (const doc of t.open) {
               const editor = v.editors.get(doc.path);
-              editor?.setGrid(doc.grid);
               editor?.refreshMarks(true, true);
               if (canVertical(doc.kind)) editor?.setWidth(ctx.config.charsOverride ?? doc.grid.chars);
             }
@@ -244,7 +239,6 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
             if (current.doc.project === doc.project && current.doc.grid === doc.grid) return;
             current.update(doc);
             const editor = v.editors.get(doc.path);
-            editor?.setGrid(doc.grid);
             if (canVertical(doc.kind)) editor?.setWidth(ctx.config.charsOverride ?? doc.grid.chars);
           });
           const was = v.el.hidden;

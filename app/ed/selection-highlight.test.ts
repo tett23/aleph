@@ -37,7 +37,7 @@ const withEditor = async (check: (editor: Editor, view: ViewOptions) => void) =>
             }
           });
           return {
-            content: { addEventListener() {} }, setMarks() {}, setBreaks() {},
+            content: { addEventListener() {} }, setMarks() {},
             setDiagLines() {}, layersChanged() {}, selectionMatchesChanged() {}, syncSelection() {}, revealCaret() {},
             whenIdle: input.ime.whenIdle, destroy: stop,
           };

@@ -10,7 +10,6 @@ export const stubEditor = (destroy: () => void, text: () => string = () => "", r
   focus: () => {},
   setWidth: () => {},
   setInvisibles: () => {},
-  setGrid: () => {},
   refreshMarks: () => {},
   setVertical: () => {},
   destroy,

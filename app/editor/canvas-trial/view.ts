@@ -5,11 +5,12 @@ import { isPostCompositionInput, lineContext, nativeLineEdit } from "./compositi
 import { arrowMove, wordMove } from "./navigation.ts";
 import { createSelectionMatchCache, visibleMatchRects } from "./selection-matches.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
+import { inlineLimit as limitByCells } from "../sizing.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
 type Rectangle = { x: number; y: number; width: number; height: number };
-type DrawLine = { page: boolean; x: number; y: number; stops: Position[]; glyphs: Glyph[] };
+type DrawLine = { x: number; y: number; stops: Position[]; glyphs: Glyph[] };
 export type Frame = {
   vertical: boolean;
   width: number;
@@ -26,7 +27,7 @@ type State = { text: string; selection: SelectionRange; revision: number; vertic
 type StateReply = Omit<State, "text"> & { text?: string };
 export type View = Rectangle & { affinity: number | null; from_right?: number };
 type EditorOptions = { vertical: boolean; inline_limit: number; horizontal_reference_width: number | null; strict: boolean; hanging: boolean; font_size: number; line_step: number; block_tail: number };
-export type Typography = { fontSize: number; lineStep: number; chars: number; family: string };
+export type Typography = { fontSize: number; lineStep: number; chars: number; family: string; halfwidth?: boolean };
 export type ContextSelection = State & { at: number; x: number; y: number };
 export type HostEdit = { from: number; to: number; insert: string };
 
@@ -58,7 +59,7 @@ export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnType<typeof loadCore>>, initial: string, typography: Typography,
-  initialView: { vertical: boolean; breaks: number[] },
+  initialView: { vertical: boolean },
   callbacks: {
     onChange(text: string): void;
     onContextMenu(snapshot: ContextSelection): void;
@@ -82,7 +83,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   function inlineLimit(vertical: boolean): number {
     const size = vertical ? scroller.clientHeight : scroller.clientWidth;
     const inset = !vertical && horizontalReferenceWidth !== null ? Math.max(0, (size - horizontalReferenceWidth) / 2) : 0;
-    return Math.min(typography.chars * typography.fontSize, Math.max(24, size - 88 - inset));
+    const previous = ctx.font;
+    if (typography.halfwidth) ctx.font = `${typography.fontSize}px ${typography.family}`;
+    const cell = typography.halfwidth ? ctx.measureText("0").width : typography.fontSize;
+    if (typography.halfwidth) ctx.font = previous;
+    return limitByCells(typography.chars, cell, size - 88 - inset);
   }
 
   const options: EditorOptions = {
@@ -96,7 +101,6 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   const lifetime = new AbortController();
   const { signal } = lifetime;
   let font = typography.fontSize + "px " + typography.family;
-  let breaks = initialView.breaks;
 
   let queuedText: string | null = null;
   let state: State = { text: initial, ...core.request<StateReply>("open", { text: initial }) };
@@ -603,7 +607,6 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     updateMetrics();
     styledAdvances = {};
     state = { ...state, ...core.request<StateReply>("options", { options }) };
-    core.request<State>("page_breaks", { offsets: breaks });
     paint();
   }
 
@@ -625,7 +628,6 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   appearance.observe(document.body, { attributes: true });
   updateMetrics();
   state = { ...state, ...core.request<StateReply>("options", { options }) };
-  core.request<State>("page_breaks", { offsets: breaks });
   const first = paint(true);
   if (state.vertical && first.scrollX === null && scroller.scrollWidth > scroller.clientWidth) {
     scroller.scrollLeft = first.width;
@@ -644,12 +646,6 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     setText,
     repaint: paint,
     repaintText() { glyphLayer = null; return paint(); },
-    setBreaks(offsets: number[]) {
-      if (offsets.length === breaks.length && offsets.every((offset, i) => offset === breaks[i])) return;
-      breaks = offsets;
-      core.request<State>("page_breaks", { offsets });
-      glyphLayer = null;
-    },
     setTypography(next: Typography) {
       if (state.composing) return;
       const nextFont = next.fontSize + "px " + next.family;

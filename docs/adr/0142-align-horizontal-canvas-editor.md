@@ -1,6 +1,6 @@
 # ADR 0142: 横書きの Canvas エディタをタブ中央に配置する
 
-Status: accepted
+Status: superseded [{"part":"改ページの表示","by":["docs/adr/0165-size-the-editor-by-document-kind.md"]}]
 
 ## 文脈
 

@@ -96,6 +96,8 @@ Choose “ローカルを準備” (Prepare local) to load the bundled Golem mat
 
 Select text in the editor to highlight up to 10,000 other exact, case-sensitive matches in the same sheet. Matches can occur inside words, and selections can include spaces and line breaks. The match outlines update without moving or rewrapping the text.
 
+Golem, Markdown, and plain-text sheets default to 40 characters per line when neither the editor settings nor the project specifies a line length. Emet uses an editing width of up to 100 monospaced columns. Open the page preview to check where pages break. [ADR 0165](docs/adr/0165-size-the-editor-by-document-kind.md)
+
 In a project's `.gm` sheets, the editor wraps lines with the kinsoku (line-breaking) and hanging punctuation settings that Golem resolves from the project's `style.toml`, and it reads them again when you save `style.toml`. `.gm` sheets outside a project, `.md`, and `.txt` use Golem's defaults. This needs a Golem with the `kinsoku` command. The bundled Golem 0.1.0-rc4 does not have it, so choose a newer Golem in the settings; until then the editor uses the defaults.
 
 In the project's root `style.toml`, press Ctrl+Space or start typing a key or value to see suggestions from Golem. With a compatible Golem, the editor shows composite font display names beside their role names. The editor inserts the role name when you choose a font.

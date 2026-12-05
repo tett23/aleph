@@ -23,6 +23,7 @@ export type ViewOptions = {
   highlighter: Highlighter;
   /** "prose" or "code": the font and how lines are estimated. */
   style: "prose" | "code";
+  kind: string;
   chars: number;
   vertical: boolean;
   invisibles: boolean;
@@ -38,7 +39,6 @@ export type ViewOptions = {
 
 /** Margin of lines drawn beyond each side of the viewport, in pixels along the block axis. */
 const MARGIN = 1200;
-const BREAK_SIZE = 24;
 /** The layers drawn into the lines, in order: later ones nest inside earlier ones' spans. */
 const LAYERS = ["st", "link", "search", "diag"];
 
@@ -47,7 +47,7 @@ const walk = domWalk;
 const isBlock = (n: Node) => n instanceof HTMLElement && n.tagName === "DIV";
 const isBreak = (n: Node) => n instanceof HTMLElement && n.tagName === "BR";
 
-type Unit = { line: number; el: HTMLElement; brk: HTMLElement | null; key: string };
+type Unit = { line: number; el: HTMLElement; key: string };
 
 const el = (tag: string, cls: string, editable?: boolean) => {
   const e = document.createElement(tag);
@@ -58,7 +58,7 @@ const el = (tag: string, cls: string, editable?: boolean) => {
 
 export const createView = (o: ViewOptions) => {
   const { core, highlighter } = o;
-  const root = el("div", `ed ${o.style}`);
+  const root = el("div", `ed ${o.style}${o.kind === "emet" ? " emet" : ""}`);
   const scrollEl = el("div", "ed-scroll");
   const content = el("div", "ed-content");
   content.contentEditable = "true";
@@ -77,7 +77,6 @@ export const createView = (o: ViewOptions) => {
   let vertical = o.vertical;
   let invisibles = o.invisibles;
   let marks = new Map<number, LineMark>();
-  let breaks = new Map<number, number>();
   let diagLines = new Map<number, Severity>();
   let destroyed = false;
   const input = createInput(core);
@@ -107,7 +106,7 @@ export const createView = (o: ViewOptions) => {
     const charW = o.style === "prose" ? fs : fs * 0.6;
     perLine = { chars: Math.max(1, Math.floor((inline || o.chars * fs) / charW)), size: lh, inline };
   };
-  const estimate = (n: number) => estimateSize(core.doc().line(n).text.length, perLine.chars, perLine.size) + (breaks.has(n - 1) ? BREAK_SIZE : 0);
+  const estimate = (n: number) => estimateSize(core.doc().line(n).text.length, perLine.chars, perLine.size);
   const rebuildHeights = () => {
     readMetrics();
     const doc = core.doc();
@@ -164,12 +163,10 @@ export const createView = (o: ViewOptions) => {
     const layers: Range[][] = [highlighter.tokens(doc, n).map((t) => ({ ...t })), ...LAYERS.map((k) => ls.get(k)!.get(n) ?? []), specialRanges(text)];
     if (invisibles) layers.push(invisibleRanges(text));
     const spans = lineSpans(text, layers);
-    const page = breaks.get(n - 1);
-    const key = `${text}\u0000${spans.map((s) => `${s.from}-${s.to}:${s.cls.join(".")}`).join(",")}\u0000${marks.get(n - 1) ?? ""}${diagLines.get(n) ?? ""}${page ?? ""}${invisibles ? "i" : ""}${n === doc.lines ? "l" : ""}`;
+    const key = `${text}\u0000${spans.map((s) => `${s.from}-${s.to}:${s.cls.join(".")}`).join(",")}\u0000${marks.get(n - 1) ?? ""}${diagLines.get(n) ?? ""}${invisibles ? "i" : ""}${n === doc.lines ? "l" : ""}`;
     const have = units.get(n);
     if (have && have.key === key) return have;
-    const brk = page ? Object.assign(el("div", "page-break", false), { textContent: `改ページ（見積もり）　${page - 1} → ${page}` }) : null;
-    const u = { line: n, el: buildLine(n, text, spans), brk, key };
+    const u = { line: n, el: buildLine(n, text, spans), key };
     units.set(n, u);
     return u;
   };
@@ -224,7 +221,6 @@ export const createView = (o: ViewOptions) => {
       nodes.push(gapAt(i, heights.offsetOf(r.from) - heights.offsetOf(next)));
       for (let k = r.from; k <= r.to; k++) {
         const u = unitFor(k + 1);
-        if (u.brk) nodes.push(u.brk);
         nodes.push(u.el);
         drawn.add(k + 1);
       }
@@ -238,7 +234,7 @@ export const createView = (o: ViewOptions) => {
     let changed = false;
     for (const n of drawn) {
       const u = units.get(n)!;
-      const size = blockSize(u.el.getBoundingClientRect()) + (u.brk ? blockSize(u.brk.getBoundingClientRect()) : 0);
+      const size = blockSize(u.el.getBoundingClientRect());
       if (Math.abs(size - heights.size(n - 1)) > 0.5) {
         heights.set(n - 1, size);
         changed = true;
@@ -443,7 +439,6 @@ export const createView = (o: ViewOptions) => {
     for (let x: Element | null = first; x; x = x.nextElementSibling) {
       const n = (x as HTMLElement).dataset?.line;
       if (x !== first && (x.classList.contains("ed-gap") || (n && Number(n) > b))) break;
-      if (x.classList.contains("page-break")) continue;
       parts.push(lineText(walk, x as Node, isBlock));
     }
     return parts.join("\n");
@@ -679,10 +674,6 @@ export const createView = (o: ViewOptions) => {
     },
     setMarks: (m: Map<number, LineMark>) => {
       marks = m;
-      draw();
-    },
-    setBreaks: (b: { line: number; page: number }[]) => {
-      breaks = new Map(b.map((x) => [x.line, x.page]));
       draw();
     },
     setDiagLines: (d: Map<number, Severity>) => {

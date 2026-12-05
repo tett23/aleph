@@ -1,6 +1,6 @@
 # ADR 0006: 横書きのエディタ
 
-Status: superseded [{"by":["docs/adr/0019-one-editor-for-both-writing-modes.md"],"part":"CodeMirror で作る部分と、複数の章を開いたあいだは横書きとする部分"}]
+Status: superseded [{"by":["docs/adr/0019-one-editor-for-both-writing-modes.md"],"part":"CodeMirror で作る部分と、複数の章を開いたあいだは横書きとする部分"},{"part":"字詰めと改ページの印","by":["docs/adr/0165-size-the-editor-by-document-kind.md"]}]
 
 ## 文脈
 

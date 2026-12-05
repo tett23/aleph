@@ -20,9 +20,6 @@ enum Request {
     State,
     MissingMetrics,
     ClearMetrics,
-    PageBreaks {
-        offsets: Vec<usize>,
-    },
     Metrics {
         widths: HashMap<String, f32>,
     },
@@ -152,12 +149,6 @@ fn execute(editor: &mut Editor, request: Request) -> serde_json::Result<Vec<u8>>
             editor.metrics.clear();
             editor.advances.clear();
             editor.refresh_metrics();
-        }
-        Request::PageBreaks { mut offsets } => {
-            offsets.sort_unstable();
-            offsets.dedup();
-            editor.page_breaks = offsets;
-            editor.reset_layout();
         }
         Request::MissingMetrics => return serde_json::to_vec(&editor.missing_metrics()),
         Request::Metrics { widths } => {

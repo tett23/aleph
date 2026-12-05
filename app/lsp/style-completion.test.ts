@@ -79,7 +79,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
             const destroy = o.core.listen(o.onUpdate);
             return { content: { addEventListener() {} }, root: {}, composing: () => false,
               coordsAt: () => ({ left: 0, right: 0, top: 0, bottom: 0 }), isVertical: () => false,
-              whenIdle(f) { f(); }, setMarks() {}, setBreaks() {}, revealCaret() {}, setDiagLines() {}, layersChanged() {},
+              whenIdle(f) { f(); }, setMarks() {}, revealCaret() {}, setDiagLines() {}, layersChanged() {},
               selectionMatchesChanged() {}, destroy };
           }; `;
       },

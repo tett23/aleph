@@ -4,6 +4,30 @@ use crate::layout::{Layout, Options, Viewport};
 use crate::{Editor, Selection};
 
 #[test]
+fn adr0165_i2_explicit_page_break_is_plain_text_without_an_inserted_row() {
+    for vertical in [false, true] {
+        let options = Options {
+            vertical,
+            inline_limit: 800.0,
+            line_step: 31.0,
+            ..Options::default()
+        };
+        let layout = Layout::new("本文\n@page-break\n続き", options, &HashMap::new());
+        assert_eq!(layout.lines.len(), 3);
+        let first = layout.point(&layout.lines[0], 0.0);
+        let command = layout.point(&layout.lines[1], 0.0);
+        let after = layout.point(&layout.lines[2], 0.0);
+        if vertical {
+            assert_eq!(first.0 - command.0, 31.0);
+            assert_eq!(command.0 - after.0, 31.0);
+        } else {
+            assert_eq!(command.1 - first.1, 31.0);
+            assert_eq!(after.1 - command.1, 31.0);
+        }
+    }
+}
+
+#[test]
 fn adr0001_i1_utf16_stops_and_geometry_round_trip_in_both_directions() {
     for vertical in [false, true] {
         let options = Options {

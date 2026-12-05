@@ -10,7 +10,6 @@ const CELL: f32 = 24.0;
 const STEP: f32 = 34.0;
 pub(crate) const PAD: f32 = 24.0;
 pub(crate) const GUTTER: f32 = 64.0;
-pub(crate) const PAGE_GAP: f32 = 24.0;
 
 #[derive(Clone, Copy, Deserialize)]
 pub(crate) struct Options {
@@ -72,7 +71,6 @@ pub(crate) struct Line {
     pub(crate) stops: Vec<(f32, usize)>,
     glyphs: Vec<Glyph>,
     block: f32,
-    page: bool,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -102,7 +100,6 @@ pub(crate) struct DrawGlyph<'a> {
 
 #[derive(Serialize)]
 pub(crate) struct DrawLine<'a> {
-    page: bool,
     x: f32,
     y: f32,
     pub(crate) stops: Vec<Point>,
@@ -175,14 +172,13 @@ pub(crate) struct Layout {
 impl Layout {
     #[cfg(test)]
     pub(crate) fn new(text: &str, options: Options, widths: &HashMap<String, f32>) -> Self {
-        Self::with_page_breaks(text, options, widths, &[], (&HashMap::new(), 0))
+        Self::with_advances(text, options, widths, (&HashMap::new(), 0))
     }
 
-    pub(crate) fn with_page_breaks(
+    pub(crate) fn with_advances(
         text: &str,
         options: Options,
         widths: &HashMap<String, f32>,
-        breaks: &[usize],
         (advances, origin): (&HashMap<usize, f32>, usize),
     ) -> Self {
         let mut layout = Self {
@@ -195,12 +191,10 @@ impl Layout {
         };
         let mut units = Vec::new();
         let mut utf16 = 0;
-        let mut start = 0;
         for (byte, grapheme) in text.grapheme_indices(true) {
             layout.boundaries.push((utf16, byte));
             if grapheme.contains(['\r', '\n']) {
-                layout.paragraph(&units, utf16, breaks.binary_search(&start).is_ok());
-                start = utf16 + grapheme.encode_utf16().count();
+                layout.paragraph(&units, utf16);
                 units.clear();
             } else {
                 let sideways = options.vertical && rotate(grapheme);
@@ -227,13 +221,13 @@ impl Layout {
             utf16 += grapheme.encode_utf16().count();
         }
         layout.boundaries.push((utf16, text.len()));
-        layout.paragraph(&units, utf16, breaks.binary_search(&start).is_ok());
+        layout.paragraph(&units, utf16);
         layout
     }
 
-    fn paragraph(&mut self, units: &[Unit<'_>], end: usize, mut page: bool) {
+    fn paragraph(&mut self, units: &[Unit<'_>], end: usize) {
         if units.is_empty() {
-            self.add_line(&[], end, page);
+            self.add_line(&[], end);
             return;
         }
         let mut remaining = units;
@@ -267,13 +261,12 @@ impl Layout {
                 }
             }
             let boundary = remaining.get(count).map_or(end, |unit| unit.start);
-            self.add_line(&remaining[..count], boundary, page);
-            page = false;
+            self.add_line(&remaining[..count], boundary);
             remaining = &remaining[count..];
         }
     }
 
-    fn add_line(&mut self, units: &[Unit<'_>], end: usize, page: bool) {
+    fn add_line(&mut self, units: &[Unit<'_>], end: usize) {
         let mut advance = 0.0;
         let mut stops = Vec::with_capacity(units.len() + 1);
         let mut glyphs = Vec::with_capacity(units.len());
@@ -292,16 +285,12 @@ impl Layout {
         }
         stops.push((advance, end));
         self.longest = self.longest.max(advance);
-        if page {
-            self.block += PAGE_GAP;
-        }
         let block = self.block;
         self.block += self.options.line_step;
         self.lines.push(Line {
             stops,
             glyphs,
             block,
-            page,
         });
     }
 
@@ -499,7 +488,6 @@ impl Layout {
                     .collect();
                 let start = point((0.0, 0));
                 Some(DrawLine {
-                    page: line.page,
                     x: start.x,
                     y: start.y,
                     stops: stops.iter().copied().map(point).collect(),

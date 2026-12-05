@@ -12,9 +12,7 @@ import { textOf } from "../../ed/text.ts";
 import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { dispatchKey, keyContextChanged } from "../../keybind.ts";
-import { estimatePageBreaks } from "../../gm.ts";
 import { resolve } from "../../path.ts";
-import { separatorOf } from "../../separator.ts";
 import type { Doc } from "../../store.ts";
 import { canVertical } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
@@ -65,7 +63,7 @@ const colorFor: Record<string, string> = Object.fromEntries([
 export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initialWidth: number): Editor {
   const root = document.createElement("div");
   const code = doc.kind === "emet";
-  root.className = "ed canvas-trial" + (code ? " code" : "");
+  root.className = "ed canvas-trial" + (code ? " code emet" : "");
   root.innerHTML = '<div class="scroller"><div class="spacer"></div><canvas aria-hidden="true"></canvas></div><div class="canvas-decorations"></div><textarea aria-label="本文" autocomplete="off" spellcheck="false"></textarea>';
   parent.append(root);
   const layer = root.querySelector<HTMLElement>(".canvas-decorations")!;
@@ -79,11 +77,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let documentText = textOf(text);
   let width = initialWidth;
   let vertical = ctx.store.get().vertical && canVertical(doc.kind);
-  let grid = doc.grid;
   let deferredFocus = false;
   let pendingCaret: number | undefined;
   let timer = 0;
-  let pages = new Map<number, number>();
   let semantic: TokenRange[] | undefined;
   const updateSemantic = () => {
     semantic = semanticTokensFor(doc.path, text);
@@ -99,7 +95,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const typography = (): Typography => {
     const fontSize = code ? ctx.config.codeFontSize : ctx.config.fontSize;
     const family = getComputedStyle(root).getPropertyValue(code ? "--mono" : "--body").trim();
-    return { fontSize, lineStep: fontSize * (code ? 1.65 : ctx.config.lineHeight), family, chars: width };
+    return { fontSize, lineStep: fontSize * (code ? 1.65 : ctx.config.lineHeight), family, chars: width, halfwidth: code };
   };
 
   const scroller = root.querySelector<HTMLElement>(".scroller")!;
@@ -187,16 +183,6 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (project === doc.project && kind === "lint") updateLint();
   });
 
-  function pageOffsets() {
-    pages = new Map(doc.kind === "gm"
-      ? estimatePageBreaks(text, grid, separatorOf(doc.project, doc.path, text)).map(page => [page.line, page.page]) : []);
-    return [...pages.keys()].map(line => documentText.line(line + 1).from);
-  }
-
-  function updatePages() {
-    mounted?.setBreaks(pageOffsets());
-  }
-
   function changed(next: string) {
     if (next === text) return;
     diagnosticPopup.close();
@@ -207,7 +193,6 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     semantic = undefined;
     comparison = undefined;
     lint = new Map();
-    updatePages();
     clearTimeout(timer);
     timer = window.setTimeout(() => { void editor.refreshMarks(); updateLint(); }, 400);
   }
@@ -238,13 +223,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     focus() { deferredFocus = true; mounted?.focus(); },
     setWidth(chars) { width = chars; mounted?.setTypography(typography()); },
     setInvisibles: () => {},
-    setGrid(next) { grid = next; updatePages(); mounted?.repaint(); },
     refreshMarks: async (reset = false, forget = false) => {
       if (forget) { comparison = undefined; source.invalidate(); diffPopup.close(); }
       const base = await source.get(reset)();
       if (base === undefined || signal.aborted) return;
       comparison = base === false ? undefined : { base, text, result: compareLines(base, text) };
-      updatePages();
       mounted?.repaint();
     },
     closeDiffHover: diffPopup.close,
@@ -285,7 +268,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   void wasmBytes.then(binary => loadCore(new Uint8Array(binary))).then(core => {
     if (signal.aborted) return;
     root.classList.toggle("vertical", vertical);
-    mounted = mountCanvasEditor(root, core, text, typography(), { vertical, breaks: pageOffsets() }, {
+    mounted = mountCanvasEditor(root, core, text, typography(), { vertical }, {
       onContextMenu: showMenu,
       onHover: (text, at) => {
         if (root.closest("[hidden]")) return Promise.resolve(null);
@@ -303,7 +286,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          comparison?.result.marks ?? new Map(), lint, pages);
+          comparison?.result.marks ?? new Map(), lint);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);
@@ -327,8 +310,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     while (!signal.aborted && performance.now() < stop) {
       const marks = layer.querySelectorAll(".chg");
       const diagnostics = layer.querySelectorAll(".dg");
-      const pageBreaks = layer.querySelectorAll(".canvas-page-break");
-      if (marks.length && (code || (diagnostics.length && pageBreaks.length)) && canvas.clientWidth && semantic?.length) {
+      if (marks.length && (code || diagnostics.length) && canvas.clientWidth && semantic?.length) {
         const priorFocus = document.activeElement;
         const bounds = canvas.getBoundingClientRect();
         const frame = view.ready();
@@ -379,7 +361,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         }
         void fetch("/__canvas_trial_visual?" + new URLSearchParams({
           kind: doc.kind, font: String(typography().fontSize), lines: String(lineNumbers),
-          git: String(marks.length), lint: String(diagnostics.length), pages: String(pageBreaks.length),
+          git: String(marks.length), lint: String(diagnostics.length),
           genericMenu: String(generic), semantic: String(semantic.length),
           commandThemeColor: color, pixelColors: String(colors.size),
         }), { method: "POST" });
