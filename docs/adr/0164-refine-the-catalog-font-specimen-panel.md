@@ -1,6 +1,6 @@
 # ADR 0164: カタログのフォント見本パネルを整える
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
