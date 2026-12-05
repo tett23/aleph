@@ -176,7 +176,9 @@ fn catalog_entry(shared: &Path, id: &str) -> Result<Value> {
 }
 
 fn selectable(entry: &Value) -> bool {
-    entry["available"].as_bool() != Some(false) && entry["selection"].as_str() != Some("disabled")
+    let selection = &entry["selection"];
+    let status = selection["status"].as_str().or_else(|| selection.as_str());
+    entry["available"].as_bool() != Some(false) && status != Some("disabled")
 }
 
 fn system_file(entry: &Value) -> Result<(PathBuf, u32)> {
@@ -684,6 +686,10 @@ mod tests {
         assert_eq!(face, 2);
         entry["selection"] = json!("disabled");
         assert!(system_file(&entry).is_err());
+        entry["selection"] = json!({"status":"disabled", "reason":"embedded_license_missing"});
+        assert!(system_file(&entry).is_err());
+        entry["selection"] = json!({"status":"enabled"});
+        assert!(system_file(&entry).is_ok());
         entry["selection"] = json!("enabled");
         fs::write(&path, b"other edition").unwrap();
         assert!(system_file(&entry).is_err());

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createCatalogSpecimenLoader, isKtavFontDrop, ktavLicenseText, ktavSearch, ktavFontSelectable, ktavFontStatus } from "./library-ktav.ts";
+import { createCatalogSpecimenLoader, isKtavFontDrop, ktavLicenseText, ktavSearch, ktavFontDisabledReason, ktavFontSelectable, ktavFontStatus } from "./library-ktav.ts";
 
 test("ADR 0154 I3: only font files enter the managed import route, and unknown license stays visible", () => {
   for (const path of ["Font.TTC", "/tmp/A.otf", "/tmp/A.ttf", "/tmp/A.otc"]) {
@@ -38,6 +38,10 @@ test("ADR 0162 I2: only the current edition publishes a specimen", async () => {
 test("ADR 0167 I2: disabled rows cannot be selected, even if their file is readable", () => {
   const system = {id:"system:sample", origin:"system", family:"Sample", style:"Regular"} as const;
   assert.equal(ktavFontSelectable({...system, available:true, selection:"disabled"}), false);
+  const missingLicense = {...system, available:true, selection:{status:"disabled", reason:"embedded_license_missing"}} as const;
+  assert.equal(ktavFontSelectable(missingLicense), false);
+  assert.equal(ktavFontDisabledReason(missingLicense), "埋め込みライセンスがありません。");
+  assert.equal(ktavFontSelectable({...system, available:true, selection:{status:"enabled"}}), true);
   assert.equal(ktavFontSelectable({...system, available:false, selection:"enabled"}), false);
   assert.equal(ktavFontSelectable({...system, available:true, selection:"enabled"}), true);
   assert.equal(ktavFontSelectable({id:"catalog:sample", family:"Sample", style:"Regular"}), true);

@@ -5,6 +5,7 @@ import { defaultSample } from "./font-specimens.ts";
 import type { KtavFont } from "./library-ktav-compose.ts";
 
 export type KtavSource = "catalog" | "local" | "all" | "system";
+type FontSelection = "enabled" | "disabled";
 export type KtavFontEntry = {
   id: string;
   family: string;
@@ -15,7 +16,7 @@ export type KtavFontEntry = {
   license_unconfirmed?: boolean;
   origin?: KtavFont["origin"] | "system";
   available?: boolean;
-  selection?: "enabled" | "disabled";
+  selection?: FontSelection | {status: FontSelection; reason?: string};
   selection_reason?: string;
 };
 type Catalog = { fonts: KtavFontEntry[]; catalog_available: boolean; system_error?: string };
@@ -23,7 +24,20 @@ type FontRowStatus = "system" | "shared" | "cached";
 type FontRow = {state?: FontRowStatus; image?: string};
 
 export const ktavFontSelectable = (font: KtavFontEntry): boolean =>
-  font.available !== false && font.selection !== "disabled";
+  font.available !== false && (typeof font.selection === "object" ? font.selection?.status : font.selection) !== "disabled";
+
+export function ktavFontDisabledReason(font: KtavFontEntry): string {
+  const reason = typeof font.selection === "object" ? font.selection?.reason : undefined;
+  switch (reason) {
+    case "font_unavailable": return "フォントファイルを読み込めません。";
+    case "license_unconfirmed": return "ライセンスを確認できません。";
+    case "embedded_license_unreadable": return "埋め込みライセンスを読み込めません。";
+    case "embedded_license_missing": return "埋め込みライセンスがありません。";
+    case "embedded_license_unverified": return "埋め込みライセンスを確認できません。";
+    case "embedded_license_incomplete": return "埋め込みライセンスの情報が不足しています。";
+    default: return reason ?? font.selection_reason ?? "このフォントは選択できません。";
+  }
+}
 
 export const ktavFontStatus = (state: FontRowStatus): string => ({
   system: "OS にインストール済み", shared: "共有ライブラリに追加済み", cached: "見本取得済み",
@@ -298,11 +312,11 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
     rows.innerHTML = fonts.length ? `<div class="ktav-font-heading"><span>ファミリー</span><span>スタイル</span><span>ライセンス</span></div>` +
       fonts.map((font, i) => {
         const disabled = !ktavFontSelectable(font);
-        const reason = disabled ? font.selection_reason ?? "このフォントは選択できません。" : "";
+        const reason = disabled ? ktavFontDisabledReason(font) : "";
         const installed = font.origin === "system" ? ktavFontStatus("system") : "";
         return `<button type="button" class="ktav-font-row" data-ktav-font="${i}" aria-pressed="${selected?.id === font.id}" ${disabled ? "disabled" : ""}>
           <strong class="ktav-family"><span data-ktav-family>${esc(font.family)}</span><span data-ktav-row-status title="${installed}"${installed ? ` role="img" aria-label="${installed}"` : ""}>${installed ? "✓" : ""}</span></strong>
-          <span>${esc(font.style)}</span><span>${esc(ktavLicenseText(font))}${reason ? `<small>${esc(reason)}</small>` : ""}</span></button>`;
+          <span>${esc(font.style)}</span><span>${esc(ktavLicenseText(font))}${reason ? `<small title="${esc(reason)}">${esc(reason)}</small>` : ""}</span></button>`;
       }).join("")
       : catalog && !available && origin?.value !== "system" ? "<p>カタログを取得するとフォントを検索できます。</p>" : "<p>一致するフォントはありません。</p>";
     const renderRow = actions.row;
