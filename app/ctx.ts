@@ -43,6 +43,7 @@ export type View = {
   /** Mounts a font specimen tab and releases its resources when it closes. */
   fontSpecimenTab?: (body: HTMLElement, font: FontSpecimen) => () => void;
   /** The single Aleph-wide library tab, and its detached-window entry point. */
+  openTemplateWorkspace?: () => void;
   libraryTab?: (body: HTMLElement) => () => void;
   openLibrary?: (scope?: string, kind?: "emet" | "font" | "plugin") => void;
   canCloseLibrary?: () => boolean;

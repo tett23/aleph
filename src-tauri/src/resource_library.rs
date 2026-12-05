@@ -190,9 +190,13 @@ fn scan(
         };
         if ty.is_dir() {
             let name = entry.file_name();
+            let template_root = name == "templates"
+                && catalog.shared.as_ref().is_some_and(|library| {
+                    crate::guard::matches_template_workspace(library, &path)
+                });
             if name != ".git"
                 && !name.to_string_lossy().starts_with(".aleph-template-")
-                && !(shared && root == workspace && name == "templates")
+                && !template_root
                 && !(name == "build" && project == Some(root))
             {
                 scan(&path, workspace, project, shared, catalog);

@@ -9,7 +9,7 @@ import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
 import { rel } from "./path.ts";
-import { allDocs, focused } from "./store.ts";
+import { editingWorkspaces, allDocs, focused } from "./store.ts";
 import { diffText } from "./ed/ime.ts";
 import { afterHtml, confirmText, projectsTouched, spotsOf } from "./replace.ts";
 import { diagHooks } from "./diag/mount.ts";
@@ -29,7 +29,7 @@ let seq = 0;
 
 const rootsOf = (ctx: Ctx, scope: Scope): string[] => {
   const s = ctx.store.get();
-  if (scope === "all") return s.workspaces;
+  if (scope === "all") return editingWorkspaces(s);
   if (scope === "project") {
     const p = focused(s)?.project;
     return p ? [p] : [];
@@ -54,7 +54,7 @@ const drawResults = async (box: HTMLElement, ctx: Ctx, found: Found | string | n
   last = typeof found === "string" ? null : found;
   if (found === null) return void (box.innerHTML = "");
   if (typeof found === "string") return void (box.innerHTML = `<div class="muted">${esc(found)}</div>`);
-  const ws = ctx.store.get().workspaces;
+  const ws = editingWorkspaces(ctx.store.get());
   const label = (p: string) => {
     const w = workspaceOf(p, ws);
     return w ? rel(w, p) : p;

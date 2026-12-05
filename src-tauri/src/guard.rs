@@ -17,6 +17,7 @@ pub struct Reach {
     pub trash: PathBuf,
     /// Files and folders dropped from Finder while the app runs: read only.
     pub dropped: Vec<PathBuf>,
+    pub template_workspace: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,16 +43,50 @@ pub fn resolve(p: &Path) -> Option<PathBuf> {
         .flatten()
 }
 
-/// The registered workspace containing a rename source. Moving any registered
+pub fn shared_library(config: &Value) -> Option<&Path> {
+    config
+        .get("libraryDir")?
+        .as_str()
+        .filter(|path| !path.is_empty())
+        .map(Path::new)
+}
+
+fn template_workspace(config: &Value) -> Option<PathBuf> {
+    shared_library(config).map(|shared| shared.join("templates"))
+}
+
+pub fn matches_template_workspace(shared: &Path, path: &Path) -> bool {
+    let template = shared.join("templates");
+    path == template
+        || (ordinary_directory(&template)
+            && canon(path)
+                .zip(canon(&template))
+                .is_some_and(|(a, b)| a == b))
+}
+
+fn ordinary_directory(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+pub fn editing_workspaces(config: &Value) -> Vec<PathBuf> {
+    let mut roots: Vec<_> = strings(config.get("workspaces"))
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    if let Some(template) = template_workspace(config).filter(|path| ordinary_directory(path)) {
+        if !roots.contains(&template) {
+            roots.push(template);
+        }
+    }
+    roots
+}
+
+/// The workspace containing a rename source. Moving any registered
 /// workspace, including one nested in another, is outside the rename operation.
 pub fn workspace_for_rename(config: &Value, source: &Path) -> Option<PathBuf> {
-    let roots: Vec<PathBuf> = config
-        .get("workspaces")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .filter_map(|p| Path::new(p).canonicalize().ok())
+    let roots: Vec<_> = editing_workspaces(config)
+        .iter()
+        .filter_map(|path| canon(path))
         .collect();
     if roots.iter().any(|root| root.starts_with(source)) {
         return None;
@@ -82,6 +117,7 @@ impl Reach {
             .get("libraryDir")
             .and_then(Value::as_str)
             .map(PathBuf::from);
+        let template_workspace = template_workspace(config);
         let config = canon(config_dir).unwrap_or_else(|| config_dir.to_path_buf());
         Reach {
             roots: workspaces
@@ -92,12 +128,19 @@ impl Reach {
             trash: config.join("trash"),
             config,
             dropped: dropped.iter().filter_map(|p| canon(p)).collect(),
+            template_workspace,
         }
     }
 
     /// Whether the webview may read or write `p`; the error names the path.
     pub fn check(&self, p: &Path, access: Access) -> Result<(), String> {
         let refuse = || Err(format!("Aleph の扱う範囲の外です：{}", p.display()));
+        if self.template_workspace.as_ref().is_some_and(|root| {
+            p.starts_with(root)
+                && std::fs::symlink_metadata(root).is_ok_and(|meta| meta.is_symlink())
+        }) {
+            return refuse();
+        }
         let Some(r) = resolve(p) else {
             return refuse();
         };

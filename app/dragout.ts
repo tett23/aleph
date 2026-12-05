@@ -1,4 +1,5 @@
 // One tree-row press can move an item, insert an image, or begin a native drag.
+import { editingWorkspaces } from "./store.ts";
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { outsideWindow } from "./handover.ts";
@@ -48,7 +49,7 @@ export const mountDragOut = (ctx: Ctx) => {
       if (!tree) return { image: image ? imageTargetAt(ctx, hit, x, y) : null };
       const target = hit?.closest<HTMLElement>("[data-file], [data-dir]");
       const dir = target?.dataset.dir ?? (target?.dataset.file ? dirname(target.dataset.file) : workspace);
-      const result = treeDrop(pressed, dir, workspace, ctx.store.get().workspaces, ctx.projects);
+      const result = treeDrop(pressed, dir, workspace, editingWorkspaces(ctx.store.get()), ctx.projects);
       const collision = result.kind === "move" && flatten(treeEntries()).some((entry) => entry.path === result.to);
       return { tree: { dir, target: target ?? tree, result, collision } };
     };

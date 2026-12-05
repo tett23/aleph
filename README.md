@@ -54,6 +54,8 @@ Choose “Golem 用 Wasm を追加…” to copy a local Wasm plugin into the sh
 Filter the list to the shared library or a workspace or project. Select a file to see where it is installed and review the changes before copying it to another project.
 Add a reusable image by dropping it into the Library. Open “プロジェクトテンプレート” to save a Golem project as a template and create a project from it in another workspace. [ADR 0149](docs/adr/0149-manage-image-assets-in-the-library.md), [ADR 0150](docs/adr/0150-manage-project-template-assets.md)
 
+Choose “テンプレートワークスペースを開く” to edit your templates in the regular file tree and editor. Saved changes apply to projects you create from the template after the edit. [ADR 0151](docs/adr/0151-edit-templates-in-a-workspace.md)
+
 Select a font and type your own sample text to preview it. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
 
 With page refresh on save enabled, ⌘S refreshes the PDF preview immediately when the saved content changes. Autosave waits for five seconds of idle time and skips rendering if the pages already match.

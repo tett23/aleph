@@ -1,7 +1,7 @@
 // Loading sheets and opening them (docs/adr/0004).
 import { api } from "./api.ts";
 import type { At, Ctx, OpenOpts, SaveOptions } from "./ctx.ts";
-import { allDocs, canOpenFromDiff, type DiffDestination, type Doc, type Grid, type State } from "./store.ts";
+import { editingWorkspaces, allDocs, canOpenFromDiff, type DiffDestination, type Doc, type Grid, type State } from "./store.ts";
 import { IMAGE_KINDS, kindOf, projectOf, readGrid, workspaceOf } from "./workspace.ts";
 
 const grids = new Map<string, Grid>();
@@ -46,7 +46,7 @@ export const moveShown = (from: string, to: string) => {
 
 export const loadDoc = async (path: string, ctx: Ctx): Promise<Doc> => {
   const kind = kindOf(path);
-  const workspace = workspaceOf(path, ctx.store.get().workspaces);
+  const workspace = workspaceOf(path, editingWorkspaces(ctx.store.get()));
   const project = projectOf(path, ctx.projects);
   const binary = kind === "pdf" || IMAGE_KINDS.includes(kind);
   const text = binary ? "" : await api.readText(path);

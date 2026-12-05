@@ -292,7 +292,13 @@ fn library_window(window: &tauri::WebviewWindow) -> R<()> {
 fn library_roots(app: &AppHandle) -> R<resource_library::Roots> {
     let config = kept_config(app);
     Ok(resource_library::Roots {
-        workspaces: config_paths(&config, "workspaces"),
+        workspaces: config_paths(&config, "workspaces")
+            .into_iter()
+            .filter(|path| {
+                !guard::shared_library(&config)
+                    .is_some_and(|shared| guard::matches_template_workspace(shared, path))
+            })
+            .collect(),
         shared: config_paths(&config, "libraryDir").into_iter().next(),
         plugins: plugins_path(app)?,
         disabled: config
@@ -313,6 +319,23 @@ async fn library_inventory(
 ) -> R<resource_library::Inventory> {
     library_window(&window)?;
     blocking(move || Ok(resource_library::inventory(&library_roots(&app)?))).await
+}
+
+#[tauri::command]
+async fn library_prepare_template_workspace(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<PathBuf> {
+    library_window(&window)?;
+    blocking(move || {
+        let reach = reach(&app)?;
+        let kept = app.state::<Kept>();
+        let config = kept.config.lock().map_err(err)?;
+        let shared = guard::shared_library(&config).ok_or("共有ライブラリが設定されていません")?;
+        reach.check(shared, WR)?;
+        resource_library::templates::ensure_workspace(shared)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -517,18 +540,15 @@ fn rename_path(app: AppHandle, from: String, to: String) -> R<()> {
 }
 
 fn registered_roots(app: &AppHandle) -> Vec<PathBuf> {
-    kept_config(app)
-        .get("workspaces")
-        .and_then(|p| p.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|p| p.as_str())
-        .map(PathBuf::from)
-        .collect()
+    config_paths(&kept_config(app), "workspaces")
+}
+
+fn editing_roots(app: &AppHandle) -> Vec<PathBuf> {
+    guard::editing_workspaces(&kept_config(app))
 }
 
 fn tree_move_root(app: &AppHandle, workspace: &Path) -> R<()> {
-    if !registered_roots(app).contains(&workspace.to_owned()) {
+    if !editing_roots(app).contains(&workspace.to_owned()) {
         return Err(format!(
             "登録済みのワークスペースではありません：{}",
             workspace.display()
@@ -565,7 +585,7 @@ async fn tree_move_apply(app: AppHandle, plan: tree_move::Plan) -> R<tree_move::
         for write in &plan.writes {
             may(&app, &write.path.to_string_lossy(), WR)?;
         }
-        tree_move::apply(&plan, &registered_roots(&app))
+        tree_move::apply(&plan, &editing_roots(&app))
     })
     .await
 }
@@ -579,7 +599,7 @@ async fn tree_move_write(app: AppHandle, plan: tree_move::WritePlan) -> R<tree_m
         for write in &plan.writes {
             may(&app, &write.path.to_string_lossy(), WR)?;
         }
-        tree_move::apply_writes(&plan, &registered_roots(&app))
+        tree_move::apply_writes(&plan, &editing_roots(&app))
     })
     .await
 }
@@ -1054,11 +1074,13 @@ async fn add_workspace(app: AppHandle) -> R<Option<String>> {
     ) else {
         return Ok(None);
     };
-    write_config(
-        &app,
-        guard::add_workspace(&kept_config(&app), &dir.to_string_lossy()),
-    )
-    .map(Some)
+    let config = kept_config(&app);
+    if guard::shared_library(&config)
+        .is_some_and(|shared| guard::matches_template_workspace(shared, &dir))
+    {
+        return Err("テンプレートワークスペースはライブラリから開いてください".to_owned());
+    }
+    write_config(&app, guard::add_workspace(&config, &dir.to_string_lossy())).map(Some)
 }
 
 /// Picks (or, with `make`, makes) the shared library's folder.
@@ -1077,9 +1099,16 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
     } else {
         dir
     };
+    let config = kept_config(&app);
+    if config_paths(&config, "workspaces")
+        .iter()
+        .any(|workspace| guard::matches_template_workspace(&lib, workspace))
+    {
+        return Err("テンプレートフォルダの通常ワークスペース登録を外してから共有ライブラリを設定してください".to_owned());
+    }
     write_config(
         &app,
-        guard::set_path(&kept_config(&app), "libraryDir", &lib.to_string_lossy()),
+        guard::set_path(&config, "libraryDir", &lib.to_string_lossy()),
     )
     .map(Some)
 }
@@ -1923,6 +1952,14 @@ fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<p
 async fn initialize_workspace_project(app: AppHandle, root: String) -> R<()> {
     blocking(move || {
         let config = kept_config(&app);
+        if guard::shared_library(&config)
+            .is_some_and(|shared| guard::matches_template_workspace(shared, Path::new(&root)))
+        {
+            return Err(
+                "テンプレートワークスペースでは子フォルダにプロジェクトを作成してください"
+                    .to_owned(),
+            );
+        }
         let registered = config
             .get("workspaces")
             .and_then(|paths| paths.as_array())
@@ -2315,6 +2352,7 @@ pub fn run_app() {
             list_tree,
             project_font_specimens,
             library_inventory,
+            library_prepare_template_workspace,
             library_register_template,
             library_create_from_template,
             library_add_golem_wasm,

@@ -35,6 +35,7 @@ export type DiffDestination = { sourceId: number; sourcePane: number; targetId: 
 
 export type State = {
   workspaces: string[];
+  templateWorkspace: string | null;
   workspace: string | null;
   sidebarPanel: SidebarPanelId;
   showSidebar: boolean;
@@ -64,7 +65,8 @@ export type State = {
 };
 
 export type Action =
-  | { type: "workspaces"; workspaces: string[] }
+  | { type: "workspaces"; workspaces: string[]; templateWorkspace?: string | null }
+  | { type: "openTemplateWorkspace"; path: string }
   | { type: "workspace"; path: string | null }
   | { type: "open"; docs: Doc[]; newTab?: boolean; otherPane?: boolean }
   | { type: "openFromDiff"; docs: Doc[]; newTab?: boolean; destination: DiffDestination }
@@ -109,6 +111,7 @@ export type Action =
 
 export const initialState = (): State => ({
   workspaces: [],
+  templateWorkspace: null,
   workspace: null,
   sidebarPanel: "files",
   showSidebar: true,
@@ -304,6 +307,16 @@ const ancestors = (path: string, root: string): string[] => {
   return out;
 };
 
+export const templateWorkspacePath = (libraryDir: string): string | null =>
+  libraryDir ? libraryDir.replace(/\/+$/, "") + "/templates" : null;
+
+export const workspaceSettings = (config: { workspaces: string[]; libraryDir: string }): Extract<Action, { type: "workspaces" }> =>
+  ({ type: "workspaces", workspaces: config.workspaces, templateWorkspace: templateWorkspacePath(config.libraryDir) });
+
+/** Roots for editor operations. The registered workspace list stays separate. */
+export const editingWorkspaces = (s: State): string[] =>
+  s.templateWorkspace && s.workspace === s.templateWorkspace ? [...s.workspaces, s.templateWorkspace] : s.workspaces;
+
 export const reduce = (s: State, a: Action): State => {
   const next = step(s, a);
   if (next === s) return s;
@@ -314,9 +327,17 @@ export const reduce = (s: State, a: Action): State => {
 const step = (s: State, a: Action): State => {
   switch (a.type) {
     case "workspaces": {
-      const workspace = s.workspace && a.workspaces.includes(s.workspace) ? s.workspace : (a.workspaces[0] ?? null);
-      return { ...s, workspaces: a.workspaces, workspace };
+      const templateWorkspace = a.templateWorkspace === undefined ? s.templateWorkspace : a.templateWorkspace;
+      const workspace = s.workspace && (s.workspace === templateWorkspace || a.workspaces.includes(s.workspace))
+        ? s.workspace
+        : (a.workspaces[0] ?? null);
+      const next = { ...s, workspaces: a.workspaces, templateWorkspace, workspace };
+      return s.templateWorkspace !== null && s.workspace === s.templateWorkspace && s.workspace !== workspace
+        ? step(next, { type: "workspace", path: workspace })
+        : next;
     }
+    case "openTemplateWorkspace":
+      return a.path === s.templateWorkspace && a.path !== s.workspace ? step(s, { type: "workspace", path: a.path }) : s;
     case "workspace":
       return settle({ ...s, workspace: a.path, panes: [{ tabs: [], active: 0 }], pane: 0, selected: [], anchor: null });
     case "open":

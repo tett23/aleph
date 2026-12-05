@@ -10,7 +10,7 @@ import { uriOf } from "./lsp/protocol.ts";
 import { allowedEdits, collectInventory, describe, liveDocuments, sameInventory } from "./move-plan.ts";
 import { moveMetadataRoots, planMoveMetadata, type MoveMetadata } from "./notes-move.ts";
 import { forgetManifest, loadManifest } from "./separator.ts";
-import { allDocs, type Grid } from "./store.ts";
+import { editingWorkspaces, allDocs, type Grid } from "./store.ts";
 import { movedPath, withinMove } from "./tree-move.ts";
 import { projectOf, TEXT_KINDS, workspaceOf } from "./workspace.ts";
 
@@ -139,7 +139,7 @@ export const followMoves = async (ctx: Ctx, deps: OutsideDeps, moves: Move[]): P
   } catch (error) {
     failures.push(why(error));
   }
-  for (const [workspace, list] of byWorkspace(moves, ctx.store.get().workspaces)) await moveMetadata(ctx, deps, workspace, list, oldProjects);
+  for (const [workspace, list] of byWorkspace(moves, editingWorkspaces(ctx.store.get()))) await moveMetadata(ctx, deps, workspace, list, oldProjects);
   const grids: Record<string, Grid> = {};
   const touched = [...new Set(moves.map((m) => projectOf(m.to, ctx.projects)).filter((p): p is string => !!p))];
   await Promise.all(touched.map(async (root) => {
@@ -311,6 +311,6 @@ export const followBatch = async (ctx: Ctx, deps: OutsideDeps, raw: Move[]) => {
   const moves = unlocked(raw, ctx.moveLocked);
   if (!moves.length) return { moves, kept: [] as string[] };
   const kept = await followMoves(ctx, deps, moves);
-  const offers = [...byWorkspace(moves, ctx.store.get().workspaces)].map(([w, list]) => offerReferences(ctx, deps, w, list));
+  const offers = [...byWorkspace(moves, editingWorkspaces(ctx.store.get()))].map(([w, list]) => offerReferences(ctx, deps, w, list));
   return { moves, kept, offers: Promise.all(offers) };
 };

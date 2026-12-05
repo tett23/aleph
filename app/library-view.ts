@@ -19,6 +19,7 @@ import "./library-view.css";
 export { initialLibraryViewState, type LibraryViewState } from "./library-view-model.ts";
 export type LibraryFont = { origin: string; path: string; language: string; text: string };
 export type LibraryViewOptions = {
+  onOpenTemplateWorkspace?: () => void;
   initial?: LibraryViewState;
   onDetach?: () => void;
   onAttach?: () => void;
@@ -175,7 +176,9 @@ export function mountLibraryView(
       `<button type="button" class="resource-library-row" data-template-path="${esc(template.path)}"
         aria-pressed="${template.path === state.selected}"><strong>${esc(template.name)}</strong><span>共有ライブラリ</span></button>`).join("")
       : loading ? "" : "<p>一致するテンプレートはありません。</p>");
-    detail.innerHTML = templateCreationForm(selected, catalog.workspaces)
+    const open = catalog.shared && options.onOpenTemplateWorkspace
+      ? '<div class="resource-library-actions"><button type="button" data-act="open-template-workspace">テンプレートワークスペースを開く</button></div>' : "";
+    detail.innerHTML = open + templateCreationForm(selected, catalog.workspaces)
       + templateRegistrationForm(catalog.projects, catalog.shared);
   }
 
@@ -528,6 +531,7 @@ export function mountLibraryView(
       case "detach": if (!busy) options.onDetach?.(); break;
       case "attach": if (!busy) options.onAttach?.(); break;
       case "refresh": void load(); break;
+      case "open-template-workspace": if (!busy) options.onOpenTemplateWorkspace?.(); break;
       case "open-file": if (item) options.onOpenFile?.(item.path); break;
       case "open-declaration": if (item?.declaration) options.onOpenFile?.(item.declaration.manifest); break;
       case "reveal-file": if (item) void act(() => api.revealPath(item.path)); break;

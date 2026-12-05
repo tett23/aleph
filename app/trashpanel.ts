@@ -2,6 +2,7 @@
 // into the app's config directory with what is needed to put them back (their
 // chapters in manifest.toml, their notes), a panel to restore or delete them
 // for good, and entries removed after 30 days. The records are in trash.ts.
+import { editingWorkspaces } from "./store.ts";
 import { addCommands } from "./commands.ts";
 import { api } from "./api.ts";
 import { loadMeta, putMeta } from "./attach.ts";
@@ -57,8 +58,8 @@ const toastWith = (msg: string, label: string, run: () => void) => {
 /** Moves a sheet or a folder to the trash, after asking for a folder; false when not moved. */
 export const moveToTrash = async (ctx: Ctx, path: string): Promise<boolean> => {
   const s = ctx.store.get();
-  const ws = workspaceOf(path, s.workspaces);
-  if (!ws || s.workspaces.includes(path) || path.endsWith("/plot.csv")) return ctx.toast("ワークスペースとプロットはゴミ箱に移せません"), false;
+  const ws = workspaceOf(path, editingWorkspaces(s));
+  if (!ws || editingWorkspaces(s).includes(path) || path.endsWith("/plot.csv")) return ctx.toast("ワークスペースとプロットはゴミ箱に移せません"), false;
   const isDir = !!(await entryForTrash(path))?.dir;
   const files = isDir ? await filesUnder(path) : [path];
   const isProject = isDir && ctx.projects.includes(path);
@@ -105,7 +106,7 @@ export const moveToTrash = async (ctx: Ctx, path: string): Promise<boolean> => {
 /** Puts an entry back where it was (beside it with -2 when the place is taken), with its chapters and notes. */
 export const restore = async (ctx: Ctx, entry: Entry) => {
   // only back into a registered workspace, never out of it (docs/adr/0048)
-  const ws = ctx.store.get().workspaces.find((w) => w === entry.workspace);
+  const ws = editingWorkspaces(ctx.store.get()).find((w) => w === entry.workspace);
   if (!ws || !underRoot(ws, rel(ws, entry.original)) || !entry.original.startsWith(`${ws}/`)) return void ctx.notify({ message: `元の場所がワークスペースの外なので戻せません：${entry.original}`, level: "error", sticky: true });
   const dir = `${await api.trashDir()}/${entry.id}`;
   const parent = dirname(entry.original);
@@ -144,7 +145,7 @@ const KIND = { sheet: "シート", folder: "フォルダ", project: "プロジ�
 
 const draw = async (el: HTMLElement, ctx: Ctx) => {
   const list = await listEntries();
-  const ws = ctx.store.get().workspaces;
+  const ws = editingWorkspaces(ctx.store.get());
   const where = (p: string) => {
     const w = workspaceOf(p, ws);
     return w ? rel(w, p) : p;

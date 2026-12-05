@@ -9,7 +9,7 @@ import type { TextEditor } from "./ed/editor.ts";
 import { esc } from "./esc.ts";
 import { basename, rel } from "./path.ts";
 import { sheetsOf } from "./quickopen.ts";
-import { allDocs, shownDoc } from "./store.ts";
+import { editingWorkspaces, allDocs, shownDoc } from "./store.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { reloadTree, treeEntries, treeReloaded } from "./ui/tree.ts";
 import { backlinks, buildIndex, completeAt, findHeading, groupBacklinks, markMissing, outlinks, parseWikilinks, renameEdits, resolveLink, type Index, type Sheet, type Wikilink } from "./wikilink.ts";
@@ -154,7 +154,7 @@ const expand = async (ctx: Ctx, src: string, path: string) => {
       }
     frontier = next;
   }
-  const html = await expandEmbeds(src, path, { resolve: (t, from) => resolveLink(t, from, sheets, wsOf(ctx)).path, read: (p) => textOf(ctx, p), plain: plainHtml, breaks: ctx.config.markdownBreaks, name: (p) => ctx.titles.get(p) ?? null, root: workspaceOf(path, ctx.store.get().workspaces) });
+  const html = await expandEmbeds(src, path, { resolve: (t, from) => resolveLink(t, from, sheets, wsOf(ctx)).path, read: (p) => textOf(ctx, p), plain: plainHtml, breaks: ctx.config.markdownBreaks, name: (p) => ctx.titles.get(p) ?? null, root: workspaceOf(path, editingWorkspaces(ctx.store.get())) });
   // links to targets not found are drawn apart (docs/adr/0027)
   return markMissing(html, (t) => resolveLink(t, path, sheets, wsOf(ctx)).path !== null);
 };

@@ -299,7 +299,10 @@ export const mountLibrary = (ctx: Ctx) => {
       if (k === "clear") c.config.libraryDir = "";
       else {
         // Rust opens the dialog, makes the folders and keeps the path (docs/adr/0050)
-        const written = await api.chooseLibrary(k === "make");
+        const written = await api.chooseLibrary(k === "make").catch(error => {
+          c.notify({ message: String(error), level: "error" });
+          return null;
+        });
         if (!written) return false;
         adopt(c.config, written);
       }
