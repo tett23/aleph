@@ -107,6 +107,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let pendingPaint = false;
   const measuredGlyphs = new Set<string>();
   let styledAdvances: Record<string, number> = {};
+  let pendingFontRefresh = false;
   let glyphLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
   let mirrored: ReturnType<typeof lineContext> = null;
   let composingRow: ReturnType<typeof lineContext> = null;
@@ -276,6 +277,16 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       pendingPaint = false;
       if (!signal.aborted) paint();
     });
+  }
+
+  function refreshStyledFont() {
+    if (state.composing) { pendingFontRefresh = true; return; }
+    pendingFontRefresh = false;
+    makeRuns.clear();
+    styledAdvances = {};
+    core.request<StateReply>("advances", { widths: [] });
+    glyphLayer = null;
+    paint();
   }
 
   function apply(op: string, fields: Record<string, unknown> = {}) {
@@ -519,6 +530,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     committedText = event.data;
     apply("end_composition", { text: event.data });
     if (queuedText !== null) setText(queuedText);
+    if (pendingFontRefresh) refreshStyledFont();
   }, { signal });
   input.addEventListener("input", event => {
     if (state.composing) return;
@@ -644,6 +656,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     setText,
     repaint: paint,
     repaintText() { glyphLayer = null; return paint(); },
+    refreshStyledFont,
     setBreaks(offsets: number[]) {
       if (offsets.length === breaks.length && offsets.every((offset, i) => offset === breaks[i])) return;
       breaks = offsets;

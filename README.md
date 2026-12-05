@@ -106,6 +106,7 @@ In Canvas, horizontal text and line numbers use the same left margin as the stan
 Selecting text outlines its other exact matches in the same sheet, up to 10,000.
 Japanese conversion appears inline with the editor font and uses the system candidate controls.
 Click outside a context menu to close it and continue at the clicked position.
+Fenced code blocks use the bundled IBM Plex Mono Regular and keep the text editor’s font size.
 
 To format the open Golem or Emet sheet in Canvas, choose “整形” (Format) from the toolbar’s “…” menu or the command palette, or press Option-Shift-F.
 If the status bar shows “LSP 停止” (LSP stopped), hover over it for the steps to reload Golem.

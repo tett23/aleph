@@ -27,6 +27,7 @@ const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { ea
 import "./trial.css";
 
 const probeTrial = import.meta.env.DEV && import.meta.env.VITE_ALEPH_CANVAS_TRIAL === "1";
+let codeBlockFontLoad: Promise<boolean> | null = null;
 
 export const canvasEngineAvailable = Boolean(engineUrl);
 
@@ -75,6 +76,19 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const source = createDiffSource(() => ctx.baseText(doc));
   const highlighter = createHighlighter(languageOf(doc.kind));
   let mounted: ReturnType<typeof mountCanvasEditor> | null = null;
+  let codeBlockFontRequested = false;
+  let codeBlockFontReady = false;
+  const requestCodeBlockFont = () => {
+    if (codeBlockFontRequested) return;
+    codeBlockFontRequested = true;
+    codeBlockFontLoad ??= document.fonts.load('400 16px "Aleph IBM Plex Mono"', "Aa")
+      .then(faces => faces.length > 0, () => false);
+    void codeBlockFontLoad.then(ready => {
+      if (!ready || signal.aborted) return;
+      codeBlockFontReady = true;
+      mounted?.refreshStyledFont();
+    });
+  };
   let text = doc.text;
   let documentText = textOf(text);
   let width = initialWidth;
@@ -271,9 +285,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const className = lexical ?? "";
     const colorClass = semanticClass ? "t-" + semanticClass : semantic ? "" : className;
     const color = colorFor[colorClass] ? theme.getPropertyValue(colorFor[colorClass]).trim() : undefined;
+    const size = code ? ctx.config.codeFontSize : ctx.config.fontSize;
+    if (className === "t-code-block") {
+      requestCodeBlockFont();
+      const family = theme.getPropertyValue(codeBlockFontReady ? "--code-block-font" : "--code-block-fallback").trim();
+      const weight = theme.getPropertyValue("--code-block-weight").trim();
+      return { color, font: `${weight} ${size}px ${family}` };
+    }
     const monospace = ["t-cmd", "t-expr", "t-keyword", "t-string", "t-code"].includes(className)
       || semanticClass === "cmd" || semanticClass === "expr";
-    const size = code ? ctx.config.codeFontSize : ctx.config.fontSize;
     const family = theme.getPropertyValue(monospace || code ? "--mono" : "--body").trim();
     const font = (semanticClass === "heading" || className === "t-heading" || className === "t-strong"
       ? "600 " : className === "t-em" ? "italic " : "")
