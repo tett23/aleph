@@ -1,21 +1,28 @@
 #!/bin/sh
-# Build and run ADR 0104's gutter diff probe in a macOS WKWebView.
+# Build and run an HTML fixture in a macOS WKWebView.
+# With no argument, run ADR 0104's gutter diff probe. Relative paths use the repository root.
 set -eu
 cd "$(dirname "$0")/.."
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/aleph-diff-hover.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/aleph-webkit.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 
-node --input-type=module - "$scratch" <<'JS'
+node --input-type=module - "$scratch" "${1:-app/fixtures/diff-hover.html}" <<'JS'
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { build } from "vite";
 
 const outDir = process.argv[2];
-const input = "app/fixtures/diff-hover.html";
+const input = relative(process.cwd(), resolve(process.argv[3]));
 await build({
   base: "./",
   configFile: false,
-  build: { target: "safari16", outDir, emptyOutDir: false, rollupOptions: { input } },
+  build: {
+    target: "safari16",
+    outDir,
+    emptyOutDir: false,
+    modulePreload: false,
+    rollupOptions: { input, output: { codeSplitting: false } },
+  },
 });
 const page = resolve(outDir, input);
 let html = await readFile(page, "utf8");
@@ -89,7 +96,7 @@ web.configuration.userContentController.add(probe, name: "wheel")
 let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
 web.loadHTMLString(try String(contentsOf: fixture, encoding: .utf8), baseURL: nil)
 DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
-    fputs("WKWebView gutter diff probe timed out\n", stderr)
+    fputs("WKWebView fixture timed out\n", stderr)
     exit(2)
 }
 app.run()

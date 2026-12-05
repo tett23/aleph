@@ -22,7 +22,7 @@
 .resource-library button:hover:not(:disabled) { background: var(--hover); }
 .resource-library button:disabled { opacity: .5; }
 .resource-library button:focus-visible,.resource-library select:focus-visible,.resource-library textarea:focus-visible,
-.resource-library input[type=search]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.resource-library input[type=search]:focus-visible,.ktav-catalog-specimen textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .resource-library-head { flex: none; padding: 15px 18px 0; }
 .resource-library-folder {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
@@ -125,6 +125,18 @@
 .ktav-font-detail { border-left: 1px solid var(--border); background: var(--bg-2); overflow-wrap: anywhere; }
 .ktav-font-detail h3 { margin: 0; }
 .ktav-font-detail button { margin-right: 5px; }
+.ktav-catalog-specimen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+.ktav-catalog-specimen > button { justify-self: start; }
+.ktav-catalog-specimen-label { display: grid; gap: 4px; min-width: 0; }
+.resource-library .ktav-catalog-specimen textarea { box-sizing: border-box; padding: 8px 10px; line-height: 1.55; }
+.ktav-catalog-specimen > p { margin: 0; }
+.ktav-catalog-specimen .resource-library-sample { min-width: 0; margin: 0; padding: 10px; }
+.ktav-catalog-specimen .resource-library-sample:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .resource-library .ktav-primary { background: var(--text); color: var(--bg); border-color: var(--text); }
 .resource-library .ktav-primary:hover:not(:disabled) { opacity: .85; background: var(--text); }
 .ktav-search { display: flex; gap: 6px; margin-bottom: 12px; }
