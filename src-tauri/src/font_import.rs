@@ -109,7 +109,7 @@ struct Prepared {
     documents: HashMap<PathBuf, Documents>,
 }
 
-fn checked_entry_name(entry: &zip::read::ZipFile<'_>) -> Result<PathBuf> {
+fn checked_entry_name(entry: &zip::read::ZipFileEntry<'_>) -> Result<PathBuf> {
     let name = entry
         .enclosed_name()
         .ok_or("ZIP の中に無効なパスがあります")?;
@@ -117,6 +117,10 @@ fn checked_entry_name(entry: &zip::read::ZipFile<'_>) -> Result<PathBuf> {
         .name_raw()
         .iter()
         .any(|byte| matches!(*byte, b'\\' | b':' | 0))
+        || entry
+            .name_raw()
+            .split(|byte| *byte == b'/')
+            .any(|part| matches!(part, b"." | b".."))
         || !name
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
@@ -131,7 +135,7 @@ fn checked_entry_name(entry: &zip::read::ZipFile<'_>) -> Result<PathBuf> {
     }) {
         return Err("ZIP の中に通常ファイルまたはディレクトリではない項目があります".into());
     }
-    Ok(name.to_path_buf())
+    Ok(name)
 }
 
 fn stage_entry(
@@ -207,7 +211,13 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
         return Err("ZIP ファイルの容量が上限を超えました".into());
     }
     check_archive_entry_count(&mut snapshot, size, max_entries)?;
-    let mut zip = zip::ZipArchive::new(snapshot).map_err(|error| error.to_string())?;
+    let mut zip = zip::unstable::read::ZipIterable::try_new(snapshot, Default::default())
+        .map_err(|error| error.to_string())?
+        .enforce_header_consistency(true);
+    if zip.len() > max_entries {
+        return Err("ZIP の項目数が上限を超えました".into());
+    }
+    let entries = zip.files().map_err(|error| error.to_string())?;
 
     let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
     let mut names = HashSet::new();
@@ -215,9 +225,12 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
     let mut extracted_bytes = 0;
     let mut fonts = Vec::new();
     let mut documents = HashMap::<PathBuf, Documents>::new();
-    for index in 0..zip.len() {
-        // No password is passed. by_index rejects encrypted entries.
-        let mut entry = zip.by_index(index).map_err(|error| error.to_string())?;
+    let mut index = 0;
+    while let Some(entry) = entries.next() {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if entry.encrypted() {
+            return Err("暗号化された ZIP の項目は取り込めません".into());
+        }
         let name = checked_entry_name(&entry)?;
         if !names.insert(name.clone()) {
             return Err(format!(
@@ -247,11 +260,14 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
             continue;
         }
 
+        let contents = entry
+            .with_reader(entries.reader_mut(), zip::ZipReadOptions::new())
+            .map_err(|error| format!("{}：{error}", name.display()))?;
         let (staged, read) = stage_entry(
             directory.path(),
             index,
             &name,
-            &mut entry,
+            contents,
             max_bytes - extracted_bytes,
         )
         .map_err(|error| format!("{}：{error}", name.display()))?;
@@ -261,6 +277,7 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
                 name.display()
             ));
         }
+        index += 1;
         extracted_bytes += read;
         let parent = name.parent().unwrap_or(Path::new("")).to_path_buf();
         match document_kind {
@@ -328,7 +345,7 @@ pub(crate) fn run_batch(
 mod tests {
     use super::*;
     use std::io::Write;
-    use zip::write::FileOptions;
+    use zip::write::SimpleFileOptions;
 
     fn fixture(entries: &[(&str, &[u8])]) -> (tempfile::TempDir, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
@@ -337,7 +354,7 @@ mod tests {
         for (name, bytes) in entries {
             zip.start_file(
                 *name,
-                FileOptions::default().compression_method(zip::CompressionMethod::Deflated),
+                SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
             )
             .unwrap();
             zip.write_all(bytes).unwrap();
@@ -354,13 +371,13 @@ mod tests {
         assert!(authorize(&zip, &[]).is_err());
         assert!(authorize(&zip, &[tmp.path().to_path_buf()]).is_err());
         assert_eq!(
-            authorize(&zip, &[zip.clone()]).unwrap(),
+            authorize(&zip, std::slice::from_ref(&zip)).unwrap(),
             zip.canonicalize().unwrap()
         );
-        assert!(authorize(&font, &[font.clone()]).is_ok());
+        assert!(authorize(&font, std::slice::from_ref(&font)).is_ok());
         let symlink = tmp.path().join("linked.otf");
         std::os::unix::fs::symlink(&font, &symlink).unwrap();
-        assert!(authorize(&symlink, &[symlink.clone()]).is_err());
+        assert!(authorize(&symlink, std::slice::from_ref(&symlink)).is_err());
     }
 
     #[test]
