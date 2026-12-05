@@ -4,83 +4,193 @@
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
-/// The running servers, by the id the frontend gave them.
+type Slot = Arc<Mutex<Option<Server>>>;
+
+struct Server {
+    id: String,
+    child: Child,
+    stdin: Arc<Mutex<ChildStdin>>,
+}
+
 #[derive(Default)]
-pub struct Servers(Mutex<HashMap<String, (Child, ChildStdin)>>);
+struct Registry {
+    by_id: HashMap<String, Slot>,
+    editing: HashMap<PathBuf, Weak<Mutex<Option<Server>>>>,
+    closing: bool,
+}
+
+/// The project lock orders editing child replacements. The registry only locates
+/// slots and never waits on a child or its pipes.
+#[derive(Clone, Default)]
+pub struct Servers(Arc<Mutex<Registry>>);
 
 impl Servers {
-    /// Starts `program args` in `cwd`; each message it writes goes to `on_message`,
-    /// and `on_exit` runs once its output ends. A server with the same id is stopped first.
+    /// Starts a child. File operations have private slots; editors share a slot
+    /// keyed by the canonical project path.
     pub fn start(
         &self,
         id: &str,
         program: &Path,
         args: &[&str],
         cwd: &Path,
-        on_message: impl Fn(String) + Send + 'static,
-        on_exit: impl FnOnce() + Send + 'static,
+        temporary: bool,
+        events: (
+            impl Fn(String) + Send + 'static,
+            impl FnOnce() + Send + 'static,
+        ),
     ) -> Result<(), String> {
-        self.stop(id);
-        let mut child = Command::new(program)
-            .args(args)
-            .current_dir(cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("{}: {e}", program.display()))?;
-        let stdin = child.stdin.take().ok_or("no stdin")?;
-        let mut stdout = child.stdout.take().ok_or("no stdout")?;
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let mut chunk = [0u8; 8192];
-            while let Ok(n) = stdout.read(&mut chunk) {
-                if n == 0 {
-                    break;
-                }
-                buf.extend_from_slice(&chunk[..n]);
-                take_messages(&mut buf).into_iter().for_each(&on_message);
+        let cwd = cwd.canonicalize().map_err(|e| e.to_string())?;
+        let slot = if temporary {
+            Slot::default()
+        } else {
+            let mut registry = self.0.lock().map_err(|e| e.to_string())?;
+            registry.editing.retain(|_, weak| weak.strong_count() > 0);
+            let weak = registry.editing.entry(cwd.clone()).or_default();
+            weak.upgrade().unwrap_or_else(|| {
+                let slot = Slot::default();
+                *weak = Arc::downgrade(&slot);
+                slot
+            })
+        };
+        let mut current = slot.lock().map_err(|e| e.to_string())?;
+        {
+            let mut registry = self.0.lock().map_err(|e| e.to_string())?;
+            if registry.closing || registry.by_id.contains_key(id) {
+                return Err("LSP の起動を受け付けられません".into());
             }
-            on_exit();
-        });
-        self.0
-            .lock()
-            .map_err(|e| e.to_string())?
-            .insert(id.into(), (child, stdin));
+            registry.by_id.insert(id.to_owned(), slot.clone());
+        }
+        let start = (|| {
+            self.terminate(&mut current)?;
+            let mut child = Command::new(program)
+                .args(args)
+                .current_dir(&cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("{}: {e}", program.display()))?;
+            let (Some(stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("LSP の入出力を開けません".into());
+            };
+            *current = Some(Server {
+                id: id.to_owned(),
+                child,
+                stdin: Arc::new(Mutex::new(stdin)),
+            });
+            let servers = self.clone();
+            let id = id.to_owned();
+            let (on_message, on_exit) = events;
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 8192];
+                while let Ok(n) = stdout.read(&mut chunk) {
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    take_messages(&mut buf).into_iter().for_each(&on_message);
+                }
+                let _ = servers.stop(&id);
+                on_exit();
+            });
+            Ok(())
+        })();
+        if start.is_err() {
+            self.forget(id);
+        }
+        start
+    }
+
+    fn forget(&self, id: &str) {
+        if let Ok(mut registry) = self.0.lock() {
+            registry.by_id.remove(id);
+        }
+    }
+
+    fn terminate(&self, current: &mut Option<Server>) -> Result<(), String> {
+        if let Some(server) = current {
+            if server
+                .child
+                .try_wait()
+                .map_err(|e| e.to_string())?
+                .is_none()
+            {
+                // The child may exit between try_wait and kill.
+                match server.child.kill() {
+                    Err(error)
+                        if server
+                            .child
+                            .try_wait()
+                            .map_err(|e| e.to_string())?
+                            .is_none() =>
+                    {
+                        return Err(error.to_string());
+                    }
+                    _ => {}
+                }
+                server.child.wait().map_err(|e| e.to_string())?;
+            }
+            self.forget(&server.id);
+            *current = None;
+        }
         Ok(())
     }
 
-    /// Writes one message to a server.
+    fn get(&self, id: &str) -> Option<Slot> {
+        self.0.lock().ok()?.by_id.get(id).cloned()
+    }
+
+    /// Writes only to the child that owns this ID, without locking other projects.
     pub fn send(&self, id: &str, message: &str) -> Result<(), String> {
-        let mut m = self.0.lock().map_err(|e| e.to_string())?;
-        let (_, stdin) = m.get_mut(id).ok_or_else(|| format!("no server {id}"))?;
+        let stdin = self
+            .get(id)
+            .and_then(|slot| {
+                slot.lock()
+                    .ok()?
+                    .as_ref()
+                    .filter(|s| s.id == id)
+                    .map(|s| s.stdin.clone())
+            })
+            .ok_or_else(|| format!("no server {id}"))?;
+        let mut stdin = stdin.lock().map_err(|e| e.to_string())?;
         stdin
             .write_all(&frame(message))
             .and_then(|_| stdin.flush())
             .map_err(|e| e.to_string())
     }
 
-    /// Stops a server; nothing happens when it is not running.
-    pub fn stop(&self, id: &str) {
-        if let Some((mut child, stdin)) = self.0.lock().ok().and_then(|mut m| m.remove(id)) {
-            drop(stdin);
-            let _ = child.kill();
-            let _ = child.wait();
+    /// Stops the generation named by this ID. The slot might have a newer child.
+    pub fn stop(&self, id: &str) -> Result<(), String> {
+        let Some(slot) = self.get(id) else {
+            return Ok(());
+        };
+        let mut current = slot.lock().map_err(|e| e.to_string())?;
+        if current.as_ref().is_some_and(|server| server.id == id) {
+            self.terminate(&mut current)?;
         }
+        Ok(())
     }
 
-    /// Stops every server (when the app ends).
+    /// Stops every child and disallows further startup during app exit.
     pub fn stop_all(&self) {
-        let ids: Vec<String> = self
+        let ids: Vec<_> = self
             .0
             .lock()
-            .map(|m| m.keys().cloned().collect())
+            .map(|mut registry| {
+                registry.closing = true;
+                registry.by_id.keys().cloned().collect()
+            })
             .unwrap_or_default();
-        ids.iter().for_each(|id| self.stop(id));
+        for id in ids {
+            let _ = self.stop(&id);
+        }
     }
 }
 
@@ -177,8 +287,8 @@ mod tests {
                 Path::new("/bin/cat"),
                 &[],
                 Path::new("/"),
-                move |m| tx.send(m).unwrap(),
-                move || etx.send(()).unwrap(),
+                false,
+                (move |m| tx.send(m).unwrap(), move || etx.send(()).unwrap()),
             )
             .unwrap();
         servers.send("t", r#"{"id":1,"m":"霧笛"}"#).unwrap();
@@ -186,9 +296,141 @@ mod tests {
         let wait = std::time::Duration::from_secs(5);
         assert_eq!(rx.recv_timeout(wait).unwrap(), r#"{"id":1,"m":"霧笛"}"#);
         assert_eq!(rx.recv_timeout(wait).unwrap(), "{}");
-        servers.stop("t");
+        servers.stop("t").unwrap();
         erx.recv_timeout(wait).unwrap();
         assert!(servers.send("t", "{}").is_err());
+    }
+
+    #[test]
+    fn adr0177_i1_i2_i3_an_editing_replacement_stops_only_the_existing_generation() {
+        let servers = Servers::default();
+        let (end, ended) = std::sync::mpsc::channel();
+        let (reply, replies) = std::sync::mpsc::channel();
+        servers
+            .start(
+                "old",
+                Path::new("/bin/cat"),
+                &[],
+                Path::new("/"),
+                false,
+                (
+                    |_| {},
+                    move || {
+                        let _ = end.send(());
+                    },
+                ),
+            )
+            .unwrap();
+        servers
+            .start(
+                "new",
+                Path::new("/bin/cat"),
+                &[],
+                Path::new("/."),
+                false,
+                (
+                    move |m| {
+                        let _ = reply.send(m);
+                    },
+                    || {},
+                ),
+            )
+            .unwrap();
+        let reaped = ended
+            .recv_timeout(std::time::Duration::from_millis(500))
+            .is_ok();
+        let stale_send = servers.send("old", "{}").is_err();
+        servers.stop("old").unwrap();
+        servers.send("new", "{}").unwrap();
+        let live = replies
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        servers.stop_all();
+        assert!(reaped && stale_send);
+        assert_eq!(live, "{}");
+    }
+
+    #[test]
+    fn adr0177_i1_i2_concurrent_editors_leave_one_child() {
+        let servers = Servers::default();
+        let barrier = std::sync::Barrier::new(8);
+        let (ended, exits) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            for i in 0..8 {
+                let ended = ended.clone();
+                let servers = &servers;
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    let id = format!("editor-{i}");
+                    barrier.wait();
+                    servers
+                        .start(
+                            &id,
+                            Path::new("/bin/cat"),
+                            &[],
+                            Path::new("/"),
+                            false,
+                            (
+                                |_| {},
+                                move || {
+                                    let _ = ended.send(());
+                                },
+                            ),
+                        )
+                        .unwrap();
+                });
+            }
+        });
+        let active = (0..8)
+            .filter(|i| servers.send(&format!("editor-{i}"), "{}").is_ok())
+            .count();
+        servers.stop_all();
+        for _ in 0..8 {
+            exits
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+        }
+        assert_eq!(active, 1);
+    }
+
+    #[test]
+    fn adr0177_i4_a_file_operation_reaps_its_own_child() {
+        let servers = Servers::default();
+        let (end, ended) = std::sync::mpsc::channel();
+        let (editor, op) = ("editor", "operation");
+        servers
+            .start(
+                editor,
+                Path::new("/bin/cat"),
+                &[],
+                Path::new("/"),
+                false,
+                (|_| {}, || {}),
+            )
+            .unwrap();
+        servers
+            .start(
+                op,
+                Path::new("/bin/cat"),
+                &[],
+                Path::new("/"),
+                true,
+                (
+                    |_| {},
+                    move || {
+                        let _ = end.send(());
+                    },
+                ),
+            )
+            .unwrap();
+        servers.send(op, "{}").unwrap();
+        servers.stop(op).unwrap();
+        ended
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(servers.send(op, "{}").is_err());
+        servers.send(editor, "{}").unwrap();
+        servers.stop_all();
     }
 
     #[test]
@@ -199,8 +441,8 @@ mod tests {
             Path::new("/nonexistent/golem"),
             &[],
             Path::new("/"),
-            |_| {},
-            || {},
+            false,
+            (|_| {}, || {}),
         );
         assert!(e.is_err());
     }

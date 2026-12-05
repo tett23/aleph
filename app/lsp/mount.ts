@@ -108,7 +108,8 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
       ctx.refresh(["status"]);
     },
     onExit: (dead) => {
-      if (clients.get(project) === dead) clients.delete(project);
+      if (clients.get(project) !== dead) return;
+      clients.delete(project);
       failedAt.set(project, Date.now());
       ctx.refresh(["status"]);
     },
@@ -117,6 +118,7 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
   wikiSignature.set(project, JSON.stringify(wikiSheets));
   clients.set(project, n);
   void n.ready.then((ok) => {
+    if (clients.get(project) !== n) return;
     if (!ok) failedAt.set(project, Date.now());
     else for (const [path, s] of synced) if (s.project === project) openOn(n, path, s);
     ctx.refresh(["status"]);

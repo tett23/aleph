@@ -88,7 +88,7 @@ export const api = {
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),
   /** Watches the workspaces and the shared library with FSEvents again (docs/adr/0063); false when it could not. */
   watchRoots: () => invoke<boolean>("watch_roots"),
-  lspStart: (id: string, cwd: string) => invoke<void>("lsp_start", { id, cwd }),
+  lspStart: (id: string, cwd: string, temporary: boolean) => invoke<void>("lsp_start", { id, cwd, temporary }),
   lspSend: (id: string, message: string) => invoke<void>("lsp_send", { id, message }),
   lspStop: (id: string) => invoke<void>("lsp_stop", { id }),
   /** Opens an http(s) link in the default browser (docs/adr/0044). */

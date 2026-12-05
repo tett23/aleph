@@ -255,8 +255,8 @@ const update = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Mov
   } catch (error) {
     ctx.notify({ level: "error", sticky: true, message: `参照を更新できませんでした\n${why(error)}` });
   } finally {
+    await client?.stop();
     running--;
-    client?.stop();
   }
 };
 
@@ -301,8 +301,8 @@ export const offerReferences = async (ctx: Ctx, deps: OutsideDeps, workspace: st
   } catch (error) {
     ctx.notify({ level: "error", sticky: true, message: `移動後の参照の更新を計画できませんでした\n${why(error)}` });
   } finally {
+    await client.stop();
     running--;
-    client.stop();
   }
 };
 
