@@ -176,33 +176,27 @@ fn adr0178_i1_i3_a1_pdf_html_and_epub_are_approved_for_the_exact_output_use() {
         let result = f
             .build(Some(target), |args| {
                 let args = args.iter().map(String::as_str).collect::<Vec<_>>();
-                assert_eq!(
-                    args,
-                    if whole {
-                        vec![
-                            "license",
-                            "check",
-                            "--format",
-                            format,
-                            "--font-use",
-                            use_,
-                            "--whole-font",
-                            "--",
-                            FONT_ID,
-                        ]
-                    } else {
-                        vec![
-                            "license",
-                            "check",
-                            "--format",
-                            format,
-                            "--font-use",
-                            use_,
-                            "--",
-                            FONT_ID,
-                        ]
-                    }
-                );
+                let mut expected = vec![
+                    "license",
+                    "check",
+                    "--format",
+                    format,
+                    "--font-use",
+                    use_,
+                    "--project",
+                    f.root.to_str().unwrap(),
+                    "--font-path",
+                    FONT,
+                    "--face",
+                    "0",
+                    "--sha256",
+                    &f.digest,
+                ];
+                if whole {
+                    expected.push("--whole-font");
+                }
+                expected.extend(["--", FONT_ID]);
+                assert_eq!(args, expected);
                 let documents = vec![json!({
                     "path":"OFL.txt", "sha256": f.license_digest, "required": true
                 })];
@@ -399,7 +393,13 @@ fn adr0178_i2_i3_a3_a_project_without_an_explicit_selection_cannot_build() {
     f.set_golem(&f.plan(&[("pdf", "pdf-subset")], false), output, "");
     let err = f
         .build(Some("pdf"), |_| {
-            panic!("the license of an unselected edition is irrelevant")
+            Ok(f.report(
+                "pdf",
+                "embedded",
+                "none",
+                json!({"status": "enabled"}),
+                vec![],
+            ))
         })
         .unwrap_err();
     assert!(err.contains(FONT) && err.contains("確認"));
@@ -495,7 +495,19 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
         ]))
     };
     let args = ["build", "--target", "pdf"].map(str::to_owned);
-    let review = super::review(&f.golem, &f.root, &args, catalog).unwrap();
+    let ktav = |args: &[String]| match args[0].as_str() {
+        "search" => catalog(),
+        "license" if args[1] == "permission" => Ok(json!([])),
+        "license" => Ok(f.report(
+            "pdf",
+            "embedded",
+            "none",
+            json!({"status": "enabled"}),
+            vec![],
+        )),
+        _ => unreachable!(),
+    };
+    let review = super::review(&f.golem, &f.root, &args, ktav).unwrap();
     let [review] = review.as_slice() else {
         panic!("expected the one reviewed font")
     };
@@ -527,10 +539,164 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
     choice.id = FONT_ID.into();
     super::remember(&f.golem, &f.root, &args, vec![choice], lookup).unwrap();
     assert_eq!(
-        super::review(&f.golem, &f.root, &args, catalog).unwrap()[0]
+        super::review(&f.golem, &f.root, &args, ktav).unwrap()[0]
             .selected
             .as_deref(),
         Some(FONT_ID)
     );
     assert!(!f.approved());
+}
+
+#[test]
+fn adr0179_i1_a3_portable_permission_needs_no_locally_resolvable_edition() {
+    let f = Fixture::new();
+    fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
+    let output = "build/pdf/book.pdf";
+    f.set_golem(&f.plan(&[("pdf", "pdf-subset")], false), output, "");
+    let mut checked = 0;
+    let result = f
+        .build(Some("pdf"), |args| {
+            checked += 1;
+            for (name, value) in [
+                ("--project", f.root.to_str().unwrap()),
+                ("--font-path", FONT),
+                ("--face", "0"),
+                ("--sha256", &f.digest),
+            ] {
+                assert!(args
+                    .windows(2)
+                    .any(|pair| pair[0] == name && pair[1] == value));
+            }
+            assert!(!args.iter().any(|arg| arg == FONT_ID));
+            Ok(manual_report(
+                &f,
+                "pdf",
+                "embedded",
+                Some("permission-original"),
+                &[],
+            ))
+        })
+        .unwrap();
+    assert_eq!(checked, 2);
+    assert_eq!(result.code, 0);
+    assert!(result.stdout.contains("pdf-subset"));
+    assert!(f.root.join(output).is_file());
+}
+
+#[test]
+fn adr0179_i2_i3_a4_revocation_or_document_mismatch_preserves_previous_output() {
+    for revoke in [false, true] {
+        let f = Fixture::new();
+        let output = "build/html/index.html";
+        f.set_golem(&f.plan(&[("html", "html-bundle")], true), output, "");
+        let old = f.root.join(output);
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        fs::write(&old, "previous output").unwrap();
+        let mut checked = 0;
+        let error = f
+            .build(Some("html"), |_| {
+                checked += 1;
+                let path = if revoke {
+                    LICENSE
+                } else {
+                    "fonts/wrong/OFL.txt"
+                };
+                let docs = [json!({"path": path, "sha256": f.license_digest, "required": true})];
+                Ok(manual_report(
+                    &f,
+                    "html",
+                    "bundled",
+                    (checked == 1).then_some("portable-permission"),
+                    &docs,
+                ))
+            })
+            .unwrap_err();
+        assert!(
+            error.contains(if revoke { "許可" } else { "文書" }),
+            "{error}"
+        );
+        assert_eq!(f.approved(), revoke);
+        assert_eq!(fs::read_to_string(old).unwrap(), "previous output");
+    }
+}
+
+fn manual_report(
+    f: &Fixture,
+    format: &str,
+    usage: &str,
+    grant: Option<&str>,
+    documents: &[serde_json::Value],
+) -> serde_json::Value {
+    let (status, selection) = match grant {
+        None => (
+            "review",
+            json!({"status": "disabled", "reason": "embedded_license_unverified"}),
+        ),
+        Some(_) => (
+            if documents.is_empty() {
+                "none"
+            } else {
+                "required"
+            },
+            json!({"status": "enabled"}),
+        ),
+    };
+    let mut result = f.report(format, usage, status, selection, documents.to_vec());
+    result["fonts"][0]["id"] = json!("project:portable");
+    result["fonts"][0]["path"] = json!(FONT);
+    result["fonts"][0]["manual_permission_id"] = json!(grant);
+    result["fonts"][0]["manual_confirmation_eligible"] = json!(true);
+    result
+}
+
+#[test]
+fn adr0179_i4_native_add_requires_the_current_plan_and_a_nonblank_basis() {
+    let f = Fixture::new();
+    let args = ["build", "--target", "pdf"].map(str::to_owned);
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], true),
+        "build/pdf/book.pdf",
+        "",
+    );
+    let input = |basis: &str| super::PermissionInput {
+        path: FONT.into(),
+        face: 0,
+        sha256: f.digest.clone(),
+        purpose: "pdf-subset".into(),
+        basis: basis.into(),
+        documents: vec![LICENSE.into()],
+    };
+    assert!(
+        super::add_permission(&f.golem, &f.root, &args, input("  "), |_| {
+            panic!("empty basis must not reach ktav")
+        })
+        .is_err()
+    );
+    super::add_permission(
+        &f.golem,
+        &f.root,
+        &args,
+        input("- published conditions"),
+        |request| {
+            assert_eq!(&request[..3], ["license", "permission", "add"]);
+            assert!(request
+                .iter()
+                .any(|arg| arg == "--basis=- published conditions"));
+            assert!(request
+                .windows(2)
+                .any(|pair| pair[0] == "--document" && pair[1] == LICENSE));
+            assert!(request
+                .windows(2)
+                .any(|pair| pair[0] == "--purpose" && pair[1] == "pdf-subset"));
+            Ok(json!({}))
+        },
+    )
+    .unwrap();
+    fs::write(f.root.join(FONT), "changed after review").unwrap();
+    assert!(
+        super::add_permission(&f.golem, &f.root, &args, input("confirmed"), |_| {
+            panic!("changed font must not reach ktav")
+        })
+        .is_err()
+    );
 }

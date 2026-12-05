@@ -1,4 +1,4 @@
-//! Golem's staged build handshake and ktav's output-use decisions (ADR 0178).
+//! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
 mod publish;
 #[cfg(test)]
 mod tests;
@@ -15,6 +15,7 @@ use std::process::{Child, ChildStdout, Command, Stdio};
 use std::thread::{self, JoinHandle};
 
 type Result<T> = std::result::Result<T, String>;
+const PERMISSIONS: &str = ".ktav/font-permissions.json";
 const RECORD: &str = ".aleph/font-approvals.json";
 const SETTINGS: [&str; 2] = ["manifest.toml", "style.toml"];
 const TARGETS: [&str; 5] = ["pdf", "pdf-screen", "html", "epub", "text"];
@@ -89,6 +90,39 @@ pub(crate) struct Review {
     documents: BTreeSet<PathBuf>,
     candidates: Vec<Candidate>,
     selected: Option<String>,
+    uses: Vec<UseReview>,
+}
+
+#[derive(Serialize)]
+struct UseReview {
+    purpose: String,
+    family: Option<String>,
+    version: Option<String>,
+    reason: Option<String>,
+    eligible: bool,
+    permissions: Vec<Permission>,
+    documents: Vec<PathBuf>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Permission {
+    id: String,
+    path: PathBuf,
+    face: u32,
+    sha256: String,
+    purpose: String,
+    basis: String,
+    documents: Vec<Document>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PermissionInput {
+    path: PathBuf,
+    face: u32,
+    sha256: String,
+    purpose: String,
+    basis: String,
+    documents: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -103,11 +137,17 @@ struct LicenseReport {
 #[derive(Deserialize)]
 struct LicenseFont {
     id: String,
+    path: Option<PathBuf>,
     face: u32,
     sha256: String,
     status: String,
     selection: Decision,
     body_credit_required: Option<bool>,
+    family: Option<String>,
+    version: Option<String>,
+    #[serde(default)]
+    manual_confirmation_eligible: bool,
+    manual_permission_id: Option<String>,
     #[serde(default)]
     documents: Vec<RequiredDocument>,
 }
@@ -120,6 +160,7 @@ struct Decision {
 
 #[derive(Deserialize)]
 struct RequiredDocument {
+    path: Option<PathBuf>,
     sha256: String,
     required: bool,
 }
@@ -208,6 +249,12 @@ fn still_current(root: &File, before: &[(&str, Option<String>)], plan: &Plan) ->
     plan.check_bytes(root)
 }
 
+fn utf8(path: &Path) -> Result<String> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| failure(path, "パスを読み取れません"))
+}
+
 impl Font {
     fn label(&self) -> String {
         format!(
@@ -251,30 +298,49 @@ impl Font {
         }
     }
 
-    fn license_args(&self, id: &str) -> Result<Vec<String>> {
+    fn license_args(&self, project: &Path, id: Option<&str>) -> Result<Vec<String>> {
         let (format, use_, whole) = self.usage()?;
-        let mut args = vec!["license", "check", "--format", format, "--font-use", use_];
+        let mut args = vec![
+            "license".to_owned(),
+            "check".into(),
+            "--format".into(),
+            format.into(),
+            "--font-use".into(),
+            use_.into(),
+            "--project".into(),
+            utf8(project)?,
+            "--font-path".into(),
+            utf8(&self.path)?,
+            "--face".into(),
+            self.face.to_string(),
+            "--sha256".into(),
+            self.sha256.clone(),
+        ];
         if whole {
-            args.push("--whole-font");
+            args.push("--whole-font".into());
         }
-        args.extend(["--", id]);
-        Ok(args.into_iter().map(str::to_owned).collect())
+        if let Some(id) = id {
+            args.extend(["--".into(), id.to_owned()]);
+        }
+        Ok(args)
     }
 
-    fn check_license(&self, id: &str, result: serde_json::Value) -> Result<()> {
+    fn license_report(&self, result: serde_json::Value) -> Result<LicenseReport> {
         let (format, use_, _) = self.usage()?;
         let missing = || self.deny("ktav の用途別の許諾結果を読み取れません");
         let report: LicenseReport = serde_json::from_value(result).map_err(|_| missing())?;
         let [font] = report.fonts.as_slice() else {
             return Err(missing());
         };
-        if report.format != format
-            || report.usage != use_
-            || font.id != id
-            || font.face != self.face
-        {
+        if report.format != format || report.usage != use_ || font.face != self.face {
             return Err(missing());
         }
+        Ok(report)
+    }
+
+    fn check_license(&self, id: Option<&str>, result: serde_json::Value) -> Result<Option<String>> {
+        let report = self.license_report(result)?;
+        let font = &report.fonts[0];
         if font.selection.status != "enabled" {
             return Err(self.deny(&format!(
                 "ktav がこの用途での使用を許可していません（{}）",
@@ -283,6 +349,20 @@ impl Font {
         }
         if font.sha256 != self.sha256 {
             return Err(self.deny("ktav が確認したフォントと SHA-256 が一致しません"));
+        }
+        let grant = font.manual_permission_id.as_deref();
+        match grant {
+            Some(value)
+                if value.is_empty()
+                    || !font.manual_confirmation_eligible
+                    || font.path.as_ref() != Some(&self.path) =>
+            {
+                return Err(self.deny("ktav の個別許可の結果を確認できません"));
+            }
+            None if id != Some(font.id.as_str()) => {
+                return Err(self.deny("出力フォントを確認して、版を選んでください"));
+            }
+            _ => (),
         }
         if !matches!(font.status.as_str(), "none" | "required")
             || !matches!(report.status.as_str(), "none" | "required")
@@ -296,16 +376,16 @@ impl Font {
             .chain(&report.documents)
             .filter(|doc| doc.required);
         if documents.clone().any(|doc| {
-            !self
-                .documents
-                .iter()
-                .any(|planned| planned.sha256 == doc.sha256)
+            !self.documents.iter().any(|planned| {
+                planned.sha256 == doc.sha256
+                    && (grant.is_none() || doc.path.as_ref() == Some(&planned.path))
+            })
         }) || ((font.status == "required" || report.status == "required")
             && documents.count() == 0)
         {
             return Err(self.deny("ktav が要求するライセンス文書を成果物に含められません"));
         }
-        Ok(())
+        Ok(font.manual_permission_id.clone())
     }
 }
 
@@ -526,27 +606,36 @@ pub(crate) fn build(
     } else {
         choices(&root)?
     };
-    let mut inspect = || -> Result<()> {
+    let permissions_before = if plan.fonts.is_empty() {
+        None
+    } else {
+        optional_hash(&root, Path::new(PERMISSIONS))?
+    };
+    let inspection = (|| -> Result<Vec<_>> {
         still_current(&root, &before, &plan)?;
+        let mut grants = Vec::new();
         for font in &plan.fonts {
-            let chosen = approvals
-                .get(&(font.path.clone(), font.face))
-                .ok_or_else(|| font.deny("出力フォントを確認して、版を選んでください"))?;
-            if chosen.sha256 != font.sha256 {
+            let chosen = approvals.get(&(font.path.clone(), font.face));
+            if chosen.is_some_and(|chosen| chosen.sha256 != font.sha256) {
                 return Err(font.deny("選択時の SHA-256 と一致しません。元のファイルに戻すか、出力フォントを選び直してください"));
             }
-            let request = font.license_args(&chosen.id)?;
-            font.check_license(
-                &chosen.id,
-                license(&request).map_err(|reason| font.deny(&reason))?,
-            )?;
+            let id = chosen.map(|chosen| chosen.id.as_str());
+            let request = font.license_args(project, id)?;
+            if let Some(grant) =
+                font.check_license(id, license(&request).map_err(|reason| font.deny(&reason))?)?
+            {
+                grants.push((font, id, request, grant));
+            }
         }
-        Ok(())
+        Ok(grants)
+    })();
+    let grants = match inspection {
+        Ok(grants) => grants,
+        Err(reason) => {
+            let _ = job.reply(&plan, false);
+            return Err(reason);
+        }
     };
-    if let Err(reason) = inspect() {
-        let _ = job.reply(&plan, false);
-        return Err(reason);
-    }
     job.reply(&plan, true)?;
     let mut result = job.finish()?;
     if result.code != 0 {
@@ -572,10 +661,25 @@ pub(crate) fn build(
             if !plan.fonts.is_empty() && choices(&root)? != approvals {
                 return Err("出力フォントの選択が変更されたため、出力を止めました".into());
             }
+            for (font, id, request, original) in &grants {
+                let report = license(request).map_err(|reason| font.deny(&reason))?;
+                if font.check_license(*id, report)?.as_ref() != Some(original) {
+                    return Err(font.deny("個別許可が変更されたため、出力を止めました"));
+                }
+            }
+            if !grants.is_empty()
+                && optional_hash(&root, Path::new(PERMISSIONS))? != permissions_before
+            {
+                return Err("個別許可ファイルが変更されたため、出力を止めました".into());
+            }
             Ok(())
         },
     )?;
-    result.stdout.clear();
+    result.stdout = grants
+        .iter()
+        .map(|(font, _, _, _)| format!("個別許可: {} ({})", font.label(), font.use_))
+        .collect::<Vec<_>>()
+        .join("\n");
     Ok(result)
 }
 
@@ -596,7 +700,7 @@ pub(crate) fn review(
     golem: &Path,
     project: &Path,
     args: &[String],
-    catalog: impl FnOnce() -> Result<serde_json::Value>,
+    mut ktav: impl FnMut(&[String]) -> Result<serde_json::Value>,
 ) -> Result<Vec<Review>> {
     let root = io(relative::directory(project))?;
     let plan = plan_for_review(golem, project, args)?;
@@ -605,8 +709,11 @@ pub(crate) fn review(
         return Ok(Vec::new());
     }
     let saved = choices(&root)?;
+    let permits: Vec<Permission> =
+        serde_json::from_value(ktav(&permission_args("list", project)?)?)
+            .map_err(|error| format!("ktav の個別許可一覧を読み取れません: {error}"))?;
     let mut rows: BTreeMap<(PathBuf, u32), Review> = BTreeMap::new();
-    for font in plan.fonts {
+    for font in &plan.fonts {
         let key = (font.path.clone(), font.face);
         let selected = saved
             .get(&key)
@@ -615,16 +722,39 @@ pub(crate) fn review(
         let row = rows.entry(key).or_insert_with(|| Review {
             path: font.path.clone(),
             face: font.face,
-            sha256: font.sha256,
+            sha256: font.sha256.clone(),
             documents: BTreeSet::new(),
             candidates: Vec::new(),
             selected,
+            uses: Vec::new(),
         });
         row.documents
-            .extend(font.documents.into_iter().map(|doc| doc.path));
+            .extend(font.documents.iter().map(|doc| doc.path.clone()));
+        if !row.uses.iter().any(|usage| usage.purpose == font.use_) {
+            let args = font.license_args(project, row.selected.as_deref())?;
+            let report = font.license_report(ktav(&args)?)?;
+            let details = &report.fonts[0];
+            row.uses.push(UseReview {
+                purpose: font.use_.clone(),
+                family: details.family.clone(),
+                version: details.version.clone(),
+                reason: details.selection.reason.clone(),
+                eligible: details.sha256 == font.sha256 && details.manual_confirmation_eligible,
+                permissions: permits
+                    .iter()
+                    .filter(|permit| {
+                        permit.path == font.path
+                            && permit.face == font.face
+                            && permit.purpose == font.use_
+                    })
+                    .cloned()
+                    .collect(),
+                documents: font.documents.iter().map(|doc| doc.path.clone()).collect(),
+            });
+        }
     }
 
-    let results = catalog()?;
+    let results = ktav(&["search".into()])?;
     let items = results.as_array().ok_or("ktav の一覧を取得できません")?;
     for value in items {
         let Ok(candidate) = serde_json::from_value::<Candidate>(value.clone()) else {
@@ -643,6 +773,78 @@ pub(crate) fn review(
     Ok(rows.into_values().collect())
 }
 
+fn permission_args(command: &str, project: &Path) -> Result<Vec<String>> {
+    Ok(vec![
+        "license".into(),
+        "permission".into(),
+        command.into(),
+        "--project".into(),
+        utf8(project)?,
+    ])
+}
+
+pub(crate) fn add_permission(
+    golem: &Path,
+    project: &Path,
+    args: &[String],
+    input: PermissionInput,
+    ktav: impl FnOnce(&[String]) -> Result<serde_json::Value>,
+) -> Result<()> {
+    let root = io(relative::directory(project))?;
+    let plan = plan_for_review(golem, project, args)?;
+    let Some(font) = plan.fonts.iter().find(|font| {
+        font.path == input.path
+            && font.face == input.face
+            && font.sha256 == input.sha256
+            && font.use_ == input.purpose
+    }) else {
+        return Err(failure(
+            &input.path,
+            "フォントまたは出力用途が変更されました",
+        ));
+    };
+    font.verify(&root)?;
+    if input.basis.trim().is_empty() {
+        return Err(font.deny("許可の根拠を入力してください"));
+    }
+    let mut command = permission_args("add", project)?;
+    command.extend([
+        "--font-path".into(),
+        utf8(&input.path)?,
+        "--face".into(),
+        input.face.to_string(),
+        "--sha256".into(),
+        input.sha256,
+        "--purpose".into(),
+        input.purpose,
+        format!("--basis={}", input.basis.trim()),
+    ]);
+    for document in input.documents {
+        if !font
+            .documents
+            .iter()
+            .any(|planned| planned.path == document)
+        {
+            return Err(font.deny("出力計画に含まれる添付文書を選んでください"));
+        }
+        command.extend(["--document".into(), utf8(&document)?]);
+    }
+    ktav(&command).map(|_| ())
+}
+
+pub(crate) fn revoke_permission(
+    project: &Path,
+    id: &str,
+    ktav: impl FnOnce(&[String]) -> Result<serde_json::Value>,
+) -> Result<()> {
+    if id.is_empty() {
+        return Err("個別許可を指定してください".into());
+    }
+    let mut command = permission_args("revoke", project)?;
+    command.push(format!("--id={id}"));
+    ktav(&command).map(|_| ())
+}
+
 pub(crate) fn remember(
     golem: &Path,
     project: &Path,
@@ -659,9 +861,6 @@ pub(crate) fn remember(
         .iter()
         .map(|font| ((font.path.clone(), font.face), font.sha256.as_str()))
         .collect();
-    if selections.len() != planned.len() {
-        return Err("すべての出力フォントの版を選んでください".to_owned());
-    }
     let mut changes = BTreeMap::new();
     for choice in selections {
         let key = (choice.path.clone(), choice.face);

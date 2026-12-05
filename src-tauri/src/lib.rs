@@ -10,9 +10,9 @@ mod chapter_export;
 mod connectors;
 mod dropcopy;
 mod font_import;
+mod font_output;
 mod font_specimens;
 mod fsevents;
-mod font_output;
 mod fsops;
 mod git;
 mod guard;
@@ -2196,16 +2196,21 @@ fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<p
     if name == "golem" && args.first().is_some_and(|arg| arg == "build") {
         may(&app, &cwd, WR)?;
         return font_output::build(&program, project, &args, &mut |ktav_args| {
-            let (shared, ktav) = library_ktav_paths(&app)?;
-            ktav_library::run(&shared, &ktav, ktav_args)
+            output_font_ktav(&app, project, ktav_args)
         });
     }
     process::run(&program, project, &args)
 }
 
-fn output_font_catalog(app: &AppHandle) -> R<serde_json::Value> {
-    let (shared, ktav) = library_ktav_paths(app)?;
-    ktav_library::run(&shared, &ktav, &["search".into()])
+fn output_font_ktav(app: &AppHandle, project: &Path, args: &[String]) -> R<serde_json::Value> {
+    let ktav = resolve_tool_path(app, "ktav")?;
+    let config = kept_config(app);
+    if let Some(shared) = guard::shared_library(&config) {
+        reach(app)?.check(shared, WR)?;
+        ktav_library::run(shared, &ktav, args)
+    } else {
+        ktav_library::run_project(&ktav, project, args)
+    }
 }
 
 #[tauri::command]
@@ -2216,8 +2221,9 @@ async fn review_output_fonts(
 ) -> R<Vec<font_output::Review>> {
     blocking(move || {
         may(&app, &cwd, RD)?;
-        font_output::review(&tool_path(&app, "golem")?, Path::new(&cwd), &args, || {
-            output_font_catalog(&app)
+        let project = Path::new(&cwd);
+        font_output::review(&tool_path(&app, "golem")?, project, &args, |request| {
+            output_font_ktav(&app, project, request)
         })
     })
     .await
@@ -2238,10 +2244,46 @@ async fn remember_output_fonts(
             &args,
             selections,
             |id| {
-                let (shared, ktav) = library_ktav_paths(&app)?;
-                ktav_library::run(&shared, &ktav, &["show".into(), "--".into(), id.to_owned()])
+                output_font_ktav(
+                    &app,
+                    Path::new(&cwd),
+                    &["show".into(), "--".into(), id.to_owned()],
+                )
             },
         )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn add_output_font_permission(
+    app: AppHandle,
+    cwd: String,
+    args: Vec<String>,
+    input: font_output::PermissionInput,
+) -> R<()> {
+    blocking(move || {
+        may(&app, &cwd, WR)?;
+        let project = Path::new(&cwd);
+        font_output::add_permission(
+            &tool_path(&app, "golem")?,
+            project,
+            &args,
+            input,
+            |request| output_font_ktav(&app, project, request),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn revoke_output_font_permission(app: AppHandle, cwd: String, id: String) -> R<()> {
+    blocking(move || {
+        may(&app, &cwd, WR)?;
+        let project = Path::new(&cwd);
+        font_output::revoke_permission(project, &id, |request| {
+            output_font_ktav(&app, project, request)
+        })
     })
     .await
 }
@@ -2755,6 +2797,8 @@ pub fn run_app() {
             tool,
             review_output_fonts,
             remember_output_fonts,
+            add_output_font_permission,
+            revoke_output_font_permission,
             tool_info,
             lsp_start,
             lsp_send,

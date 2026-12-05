@@ -28,8 +28,18 @@ export type OutputFontCandidate = {
   id: string; family: string; style: string; source: string; version: string | null;
   license_kind: string | null; licenses: { path: string; sha256: string }[];
 };
+export type OutputFontPermission = {
+  id: string; sha256: string; basis: string; documents: { path: string; sha256: string }[];
+};
+export type OutputFontUse = {
+  purpose: string; family: string | null; version: string | null; reason: string | null;
+  eligible: boolean; permissions: OutputFontPermission[]; documents: string[];
+};
 export type OutputFontReview = Omit<OutputFontChoice, "id"> & {
-  documents: string[]; candidates: OutputFontCandidate[]; selected: string | null;
+  documents: string[]; candidates: OutputFontCandidate[]; selected: string | null; uses: OutputFontUse[];
+};
+export type OutputFontPermissionInput = Omit<OutputFontChoice, "id"> & {
+  purpose: string; basis: string; documents: string[];
 };
 
 export type ToolInfo = { path: string; version: string; bundled: string };
@@ -98,6 +108,10 @@ export const api = {
     invoke<OutputFontReview[]>("review_output_fonts", { cwd, args }),
   rememberOutputFonts: (cwd: string, args: string[], selections: OutputFontChoice[]) =>
     invoke<void>("remember_output_fonts", { cwd, args, selections }),
+  addOutputFontPermission: (cwd: string, args: string[], input: OutputFontPermissionInput) =>
+    invoke<void>("add_output_font_permission", { cwd, args, input }),
+  revokeOutputFontPermission: (cwd: string, id: string) =>
+    invoke<void>("revoke_output_font_permission", { cwd, id }),
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),
   /** Watches the workspaces and the shared library with FSEvents again (docs/adr/0063); false when it could not. */
   watchRoots: () => invoke<boolean>("watch_roots"),

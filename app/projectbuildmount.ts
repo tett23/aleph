@@ -1,11 +1,12 @@
 // Building a project from Aleph (docs/adr/0058): the toolbar's button and its
 // popup, the commands, the status item, and the diagnostics for the bottom panel.
-import { api, type OutputFontCandidate, type OutputFontChoice } from "./api.ts";
+import { api, type OutputFontCandidate, type OutputFontChoice, type OutputFontReview } from "./api.ts";
 import { createBuildLogs, revealBuildAction } from "./buildlog.ts";
 import { withBuildDir } from "./buildlock.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
+import { permissionForm, purposeLabel } from "./fontpermission.ts";
 import { h } from "./icons.ts";
 import { basename } from "./path.ts";
 import { fromGolem, type Problem } from "./problems.ts";
@@ -43,6 +44,34 @@ const seg = <T extends string>(name: string, list: T[], on: T) =>
 const describeVersion = (font: OutputFontCandidate) =>
   [font.family, font.style, font.version, font.source, font.license_kind].filter(Boolean).join(" · ");
 
+const permissionActions = (rows: OutputFontReview[], project: string, args: string[]) =>
+  rows.flatMap((row) => row.uses.flatMap((use) => {
+    const purpose = purposeLabel(use.purpose);
+    const description = `${row.path}（フェイス ${row.face}、${purpose}）`;
+    const adds = use.eligible && !use.permissions.some((permission) => permission.sha256 === row.sha256)
+      ? [{
+        label: `個別許可を追加…　${description}`,
+        run: async () => {
+          const input = await permissionForm(row, use);
+          if (input === null) return false;
+          await withBuildDir(project, () => api.addOutputFontPermission(project, args, input));
+          return true;
+        },
+      }]
+      : [];
+    return [...adds, ...use.permissions.map((permission) => ({
+      label: `個別許可を確認・取り消し…　${description}`,
+      run: async () => {
+        const documents = permission.documents.map((doc) => doc.path).join("、");
+        const detail = [description, `SHA-256 ${permission.sha256}`, permission.basis, documents]
+          .filter(Boolean).join("\n");
+        if (await choiceDialog("登録済みの個別許可", detail, ["許可を取り消す"]) === null) return false;
+        await withBuildDir(project, () => api.revokeOutputFontPermission(project, permission.id));
+        return true;
+      },
+    }))];
+  }));
+
 export const mountProjectBuild = (ctx: Ctx) => {
   const options = () => readBuildOptions(uiState().get<unknown>(KEY, {}));
   // the toolbar's build button follows the shown sheet (docs/adr/0087)
@@ -59,11 +88,25 @@ export const mountProjectBuild = (ctx: Ctx) => {
       const rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args));
       notifications().dismissKey(key);
       if (rows.length === 0) return ctx.toast("この出力に含まれるフォントファイルはありません");
-      const missing = rows.find((row) => row.candidates.length === 0);
-      if (missing) throw new Error(`「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);
+      const actions = permissionActions(rows, project, args);
+      const selectable = rows.filter((row) => row.candidates.length > 0);
+      if (actions.length > 0) {
+        const choices = actions.map((action) => action.label);
+        if (selectable.length > 0) choices.push("ktav にある版を確定…");
+        const selection = await choiceDialog("出力フォントを確認", "フォントの版を選ぶか、用途ごとの個別許可を確認します。", choices);
+        if (selection === null) return;
+        if (selection < actions.length) {
+          if (await actions[selection].run()) ctx.toast("個別許可を更新しました");
+          return;
+        }
+      }
+      if (selectable.length === 0) {
+        const missing = rows[0];
+        throw new Error(`「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);
+      }
       const selections: OutputFontChoice[] = [];
       const summary: string[] = [];
-      for (const { path, face, sha256, candidates, documents, selected } of rows) {
+      for (const { path, face, sha256, candidates, documents, selected } of selectable) {
         const label = `${path}（フェイス ${face}）`;
         const descriptions = candidates.map((font) => {
           const saved = font.id === selected ? "（現在の選択）" : "";
