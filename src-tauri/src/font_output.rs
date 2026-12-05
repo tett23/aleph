@@ -700,6 +700,7 @@ pub(crate) fn review(
     golem: &Path,
     project: &Path,
     args: &[String],
+    include_editions: bool,
     mut ktav: impl FnMut(&[String]) -> Result<serde_json::Value>,
 ) -> Result<Vec<Review>> {
     let root = io(relative::directory(project))?;
@@ -752,6 +753,17 @@ pub(crate) fn review(
                 documents: font.documents.iter().map(|doc| doc.path.clone()).collect(),
             });
         }
+    }
+
+    // A portable permission uses the workspace bytes and makes system font enumeration optional.
+    if !include_editions
+        && rows.values().any(|row| {
+            row.uses
+                .iter()
+                .any(|usage| usage.eligible || !usage.permissions.is_empty())
+        })
+    {
+        return Ok(rows.into_values().collect());
     }
 
     let results = ktav(&["search".into()])?;

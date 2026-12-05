@@ -85,21 +85,23 @@ export const mountProjectBuild = (ctx: Ctx) => {
     const args = buildArgs(options());
     ctx.notify({ message: "出力フォントを照合中…", key, sticky: true });
     try {
-      const rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args));
+      let rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args));
       notifications().dismissKey(key);
       if (rows.length === 0) return ctx.toast("この出力に含まれるフォントファイルはありません");
       const actions = permissionActions(rows, project, args);
-      const selectable = rows.filter((row) => row.candidates.length > 0);
       if (actions.length > 0) {
-        const choices = actions.map((action) => action.label);
-        if (selectable.length > 0) choices.push("ktav にある版を確定…");
+        const choices = [...actions.map((action) => action.label), "ktav にある版を検索…"];
         const selection = await choiceDialog("出力フォントを確認", "フォントの版を選ぶか、用途ごとの個別許可を確認します。", choices);
         if (selection === null) return;
         if (selection < actions.length) {
           if (await actions[selection].run()) ctx.toast("個別許可を更新しました");
           return;
         }
+        ctx.notify({ message: "ktav にあるフォントの版を検索中…", key, sticky: true });
+        rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args, true));
+        notifications().dismissKey(key);
       }
+      const selectable = rows.filter((row) => row.candidates.length > 0);
       if (selectable.length === 0) {
         const missing = rows[0];
         throw new Error(`「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);

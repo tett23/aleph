@@ -2218,13 +2218,18 @@ async fn review_output_fonts(
     app: AppHandle,
     cwd: String,
     args: Vec<String>,
+    include_editions: bool,
 ) -> R<Vec<font_output::Review>> {
     blocking(move || {
         may(&app, &cwd, RD)?;
         let project = Path::new(&cwd);
-        font_output::review(&tool_path(&app, "golem")?, project, &args, |request| {
-            output_font_ktav(&app, project, request)
-        })
+        font_output::review(
+            &tool_path(&app, "golem")?,
+            project,
+            &args,
+            include_editions,
+            |request| output_font_ktav(&app, project, request),
+        )
     })
     .await
 }

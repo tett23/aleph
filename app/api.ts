@@ -104,8 +104,8 @@ export const api = {
   tempDir: (name: string) => invoke<string>("temp_dir", { name }),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
-  reviewOutputFonts: (cwd: string, args: string[]) =>
-    invoke<OutputFontReview[]>("review_output_fonts", { cwd, args }),
+  reviewOutputFonts: (cwd: string, args: string[], includeEditions = false) =>
+    invoke<OutputFontReview[]>("review_output_fonts", { cwd, args, includeEditions }),
   rememberOutputFonts: (cwd: string, args: string[], selections: OutputFontChoice[]) =>
     invoke<void>("remember_output_fonts", { cwd, args, selections }),
   addOutputFontPermission: (cwd: string, args: string[], input: OutputFontPermissionInput) =>

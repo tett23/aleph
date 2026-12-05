@@ -507,7 +507,7 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
         )),
         _ => unreachable!(),
     };
-    let review = super::review(&f.golem, &f.root, &args, ktav).unwrap();
+    let review = super::review(&f.golem, &f.root, &args, false, ktav).unwrap();
     let [review] = review.as_slice() else {
         panic!("expected the one reviewed font")
     };
@@ -539,7 +539,7 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
     choice.id = FONT_ID.into();
     super::remember(&f.golem, &f.root, &args, vec![choice], lookup).unwrap();
     assert_eq!(
-        super::review(&f.golem, &f.root, &args, ktav).unwrap()[0]
+        super::review(&f.golem, &f.root, &args, false, ktav).unwrap()[0]
             .selected
             .as_deref(),
         Some(FONT_ID)
@@ -699,4 +699,55 @@ fn adr0179_i4_native_add_requires_the_current_plan_and_a_nonblank_basis() {
         })
         .is_err()
     );
+}
+
+#[test]
+fn adr0179_i4_portable_review_can_open_without_enumerating_system_fonts() {
+    let f = Fixture::new();
+    let args = ["build", "--target", "pdf"].map(str::to_owned);
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    let review = super::review(&f.golem, &f.root, &args, false, |request| {
+        match request.get(..2) {
+            Some([one, two]) if one == "license" && two == "permission" => Ok(json!([])),
+            Some([one, two]) if one == "license" && two == "check" => {
+                Ok(manual_report(&f, "pdf", "embedded", None, &[]))
+            }
+            _ => panic!("portable permission should be offered before requesting system fonts"),
+        }
+    })
+    .unwrap();
+    assert_eq!(review[0].selected.as_deref(), Some(FONT_ID));
+    assert!(review[0].uses[0].eligible);
+}
+
+#[test]
+fn adr0179_i4_an_explicit_edition_search_is_still_available_with_portable_permissions() {
+    let f = Fixture::new();
+    let args = ["build", "--target", "pdf"].map(str::to_owned);
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    let mut searched = false;
+    let review = super::review(&f.golem, &f.root, &args, true, |request| {
+        match request.get(..2) {
+            Some([one, two]) if one == "license" && two == "permission" => Ok(json!([])),
+            Some([one, two]) if one == "license" && two == "check" => {
+                Ok(manual_report(&f, "pdf", "embedded", None, &[]))
+            }
+            _ if request == ["search"] => {
+                searched = true;
+                Ok(json!([]))
+            }
+            _ => panic!("unexpected operation {request:?}"),
+        }
+    })
+    .unwrap();
+    assert!(searched);
+    assert_eq!(review[0].selected.as_deref(), Some(FONT_ID));
 }
