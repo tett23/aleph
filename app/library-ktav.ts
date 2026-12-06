@@ -94,7 +94,9 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
   function select(font: KtavFontEntry | undefined) {
     const changed = selected?.id !== font?.id;
     selected = font;
-    if (changed) specimen.reset();
+    if (!catalog && font && (changed || specimen.state().kind === "failed")) {
+      void specimen.load(font.id);
+    } else if (changed) specimen.reset();
     else renderDetail();
   }
 
@@ -108,8 +110,8 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
     </div>`;
     const busy = frame.kind === "busy";
     return `<div class="ktav-catalog-specimen">
-      <button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>
-      ${busy ? '<p role="status">見本を取得しています…</p>' : ""}
+      ${catalog ? `<button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>` : ""}
+      ${busy ? `<p role="status">${catalog ? "見本を取得しています…" : "見本を読み込んでいます…"}</p>` : ""}
       ${frame.kind === "failed" ? `<p role="status">${esc(frame.message)}</p>` : ""}
     </div>`;
   }
@@ -124,9 +126,9 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
       <p>ライセンス ${esc(ktavLicenseText(selected))}</p>
       ${catalog ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
       ${installed?.id === selected.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
-      ${catalog ? specimenMarkup(frame) : ""}`
+      ${specimenMarkup(frame)}`
       : "<p>フォントを選択してください。</p>";
-    if (!catalog || !selected || frame.kind !== "ready") return;
+    if (!selected || frame.kind !== "ready") return;
     const input = detail.querySelector<HTMLTextAreaElement>("[data-ktav-sample]")!;
     const preview = detail.querySelector<HTMLElement>("[data-ktav-preview]")!;
     const status = detail.querySelector<HTMLElement>("[data-ktav-render-status]")!;
