@@ -264,7 +264,51 @@ fn specimen_face(entry: &Value, id: &str) -> Result<u32> {
         .ok_or_else(|| "ktav のフォントのフェイス番号が不正です".to_owned())
 }
 
+fn imported_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
+    let (package, expected_face) = id
+        .split_once(':')
+        .filter(|(package, _)| package.strip_prefix("import-").is_some_and(valid_digest))
+        .and_then(|(package, face)| face.parse::<u32>().ok().map(|face| (package, face)))
+        .ok_or("取り込み済みフォントの ID が不正です")?;
+    let entry = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
+    let face = specimen_face(&entry, id)?;
+    if entry["origin"].as_str() != Some("import") || face != expected_face {
+        return Err("ktav の結果が選んだ取り込み済みフォントと一致しません".into());
+    }
+    let shared = shared.canonicalize().map_err(|err| failure(shared, err))?;
+    let font_dir = Path::new(".ktav/local/fonts").join(package).join("font");
+    let path = Path::new(
+        entry["path"]
+            .as_str()
+            .ok_or("ktav の結果にフォントのパスがありません")?,
+    );
+    let file = path
+        .strip_prefix(shared.join(&font_dir))
+        .ok()
+        .and_then(|suffix| {
+            let mut parts = suffix.components();
+            match (parts.next(), parts.next()) {
+                (Some(Component::Normal(file)), None) => Some(file),
+                _ => None,
+            }
+        })
+        .ok_or_else(|| failure(path, "選んだ取り込み済みフォントの保存先ではありません"))?;
+    let anchor = relative::directory(&shared).map_err(|err| failure(&shared, err))?;
+    let dir = relative::parent(&anchor, &font_dir.join(file)).map_err(|err| failure(path, err))?;
+    let kind = relative::entry_kind(&dir, file).map_err(|err| failure(path, err))?;
+    if kind != libc::S_IFREG {
+        return Err(failure(path, "通常のフォントファイルではありません"));
+    }
+    Ok(Specimen {
+        path: path_text(&shared.join(font_dir).join(file))?,
+        face,
+    })
+}
+
 pub(crate) fn specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
+    if id.starts_with("import-") {
+        return imported_specimen(shared, ktav, id);
+    }
     catalog_digest(id)?;
     let edition = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
     let face = specimen_face(&edition, id)?;
@@ -339,6 +383,76 @@ mod tests {
         std::os::unix::fs::symlink(&escaped, &base).unwrap();
         assert!(specimen_root(&shared, &id).is_err());
         assert!(fs::read_dir(escaped).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn adr0180_i2_i3_imported_specimens_use_the_selected_managed_font() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let sandbox = testdir::fresh("ktav-imported-specimen");
+        let shared = sandbox.join("shared");
+        let package = format!("import-{}", "a".repeat(64));
+        let id = format!("{package}:2");
+        let font_dir = shared.join(".ktav/local/fonts").join(&package).join("font");
+        fs::create_dir_all(&font_dir).unwrap();
+        let font_dir = font_dir.canonicalize().unwrap();
+        let font = font_dir.join("Faces.ttc");
+        fs::write(&font, b"registered font").unwrap();
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            r#"#!/bin/sh
+[ "$#" -eq 6 ] && [ "$4" = show ] && [ "$5" = -- ] || exit 1
+cat "${0%/*}/response.json"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        let response = |id: &str, origin: &str, face: u32, path: &Path| {
+            fs::write(
+                sandbox.join("response.json"),
+                json!({
+                    "id": id, "origin": origin, "face": face, "path": path,
+                    "license_unconfirmed": true,
+                })
+                .to_string(),
+            )
+            .unwrap();
+        };
+
+        response(&id, "import", 2, &font);
+        let found = specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!(
+            Path::new(&found.path).canonicalize().unwrap(),
+            font.canonicalize().unwrap()
+        );
+        assert_eq!(found.face, 2);
+        assert!(!shared.join(".ktav/specimens").exists());
+        assert!(!shared.join("fonts").exists());
+
+        for (wrong_id, origin, face, path) in [
+            ("wrong", "import", 2, font.as_path()),
+            (id.as_str(), "catalog", 2, font.as_path()),
+            (id.as_str(), "import", 0, font.as_path()),
+            (id.as_str(), "import", 2, font_dir.as_path()),
+            (id.as_str(), "import", 2, &font_dir.join("missing.ttc")),
+            (id.as_str(), "import", 2, &sandbox.join("outside.ttc")),
+        ] {
+            response(wrong_id, origin, face, path);
+            assert!(
+                specimen(&shared, &ktav, &id).is_err(),
+                "{wrong_id}, {origin}, {face}, {path:?}"
+            );
+        }
+        let outside = sandbox.join("outside.ttc");
+        fs::write(&outside, b"outside font").unwrap();
+        response(&id, "import", 2, &outside);
+        assert!(specimen(&shared, &ktav, &id).is_err());
+
+        let linked = font_dir.join("linked.ttc");
+        symlink(&outside, &linked).unwrap();
+        response(&id, "import", 2, &linked);
+        assert!(specimen(&shared, &ktav, &id).is_err());
     }
 
     #[test]

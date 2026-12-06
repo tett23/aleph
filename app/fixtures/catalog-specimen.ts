@@ -39,7 +39,7 @@ Object.assign(window, {__TAURI_INTERNALS__: {
     if (command !== "render_font_specimen") throw new Error(command);
     calls.push(args);
     if (actual && calls.length === 1) return Promise.resolve([actual.pgm]);
-    if (args.text === "遅い") return new Promise(resolve => { finishOld = resolve; });
+    if (args.text === "遅い" && args.face !== 4) return new Promise(resolve => { finishOld = resolve; });
     return Promise.resolve(args.text.split("\n").map((line, i) => line ? pixels(1500, i ? 128 : 0) : null));
   },
 }});
@@ -124,6 +124,46 @@ async function run() {
     && calls.at(-1)?.face === 3 && calls.at(-1)?.text === "確定\n"
     && preview().querySelector("canvas")?.width === 1500 && preview().querySelectorAll("canvas").length === 1);
   catalog.destroy();
+
+  const importedFiles = [...files, {...files[1], id: "other-face", style: "Wide", face: 4}];
+  const imports = mountKtavCatalog(root, "local", {
+    search: async () => ({fonts: importedFiles, catalog_available: true}),
+    update: async () => { throw new Error("Unexpected catalog update"); },
+    add: async () => { throw new Error("Unexpected catalog addition"); },
+    specimen: async id => {
+      if (id === "andika") throw new Error("取り込み済みのファイルがありません");
+      return importedFiles.find(font => font.id === id)!;
+    },
+  });
+  await until(() => find("[data-ktav-font='0']"));
+  check("ADR 0180 I1: an unselected import has no preview", !preview());
+  click("[data-ktav-font='0']");
+  await until(() => find("[data-ktav-detail]")?.textContent?.includes("取り込み済みのファイルがありません"));
+  check("ADR 0180 I3: a missing import displays its error without a specimen", !preview());
+  click("[data-ktav-font='1']");
+  await until(() => preview()?.querySelector("canvas"));
+  check("ADR 0180 I1, A2: the selected face renders and clears the previous error",
+    !find("[data-ktav-detail]")?.textContent?.includes("取り込み済みのファイルがありません")
+    && calls.at(-1)?.path === files[1].path && calls.at(-1)?.face === 3
+    && calls.at(-1)?.text === sample().value && sample().value.length > 0);
+  check("ADR 0180 I2: an import does not offer a download", !find("[data-ktav-specimen]"));
+  finishOld = undefined;
+  edit("遅い");
+  const oldImport = await until(() => finishOld);
+  click("[data-ktav-font='2']");
+  await until(() => preview()?.querySelector("canvas"));
+  oldImport([pixels(10, 0)]);
+  await wait(30);
+  check("ADR 0180 I1, A2: switching faces in the same file keeps text and rejects the old drawing",
+    sample().value === "遅い" && calls.at(-1)?.path === files[1].path && calls.at(-1)?.face === 4
+    && preview().querySelector("canvas")?.width === 1500);
+  edit("AV\n仮名");
+  await until(() => preview().querySelectorAll("canvas").length === 2);
+  check("ADR 0180 I1: custom text renders with the selected face",
+    calls.at(-1)?.text === "AV\n仮名" && calls.at(-1)?.face === 4);
+  edit("");
+  check("ADR 0180 I1: clearing text clears the rendering", !preview().querySelector("canvas"));
+  imports.destroy();
 }
 
 run().then(() => report({ok: true, checks}), error => report({ok: false, checks, error: String(error)}));

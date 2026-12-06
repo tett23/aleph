@@ -1,6 +1,6 @@
 # ADR 0180: フォントの取り込み画面に見本を表示する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
