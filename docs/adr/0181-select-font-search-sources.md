@@ -1,6 +1,6 @@
 # ADR 0181: フォント検索の対象をセレクトで選ぶ
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
@@ -79,5 +79,5 @@ macOS ではカタログ未取得のライブラリに、システムと同じ�
 
 - [Aleph ADR 0154](0154-manage-shared-fonts-with-ktav.md)
 - [Aleph ADR 0162](0162-preview-fonts-from-the-catalog.md)
-- [Aleph ADR 0180](https://github.com/tett23/aleph/blob/2da417c0a9766117ca7bff363aa7c63b924b7a0b/docs/adr/0180-preview-imported-fonts.md)
+- [Aleph ADR 0180](0180-preview-imported-fonts.md)
 - [Aleph のデザイン原則](../design-principles.md)
