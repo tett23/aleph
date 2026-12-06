@@ -77,7 +77,17 @@ pub(crate) fn run(shared: &Path, ktav: &Path, args: &[String]) -> Result<Value> 
     let state = state_root(shared)?;
     let mut command = vec!["--state-dir".into(), path_text(&state)?, "--json".into()];
     command.extend_from_slice(args);
-    let out = crate::process::run(ktav, shared, &command)?;
+    run_json(ktav, shared, &command)
+}
+
+pub(crate) fn run_project(ktav: &Path, project: &Path, args: &[String]) -> Result<Value> {
+    let mut command = vec!["--json".into()];
+    command.extend_from_slice(args);
+    run_json(ktav, project, &command)
+}
+
+fn run_json(ktav: &Path, cwd: &Path, args: &[String]) -> Result<Value> {
+    let out = crate::process::run(ktav, cwd, args)?;
     if out.code != 0 {
         let raw = out.stderr.trim();
         let details = serde_json::from_str::<Value>(raw).ok();
