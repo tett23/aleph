@@ -1,6 +1,6 @@
 # ADR 0181: フォント検索の対象をセレクトで選ぶ
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
