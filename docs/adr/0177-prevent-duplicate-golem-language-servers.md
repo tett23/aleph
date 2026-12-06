@@ -1,6 +1,6 @@
 # ADR 0177: 同じプロジェクトの Golem LSP が重複して残るのを防ぐ
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

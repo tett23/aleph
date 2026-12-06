@@ -214,7 +214,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
       }
       throw new Error("検査対象の変更が続いたため移動できませんでした");
     } finally {
-      client.stop();
+      await client.stop();
     }
   } catch (error) {
     ctx.notify({ message: `移動を完了できませんでした\n${describe(error)}`, level: "error", sticky: true });

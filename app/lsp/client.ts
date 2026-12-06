@@ -1,5 +1,5 @@
 // A client of one `golem lsp`, over the Rust bridge (docs/adr/0009).
-import { listen } from "@tauri-apps/api/event";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { api } from "../api.ts";
 import { uriOf, type Legend } from "./protocol.ts";
 
@@ -28,7 +28,7 @@ export type Client = {
   request: <T>(method: string, params: unknown) => Promise<T>;
   notify: (method: string, params: unknown) => void;
   notifyAndWait: (method: string, params: unknown) => Promise<void>;
-  stop: () => void;
+  stop: () => Promise<void>;
 };
 
 export type Handlers = {
@@ -39,10 +39,15 @@ export type Handlers = {
 const TOKEN_TYPES = ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"];
 const TOKEN_MODIFIERS = ["declaration", "definition", "readonly", "static", "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"];
 
-let serial = 0;
+const stoppingEditors = new Map<string, Promise<void>>();
 
 export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string; workspaceUri?: string; wikiSheets?: { uri: string; title: string | null }[] }, fileMoveWorkspace?: string): Client => {
-  const id = `p${++serial}`;
+  // Keep old bridge events separate even when the webview reloads.
+  const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, "0")).join("");
+  const temporary = fileMoveWorkspace !== undefined;
+  const precedingStop = temporary ? undefined : stoppingEditors.get(root);
+  let starting: Promise<void> | undefined;
+  let stopping: Promise<void> | undefined;
   let seq = 0;
   let state: ClientState = "starting";
   let legend: Legend | null = null;
@@ -52,7 +57,8 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
   let supportsFileMove = false;
   let supportsMovedReferences = false;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
-  const unlisten: (() => void)[] = [];
+  const unlisten: UnlistenFn[] = [];
+  const inactive = () => state === "failed" || state === "stopped";
   let sent = Promise.resolve();
   const send = (msg: object) => {
     const task = sent.then(() => api.lspSend(id, JSON.stringify({ jsonrpc: "2.0", ...msg })));
@@ -61,7 +67,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
   };
   const request = <T>(method: string, params: unknown) =>
     new Promise<T>((resolve, reject) => {
-      if (state === "failed" || state === "stopped") return reject(new Error("LSP is not running"));
+      if (inactive()) return reject(new Error("LSP is not running"));
       const n = ++seq;
       pending.set(n, { resolve: resolve as (v: unknown) => void, reject });
       void send({ id: n, method, params }).catch((error) => { pending.delete(n); reject(error); });
@@ -75,7 +81,33 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     state = s;
     pending.forEach((p) => p.reject(new Error("LSP ended")));
     pending.clear();
-    unlisten.forEach((f) => f());
+    unlisten.splice(0).forEach(f => void Promise.resolve(f()).catch(() => {}));
+  };
+
+  const stopNative = () => {
+    if (stopping) return stopping;
+    // Stop only after spawn has settled. Otherwise Rust could get the stop
+    // before it has registered the child.
+    const spawned = starting;
+    const stopped = spawned ? spawned.then(() => api.lspStop(id), () => {}) : precedingStop ?? Promise.resolve();
+    stopping = stopped.catch(error => { console.warn("lsp", root, error); });
+    if (!temporary) {
+      const pendingStop = stopping;
+      stoppingEditors.set(root, pendingStop);
+      void pendingStop.then(() => {
+        if (stoppingEditors.get(root) === pendingStop) stoppingEditors.delete(root);
+      });
+    }
+    return stopping;
+  };
+
+  const keepListener = (dispose: UnlistenFn) => {
+    if (inactive()) {
+      void Promise.resolve(dispose()).catch(() => {});
+      return false;
+    }
+    unlisten.push(dispose);
+    return true;
   };
 
   const client: Client = {
@@ -92,15 +124,16 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     notify,
     notifyAndWait,
     stop: () => {
-      if (state === "stopped") return;
-      end("stopped");
-      void api.lspStop(id).catch(() => {});
+      if (state !== "stopped") end("stopped");
+      return stopNative();
     },
   };
 
   client.ready = (async () => {
-    unlisten.push(
-      await listen<string>(`lsp-${id}`, (e) => {
+    if (precedingStop) await precedingStop;
+    if (inactive()) return false;
+    if (!keepListener(await listen<string>(`lsp-${id}`, (e) => {
+        if (inactive()) return;
         const msg = JSON.parse(e.payload);
         if (msg.id !== undefined && !msg.method) {
           const p = pending.get(msg.id);
@@ -109,14 +142,15 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
           else p?.resolve(msg.result);
         } else if (msg.method === "textDocument/publishDiagnostics") h.onDiagnostics(msg.params.uri, msg.params.diagnostics ?? []);
         else if (msg.id !== undefined && msg.method) void send({ id: msg.id, result: null }).catch(() => {}); // server requests get an empty answer
-      }),
-      await listen(`lsp-${id}-exit`, () => {
-        if (state === "stopped") return;
+      }))) return false;
+    if (!keepListener(await listen(`lsp-${id}-exit`, () => {
+        if (inactive()) return;
         end("failed");
         h.onExit(client);
-      }),
-    );
-    await api.lspStart(id, root);
+    }))) return false;
+    starting = api.lspStart(id, root, temporary);
+    await starting;
+    if (inactive()) return false;
     const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; typeDefinitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | { prepareProvider?: boolean }; hoverProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
       processId: null,
       rootUri: uriOf(root),
@@ -143,6 +177,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
         },
       },
     });
+    if (inactive()) return false;
     legend = init.capabilities.semanticTokensProvider?.legend ?? null;
     supportsCodeActions = !!init.capabilities.codeActionProvider;
     symbols = {
@@ -159,10 +194,12 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     state = "ready";
     void send({ method: "initialized", params: {} }).catch(() => {});
     return true;
-  })().catch((e) => {
-    console.warn("lsp", root, e);
-    end("failed");
-    void api.lspStop(id).catch(() => {});
+  })().catch(async e => {
+    if (!inactive()) {
+      console.warn("lsp", root, e);
+      end("failed");
+    }
+    await stopNative();
     return false;
   });
   return client;

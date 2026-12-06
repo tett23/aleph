@@ -112,6 +112,8 @@ Choose the app's appearance under “一般” (General) → “外観” (Appea
 
 In the text editor, press Escape or Control-E to dismiss suggestions. With suggestions closed, Control-E moves to the end of the logical line. Each shortcut’s context can be changed in the key binding settings.
 
+Open sheets in the same project share one Golem language server for editing. Aleph waits for the old process to exit before starting its replacement. [ADR 0177](docs/adr/0177-prevent-duplicate-golem-language-servers.md)
+
 In a Golem manuscript or an Emet file, right-click a command or selection to show the edits offered by Golem LSP. Press Shift+F10 to open the menu at the caret. Where Golem supports the operation, you can go to a definition or type definition, show references, or rename a symbol. Hover over a name to see the type or kind reported by Golem.
 
 Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.

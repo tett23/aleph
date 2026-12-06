@@ -60,7 +60,7 @@ const world = (docs: Doc[], files: Record<string, string>, opts: { supported?: b
   const client = (): PlanClient => ({
     ready: Promise.resolve(true),
     supportsMovedReferences: () => opts.supported ?? true,
-    stop: () => void stops++,
+    stop: async () => void stops++,
     request: async <T,>(_m: string, req: unknown): Promise<T> => {
       const r = req as { moves: { oldUri: string; newUri: string }[]; documents: { uri: string; text: string; version: number }[]; projects: unknown[]; wikiSheets: unknown[] };
       requests.push(r);
