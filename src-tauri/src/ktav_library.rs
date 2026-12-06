@@ -19,8 +19,11 @@ const CATALOG_VERSION: &str = "1";
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Source {
+    All,
     Catalog,
     Local,
+    Import,
+    System,
 }
 
 fn failure(path: &Path, error: impl std::fmt::Display) -> String {
@@ -102,19 +105,22 @@ pub(crate) fn run(shared: &Path, ktav: &Path, args: &[String]) -> Result<Value> 
 
 pub(crate) fn search(shared: &Path, ktav: &Path, query: String, source: Source) -> Result<Value> {
     let origin = match source {
-        Source::Catalog => "catalog",
-        Source::Local => "local",
+        Source::All => None,
+        Source::Catalog => Some("catalog"),
+        Source::Local => Some("local"),
+        Source::Import => Some("import"),
+        Source::System => Some("system"),
     };
-    let mut args = vec!["search".into(), "--source".into(), origin.into()];
+    let mut args = vec!["search".into()];
+    if let Some(origin) = origin {
+        args.extend(["--source".into(), origin.into()]);
+    }
     if !query.trim().is_empty() {
         args.extend(["--".into(), query]);
     }
-    let mut fonts = run(shared, ktav, &args)?;
-    let entries = fonts
-        .as_array_mut()
-        .ok_or("ktav の検索結果が一覧ではありません")?;
-    if matches!(source, Source::Local) {
-        entries.retain(|entry| entry.get("origin").and_then(Value::as_str) == Some("import"));
+    let fonts = run(shared, ktav, &args)?;
+    if !fonts.is_array() {
+        return Err("ktav の検索結果が一覧ではありません".into());
     }
     let catalog_available = fs::symlink_metadata(shared.join(".ktav/catalog/current.zip"))
         .is_ok_and(|metadata| metadata.is_file());
@@ -362,6 +368,44 @@ pub(crate) fn import(shared: &Path, ktav: &Path, path: &Path) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+
+    #[test]
+    fn adr0181_i1_i3_search_scope_controls_ktav_arguments() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let shared = testdir::fresh("ktav-search-scopes");
+        let ktav = shared.join("ktav");
+        fs::write(
+            &ktav,
+            r#"#!/bin/sh
+[ "$1" = --state-dir ] && [ "$3" = --json ] && [ "$4" = search ] || exit 1
+shift 4
+printf '%s\n' "$@" > args.txt
+printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"system"}]\n'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        for (scope, flag) in [
+            ("all", None),
+            ("catalog", Some("catalog")),
+            ("local", Some("local")),
+            ("import", Some("import")),
+            ("system", Some("system")),
+        ] {
+            let source = serde_json::from_value(json!(scope)).unwrap();
+            let result = search(&shared, &ktav, "-font".into(), source).unwrap();
+            let args = fs::read_to_string(shared.join("args.txt")).unwrap();
+            let expected = flag.map_or_else(
+                || "--\n-font\n".to_owned(),
+                |flag| format!("--source\n{flag}\n--\n-font\n"),
+            );
+            assert_eq!(args, expected);
+            assert_eq!(result["catalog_available"], false);
+            assert_eq!(result["fonts"].as_array().unwrap().len(), 4);
+        }
+    }
 
     #[test]
     fn adr0162_i1_i2_specimen_uses_only_its_catalog_edition_and_private_destination() {
