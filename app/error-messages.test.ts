@@ -12,14 +12,14 @@ const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限"])
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
@@ -107,4 +107,30 @@ test("ADR 0189 I1: a tool that is not found says where to choose it", () => {
   const missing = listed("道具の実行ファイル").filter((t) => t.startsWith("<> が見つかりません。"));
   assert.equal(missing.length, 1);
   assert.match(missing[0], /「選択」/);
+});
+
+test("ADR 0189 I1: a Rust raw string does not end a test item early", () => {
+  const rust = [
+    "#[cfg(test)]",
+    'mod tests { const A: &str = r#"{"a":"}"}"#; const B: &str = "テスト"; }',
+    'fn b() -> R<()> { Err("書けません。確かめてください".into()) }',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.rs", rust), ["書けません。確かめてください"]);
+});
+
+test("ADR 0189 I1: a Rust literal marked as not an error text does not count", () => {
+  const rust = [
+    "// ADR 0189: not an error text",
+    'let prompt = "資料を読んでください";',
+    'let heading = "# 見出し"; // ADR 0189: not an error text',
+    'Err("読めません。確かめてください".into())',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.rs", rust), ["読めません。確かめてください"]);
+});
+
+test("ADR 0189 I1, I2: a failed request to the assistant says to send it again and puts the reason after it", () => {
+  const failed = listed("アシスタント").filter((t) => t.includes("答えを得られませんでした"));
+  assert.equal(failed.length, 1);
+  assert.match(failed[0], /「送る」/);
+  assert.ok(failed[0].endsWith("（<>）"), failed[0]);
 });

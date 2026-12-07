@@ -35,7 +35,11 @@ const itemEnd = (code: string, from: number) => {
   let depth = 0;
   for (let i = from; i < code.length; i++) {
     const c = code[i];
-    if (c === '"') {
+    const raw = /^r(#*)"/.exec(code.slice(i, i + 12));
+    if (raw && !/\w/.test(code[i - 1] ?? "")) {
+      const close = code.indexOf(`"${raw[1]}`, i + raw[0].length);
+      i = close < 0 ? code.length : close + raw[1].length;
+    } else if (c === '"') {
       for (i++; i < code.length && code[i] !== '"'; i++) if (code[i] === "\\") i++;
     } else if (c === "'" && /^'(?:\\.|[^\\'])'/.test(code.slice(i, i + 4))) {
       i = code.indexOf("'", i + 2);
@@ -50,6 +54,17 @@ const itemEnd = (code: string, from: number) => {
 const withoutTests = (source: string): string => {
   const at = source.search(/#\[cfg\(test\)\]/);
   return at < 0 ? source : source.slice(0, at) + withoutTests(source.slice(itemEnd(source, at + "#[cfg(test)]".length)));
+};
+
+/** The comment that marks a Rust literal as not an error text (a prompt, a heading, a note). */
+export const NOT_AN_ERROR = "// ADR 0189: not an error text";
+
+/** Whether the literal at `at` is marked: its line has the mark, or the line before it is the mark alone. */
+const marked = (code: string, at: number) => {
+  const lineStart = code.lastIndexOf("\n", at - 1) + 1;
+  const lineEnd = code.indexOf("\n", at);
+  const previous = lineStart === 0 ? "" : code.slice(code.lastIndexOf("\n", lineStart - 2) + 1, lineStart - 1);
+  return code.slice(lineStart, lineEnd < 0 ? code.length : lineEnd).includes(NOT_AN_ERROR) || previous.trim() === NOT_AN_ERROR;
 };
 
 /** What a literal shows, given the helper it is passed to (src-tauri/src/messages.rs, app/messages.ts). */
@@ -74,7 +89,7 @@ const notInfo = (object: string) => /\blevel\b(?!\s*:\s*["'`]info)/.test(object)
 
 /**
  * The texts of a file that reach the screen, normalized.
- * Rust: every Japanese string literal outside the tests. TypeScript: the Japanese literals
+ * Rust: every Japanese string literal outside the tests that is not marked with `NOT_AN_ERROR`. TypeScript: the Japanese literals
  * given to `notifyError`, to a `notify` of a text that is not given the level info, to `new Error`, to the helpers of app/messages.ts,
  * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification.
  */
@@ -82,7 +97,7 @@ export const screenTexts = (path: string, source: string): string[] => {
   if (path.endsWith(".rs")) {
     const code = withoutTests(source);
     return [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
-      .filter((m) => JAPANESE.test(m[1]))
+      .filter((m) => JAPANESE.test(m[1]) && !marked(code, m.index))
       .map((m) => shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")));
   }
   return [...source.matchAll(/(message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*)(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)]

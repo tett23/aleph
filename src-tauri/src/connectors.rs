@@ -49,6 +49,7 @@ impl Connector {
 
     pub fn name(self) -> &'static str {
         match self {
+            // ADR 0189: not an error text
             Connector::Local => "ローカル",
             Connector::Claude => "Claude Code",
             Connector::Codex => "Codex",
@@ -422,7 +423,10 @@ fn run_in(
             })?;
             parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
         }
-        Connector::Local => Err(fail(FailKind::Start, "ローカルは CLI ではありません")),
+        Connector::Local => Err(fail(
+            FailKind::Start,
+            crate::messages::internal("ローカルのコネクタを CLI として動かそうとしました"),
+        )),
     }
 }
 
@@ -587,8 +591,11 @@ pub fn ask_with_material(
 /// company (docs/adr/0081).
 pub fn notice(c: Connector) -> String {
     match c {
+        // ADR 0189: not an error text
         Connector::Claude => "Claude Code を使うと、頼み、対象のテキスト、資料を、書き手のアカウントで Anthropic に送ります。Claude Code にはツールを渡さないので、ファイルの読み書きもコマンドの実行もしません。使いますか。".into(),
+        // ADR 0189: not an error text
         Connector::Codex => "Codex を使うと、頼み、対象のテキスト、資料と、Codex が読んだファイルを、書き手のアカウントで OpenAI に送ります。Codex は読むだけのサンドボックスで動き、書き込みは止めますが、コマンドの実行とファイルの読み取りは止めません。作業のフォルダは空の一時フォルダですが、ディスクのほかの場所を読むことは止められません。使いますか。".into(),
+        // ADR 0189: not an error text
         Connector::Local => "ローカルのコネクタは、何も外に送りません。".into(),
     }
 }
@@ -620,6 +627,25 @@ mod tests {
                 content: "行送りを広げて".into(),
             },
         ]
+    }
+
+    #[test]
+    fn adr0189_i3_running_the_local_connector_as_a_cli_asks_for_a_report() {
+        let dir = testdir::fresh("assistant-local-as-cli");
+        let e = run_in(
+            Connector::Local,
+            Path::new("/bin/false"),
+            &messages(),
+            &dir,
+            Duration::from_secs(1),
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            e.message.ends_with(crate::messages::INTERNAL_REPORT),
+            "{}",
+            e.message
+        );
     }
 
     #[test]

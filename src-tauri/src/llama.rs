@@ -67,6 +67,7 @@ fn with_material<'a>(
     };
     let mut sections = sections.into_iter().peekable();
     if sections.peek().is_some() {
+        // ADR 0189: not an error text
         system.content.push_str("\n\n# 資料\n\n");
     }
     for section in sections {
@@ -86,7 +87,9 @@ fn server_args_for(
 ) -> Result<Vec<String>, String> {
     let sock = socket.to_string_lossy();
     if !sock.ends_with(".sock") || socket.file_name().is_none() {
-        return Err(format!("UNIX ソケットのパスは .sock で終わる：{sock}"));
+        return Err(crate::messages::internal(&format!(
+            "llama-server のソケットのパスが .sock で終わりません：{sock}"
+        )));
     }
     let model = model.to_string_lossy();
     let log = log.to_string_lossy();
@@ -692,6 +695,17 @@ mod tests {
                 "{s}"
             );
         }
+    }
+
+    #[test]
+    fn adr0189_i3_a_socket_path_aleph_made_wrong_asks_for_a_report() {
+        let e = server_args(
+            Path::new("/m/a.gguf"),
+            Path::new("/t/llama"),
+            Path::new("/t/l.log"),
+        )
+        .unwrap_err();
+        assert!(e.ends_with(crate::messages::INTERNAL_REPORT), "{e}");
     }
 
     #[test]
