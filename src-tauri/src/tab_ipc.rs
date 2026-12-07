@@ -1,7 +1,7 @@
 //! Runtime authorization for tab messages bridged by the main WebView (ADR 0115).
 //! Channel, scope and grant are independent references issued and checked here.
 use crate::guard::{Access, Reach};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{hash_map::Entry, HashMap};
 use std::fs::{self, File};
 use std::io::Read;
@@ -12,12 +12,80 @@ use tauri::{AppHandle, Manager, Webview};
 type Result<T> = std::result::Result<T, String>;
 const DENIED: &str = "この通信路には操作の許可がありません";
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
+/// A runtime permission, named by its stable ID (ADR 0118). This list is the
+/// only source of IDs and of the decision whether a grant is issued.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permission {
-    ReadSheetText,
-    #[cfg(test)]
-    WriteSheetText,
+    SheetRead,
+    SheetWrite,
+    DocumentProcess,
+    LspUse,
+    PreviewRender,
+    GitRead,
+    PlotRead,
+    PlotWrite,
+    ClipboardWriteText,
+}
+
+pub const PERMISSIONS: &[Permission] = &[
+    Permission::SheetRead,
+    Permission::SheetWrite,
+    Permission::DocumentProcess,
+    Permission::LspUse,
+    Permission::PreviewRender,
+    Permission::GitRead,
+    Permission::PlotRead,
+    Permission::PlotWrite,
+    Permission::ClipboardWriteText,
+];
+
+/// IDs no longer in use. They are refused like any unknown ID and are never
+/// given to another permission.
+pub const RETIRED: &[&str] = &["readSheetText", "writeSheetText"];
+
+impl Permission {
+    pub const fn id(self) -> &'static str {
+        match self {
+            Permission::SheetRead => "sheet.read",
+            Permission::SheetWrite => "sheet.write",
+            Permission::DocumentProcess => "document.process",
+            Permission::LspUse => "lsp.use",
+            Permission::PreviewRender => "preview.render",
+            Permission::GitRead => "git.read",
+            Permission::PlotRead => "plot.read",
+            Permission::PlotWrite => "plot.write",
+            Permission::ClipboardWriteText => "clipboard.write-text",
+        }
+    }
+}
+
+/// `<target>.<operation>`: each part starts with a lowercase ASCII letter and
+/// uses lowercase ASCII letters, digits and hyphens.
+pub fn well_formed(id: &str) -> bool {
+    let part = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_lowercase())
+            && s.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    matches!(id.split_once('.'), Some((target, operation)) if part(target) && part(operation))
+}
+
+/// The permission an ID names. Anything else, malformed or retired IDs
+/// included, is refused before any operation.
+pub fn requested(id: &str) -> Result<Permission> {
+    PERMISSIONS
+        .iter()
+        .copied()
+        .find(|p| well_formed(id) && !RETIRED.contains(&id) && p.id() == id)
+        .ok_or_else(|| format!("知らない権限 ID です：「{id}」"))
+}
+
+fn denied(permission: Permission, target: &Path) -> String {
+    format!(
+        "{DENIED}（権限 ID：{}、対象：{}）",
+        permission.id(),
+        target.display()
+    )
 }
 
 #[derive(Serialize)]
@@ -72,16 +140,17 @@ impl Registry {
     }
 
     fn grant(&self, channel: &str, scope: &str, permission: Permission) -> Result<String> {
-        if permission != Permission::ReadSheetText {
-            return Err(DENIED.into());
-        }
         let mut channels = self.0.lock().map_err(|_| DENIED)?;
         let binding = channels.get_mut(channel).ok_or(DENIED)?;
-        binding
+        let sheet = binding
             .scope
             .as_ref()
             .filter(|s| s.id == scope)
             .ok_or(DENIED)?;
+        // Only sheet reads are issued until ADR 0115 implements the others.
+        if permission != Permission::SheetRead {
+            return Err(denied(permission, &sheet.sheet));
+        }
         if let Some(grant) = &binding.grant {
             if grant.permission == permission {
                 return Ok(grant.id.clone());
@@ -124,7 +193,7 @@ impl Registry {
             .grant
             .as_ref()
             .filter(|g| g.id == grant && g.permission == permission)
-            .ok_or(DENIED)?;
+            .ok_or_else(|| denied(permission, &scope.sheet))?;
         Ok(scope.sheet.clone())
     }
 
@@ -223,9 +292,10 @@ pub async fn tab_ipc_grant(
     webview: Webview,
     channel: String,
     scope: String,
-    permission: Permission,
+    permission: String,
 ) -> Result<String> {
     host(&webview)?;
+    let permission = requested(&permission)?;
     crate::blocking(move || {
         let registry = app.state::<Registry>();
         let sheet = registry.target(&channel, &scope)?;
@@ -248,7 +318,7 @@ pub async fn tab_ipc_read_text(
     host(&webview)?;
     crate::blocking(move || {
         let registry = app.state::<Registry>();
-        let permission = Permission::ReadSheetText;
+        let permission = Permission::SheetRead;
         let sheet = registry.authorize(&channel, &scope, &grant, permission)?;
         let text = read_bound_sheet(&crate::reach(&app)?, &sheet)?;
         // Closing the channel while the worker was reading discards its answer.
