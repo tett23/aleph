@@ -1,6 +1,6 @@
 # ADR 0191: エディタに、Golem の記法を差し込む書式のツールバーを置く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

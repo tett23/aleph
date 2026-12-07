@@ -1,6 +1,6 @@
 # ADR 0189: エラーと警告の文に、何が起きたかと、次に何をすればよいかを書く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

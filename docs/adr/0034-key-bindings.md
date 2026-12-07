@@ -1,6 +1,6 @@
 # ADR 0034: キーの割り当てを変える
 
-Status: superseded [{"by":["docs/adr/0036-cmd-w-closes-a-tab.md"],"part":"アプリのメニューのキーの一覧"}]
+Status: superseded [{"by":["docs/adr/0036-cmd-w-closes-a-tab.md"],"part":"アプリのメニューのキーの一覧"},{"part":"実装しないこと","by":["docs/adr/0182-macos-text-editing-keys-in-the-canvas-editor.md"]}]
 
 ## 文脈
 

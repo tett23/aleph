@@ -1,6 +1,6 @@
 # ADR 0186: 大きなワークスペースを開くとき、画面を先に描き、読み込みの印を出す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

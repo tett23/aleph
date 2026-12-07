@@ -1,6 +1,6 @@
 # ADR 0194: Rust と Wasm のエディタのエンジンを試作し、今のエディタと比べる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

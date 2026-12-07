@@ -1,6 +1,6 @@
 # ADR 0193: 合成フォントに絵文字の文字種を足す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

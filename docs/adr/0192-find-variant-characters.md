@@ -1,6 +1,6 @@
 # ADR 0192: エディタで異体字を探して差し込む
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

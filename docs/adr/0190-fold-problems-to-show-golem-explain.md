@@ -1,6 +1,6 @@
 # ADR 0190: 問題の行を折りたたみ、開くと golem explain の説明を出す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

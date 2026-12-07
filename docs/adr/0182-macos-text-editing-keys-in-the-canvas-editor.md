@@ -1,6 +1,6 @@
 # ADR 0182: Canvas のエディタで macOS の標準の編集キーと ⌘F を使えるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
