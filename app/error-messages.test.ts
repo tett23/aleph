@@ -1,0 +1,53 @@
+// ADR 0189 I1: the texts that reach the screen, in each reviewed kind, are those of the list in
+// docs/specifications.md, "エラーと警告の文", after both sides' insertions become one mark.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { normalizeCode, normalizeListed, parseKinds, screenTexts } from "./error-messages-check.ts";
+import { INTERNAL_REPORT } from "./messages.ts";
+
+const root = new URL("../", import.meta.url).pathname;
+const read = (p: string) => readFileSync(root + p, "utf8");
+const kinds = parseKinds(read("docs/specifications.md"));
+const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
+
+test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
+  assert.deepEqual(kinds.map((k) => k.name), ["Git", "範囲の制限"]);
+  for (const k of kinds) {
+    assert.ok(k.files.length > 0, `${k.name}: no files`);
+    assert.ok(k.texts.length > 0, `${k.name}: no texts`);
+  }
+});
+
+for (const name of ["Git", "範囲の制限"])
+  test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
+    const kind = kinds.find((k) => k.name === name);
+    assert.ok(kind, `${name}: not in the specification`);
+    const list = new Set(listed(name));
+    const inCode = new Set(kind.files.flatMap((f) => screenTexts(f, read(f))));
+    assert.deepEqual([...inCode].filter((t) => !list.has(t)), [], `${name}: texts in the code, not in the list`);
+    assert.deepEqual([...list].filter((t) => !inCode.has(t)), [], `${name}: texts in the list, not in the code`);
+  });
+
+test("ADR 0189 I1: a push refused by a remote ahead says to pull first", () => {
+  assert.ok(listed("Git").includes("リモートの履歴が先に進んでいるため push できません。先に pull して取り込んでから push してください"));
+});
+
+test("ADR 0189 I1: a path outside Aleph's reach matches the listed text", () => {
+  const outside = listed("範囲の制限").find((t) => t.startsWith("Aleph の扱う範囲の外です：<>。"));
+  assert.ok(outside);
+  assert.ok(screenTexts("src-tauri/src/guard.rs", read("src-tauri/src/guard.rs")).includes(outside));
+});
+
+test("ADR 0189 I1: insertions of the code and names of the list become one mark", () => {
+  assert.equal(normalizeCode("{} に未対応の属性 {attr} があります", "rust"), "<> に未対応の属性 <> があります");
+  assert.equal(normalizeCode("${path} がありません", "ts"), "<> がありません");
+  assert.equal(normalizeListed("<パス> に未対応の属性 <属性> があります"), "<> に未対応の属性 <> があります");
+});
+
+test("ADR 0189 I1: a literal given to a helper is checked as the text it shows", () => {
+  const rust = 'fn f() { Err(messages::internal("壊れました")); Err(messages::with_cause("読めません。確かめてください", e)); }\n#[cfg(test)]\nmod tests { const X: &str = "テスト"; }';
+  assert.deepEqual(screenTexts("x.rs", rust), [`壊れました。${INTERNAL_REPORT}`, "読めません。確かめてください（<>）"]);
+  const ts = 'throw { kind: "read", message: "読めません。確かめてください" }; ctx.toast("完了しました"); withCause(`止まりました。${x}してください`, e);';
+  assert.deepEqual(screenTexts("x.ts", ts), ["読めません。確かめてください", "止まりました。<>してください（<>）"]);
+});
