@@ -44,13 +44,13 @@ const readList = (raw: unknown[], keep: (id: string) => boolean) =>
     .filter((x) => x === SEPARATOR || keep(x))
     .filter((x, i, all) => x === SEPARATOR || all.indexOf(x) === i);
 
-/** Keeps the first LIMIT items (and `kept`, wherever it is), with the separators among them. */
-const cut = (list: string[], kept?: string) => {
+/** Keeps the first `max` items other than `except`, with the separators among them and `except` wherever it is. */
+const cut = (list: string[], max: number, except?: string) => {
   let n = 0;
   return list.filter((x) => {
-    if (x === SEPARATOR) return true;
+    if (x === SEPARATOR || x === except) return true;
     n += 1;
-    return n <= LIMIT || x === kept;
+    return n <= max;
   });
 };
 
@@ -58,7 +58,8 @@ const cut = (list: string[], kept?: string) => {
 export const readToolbar = (raw: unknown): string[] | undefined => {
   if (!Array.isArray(raw)) return undefined;
   const list = readList(raw, (id) => !reserved(id) || isBuiltin(id));
-  return cut(list.includes(TITLE) ? list : [...list, TITLE], TITLE);
+  // The title counts toward LIMIT (docs/adr/0200): it and the first LIMIT - 1 other items stay.
+  return cut(list.includes(TITLE) ? list : [...list, TITLE], LIMIT - 1, TITLE);
 };
 
 /** config.json's `contextMenus`: the known places whose values are lists. */
@@ -66,7 +67,7 @@ export const readContextMenus = (raw: unknown): ContextMenus => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const r = raw as Record<string, unknown>;
   return Object.fromEntries(
-    MENU_PLACES.flatMap((place) => (Array.isArray(r[place]) ? [[place, cut(readList(r[place] as unknown[], (id) => !reserved(id)))]] : [])),
+    MENU_PLACES.flatMap((place) => (Array.isArray(r[place]) ? [[place, cut(readList(r[place] as unknown[], (id) => !reserved(id)), LIMIT)]] : [])),
   );
 };
 

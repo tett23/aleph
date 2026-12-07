@@ -45,14 +45,38 @@ test("ADR 0199 I3, I6: of two titles the first is kept", () => {
   assert.deepEqual(readToolbar(["toolbar.title", "file.save", "toolbar.title"]), ["toolbar.title", "file.save"]);
 });
 
-test("ADR 0199 I3, I6: twenty items without the title get the title, and the twentieth is kept", () => {
-  const list = readToolbar(many(20))!;
-  assert.equal(list.at(-1), "toolbar.title");
-  assert.ok(list.includes("a.c20"));
-  assert.deepEqual(list, [...many(20), "toolbar.title"]);
-  // the title within the first twenty: the twenty-first and later go
-  assert.deepEqual(readToolbar(["toolbar.title", ...many(21)]), ["toolbar.title", ...many(19)]);
-  assert.deepEqual(readToolbar([...many(25), "toolbar.title"]), [...many(20), "toolbar.title"]);
+test("ADR 0200 I1, I2: a toolbar of the title only, or the title and nineteen items, is read as it is", () => {
+  assert.deepEqual(readToolbar(["toolbar.title"]), ["toolbar.title"]);
+  assert.deepEqual(readToolbar(["toolbar.title", ...many(19)]), ["toolbar.title", ...many(19)]);
+});
+
+test("ADR 0200 I1, I2: nineteen items without the title get the title, making twenty", () => {
+  assert.deepEqual(readToolbar(many(19)), [...many(19), "toolbar.title"]);
+});
+
+test("ADR 0200 I1, I3: twenty items without the title get the title, and the twentieth goes", () => {
+  assert.deepEqual(readToolbar(many(20)), [...many(19), "toolbar.title"]);
+});
+
+test("ADR 0200 I1, I3: the title first with twenty items drops the twentieth", () => {
+  assert.deepEqual(readToolbar(["toolbar.title", ...many(20)]), ["toolbar.title", ...many(19)]);
+});
+
+test("ADR 0200 I1, I3: twenty-five items and the title last keep the first nineteen and the title", () => {
+  assert.deepEqual(readToolbar([...many(25), "toolbar.title"]), [...many(19), "toolbar.title"]);
+});
+
+test("ADR 0200 I1, I3: twenty items with the title at the twenty-first keep the first nineteen and the title", () => {
+  assert.deepEqual(readToolbar([...many(20), "toolbar.title"]), [...many(19), "toolbar.title"]);
+});
+
+test("ADR 0200 I1, I3: separators are all kept while the twentieth item goes", () => {
+  const raw = ["toolbar.title", ...many(5), "-", ...many(5, "b.c"), "-", ...many(5, "c.c"), "-", ...many(5, "d.c")];
+  assert.deepEqual(readToolbar(raw), ["toolbar.title", ...many(5), "-", ...many(5, "b.c"), "-", ...many(5, "c.c"), "-", ...many(4, "d.c")]);
+});
+
+test("ADR 0200 I1, I2: a repeated id is dropped first, and the rest is read as it is", () => {
+  assert.deepEqual(readToolbar(["toolbar.title", ...many(19), "a.c1"]), ["toolbar.title", ...many(19)]);
 });
 
 test("ADR 0199 I6: an unknown toolbar. id is dropped", () => {

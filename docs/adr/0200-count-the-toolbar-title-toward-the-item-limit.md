@@ -1,6 +1,6 @@
 # ADR 0200: ツールバーのタイトルを項目の上限に数える
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
