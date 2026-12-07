@@ -101,6 +101,34 @@ export function createCatalogSpecimenLoader(fetch: (id: string) => Promise<Speci
   };
 }
 
+// ADR 0169: styles from the real faces of the selected family. Named instances and
+// axes wait for a Sofel subcommand that lists them.
+type StyleSlot = "Regular" | "Bold" | "Italic" | "Bold Italic";
+const styleSlots: StyleSlot[] = ["Regular", "Bold", "Italic", "Bold Italic"];
+const slotOf = (style: string): StyleSlot | undefined => {
+  const name = style.trim().toLowerCase();
+  const italic = /\b(italic|oblique)\b/.test(name);
+  const rest = name.replace(/\b(italic|oblique)\b/g, "").trim();
+  const bold = rest === "bold";
+  if (rest !== "" && !bold && !/^(regular|normal|book|roman|plain)$/.test(rest)) return undefined;
+  return bold ? (italic ? "Bold Italic" : "Bold") : italic ? "Italic" : "Regular";
+};
+export type FamilyStyle = {label: string; font: KtavFontEntry | undefined; current: boolean};
+
+export function familyStyles(fonts: KtavFontEntry[], selected: KtavFontEntry): FamilyStyle[] {
+  const faces = fonts.filter(font => font.family === selected.family && font.origin === selected.origin
+    && (font.version ?? null) === (selected.version ?? null) && font.available !== false);
+  const own = slotOf(selected.style);
+  const slots = styleSlots.map(slot => {
+    const font = slot === own ? selected : faces.find(face => slotOf(face.style) === slot);
+    return {label: slot, font, current: slot === own};
+  });
+  return own ? slots : [{label: selected.style, font: selected, current: true}, ...slots];
+}
+
+export const styleOptionsMarkup = (styles: FamilyStyle[]) => styles.map((style, i) =>
+  `<option value="${i}"${style.current ? " selected" : ""}${style.font ? "" : " disabled"}>${esc(style.label)}</option>`).join("");
+
 // ADR 0171: the size of the shared library's specimen cache, in the 共有アセット header.
 export function formatCacheSize(bytes: number) {
   if (bytes < 1024) return `${bytes.toLocaleString("en-US")} B`;
@@ -214,44 +242,83 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     if (active) renderDetail();
   });
 
-  function select(font: KtavFontEntry | undefined) {
+  // `load` fetches a catalog face at once, when a style switch replaces a shown specimen.
+  function select(font: KtavFontEntry | undefined, load = false) {
     const changed = selected?.id !== font?.id || selected?.origin !== font?.origin;
     selected = font;
-    if (font?.origin === "import" && (changed || specimen.state().kind === "failed")) {
+    if (font && (font.origin === "import" || load) && (changed || specimen.state().kind === "failed")) {
       void specimen.load(font.id);
     } else if (changed) specimen.reset();
     else renderDetail();
   }
 
-  function specimenMarkup(frame: SpecimenState, catalogFont: boolean) {
+  // ADR 0169: the style choice sits in the 見本 section, between the text and the drawing.
+  const styleMarkup = (font: KtavFontEntry) => `<label class="ktav-style-label">スタイル
+        <select data-ktav-style>${styleOptionsMarkup(familyStyles(fonts, font))}</select>
+      </label>`;
+
+  function specimenMarkup(frame: SpecimenState, catalogFont: boolean, font: KtavFontEntry) {
     if (frame.kind === "ready") return `<div class="ktav-catalog-specimen">
       <label class="ktav-catalog-specimen-label">見本文字列
         <textarea spellcheck="false" rows="3" data-ktav-sample></textarea>
       </label>
+      ${styleMarkup(font)}
       <p role="status" data-ktav-render-status hidden></p>
       <div class="resource-library-sample" data-ktav-preview tabindex="0"></div>
     </div>`;
     const busy = frame.kind === "busy";
     return `<div class="ktav-catalog-specimen">
       ${catalogFont ? `<button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>` : ""}
+      ${styleMarkup(font)}
       ${busy ? `<p role="status">${catalogFont ? "見本を取得しています…" : "見本を読み込んでいます…"}</p>` : ""}
       ${frame.kind === "failed" ? `<p role="status">${esc(frame.message)}</p>` : ""}
     </div>`;
+  }
+
+  // ADR 0169: the head (family, face, edition, actions), then 見本, then the folded type
+  // controls, then フォント情報 with the source and the license.
+  function detailMarkup(font: KtavFontEntry, frame: SpecimenState) {
+    const catalogFont = font.origin === "catalog";
+    const specimenFont = catalogFont || font.origin === "import";
+    return `<header class="ktav-detail-head">
+        <h3>${esc(font.family)}</h3>
+        <p>${esc(font.style)}${font.version ? " · " + esc(font.version) : ""}</p>
+        ${catalogFont || (installed?.id === font.id && actions.reveal) ? `<div class="ktav-detail-actions">
+          ${catalogFont ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
+          ${installed?.id === font.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
+        </div>` : ""}
+      </header>
+      ${specimenFont ? `<section class="ktav-detail-section" aria-labelledby="ktav-specimen-heading">
+        <h4 id="ktav-specimen-heading">見本</h4>
+        ${specimenMarkup(frame, catalogFont, font)}
+      </section>
+      <details class="ktav-type-controls">
+        <summary>機能と可変軸</summary>
+        <p>同梱の Sofel には、フェイスの機能と可変軸を一覧する手段がないため、まだ指定できません。見本文とスタイルは使えます。</p>
+      </details>` : ""}
+      <section class="ktav-detail-section" aria-labelledby="ktav-info-heading">
+        <h4 id="ktav-info-heading">フォント情報</h4>
+        ${font.source && catalogFont ? `<p>出所 ${esc(font.source)}</p>` : ""}
+        <p>ライセンス ${esc(ktavLicenseText(font))}</p>
+      </section>`;
   }
 
   function renderDetail() {
     renderer?.destroy();
     renderer = undefined;
     const frame = specimen.state();
-    const catalogFont = selected?.origin === "catalog";
-    detail.innerHTML = selected ? `<h3>${esc(selected.family)}</h3>
-      <p>${esc(selected.style)}${selected.version ? " · " + esc(selected.version) : ""}</p>
-      ${selected.source && catalogFont ? `<p>${esc(selected.source)}</p>` : ""}
-      <p>ライセンス ${esc(ktavLicenseText(selected))}</p>
-      ${catalogFont ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
-      ${installed?.id === selected.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
-      ${catalogFont || selected.origin === "import" ? specimenMarkup(frame, catalogFont) : ""}`
-      : "<p>フォントを選択してください。</p>";
+    detail.innerHTML = selected ? detailMarkup(selected, frame) : "<p>フォントを選択してください。</p>";
+    const style = detail.querySelector<HTMLSelectElement>("[data-ktav-style]");
+    if (style && selected) {
+      const choices = familyStyles(fonts, selected);
+      style.onchange = () => {
+        const font = choices[Number(style.value)]?.font;
+        if (!font || font === selected) return;
+        select(font, specimen.state().kind === "ready");
+        rows.querySelectorAll<HTMLElement>("[data-ktav-font]").forEach(el =>
+          el.setAttribute("aria-pressed", String(fonts[Number(el.dataset.ktavFont)] === font)));
+      };
+    }
     if (!selected || (selected.origin !== "catalog" && selected.origin !== "import") || frame.kind !== "ready") return;
     const input = detail.querySelector<HTMLTextAreaElement>("[data-ktav-sample]")!;
     const preview = detail.querySelector<HTMLElement>("[data-ktav-preview]")!;

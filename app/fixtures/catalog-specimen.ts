@@ -296,6 +296,44 @@ async function acquisition() {
   await until(() => find<HTMLButtonElement>("[data-ktav-font='1']")?.disabled);
   check("ADR 0167 I2: a selected row that became unavailable closes the detail", !find("[data-ktav-detail] h3"));
   view.destroy();
+  await typeLayout();
+}
+
+async function typeLayout() {
+  const face = (id: string, style: string): KtavFontEntry & {path: string} =>
+    ({id, family: "Fam", style, version: "1", origin: "catalog", path: `/specimens/${id}.ttf`, source: "https://example.org"});
+  const fonts = [face("regular", "Regular"), face("bold", "Bold")];
+  const view = mountKtavCatalog(root, "catalog", {
+    search: async () => ({fonts, catalog_available: true}),
+    update: async () => "1",
+    add: async () => ({font: ""}),
+    specimen: async id => ({path: `/specimens/${id}.ttf`, face: 0}),
+  });
+  await until(() => find("[data-ktav-font='1']"));
+  click("[data-ktav-font='0']");
+  click("[data-ktav-specimen]");
+  await until(() => preview()?.querySelector("canvas"));
+  const detail = find("[data-ktav-detail]")!;
+  const folded = detail.querySelector<HTMLDetailsElement>("details.ktav-type-controls")!;
+  const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const info = [...detail.querySelectorAll("h4")].find(heading => heading.textContent === "フォント情報")!;
+  check("ADR 0169 I3: text, style and drawing come before the closed fold, and the info after it",
+    !folded.open && folded.getBoundingClientRect().height > 0
+    && before(sample(), find("[data-ktav-style]")!) && before(find("[data-ktav-style]")!, preview())
+    && before(preview(), folded) && before(folded, info) && info.parentElement!.textContent!.includes("https://example.org"));
+  const style = find<HTMLSelectElement>("[data-ktav-style]")!;
+  const option = (label: string) => [...style.options].find(item => item.textContent === label)!;
+  check("ADR 0169 I5: a style without a real face cannot be chosen",
+    option("Italic").disabled && option("Bold Italic").disabled && !option("Bold").disabled && option("Regular").selected);
+  sample().value = "AV";
+  sample().dispatchEvent(new InputEvent("input", {bubbles: true}));
+  style.value = option("Bold").value;
+  style.dispatchEvent(new Event("change", {bubbles: true}));
+  await until(() => calls.at(-1)?.path === "/specimens/bold.ttf");
+  check("ADR 0169: choosing Bold draws the Bold face with the same text",
+    calls.at(-1)?.text === "AV" && find("[data-ktav-font='1']")?.getAttribute("aria-pressed") === "true"
+    && find<HTMLSelectElement>("[data-ktav-style]")?.selectedOptions[0].textContent === "Bold");
+  view.destroy();
 }
 
 run().then(() => report({ok: true, checks}), error => report({ok: false, checks, error: String(error)}));
