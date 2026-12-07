@@ -171,7 +171,7 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 /* in vertical writing the number stands upright in one column (tate-chu-yoko) */
 .ed.vertical .ed-gut .ln { min-inline-size: 0; padding-inline: 2px 4px; font-size: 10.5px; text-combine-upright: all; }
 .chg { inline-size: 3px; border-radius: 1px; }
-.chg-add { margin-inline-start: 3px; background: var(--add); }
+.chg-add { background: var(--add); }
 .chg-mod { background: var(--mod); }
 .chg-del { inline-size: 0; block-size: 0; border-inline-start: 5px solid var(--del); border-block: 4px solid transparent; align-self: flex-start; margin-block-start: -4px; }
 .dg { width: 9px; height: 9px; border-radius: 50%; }
