@@ -22,6 +22,10 @@ import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm 
 import { isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
 import { mountKtavCompose, type Recipe } from "./library-ktav-compose.ts";
 import { notify } from "./ui/notices.ts";
+import { showContextMenu } from "./ui/context-menu.ts";
+import { confirmDialog } from "./ui/dom.ts";
+import { libraryTrashMenu, libraryTrashTarget, trashLibraryAsset, type TrashPlan, type TrashTarget } from "./library-trash.ts";
+import { announceLibraryAssetsChanged, LIBRARY_ASSETS_CHANGED, restoreLibraryAsset } from "./library-trash-restore.ts";
 import "./library-view.css";
 import "./library-ktav-compose.css";
 
@@ -42,6 +46,8 @@ export type LibraryViewOptions = {
   onAssetsChanged?: () => void;
   onBusy?: (busy: boolean) => void;
   onChange?: () => void;
+  /** The paths of the sheets open in the main window's tabs (Aleph ADR 0173). */
+  openSheets?: () => Promise<string[]>;
 };
 
 type Plan = {
@@ -708,6 +714,47 @@ export function mountLibraryView(
     }
   };
 
+  async function restoreTrashed(id: string) {
+    try {
+      await restoreLibraryAsset(id);
+      options.onAssetsChanged?.();
+      await load();
+    } catch (error) {
+      notify({ message: String(error), level: "error", sticky: true });
+    }
+  }
+
+  function moveToTrash(target: TrashTarget) {
+    void act(async () => {
+      try {
+        const result = await trashLibraryAsset(target, {
+          openSheets: () => options.openSheets?.() ?? Promise.resolve([]),
+          plan: args => invoke<TrashPlan>("library_trash_plan", args),
+          confirm: text => confirmDialog(text, "ゴミ箱に移す"),
+          trash: args => invoke<{ id: string }>("library_trash", args),
+        });
+        if (result.status !== "moved") return;
+        notify({ message: "ゴミ箱に移しました", actions: [{ label: "戻す", run: () => void restoreTrashed(result.id) }] });
+        options.onAssetsChanged?.();
+        void announceLibraryAssetsChanged();
+        await load();
+      } catch (error) {
+        notify({ message: String(error), level: "error", sticky: true });
+      }
+    }, true);
+  }
+
+  // Aleph ADR 0173: the right-clicked row alone is the target, whatever row was selected.
+  const onContextMenu = (event: MouseEvent) => {
+    const row = (event.target as HTMLElement).closest<HTMLElement>("[data-library-rows] [data-entry], [data-library-rows] [data-template-path]");
+    if (!row || busy) return;
+    const template = row.dataset.templatePath ? catalog.templates.find(t => t.path === row.dataset.templatePath) : undefined;
+    const entry = row.dataset.entry !== undefined ? shown[Number(row.dataset.entry)] : undefined;
+    const target = libraryTrashTarget(template ? { template } : entry ? { entry } : null, catalog.shared);
+    // Other rows keep the app's ordinary text menu.
+    if (target) showContextMenu(event, row, libraryTrashMenu(target, moveToTrash));
+  };
+
   const filters = () => {
     state.query = query.value;
     state.pluginKind = pluginKind.value as LibraryViewState["pluginKind"];
@@ -740,6 +787,7 @@ export function mountLibraryView(
   };
   root.addEventListener("submit", onTemplateSubmit);
   root.addEventListener("click", onClick);
+  root.addEventListener("contextmenu", onContextMenu);
   scope.onchange = () => { state.scope = scope.value; filters(); };
   pluginKind.onchange = query.oninput = filters;
 
@@ -751,6 +799,7 @@ export function mountLibraryView(
     if (watcher !== undefined) clearTimeout(watcher);
     watcher = setTimeout(() => { if (mounted) void load(); }, 220);
   }));
+  waitFor(listen(LIBRARY_ASSETS_CHANGED, () => { if (mounted) void load(); }));
   waitFor(listen("plugin-approval-changed", () => void refreshApprovals(true)));
   waitFor(listen<LoadResult[]>("aleph:library-plugin-status", event => {
     pluginStatuses = event.payload;
@@ -826,6 +875,7 @@ export function mountLibraryView(
       if (imageUrl) URL.revokeObjectURL(imageUrl);
       if (inspectDialog?.open) inspectDialog.close();
       root.removeEventListener("click", onClick);
+      root.removeEventListener("contextmenu", onContextMenu);
       root.removeEventListener("submit", onTemplateSubmit);
       root.classList.remove("resource-library");
       root.replaceChildren();

@@ -23,9 +23,11 @@ type ToMain =
   | { kind: "state" | "return"; state: LibraryViewState }
   | { kind: "open"; path: string }
   | { kind: "font" | "sample"; font: LibraryFontRequest }
+  | { kind: "openSheets"; request: number }
   | { kind: "failed"; message: string };
 type ToLibrary = { kind: "init"; state: LibraryViewState }
   | { kind: "filter"; scope?: string; assetKind?: LibraryViewState["kind"] }
+  | { kind: "openSheets"; request: number; paths: string[] }
   | { kind: "failed"; message: string };
 type Mount = ReturnType<typeof mountLibraryView>;
 
@@ -60,6 +62,8 @@ export const mountLibraryWindow = (ctx: Ctx) => {
       return reloadTree(ctx);
     }).then(() => ctx.refresh(["sidebar", "rightSidebar"])).catch((error) => info(describe(error)));
   };
+  /** The sheets open in this window's tabs, which a template must not hold when it is trashed (Aleph ADR 0173). */
+  const openSheets = () => ctx.store.get().panes.flatMap((pane) => pane.tabs.flatMap((t) => t.open.map((doc) => doc.path)));
   const pluginReload = async () => {
     ctx.config.disabledPlugins = normalize(JSON.parse(await api.configLoad())).disabledPlugins;
     ctx.view.reloadPlugins?.();
@@ -148,6 +152,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
           else if (message.kind === "assetsChanged") assetsChanged();
           else if (message.kind === "openTemplateWorkspace") ctx.view.openTemplateWorkspace?.();
           else if (message.kind === "pluginReload") void pluginReload().catch((error) => info(describe(error)));
+          else if (message.kind === "openSheets") void send(LABEL, token, { kind: "openSheets", request: message.request, paths: openSheets() } satisfies ToLibrary).catch((error) => info(describe(error)));
         }
       });
       if (fromLibrary.active !== token) return void release();
@@ -186,6 +191,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
       onBusy: (state) => { busy = state; },
       onPluginReload: () => void pluginReload().catch((error) => info(describe(error))),
       onAssetsChanged: assetsChanged,
+      openSheets: async () => openSheets(),
     });
     tab = mounted;
     tabRoot = root;
@@ -251,6 +257,22 @@ export const startLibraryWindow = async (token: string) => {
   let busy = false;
   let changeTimer = 0;
   const notifyMain = (message: ToMain) => void sendMain(message).catch((error) => showError(describe(error)));
+  // The main window holds the tabs; it answers which sheets are open (Aleph ADR 0173).
+  let sheetRequest = 0;
+  const sheetAnswers = new Map<number, (paths: string[]) => void>();
+  const openSheets = () => new Promise<string[]>((resolve, reject) => {
+    const request = ++sheetRequest;
+    const timer = window.setTimeout(() => {
+      sheetAnswers.delete(request);
+      reject(new Error("メインウィンドウから開いているタブを確かめられませんでした。メインウィンドウを開いてから、もう一度選んでください。"));
+    }, 3000);
+    sheetAnswers.set(request, (paths) => { clearTimeout(timer); resolve(paths); });
+    void sendMain({ kind: "openSheets", request }).catch((error) => {
+      clearTimeout(timer);
+      sheetAnswers.delete(request);
+      reject(error);
+    });
+  });
   const attach = () => {
     if (!view || busy || pending) return;
     pending = true;
@@ -287,11 +309,16 @@ export const startLibraryWindow = async (token: string) => {
           onSampleChange: (font) => notifyMain({ kind: "sample", font }),
           onPluginReload: () => notifyMain({ kind: "pluginReload" }),
           onAssetsChanged: () => notifyMain({ kind: "assetsChanged" }),
+          openSheets,
         });
         notifyMain({ kind: "mounted" });
       } catch (error) {
         notifyMain({ kind: "failed", message: describe(error) });
       }
+    } else if (message.kind === "openSheets") {
+      const answer = sheetAnswers.get(message.request);
+      sheetAnswers.delete(message.request);
+      answer?.(Array.isArray(message.paths) ? message.paths.filter((path) => typeof path === "string") : []);
     } else if (message.kind === "filter" && view && !busy && !pending) {
       const previous = view.snapshot();
       view.restore({ ...previous, scope: message.scope ?? previous.scope, kind: message.assetKind ?? previous.kind });

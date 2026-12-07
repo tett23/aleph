@@ -691,6 +691,69 @@ async fn library_apply(
     .await
 }
 
+/// A shared asset's move to the trash, checked before the confirmation (Aleph ADR 0173).
+#[tauri::command]
+async fn library_trash_plan(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    library: PathBuf,
+    asset: PathBuf,
+    open: Vec<PathBuf>,
+) -> R<resource_library::trash::Plan> {
+    library_window(&window)?;
+    blocking(move || {
+        reach(&app)?.check(&asset, WR)?;
+        resource_library::trash::plan(&library_roots(&app)?, &library, &asset, &open)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_trash(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    library: PathBuf,
+    asset: PathBuf,
+    revision: String,
+    open: Vec<PathBuf>,
+) -> R<resource_library::trash::Entry> {
+    library_window(&window)?;
+    blocking(move || {
+        reach(&app)?.check(&asset, WR)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or_default();
+        resource_library::trash::trash(
+            &library_roots(&app)?,
+            &library,
+            &asset,
+            &revision,
+            &open,
+            &config_dir(&app)?.join("trash"),
+            now,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_trash_restore(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> R<resource_library::trash::Entry> {
+    library_window(&window)?;
+    blocking(move || {
+        let roots = library_roots(&app)?;
+        if let Some(shared) = roots.shared.as_deref() {
+            reach(&app)?.check(shared, WR)?;
+        }
+        resource_library::trash::restore(&roots, &config_dir(&app)?.join("trash"), &id)
+    })
+    .await
+}
+
 #[tauri::command]
 fn library_set_plugin_enabled(
     app: AppHandle,
@@ -2742,6 +2805,9 @@ pub fn run_app() {
             library_font_licenses,
             library_plan,
             library_apply,
+            library_trash_plan,
+            library_trash,
+            library_trash_restore,
             library_set_plugin_enabled,
             spell_check,
             proofread_number_ranges,
