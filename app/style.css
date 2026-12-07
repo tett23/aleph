@@ -272,6 +272,8 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .git .file { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 4px; font-size: 12.5px; cursor: default; }
 .git .file:hover, .git .file.on { background: var(--sel); }
 .git .file .st { margin-left: auto; font: 11px var(--mono); color: var(--mod); }
+/* a folder holding its own repository, never staged (docs/adr/0185) */
+.git .file .nested { flex: none; font-size: 11px; color: var(--text-2); }
 .git textarea { height: 72px; margin: 8px -8px; }
 .git .row { display: flex; gap: 6px; flex-wrap: wrap; }
 .git pre { font: 11px/1.6 var(--mono); white-space: pre-wrap; margin: 8px 0 0; color: var(--text-2); }
