@@ -207,9 +207,13 @@ fn plugin_code(s: &str) -> bool {
 fn explain_args(rest: &[String]) -> Result<(), String> {
     match rest {
         [code] if golem_code(code) || plugin_code(code) => Ok(()),
-        [code] => Err(format!("golem explain に渡せない診断のコードです：{code}")),
-        [] => Err("golem explain に診断のコードがありません".into()),
-        _ => Err("golem explain に渡せる診断のコードは一つだけです".into()),
+        [code] => Err(format!(
+            "診断のコード {code} は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください"
+        )),
+        [] => Err(messages::internal("golem explain に診断のコードがありません")),
+        _ => Err(messages::internal(
+            "golem explain に渡せる診断のコードは一つだけです",
+        )),
     }
 }
 
