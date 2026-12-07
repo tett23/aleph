@@ -7,7 +7,8 @@ import { showContextMenu, textMenu } from "../ui/context-menu.ts";
 // The editor of a sheet (docs/adr/0019), in horizontal or vertical writing:
 // the core and the view, with the change marks and line numbers,
 // key bindings, search, diagnostics, and what plugins (the LSP) add.
-import { compareLines, markAtLine } from "../diff.ts";
+import { carryLineKeys } from "../carry.ts";
+import { compareLines, markAtLine, type LineMark } from "../diff.ts";
 import type { GutterSnapshot } from "../difftab/snapshot.ts";
 import { attachDiffHover, isChangeMarker } from "./diff-hover.ts";
 import { createDiffSource } from "./diff-source.ts";
@@ -136,6 +137,12 @@ export const createEditor = (o: EditorOptions): Editor => {
   const plugins = o.plugins ?? [];
   const diffSource = createDiffSource(o.base);
   let comparison: { base: string | null; text: string; result: ReturnType<typeof compareLines> } | undefined;
+  // The marks on screen and the text they belong to; kept, shifted, until a new comparison (docs/adr/0183).
+  let shown: { text: string; marks: Map<number, LineMark> } = { text: o.text, marks: new Map() };
+  const showMarks = (text: string, marks: Map<number, LineMark>) => {
+    shown = { text, marks };
+    view.setMarks(marks);
+  };
   let marksTimer = 0;
   let search: { ui: SearchUi; matches: Match[] } | null = null;
   let completion: { list: ReturnType<typeof createCompletionList>; from: number } | null = null;
@@ -166,8 +173,9 @@ export const createEditor = (o: EditorOptions): Editor => {
     if (tx) {
       diffHover?.close();
       comparison = undefined;
-      view.setMarks(new Map());
-      o.onChange(core.text());
+      const now = core.text();
+      showMarks(now, carryLineKeys(shown.marks, shown.text, now));
+      o.onChange(now);
       clearTimeout(marksTimer);
       marksTimer = window.setTimeout(() => editor.refreshMarks(), 400);
       if (search) findMatches(false);
@@ -602,7 +610,7 @@ export const createEditor = (o: EditorOptions): Editor => {
       if (forget) {
         diffHover?.close();
         comparison = undefined;
-        view.setMarks(new Map());
+        showMarks(core.text(), new Map());
       }
       const base = await diffSource.get(reset)();
       if (base === undefined) return;
@@ -614,7 +622,7 @@ export const createEditor = (o: EditorOptions): Editor => {
         diffHover?.close();
         comparison = { base, text: t, result: compareLines(base, t) };
       }
-      view.setMarks(comparison?.result.marks ?? new Map());
+      showMarks(t, comparison?.result.marks ?? new Map());
     },
     closeDiffHover: diffHover ? diffHover.close : undefined,
     setVertical: (on) => view.setVertical(on),

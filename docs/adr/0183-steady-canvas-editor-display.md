@@ -1,6 +1,6 @@
 # ADR 0183: 変換中、スクロールの始まり、打鍵の後に、エディタの表示を揺らさない
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
