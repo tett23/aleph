@@ -1,6 +1,7 @@
 // Reloading the Golem, shem and ktav binaries from the settings (docs/adr/0112), apart from the
 // DOM and Tauri: what a reload does, in which order, and when a path change reloads.
 import type { ConfigurableTool } from "./api.ts";
+import { withCause } from "./messages.ts";
 
 /** What a reload needs from the app; tests give their own. */
 export type ReloadDeps = {
@@ -21,12 +22,17 @@ export type ReloadDeps = {
   notify: (message: string, level: "info" | "warning" | "error") => void;
 };
 
-const MOVING = "移動が終わってから読み込みなおしてください";
+/** A reload asked for while a move runs. */
+const moving = (d: Pick<ReloadDeps, "notify">) =>
+  d.notify("ファイルの移動か参照の更新の途中のため、読み込みなおせません。移動が終わってから読み込みなおしてください", "warning");
+/** A reload whose binary cannot be found or checked. */
+const failed = (d: Pick<ReloadDeps, "notify">, tool: ConfigurableTool, error: unknown) =>
+  d.notify(withCause(`${NAME[tool]} を読み込みなおせませんでした。設定の「Golem・shem・ktav・Sofel」で、${NAME[tool]} の場所を確かめてください`, error), "error");
 const NAME: Record<ConfigurableTool, string> = { golem: "Golem", shem: "shem", ktav: "ktav", sofel: "Sofel" };
 
 /** The Golem reload (I1–I4, I6, I9, I10). */
 export const reloadGolem = async (d: ReloadDeps) => {
-  if (d.moving()) return d.notify(MOVING, "warning");
+  if (d.moving()) return moving(d);
   d.resetLsp();
   let version: string;
   try {
@@ -35,7 +41,7 @@ export const reloadGolem = async (d: ReloadDeps) => {
     // the connections stay stopped; the next sync tries again
     d.forget();
     d.redraw();
-    return d.notify(error instanceof Error ? error.message : String(error), "error");
+    return failed(d, "golem", error);
   }
   await d.resync();
   await d.reread();
@@ -51,7 +57,7 @@ const reloadInfo = async (tool: Exclude<ConfigurableTool, "golem">, d: ReloadDep
     version = (await d.info(tool)).version;
   } catch (error) {
     d.redraw();
-    return d.notify(error instanceof Error ? error.message : String(error), "error");
+    return failed(d, tool, error);
   }
   d.redraw();
   d.notify(`${NAME[tool]} を読み込みなおしました：${version}`, "info");
@@ -64,7 +70,7 @@ export const reload = (tool: ConfigurableTool, d: ReloadDeps) => (tool === "gole
 /** Whether the row's path may change now: Golem's waits until a move is over (I6). */
 export const mayChangePath = (tool: ConfigurableTool, d: Pick<ReloadDeps, "moving" | "notify">) => {
   if (tool !== "golem" || !d.moving()) return true;
-  d.notify(MOVING, "warning");
+  moving(d);
   return false;
 };
 

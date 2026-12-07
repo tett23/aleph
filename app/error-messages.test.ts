@@ -12,14 +12,14 @@ const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "範囲の制限"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["ファイル", "Git", "Golem と LSP", "範囲の制限"])
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
@@ -96,4 +96,15 @@ test("ADR 0189 I1, I2: a failed golem fmt says what to do and puts golem's outpu
   const fmt = listed("Golem と LSP").find((t) => t.includes("golem fmt で整形できませんでした"));
   assert.ok(fmt);
   assert.ok(fmt.endsWith("（<>）"), fmt);
+});
+
+test("ADR 0189 I1: a notify of a text given the level info does not count", () => {
+  const ts = 'd.notify(`${name} を読み込みなおしました`, "info"); d.notify("読み込みなおせません。待ってください", "warning");';
+  assert.deepEqual(screenTexts("x.ts", ts), ["読み込みなおせません。待ってください"]);
+});
+
+test("ADR 0189 I1: a tool that is not found says where to choose it", () => {
+  const missing = listed("道具の実行ファイル").filter((t) => t.startsWith("<> が見つかりません。"));
+  assert.equal(missing.length, 1);
+  assert.match(missing[0], /「選択」/);
 });

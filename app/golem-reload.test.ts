@@ -128,3 +128,15 @@ test("ADR 0112 I10: a reload ends with one info notice with the version", async 
   await reloadGolem(a.d);
   assert.deepEqual(a.notices, [{ message: "Golem を読み込みなおしました：golem 0.2.0", level: "info" }]);
 });
+
+test("ADR 0189 I2: a failed reload says what to check and keeps the reason after it", async () => {
+  const notices: { message: string; level: string }[] = [];
+  await reloadShem({
+    moving: () => false,
+    info: async () => { throw new Error("shem が見つかりません"); },
+    resetLsp: () => {}, resync: async () => {}, reread: async () => {}, forget: () => {}, redraw: () => {},
+    notify: (message, level) => void notices.push({ message, level }),
+  });
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].message, /^shem を読み込みなおせませんでした。.*（shem が見つかりません）$/);
+});
