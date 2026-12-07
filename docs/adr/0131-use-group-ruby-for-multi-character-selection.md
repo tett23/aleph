@@ -1,6 +1,6 @@
 # ADR 0131: 二字以上を選んで付けるルビを一つのグループルビにする
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

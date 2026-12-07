@@ -1,6 +1,6 @@
 # ADR 0118: Aleph の実行時の権限に ID を付ける
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0170: ライブラリのフォント見本で Golem の原稿を組んで試せるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

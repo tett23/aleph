@@ -1,6 +1,6 @@
 # ADR 0167: フォントの検索結果に書体の見た目と取得の状態を出す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

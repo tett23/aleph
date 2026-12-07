@@ -1,6 +1,6 @@
 # ADR 0166: ライブラリのフォント見本を入力が止まってから描く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0169: ライブラリのフォント見本で OpenType の機能と可変軸を試せるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
