@@ -1012,4 +1012,6 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .font-specimen-tab header p { color: var(--text-2); overflow-wrap: anywhere; margin: 4px 0 20px; }
 .font-specimen-text { font-size: 28px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .font-specimen-tab small { color: var(--text-2); }
+.font-specimen-row { padding: 12px 0; border-top: 1px solid var(--border); }
+.font-specimen-row h3 { font-size: 12px; font-weight: normal; color: var(--text-2); margin: 0 0 8px; overflow-wrap: anywhere; }
 .font-specimen-tab small:not([hidden]) { display: block; margin-top: 20px; }

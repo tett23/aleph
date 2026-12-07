@@ -1,6 +1,6 @@
 # ADR 0130: プロジェクトの全フォントを一つの見本タブに並べる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

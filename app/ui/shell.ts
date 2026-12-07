@@ -197,6 +197,7 @@ export const renderWorkspaceBar = (root: HTMLElement, s: State, branch: string) 
 export const titleHtml = (s: State, titles: Map<string, string>) => {
   const pane = s.panes[s.pane];
   const font = pane?.tabs[pane.active]?.fontSpecimen;
+  if (font?.path === null) return `全フォント<small>${esc(basename(font.project))}</small>`;
   if (font) return `${esc(basename(font.path))}<small>${esc(basename(font.project) + "/" + font.path)}</small>`;
   const { open, focus } = shown(s);
   const d = open[focus];
