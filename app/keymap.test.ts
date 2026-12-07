@@ -280,3 +280,37 @@ test("ADR 0073 invariant 6: overlap display ignores disjoint defaults even when 
   ];
   assert.deepEqual(overlaps(effectiveBindings(commands, {}, DEFAULT_LEADER)), new Map());
 });
+
+test("ADR 0184: a binding for the tree runs only while a tree row has the focus", () => {
+  const commands = [{ id: "tree.selectAll", keys: ["Mod-a"], keyContexts: ["tree"] as const }];
+  const table = effectiveBindings(commands, {}, DEFAULT_LEADER);
+  assert.deepEqual(press(table, null, "Mod-a", 0, T, "tree").run, ["tree.selectAll"]);
+  for (const context of ["outside", "completionVisible", "completionHidden"] as const)
+    assert.deepEqual(press(table, null, "Mod-a", 0, T, context), { pending: null, run: [], take: false, retry: false });
+});
+
+test("ADR 0184: Enter can be a default binding of the tree; an all-context binding also runs in the tree", () => {
+  const commands = [
+    { id: "tree.rename", keys: ["Enter"], keyContexts: ["tree"] as const },
+    { id: "file.save", keys: ["Mod-s"] },
+  ];
+  const table = effectiveBindings(commands, {}, DEFAULT_LEADER);
+  assert.deepEqual(press(table, null, "Enter", 0, T, "tree").run, ["tree.rename"]);
+  assert.deepEqual(press(table, null, "Mod-s", 0, T, "tree").run, ["file.save"]);
+});
+
+test("ADR 0184 I2: in the tree, the tree's binding wins over an all-context binding of the same keys", () => {
+  const commands = [
+    { id: "file.trash", keys: ["Mod-Backspace"] },
+    { id: "tree.trash", keys: ["Mod-Backspace"], keyContexts: ["tree"] as const },
+  ];
+  const table = effectiveBindings(commands, {}, DEFAULT_LEADER);
+  assert.deepEqual(press(table, null, "Mod-Backspace", 0, T, "tree").run, ["tree.trash"]);
+  assert.deepEqual(press(table, null, "Mod-Backspace", 0, T, "outside").run, ["file.trash"]);
+});
+
+test("ADR 0184: a binding scoped to the tree is read and kept from config.json", () => {
+  const commands = [{ id: "tree.rename", keys: ["Enter"], keyContexts: ["tree"] as const }];
+  assert.deepEqual(cleanBindings({ "tree.rename": [{ key: "Mod-r", context: "tree" }] }, commands), { "tree.rename": [{ key: "Mod-r", context: "tree" }] });
+  assert.deepEqual(cleanBindings({ "tree.rename": [{ key: "Mod-r", context: "editor" }] }, commands), { "tree.rename": [] });
+});

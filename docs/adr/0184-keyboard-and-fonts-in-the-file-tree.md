@@ -1,6 +1,6 @@
 # ADR 0184: ファイルツリーをキーで操作し、フォントのファイルも出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

@@ -13,7 +13,7 @@ import { manifestChapters } from "../manifest.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
-import { collectProjects, flatten, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, selectChapters, titleOf, treeRows, workspaceRows, type Row } from "../workspace.ts";
+import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, selectChapters, titleOf, treeRows, workspaceRows, type Row } from "../workspace.ts";
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
@@ -26,6 +26,13 @@ import { createdPath, SHEET_KINDS } from "../tree-create.ts";
 import { moveProject, orderProjectEntries, projectNeighbors } from "../project-order.ts";
 import { clip, cutItem, pasteInto } from "../tree-paste.ts";
 import { copyTreeAsset, offersSharedCopy } from "./tree-library-copy.ts";
+import { addCommands } from "../commands.ts";
+import { isMac } from "../ed/keys.ts";
+import { strokeOf } from "../keymap.ts";
+import {
+  clipKindOf, createClipboardGate, fontRowClick, menuTarget, navigate, rovingFocus, runMenuOp, selectAllPaths,
+  type ClipKind, type NavKey, type NavRow, type TreeOp,
+} from "../tree-keys.ts";
 
 const ICONS: Record<string, string> = {
   gm: "file-text",
@@ -42,6 +49,7 @@ const ICONS: Record<string, string> = {
   jsonc: "file",
   json5: "file",
   jsonl: "file",
+  ...Object.fromEntries(FONT_KINDS.map((k) => [k, "type"])),
 };
 
 let entries: Entry[] = [];
@@ -92,15 +100,21 @@ export const reloadTree = async (ctx: Ctx) => {
   for (const f of treeReloaded) await f(ctx);
 };
 
+/** The row that holds the tree's one tab stop (docs/adr/0184 I1). */
+let treeFocus: string | null = null;
+
 // the item cut is drawn faint until it is pasted (docs/adr/0109)
 const cutClass = (path: string) => (clip.current()?.path === path ? " cut" : "");
 
 const row = (r: Row, ctx: Ctx) => {
   const s = ctx.store.get();
   const pad = `padding-left:${8 + r.depth * 16}px`;
+  // the one row with the focus is reached by Tab; the arrows move it (docs/adr/0184)
+  const tab = `tabindex="${r.entry.path === treeFocus ? 0 : -1}"`;
   if (r.t === "dir") {
     const open = s.expanded.includes(r.entry.path);
-    return `<div class="r ${r.project ? "proj" : ""}${cutClass(r.entry.path)}" style="${pad}" data-dir="${esc(r.entry.path)}">${icon(open ? "chevron-down" : "chevron-right", 13)}${
+    const on = s.selected.includes(r.entry.path) ? " on" : "";
+    return `<div class="r ${r.project ? "proj" : ""}${on}${cutClass(r.entry.path)}" ${tab} style="${pad}" data-dir="${esc(r.entry.path)}">${icon(open ? "chevron-down" : "chevron-right", 13)}${
       r.project ? `<span class="ic book">${icon("book-open", 15)}</span>` : icon("folder", 14)
     }<span class="ttl">${esc(r.entry.name)}</span>${r.project ? `<button type="button" class="iconbtn project-git" data-project-git="${esc(r.entry.path)}" title="Git 設定を開く" aria-label="${esc(r.entry.name)}の Git 設定を開く">${icon("settings", 14)}</button>` : ""}</div>`;
   }
@@ -110,7 +124,7 @@ const row = (r: Row, ctx: Ctx) => {
   // a heading as the name, the file's name small beside it (docs/adr/0004); otherwise the kind
   const fn = r.plot ? "" : ctx.titles.has(p) ? r.entry.name.replace(/\.gm$/, "") : k;
   const on = s.open.some((d) => d.path === p) || s.selected.includes(p) || (r.plot && s.plot === r.project);
-  return `<div class="r ${on ? "on" : ""}${cutClass(p)}" style="${pad}" data-file="${esc(p)}" ${r.plot ? `data-plot="${esc(r.project!)}"` : ""}>${icon(
+  return `<div class="r ${on ? "on" : ""}${cutClass(p)}" ${tab} style="${pad}" data-file="${esc(p)}" ${r.plot ? `data-plot="${esc(r.project!)}"` : ""}>${icon(
     r.plot ? "table-2" : (ICONS[k] ?? (IMAGE_KINDS.includes(k) ? "image" : "file")),
     14,
   )}<span class="ttl">${esc(title)}</span><span class="fn">${esc(fn)}</span><span class="c">${ctx.decor.map((f) => f(p, ctx)).join("")}</span></div>`;
@@ -151,8 +165,48 @@ const copyFiles = async (ctx: Ctx, pressed: string) => {
   }
 };
 
-// the tree is drawn anew on every change (a sheet chosen, a row opened); it stays where it was scrolled
-const draw = (el: HTMLElement, ctx: Ctx) => keepScroll(el, ".file-tree", () => drawRows(el, ctx));
+/** The rows as the keys see them; a folder is open when expanded or when its children follow (a root project). */
+const navRows = (ctx: Ctx): NavRow[] => {
+  const rows = rowsNow(ctx);
+  const expanded = new Set(ctx.store.get().expanded);
+  return rows.map((r, i) => ({
+    path: r.entry.path,
+    dir: r.t === "dir",
+    open: r.t === "dir" && (expanded.has(r.entry.path) || (rows[i + 1]?.depth ?? -1) > r.depth),
+    depth: r.depth,
+  }));
+};
+
+const rowElement = (el: ParentNode, path: string | null) =>
+  path === null ? null : el.querySelector<HTMLElement>(`.file-tree [data-file="${CSS.escape(path)}"], .file-tree [data-dir="${CSS.escape(path)}"]`);
+
+const isTreeRow = (t: EventTarget | null | undefined): t is HTMLElement =>
+  typeof (t as Element | null | undefined)?.matches === "function" && (t as Element).matches(".file-tree .r");
+
+/** Moves the tab stop to a row and focuses it, without drawing the tree again. */
+const focusRow = (el: ParentNode, path: string) => {
+  const target = rowElement(el, path);
+  if (!target) return;
+  el.querySelectorAll<HTMLElement>('.file-tree .r[tabindex="0"]').forEach((r) => r.setAttribute("tabindex", "-1"));
+  target.setAttribute("tabindex", "0");
+  treeFocus = path;
+  target.focus();
+};
+
+// the tree is drawn anew on every change (a sheet chosen, a row opened); it stays where it was scrolled,
+// and a row that had the focus has it again (docs/adr/0184)
+const draw = (el: HTMLElement, ctx: Ctx) => {
+  const hadFocus = isTreeRow(document.activeElement) && el.contains(document.activeElement);
+  keepScroll(el, ".file-tree", () => drawRows(el, ctx));
+  if (hadFocus) rowElement(el, treeFocus)?.focus({ preventScroll: true });
+};
+
+/** The rows now, with the tab stop kept on a row shown (docs/adr/0184 I1). */
+const rowsWithFocus = (ctx: Ctx) => {
+  const rows = rowsNow(ctx);
+  treeFocus = rovingFocus(rows.map((r) => r.entry.path), treeFocus);
+  return rows;
+};
 
 const drawRows = (el: HTMLElement, ctx: Ctx) => {
   const s = ctx.store.get();
@@ -167,7 +221,7 @@ const drawRows = (el: HTMLElement, ctx: Ctx) => {
     <div class="file-tree">${
       !s.workspace
         ? `<div class="empty">ワークスペースを足してください。<br><span class="btn" data-act="add-ws">フォルダを選ぶ</span></div>`
-        : rowsNow(ctx).map((r) => row(r, ctx)).join("") || `<div class="empty">空のワークスペースです。</div>`
+        : rowsWithFocus(ctx).map((r) => row(r, ctx)).join("") || `<div class="empty">空のワークスペースです。</div>`
     }</div>`;
 };
 
@@ -420,6 +474,74 @@ const exportSelected = async (ctx: Ctx, paths: string[]) => {
   }
 };
 
+type Mods = { altKey: boolean; shiftKey: boolean; metaKey: boolean };
+
+/** A file row pressed by a click, or by Space without modifiers (docs/adr/0184). */
+const pressFile = (ctx: Ctx, d: DOMStringMap, mods: Mods) => {
+  const s = ctx.store.get();
+  const file = d.file!;
+  // ⌥ opens in a new tab (docs/adr/0024)
+  const newTab = mods.altKey;
+  if (d.plot) return void ctx.open([`${d.plot}/plot.csv`], undefined, { newTab });
+  // a font in a project opens its specimen tab, never an editor (docs/adr/0184 I6)
+  const font = fontRowClick(file, ctx.projects);
+  if (font) return ctx.store.dispatch({ type: "showFontSpecimen", font });
+  // a kind Aleph cannot open (in a project's build/, a font outside a project) is only selected (docs/adr/0077)
+  if (!opensOnClick(file)) return ctx.store.dispatch({ type: "select", paths: [file], anchor: file });
+  if (kindOf(file) === "gm" && (mods.shiftKey || mods.metaKey)) {
+    const gm = rowsNow(ctx).flatMap((r) => (r.t === "file" && kindOf(r.entry.path) === "gm" ? [r.entry.path] : []));
+    const sel = selectChapters(gm, s.selected, s.anchor, file, mods.shiftKey ? "range" : "toggle");
+    if (sel.length) return void ctx.open(sel, undefined, { newTab });
+    return;
+  }
+  return void ctx.open([file], undefined, { newTab });
+};
+
+/**
+ * A key's operation on the focused row: the item of that row's right-click menu, or for ⌘V on a
+ * file, of its parent folder's (docs/adr/0184 I2). The plot's row has no menu, so only ⌘V acts there.
+ */
+const treeOp = (ctx: Ctx, op: TreeOp) => {
+  const row = rowsNow(ctx).find((r) => r.entry.path === treeFocus);
+  if (!row || (op !== "paste" && row.t === "file" && row.plot)) return false;
+  const focus = { path: row.entry.path, dir: row.t === "dir" };
+  return runMenuOp(treeMenus, menuTarget(op, focus, editingWorkspaces(ctx.store.get())), ctx);
+};
+
+const clipboardGate = createClipboardGate();
+const hearsFocus = new WeakSet<HTMLElement>();
+
+/** ⌘C, ⌘X or ⌘V in the tree, once per press whether it came as a keydown, a ClipboardEvent or both (I4). */
+const runClipboard = (ctx: Ctx, kind: ClipKind, source: "key" | "event") => {
+  if (ctx.store.get().modal) return;
+  if (clipboardGate(kind, source, performance.now())) treeOp(ctx, kind);
+};
+
+const NAV_KEYS: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+
+/** The keys a focused row takes itself: the clipboard's, the arrows and Space (docs/adr/0184). */
+const onTreeKey = (ctx: Ctx, el: HTMLElement, e: KeyboardEvent) => {
+  if (!isTreeRow(e.target) || e.isComposing || ctx.store.get().modal) return;
+  const d = e.target.dataset;
+  const kind = clipKindOf(strokeOf(e, isMac()));
+  if (kind) {
+    e.preventDefault();
+    return runClipboard(ctx, kind, "key");
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  if (e.key === " ") {
+    e.preventDefault();
+    if (d.dir) return ctx.store.dispatch({ type: "expand", path: d.dir, on: true });
+    return pressFile(ctx, d, { altKey: false, shiftKey: false, metaKey: false });
+  }
+  if (!NAV_KEYS.includes(e.key)) return;
+  e.preventDefault();
+  const step = navigate(navRows(ctx), d.file ?? d.dir ?? null, e.key as NavKey);
+  if (!step) return;
+  if ("focus" in step) return focusRow(el, step.focus);
+  ctx.store.dispatch({ type: "expand", path: step.expand, on: step.on });
+};
+
 export const mountTree = (ctx: Ctx) => {
   let projectOrderSave = Promise.resolve();
   // a cut cannot move across workspaces, and its faint row follows it (docs/adr/0109)
@@ -439,29 +561,59 @@ export const mountTree = (ctx: Ctx) => {
         const d = t.dataset;
         const s = ctx.store.get();
         if (d.dir) return ctx.store.dispatch({ type: "expand", path: d.dir, on: !s.expanded.includes(d.dir) });
-        // ⌥ opens in a new tab (docs/adr/0024)
-        const newTab = (e as MouseEvent).altKey;
-        if (d.plot) return void ctx.open([`${d.plot}/plot.csv`], undefined, { newTab });
-        // a kind Aleph cannot open (in a project's build/) is only selected (docs/adr/0077)
-        if (d.file && !opensOnClick(d.file)) return ctx.store.dispatch({ type: "select", paths: [d.file], anchor: d.file });
-        if (d.file) {
-          const me = e as MouseEvent;
-          if (kindOf(d.file) === "gm" && (me.shiftKey || me.metaKey)) {
-            const gm = rowsNow(ctx).flatMap((r) => (r.t === "file" && kindOf(r.entry.path) === "gm" ? [r.entry.path] : []));
-            const sel = selectChapters(gm, s.selected, s.anchor, d.file, me.shiftKey ? "range" : "toggle");
-            if (sel.length) return void ctx.open(sel, undefined, { newTab });
-            return;
-          }
-          return void ctx.open([d.file], undefined, { newTab });
-        }
+        if (d.file) return pressFile(ctx, d, e as MouseEvent);
         return runTreeAct(ctx, d.act!);
       };
       el.ondblclick = async (e) => {
         const t = (e.target as HTMLElement).closest<HTMLElement>("[data-file]");
         if (t?.dataset.file) await renameTreeItem(ctx, t.dataset.file);
       };
+      // the row a click or Tab focuses holds the tab stop (docs/adr/0184 I1)
+      if (!hearsFocus.has(el)) {
+        hearsFocus.add(el);
+        el.addEventListener("focusin", (e) => {
+          const path = isTreeRow(e.target) ? (e.target.dataset.file ?? e.target.dataset.dir) : undefined;
+          if (path && path !== treeFocus) focusRow(el, path);
+        });
+      }
+      el.onkeydown = (e) => onTreeKey(ctx, el, e);
     },
   };
+
+  // the tree's keys (docs/adr/0184); ⌘C, ⌘X and ⌘V are the app menu's and are not bound here
+  const treeCommand = (id: string, label: string, op: TreeOp, keys?: string[]) => ({
+    id, label, keys, keyContexts: ["tree"] as const,
+    when: () => true,
+    run: (c: Ctx) => void treeOp(c, op),
+  });
+  addCommands(ctx.commands,
+    treeCommand("tree.copy", "ファイルツリー：コピー", "copy"),
+    treeCommand("tree.cut", "ファイルツリー：切り取り", "cut"),
+    treeCommand("tree.paste", "ファイルツリー：貼り付け", "paste"),
+    treeCommand("tree.rename", "ファイルツリー：名前を変える", "rename", ["Enter"]),
+    treeCommand("tree.trash", "ファイルツリー：ゴミ箱に移す", "trash", ["Mod-Backspace"]),
+    {
+      id: "tree.selectAll", label: "ファイルツリー：すべて選ぶ", keys: ["Mod-a"], keyContexts: ["tree"] as const,
+      when: () => true,
+      run: (c: Ctx) => {
+        const paths = selectAllPaths(navRows(c));
+        c.store.dispatch({ type: "select", paths, anchor: treeFocus });
+      },
+    },
+  );
+
+  // ⌘C, ⌘X and ⌘V may come as the menu's ClipboardEvent instead of, or after, the keydown (I4)
+  for (const kind of ["copy", "cut", "paste"] as const)
+    document.addEventListener(kind, (e) => {
+      if (!isTreeRow(document.activeElement)) return;
+      e.preventDefault();
+      runClipboard(ctx, kind, "event");
+    });
+
+  // a renamed row keeps the focus
+  ctx.onRename.push((from, to) => {
+    if (treeFocus === from) treeFocus = to;
+  });
 
   // "Finder で表示" for files, folders and projects (docs/adr/0053)
   treeMenus.push((path, dir, c) => {
