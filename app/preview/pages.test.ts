@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoDpi, lengthInches, pageInches } from "./pages.ts";
+import { autoDpi, lengthInches, pageHeightInches, pageInches } from "./pages.ts";
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a} ≈ ${b}`);
 
@@ -28,6 +28,15 @@ test("the page width: a size written as dimensions", () => {
 test("without a size, A5 is assumed; a size outside [page] is not read", () => {
   near(pageInches(""), 148 / 25.4);
   near(pageInches('[headings.1]\nsize = "A6"\n'), 148 / 25.4);
+});
+
+test("ADR 0187 I2: the page height for the frame, a named size or dimensions, plus the bleed", () => {
+  near(pageHeightInches('[page]\nsize = "A6"\nbleed = "3mm"\n'), 154 / 25.4);
+  near(pageHeightInches('[page]\nsize = "菊判"\n'), 220 / 25.4);
+  near(pageHeightInches('[page]\nsize = "mass-market"\n'), 6.875);
+  near(pageHeightInches('[page]\nsize = { width = "5.5in", height = "8.5in" }\n'), 8.5);
+  near(pageHeightInches('[page]\nsize = { height = "210mm", width = "148mm" }\n'), 210 / 25.4);
+  near(pageHeightInches(""), 210 / 25.4);
 });
 
 test("the automatic resolution fills the pane on this screen at this zoom", () => {

@@ -85,6 +85,8 @@ export const api = {
   writeBytes: (path: string, bytes: Uint8Array) => invoke<void>("write_bytes", bytes, { headers: { path: encodeURIComponent(path) } }),
   listDir: (path: string) => invoke<string[]>("list_dir", { path }),
   tempDir: (name: string) => invoke<string>("temp_dir", { name }),
+  /** Whether this window's webview was reloaded after its content process ended; asked once at start (docs/adr/0187). */
+  webviewCrashed: () => invoke<boolean>("webview_crashed"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),

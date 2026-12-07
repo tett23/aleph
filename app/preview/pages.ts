@@ -11,17 +11,17 @@ export const lengthInches = (s: string): number | null => {
   return m ? Number(m[1]) * UNIT[m[2]] : null;
 };
 
-// the widths of the sizes Golem names, in inches (Golem's specification, [page] size)
-const NAMED: Record<string, number> = {
-  A4: 210 / 25.4,
-  A5: 148 / 25.4,
-  A6: 105 / 25.4,
-  B5: 182 / 25.4,
-  B6: 128 / 25.4,
-  四六判: 127 / 25.4,
-  菊判: 150 / 25.4,
-  新書判: 103 / 25.4,
-  "mass-market": 4.25,
+// the sizes Golem names, width and height in inches (Golem's specification, [page] size)
+const NAMED: Record<string, [number, number]> = {
+  A4: [210 / 25.4, 297 / 25.4],
+  A5: [148 / 25.4, 210 / 25.4],
+  A6: [105 / 25.4, 148 / 25.4],
+  B5: [182 / 25.4, 257 / 25.4],
+  B6: [128 / 25.4, 182 / 25.4],
+  四六判: [127 / 25.4, 188 / 25.4],
+  菊判: [150 / 25.4, 220 / 25.4],
+  新書判: [103 / 25.4, 182 / 25.4],
+  "mass-market": [4.25, 6.875],
 };
 
 /** The lines of a TOML table, up to the next header. */
@@ -35,20 +35,28 @@ const table = (toml: string, name: string): string[] => {
 
 const value = (lines: string[], key: string) => lines.map((l) => new RegExp(`^\\s*${key}\\s*=\\s*(.+?)\\s*(#.*)?$`).exec(l)?.[1]).find(Boolean);
 
-/** The width of the PDF's page in inches: the trim size and the bleed on both sides; A5 when not written. */
-export const pageInches = (styleToml: string): number => {
+/** The size of the PDF's page in inches, width and height: the trim size and the bleed on both sides; A5 when not written. */
+const pageSize = (styleToml: string): [number, number] => {
   const page = table(styleToml, "page");
   const size = value(page, "size") ?? "";
   const named = /^"([^"]+)"$/.exec(size)?.[1];
-  const width = named ? NAMED[named] : lengthInches(/width\s*=\s*"([^"]+)"/.exec(size)?.[1] ?? "");
+  const written = (key: string) => lengthInches(new RegExp(`${key}\\s*=\\s*"([^"]+)"`).exec(size)?.[1] ?? "");
+  const [width, height] = named ? NAMED[named] ?? [null, null] : [written("width"), written("height")];
   const bleed = lengthInches(/^"([^"]+)"$/.exec(value(page, "bleed") ?? "")?.[1] ?? "") ?? 0;
-  return (width ?? NAMED.A5) + 2 * bleed;
+  return [(width ?? NAMED.A5[0]) + 2 * bleed, (height ?? NAMED.A5[1]) + 2 * bleed];
 };
+
+/** The width of the PDF's page in inches: the trim size and the bleed on both sides; A5 when not written. */
+export const pageInches = (styleToml: string): number => pageSize(styleToml)[0];
+
+/** The height of the PDF's page in inches, as pageInches; the page frames take their size from it (docs/adr/0187). */
+export const pageHeightInches = (styleToml: string): number => pageSize(styleToml)[1];
 
 export const pdfPreviewInput = (project: string, manifest: string, style: string) => ({
   paths: manifestChapters(manifest).map((path) => `${project}/${path}`),
   vertical: readGrid(style).vertical,
   inches: pageInches(style),
+  height: pageHeightInches(style),
 });
 
 export type DpiInput = {

@@ -8,6 +8,7 @@ mod assistant_project;
 mod assistant_trial;
 mod chapter_export;
 mod connectors;
+mod crash;
 mod dropcopy;
 mod font_import;
 mod font_specimens;
@@ -2531,7 +2532,7 @@ fn bundled_version(name: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run_app() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("suppress-context-menu")
@@ -2563,6 +2564,11 @@ pub fn run_app() {
         .manage(tab_ipc::Registry::default())
         .manage(plugin_approval::Registry::default())
         .manage(Downloading::default())
+        .manage(crash::Crashed::default());
+    // a webview whose content process ended is logged and reloaded, and is told so (docs/adr/0187)
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.on_web_content_process_terminate(crash::on_terminate);
+    builder
         .menu(menu)
         .on_menu_event(|app, e| {
             if e.id() == "quit" {
@@ -2644,6 +2650,7 @@ pub fn run_app() {
             pasteboard_state,
             paste_files,
             drag_out,
+            crash::webview_crashed,
             tab_ipc::tab_ipc_open,
             tab_ipc::tab_ipc_grant,
             tab_ipc::tab_ipc_read_text,
