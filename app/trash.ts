@@ -11,9 +11,11 @@ export type Entry = {
   /** Milliseconds since the epoch. */
   deletedAt: number;
   workspace: string;
-  kind: "sheet" | "folder" | "project";
+  kind: "sheet" | "folder" | "project" | "asset";
   chapters: { project: string; removed: RemovedChapter[] } | null;
   notes: { root: string; removed: Meta } | null;
+  /** A shared library asset (Aleph ADR 0173): Rust moves it back into `library`. */
+  asset?: { library: string; relative: string; name: string };
 };
 
 export const KEEP_DAYS = 30;
@@ -47,6 +49,12 @@ export const parseEntry = (text: string): Entry | null => {
     return null;
   }
   if (!r || typeof r !== "object" || !isStr(r.id) || !isStr(r.original) || typeof r.deletedAt !== "number" || !isStr(r.workspace)) return null;
+  if (r.kind === "asset") {
+    const a = r.asset;
+    if (!a || !isStr(a.library) || !isStr(a.relative) || !isStr(a.name)) return null;
+    const asset = { library: a.library, relative: a.relative, name: a.name };
+    return { id: r.id, original: r.original, deletedAt: r.deletedAt, workspace: r.workspace, kind: "asset", chapters: null, notes: null, asset };
+  }
   const kind = r.kind === "folder" || r.kind === "project" ? r.kind : "sheet";
   const chapters = r.chapters && isStr(r.chapters.project) && Array.isArray(r.chapters.removed) ? r.chapters : null;
   const notes = r.notes && isStr(r.notes.root) && r.notes.removed && typeof r.notes.removed === "object" ? r.notes : null;

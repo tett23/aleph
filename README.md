@@ -71,6 +71,8 @@ Select an imported font under “取り込み” to preview it with Sofel in the
 
 Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
 
+To remove an asset from the shared library, right-click its row in the Library and choose “ゴミ箱に移す”. Only that row is moved, together with the license documents or recipe kept in its folder. Projects that use the asset may no longer find it. Choose “戻す” in the notification or in the sidebar’s trash to put it back in the same place. If the shared library has changed or the place is taken, Aleph tells you why and keeps the item in the trash. A template whose sheets are open stays until you close their tabs. [ADR 0173](docs/adr/0173-trash-shared-assets-from-the-library.md)
+
 With page refresh on save enabled, ⌘S refreshes the PDF preview immediately when the saved content changes. Autosave waits for five seconds of idle time and skips rendering if the pages already match.
 
 Changes to a project's Emet files or its root `manifest.toml` and `style.toml` refresh its text and page previews. Aleph also picks up changes saved by another editor, even when the changed file is closed in Aleph. Page refresh follows the same setting and waits for the end of the idle period on external changes.

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub mod templates;
 #[cfg(test)]
 mod tests;
+pub mod trash;
 
 type Result<T> = std::result::Result<T, String>;
 

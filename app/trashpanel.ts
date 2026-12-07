@@ -16,6 +16,7 @@ import { basename, dirname, rel, underRoot } from "./path.ts";
 import { entryId, expired, parseEntry, removeNotes, restoreNotes, type Entry } from "./trash.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { reloadTree, treeEntries, treeMenus } from "./ui/tree.ts";
+import { restoreLibraryAsset } from "./library-trash-restore.ts";
 import { flatten, projectOf, workspaceOf } from "./workspace.ts";
 
 const fs = { exists: api.exists, readBytes: api.readBytes, readText: api.readText, writeText: api.writeText, copyFile: api.copyFile, listDir: api.listDir };
@@ -141,7 +142,18 @@ export const restore = async (ctx: Ctx, entry: Entry) => {
 
 const purge = async (entry: Entry) => api.removePath(`${await api.trashDir()}/${entry.id}`);
 
-const KIND = { sheet: "シート", folder: "フォルダ", project: "プロジェクト" };
+const KIND = { sheet: "シート", folder: "フォルダ", project: "プロジェクト", asset: "共有アセット" };
+
+/** A shared asset goes back through Rust (Aleph ADR 0173); a refusal is told and the entry stays. */
+const restoreEntry = async (ctx: Ctx, entry: Entry) => {
+  if (entry.kind !== "asset") return restore(ctx, entry);
+  try {
+    await restoreLibraryAsset(entry.id);
+    ctx.refresh(["sidebar"]);
+  } catch (error) {
+    ctx.notify({ message: String(error), level: "error", sticky: true });
+  }
+};
 
 const draw = async (el: HTMLElement, ctx: Ctx) => {
   const list = await listEntries();
@@ -150,11 +162,12 @@ const draw = async (el: HTMLElement, ctx: Ctx) => {
     const w = workspaceOf(p, ws);
     return w ? rel(w, p) : p;
   };
+  const place = (e: Entry) => (e.asset ? `共有ライブラリ/${e.asset.relative}` : where(e.original));
   el.innerHTML = `<div class="trash"><div class="sec"><h5>ゴミ箱${list.length ? `<span class="btn small" data-trash-empty>空にする</span>` : ""}</h5>${
     list
       .map(
         (e) =>
-          `<div class="te" data-te="${esc(e.id)}"><span class="ttl">${esc(basename(e.original))}<small>${KIND[e.kind]}・${esc(where(e.original))}・${new Date(e.deletedAt).toLocaleString("ja-JP")}</small></span><span class="iconbtn" data-te-restore title="戻す">${icon(
+          `<div class="te" data-te="${esc(e.id)}"><span class="ttl">${esc(basename(e.original))}<small>${KIND[e.kind]}・${esc(place(e))}・${new Date(e.deletedAt).toLocaleString("ja-JP")}</small></span><span class="iconbtn" data-te-restore title="戻す">${icon(
             "undo-2",
             13,
           )}</span><span class="iconbtn" data-te-purge title="完全に消す">${icon("x", 13)}</span></div>`,
@@ -186,7 +199,7 @@ export const mountTrash = (ctx: Ctx) => {
         const id = t.closest<HTMLElement>("[data-te]")?.dataset.te;
         const entry = list.find((x) => x.id === id);
         if (!entry) return;
-        if (t.closest("[data-te-restore]")) await restore(ctx, entry);
+        if (t.closest("[data-te-restore]")) await restoreEntry(ctx, entry);
         else if (t.closest("[data-te-purge]")) {
           if (!(await confirmDialog(`${basename(entry.original)} を完全に消しますか。元に戻せません`, "完全に消す"))) return;
           await purge(entry);
