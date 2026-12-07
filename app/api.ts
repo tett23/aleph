@@ -48,6 +48,8 @@ export const api = {
   configSave: (json: string) => invoke<void>("config_save", { json }),
   listTree: (root: string, options?: { showHidden: boolean; showIgnored: boolean }) => invoke<Entry[]>("list_tree", { root, showHidden: options?.showHidden ?? false, showIgnored: options?.showIgnored ?? true }),
   readText: (path: string) => invoke<string>("read_text", { path }),
+  /** The heading a row of the tree shows, read from the head of a gm or md sheet (docs/adr/0186). */
+  treeTitle: (path: string) => invoke<string | null>("tree_title", { path }),
   parseMarkdown: (text: string) => invoke<Block[]>("parse_markdown", { text }),
   parseMarkdownTable: (rows: string[]) => invoke<{ head: Inline[][]; body: Inline[][][]; aligns: ("left" | "center" | "right" | null)[] }>("parse_markdown_table", { rows }),
   countMarkdown: (text: string) => invoke<string[]>("count_markdown", { text }),
@@ -83,6 +85,8 @@ export const api = {
   writeBytes: (path: string, bytes: Uint8Array) => invoke<void>("write_bytes", bytes, { headers: { path: encodeURIComponent(path) } }),
   listDir: (path: string) => invoke<string[]>("list_dir", { path }),
   tempDir: (name: string) => invoke<string>("temp_dir", { name }),
+  /** Whether this window's webview was reloaded after its content process ended; asked once at start (docs/adr/0187). */
+  webviewCrashed: () => invoke<boolean>("webview_crashed"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),

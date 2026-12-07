@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "label": "main", "title": "Aleph", "width": 1500, "height": 950, "minWidth": 900, "minHeight": 600, "titleBarStyle": "Overlay", "hiddenTitle": true }
+      { "label": "main", "title": "Aleph", "width": 1500, "height": 950, "minWidth": 900, "minHeight": 600, "titleBarStyle": "Overlay", "hiddenTitle": true, "trafficLightPosition": { "x": 13, "y": 22 } }
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-xmdittongS+lgQ6qR4IESu+Ia+/Slqs6z7PAoc/fJDk=' 'sha256-NhcOVyJGo7rkfEOzF9XvNIEKCBbXjAwBlJltqQQxrZE='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; frame-src blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'",

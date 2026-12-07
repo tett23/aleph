@@ -10,7 +10,7 @@ import { markdownHook } from "../preview/render.ts";
 import { allDocs, type Doc, shownDoc } from "../store.ts";
 import { canVertical, PROSE } from "../toolbar.ts";
 import { canvasEnabled, useCanvasTrial } from "./canvas-trial/availability.ts";
-import { mountPanes } from "./panes.ts";
+import { mountPanes, refreshFormatToolbars } from "./panes.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { charsOf } from "./sizing.ts";
@@ -115,6 +115,7 @@ export const mountEditors = (ctx: Ctx) => {
       item("コードの文字サイズ", "toml、emet などのエディタ（既定 13 px）", `<input class="field num" type="number" min="9" max="28" data-num="codeFontSize" value="${c.config.codeFontSize}"> px`) +
       item("行間", "文字の大きさに対する行の高さ（既定 1.75）", `<input class="field num" type="number" step="0.05" min="1" max="3" data-num="lineHeight" value="${c.config.lineHeight}">`) +
       item("不可視文字を表示", "半角スペース ·、全角スペース □、タブ →、改行 ↵。ゼロ幅の文字などはいつも表示する", toggle("showInvisibles", c.config.showInvisibles)) +
+      item("書式のツールバー", "Golem のシートを映すペインの上に、ルビ、圏点、揃えなどの記法を差し込むボタンの列を出す", toggle("formatToolbar", c.config.formatToolbar)) +
       item(
         "Markdown の改行",
         "プレビューで、段落の中の改行をそのまま改行にするか、空行で段落を分けるか（CommonMark。行末の空白 2 つか \\ で改行）",
@@ -133,6 +134,12 @@ export const mountEditors = (ctx: Ctx) => {
         return true;
       }
       const k = el.closest<HTMLElement>("[data-toggle]")?.dataset.toggle;
+      if (k === "formatToolbar") {
+        c.config.formatToolbar = !c.config.formatToolbar;
+        await c.saveConfig();
+        refreshFormatToolbars();
+        return true;
+      }
       if (k !== "showInvisibles") return false;
       c.config.showInvisibles = !c.config.showInvisibles;
       await c.saveConfig();

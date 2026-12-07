@@ -22,6 +22,7 @@ fn adr0105_a1_i1_i3_repository_lifecycle_requires_identity_before_staging() {
         .unwrap();
     let first = commit(&repo, &dir, &identity, "First", false)
         .unwrap()
+        .commit
         .unwrap();
     assert!(!first.id.is_empty());
     assert_eq!(
@@ -297,7 +298,10 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
             scope: None
         })
         .unwrap(),
-        Response::Commit(Some(_))
+        Response::Commit(CommitOutcome {
+            commit: Some(_),
+            ..
+        })
     ));
     let first = repo.head().unwrap().peel_to_commit().unwrap();
     assert_eq!(first.author().name().unwrap(), "Author");
@@ -310,7 +314,10 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
             scope: None
         })
         .unwrap(),
-        Response::Commit(Some(_))
+        Response::Commit(CommitOutcome {
+            commit: Some(_),
+            ..
+        })
     ));
     assert!(
         matches!(run(Operation::History).unwrap(), Response::History(entries) if entries.len() == 2)
@@ -478,6 +485,7 @@ fn adr0104_i1_head_text_has_the_same_meaning_from_the_root_and_a_subdirectory() 
         .unwrap();
     assert!(commit(&repo, &root, &identity, "Baseline", false)
         .unwrap()
+        .commit
         .is_some());
     std::fs::write(subdirectory.join("章.md"), "作業ツリーの版").unwrap();
 
@@ -534,8 +542,19 @@ fn adr0105_i2_two_workspaces_of_one_repository_serialize_commits() {
     });
     assert!(matches!(
         (first, second),
-        (Response::Commit(Some(_)), Response::Commit(None))
-            | (Response::Commit(None), Response::Commit(Some(_)))
+        (
+            Response::Commit(CommitOutcome {
+                commit: Some(_),
+                ..
+            }),
+            Response::Commit(CommitOutcome { commit: None, .. })
+        ) | (
+            Response::Commit(CommitOutcome { commit: None, .. }),
+            Response::Commit(CommitOutcome {
+                commit: Some(_),
+                ..
+            })
+        )
     ));
     assert_eq!(history(&repo).unwrap().len(), 1);
 }
@@ -608,5 +627,131 @@ fn adr0189_i3_a_stopped_git_task_carries_the_url_to_report() {
         error.message.ends_with("（task panicked）"),
         "{}",
         error.message
+    );
+}
+
+fn adr0185_repository(name: &str) -> (PathBuf, Repository, git2::Config) {
+    let dir = testdir::fresh(name).canonicalize().unwrap();
+    let repo = initialize(&dir).unwrap();
+    let mut config = repo.config().unwrap();
+    config.set_str("user.name", "Fixture").unwrap();
+    config
+        .set_str("user.email", "fixture@example.test")
+        .unwrap();
+    (dir, repo, config)
+}
+
+fn adr0185_index_paths(repo: &Repository) -> Vec<String> {
+    let mut paths: Vec<String> = repo
+        .index()
+        .unwrap()
+        .iter()
+        .map(|entry| String::from_utf8(entry.path).unwrap())
+        .collect();
+    paths.sort();
+    paths
+}
+
+fn adr0185_nested(dir: &Path, name: &str) {
+    std::fs::create_dir(dir.join(name)).unwrap();
+    Repository::init(dir.join(name)).unwrap();
+    std::fs::write(dir.join(name).join("inner.gm"), "中\n").unwrap();
+}
+
+#[test]
+fn adr0185_i1_i2_i5_nested_repositories_are_skipped_and_the_rest_staged() {
+    let (dir, repo, config) = adr0185_repository("adr0185-nested");
+    adr0185_nested(&dir, "v-is-for-virtual");
+    std::fs::create_dir(dir.join("empty")).unwrap();
+    std::fs::write(dir.join(".gitignore"), "ignored/\n").unwrap();
+    adr0185_nested(&dir, "ignored");
+    std::fs::create_dir(dir.join("plain")).unwrap();
+    std::fs::write(dir.join("plain/a.gm"), "a\n").unwrap();
+    std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
+
+    let outcome = commit(&repo, &dir, &config, "With nested", false).unwrap();
+    assert!(outcome.commit.is_some());
+    assert_eq!(outcome.skipped, vec!["v-is-for-virtual/".to_owned()]);
+    let paths = adr0185_index_paths(&repo);
+    assert_eq!(paths, vec![".gitignore", "plain/a.gm", "章.gm"]);
+    assert!(paths.iter().all(|path| !path.ends_with('/')));
+}
+
+#[test]
+fn adr0185_i1_i2_two_nested_repositories_are_both_reported() {
+    let (dir, repo, config) = adr0185_repository("adr0185-two");
+    adr0185_nested(&dir, "a-nested");
+    adr0185_nested(&dir, "b-nested");
+    std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
+
+    let outcome = commit(&repo, &dir, &config, "Two nested", false).unwrap();
+    assert!(outcome.commit.is_some());
+    let mut skipped = outcome.skipped;
+    skipped.sort();
+    assert_eq!(skipped, vec!["a-nested/", "b-nested/"]);
+    assert_eq!(adr0185_index_paths(&repo), vec!["章.gm"]);
+}
+
+#[test]
+fn adr0185_i1_only_nested_repository_makes_no_commit_but_reports_it() {
+    let (dir, repo, config) = adr0185_repository("adr0185-only");
+    std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
+    commit(&repo, &dir, &config, "Base", false).unwrap();
+    adr0185_nested(&dir, "v-is-for-virtual");
+
+    let outcome = commit(&repo, &dir, &config, "Only nested", false).unwrap();
+    assert!(outcome.commit.is_none());
+    assert_eq!(outcome.skipped, vec!["v-is-for-virtual/".to_owned()]);
+    assert_eq!(history(&repo).unwrap().len(), 1);
+    assert_eq!(adr0185_index_paths(&repo), vec!["章.gm"]);
+}
+
+#[test]
+fn adr0185_i2_automatic_commit_skips_nested_repository() {
+    let (dir, repo, config) = adr0185_repository("adr0185-automatic");
+    adr0185_nested(&dir, "v-is-for-virtual");
+    std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
+
+    let outcome = commit(&repo, &dir, &config, "Autosave 2026-12-07", true).unwrap();
+    assert!(outcome.commit.is_some());
+    assert_eq!(outcome.skipped, vec!["v-is-for-virtual/".to_owned()]);
+    assert_eq!(adr0185_index_paths(&repo), vec!["章.gm"]);
+}
+
+#[test]
+fn adr0185_i2_without_nested_repositories_nothing_is_skipped() {
+    let (dir, repo, config) = adr0185_repository("adr0185-none");
+    std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
+    let outcome = commit(&repo, &dir, &config, "Plain", false).unwrap();
+    assert!(outcome.commit.is_some());
+    assert!(outcome.skipped.is_empty());
+}
+
+#[test]
+fn adr0185_i1_operation_reports_skipped_paths_relative_to_the_workspace() {
+    let (dir, _repo, _config) = adr0185_repository("adr0185-operation");
+    let workspace = dir.join("book");
+    std::fs::create_dir(&workspace).unwrap();
+    adr0185_nested(&workspace, "v-is-for-virtual");
+    std::fs::write(workspace.join("章.gm"), "本文\n").unwrap();
+    let reach = guard::Reach {
+        roots: vec![workspace.clone()],
+        ..Default::default()
+    };
+    let response = operate(
+        &reach,
+        &workspace,
+        Operation::Commit {
+            message: "Scoped".into(),
+            automatic: false,
+            scope: None,
+        },
+    )
+    .unwrap();
+    let response = serde_json::to_value(response).unwrap();
+    assert!(response["commit"]["id"].is_string());
+    assert_eq!(
+        response["skipped"],
+        serde_json::json!(["v-is-for-virtual/"])
     );
 }

@@ -36,6 +36,7 @@
 | ほかの操作 | More actions | ツールバーの「…」のメニュー | 「ほかの操作」 | `data-toolbar="more-actions"` | `data-tb="more"` | 「ツールバーのメニュー」 |
 | エディタの領域 | Editor area | 中央の列の、ツールバーの下の区画。ペインを並べる | (無し) | `.editor-area`、`ctx.view.editorArea` | `.main-pane`、`ctx.view.main` | (無し) |
 | ペイン | Pane | エディタの領域を左右に分けた一つ。タブの並びを持つ ([ADR 0024](adr/0024-tabs-and-split.md)) | (無し) | `.pane` | `.epane` | (無し) |
+| 書式のツールバー | Formatting toolbar | Golem のシート (`.gm`) を映すペインの上の一列。押すと、ルビ、圏点、揃えなどの Golem の記法を差し込む ([ADR 0191](adr/0191-editor-formatting-toolbar.md)) | (無し) | `.format-toolbar`、`data-format`、`format.*` | (無し) | (無し) |
 | タブ | Tab | ペインの中の、開いたもの (シート、まとめて開いた章、プロット、プレビュー) の一つ | (無し) | `.tab` | (無し) | (無し) |
 | プレビューのタブ | Preview tab | ペインのタブの一つ。映すタブのシートの、本文、ページ、図を出す | 「プレビュー」 | `Tab.preview`、`ctx.view.previewTab`、型 `PreviewMode` | `.preview-area`、`ctx.view.previewArea` | 「プレビューの領域」 |
 | 映すタブ | Followed tab | プレビューのタブが映す、シートを持つタブ | (無し) | `followed`、`shown` | (無し) | (無し) |

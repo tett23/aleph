@@ -42,6 +42,7 @@ Inside a project, New Sheet registers Golem documents as chapters.
 
 To reorder projects in the same folder, right-click a project and choose “一つ上へ” (move up) or “一つ下へ” (move down). Aleph remembers the order for each workspace.
 The file tree shows chapters in their actual folders. The settings can show hidden files or hide files matched by `.gitignore`.
+When you launch Aleph or switch workspaces, the window appears without waiting for the file tree. If reading the tree takes longer than half a second, the tree shows “読み込んでいます…” (loading). Rows show file names first and switch to the headings of Golem and Markdown documents as they are read. [ADR 0186](docs/adr/0186-open-large-workspaces-without-waiting.md)
 Right-click a Golem document to add it to or remove it from the project chapters. Selected Golem documents can be exported as one file in tree order.
 
 Right-click menus stay within the window, including when you open them near an edge. If the items do not all fit, scroll within the menu to reach the rest.
@@ -78,6 +79,10 @@ Scroll inside a PDF or image tab when its contents extend below the visible area
 The text and page previews keep your scroll position when the same content target refreshes, both in the tab and in a separate window. The position is measured in pixels from the reading start.
 If the preview shows an error message in place of the content, drag to select the message and press ⌘C to copy it.
 
+The page preview loads only the pages in view and the two pages before and after them, and unloads pages that are ten or more pages away, so long manuscripts stay light. While a page is loading it shows as a blank page of the right size, so the scroll position does not jump. If a page outside the view cannot be loaded, that page says so and the others stay. [ADR 0187](docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md)
+
+On macOS, if a window's web view stops (for example, under the memory load of a very long page preview), Aleph reloads that window and shows one error notification in it. Unsaved changes may go back to the last autosave.
+
 Select text and press ⌘C to copy individual passages from Problems, the text preview, or an assistant response. The copy buttons copy the filtered Problems list, the displayed preview text, or a single assistant response as plain text.
 
 The writing checks for `.gm`, `.md`, and `.txt` skip absolute HTTP and HTTPS URLs with a host, including URLs enclosed in angle brackets.
@@ -87,6 +92,7 @@ After a manual build, click the build status to read its command and output. The
 The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
 
 Press the error, warning or other count beside the “問題” (Problems) tab in the bottom panel to show only diagnostics of that severity; press the same count again to show them all.
+A problem row that has a Golem diagnostic code starts with ▸; press it to show `golem explain` for that code under the row, and press ▾ to hide it again.
 
 Closing a notification that stays on screen marks it as seen and updates the unread count on the “通知” (Notifications) tab in the bottom panel.
 This also works in separate page preview and plot windows.
@@ -113,6 +119,8 @@ In the settings, each of the Golem, shem, ktav, and Sofel rows has “選択” 
 Choose the app's appearance under “一般” (General) → “外観” (Appearance) in the settings: “OS に合わせる” (match the OS, the default), “ライト” (light), or “ダーク” (dark). Light and dark stay fixed when the OS appearance changes. The saved choice applies to the main window and to the separate text preview, page preview, and plot windows. Windows opened later use it too, and it is kept after a restart. It changes only the app's colors, not the manuscript, the typesetting colors, or exported PDFs.
 
 In the text editor, press Escape or Control-E to dismiss suggestions. With suggestions closed, Control-E moves to the end of the logical line. Each shortcut’s context can be changed in the key binding settings.
+
+Above a pane that shows a Golem sheet, the formatting toolbar inserts Golem's notation: ruby, emphasis dots (kenten), strong, bold, tate-chu-yoko, paragraph alignment, and character styles from the project's `style.toml`. Each item wraps the selected text, or inserts an empty frame at the caret, as one undoable step. Alignment wraps the paragraphs in a fenced `@style … align="…"`, and “揃えを外す” (remove alignment) takes that wrapper off. Strikethrough and underline are character styles; when `style.toml` has none, the toolbar offers to add one and changes `style.toml` only after you confirm. Hide the toolbar under Settings → Editor, and bind keys to the `format.*` commands in the key binding settings. [ADR 0191](docs/adr/0191-editor-formatting-toolbar.md)
 
 Open sheets in the same project share one Golem language server for editing. Aleph waits for the old process to exit before starting its replacement. [ADR 0177](docs/adr/0177-prevent-duplicate-golem-language-servers.md)
 

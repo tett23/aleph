@@ -19,7 +19,7 @@ import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
 import { golem, shem } from "../tools.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS } from "../workspace.ts";
-import { autoDpi, pageInches, pdfPreviewInput, type DpiInput } from "./pages.ts";
+import { autoDpi, pageHeightInches, pageInches, pdfPreviewInput, type DpiInput } from "./pages.ts";
 import { createPageSaves } from "./page-saves.ts";
 import { createWaiter } from "./wait.ts";
 import { withBuildDir } from "../buildlock.ts";
@@ -41,6 +41,7 @@ import {
   saveZoom,
   zoomByClick,
   zoomControls,
+  type PageSize,
 } from "./render.ts";
 import { readChapterXhtml, xhtmlPath } from "./xhtml.ts";
 import { chapterBody } from "./xhtmldom.ts";
@@ -59,7 +60,7 @@ const htmlBuilds = new Map<string, HtmlBuild>();
 export type Pages = { pdf: string; pngs: string[]; dpi: number; ok: boolean; log: string };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; error?: string };
-export type PagesNotice = PreviewNotice & { pages?: Pages & { inches: number }; error?: string };
+export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string };
 const pages = new Map<string, PagesNotice>();
 const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; slot: number; target: PreviewTarget }>();
 export type PagesWant = { project: string; workspace: string; viewport: Omit<DpiInput, "inches" | "fixed"> };
@@ -211,6 +212,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       const prior = lastGoodPages.get(project);
       let pdf = redraw ? prior?.pages.pdf : undefined;
       let inches = prior?.pages.inches ?? pageInches("");
+      let height = prior?.pages.height ?? pageHeightInches("");
       if (prior && (pdf || (onlyChanged && !inputs.changed()))) {
         target.paths = prior.target.paths;
         target.vertical = prior.target.vertical;
@@ -229,6 +231,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         target.paths = metadata.paths;
         target.vertical = metadata.vertical;
         inches = metadata.inches;
+        height = metadata.height;
         notify({});
         snapshot = inputs.snapshot();
         const o = await golem(ctx, project, ["build", "--target", "pdf"]);
@@ -245,7 +248,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       const result = await rasterize(ctx, project, pdf, dpi ?? auto, slot);
       if (!result.ok) throw new Error(result.log || "ページ画像がありません");
       if (!current()) return;
-      const rendered = { ...result, inches };
+      const rendered = { ...result, inches, height };
       lastGoodPages.set(project, { pages: rendered, slot, target: { ...target } });
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
@@ -445,7 +448,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   }
   updateTab(tab, target, JSON.stringify([notice.generation, notice.error, !!data]), notice.error || data ? async () => {
     if (notice.error) throw new Error(notice.error);
-    return preparePages(body, data!.pngs, () => zoom);
+    return preparePages(body, data!.pngs, () => zoom, data!);
   } : undefined, head);
   if (!body.firstElementChild) renderHint(body, "組んでいます…");
 };

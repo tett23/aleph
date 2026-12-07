@@ -1,6 +1,6 @@
 # ADR 0187: ページのプレビューを見える範囲だけ読み、WebView の落ちたことを知らせて戻す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

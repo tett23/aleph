@@ -7,6 +7,8 @@ export type GitRepository = {
 export type GitStatus = { xy: string; path: string; from?: string | null };
 export type GitHead = { kind: "notRepository" | "unborn" | "missing" } | { kind: "text"; text: string };
 export type GitCommit = { id: string; summary: string };
+/** A commit, if one was made, and the nested repositories left out of it (docs/adr/0185). */
+export type GitCommitOutcome = { commit: GitCommit | null; skipped: string[] };
 export type GitDiffSpan = { kind: "same" | "removed" | "added"; text: string };
 export type GitDiff = {
   body: "lines" | "binary" | "folder" | "empty";
@@ -36,7 +38,7 @@ type Operations = {
   initialize: [NoInput, GitRepository];
   identity: [NoInput, GitIdentity | null];
   saveIdentity: [IdentityInput, GitIdentity];
-  commit: [{ message: string; automatic: boolean; scope?: "workspace" | "repository" }, GitCommit | null];
+  commit: [{ message: string; automatic: boolean; scope?: "workspace" | "repository" }, GitCommitOutcome];
   push: [{ credentials?: GitCredentials }, null];
   pull: [{ credentials?: GitCredentials }, null];
 };
