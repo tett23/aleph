@@ -1,6 +1,6 @@
 # ADR 0121: ローカルアシスタントの起動時に Golem のマニュアルを読み込む
 
-Status: accepted
+Status: superseded [{"part":"ローカルアシスタントの起動 の、ローカルを準備ボタンによる起動","by":["docs/adr/0176-start-local-llm-on-demand-and-stop-when-idle.md"]}]
 
 ## 文脈
 
