@@ -101,6 +101,45 @@ export function createCatalogSpecimenLoader(fetch: (id: string) => Promise<Speci
   };
 }
 
+// ADR 0171: the size of the shared library's specimen cache, in the 共有アセット header.
+export function formatCacheSize(bytes: number) {
+  if (bytes < 1024) return `${bytes.toLocaleString("en-US")} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value.toFixed(1)} ${units[unit]}`;
+}
+
+export function createSpecimenCacheControl(
+  actions: {size: () => Promise<number>; clear: () => Promise<number>},
+  view: {text: (value: string) => void; busy: (value: boolean) => void},
+) {
+  let sequence = 0;
+  const show = (request: number, bytes: number) => {
+    if (request === sequence) view.text(`見本のキャッシュ ${formatCacheSize(bytes)}`);
+  };
+  const fail = (request: number, error: unknown) => {
+    if (request === sequence) view.text(`見本のキャッシュの容量を読めません。 ${String(error)}`);
+  };
+  return {
+    async refresh() {
+      const request = ++sequence;
+      try { show(request, await actions.size()); } catch (error) { fail(request, error); }
+    },
+    async clear() {
+      const request = ++sequence;
+      view.busy(true);
+      view.text("見本のキャッシュを削除しています…");
+      try { show(request, await actions.clear()); } catch (error) { fail(request, error); }
+      finally { view.busy(false); }
+    },
+  };
+}
+
 // The detail specimen waits for typing and IME conversion to settle (ADR 0166).
 export const catalogSampleDelayMs = 1000;
 

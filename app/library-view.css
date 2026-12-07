@@ -32,8 +32,11 @@
   flex: 1 1 180px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--text-2); user-select: text;
 }
+.resource-library-cache { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: -4px 0 8px; }
+.resource-library-cache[hidden] { display: none; }
+.resource-library-cache [data-ktav-cache-size] { flex: 1 1 180px; min-width: 0; color: var(--text-2); }
 .resource-library select,.resource-library input[type=search],
-.resource-library :is(.resource-library-folder,.resource-library-filters,.resource-library-toolbar,.ktav-search) button {
+.resource-library :is(.resource-library-cache,.resource-library-folder,.resource-library-filters,.resource-library-toolbar,.ktav-search) button {
   appearance: none; box-sizing: border-box; height: var(--library-control-height);
 }
 .resource-library select {
