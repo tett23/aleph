@@ -115,6 +115,8 @@ Choose the app's appearance under “一般” (General) → “外観” (Appea
 
 In the text editor, press Escape or Control-E to dismiss suggestions. With suggestions closed, Control-E moves to the end of the logical line. Each shortcut’s context can be changed in the key binding settings.
 
+Above a pane that shows a Golem sheet, the formatting toolbar inserts Golem's notation: ruby, emphasis dots (kenten), strong, bold, tate-chu-yoko, paragraph alignment, and character styles from the project's `style.toml`. Each item wraps the selected text, or inserts an empty frame at the caret, as one undoable step. Alignment wraps the paragraphs in a fenced `@style … align="…"`, and “揃えを外す” (remove alignment) takes that wrapper off. Strikethrough and underline are character styles; when `style.toml` has none, the toolbar offers to add one and changes `style.toml` only after you confirm. Hide the toolbar under Settings → Editor, and bind keys to the `format.*` commands in the key binding settings. [ADR 0191](docs/adr/0191-editor-formatting-toolbar.md)
+
 Open sheets in the same project share one Golem language server for editing. Aleph waits for the old process to exit before starting its replacement. [ADR 0177](docs/adr/0177-prevent-duplicate-golem-language-servers.md)
 
 In a Golem manuscript or an Emet file, right-click a command or selection to show the edits offered by Golem LSP. Press Shift+F10 to open the menu at the caret. Where Golem supports the operation, you can go to a definition or type definition, show references, or rename a symbol. Hover over a name to see the type or kind reported by Golem.
