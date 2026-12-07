@@ -1,6 +1,6 @@
 # ADR 0188: ウインドウのボタンの位置を決め、ツールバーと重ねない
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

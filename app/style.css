@@ -22,6 +22,10 @@
   --body: "Hiragino Mincho ProN", "Yu Mincho", serif;
   --mono: "SF Mono", Menlo, "Hiragino Sans", monospace;
   --paper: #fffefb;
+  /* the window buttons' right end (x) and bottom (y) at trafficLightPosition { x: 13, y: 22 } in
+     src-tauri/tauri.conf.json, measured on macOS 27 (docs/adr/0188) */
+  --window-buttons-end: 73px;
+  --window-buttons-bottom: 27px;
   color-scheme: light;
 }
 body.theme-dark {
@@ -63,7 +67,7 @@ input.field:focus, textarea.field:focus { border-color: var(--text-2); }
 #app { display: flex; height: 100vh; }
 .drag { -webkit-app-region: drag; }
 /* ribbon */
-.ribbon { width: 44px; background: var(--bg-2); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: 40px 0 10px; gap: 4px; }
+.ribbon { width: 44px; background: var(--bg-2); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: calc(var(--window-buttons-bottom) + 8px) 0 10px; gap: 4px; }
 .ribbon .grow { flex: 1; }
 /* the ribbon's three states (docs/adr/0098): enabled items in the text's color whether selected or not; the
    selected one adds a colorless background and a bar at the ribbon's edge; only a disabled one is faint, without the hover */
@@ -131,8 +135,11 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 /* center */
 .center { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
 .toolbar { height: 40px; display: flex; align-items: center; padding: 0 10px; gap: 8px; color: var(--text-2); flex: none; }
-/* with the sidebar closed, the toolbar starts past the window buttons (ribbon 45px + buttons to 66px) */
-.sidebar.hidden + .center .toolbar { padding-left: 34px; }
+/* with the sidebar closed, the toolbar starts 8px past the window buttons, less the ribbon's 45px (docs/adr/0188) */
+.sidebar.hidden + .center .toolbar { padding-left: calc(var(--window-buttons-end) + 8px - 45px); }
+/* in fullscreen there are no window buttons (docs/adr/0188) */
+:root.fullscreen .ribbon { padding-top: 10px; }
+:root.fullscreen .sidebar.hidden + .center .toolbar { padding-left: 10px; }
 .toolbar .title { flex: 1; text-align: center; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar .title small { color: var(--faint); margin-left: 6px; }
 .toolbar .title .dirty { color: var(--faint); }
