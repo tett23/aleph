@@ -7,6 +7,7 @@ import { showContextMenu } from "../ui/context-menu.ts";
 // Nor does the diff tab: the diff tab's module reads and draws them (docs/adr/0088).
 import { addCommands } from "../commands.ts";
 import { notifyError } from "../ui/notices.ts";
+import { detachKind } from "../tab-window-model.ts";
 import type { At, Ctx } from "../ctx.ts";
 import type { Editor } from "../ed/editor.ts";
 import { esc } from "../esc.ts";
@@ -348,6 +349,8 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
           ctx.store.dispatch({ type: "selectTab", ...found });
           ctx.store.dispatch({ type: "split" });
         } }] : []),
+        // the tab right-clicked, by its id: closed meanwhile, nothing moves (docs/adr/0175)
+        ...(detachKind(t) ? [{ label: "別ウィンドウで開く", run: () => ctx.view.moveTabToWindow?.(t.id) }] : []),
         ...(path ? revealItems(path, x => void api.revealPath(x).catch(err => notifyError(String(err))), icon("folder", 14)) : []),
       ]);
     });

@@ -14,6 +14,7 @@ import { setUiState, windowUiState } from "../uistate.ts";
 import { createPlotGate, plotTarget } from "./availability.ts";
 import { parsePlot, type PlotRow } from "./data.ts";
 import { mountPlot, type PlotView } from "./view.ts";
+import { joinTabWindow } from "../tab-window.ts";
 
 const cache = new Map<string, PlotRow[]>();
 
@@ -101,7 +102,8 @@ export const mountPlotFeature = (ctx: Ctx) => {
 };
 
 /** The plot's own window (index.html?view=plot&project=…). */
-export const startPlotWindow = async (project: string) => {
+/** `session`: the plot tab moved here (docs/adr/0175); the window can give it back. */
+export const startPlotWindow = async (project: string, session = "") => {
   const config = normalize(JSON.parse(await api.configLoad().catch(() => "{}")));
   applyTheme(config);
   mountAppearance(config);
@@ -125,4 +127,6 @@ export const startPlotWindow = async (project: string) => {
     if (project === e.payload.from || project.startsWith(`${e.payload.from}/`)) await v.flush();
     await emit("aleph:plot-flushed", { request: e.payload.request, label: me });
   });
+  // the edits are written before the plot goes back to its tab
+  if (session) await joinTabWindow(session, async () => (await v.flush(), { kind: "plot", project }));
 };

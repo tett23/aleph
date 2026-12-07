@@ -103,6 +103,10 @@ export type Action =
   | { type: "showFontSpecimen"; font: FontSpecimen }
   | { type: "showLibrary"; location?: { pane: number; index: number } }
   | { type: "hideLibrary" }
+  /** A tab moved to a window of its own, once the window is ready (docs/adr/0175); its pane stays even when emptied. */
+  | { type: "detachTab"; id: number }
+  /** A tab back from its window: at its place, or in the current pane when that pane is gone (docs/adr/0175). */
+  | { type: "attachTab"; tab: Omit<Tab, "id">; at: { pane: number; index: number } }
   | { type: "replaceDiffSnapshot"; previous: SheetSnapshot; snapshot: SheetSnapshot }
   /** After the assistant's edit is applied and saved: the diff tab where it does not hide the sheet (docs/adr/0088). */
   | { type: "showDiffAfterApply" }
@@ -545,6 +549,23 @@ const step = (s: State, a: Action): State => {
       const tabs = prior.tabs.filter((_, i) => i !== index);
       const active = Math.max(0, Math.min(prior.active - Number(index < prior.active), tabs.length - 1));
       return withPanes(s, setPane(s.panes, pane, { tabs, active }));
+    }
+    case "detachTab": {
+      for (const [pane, p] of s.panes.entries()) {
+        const index = p.tabs.findIndex((t) => t.id === a.id);
+        if (index < 0) continue;
+        const tabs = p.tabs.filter((_, i) => i !== index);
+        const active = Math.max(0, Math.min(p.active - Number(index < p.active), tabs.length - 1));
+        return withPanes(s, setPane(s.panes, pane, { tabs, active }));
+      }
+      return s;
+    }
+    case "attachTab": {
+      const pane = s.panes[a.at.pane] ? a.at.pane : s.pane;
+      const current = s.panes[pane];
+      const at = pane === a.at.pane ? Math.max(0, Math.min(a.at.index, current.tabs.length)) : current.tabs.length;
+      const tabs = [...current.tabs.slice(0, at), { ...a.tab, id: s.seq }, ...current.tabs.slice(at)];
+      return withPanes({ ...s, seq: s.seq + 1 }, setPane(s.panes, pane, { tabs, active: at }), pane);
     }
     case "showFontSpecimen": {
       for (const [pane, p] of s.panes.entries()) {

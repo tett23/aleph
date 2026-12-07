@@ -9,9 +9,11 @@ import { autoDpi } from "./pages.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { loadZoom, onWheelZoom, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
 import { createPreviewFeed } from "./update.ts";
+import { joinTabWindow } from "../tab-window.ts";
 import type { PagesNotice, PlainNotice } from "./mount.ts";
 
-export const startPreviewWindow = async (view: "pages" | "plain", project: string, workspace: string) => {
+/** `session`: the preview tab moved here (docs/adr/0175); the window can give it back. */
+export const startPreviewWindow = async (view: "pages" | "plain", project: string, workspace: string, session = "") => {
   const config = normalize(JSON.parse(await api.configLoad().catch(() => "{}")));
   applyTheme(config);
   mountAppearance(config);
@@ -51,6 +53,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   };
   drawHead();
   renderHint(body, "待っています…");
+  if (session) await joinTabWindow(session, () => ({ kind: "preview", mode: view }));
 
   if (view === "plain") {
     const take = createPreviewFeed((target) => target.mode === "plain");

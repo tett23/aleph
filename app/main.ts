@@ -49,6 +49,7 @@ import { mountLsp } from "./lsp/mount.ts";
 import { mountAttach } from "./attach.ts";
 import { mountLibrary } from "./libpanel.ts";
 import { mountLibraryWindow, startLibraryWindow } from "./library-window.ts";
+import { mountTabWindows } from "./tab-window.ts";
 import { mountFontPanel } from "./fontpanel.ts";
 import { mountDragOut } from "./dragout.ts";
 import { mountDiagnostics } from "./diag/mount.ts";
@@ -232,6 +233,7 @@ const start = async () => {
   mountVariants(ctx);
   mountAttach(ctx);
   mountLibraryWindow(ctx);
+  mountTabWindows(ctx);
   mountLibrary(ctx);
   mountFontPanel(ctx);
   mountDragOut(ctx);
@@ -288,8 +290,9 @@ guardLinks(api.openUrl, confirmDialog);
 // every window: one notice when it was reloaded after its webview crashed (docs/adr/0187)
 void announceCrashRecovery(api.webviewCrashed, (message) => notifyError(message));
 const view = new URLSearchParams(location.search).get("view");
-if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "");
-else if (view === "pages" || view === "plain") void startPreviewWindow(view, new URLSearchParams(location.search).get("project") ?? "", new URLSearchParams(location.search).get("workspace") ?? "");
-else if (view === "library") void startLibraryWindow(new URLSearchParams(location.search).get("session") ?? "");
+const session = new URLSearchParams(location.search).get("session") ?? "";
+if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "", session);
+else if (view === "pages" || view === "plain") void startPreviewWindow(view, new URLSearchParams(location.search).get("project") ?? "", new URLSearchParams(location.search).get("workspace") ?? "", session);
+else if (view === "library") void startLibraryWindow(session);
 else if (view === "imelog") startRecorder(document.getElementById("app")!);
 else void start();
