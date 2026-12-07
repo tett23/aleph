@@ -8,7 +8,8 @@ import { icon } from "../icons.ts";
 import { basename, rel, stem } from "../path.ts";
 import { diffSelected, dirty, previewAvailable, shown, type SidebarPanelId, type RightSidebarPanelId, type State } from "../store.ts";
 import { canVertical } from "../toolbar.ts";
-import { menuCommands } from "../commands.ts";
+import { toolbarEntries } from "../toolbar-menus.ts";
+import { menuCommands, type Command } from "../commands.ts";
 import { hintOf } from "../keybind.ts";
 import { runCommand } from "../palette.ts";
 import { plotReason } from "../plot/availability.ts";
@@ -151,6 +152,7 @@ export const mountShell = (root: HTMLElement, ctx: Ctx): Shell => {
     ]);
   });
 
+  wireToolbarCommands(toolbar, ctx);
   onPress(toolbar, (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-toolbar],[data-vert]");
     if (!t) return;
@@ -208,19 +210,66 @@ export const titleHtml = (s: State, titles: Map<string, string>) => {
   return s.plot ? `プロット<small>${esc(basename(s.plot))}</small>` : "";
 };
 
+/** Whether a built-in item of the toolbar shows now: the conditions of before docs/adr/0199. */
+const builtinShows = (s: State, ctx: Ctx) => (id: string) => {
+  const { open, focus } = shown(s);
+  if (id === "toolbar.orientation") return open.length > 0 && open.every((x) => canVertical(x.kind));
+  if (id === "toolbar.preview") return previewAvailable(s);
+  if (id === "toolbar.build") return !!open[focus]?.project;
+  if (id === "toolbar.moreActions") return menuCommands(ctx.commands, s).length > 0;
+  return true;
+};
+
+/** A built-in item's element, as it was before docs/adr/0199. */
+const builtinHtml = (id: string, s: State, ctx: Ctx, titles: Map<string, string>) => {
+  if (id === "toolbar.sidebar") return `<span class="iconbtn" data-toolbar="sidebar" title="サイドバー">${icon("panel-left")}</span>`;
+  if (id === "toolbar.orientation") return `<span class="seg"><span data-vert="1" class="${s.vertical ? "on" : ""}">縦</span><span data-vert="0" class="${s.vertical ? "" : "on"}">横</span></span>`;
+  if (id === "toolbar.title") return `<span class="title" data-tauri-drag-region>${devBadge(ctx.debug)}${titleHtml(s, titles)}</span>`;
+  if (id === "toolbar.preview") return `<span class="seg"><span data-toolbar="preview" title="プレビューのタブを出す">プレビュー</span></span>`;
+  if (id === "toolbar.build") return `<span class="iconbtn" data-toolbar="build" title="ビルド">${icon("hammer")}</span>`;
+  if (id === "toolbar.moreActions") return `<span class="iconbtn" data-toolbar="more-actions" title="ほかの操作">${icon("more-horizontal")}</span>`;
+  return `<span class="iconbtn ${s.showRightSidebar ? "on" : ""}" data-toolbar="right-sidebar" title="右サイドバー">${icon("panel-right")}</span>`;
+};
+
+/** A command's item (docs/adr/0199): a button with its icon, or its name without one; disabled while it cannot run. */
+const commandHtml = (c: Command, enabled: boolean, ctx: Ctx) => {
+  const hint = hintOf(ctx, c);
+  const title = hint ? `${c.label}（${hint}）` : c.label;
+  return `<button type="button" class="${c.icon ? "iconbtn" : "tbtext"}" data-cmd="${esc(c.id)}" aria-label="${esc(c.label)}" title="${esc(title)}"${enabled ? "" : " disabled"}>${c.icon ? icon(c.icon) : esc(c.label)}</button>`;
+};
+
 export const renderToolbar = (root: HTMLElement, s: State, ctx: Ctx, titles: Map<string, string>) => {
   const toolbar = root.querySelector<HTMLElement>(".toolbar")!;
-  const { open, focus } = shown(s);
-  const d = open[focus];
-  // the editor's switch on the left, the preview's button on the right (docs/adr/0005, docs/adr/0087)
-  toolbar.innerHTML = `
-    <span class="iconbtn" data-toolbar="sidebar" title="サイドバー">${icon("panel-left")}</span>
-    ${open.length && open.every((x) => canVertical(x.kind)) ? `<span class="seg"><span data-vert="1" class="${s.vertical ? "on" : ""}">縦</span><span data-vert="0" class="${s.vertical ? "" : "on"}">横</span></span>` : ""}
-    <span class="title" data-tauri-drag-region>${devBadge(ctx.debug)}${titleHtml(s, titles)}</span>
-    ${previewAvailable(s) ? `<span class="seg"><span data-toolbar="preview" title="プレビューのタブを出す">プレビュー</span></span>` : ""}
-    ${d?.project ? `<span class="iconbtn" data-toolbar="build" title="ビルド">${icon("hammer")}</span>` : ""}
-    ${menuCommands(ctx.commands, s).length ? `<span class="iconbtn" data-toolbar="more-actions" title="ほかの操作">${icon("more-horizontal")}</span>` : ""}
-    <span class="iconbtn ${s.showRightSidebar ? "on" : ""}" data-toolbar="right-sidebar" title="右サイドバー">${icon("panel-right")}</span>`;
+  // the items in the writer's order, the default's without one (docs/adr/0199)
+  const entries = toolbarEntries(ctx.config.toolbar, builtinShows(s, ctx), ctx.commands, s);
+  // a command's button keeps the focus through the drawing
+  const active = globalThis.document?.activeElement as HTMLElement | null | undefined;
+  const focusedCmd = active && toolbar.contains(active) ? active.dataset.cmd : undefined;
+  toolbar.innerHTML = entries
+    .map((e) => (e === "-" ? `<span class="tbsep" aria-hidden="true"></span>` : e.kind === "builtin" ? builtinHtml(e.id, s, ctx, titles) : commandHtml(e.command, e.enabled, ctx)))
+    .join("");
+  if (focusedCmd) toolbar.querySelector<HTMLElement>(`[data-cmd="${CSS.escape(focusedCmd)}"]`)?.focus();
+};
+
+/** A press on a command's item: nothing while disabled or unable to run, else the command once, as from the palette (docs/adr/0199). */
+const pressToolbarCommand = (ctx: Ctx, t: HTMLElement) => {
+  if ((t as HTMLButtonElement).disabled) return;
+  const c = ctx.commands.find((x) => x.id === t.dataset.cmd);
+  if (c && c.when(ctx.store.get())) void runCommand(ctx, c);
+};
+
+/** The mouse at mouseup (see onPress), and the keyboard's Enter and Space: a click with no pointer (detail 0). */
+export const wireToolbarCommands = (el: HTMLElement, ctx: Ctx) => {
+  const at = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>("[data-cmd]");
+  onPress(el, (e) => {
+    const t = at(e);
+    if (t) pressToolbarCommand(ctx, t);
+  });
+  el.addEventListener("click", (e) => {
+    if ((e as MouseEvent).detail !== 0) return;
+    const t = at(e);
+    if (t) pressToolbarCommand(ctx, t);
+  });
 };
 
 export const renderRightSidebarHead = (shell: Shell, s: State) => {

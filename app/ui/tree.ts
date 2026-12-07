@@ -1,5 +1,6 @@
 import { showContextMenu } from "./context-menu.ts";
 import { placeItems } from "./place-menus.ts";
+import { withUserSection } from "./user-menus.ts";
 import { invoke } from "@tauri-apps/api/core";
 // The file tree of the current workspace (docs/adr/0004).
 import { api, type Entry } from "../api.ts";
@@ -759,7 +760,8 @@ export const mountTree = (ctx: Ctx) => {
         anchor = drawn;
       }
     }
-    const items = treeMenus.flatMap((f) => f(path, row.dataset.dir !== undefined, ctx));
+    // the writer's section on every row: a sheet's, a folder's and a project's (docs/adr/0199)
+    const items = withUserSection(ctx, "tree", treeMenus.flatMap((f) => f(path, row.dataset.dir !== undefined, ctx)));
     if (!items.length) return;
     showContextMenu(e, anchor, items, false);
   });

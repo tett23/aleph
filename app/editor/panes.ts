@@ -20,6 +20,7 @@ import { openCommandPalette } from "../palette.ts";
 import { api } from "../api.ts";
 import { revealItems, tabTarget } from "../reveal.ts";
 import { placeItems } from "../ui/place-menus.ts";
+import { withUserSection } from "../ui/user-menus.ts";
 
 import { useCanvasTrial } from "./canvas-trial/availability.ts";
 import { bindEditorDoc } from "./binding.ts";
@@ -345,7 +346,8 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         }
         return null;
       };
-      showContextMenu(e, tab, [
+      // the writer's section on every tab, with a path or not (docs/adr/0199)
+      showContextMenu(e, tab, withUserSection(ctx, "tabs", [
         { label: "タブを閉じる", run: () => {
           const found = locate();
           if (found) void closeTab(ctx, found.pane, found.index);
@@ -365,7 +367,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
           const now = found && ctx.store.get().panes[found.pane]?.tabs[found.index];
           return !!now && tabTarget(now) === path;
         }) : []),
-      ]);
+      ]));
     });
 
     const dragTab = (down: MouseEvent, pane: number, index: number) => {
