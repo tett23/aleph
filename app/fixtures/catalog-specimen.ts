@@ -262,6 +262,40 @@ async function searchScopes() {
     && find("[data-ktav-font='1']")?.textContent?.includes("システムフォント") === true
     && !find("[data-ktav-font='2']"));
   view.destroy();
+  await acquisition();
+}
+
+async function acquisition() {
+  const ok: KtavFontEntry = {id: "catalog:ok", family: "Drawn", style: "Regular", origin: "catalog", drawable: true, acquired: ["specimen"]};
+  const plain: KtavFontEntry = {id: "catalog:plain", family: "Plain", style: "Regular", origin: "catalog"};
+  const broken: KtavFontEntry = {id: "import-x:0", family: "Broken", style: "Regular", origin: "import", available: false};
+  let fonts = [ok, plain, broken];
+  const asked: string[] = [];
+  const view = mountKtavCatalog(root, "catalog", {
+    search: async () => ({fonts, catalog_available: true}),
+    update: async () => "1",
+    add: async () => ({font: ""}),
+    specimen: async () => ({path: "/s.ttf", face: 0}),
+    familyName: async id => { asked.push(id); return pixels(40, 0); },
+  });
+  await until(() => find("[data-ktav-font='2']") && find(".ktav-family-drawn canvas"));
+  check("ADR 0167 I1: only the drawable row asks Sofel and keeps its name as text",
+    asked.join() === "catalog:ok" && find("[data-ktav-font='0']")!.textContent!.includes("Drawn")
+    && !find("[data-ktav-font='1'] canvas"));
+  check("ADR 0167 I3: the specimen icon is labelled",
+    find("[data-ktav-font='0'] [role=img]")?.getAttribute("aria-label") === "見本取得済み");
+  click("[data-ktav-font='2']");
+  const unavailable = find<HTMLButtonElement>("[data-ktav-font='2']")!;
+  check("ADR 0167 I2: an unavailable row is grey, disabled and not selected",
+    unavailable.disabled && unavailable.getAttribute("aria-pressed") === "false"
+    && getComputedStyle(unavailable).cursor === "not-allowed" && !find("[data-ktav-detail] h3"));
+  click("[data-ktav-font='1']");
+  check("ADR 0167 I2: an available row is selected", find("[data-ktav-detail] h3")?.textContent === "Plain");
+  fonts = [ok, {...plain, available: false}, broken];
+  view.refresh();
+  await until(() => find<HTMLButtonElement>("[data-ktav-font='1']")?.disabled);
+  check("ADR 0167 I2: a selected row that became unavailable closes the detail", !find("[data-ktav-detail] h3"));
+  view.destroy();
 }
 
 run().then(() => report({ok: true, checks}), error => report({ok: false, checks, error: String(error)}));
