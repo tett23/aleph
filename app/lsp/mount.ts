@@ -23,6 +23,7 @@ import { lspLocations, preparedRenameName, renameEdits, symbolMenuItems, type Sy
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
 import { applyFileRenamePlans, openRenameWikiBuffers, pathOfFileUri, planFileRename, validPosition, type Snapshot, type WorkspaceEdit } from "./file-rename.ts";
 import { completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, tomlCompletionStart, uriOf, type Position, type TextEdit, type TokenRange } from "./protocol.ts";
+import { withCause } from "../messages.ts";
 
 export const LSP_KINDS = ["gm", "emet"];
 const CHANGE_DELAY = 250;
@@ -265,7 +266,7 @@ export const format = async (ctx: Ctx, doc: Doc, duringSave = false): Promise<bo
         const saved = allDocs(ctx.store.get()).find((d) => d.path === doc.path)?.saved;
         if (saved !== undefined) ctx.store.dispatch({ type: "saved", path: doc.path, text: saved, beforeFormat: doc.saved });
       }
-      ctx.notify({ message: (out.stderr || out.stdout).trim() || "golem fmt に失敗しました", level: "error", sticky: true });
+      ctx.notify({ message: withCause(`${basename(doc.path)} を golem fmt で整形できませんでした。Golem の出力を確かめて直してから、もう一度保存してください`, out.stderr || out.stdout), level: "error", sticky: true });
       return null;
     }
     const text = await api.readText(doc.path);
@@ -332,7 +333,7 @@ export const symbolHoverAt = async (ctx: Ctx, path: string, text: string, positi
 };
 
 const showSymbolError = (error: unknown) =>
-  notifyError(typeof error === "object" && error && "message" in error ? String(error.message) : String(error));
+  notifyError(withCause("Golem LSP の定義、参照、名前の変更を終えられませんでした。シートを保存してから、もう一度操作してください", typeof error === "object" && error && "message" in error ? String(error.message) : error));
 
 let renamingSymbol = false;
 const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: object, initial: string, current: () => boolean) => {
@@ -539,7 +540,7 @@ export const mountLsp = (ctx: Ctx) => {
     }
     const client = clientFor(c, project);
     if (!client || !(await client.ready) || !client.supportsFileRename()) throw new Error("Golem LSP の参照更新が利用できません");
-    if (!wikiReady.get(project)) c.notify({ message: "シートの一覧を取得できないため、Golem LSP による Wiki リンクの参照更新は利用できません", level: "warning" });
+    if (!wikiReady.get(project)) c.notify({ message: "シートの一覧を取得できないため、Golem LSP による Wiki リンクの参照更新は利用できません。Wiki リンクの参照は、名前を変えた後に確かめてください", level: "warning" });
     const files = [{ oldUri: uriOf(from), newUri: uriOf(to) }];
     const allowedRoot = wikiReady.get(project) ? workspaceOf(project, editingWorkspaces(c.store.get())) ?? project : project;
     const wikiBuffers = () => allDocs(c.store.get())
@@ -581,7 +582,7 @@ export const mountLsp = (ctx: Ctx) => {
               try {
                 externalWiki.refresh(wikiBuffers());
                 await client.notifyAndWait("workspace/didRenameFiles", { files });
-              } catch { c.notify({ message: "改名後に Golem LSP との接続が切れました。再接続時に索引を作り直します", level: "warning" }); }
+              } catch { c.notify({ message: "改名後に Golem LSP との接続が切れました。再接続したときに索引を作りなおすので、参照の候補が古いときは少し待ってから操作してください", level: "warning" }); }
               finally { externalWiki.close(); }
             },
           };
@@ -651,7 +652,7 @@ export const mountLsp = (ctx: Ctx) => {
       try {
         await client.notifyAndWait("workspace/didRenameFiles", { files });
       } catch {
-        ctx.notify({ message: "移動の後に Golem LSP との接続が切れました。再接続時に索引を作り直します", level: "warning" });
+        ctx.notify({ message: "移動の後に Golem LSP との接続が切れました。再接続したときに索引を作りなおすので、参照の候補が古いときは少し待ってから操作してください", level: "warning" });
       }
     }));
   };

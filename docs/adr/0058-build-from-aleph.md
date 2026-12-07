@@ -1,6 +1,6 @@
 # ADR 0058: Aleph からプロジェクトをビルドする
 
-Status: accepted
+Status: superseded [{"part":"ビルドでエラーがあるときの通知の文","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"}]
 
 ## 文脈
 

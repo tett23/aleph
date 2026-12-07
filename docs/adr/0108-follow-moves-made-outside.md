@@ -1,6 +1,6 @@
 # ADR 0108: Aleph の外で移したシートとフォルダに追従し、参照を更新する
 
-Status: accepted
+Status: superseded [{"part":"参照を更新できない組み合わせ、変わり続けた計画、契約に応じない Golem LSP の通知の文","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"}]
 
 ## 文脈
 
