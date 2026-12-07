@@ -1,6 +1,8 @@
 // Entry of the main window: the settings, the store and the frame drawn from it.
 import "./style.css";
 import { api } from "./api.ts";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { mountFullscreenMark } from "./window-buttons.ts";
 import { normalize, type Config } from "./config.ts";
 import { installContextMenus } from "./ui/context-menu.ts";
 import { applyTheme, mountAppearance } from "./theme.ts";
@@ -222,6 +224,7 @@ const start = async () => {
   mountGit(ctx);
   mountDiffTab(ctx);
   mountWatch(ctx);
+  void mountFullscreenMark(getCurrentWindow(), document.documentElement).catch(() => {});
   mountPlotFeature(ctx);
   mountAttach(ctx);
   mountLibraryWindow(ctx);
