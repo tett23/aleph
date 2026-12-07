@@ -1,3 +1,4 @@
+import { mountAllFontSpecimens } from "./all-font-specimens.ts";
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
@@ -34,7 +35,39 @@ export const mountFontPanel = (ctx: Ctx) => {
     workspace = s.workspace;
   });
 
+  const allFontsTab = (root: HTMLElement, project: string) => {
+    root.classList.add("font-specimen-tab", "font-specimen-all");
+    root.innerHTML = `<header><h2>${esc(basename(project))}</h2><p>全フォント</p></header>
+      <p data-font-status role="status" hidden></p>
+      <div data-font-rows></div>`;
+    const status = root.querySelector<HTMLElement>("[data-font-status]")!;
+    const list = root.querySelector<HTMLElement>("[data-font-rows]")!;
+    const messages = {
+      loading: "フォントを探しています…",
+      failed: "プロジェクトのフォント一覧を読み込めませんでした。",
+      empty: "このプロジェクトに対応するフォントがありません。",
+    };
+    const view = mountAllFontSpecimens(project, () => api.projectFontSpecimens(project), samples, frame => {
+      status.hidden = frame.kind === "rows";
+      if (frame.kind !== "rows") {
+        status.textContent = messages[frame.kind];
+        return;
+      }
+      list.innerHTML = frame.paths.map(path => `<section class="font-specimen-row">
+        <h3>${esc(path)}</h3>
+        <p data-font-status role="status" hidden></p>
+        <div class="font-specimen-text"></div>
+      </section>`).join("");
+    }, (path, index) => {
+      const row = list.children[index] as HTMLElement;
+      const text = row.querySelector<HTMLElement>(".font-specimen-text")!;
+      return mountSofelSpecimen(text, row.querySelector<HTMLElement>("[data-font-status]")!, project + "/" + path, 28);
+    });
+    return view.destroy;
+  };
+
   ctx.view.fontSpecimenTab = (root, font) => {
+    if (font.path === null) return allFontsTab(root, font.project);
     root.classList.add("font-specimen-tab");
     root.innerHTML = `<header><h2>${esc(basename(font.project))}</h2><p>${esc(font.path)}</p></header>
       <p data-font-status role="status" hidden></p>
@@ -96,6 +129,7 @@ export const mountFontPanel = (ctx: Ctx) => {
               </select>
               <button type="button" data-reset>既定に戻す</button>
             </div>
+            <button type="button" data-all-fonts>全フォントを並べる</button>
             <label>見本文字列<textarea rows="4" spellcheck="false"></textarea></label>
             <div data-font-list class="font-specimen-list"></div>`;
           const language = body.querySelector<HTMLSelectElement>("[data-language]")!;
@@ -111,6 +145,8 @@ export const mountFontPanel = (ctx: Ctx) => {
           language.onchange = reset;
           body.querySelector<HTMLButtonElement>("[data-reset]")!.onclick = reset;
           input.oninput = update;
+          body.querySelector<HTMLButtonElement>("[data-all-fonts]")!.onclick = () =>
+            ctx.store.dispatch({ type: "showFontSpecimen", font: { project: target, path: null } });
           if (!inventory.files.length) {
             list.textContent = "このプロジェクトに対応するフォントがありません。";
             return;

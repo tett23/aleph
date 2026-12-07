@@ -35,7 +35,7 @@ export const tabTitle = (ctx: Ctx, t: Tab) => {
   if (t.diff) return "差分";
   if (t.plot) return "プロット";
   if (t.library) return "ライブラリ";
-  if (t.fontSpecimen) return basename(t.fontSpecimen.path);
+  if (t.fontSpecimen) return t.fontSpecimen.path === null ? `${basename(t.fontSpecimen.project)} の全フォント` : basename(t.fontSpecimen.path);
   const d = t.open[0];
   const name = d ? (ctx.titles.get(d.path) ?? stem(d.path)) : "";
   return t.open.length > 1 ? `${name} ほか ${t.open.length - 1} 章` : name;
@@ -130,7 +130,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const tabs = p.tabs
         .map((t, k) => {
           const mark = t.open.some(dirty) ? `<span class="dirty">●</span>` : "";
-          const tip = t.fontSpecimen?.path ?? (t.open[0] ? (t.open[0].workspace ? rel(t.open[0].workspace, t.open[0].path) : t.open[0].path) : "");
+          const tip = t.fontSpecimen ? (t.fontSpecimen.path ?? t.fontSpecimen.project) : (t.open[0] ? (t.open[0].workspace ? rel(t.open[0].workspace, t.open[0].path) : t.open[0].path) : "");
           return `<div class="tab ${k === p.active ? "on" : ""}" data-tab="${k}" title="${esc(tip)}"><span class="tl">${esc(tabTitle(ctx, t))}</span>${mark}<span class="iconbtn tx" data-tab-x="${k}" title="閉じる（⌘W）">${icon("x", 11)}</span></div>`;
         })
         .join("");

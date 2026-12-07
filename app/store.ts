@@ -25,7 +25,8 @@ export type PreviewMode = "plain" | "pages";
  * the preview tab, which holds no sheet and shows the followed tab's (docs/adr/0087), or the diff tab,
  * which holds no sheet and shows the workspace's diff against HEAD (docs/adr/0088).
  */
-export type FontSpecimen = { project: string; path: string };
+/** A font specimen tab: one font by its path in the project (docs/adr/0127), or with a null path every font of the project (docs/adr/0130). */
+export type FontSpecimen = { project: string; path: string | null };
 export type Tab = { id: number; open: Doc[]; focus: number; plot: string | null; preview: boolean; diff: boolean; snapshot?: SheetSnapshot; fontSpecimen?: FontSpecimen; library?: true };
 /** A pane of the editor area: its tabs and the selected one. */
 export type Pane = { tabs: Tab[]; active: number };

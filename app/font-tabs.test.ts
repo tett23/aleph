@@ -42,3 +42,16 @@ test("ADR 0127 I3: closing a tab ignores its unfinished render", async () => {
   await pending;
   assert.deepEqual(frames, [{ kind: "busy" }]);
 });
+
+test("ADR 0130 I1: one all-fonts tab per project, apart from the per-file tabs", () => {
+  let state = reduce(initialState(), { type: "showFontSpecimen", font: { project: "/w/a", path: null } });
+  const all = state.panes[0].tabs[0].id;
+  state = reduce(state, { type: "showFontSpecimen", font: { project: "/w/a", path: "body/Test.otf" } });
+  state = reduce(state, { type: "showFontSpecimen", font: { project: "/w/b", path: null } });
+  state = reduce(state, { type: "showFontSpecimen", font: { project: "/w/a", path: null } });
+  const pane = state.panes[state.pane];
+  assert.equal(pane.tabs[pane.active].id, all);
+  assert.deepEqual(state.panes.flatMap(p => p.tabs).map(t => t.fontSpecimen),
+    [{ project: "/w/a", path: null }, { project: "/w/a", path: "body/Test.otf" }, { project: "/w/b", path: null }]);
+  assert.deepEqual(writeTabs(state).panes.flatMap(p => p.tabs), []);
+});
