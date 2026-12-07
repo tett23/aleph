@@ -1,0 +1,12 @@
+[
+  { "text": "", "at": 0, "start": 0, "end": 0 },
+  { "text": "abc", "at": 0, "start": 0, "end": 3 },
+  { "text": "abc\ndef", "at": 1, "start": 0, "end": 3 },
+  { "text": "abc\ndef", "at": 3, "start": 0, "end": 3 },
+  { "text": "abc\ndef", "at": 4, "start": 4, "end": 7 },
+  { "text": "abc\ndef", "at": 6, "start": 4, "end": 7 },
+  { "text": "前🌊後\n次", "at": 3, "start": 0, "end": 4 },
+  { "text": "a\n\nb", "at": 2, "start": 2, "end": 2 },
+  { "text": "x\n", "at": 2, "start": 2, "end": 2 },
+  { "text": "五月雨が降ります。五月雨が降ります。\n次の行", "at": 12, "start": 0, "end": 18 }
+]

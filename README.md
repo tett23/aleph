@@ -135,6 +135,8 @@ In Settings, drop-down selectors and numeric fields use the same control height.
 In Canvas, horizontal text and line numbers use the same left margin as the standard editor.
 Selecting text outlines its other exact matches in the same sheet, up to 10,000.
 Japanese conversion appears inline with the editor font and uses the system candidate controls.
+Canvas accepts the standard macOS editing keys: Command-A, Control-A and Control-E, Control-F, Control-B, Control-N and Control-P, Control-D, Control-H and Control-K, Option-Delete, and Command-Delete. Add Shift to a movement key to extend the selection.
+Command-F opens the same find-and-replace panel as the standard editor, and Command-C copies the whole selection, even across lines.
 Click outside a context menu to close it and continue at the clicked position.
 
 To format the open Golem or Emet sheet in Canvas, choose “整形” (Format) from the toolbar’s “…” menu or the command palette, or press Option-Shift-F.
