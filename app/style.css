@@ -616,6 +616,9 @@ table.grid tr.dragged td { opacity: 0.45; }
 .pwin .phead .sp { flex: 1; }
 .pwin .pbody { flex: 1; overflow: auto; min-height: 0; }
 .plotwin .pbody { overflow: hidden; }
+/* a tab moved to its own window gives it back from this bar (docs/adr/0175) */
+.pwin .tab-window-bar { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: none; }
+.pwin .tab-window-bar .sp { flex: 1; }
 .dialog.cal { width: 440px; }
 .dialog.cal textarea { width: 100%; height: 280px; font: 13px/1.7 var(--body); }
 .dialog.cal .muted { font-size: 12px; line-height: 1.7; margin-bottom: 8px; }

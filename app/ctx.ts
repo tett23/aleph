@@ -47,6 +47,10 @@ export type View = {
   libraryTab?: (body: HTMLElement) => () => void;
   openLibrary?: (scope?: string, kind?: "emet" | "font" | "plugin") => void;
   canCloseLibrary?: () => boolean;
+  /** Moves the library tab to its window (docs/adr/0137); the tab menu's item (docs/adr/0175). */
+  detachLibrary?: () => void;
+  /** Moves the tab of `id` to a window of its own (docs/adr/0175); nothing when it was closed. */
+  moveTabToWindow?: (id: number) => void;
   reloadPlugins?: () => void;
   openLibraryFont?: (font: LibraryFontRequest) => void;
   updateLibraryFont?: (font: LibraryFontRequest) => void;

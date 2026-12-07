@@ -79,6 +79,8 @@ Changes to a project's Emet files or its root `manifest.toml` and `style.toml` r
 
 Scroll inside a PDF or image tab when its contents extend below the visible area.
 
+Right-click the library, preview or plot tab and choose “別ウィンドウで開く” (Open in a separate window) to move it into a window of its own. Choose “タブに戻す” (Return to tab) or close that window to put the tab back where it was.
+
 The text and page previews keep your scroll position when the same content target refreshes, both in the tab and in a separate window. The position is measured in pixels from the reading start.
 If the preview shows an error message in place of the content, drag to select the message and press ⌘C to copy it.
 

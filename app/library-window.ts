@@ -206,6 +206,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
     };
   };
   ctx.view.canCloseLibrary = () => !busy && !fromLibrary.active;
+  ctx.view.detachLibrary = () => void detach();
   ctx.view.openLibrary = (scope, assetKind) => {
     if (fromLibrary.active) {
       if (fromLibrary.detached && win) {
