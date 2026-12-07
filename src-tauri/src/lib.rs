@@ -38,6 +38,7 @@ mod sofel_specimen;
 mod spell;
 mod tab_ipc;
 mod tree_move;
+mod tree_title;
 mod watchfs;
 mod window;
 mod zipout;
@@ -712,6 +713,13 @@ fn library_set_plugin_enabled(
 fn read_text(app: AppHandle, path: String) -> R<String> {
     may(&app, &path, RD)?;
     std::fs::read_to_string(path).map_err(err)
+}
+
+/// The heading a row of the tree shows, from the head of the sheet only (docs/adr/0186).
+#[tauri::command]
+async fn tree_title(app: AppHandle, path: String) -> R<Option<String>> {
+    may(&app, &path, RD)?;
+    blocking(move || Ok(tree_title::sheet_title(Path::new(&path)))).await
 }
 
 #[tauri::command]
@@ -2676,6 +2684,7 @@ pub fn run_app() {
             proofread_number_ranges,
             write_bytes,
             read_text,
+            tree_title,
             mdgm::parse_markdown,
             mdgm::parse_markdown_table,
             mdgm::count_markdown,
