@@ -829,6 +829,14 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .copy-text:disabled { opacity: 0.45; }
 .problem-open { flex: none; margin-left: auto; background: transparent; border: 0; }
 .bottom-panel .pr small { flex: none; color: var(--faint); font-size: 11px; white-space: nowrap; }
+/* a problem with a code opens to its golem explain (docs/adr/0190) */
+.bottom-panel .pr { position: relative; }
+.bottom-panel .ptoggle { position: absolute; left: 10px; width: 12px; text-align: center; color: var(--text-2); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.bottom-panel .pexp { padding: 4px 16px 8px 47px; font-size: 12.5px; user-select: text; -webkit-user-select: text; }
+.bottom-panel .pexp h2, .bottom-panel .pexp h3 { font-size: 13px; margin: 6px 0 4px; }
+.bottom-panel .pexp p, .bottom-panel .pexp ul, .bottom-panel .pexp pre { margin: 4px 0; }
+.bottom-panel .pexp-loading { color: var(--faint); }
+.bottom-panel .pexp-err { color: var(--text-2); white-space: pre-wrap; }
 .bottom-panel .empty { padding: 12px 16px; color: var(--text-2); font-size: 12.5px; }
 
 /* the build popup under the toolbar's button (docs/adr/0058) */
