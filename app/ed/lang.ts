@@ -53,7 +53,7 @@ const GM_CLASS: Record<string, string> = {
   headingMark: "t-mark",
   escape: "t-escape",
   fence: "t-meta",
-  code: "t-code",
+  code: "t-code-block",
 };
 
 const gm: Language<LineState> = {
@@ -108,7 +108,7 @@ const md: Language<{ fence: boolean }> = {
       return { tokens: s.tokens(), state: { fence: !state.fence } };
     }
     if (state.fence) {
-      s.rest("t-code");
+      s.rest("t-code-block");
       return { tokens: s.tokens(), state };
     }
     if (s.match(/#{1,6}\s.*/, "t-heading")) return { tokens: s.tokens(), state };

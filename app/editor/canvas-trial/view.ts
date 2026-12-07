@@ -122,6 +122,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let pendingPaint = false;
   const measuredGlyphs = new Set<string>();
   let styledAdvances: Record<string, number> = {};
+  let pendingFontRefresh = false;
   let glyphLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
   let mirrored: ReturnType<typeof lineContext> = null;
   let composingRow: ReturnType<typeof lineContext> = null;
@@ -325,6 +326,16 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       pendingPaint = false;
       if (!signal.aborted) paint();
     });
+  }
+
+  function refreshStyledFont() {
+    if (state.composing) { pendingFontRefresh = true; return; }
+    pendingFontRefresh = false;
+    makeRuns.clear();
+    styledAdvances = {};
+    core.request<StateReply>("advances", { widths: [] });
+    glyphLayer = null;
+    paint();
   }
 
   /** Runs an operation of the core; `reveal` brings the caret into view when the writer changed the text (docs/adr/0183). */
@@ -609,6 +620,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     committedText = event.data;
     apply("end_composition", { text: event.data }, true);
     if (queuedText !== null) setText(queuedText);
+    if (pendingFontRefresh) refreshStyledFont();
   }, { signal });
   input.addEventListener("input", event => {
     if (state.composing) { holdComposition(); return; }
@@ -751,6 +763,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     setText,
     repaint: paint,
     repaintText() { glyphLayer = null; return paint(); },
+    refreshStyledFont,
     setTypography(next: Typography) {
       if (state.composing) return;
       const nextFont = next.fontSize + "px " + next.family;

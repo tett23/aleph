@@ -604,6 +604,11 @@ Golem のシート (`.gm`) を映すペインには、タブの並びとエデ�
 項目にはコマンドの id（`format.ruby`、`format.kenten`、`format.strong`、`format.bold`、`format.tcy`、`format.alignLeft`、`format.alignCenter`、`format.alignRight`、`format.alignRemove`、`format.characterStyle`）があり、コマンドのパレットから呼べ、キーの割り当ての設定でキーを割り当てられる（[ADR 0034](adr/0034-key-bindings.md)）。
 コマンドは、フォーカスのあるシートが `.gm` のときに使える。既定のキーは無い。
 
+通常エディタでは、`.gm` と Markdown のコードブロックの中身に、本文と同じ文字サイズで同梱の IBM Plex Mono Regular を使う。
+Canvas の `.gm` にも同じフォントを適用する。
+収録されていない日本語の字はヒラギノ角ゴシックなどにフォールバックする。
+Canvas はフォントの読み込み後に字幅を測り直し、表示を更新する（[ADR 0148](adr/0148-lighten-editor-code-blocks.md)）。
+
 ### 開発版の Canvas エディタ
 
 `scripts/dev-canvas.sh` で起動する試験版は、専用プロファイルの本文シートと Emet を Canvas で描画する。
