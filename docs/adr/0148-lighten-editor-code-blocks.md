@@ -1,6 +1,6 @@
 # ADR 0148: エディタのコードブロックに IBM Plex Mono Regular を使う
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

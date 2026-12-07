@@ -138,6 +138,7 @@ Japanese conversion appears inline with the editor font and uses the system cand
 Canvas accepts the standard macOS editing keys: Command-A, Control-A and Control-E, Control-F, Control-B, Control-N and Control-P, Control-D, Control-H and Control-K, Option-Delete, and Command-Delete. Add Shift to a movement key to extend the selection.
 Command-F opens the same find-and-replace panel as the standard editor, and Command-C copies the whole selection, even across lines.
 Click outside a context menu to close it and continue at the clicked position.
+Fenced code blocks use the bundled IBM Plex Mono Regular and keep the text editor’s font size.
 
 To format the open Golem or Emet sheet in Canvas, choose “整形” (Format) from the toolbar’s “…” menu or the command palette, or press Option-Shift-F.
 If the status bar shows “LSP 停止” (LSP stopped), hover over it for the steps to reload Golem.

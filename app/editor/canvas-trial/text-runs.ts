@@ -32,7 +32,7 @@ export function createTextRuns(measurer: CanvasRenderingContext2D) {
     return next;
   }
 
-  return (
+  const render = (
     lines: readonly { glyphs: Glyph[] }[],
     vertical: boolean,
     styleAt: (offset: number) => GlyphStyle,
@@ -67,6 +67,7 @@ export function createTextRuns(measurer: CanvasRenderingContext2D) {
     }
     return output;
   };
+  return Object.assign(render, { clear: () => cache.clear() });
 }
 
 export function drawTextRun(target: CanvasRenderingContext2D, run: GlyphRun) {
