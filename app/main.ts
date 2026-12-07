@@ -57,6 +57,7 @@ import { mountPlugins } from "./plugins/mount.ts";
 import { currentBranch, mountGit } from "./gitpanel.ts";
 import { mountDiffTab } from "./difftab/mount.ts";
 import { rel } from "./path.ts";
+import { announceCrashRecovery } from "./crash-notice.ts";
 
 /** The parts of the state kept between launches, in config.json's `ui` (docs/adr/0004). */
 const KEPT = ["sidebarPanel", "showSidebar", "rightSidebarPanel", "showRightSidebar", "previewMode", "vertical", "expanded", "workspace"] as const;
@@ -275,6 +276,8 @@ const start = async () => {
 // links never move a window; http(s) opens in the browser after asking (docs/adr/0044)
 installContextMenus();
 guardLinks(api.openUrl, confirmDialog);
+// every window: one notice when it was reloaded after its webview crashed (docs/adr/0187)
+void announceCrashRecovery(api.webviewCrashed, (message) => notifyError(message));
 const view = new URLSearchParams(location.search).get("view");
 if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "");
 else if (view === "pages" || view === "plain") void startPreviewWindow(view, new URLSearchParams(location.search).get("project") ?? "", new URLSearchParams(location.search).get("workspace") ?? "");

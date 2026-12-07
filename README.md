@@ -78,6 +78,10 @@ Scroll inside a PDF or image tab when its contents extend below the visible area
 The text and page previews keep your scroll position when the same content target refreshes, both in the tab and in a separate window. The position is measured in pixels from the reading start.
 If the preview shows an error message in place of the content, drag to select the message and press ⌘C to copy it.
 
+The page preview loads only the pages in view and the two pages before and after them, and unloads pages that are ten or more pages away, so long manuscripts stay light. While a page is loading it shows as a blank page of the right size, so the scroll position does not jump. If a page outside the view cannot be loaded, that page says so and the others stay. [ADR 0187](docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md)
+
+On macOS, if a window's web view stops (for example, under the memory load of a very long page preview), Aleph reloads that window and shows one error notification in it. Unsaved changes may go back to the last autosave.
+
 Select text and press ⌘C to copy individual passages from Problems, the text preview, or an assistant response. The copy buttons copy the filtered Problems list, the displayed preview text, or a single assistant response as plain text.
 
 The writing checks for `.gm`, `.md`, and `.txt` skip absolute HTTP and HTTPS URLs with a host, including URLs enclosed in angle brackets.
