@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autosaveMessage, shouldAutoCommit, ymd } from "./git.ts";
+import { autosaveMessage, nestedRepositoryNotice, shouldAutoCommit, ymd } from "./git.ts";
 
 test("the local date as YYYY-MM-DD", () => {
   assert.equal(ymd(new Date(2026, 10, 7, 23, 59)), "2026-11-07");
@@ -19,4 +19,29 @@ test("commit once a day, only with changes", () => {
   assert.equal(shouldAutoCommit({ today: "2026-11-08", last: undefined, changed: true, enabled: true }), true);
   // turned off
   assert.equal(shouldAutoCommit({ today: "2026-11-08", last: undefined, changed: true, enabled: false }), false);
+});
+
+const nestedTail = "は中に別の Git のリポジトリがあるので、コミットに含めませんでした。含めるには、そのフォルダの .git を外すか、サブモジュールとして登録してください。";
+
+test("ADR 0185 I3: no nested repository skipped, no warning", () => {
+  assert.equal(nestedRepositoryNotice([], false), null);
+  assert.equal(nestedRepositoryNotice([], true), null);
+});
+
+test("ADR 0185 I3: one nested repository skipped by hand, one timed warning naming it", () => {
+  assert.deepEqual(nestedRepositoryNotice(["v-is-for-virtual/"], false), {
+    level: "warning", silent: false, message: `v-is-for-virtual ${nestedTail}`,
+  });
+});
+
+test("ADR 0185 I3: two nested repositories skipped, one warning with the first path and the count", () => {
+  assert.deepEqual(nestedRepositoryNotice(["a/", "b/"], false), {
+    level: "warning", silent: false, message: `a など 2 件のフォルダ${nestedTail}`,
+  });
+});
+
+test("ADR 0185 I4: an automatic commit records the same text silently", () => {
+  assert.deepEqual(nestedRepositoryNotice(["v-is-for-virtual/"], true), {
+    level: "warning", silent: true, message: `v-is-for-virtual ${nestedTail}`,
+  });
 });
