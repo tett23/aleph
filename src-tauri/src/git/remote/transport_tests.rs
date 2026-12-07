@@ -214,7 +214,7 @@ fn adr0105_a3_i6_i7_https_credentials_and_rejected_push() {
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
     let ours = append_file(&client, "local.gm", "ローカル\n");
     let rejected = push(&client, Some(&credentials)).unwrap_err();
-    assert_eq!(rejected.message, "リモートが push を拒否しました");
+    assert_eq!(rejected.message, REJECTED);
     assert_eq!(server.refname_to_id("refs/heads/target").unwrap(), common);
     fs::remove_file(hook).unwrap();
 

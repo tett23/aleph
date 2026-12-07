@@ -64,13 +64,13 @@ export const commit = async (ctx: Ctx, ws: string, message: string, opts: { here
   try {
     result = await commitWithIdentity(async () => {
       const identity = await gitOperation(ws, "identity", {});
-      if (!identity) throw { kind: "read", message: "Git のリポジトリではありません" };
+      if (!identity) throw { kind: "read", message: "ワークスペースに Git のリポジトリが無いため、操作できません。Git のパネルの「初期化する」でリポジトリを作ってください" };
       if (identity.missing.length) throw {
-        kind: "identityRequired", message: "Git の名前とメールアドレスを設定してください",
+        kind: "identityRequired", message: "Git の名前とメールアドレスが無いため、コミットできません。設定の「Git」か、Git のパネルの「Git 設定を開く」で設定してください",
         repository: identity.repository?.root, identityTarget: identity.target, missing: identity.missing,
       };
       if (opts.automatic && identity.repository?.conflicted) throw {
-        kind: "conflict", message: "競合を解消して手動でコミットしてください",
+        kind: "conflict", message: "Git の競合が残っているため、自動ではコミットしませんでした。競合を解消してから、Git のパネルの「コミット」でコミットしてください",
       };
     }, () => ctx.save(opts.here ? allDocs(ctx.store.get()).filter((d) => d.workspace === ws).map((d) => d.path) : undefined),
     () => gitOperation(ws, "commit", { message, automatic: !!opts.automatic, scope: opts.here ? "workspace" : "repository" }));
@@ -166,13 +166,13 @@ const run = async (el: HTMLElement | null, ctx: Ctx, a: string, opener?: HTMLEle
         await refreshBranch(ctx, ws);
       } else {
         const repo = await gitOperation(ws, "repository", {});
-        if (!repo) throw { kind: "read", message: "Git のリポジトリではありません" };
+        if (!repo) throw { kind: "read", message: "ワークスペースに Git のリポジトリが無いため、操作できません。Git のパネルの「初期化する」でリポジトリを作ってください" };
         await withGitCredentials(async (credentials) => {
           const current = await gitOperation(ws, "repository", {});
           if (current?.gitDir !== repo.gitDir || current.branch !== repo.branch) {
-            throw { kind: "targetChanged", message: "対象のリポジトリかブランチが変わりました" };
+            throw { kind: "targetChanged", message: "操作の間に対象のリポジトリかブランチが変わったため、操作を止めました。もう一度操作してください" };
           }
-          if (ctx.store.get().workspace !== ws) throw { kind: "targetChanged", message: "対象のワークスペースが変わりました" };
+          if (ctx.store.get().workspace !== ws) throw { kind: "targetChanged", message: "操作の間に対象のワークスペースが変わったため、操作を止めました。対象のワークスペースに戻してから、もう一度操作してください" };
           const operate = () => gitOperation(ws, a, { credentials });
           if (a === "push") return operate();
           return withPullInProgress(ctx, async () => {
@@ -182,7 +182,7 @@ const run = async (el: HTMLElement | null, ctx: Ctx, a: string, opener?: HTMLEle
               .map((path) => gitOperation(path, "repository", {}).catch(() => null)));
             if (edits.some((d) => d.workspace === ws || d.path.startsWith(repo.root + "/")) ||
                 elsewhere.some((repository) => repository?.gitDir === repo.gitDir)) {
-              throw { kind: "dirty", message: "未保存のシートがあります。保存してから pull してください" };
+              throw { kind: "dirty", message: "保存していないシートがあるため、pull できません。シートを保存してから pull してください" };
             }
             return operate();
           });

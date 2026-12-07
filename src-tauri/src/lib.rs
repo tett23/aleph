@@ -22,6 +22,7 @@ mod llama;
 mod lsp;
 mod mdconvert;
 mod mdgm;
+mod messages;
 mod models;
 mod nav;
 mod plugin_approval;
@@ -1412,7 +1413,7 @@ async fn git_blocking<T: Send + 'static>(
 ) -> Result<T, git::Error> {
     tauri::async_runtime::spawn_blocking(run)
         .await
-        .map_err(|error| git::Error::new(git::ErrorKind::Read, error.to_string()))?
+        .map_err(git::Error::stopped)?
 }
 
 #[tauri::command]

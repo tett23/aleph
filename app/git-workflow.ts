@@ -24,6 +24,6 @@ export const withGitCredentials = async <T>(run: (credentials?: GitCredentials) 
     target = failure.authTarget;
   }
   const credentials = await prompt();
-  if (!credentials) throw { kind: "authentication", message: "Git の認証をキャンセルしました" };
+  if (!credentials) throw { kind: "authentication", message: "Git の認証をキャンセルしたため、操作を止めました。続けるときは、もう一度操作して認証してください" };
   return run({ ...credentials, target });
 };
