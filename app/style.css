@@ -691,6 +691,10 @@ body.tree-dragging, body.tree-dragging * { user-select: none; -webkit-user-selec
 .tab.drop { box-shadow: inset 2px 0 0 var(--accent); }
 .tabbar.drop.after { box-shadow: inset -2px 0 0 var(--accent); }
 .tadd { align-self: center; margin: 0 6px; }
+/* the formatting toolbar over a pane of Golem sheets (docs/adr/0191) */
+.format-toolbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-bottom: 1px solid var(--border); background: var(--bg); overflow-x: auto; scrollbar-width: none; }
+.format-toolbar[hidden] { display: none; }
+.format-toolbar .format-item { flex: none; padding: 1px 8px; font-size: 11.5px; white-space: nowrap; }
 .ebody { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .tabview { height: 100%; }
 /* the preview tab (docs/adr/0087): the preview's head over its body */
