@@ -65,7 +65,8 @@ export function createSpecimenRenderer(
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   return {
-    draw(text: string) {
+    // `immediate` skips the wait, for the first specimen of a font (ADR 0166 I4).
+    draw(text: string, immediate = false) {
       if (stopped) return;
       const frame = ++generation;
       clearTimeout(timer);
@@ -85,8 +86,13 @@ export function createSpecimenRenderer(
           if (generation === frame) present({ kind: "failed", message: error instanceof Error ? error.message : String(error) });
         }
       };
-      if (delayMs === 0) return enqueueRender(render);
+      if (delayMs === 0 || immediate) return enqueueRender(render);
       timer = setTimeout(() => void enqueueRender(render), delayMs);
+    },
+    // Drop the waiting request and any result still in flight, keeping what is shown.
+    cancel() {
+      generation++;
+      clearTimeout(timer);
     },
     destroy() {
       stopped = true;
@@ -96,15 +102,25 @@ export function createSpecimenRenderer(
   };
 }
 
-export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path: string, size: number, face?: number) {
+export type SpecimenOptions = {
+  delayMs?: number;
+  // Keep the last drawing of this font on screen while waiting and drawing (ADR 0166).
+  keepPrevious?: boolean;
+};
+
+export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path: string, size: number, face?: number,
+  options: SpecimenOptions = {}) {
   const doc = root.ownerDocument;
   const ppem = Math.min(128, Math.max(1, Math.round(size * (doc.defaultView?.devicePixelRatio || 1))));
   const ratio = ppem / size;
   root.classList.add("sofel-specimen");
   root.setAttribute("role", "img");
+  let drawn = false;
   const renderer = createSpecimenRenderer(
     text => invoke<(string | null)[]>("render_font_specimen", face === undefined ? { path, text, ppem } : { path, text, ppem, face }),
     frame => {
+      if (frame.kind === "busy" && options.keepPrevious && drawn) return;
+      drawn = frame.kind === "ready";
       root.replaceChildren();
       status.hidden = frame.kind !== "busy" && frame.kind !== "failed";
       if (frame.kind === "busy") status.textContent = "フォント見本を描画しています…";
@@ -132,13 +148,15 @@ export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path:
       }
       root.append(rows);
     },
+    options.delayMs,
   );
   return {
-    draw(text: string, language: string) {
+    draw(text: string, language: string, immediate = false) {
       root.lang = language;
       root.setAttribute("aria-label", text);
-      void renderer.draw(text);
+      void renderer.draw(text, immediate);
     },
+    cancel: renderer.cancel,
     destroy: renderer.destroy,
   };
 }

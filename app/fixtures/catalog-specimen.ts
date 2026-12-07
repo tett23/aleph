@@ -18,7 +18,7 @@ const report = (result: object) => {
 };
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function until<T>(inspect: () => T | undefined | false): Promise<T> {
-  for (let tries = 0; tries < 120; tries++) {
+  for (let tries = 0; tries < 200; tries++) {
     const value = inspect();
     if (value) return value;
     await wait(15);
@@ -39,7 +39,7 @@ Object.assign(window, {__TAURI_INTERNALS__: {
     if (command !== "render_font_specimen") throw new Error(command);
     calls.push(args);
     if (actual && calls.length === 1) return Promise.resolve([actual.pgm]);
-    if (args.text === "遅い" && args.face !== 4) return new Promise(resolve => { finishOld = resolve; });
+    if (args.text === "遅い" && args.face !== 4 && !finishOld) return new Promise(resolve => { finishOld = resolve; });
     return Promise.resolve(args.text.split("\n").map((line, i) => line ? pixels(1500, i ? 128 : 0) : null));
   },
 }});
@@ -116,8 +116,23 @@ async function run() {
   check("ADR 0164 I1: switching selection removes the old specimen", !preview());
   click("[data-ktav-specimen]");
   await until(() => sample());
-  edit("確定\n", "insertCompositionText");
   await until(() => preview().querySelector("canvas"));
+  check("ADR 0166 I4: opening the detail draws the first specimen without waiting",
+    calls.at(-1)?.path === files[1].path && calls.at(-1)?.text === sample().value);
+  const beforeComposition = calls.length;
+  const firstDrawing = preview().querySelector("canvas");
+  sample().dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true}));
+  sample().value = "かくて";
+  sample().dispatchEvent(new InputEvent("input", {bubbles: true, inputType: "insertCompositionText", isComposing: true}));
+  await wait(1300);
+  check("ADR 0166 I2: composing text is not drawn and the previous specimen stays",
+    calls.length === beforeComposition && preview().querySelector("canvas") === firstDrawing);
+  sample().value = "確定\n";
+  sample().dispatchEvent(new CompositionEvent("compositionend", {bubbles: true}));
+  await wait(500);
+  check("ADR 0166 I1: the committed text waits", calls.length === beforeComposition
+    && preview().querySelector("canvas") === firstDrawing);
+  await until(() => calls.at(-1)?.text === "確定\n");
   finishOld!([pixels(10, 0)]);
   await wait(30);
   check("ADR 0164 I1: only the current edition paints", calls.at(-1)?.path === files[1].path

@@ -140,3 +140,49 @@ test("ADR 0159 I2: concurrent tabs limit CLI requests and skip a superseded queu
   calls.get("first")!.resolve([]);
   calls.get("latest")!.resolve([]);
 });
+
+test("ADR 0166 I2: with keepPrevious the last drawing stays while the next one waits and draws", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  type TestNode = { children: TestNode[]; style: Record<string, string> };
+  const fakeElement = () => ({
+    hidden: false, textContent: "", width: 0, height: 0, style: {} as Record<string, string>,
+    classList: { add: () => {} }, children: [] as TestNode[], setAttribute: () => {},
+    append(this: TestNode, child: TestNode) { this.children.push(child); },
+    replaceChildren(this: TestNode) { this.children.length = 0; },
+    getContext: () => ({
+      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: () => {},
+    }),
+  });
+  const doc = { defaultView: { devicePixelRatio: 1 }, createElement: fakeElement, createDocumentFragment: fakeElement };
+  const root = { ...fakeElement(), ownerDocument: doc };
+  const status = fakeElement();
+  const pending: ((rows: string[]) => void)[] = [];
+  const windowBefore = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    __TAURI_INTERNALS__: { invoke: () => new Promise(resolve => { pending.push(resolve); }) },
+  } });
+  t.after(() => {
+    if (windowBefore) Object.defineProperty(globalThis, "window", windowBefore);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  const view = mountSofelSpecimen(root as unknown as HTMLElement, status as unknown as HTMLElement, "/f.otf", 24, 0,
+    { delayMs: 1000, keepPrevious: true });
+  t.after(view.destroy);
+  view.draw("first", "en", true);
+  await new Promise(setImmediate);
+  pending[0]([sample]);
+  await new Promise(setImmediate);
+  assert.equal(root.children.length, 1);
+  view.draw("second", "en");
+  assert.equal(root.children.length, 1, "waiting keeps the drawing");
+  t.mock.timers.tick(1000);
+  await new Promise(setImmediate);
+  assert.equal(pending.length, 2);
+  assert.equal(root.children.length, 1, "drawing keeps the drawing");
+  assert.equal(status.hidden, true);
+  view.cancel();
+  pending[1]([sample, sample]);
+  await new Promise(setImmediate);
+  assert.equal(root.children[0].children.length, 1, "a cancelled result is not shown");
+});
