@@ -12,7 +12,13 @@ import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
 import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
-import { dispatchKey, keyContextChanged } from "../../keybind.ts";
+import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
+import { isMac } from "../../ed/keys.ts";
+import { createSearchPanel, panelHost, type SearchUi } from "../../ed/panels.ts";
+import { nearest } from "../../ed/search.ts";
+import { strokeOf } from "../../keymap.ts";
+import { CANVAS_COMMANDS, extendingMotion } from "./editing-keys.ts";
+import { replaceAllEdit, searchMarks, type SearchMarks } from "./search.ts";
 import { resolve } from "../../path.ts";
 import type { Doc } from "../../store.ts";
 import { canVertical } from "../../toolbar.ts";
@@ -226,6 +232,78 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (project === doc.project && kind === "lint") updateLint();
   });
 
+  // ---- the search and replace panel (docs/adr/0182) ----
+
+  let search: { ui: SearchUi; marks: SearchMarks } | null = null;
+
+  function findMatches(move: boolean) {
+    if (!search || !mounted) return;
+    search.marks = searchMarks(mounted.text(), search.ui.query(), mounted.selection());
+    const { matches, current } = search.marks;
+    search.ui.setCount(current + 1, matches.length);
+    if (move && current < 0) gotoMatch(1, Math.min(mounted.selection().anchor, mounted.selection().head));
+    else mounted.repaint();
+  }
+
+  function gotoMatch(dir: 1 | -1, from?: number) {
+    if (!search || !mounted) return;
+    const { anchor, head } = mounted.selection();
+    const match = nearest(search.marks.matches, from ?? (dir > 0 ? Math.max(anchor, head) : Math.min(anchor, head)), dir);
+    if (match) mounted.reveal(match.from, match.to);
+    findMatches(false);
+  }
+
+  function openSearch() {
+    if (!mounted) return;
+    const { anchor, head } = mounted.selection();
+    const selected = mounted.text().slice(Math.min(anchor, head), Math.max(anchor, head));
+    if (!search) {
+      const ui = createSearchPanel(panelHost(root), {
+        change: () => findMatches(true),
+        next: (dir) => gotoMatch(dir),
+        replace: () => {
+          if (!search || !mounted) return;
+          const { matches, current } = search.marks;
+          const match = matches[current];
+          if (match) {
+            const query = search.ui.query();
+            const edit = replaceAllEdit(mounted.text(), [match], query);
+            if (edit) mounted.applyEdit(edit, mounted.revision());
+          }
+          findMatches(false);
+          gotoMatch(1);
+        },
+        replaceAll: () => {
+          if (!search || !mounted) return;
+          const edit = replaceAllEdit(mounted.text(), search.marks.matches, search.ui.query());
+          if (edit) mounted.applyEdit(edit, mounted.revision());
+          findMatches(false);
+        },
+        close: closeSearch,
+      });
+      search = { ui, marks: { matches: [], current: -1 } };
+    }
+    search.ui.focus(selected && !selected.includes("\n") ? selected : undefined);
+    findMatches(false);
+  }
+
+  function closeSearch() {
+    search?.ui.close();
+    search = null;
+    mounted?.repaint();
+    mounted?.focus();
+  }
+
+  /** ⇧ with a move's key extends the selection (docs/adr/0182). */
+  function extendMove(event: KeyboardEvent) {
+    if (!mounted || event.isComposing || event.keyCode === 229 || ctx.store.get().modal) return false;
+    const id = extendingMotion(strokeOf(event, isMac()), (id) => {
+      const command = ctx.commands.find((c) => c.id === id);
+      return command ? bindingsOf(ctx, command) : [];
+    }, ctx.config.leaderKey);
+    return !!id && mounted.command(id, true);
+  }
+
   function changed(next: string) {
     if (next === text) return;
     diagnosticPopup.close();
@@ -236,6 +314,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     highlighter.reset();
     semantic = semantic && carryRanges(semantic, previous, next);
     comparison = undefined;
+    if (search && mounted) search.marks = searchMarks(next, search.ui.query(), mounted.selection());
     marks = carryLineKeys(marks, previous, next);
     lint = carryLineKeys(lint, previous, next, 1);
     clearTimeout(timer);
@@ -244,6 +323,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   const editor: Editor = {
     edit: null,
+    commands: {
+      hasCommand: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id),
+      command: (id) => !!mounted?.command(id),
+    },
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
     applySymbolChanges,
@@ -313,6 +396,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setVertical(on) { diagnosticPopup.close(); diffPopup.close(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
       lifetime.abort();
+      search?.ui.close();
+      search = null;
       offLint();
       offSemantic();
       diagnosticPopup.destroy();
@@ -362,7 +447,13 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
       },
       onSave() { void ctx.save([doc.path], { explicit: true }); },
-      onKey: event => dispatchKey(ctx, event, true),
+      onKey: event => {
+        if (dispatchKey(ctx, event, true) || extendMove(event)) return true;
+        if (event.key === "Escape" && search) return closeSearch(), true;
+        return false;
+      },
+      onFind: openSearch,
+      searchMarks: () => search?.marks ?? null,
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),

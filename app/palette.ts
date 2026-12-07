@@ -134,6 +134,13 @@ const focusedEdit = (ctx: Ctx) => {
   return (d && ctx.editors.get(d.path)?.edit) || null;
 };
 
+/** The focused sheet's editor with its editing commands: the text editor's or the Canvas editor's (docs/adr/0182). */
+const focusedCommands = (ctx: Ctx) => {
+  const d = focused(ctx.store.get());
+  const editor = d && ctx.editors.get(d.path);
+  return editor && editor.commands ? { editor, commands: editor.commands } : null;
+};
+
 /** An editor command: run in the focused sheet's editor, which takes the focus back first. */
 const editorCommand = (id: string, label: string, icon: string, keys?: Command["keys"], menu = false): Command => ({
   id,
@@ -144,10 +151,10 @@ const editorCommand = (id: string, label: string, icon: string, keys?: Command["
   scope: "editor",
   when: () => true,
   run: (ctx) => {
-    const t = focusedEdit(ctx);
+    const t = focusedCommands(ctx);
     if (!t) return;
-    t.view.focus();
-    t.command(id);
+    t.editor.focus();
+    t.commands.command(id);
   },
 });
 
@@ -172,7 +179,7 @@ const PREVIEW: [PreviewMode, string, (s: State) => boolean][] = [
 export const mountCommands = (ctx: Ctx) => {
   const add = (c: Command) => addCommand(ctx.commands, c);
   const hasEdit = () => !!focusedEdit(ctx);
-  const withEdit = (id: string, c: Command): Command => ({ ...c, when: () => hasEdit() && !!focusedEdit(ctx)?.hasCommand(id) });
+  const withEdit = (id: string, c: Command): Command => ({ ...c, when: () => !!focusedCommands(ctx)?.commands.hasCommand(id) });
 
   add({ id: "palette.open", label: "コマンドパレット", icon: "search", keys: ["Mod-Shift-p"], when: () => true, run: (c) => openCommandPalette(c, ">") });
   add({ id: "settings.open", label: "設定", icon: "settings", keys: ["Mod-,"], when: () => true, run: (c) => void openSettingsDialog(c) });
@@ -190,9 +197,9 @@ export const mountCommands = (ctx: Ctx) => {
     scope: "editor",
     when: (s) => !!focused(s),
     run: (c) => {
-      const t = focusedEdit(c);
+      const t = focusedCommands(c);
       const d = focused(c.store.get());
-      if (t?.command("file.save")) return;
+      if (t?.commands.command("file.save")) return;
       if (d) void c.save([d.path], { explicit: true });
     },
   });
@@ -263,6 +270,17 @@ export const mountCommands = (ctx: Ctx) => {
     ["editor.indent", "字下げ", "chevron-right", ["Tab"]],
     ["editor.outdent", "字下げを戻す", "chevron-down", ["Shift-Tab"]],
     ["editor.complete", "補完", "sparkles", ["Ctrl-Space"]],
+    // the macOS editing keys, which only the Canvas editor has (docs/adr/0182)
+    ["editor.moveToLineStart", "行頭に移動", "arrow-right-left", ["Ctrl-a"]],
+    ["editor.moveForward", "次の文字へ移動", "arrow-right-left", ["Ctrl-f"]],
+    ["editor.moveBackward", "前の文字へ移動", "arrow-right-left", ["Ctrl-b"]],
+    ["editor.moveDown", "次の表示行へ移動", "arrow-up-down", ["Ctrl-n"]],
+    ["editor.moveUp", "前の表示行へ移動", "arrow-up-down", ["Ctrl-p"]],
+    ["editor.deleteForward", "後の一文字を削除", "x", ["Ctrl-d"]],
+    ["editor.deleteBackward", "前の一文字を削除", "x", ["Ctrl-h"]],
+    ["editor.deleteToLineEnd", "行末まで削除", "x", ["Ctrl-k"]],
+    ["editor.deleteWordBackward", "前の一語を削除", "x", ["Alt-Backspace"]],
+    ["editor.deleteToDisplayLineStart", "表示行の先頭まで削除", "x", ["Mod-Backspace"]],
   ];
   for (const [id, label, ic, keys, menu] of editorCommands) add(withEdit(id, editorCommand(id, label, ic, keys, menu)));
   add({
