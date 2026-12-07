@@ -553,6 +553,32 @@ IME の変換中は、変換位置の近くの表示行を本文と同じフォ�
 確定すると一回の編集を履歴に加え、取り消したときは本文を保つ。
 長い未確定文字列は入力欄の中でスクロールすることがある（[ADR 0146](adr/0146-show-native-inline-composition-in-canvas.md)）。
 
+### 試作のエディタのエンジン
+
+Rust と Wasm のエディタのエンジンを、今の二つのエディタと比べるために試作している（[ADR 0194](adr/0194-evaluate-a-rust-wasm-editor-engine.md)）。
+試作は本番版のアプリにも開発版のアプリにも入っておらず、見本のページでだけ動く。
+エンジンは `canvas-engine` の cargo の feature `prototype` にあり、`scripts/build-canvas-prototype.sh` が `app/editor/prototype-engine/engine-prototype.wasm` としてビルドする。
+feature を有効にしない `engine.wasm` は、試作の前と変わらない。
+
+エンジンと、それを包む `app/editor/prototype-engine/` のモジュールは、Aleph のほかのモジュール、`@tauri-apps`、`src-tauri` の crate を読み込まない。
+LSP の診断、セマンティックトークン、補完と、溝の印は、包みの口から渡す。
+見本のページ (`app/editor/prototype-engine/demo.html`) は、ふつうのブラウザで、Markdown と Golem の原稿を横書きと縦書きで開き、編集できる。
+
+エンジンは、見える範囲とその前後の一画面分ずつだけを組み、描く。
+ほかの行は、測った大きさより小さくならない見積もりの大きさを持つ。
+スクロールできる全体の大きさは、本文を変えるか、本文の末尾が描く範囲に入るまで変えない。
+見積もりを測った値に置き換えた差は、置き換えた行と見える範囲のあいだの、まだ測っていない行で吸収する。
+吸収できないときは、置き換えを書き手の次のスクロールまで待ち、そのときに見える範囲の先頭の行が動かないようにスクロールの位置を直す。
+見える範囲より後の行の差は、最後の行の後の余白で吸収する。
+本文を変えたときは、カーソルの行が画面の同じ位置に来るようにスクロールの位置を合わせる。
+
+ハイライトは、Markdown と Golem の構文解析を Rust で自作したもので行う。
+tree-sitter は、文法を JavaScript からエンジンに渡せなかったので使っていない（[一段めの結果](research/2026-12-07-rust-wasm-editor-engine-stage-one.md)）。
+編集のたびに、変わった行から読み直し、行の始まりの状態が編集の前と同じになった行で止める。
+ハイライトの区分の名前は、tree-sitter の `highlights.scm` の捕捉の名前に合わせる。
+
+CI の `app` ジョブは、feature `prototype` のテストを動かし、試作のエンジンを Node で測り、結果をジョブの要約に出す。
+
 ## JSON の仲間
 
 `.json`、`.jsonc`、`.json5`、`.jsonl` を、テキストとして開く形式として扱う（[ADR 0021](adr/0021-json-files.md)）。
