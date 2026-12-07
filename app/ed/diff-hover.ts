@@ -1,6 +1,7 @@
 import { showContextMenu } from "../ui/context-menu.ts";
 import { snapshotCharacterSpans, type GutterSnapshot } from "../difftab/snapshot.ts";
 import { hoverBounds, hoverPosition } from "./diff-hover-placement.ts";
+import { focusHover, HOVER_LABEL, labelHover } from "./hover-focus.ts";
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 type Point = { x: number; y: number };
@@ -31,6 +32,7 @@ const build = (snapshot: GutterSnapshot) => {
   const hover = document.createElement("div");
   hover.className = "ed-diff-hover";
   hover.style.visibility = "hidden";
+  labelHover(hover, HOVER_LABEL.change);
   const blocks = (["変更前", "変更後"] as const).map((name) => {
     const panel = document.createElement("section");
     const heading = document.createElement("h2");
@@ -103,6 +105,9 @@ const createDiffHover = (
   let anchor: Rect | null = null;
   let popup: ReturnType<typeof build> | null = null;
   let layout = "";
+  // a hover opened from the keyboard (docs/adr/0197): it takes the focus once shown, and Escape gives it back
+  let back: (() => void) | null = null;
+  let wantsFocus = false;
 
   const close = () => {
     clearTimeout(timer);
@@ -113,6 +118,8 @@ const createDiffHover = (
     line = -1;
     anchor = null;
     layout = "";
+    back = null;
+    wantsFocus = false;
   };
   const place = () => {
     if (!popup || !anchor) return;
@@ -150,6 +157,10 @@ const createDiffHover = (
         }
       }
     }
+    if (wantsFocus && hover.style.visibility === "visible") {
+      wantsFocus = false;
+      focusHover(hover);
+    }
     frame = requestAnimationFrame(place);
   };
   const show = (explicit = false) => {
@@ -168,6 +179,8 @@ const createDiffHover = (
   // `next` is the 0-based line of the mark under the pointer, or -1.
   const move = (next: number, at: Point) => {
     point = at;
+    // the pointer does not close what the keyboard opened
+    if (back && next < 0) return;
     if (next >= 0 && snapshotAt(next)) {
       suppressOtherHover();
       if (next === line) return;
@@ -198,6 +211,24 @@ const createDiffHover = (
     close();
     open(snapshot);
   };
+  // "変更内容を表示" from the keyboard (docs/adr/0197 I12): false when the line has no change shown.
+  const showFocused = (targetLine: number, restore: () => void) => {
+    if (!snapshotAt(targetLine) || !locate(targetLine)) return false;
+    close();
+    line = targetLine;
+    back = restore;
+    wantsFocus = true;
+    show(true);
+    return popup !== null;
+  };
+  // "差分タブで開く" from the keyboard (docs/adr/0197): false when the line has no change.
+  const openAt = (targetLine: number) => {
+    const snapshot = snapshotAt(targetLine);
+    if (!snapshot) return false;
+    close();
+    open(snapshot);
+    return true;
+  };
   // Close when the mark moved under a still popup, as scrolling does.
   const moved = () => {
     if (!anchor) return;
@@ -209,12 +240,14 @@ const createDiffHover = (
   // The window's IME gate handles cancellation before it reaches this listener.
   document.addEventListener("keydown", (e) => {
     if (line !== -1 && e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
+      const restore = back;
       close();
+      restore?.();
       e.preventDefault();
       e.stopImmediatePropagation();
     }
   }, { signal, capture: true });
-  return { move, menu, press, moved, close, signal, destroy: () => { close(); lifecycle.abort(); } };
+  return { move, menu, press, showFocused, openAt, moved, close, signal, destroy: () => { close(); lifecycle.abort(); } };
 };
 
 // The DOM gutter of the ordinary editor: the marks are `.chg` elements in rows.
@@ -258,7 +291,7 @@ export const attachDiffHover = (
   document.addEventListener("scroll", (e) => {
     if (e.target instanceof Element && e.target.contains(content)) hover.moved();
   }, { signal, capture: true });
-  return { close: hover.close, destroy: hover.destroy };
+  return { close: hover.close, destroy: hover.destroy, showFocused: hover.showFocused, openAt: hover.openAt };
 };
 
 /**
@@ -283,6 +316,8 @@ export const attachGutterDiffHover = (
     leave(line: number) { if (hovered === line) hovered = -1; },
     press: hover.press,
     menu: hover.menu,
+    showFocused: hover.showFocused,
+    openAt: hover.openAt,
     moved: hover.moved,
     close: hover.close,
     destroy: hover.destroy,

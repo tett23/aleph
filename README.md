@@ -151,6 +151,8 @@ Fenced code blocks use the bundled IBM Plex Mono Regular and keep the text edito
 To format the open Golem or Emet sheet in Canvas, choose “整形” (Format) from the toolbar’s “…” menu or the command palette, or press Option-Shift-F.
 If the status bar shows “LSP 停止” (LSP stopped), hover over it for the steps to reload Golem.
 
+Where Canvas is available, Settings → Editor has “読み上げに合わせる” (Follow the screen reader) for screen readers such as VoiceOver. When it is on, the screen reader can read up to ten lines before and after the caret in Canvas, and it describes the caret’s line: whether lines were added, changed, or deleted there, and how many problems it has. In both editors, Command-Option-Period and Command-Option-Comma move to the next and previous problem, Command-Option-] and Command-Option-[ move to the next and previous changed line, and Command-Shift-I opens the hover at the caret. The screen reader announces where each command moved, or that there is nothing to move to. A hover opened from the keyboard takes the focus, so Tab reaches its buttons, and Escape returns to the text with the caret where it was. “変更内容を表示” (Show changes) and “差分タブで開く” (Open in diff tab) in the command palette act on the caret’s line. [ADR 0197](docs/adr/0197-canvas-editor-accessibility.md)
+
 When the Japanese input method uses Escape to cancel conversion, that press cancels only the conversion.
 For example, you can continue typing the name of a new sheet in the same dialog.
 A separate press of Escape after conversion ends performs the usual action.

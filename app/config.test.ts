@@ -25,6 +25,12 @@ test("wrong types fall back to the defaults", () => {
   assert.deepEqual(c.workspaces, []);
 });
 
+test("ADR 0197: the screen reader setting is off unless turned on", () => {
+  assert.equal(defaults().screenReader, false);
+  assert.equal(normalize({ screenReader: true }).screenReader, true);
+  assert.equal(normalize({ screenReader: "yes" }).screenReader, false);
+});
+
 test("dpi 0 means automatic and is kept", () => {
   assert.equal(normalize({ dpi: 0 }).dpi, 0);
   assert.equal(normalize({ dpi: 150 }).dpi, 150);

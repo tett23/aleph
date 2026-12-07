@@ -1,7 +1,10 @@
 import { popup } from "../../ed/panels.ts";
 import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
-import { isPostCompositionInput, lineContext, nativeLineEdit } from "./composition-context.ts";
+import { isPostCompositionInput, nativeLineEdit } from "./composition-context.ts";
+import { clipPathOf, compositionBox, mirrorFor, rowPlacement, selectionFromMirror, type Mirror, type MirrorState } from "./mirror.ts";
+import { HOVER_LABEL, labelHover } from "../../ed/hover-focus.ts";
+import { descriptionChanged } from "../../ed/a11y.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
 import { editingAction, writeSelection } from "./editing-keys.ts";
 import type { SearchMarks } from "./search.ts";
@@ -46,6 +49,9 @@ type CoreExports = WebAssembly.Exports & {
 export const canvasEditorMarkup = '<div class="scroller"><div class="spacer"><textarea aria-label="本文" autocomplete="off" spellcheck="false"></textarea></div>'
   + '<canvas aria-hidden="true"></canvas></div><div class="canvas-decorations"></div>';
 
+/** Numbers the editors' line mark descriptions so that each has its own id (docs/adr/0197). */
+let descriptions = 0;
+
 export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
   const { instance } = await WebAssembly.instantiate(bytes);
   const core = instance.exports as CoreExports;
@@ -81,6 +87,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     onFind?(): void;
     /** The search panel's matches to mark, or null when it is closed (docs/adr/0182). */
     searchMarks?(): SearchMarks | null;
+    /** Whether the screen reader setting is on (docs/adr/0197). */
+    screenReader?(): boolean;
+    /** The description of the marks of the caret's logical line, for a screen reader (docs/adr/0197). */
+    describeLine?(offset: number): { line: number; text: string };
   }) {
   const canvas = container.querySelector("canvas")!;
   const input = container.querySelector("textarea")!;
@@ -124,8 +134,12 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let styledAdvances: Record<string, number> = {};
   let pendingFontRefresh = false;
   let glyphLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
-  let mirrored: ReturnType<typeof lineContext> = null;
-  let composingRow: ReturnType<typeof lineContext> = null;
+  let mirrored: Mirror<DrawLine> | null = null;
+  let composingRow: Mirror<DrawLine> | null = null;
+  // the screen reader's range last written, kept while the caret moves inside it (docs/adr/0197)
+  let mirrorState: MirrorState | null = null;
+  let description: { element: HTMLElement; shown: { line: number; text: string } | null } | null = null;
+  const screenReader = () => !!callbacks.screenReader?.();
   let committedText: string | null = null;
 
   function view(): View {
@@ -195,14 +209,18 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       }
     }
     frame = overlayOnly ? { ...nextFrame, lines: frame.lines } : nextFrame;
-    if (!state.composing) {
-      mirrored = lineContext(state.text, state.selection, frame.lines, frame.caret, frame.vertical);
+    const next = mirrorFor({ screenReader: screenReader(), composing: state.composing, text: state.text, selection: state.selection,
+      lines: frame.lines, caret: frame.caret, vertical: frame.vertical, previous: mirrorState });
+    if (next !== undefined) {
+      mirrored = next;
+      mirrorState = next?.screen ? { text: state.text, from: next.from, to: next.to } : null;
       if (mirrored) {
         if (input.value !== mirrored.value) input.value = mirrored.value;
         if (input.selectionStart !== mirrored.start || input.selectionEnd !== mirrored.end) {
           input.setSelectionRange(mirrored.start, mirrored.end, mirrored.direction);
         }
       } else if (input.value) input.value = "";
+      describe();
     }
     spacer.style.width = frame.width + "px";
     spacer.style.height = frame.height + "px";
@@ -273,17 +291,22 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       ctx.restore();
     }
     const inputRow = state.composing ? composingRow : mirrored;
-    if (inputRow) {
+    if (inputRow?.line) {
       const { line } = inputRow;
       // The textarea sits in the scrolled content (docs/adr/0183), so it takes content coordinates.
       input.style.font = font;
       input.style.lineHeight = typography.lineStep + "px";
       input.style.writingMode = frame.vertical ? "vertical-rl" : "horizontal-tb";
-      input.style.left = (line.x - (frame.vertical ? typography.lineStep / 2 : 0)) + "px";
-      input.style.top = (line.y - (frame.vertical ? 0 : typography.lineStep / 2)) + "px";
-      inputWidth = frame.vertical ? typography.lineStep : Math.max(typography.fontSize, Math.min(options.inline_limit, port.width - line.x + port.x));
-      input.style.width = inputWidth + "px";
-      input.style.height = (frame.vertical ? Math.max(typography.fontSize, Math.min(options.inline_limit, port.height - line.y + port.y)) : typography.lineStep) + "px";
+      input.classList.toggle("reader", inputRow.screen);
+      if (inputRow.screen) placeScreenMirror(inputRow, line, port);
+      else {
+        if (input.style.clipPath) input.style.clipPath = "";
+        input.style.left = (line.x - (frame.vertical ? typography.lineStep / 2 : 0)) + "px";
+        input.style.top = (line.y - (frame.vertical ? 0 : typography.lineStep / 2)) + "px";
+        inputWidth = frame.vertical ? typography.lineStep : Math.max(typography.fontSize, Math.min(options.inline_limit, port.width - line.x + port.x));
+        input.style.width = inputWidth + "px";
+        input.style.height = (frame.vertical ? Math.max(typography.fontSize, Math.min(options.inline_limit, port.height - line.y + port.y)) : typography.lineStep) + "px";
+      }
       holdComposition();
       if (state.composing) {
         ctx.fillStyle = style.getPropertyValue("--bg").trim() || "#faf9f5";
@@ -308,7 +331,47 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   // Horizontal composition neither wraps nor scrolls inside the textarea: the textarea grows along the line
   // and the editor clips what passes its edge, so the row keeps its place (docs/adr/0183).
   let inputWidth = 0;
+  // the screen reader's textarea (docs/adr/0197): its box, and the width of the caret's line before the caret's row
+  let screenBox: { width: number; height: number } | null = null;
+  let measuredShift: { text: string; font: string; width: number } | null = null;
+
+  /** Puts the caret's logical line of the screen reader's textarea on the caret's row, showing that row alone (docs/adr/0197 I7). */
+  function placeScreenMirror(mirror: Mirror<DrawLine>, line: DrawLine, port: View) {
+    const placement = rowPlacement(mirror.value, (line.stops[0]?.offset ?? mirror.from) - mirror.from);
+    if (measuredShift?.text !== placement.before || measuredShift.font !== font) {
+      const previous = ctx.font;
+      ctx.font = font;
+      measuredShift = { text: placement.before, font, width: placement.before ? ctx.measureText(placement.before).width : 0 };
+      ctx.font = previous;
+    }
+    const extent = Math.max(typography.fontSize, frame.vertical
+      ? Math.min(options.inline_limit, port.height - line.y + port.y)
+      : Math.min(options.inline_limit, port.width - line.x + port.x));
+    const box = compositionBox({ vertical: frame.vertical, row: line, lineStep: typography.lineStep,
+      linesBefore: placement.linesBefore, lineCount: placement.lineCount, shift: measuredShift.width, extent });
+    input.style.left = box.left + "px";
+    input.style.top = box.top + "px";
+    input.style.width = box.width + "px";
+    input.style.height = box.height + "px";
+    input.style.clipPath = clipPathOf(box.visible);
+    screenBox = { width: box.width, height: box.height };
+  }
+
   function holdComposition() {
+    if (screenBox && input.classList.contains("reader")) {
+      // It never wraps nor scrolls: it grows along the line, and the clip keeps only the caret's row (docs/adr/0197 I7).
+      input.classList.remove("steady");
+      if (state.vertical) {
+        input.style.height = screenBox.height + "px";
+        if (input.scrollHeight > input.clientHeight) input.style.height = (input.scrollHeight + typography.fontSize) + "px";
+      } else {
+        input.style.width = screenBox.width + "px";
+        if (input.scrollWidth > input.clientWidth) input.style.width = (input.scrollWidth + typography.fontSize) + "px";
+      }
+      if (input.scrollTop !== 0) input.scrollTop = 0;
+      if (input.scrollLeft !== 0) input.scrollLeft = 0;
+      return;
+    }
     const steady = state.composing && !state.vertical;
     input.classList.toggle("steady", steady);
     if (steady) {
@@ -502,6 +565,44 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
 
   function focus() { input.focus({ preventScroll: true }); }
 
+  /** The hidden description of the caret's line marks, tied to the textarea with the setting on (docs/adr/0197 I8). */
+  function describe() {
+    if (!screenReader() || !callbacks.describeLine) {
+      if (description) {
+        input.removeAttribute("aria-describedby");
+        description.element.remove();
+        description = null;
+      }
+      return;
+    }
+    if (!description) {
+      const element = document.createElement("div");
+      element.id = `canvas-line-marks-${++descriptions}`;
+      element.className = "sr-only";
+      container.append(element);
+      input.setAttribute("aria-describedby", element.id);
+      description = { element, shown: null };
+    }
+    const next = callbacks.describeLine(state.selection.head);
+    if (descriptionChanged(description.shown, next.line, next.text)) {
+      description.element.textContent = next.text;
+      description.shown = next;
+    }
+  }
+
+  /** The textarea's selection, moved by the screen reader rather than by the editor, in the editor's offsets (docs/adr/0197 I6). */
+  function mirrorSelection() {
+    if (!mirrored?.screen || state.composing || input.value !== mirrored.value) return null;
+    const { selectionStart: start, selectionEnd: end } = input;
+    if (start === mirrored.start && end === mirrored.end) return null;
+    return { start, end, ...selectionFromMirror(mirrored, start, end, input.selectionDirection) };
+  }
+
+  function adoptMirrorSelection() {
+    const moved = mirrorSelection();
+    if (moved) select(moved.anchor, moved.head);
+  }
+
   function setVertical(on: boolean) {
     if (!state.composing) {
       options.vertical = on;
@@ -550,8 +651,17 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       const port = view();
       const caret = new DOMRect(bounds.left + point.x - port.x, bounds.top + point.y - port.y, 1, 1);
       hover = popup("ed-hover", caret, frame.vertical, `<div class="hover">${esc(description)}</div>`);
+      // a dialog for the screen reader; opened by the pointer, it leaves the focus in the text (docs/adr/0197 I13)
+      labelHover(hover, HOVER_LABEL.lsp);
     }, 350);
   }, { signal });
+  // Escape closes it too (docs/adr/0197).
+  document.addEventListener("keydown", event => {
+    if (!hover || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    hideHover();
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { signal, capture: true });
   canvas.addEventListener("pointerleave", hideHover, { signal });
   signal.addEventListener("abort", hideHover, { once: true });
   canvas.addEventListener("pointerdown", event => {
@@ -622,6 +732,17 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     if (queuedText !== null) setText(queuedText);
     if (pendingFontRefresh) refreshStyledFont();
   }, { signal });
+  // The screen reader moves the textarea's caret itself; the editor follows (docs/adr/0197 I6).
+  document.addEventListener("selectionchange", () => {
+    if (document.activeElement === input) adoptMirrorSelection();
+  }, { signal });
+  // Before an edit, take the textarea's selection without writing the textarea, which the edit is about to change.
+  input.addEventListener("beforeinput", () => {
+    const moved = mirrorSelection();
+    if (!moved || !mirrored) return;
+    state.selection = core.request<SelectionRange>("select", { selection: { anchor: moved.anchor, head: moved.head } });
+    mirrored = { ...mirrored, start: moved.start, end: moved.end };
+  }, { signal });
   input.addEventListener("input", event => {
     if (state.composing) { holdComposition(); return; }
     const native = event as InputEvent;
@@ -672,6 +793,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     hideHover();
     if (event.keyCode !== 229) committedText = null;
     if (state.composing || event.isComposing || event.keyCode === 229) return;
+    adoptMirrorSelection();
     if (callbacks.onKey(event)) {
       event.preventDefault();
       event.stopPropagation();
@@ -756,6 +878,23 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       select(offset, offset);
       const point = pointAt(offset);
       if (point) revealPoint(point, true);
+    },
+    /** The caret's place on the screen, one line high, for a popup opened from the keyboard (docs/adr/0197); null when it is not drawn. */
+    caretRect(): DOMRect | null {
+      const point = pointAt(state.selection.head);
+      if (!point) return null;
+      revealPoint(point);
+      const bounds = canvas.getBoundingClientRect();
+      const port = view();
+      const step = typography.lineStep;
+      const x = bounds.left + point.x - port.x;
+      const y = bounds.top + point.y - port.y;
+      return state.vertical ? new DOMRect(x - step / 2, y, step, 1) : new DOMRect(x, y - step / 2, 1, step);
+    },
+    /** Writes the textarea again after the screen reader setting changed (docs/adr/0197). */
+    refreshScreenReader() {
+      mirrorState = null;
+      return paint();
     },
     /** Applies an edit from the host; `reveal` when the writer made it (a paste from the menu), not when the file changed outside. */
     applyEdit: (edit: HostEdit, revision: number, reveal = false) => apply("external_edit", { ...edit, revision, text: edit.insert }, reveal),

@@ -26,7 +26,8 @@ export const parseDiagnostics = (stderr: string): Result => {
   return { items: [], raw: t };
 };
 
-const ORDER: Record<Severity, number> = { error: 0, warning: 1, notice: 2, info: 3 };
+/** The weight of a severity, heaviest first (also the order of the problems, docs/adr/0197). */
+export const ORDER: Record<Severity, number> = { error: 0, warning: 1, notice: 2, info: 3 };
 
 export const sortDiagnostics = (xs: Diagnostic[]): Diagnostic[] =>
   [...xs].sort(
