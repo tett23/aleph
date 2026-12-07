@@ -1,6 +1,6 @@
 # ADR 0199: ツールバーとコンテキストメニューを利用者が変えられるようにする
 
-Status: accepted
+Status: superseded [{"part":"設定の読み込み","by":["docs/adr/0200-count-the-toolbar-title-toward-the-item-limit.md"]},{"part":"不変条件","by":["docs/adr/0200-count-the-toolbar-title-toward-the-item-limit.md"]}]
 
 ## 文脈
 

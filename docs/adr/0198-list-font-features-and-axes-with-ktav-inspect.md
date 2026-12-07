@@ -1,6 +1,6 @@
 # ADR 0198: フォント見本の機能と可変軸の一覧を ktav font inspect で読む
 
-Status: accepted
+Status: superseded [{"part":"軸で出すスタイル","by":[],"kind":"note","note":"選んでいるフェイスの軸で Regular を出すのは、そのフェイスに wght の軸があるときだけとする。wght の軸が無ければ wght を既定の値にできないためで、仕様書はこの扱いで書いている。"}]
 
 ## 文脈
 
