@@ -512,6 +512,28 @@ async fn library_ktav_specimen(
     .await
 }
 
+/// The bytes of the current shared library's specimen cache (docs/adr/0171).
+#[tauri::command]
+async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, _) = library_ktav_paths(&app)?;
+        ktav_library::specimen_cache_size(&shared)
+    })
+    .await
+}
+
+/// Clears the current shared library's specimen cache and returns the size left (docs/adr/0171).
+#[tauri::command]
+async fn library_ktav_clear_specimen_cache(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::clear_specimen_cache(&shared, &ktav)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn library_ktav_import(
     app: AppHandle,
@@ -2798,6 +2820,8 @@ pub fn run_app() {
             library_ktav_catalog_update,
             library_ktav_copy,
             library_ktav_specimen,
+            library_ktav_specimen_cache_size,
+            library_ktav_clear_specimen_cache,
             library_ktav_import,
             library_ktav_import_batch,
             library_ktav_pick_imports,

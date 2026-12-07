@@ -487,17 +487,157 @@ pub(crate) fn specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen>
     if id.starts_with("import-") {
         return imported_specimen(shared, ktav, id);
     }
-    catalog_digest(id)?;
+    catalog_specimen(shared, ktav, id, cache_epoch(shared)?)
+}
+
+/// Serializes catalog specimen fetches, so that concurrent openings share one extraction.
+static SPECIMEN_FETCH: Mutex<()> = Mutex::new(());
+/// Counts the clearings of each shared library's specimen cache; a fetch publishes only
+/// within the epoch it started in.
+static CACHE_EPOCH: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+
+fn cache_epoch(shared: &Path) -> Result<u64> {
+    CACHE_EPOCH
+        .lock()
+        .map(|epochs| epochs.get(shared).copied().unwrap_or(0))
+        .map_err(|err| err.to_string())
+}
+
+/// A managed file whose contents match the SHA-256 ktav records for the edition.
+fn verified_file(shared: &Path, path: &Path, sha256: &str) -> Option<PathBuf> {
+    managed_file(shared, path).filter(|file| {
+        crate::sha256::file_hex(file).is_ok_and(|digest| digest.eq_ignore_ascii_case(sha256))
+    })
+}
+
+/// A catalog specimen: a verified cached or shared copy, or else one new extraction of
+/// that edition, published only if the cache was not cleared since `epoch` (ADR 0171).
+fn catalog_specimen(shared: &Path, ktav: &Path, id: &str, epoch: u64) -> Result<Specimen> {
+    let digest = catalog_digest(id)?;
+    let _fetch = SPECIMEN_FETCH.lock().map_err(|err| err.to_string())?;
     let edition = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
     let face = specimen_face(&edition, id)?;
-    let root = specimen_root(shared, id)?;
-    let mut result = copy_edition(shared, ktav, id, &root)?;
-    install_result(&mut result, &root, &root)?;
+    let sha256 = edition["sha256"]
+        .as_str()
+        .filter(|sha| !sha.is_empty())
+        .ok_or("ktav の結果にフォントの SHA-256 がありません")?;
+    let leaf = edition["path"]
+        .as_str()
+        .and_then(|path| Path::new(path).file_name())
+        .ok_or("ktav の結果にフォントのパスがありません")?;
+    let cached = [
+        Path::new("fonts").join(format!("ktav-{digest}")),
+        Path::new(".ktav/specimens").join(digest),
+    ]
+    .into_iter()
+    .find_map(|dir| verified_file(shared, &dir.join(leaf), sha256));
+    if let Some(path) = cached {
+        let path = path_text(&path)?;
+        return Ok(Specimen { path, face });
+    }
+
+    let target = specimen_root(shared, id)?;
+    let root = target.parent().ok_or("見本の保存先が不正です")?.to_owned();
+    let stage = start_stage(&root)?;
+    let mut result = copy_edition(shared, ktav, id, &stage.0)?;
+    install_result(&mut result, &stage.0, &target)?;
+    if verified_file(shared, &relative_to(shared, &stage.0.join(leaf))?, sha256).is_none() {
+        return Err("ktav が取り出したフォントの中身が記録と一致しません".to_owned());
+    }
+    let epochs = CACHE_EPOCH.lock().map_err(|err| err.to_string())?;
+    if epochs.get(shared).copied().unwrap_or(0) != epoch {
+        drop(epochs);
+        drop(stage);
+        let _ = fs::remove_dir(&target);
+        // The extraction ktav made for this request belongs to the cleared cache too.
+        run(shared, ktav, &["cache".into(), "clear".into()])?;
+        return Err("見本のキャッシュを削除したので、見本を取り直してください".to_owned());
+    }
+    fs::remove_dir_all(&target).map_err(|err| failure(&target, err))?;
+    fs::rename(&stage.0, &target).map_err(|err| failure(&target, err))?;
+    drop(epochs);
     let path = result["font"]
         .as_str()
         .ok_or("ktav のフォントの出力パスが不正です")?
         .to_owned();
     Ok(Specimen { path, face })
+}
+
+fn relative_to(shared: &Path, path: &Path) -> Result<PathBuf> {
+    path.strip_prefix(shared)
+        .map(Path::to_path_buf)
+        .map_err(|err| failure(path, err))
+}
+
+/// Bytes in a tree, not following links.
+fn tree_size(path: &Path) -> u64 {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() => metadata.len(),
+        Ok(metadata) if metadata.is_dir() => fs::read_dir(path)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| tree_size(&entry.path()))
+                    .sum()
+            })
+            .unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// The extracted bundles and abandoned extractions that `ktav cache clear` removes.
+fn ktav_extractions(shared: &Path) -> Vec<PathBuf> {
+    let cache = shared.join(".ktav/cache/fonts");
+    fs::read_dir(&cache)
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    entry.file_type().is_ok_and(|kind| kind.is_dir())
+                        && (name.starts_with("bundle-") || name.starts_with(".extract-"))
+                })
+                .map(|entry| entry.path())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The bytes of the current shared library's specimen cache (ADR 0171 I5).
+pub(crate) fn specimen_cache_size(shared: &Path) -> Result<u64> {
+    let specimens = tree_size(&shared.join(".ktav/specimens"));
+    let extractions: u64 = ktav_extractions(shared)
+        .iter()
+        .map(|dir| tree_size(dir))
+        .sum();
+    Ok(specimens + extractions)
+}
+
+/// Removes the specimens and ktav's extractions, and returns the size left (ADR 0171).
+pub(crate) fn clear_specimen_cache(shared: &Path, ktav: &Path) -> Result<u64> {
+    {
+        let mut epochs = CACHE_EPOCH.lock().map_err(|err| err.to_string())?;
+        *epochs.entry(shared.to_path_buf()).or_default() += 1;
+        let specimens = shared.join(".ktav/specimens");
+        match fs::symlink_metadata(&specimens) {
+            Ok(metadata) if metadata.is_dir() => {
+                for entry in fs::read_dir(&specimens).map_err(|err| failure(&specimens, err))? {
+                    let path = entry.map_err(|err| failure(&specimens, err))?.path();
+                    let removed = match fs::symlink_metadata(&path) {
+                        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&path),
+                        _ => fs::remove_file(&path),
+                    };
+                    removed.map_err(|err| failure(&path, err))?;
+                }
+            }
+            Ok(_) => return Err(failure(&specimens, "見本の保存先がフォルダではありません")),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => (),
+            Err(err) => return Err(failure(&specimens, err)),
+        }
+    }
+    run(shared, ktav, &["cache".into(), "clear".into()])?;
+    specimen_cache_size(shared)
 }
 
 pub(crate) fn approved_font_drop(path: &Path, dropped: &[PathBuf]) -> Result<PathBuf> {
@@ -587,6 +727,138 @@ printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"
             assert_eq!(result["catalog_available"], false);
             assert_eq!(result["fonts"].as_array().unwrap().len(), 4);
         }
+    }
+
+    /// A fake ktav that shows one catalog edition, extracts it on copy (counting the
+    /// extractions), and clears its extraction cache.
+    fn specimen_ktav(sandbox: &Path, digest: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+
+        let ktav = sandbox.join("ktav");
+        let sha = crate::sha256::hex(b"font bytes");
+        fs::write(
+            &ktav,
+            format!(
+                r#"#!/bin/sh
+log="{log}"
+case "$4" in
+show) printf '{{"id":"%s","face":1,"path":"fonts/F/Font.ttc","sha256":"{sha}"}}\n' "$6" ;;
+copy)
+  echo copy >> "$log"
+  mkdir -p "$2/cache/fonts/bundle-{digest}"
+  printf 'bundle' > "$2/cache/fonts/bundle-{digest}/blob"
+  printf 'font bytes' > "$6/Font.ttc"
+  printf 'license' > "$6/LICENSE-OFL.txt"
+  printf '{{"font_id":"%s","font":"%s/Font.ttc","documents":["%s/LICENSE-OFL.txt"],"saved":[],"reused":[]}}\n' "$8" "$6" "$6" ;;
+cache) rm -rf "$2"/cache/fonts/bundle-* ; echo 1 ;;
+*) exit 1 ;;
+esac
+"#,
+                log = sandbox.join("copies.log").display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        ktav
+    }
+
+    fn copies(sandbox: &Path) -> usize {
+        fs::read_to_string(sandbox.join("copies.log")).map_or(0, |log| log.lines().count())
+    }
+
+    #[test]
+    fn adr0171_i1_verified_specimens_are_reused_and_shared_once() {
+        let sandbox = testdir::fresh("ktav-specimen-reuse");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let digest = "f".repeat(64);
+        let id = format!("catalog:{digest}");
+        let ktav = specimen_ktav(&sandbox, &digest);
+
+        let first = specimen(&shared, &ktav, &id).unwrap();
+        let cached = shared
+            .join(".ktav/specimens")
+            .join(&digest)
+            .join("Font.ttc");
+        assert_eq!((Path::new(&first.path), first.face), (cached.as_path(), 1));
+        let again = specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!(again.path, first.path);
+        assert_eq!(copies(&sandbox), 1, "the second opening does not extract");
+
+        // A corrupted cache file is extracted again, only for that edition.
+        fs::write(&cached, b"broken").unwrap();
+        specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!(copies(&sandbox), 2);
+        assert_eq!(fs::read(&cached).unwrap(), b"font bytes");
+
+        // Two openings at once share one extraction.
+        fs::remove_dir_all(shared.join(".ktav/specimens")).unwrap();
+        let (shared_a, ktav_a, id_a) = (shared.clone(), ktav.clone(), id.clone());
+        let other = std::thread::spawn(move || specimen(&shared_a, &ktav_a, &id_a).unwrap());
+        let here = specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!(other.join().unwrap().path, here.path);
+        assert_eq!(copies(&sandbox), 3);
+
+        // The same edition in the shared assets is used as it is.
+        fs::remove_dir_all(shared.join(".ktav/specimens")).unwrap();
+        let asset = shared.join(format!("fonts/ktav-{digest}"));
+        fs::create_dir_all(&asset).unwrap();
+        fs::write(asset.join("Font.ttc"), b"font bytes").unwrap();
+        let reused = specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!(Path::new(&reused.path), asset.join("Font.ttc"));
+        assert_eq!(copies(&sandbox), 3);
+    }
+
+    #[test]
+    fn adr0171_i2_i3_i5_size_and_clear_cover_only_the_specimen_cache() {
+        let sandbox = testdir::fresh("ktav-specimen-cache");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let digest = "e".repeat(64);
+        let ktav = specimen_ktav(&sandbox, &digest);
+        assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
+
+        let kept = [
+            "fonts/ktav-x/Kept.ttf",
+            "fonts/composites/Mix/Mix.otf",
+            "fonts/composites/Mix/composition.json",
+            ".ktav/local/fonts/import-x/font/Import.ttf",
+            ".ktav/catalog/current.zip",
+        ];
+        for path in kept {
+            fs::create_dir_all(shared.join(path).parent().unwrap()).unwrap();
+            fs::write(shared.join(path), b"keep me").unwrap();
+        }
+        assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
+        specimen(&shared, &ktav, &format!("catalog:{digest}")).unwrap();
+        // Font.ttc (10) and LICENSE-OFL.txt (7) in the specimen, and the 6-byte bundle.
+        assert_eq!(specimen_cache_size(&shared).unwrap(), 10 + 7 + 6);
+
+        assert_eq!(clear_specimen_cache(&shared, &ktav).unwrap(), 0);
+        assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
+        for path in kept {
+            assert_eq!(fs::read(shared.join(path)).unwrap(), b"keep me", "{path}");
+        }
+    }
+
+    #[test]
+    fn adr0171_i4_a_request_started_before_clearing_leaves_no_cache() {
+        let sandbox = testdir::fresh("ktav-specimen-race");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let digest = "d".repeat(64);
+        let id = format!("catalog:{digest}");
+        let ktav = specimen_ktav(&sandbox, &digest);
+        let started = cache_epoch(&shared).unwrap();
+        clear_specimen_cache(&shared, &ktav).unwrap();
+        assert!(catalog_specimen(&shared, &ktav, &id, started).is_err());
+        let specimens = shared.join(".ktav/specimens");
+        assert!(fs::read_dir(&specimens).unwrap().next().is_none());
+        // ktav's own extraction from that request is cleared too.
+        assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
+        // A request started after clearing writes the cache again.
+        catalog_specimen(&shared, &ktav, &id, cache_epoch(&shared).unwrap()).unwrap();
+        assert!(specimen_cache_size(&shared).unwrap() > 0);
     }
 
     #[test]

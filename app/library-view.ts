@@ -19,7 +19,7 @@ import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
 import type { LoadResult } from "./plugins/host.ts";
 import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
-import { isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
+import { createSpecimenCacheControl, isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
 import { mountKtavCompose, type Recipe } from "./library-ktav-compose.ts";
 import { notify } from "./ui/notices.ts";
 import { showContextMenu } from "./ui/context-menu.ts";
@@ -102,6 +102,10 @@ export function mountLibraryView(
           <button type="button" data-act="make-library">フォルダを作る…</button>
         </div>
       </div>
+      <div class="resource-library-cache" data-ktav-cache hidden>
+        <span role="status" data-ktav-cache-size></span>
+        <button type="button" data-act="clear-specimen-cache">キャッシュを削除</button>
+      </div>
       <div class="resource-library-filters">
         <select data-library-scope aria-label="検索範囲"></select>
         <input type="search" data-library-query aria-label="アセットを検索" placeholder="名前・パス・プロジェクトで検索">
@@ -148,6 +152,14 @@ export function mountLibraryView(
   const detail = q<HTMLElement>("[data-library-detail]");
   const ktavRoot = q<HTMLElement>("[data-ktav-pane]");
   const searchKtav = ktavSearch(invoke);
+  const cacheBox = q<HTMLElement>("[data-ktav-cache]");
+  const specimenCache = createSpecimenCacheControl({
+    size: () => invoke<number>("library_ktav_specimen_cache_size"),
+    clear: () => writeKtav(() => invoke<number>("library_ktav_clear_specimen_cache")),
+  }, {
+    text: value => { q("[data-ktav-cache-size]").textContent = value; },
+    busy: value => { q<HTMLButtonElement>("[data-act=clear-specimen-cache]").disabled = value; },
+  });
 
   function publish() { options.onChange?.(); }
 
@@ -206,6 +218,10 @@ export function mountLibraryView(
     q("[data-library-drop-instructions]").textContent = font ? "取り込むフォントや ZIP をドロップ"
       : "共有ライブラリに登録するアセットをドロップ";
     q("[data-act=pick-font-imports]").hidden = !font;
+    // ADR 0171: the specimen cache of the current shared library, in the 共有アセット header.
+    const showCache = font && mode === "assets" && Boolean(catalog.shared);
+    cacheBox.hidden = !showCache;
+    if (showCache) void specimenCache.refresh();
     root.querySelectorAll<HTMLButtonElement>("[data-font-mode]").forEach(button => {
       button.setAttribute("aria-pressed", String(button.dataset.fontMode === mode));
     });
@@ -674,6 +690,9 @@ export function mountLibraryView(
       case "pick-library":
       case "make-library":
         void act(() => chooseLibrary(element.dataset.act === "make-library"), true);
+        break;
+      case "clear-specimen-cache":
+        if (!busy && catalog.shared) void specimenCache.clear();
         break;
       case "pick-font-imports":
         if (!catalog.shared) { message("先にヘッダーから共有ライブラリを設定してください。"); break; }

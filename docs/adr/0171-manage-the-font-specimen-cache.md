@@ -1,6 +1,6 @@
 # ADR 0171: カタログのフォント見本を使い回し、キャッシュの容量を出して消せるようにする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

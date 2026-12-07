@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
-  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, drawFamilyNames, fontRowMarkup, isKtavFontDrop,
+  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, createSpecimenCacheControl, drawFamilyNames, formatCacheSize, fontRowMarkup, isKtavFontDrop,
   ktavLicenseText, ktavSearch, type KtavFontEntry,
 } from "./library-ktav.ts";
 
@@ -74,6 +74,35 @@ test("ADR 0167 I1: only drawable rows ask Sofel for their family name, one searc
   current = false;
   await drawFamilyNames(fonts, async id => { asked.push(id); return "P5"; }, () => assert.fail("stale"), () => current);
   assert.deepEqual(asked, []);
+});
+
+test("ADR 0171 I5: the cache size reads in bytes, KB, MB and GB", () => {
+  assert.equal(formatCacheSize(0), "0 B");
+  assert.equal(formatCacheSize(1023), "1,023 B");
+  assert.equal(formatCacheSize(1536), "1.5 KB");
+  assert.equal(formatCacheSize(17_634_695), "16.8 MB");
+  assert.equal(formatCacheSize(3 * 1024 ** 3), "3.0 GB");
+});
+
+test("ADR 0171 A1: the header shows the size, deletes, and counts again; a stale size is not shown", async () => {
+  const shown: string[] = [];
+  const disabled: boolean[] = [];
+  let size = 2048;
+  const pending: ((value: number) => void)[] = [];
+  const cache = createSpecimenCacheControl({
+    size: () => new Promise(resolve => pending.push(resolve)),
+    clear: async () => { size = 0; return size; },
+  }, {text: value => shown.push(value), busy: value => disabled.push(value)});
+  const stale = cache.refresh();
+  const current = cache.refresh();
+  pending[1](size);
+  await current;
+  pending[0](999);
+  await stale;
+  assert.deepEqual(shown, ["見本のキャッシュ 2.0 KB"]);
+  await cache.clear();
+  assert.deepEqual(shown, ["見本のキャッシュ 2.0 KB", "見本のキャッシュを削除しています…", "見本のキャッシュ 0 B"]);
+  assert.deepEqual(disabled, [true, false]);
 });
 
 const fakeSample = () => {
