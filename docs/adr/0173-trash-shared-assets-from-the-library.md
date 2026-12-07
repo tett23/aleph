@@ -1,6 +1,6 @@
 # ADR 0173: ライブラリの右クリックからアセットをゴミ箱に移す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
