@@ -17,6 +17,7 @@ import { resolve } from "../../path.ts";
 import type { Doc } from "../../store.ts";
 import { canVertical } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
+import { variantsMenuItem } from "../../variants-panel.ts";
 import { menu } from "../../ui/dom.ts";
 import { checkArrowKeys, checkGutter } from "./interaction-probe.ts";
 import { checkTypography } from "./typography-probe.ts";
@@ -143,6 +144,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       },
       selectAll: () => { mounted?.focus(); mounted?.select(0, snapshot.text.length); },
     });
+    items.push("-", variantsMenuItem(ctx));
     const ruby = doc.kind === "gm" ? rubyExamples.get(picked) : undefined;
     if (ruby) items.push({ label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
       if (current()) mounted?.applyEdit({ from, to, insert: ruby }, snapshot.revision);
@@ -225,6 +227,23 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       focus: () => editor.focus(),
     },
     revision: () => mounted?.revision(),
+    selection() {
+      if (!mounted) return null;
+      const { anchor, head } = mounted.selection();
+      const from = Math.min(anchor, head), to = Math.max(anchor, head);
+      const revision = mounted.revision();
+      return {
+        from, to, text: mounted.text().slice(from, to),
+        replace: (insert) => {
+          if (!mounted || mounted.composing() || mounted.revision() !== revision) return false;
+          const now = mounted.selection();
+          if (now.anchor !== anchor || now.head !== head) return false;
+          mounted.focus();
+          mounted.applyEdit({ from, to, insert }, revision);
+          return true;
+        },
+      };
+    },
     fromOutside(next) {
       if (!mounted || mounted.composing() || next === mounted.text()) return;
       mounted.applyEdit({ from: 0, to: mounted.text().length, insert: next }, mounted.revision());

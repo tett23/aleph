@@ -159,6 +159,8 @@ Open a font from the list to see its specimen in an editor tab.
 The file tree also shows font files. Click a font in a project to open its specimen tab. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
 Edit the sample in the sidebar to update every open specimen of that project.
 
+To find the variants of a character, select that one character in the editor. Then choose “異体字を探す” (find variants) from the right-click menu or the command palette. The panel lists the variation sequences that the Unicode IVD registers for the character and the variant characters that Unihan relates to it. Sofel draws them in the `ja` font of `[fonts.body]` in the project’s `style.toml`, and the candidates that font cannot set are faint. Choose a candidate to replace the character. An IVD candidate writes the variation selector right after the character, and a Unihan candidate writes the other character. Outside a project, or without that font, the panel shows the candidates in the screen font and makes none of them faint. Aleph bundles the table of variants with the licenses of its sources. [ADR 0192](docs/adr/0192-find-variant-characters.md)
+
 Right-click a sheet, tab, or selection to see the actions available for that target.
 Control-click does the same on macOS.
 
