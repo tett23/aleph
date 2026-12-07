@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { withCause } from "./messages.ts";
 
 export type GitRepository = {
   root: string; gitDir: string; linked: boolean; branch: string | null; hasHead: boolean; conflicted: boolean;
@@ -51,4 +52,4 @@ export type GitFailure = { kind: string; message: string; repository?: string; i
 export const gitFailure = (failure: unknown): GitFailure =>
   failure !== null && typeof failure === "object" && "kind" in failure && "message" in failure
     ? failure as GitFailure
-    : { kind: "read", message: String(failure) };
+    : { kind: "read", message: withCause("Git の操作に失敗しました。Git のパネルの「読みなおす」を押してから、もう一度操作してください", failure) };

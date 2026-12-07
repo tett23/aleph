@@ -62,7 +62,8 @@ export function extendingMotion(stroke: Stroke | null, bindingsOf: (id: string) 
   if (!parts.slice(0, -1).includes("Shift")) return null;
   const plain = parts.filter((part, i) => part !== "Shift" || i === parts.length - 1).join("-");
   return CANVAS_MOTIONS.find((id) => bindingsOf(id).some((binding) => {
-    if (bindingContext(binding) === "completionVisible") return false;
+    const context = bindingContext(binding);
+    if (context === "completionVisible" || context === "tree") return false;
     const strokes = readBinding(binding, leader);
     return strokes?.length === 1 && strokes[0] === plain;
   })) ?? null;

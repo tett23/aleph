@@ -42,6 +42,10 @@ type CoreExports = WebAssembly.Exports & {
   hit_test(x: number, y: number, w: number): number;
 };
 
+/** The editor's elements. The textarea lives in the scrolled content so WebKit never scrolls the editor's ancestors for it (docs/adr/0183). */
+export const canvasEditorMarkup = '<div class="scroller"><div class="spacer"><textarea aria-label="本文" autocomplete="off" spellcheck="false"></textarea></div>'
+  + '<canvas aria-hidden="true"></canvas></div><div class="canvas-decorations"></div>';
+
 export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
   const { instance } = await WebAssembly.instantiate(bytes);
   const core = instance.exports as CoreExports;
@@ -74,9 +78,9 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     paintDecorations(frame: Frame, port: View): void;
     glyphStyle(offset: number, theme: CSSStyleDeclaration): { font?: string; color?: string };
     /** ⌘F (docs/adr/0182). */
-    onFind(): void;
+    onFind?(): void;
     /** The search panel's matches to mark, or null when it is closed (docs/adr/0182). */
-    searchMarks(): SearchMarks | null;
+    searchMarks?(): SearchMarks | null;
   }) {
   const canvas = container.querySelector("canvas")!;
   const input = container.querySelector("textarea")!;
@@ -235,7 +239,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     for (const rect of frame.selectionRects) {
       ctx.fillRect(rect.x - port.x, rect.y - port.y, rect.width, rect.height);
     }
-    const found = callbacks.searchMarks();
+    const found = callbacks.searchMarks?.();
     if (found?.matches.length) {
       const band = options.font_size + 2;
       const mod = style.getPropertyValue("--mod").trim() || "#d97706";
@@ -270,13 +274,16 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const inputRow = state.composing ? composingRow : mirrored;
     if (inputRow) {
       const { line } = inputRow;
+      // The textarea sits in the scrolled content (docs/adr/0183), so it takes content coordinates.
       input.style.font = font;
       input.style.lineHeight = typography.lineStep + "px";
       input.style.writingMode = frame.vertical ? "vertical-rl" : "horizontal-tb";
-      input.style.left = (line.x - port.x - (frame.vertical ? typography.lineStep / 2 : 0)) + "px";
-      input.style.top = (line.y - port.y - (frame.vertical ? 0 : typography.lineStep / 2)) + "px";
-      input.style.width = (frame.vertical ? typography.lineStep : Math.max(typography.fontSize, Math.min(options.inline_limit, port.width - line.x + port.x))) + "px";
+      input.style.left = (line.x - (frame.vertical ? typography.lineStep / 2 : 0)) + "px";
+      input.style.top = (line.y - (frame.vertical ? 0 : typography.lineStep / 2)) + "px";
+      inputWidth = frame.vertical ? typography.lineStep : Math.max(typography.fontSize, Math.min(options.inline_limit, port.width - line.x + port.x));
+      input.style.width = inputWidth + "px";
       input.style.height = (frame.vertical ? Math.max(typography.fontSize, Math.min(options.inline_limit, port.height - line.y + port.y)) : typography.lineStep) + "px";
+      holdComposition();
       if (state.composing) {
         ctx.fillStyle = style.getPropertyValue("--bg").trim() || "#faf9f5";
         if (frame.vertical) ctx.fillRect(line.x - port.x - typography.lineStep / 2, line.y - port.y, typography.lineStep, options.inline_limit);
@@ -297,6 +304,20 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     return frame;
   }
 
+  // Horizontal composition neither wraps nor scrolls inside the textarea: the textarea grows along the line
+  // and the editor clips what passes its edge, so the row keeps its place (docs/adr/0183).
+  let inputWidth = 0;
+  function holdComposition() {
+    const steady = state.composing && !state.vertical;
+    input.classList.toggle("steady", steady);
+    if (steady) {
+      input.style.width = inputWidth + "px";
+      if (input.scrollWidth > input.clientWidth) input.style.width = (input.scrollWidth + typography.fontSize) + "px";
+    }
+    if (input.scrollTop !== 0 && !state.vertical) input.scrollTop = 0;
+    if (steady && input.scrollLeft !== 0) input.scrollLeft = 0;
+  }
+
   function schedulePaint() {
     if (pendingPaint) return;
     pendingPaint = true;
@@ -306,7 +327,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     });
   }
 
-  function apply(op: string, fields: Record<string, unknown> = {}) {
+  /** Runs an operation of the core; `reveal` brings the caret into view when the writer changed the text (docs/adr/0183). */
+  function apply(op: string, fields: Record<string, unknown> = {}, reveal = false) {
     const oldRevision = state.revision;
     state = { ...state, ...core.request<StateReply>(op, fields) };
     if (state.revision !== oldRevision) {
@@ -316,7 +338,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       updateMetrics();
       callbacks.onChange(state.text);
     }
-    return paint();
+    const drawn = paint();
+    if (!reveal || state.revision === oldRevision) return drawn;
+    const caret = pointAt(state.selection.head);
+    if (caret) revealPoint(caret);
+    return frame;
   }
 
   function hitTest(x: number, y: number): Position {
@@ -445,7 +471,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const action = editingAction(id, { extend, composing: state.composing });
     if (!action) return false;
     if (action.kind === "find") {
-      callbacks.onFind();
+      callbacks.onFind?.();
       return true;
     }
     if (action.kind === "move") return moveCaret(action.move);
@@ -581,11 +607,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     input.classList.remove("composing");
     composingRow = null;
     committedText = event.data;
-    apply("end_composition", { text: event.data });
+    apply("end_composition", { text: event.data }, true);
     if (queuedText !== null) setText(queuedText);
   }, { signal });
   input.addEventListener("input", event => {
-    if (state.composing) return;
+    if (state.composing) { holdComposition(); return; }
     const native = event as InputEvent;
     if (isPostCompositionInput(native, committedText)) {
       committedText = null;
@@ -596,13 +622,13 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     if (native.isComposing) return;
     if (!mirrored) {
       const text = native.data ?? input.value;
-      if (text) apply("insert", { text });
-      else if (native.inputType === "deleteContentBackward") apply("backspace");
+      if (text) apply("insert", { text }, true);
+      else if (native.inputType === "deleteContentBackward") apply("backspace", {}, true);
       else if (native.inputType === "deleteContentForward") {
         const { anchor, head } = state.selection;
         const from = Math.min(anchor, head);
         const to = anchor === head ? core.request<number>("step_character", { at: head, forward: true }) : Math.max(anchor, head);
-        apply("external_edit", { from, to, text: "", revision: state.revision });
+        apply("external_edit", { from, to, text: "", revision: state.revision }, true);
       } else paint();
       return;
     }
@@ -610,12 +636,12 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     if (!edit) return;
     const selected = state.selection;
     if (Math.min(selected.anchor, selected.head) < mirrored.from || Math.max(selected.anchor, selected.head) > mirrored.to) {
-      apply("insert", { text: edit.insert });
+      apply("insert", { text: edit.insert }, true);
     } else if (state.text.slice(edit.from, edit.to) === edit.insert) {
       const offset = edit.from + edit.insert.length;
       select(offset, offset);
     } else {
-      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision });
+      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision }, true);
     }
   }, { signal });
   // ⌘C and ⌘X: the whole selection, not the one line the textarea holds (docs/adr/0182)
@@ -628,6 +654,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const { anchor, head } = state.selection;
     apply("external_edit", { from: Math.min(anchor, head), to: Math.max(anchor, head), text: "", revision: state.revision });
   }, { signal });
+  input.addEventListener("compositionupdate", () => queueMicrotask(holdComposition), { signal });
+  input.addEventListener("scroll", holdComposition, { signal });
   input.addEventListener("keydown", event => {
     hideHover();
     if (event.keyCode !== 229) committedText = null;
@@ -657,10 +685,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       callbacks.onSave();
     } else if (event.key === "Backspace") {
       event.preventDefault();
-      apply("backspace");
+      apply("backspace", {}, true);
     } else if (event.metaKey && event.key.toLowerCase() === "z") {
       event.preventDefault();
-      apply(event.shiftKey ? "redo" : "undo");
+      apply(event.shiftKey ? "redo" : "undo", {}, true);
     }
   }, { signal });
 
@@ -717,7 +745,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       const point = pointAt(offset);
       if (point) revealPoint(point, true);
     },
-    applyEdit: (edit: HostEdit, revision: number) => apply("external_edit", { ...edit, revision, text: edit.insert }),
+    /** Applies an edit from the host; `reveal` when the writer made it (a paste from the menu), not when the file changed outside. */
+    applyEdit: (edit: HostEdit, revision: number, reveal = false) => apply("external_edit", { ...edit, revision, text: edit.insert }, reveal),
     undo: () => apply("undo"),
     setText,
     repaint: paint,

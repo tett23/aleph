@@ -42,10 +42,14 @@ const tableFor = (ctx: Ctx, editorFocused: boolean) =>
 
 /** The completion state when the stroke starts, before its command changes it. */
 const contextFor = (ctx: Ctx, editorFocused: boolean): KeyContext => {
-  if (!editorFocused) return "outside";
+  // a row of the file tree holds the focus (docs/adr/0184)
+  if (!editorFocused) return treeHasFocus() ? "tree" : "outside";
   const path = focused(ctx.store.get())?.path;
   return path && ctx.editors.get(path)?.edit?.completionVisible() ? "completionVisible" : "completionHidden";
 };
+
+const treeHasFocus = () =>
+  typeof document !== "undefined" && !!document.activeElement?.matches(".file-tree .r");
 
 const editorHasFocus = (ctx: Ctx) =>
   typeof document !== "undefined" && [...ctx.editors.values()].some((editor) => editor.edit?.view.content === document.activeElement);
@@ -171,7 +175,7 @@ const saveBindings = async (ctx: Ctx, user: Record<string, Binding[]>) => {
 type Scope = BindingContext | "all";
 const contextLabels: Record<Scope, string> = {
   all: "操作の有効範囲全体", editor: "エディタ",
-  completionVisible: "サジェスト表示中", completionHidden: "サジェスト非表示",
+  completionVisible: "サジェスト表示中", completionHidden: "サジェスト非表示", tree: "ファイルツリー",
 };
 
 /** Change only after the writer accepts any exact-key replacement. */

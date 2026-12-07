@@ -3,6 +3,7 @@
 //! Everything here is pure or touches only the file system, so it is tested
 //! without Tauri; lib.rs puts it in front of the commands.
 
+use crate::messages;
 use serde_json::{Map, Value};
 use std::path::{Component, Path, PathBuf};
 
@@ -134,7 +135,12 @@ impl Reach {
 
     /// Whether the webview may read or write `p`; the error names the path.
     pub fn check(&self, p: &Path, access: Access) -> Result<(), String> {
-        let refuse = || Err(format!("Aleph の扱う範囲の外です：{}", p.display()));
+        let refuse = || {
+            Err(format!(
+                "Aleph の扱う範囲の外です：{}。設定の「ワークスペース」で、このパスを含むフォルダを足してください",
+                p.display()
+            ))
+        };
         if self.template_workspace.as_ref().is_some_and(|root| {
             p.starts_with(root)
                 && std::fs::symlink_metadata(root).is_ok_and(|meta| meta.is_symlink())
@@ -201,9 +207,13 @@ fn plugin_code(s: &str) -> bool {
 fn explain_args(rest: &[String]) -> Result<(), String> {
     match rest {
         [code] if golem_code(code) || plugin_code(code) => Ok(()),
-        [code] => Err(format!("golem explain に渡せない診断のコードです：{code}")),
-        [] => Err("golem explain に診断のコードがありません".into()),
-        _ => Err("golem explain に渡せる診断のコードは一つだけです".into()),
+        [code] => Err(format!(
+            "診断のコード {code} は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください"
+        )),
+        [] => Err(messages::internal("golem explain に診断のコードがありません")),
+        _ => Err(messages::internal(
+            "golem explain に渡せる診断のコードは一つだけです",
+        )),
     }
 }
 
@@ -218,8 +228,12 @@ pub fn allowed(program: &str, args: &[String]) -> Result<(), String> {
     match args.first() {
         Some(a) if program == "golem" && a == "explain" => explain_args(&args[1..]),
         Some(a) if list.contains(&a.as_str()) => Ok(()),
-        Some(a) => Err(format!("{program} の {a} は Aleph から使えません")),
-        None => Err(format!("{program} のサブコマンドがありません")),
+        Some(a) => Err(messages::internal(&format!(
+            "{program} の {a} は Aleph から使えません"
+        ))),
+        None => Err(messages::internal(&format!(
+            "{program} のサブコマンドがありません"
+        ))),
     }
 }
 
@@ -278,7 +292,9 @@ pub fn revoke(current: &Value, id: &str) -> Value {
 pub fn revoked(current: &Value, id: &str) -> Result<Value, String> {
     match id {
         "claude" | "codex" => Ok(revoke(current, id)),
-        _ => Err(format!("承認を取り消せないコネクタです：{id}")),
+        _ => Err(messages::internal(&format!(
+            "承認を取り消せないコネクタです：{id}"
+        ))),
     }
 }
 
@@ -390,7 +406,9 @@ pub fn plugin_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
     if plain_name(name) && name.ends_with(".js") {
         Ok(dir.join(name))
     } else {
-        Err(format!("プラグインの名前として使えません：{name}"))
+        Err(format!(
+            "プラグインの名前として使えません：{name}。プラグインのファイルの名前を、.js で終わり、. で始まらず、フォルダの区切りと .. を含まないものにしてください"
+        ))
     }
 }
 
@@ -412,14 +430,25 @@ pub fn install_plugin(src: &Path, dir: &Path, overwrite: bool) -> Result<Install
     if to.exists() && !overwrite {
         return Ok(Install::Exists(name));
     }
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    std::fs::copy(src, &to).map_err(|e| e.to_string())?;
+    let failed = |e: std::io::Error| {
+        messages::with_cause(
+            "プラグインをプラグインのフォルダにコピーできませんでした。フォルダの権限と空き容量を確かめてから、もう一度追加してください",
+            e,
+        )
+    };
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    std::fs::copy(src, &to).map_err(failed)?;
     Ok(Install::Copied(name))
 }
 
 /// Removes a plugin from the plugins folder by its name.
 pub fn remove_plugin(dir: &Path, name: &str) -> Result<(), String> {
-    std::fs::remove_file(plugin_file(dir, name)?).map_err(|e| e.to_string())
+    std::fs::remove_file(plugin_file(dir, name)?).map_err(|e| {
+        messages::with_cause(
+            "プラグインをプラグインのフォルダから外せませんでした。「フォルダを開く」でフォルダを開き、ファイルの権限を確かめてください",
+            e,
+        )
+    })
 }
 
 #[cfg(test)]
@@ -855,5 +884,41 @@ mod tests {
         for bad in ["", "..", "a/b", "../x", ".x", "a\\b"] {
             assert!(!plain_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn adr0189_i1_a_path_outside_the_reach_says_to_add_a_workspace() {
+        let (d, r) = setup("reach-message");
+        let outside = d.join("out/x/a.gm");
+        let error = r.check(&outside, Access::Read).unwrap_err();
+        assert_eq!(
+            error,
+            format!(
+                "Aleph の扱う範囲の外です：{}。設定の「ワークスペース」で、このパスを含むフォルダを足してください",
+                outside.display()
+            )
+        );
+    }
+
+    #[test]
+    fn adr0189_i3_requests_aleph_never_makes_carry_the_url_to_report() {
+        let cur = json!({});
+        for error in [
+            revoked(&cur, "other").unwrap_err(),
+            allowed("golem", &args(&["rm"])).unwrap_err(),
+            allowed("golem", &[]).unwrap_err(),
+        ] {
+            assert!(error.ends_with(crate::messages::INTERNAL_REPORT), "{error}");
+            assert!(error.contains("https://github.com/tett23/aleph/issues"));
+        }
+    }
+
+    #[test]
+    fn adr0189_i2_a_failed_plugin_copy_keeps_the_os_text_after_alephs() {
+        let d = testdir::fresh("plugin-copy-message");
+        let error = install_plugin(&d.join("missing.js"), &d.join("plugins"), false).unwrap_err();
+        let (aleph, cause) = error.split_once('（').unwrap();
+        assert!(aleph.ends_with("ください"), "{error}");
+        assert!(cause.ends_with('）') && cause.len() > "）".len(), "{error}");
     }
 }

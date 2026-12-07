@@ -1,6 +1,6 @@
 # ADR 0109: ファイルツリーの右クリックのメニューで切り取りと貼り付けをする
 
-Status: superseded-pending [{"part":"実装しないこと","by":["docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md"]}]
+Status: superseded [{"part":"実装しないこと","by":["docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md"]}]
 
 ## 文脈
 
