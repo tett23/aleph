@@ -21,9 +21,19 @@ const init = async (event) => {
   const commands = new Map();
   const statuses = [];
   const saves = [];
+  const items = new Map();
   let registering = true;
   const api = Object.freeze({
-    version: 1,
+    version: 2,
+    // Items in Aleph's screens (docs/adr/0119). Aleph receives plain data; the handler stays here.
+    // Registering the same ID again replaces the item, also after activate.
+    registerContribution(item, handler) {
+      if (!item || typeof item !== "object") throw new Error("項目の登録が不正です");
+      if (handler !== undefined && typeof handler !== "function") throw new Error("項目の処理が不正です");
+      const data = JSON.parse(JSON.stringify(item));
+      if (handler && typeof data.id === "string") items.set(data.id, handler);
+      port.postMessage({ type: "register-contribution", item: data });
+    },
     registerCommand(label, run) {
       if (!registering) throw new Error("起動後はコマンドを登録できません");
       if (typeof label !== "string" || typeof run !== "function") throw new Error("コマンドの登録が不正です");
@@ -64,6 +74,15 @@ const init = async (event) => {
 
   port.onmessage = async ({ data }) => {
     if (!data || typeof data !== "object") return;
+    if (data.type === "contribution") {
+      const handler = items.get(data.id);
+      try {
+        await handler?.(data.event);
+      } catch (error) {
+        report(error);
+      }
+      return;
+    }
     if (data.type === "saved") {
       for (const save of saves) {
         try {

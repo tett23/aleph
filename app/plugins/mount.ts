@@ -8,10 +8,15 @@ import type { Command, Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { basename } from "../path.ts";
 import { allDocs, focused, type State, shownDoc } from "../store.ts";
+import { placeMenus } from "../ui/place-menus.ts";
+import { setPluginTreeKinds } from "../workspace.ts";
+import { type Contribution, matchesExtension } from "./contributions.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { createApprovalPrompts, showApprovalDialog } from "./approval-dialog.ts";
 import { API_VERSION, createHost, type Current, type LoadResult } from "./host.ts";
 import { spawnPlugin } from "./sandbox.ts";
+
+const KIND_NAMES: Record<Contribution["kind"], string> = { status: "ステータスバー", "context-menu": "右クリックのメニュー", "file-tree": "ファイルツリー" };
 
 const current = (s: State, d = focused(s)): Current => (d ? { path: d.path, kind: d.kind, text: d.text, project: d.project } : null);
 
@@ -33,7 +38,15 @@ export const mountPlugins = async (ctx: Ctx) => {
       return grant !== null && await api.pluginSheetUse(channel, path, grant);
     },
     close: api.pluginSessionClose,
-  }, () => ctx.refresh(["status"]));
+  }, () => {
+    // the tree follows the extensions plugins register now (docs/adr/0119)
+    const kinds = host.treeKinds();
+    const before = [...treeKinds].join("\n");
+    treeKinds = kinds;
+    setPluginTreeKinds(kinds);
+    ctx.refresh(before === [...kinds].join("\n") ? ["status"] : ["status", "sidebar"]);
+  });
+  let treeKinds = new Map<string, string>();
   const syncPrompt = createApprovalPrompts(api.pluginApprovalPrompt, api.pluginApprovalReply,
     (prompt, answer) => showApprovalDialog(prompt, answer, fail));
   let dir = "";
@@ -95,7 +108,21 @@ export const mountPlugins = async (ctx: Ctx) => {
     ctx.refresh(["status"]);
   };
 
-  ctx.status.push((s) => host.status(current(s, shownDoc(s))).map((t) => `<span class="plg">${esc(t)}</span>`).join(""));
+  ctx.status.push((s) => host.status(current(s, shownDoc(s))).map((t) => `<span class="plg">${esc(t)}</span>`).join("")
+    // status items of API 2, drawn by Aleph as text (docs/adr/0119)
+    + host.statusItems().filter((item) => item.text).map((item) => item.button
+      ? `<button type="button" class="plg" data-plg-item="${esc(item.id)}" data-plg-owner="${esc(item.plugin)}" title="${esc(item.label)}">${esc(item.text)}</button>`
+      : `<span class="plg" title="${esc(item.label)}">${esc(item.text)}</span>`).join(""));
+  document.addEventListener("click", (event) => {
+    const button = (event.target as Element | null)?.closest?.<HTMLElement>("[data-plg-item]");
+    if (!button?.dataset.plgOwner || button.dataset.plgItem === undefined) return;
+    void host.press(button.dataset.plgOwner, button.dataset.plgItem).catch(fail);
+  });
+  // right-click items of API 2, named "<label>（<plugin>）" as the commands are (docs/adr/0119)
+  placeMenus.push((place, path, stillCurrent) => host.contributions().flatMap((item) =>
+    item.kind === "context-menu" && item.places.includes(place) && matchesExtension(path, item.extensions)
+      ? [{ label: `${item.label}（${item.plugin.replace(/\.js$/, "")}）`, run: () => void host.choose(item.plugin, item.id, path, stillCurrent) }]
+      : []));
   ctx.store.subscribe((s, prev) => {
     const shown = shownDoc(s);
     for (const d of allDocs(s)) {
@@ -109,6 +136,10 @@ export const mountPlugins = async (ctx: Ctx) => {
     }
   });
 
+  // the items a loaded plugin registered and the permission IDs each declares (docs/adr/0119 A2)
+  const itemsOf = (name: string) => host.contributions().filter((item) => item.plugin === name).map((item) =>
+    `<br>${esc(KIND_NAMES[item.kind])}「${esc(item.label)}」${item.kind === "status" ? "" : `（${esc(item.extensions.join(" "))}）`} · 権限 ${item.permissions.length ? item.permissions.map((p) => `<code>${esc(p)}</code>`).join(" ") : "なし"}`).join("");
+
   ctx.settings.push({
     id: "plugins",
     label: "Aleph プラグイン",
@@ -121,13 +152,13 @@ export const mountPlugins = async (ctx: Ctx) => {
         `<span class="btn" data-plg="install">追加…</span><span class="btn" data-plg="open">フォルダを開く</span><span class="btn" data-plg="reload">読みなおす</span> <button type="button" class="btn" data-plg="library">ライブラリで開く</button>`,
       ) +
       `<div class="warn-note">Aleph プラグインは実験的な機能で、将来のリリースで廃止する場合があります。</div>` +
-      `<div class="warn-note">プラグインは隔離した画面で動き、登録したコマンド、ステータス、保存通知だけを使います。シートの情報を渡す前に権限を確認します。</div>` +
+      `<div class="warn-note">プラグインは隔離した画面で動き、登録したコマンド、ステータス、保存通知と、ステータスバー、右クリックのメニュー、ファイルツリーの項目だけを使います。シートの情報を渡す前に権限を確認します。</div>` +
       (results.length
         ? results
             .map((r) =>
               item(
                 esc(r.name),
-                r.state === "failed" ? `<span class="ng">読めません：${esc(r.error ?? "")}</span>` : r.state === "disabled" ? "無効" : "読み込み済み",
+                r.state === "failed" ? `<span class="ng">読めません：${esc(r.error ?? "")}</span>` : r.state === "disabled" ? "無効" : "読み込み済み" + itemsOf(r.name),
                 toggle(`plugin:${esc(r.name)}`, !ctx.config.disabledPlugins.includes(r.name)) + `<span class="btn" data-plg-rm="${esc(r.name)}">外す</span>`,
               ),
             )

@@ -19,6 +19,7 @@ import { uiState } from "../uistate.ts";
 import { openCommandPalette } from "../palette.ts";
 import { api } from "../api.ts";
 import { revealItems, tabTarget } from "../reveal.ts";
+import { placeItems } from "../ui/place-menus.ts";
 
 import { useCanvasTrial } from "./canvas-trial/availability.ts";
 import { bindEditorDoc } from "./binding.ts";
@@ -352,6 +353,12 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         // the tab right-clicked, by its id: closed meanwhile, nothing moves (docs/adr/0175)
         ...(detachKind(t) ? [{ label: "別ウィンドウで開く", run: () => ctx.view.moveTabToWindow?.(t.id) }] : []),
         ...(path ? revealItems(path, x => void api.revealPath(x).catch(err => notifyError(String(err))), icon("folder", 14)) : []),
+        // plugin items: refused once the tab is closed or shows another file (docs/adr/0119)
+        ...(path ? placeItems("tabs", path, () => {
+          const found = locate();
+          const now = found && ctx.store.get().panes[found.pane]?.tabs[found.index];
+          return !!now && tabTarget(now) === path;
+        }) : []),
       ]);
     });
 

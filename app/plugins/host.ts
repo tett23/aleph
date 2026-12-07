@@ -1,11 +1,14 @@
 // Plugin messages cross an opaque-origin iframe boundary (ADR 0115).
-export const API_VERSION = 1;
+import { type Contribution, matchesExtension, parseContribution } from "./contributions.ts";
+
+export const API_VERSION = 2;
 
 export type Current = { path: string; kind: string; text: string; project: string | null } | null;
 export type PluginFile = { name: string; open: () => Promise<{ channel: string; source: string }> };
 export type LoadResult = { name: string; state: "ok" | "disabled" | "failed"; error?: string };
 export type PluginFrame = { port: MessagePort; close: () => void };
 export type Spawn = (source: string, receive: (message: unknown) => void) => Promise<PluginFrame>;
+export type Item = Contribution & { plugin: string };
 type Access = { authorize: (channel: string, path: string) => Promise<boolean>; close: (channel: string) => Promise<void> };
 
 type Reply = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
@@ -20,6 +23,9 @@ type Plugin = {
   hasStatus: boolean;
   hasSaves: boolean;
   approvalRevision: number;
+  items: Contribution[];
+  itemStatusKey: string | null;
+  itemStatusRevision: number;
   closed: boolean;
   ready: boolean;
   settleStart: (error?: string) => void;
@@ -64,6 +70,35 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
     if (plugin.frame === frame && plugin.approvalRevision === approvalRevision && stillCurrent()) return send(frame);
   };
 
+  // A path is passed only after Rust approves it for this plugin's channel (docs/adr/0119, docs/adr/0120).
+  const deliver = async (plugin: Plugin, path: string | null, stillCurrent: () => boolean, value: unknown) => {
+    const frame = plugin.frame;
+    if (!frame || plugin.closed || !stillCurrent()) return;
+    const approvalRevision = plugin.approvalRevision;
+    if (path !== null && !await access.authorize(plugin.channel, path)) return;
+    if (plugin.frame === frame && plugin.approvalRevision === approvalRevision && stillCurrent()) frame.port.postMessage(value);
+  };
+
+  const live = () => plugins.filter((plugin) => plugin.ready && plugin.frame && !plugin.closed);
+  const itemOf = <K extends Contribution["kind"]>(name: string, id: string, kind: K) => {
+    const plugin = live().find((p) => p.name === name);
+    const item = plugin?.items.find((i) => i.id === id);
+    return plugin && item?.kind === kind ? { plugin, item: item as Extract<Contribution, { kind: K }> } : null;
+  };
+  const contributions = (): Item[] => live().flatMap((plugin) => plugin.items.map((item) => ({ ...item, plugin: plugin.name })));
+
+  const register = (plugin: Plugin, value: unknown) => {
+    const parsed = parseContribution(value);
+    if ("error" in parsed) return fail(`プラグイン ${plugin.name} の項目を登録できません：${parsed.error}`);
+    const at = plugin.items.findIndex((item) => item.id === parsed.item.id);
+    if (at >= 0 && plugin.items[at].kind !== parsed.item.kind) {
+      return fail(`プラグイン ${plugin.name} の項目を登録できません：項目 ID「${parsed.item.id}」は別の拡張点で登録済みです`);
+    }
+    plugin.items = at >= 0 ? plugin.items.map((item, i) => (i === at ? parsed.item : item)) : [...plugin.items, parsed.item];
+    plugin.itemStatusKey = null;
+    if (plugin.ready) changed();
+  };
+
   const request = (plugin: Plugin, frame: PluginFrame, type: "command" | "status", values: Record<string, unknown>): Promise<unknown> =>
     new Promise((resolve, reject) => {
       const id = ++plugin.nextId;
@@ -82,6 +117,7 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
       plugin.commandEntries.push({ id: data.id, label: data.label });
       return;
     }
+    if (data.type === "register-contribution") return register(plugin, data.item);
     if (data.type === "toast" && typeof data.text === "string") return toast(data.text);
     if (data.type === "error" && typeof data.error === "string") return fail(`プラグイン ${plugin.name} で誤りがありました：${data.error}`);
     if (data.type === "ready" && !plugin.ready) {
@@ -121,7 +157,7 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
           const ready = new Promise<string | undefined>((resolve) => { settleStart = resolve; });
           const loading: Plugin = {
             name, channel, frame: null, commandEntries: [], statusKey: null, statusRevision: 0, status: [],
-            hasStatus: false, hasSaves: false, approvalRevision: 0, closed: false, ready: false,
+            hasStatus: false, hasSaves: false, approvalRevision: 0, items: [], itemStatusKey: null, itemStatusRevision: 0, closed: false, ready: false,
             settleStart, replies: new Map(), nextId: 0,
           };
           plugin = loading;
@@ -178,7 +214,39 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
           changed();
         }).catch(() => {});
       }
+      // status items that declare sheet.read hear of the shown sheet once Rust approves it (docs/adr/0119)
+      for (const plugin of live()) {
+        const reading = plugin.items.filter((item) => item.kind === "status" && item.permissions.includes("sheet.read"));
+        if (!reading.length || plugin.itemStatusKey === key) continue;
+        plugin.itemStatusKey = key;
+        const revision = ++plugin.itemStatusRevision;
+        const stillCurrent = () => plugin.itemStatusRevision === revision;
+        for (const item of reading) {
+          void deliver(plugin, current?.path ?? null, stillCurrent, { type: "contribution", id: item.id, event: { type: "current", current } }).catch(() => {});
+        }
+      }
       return plugins.flatMap((plugin) => plugin.status);
+    },
+    contributions,
+    statusItems: () => contributions().filter((item): item is Item & { kind: "status" } => item.kind === "status"),
+    /** The lowercased extensions, without the dot, that plugins show in the tree, with the kind names. The last registration names a kind. */
+    treeKinds: (): Map<string, string> => new Map(contributions().flatMap((item) =>
+      item.kind === "file-tree" ? item.extensions.map((e): [string, string] => [e.slice(1), item.label]) : [])),
+    /** A status button pressed: only the plugin that registered it hears (docs/adr/0119 I1). */
+    press: async (name: string, id: string) => {
+      const found = itemOf(name, id, "status");
+      if (found?.item.button) await deliver(found.plugin, null, alwaysCurrent, { type: "contribution", id, event: { type: "press" } });
+    },
+    /** A menu item chosen on a sheet or file. The path goes only to an item that declares sheet.read, after approval. */
+    choose: async (name: string, id: string, path: string, stillCurrent: () => boolean) => {
+      const found = itemOf(name, id, "context-menu");
+      if (!found || !matchesExtension(path, found.item.extensions)) return;
+      const reads = found.item.permissions.includes("sheet.read");
+      try {
+        await deliver(found.plugin, reads ? path : null, stillCurrent, { type: "contribution", id, event: { type: "menu", target: reads ? { path } : null } });
+      } catch (error) {
+        fail(`プラグイン ${name} の「${found.item.label}」で誤りがありました：${message(error)}`);
+      }
     },
     saved: (current: Current, stillCurrent = alwaysCurrent) => {
       for (const plugin of plugins) {
@@ -191,6 +259,8 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
         if (name !== undefined && plugin.name !== name) continue;
         plugin.approvalRevision++;
         plugin.statusRevision++;
+        plugin.itemStatusRevision++;
+        plugin.itemStatusKey = null;
         plugin.status = [];
       }
       changed();
