@@ -22,8 +22,10 @@ import { createHighlighter, languageOf } from "./lang.ts";
 import { createCompletionList, createSearchPanel, panelHost, popup, type SearchUi } from "./panels.ts";
 import { findAll, nearest, replacementOf, selectionMatches, type Match } from "./search.ts";
 import type { Range } from "./spans.ts";
-import { allSources, clampDiagnostics, diagLines, lineDiagnostics, withSource, type Diag, type Severity } from "./diag.ts";
+import { allSources, clampDiagnostics, diagLines, lineDiagnostics, RANK, withSource, type Diag, type Severity } from "./diag.ts";
 import { createView, type View } from "./view.ts";
+import { announce, byWeight, deletedAtEnd, isA11yCommand, NO_HOVER_HERE, runA11yCommand, type A11yEnv, type Problem } from "./a11y.ts";
+import { combinedHoverLabel, HOVER_LABEL, keyboardHover, labelHover, returnTo } from "./hover-focus.ts";
 
 export type { Diag };
 export type CompletionItem = { label: string; detail?: string; apply: string; filterText?: string };
@@ -101,6 +103,8 @@ export type Editor = {
   /** Refreshes the gutter comparison; forget it immediately when the sheet path changes. */
   refreshMarks: (reset?: boolean, forget?: boolean) => void;
   closeDiffHover?: () => void;
+  /** After the screen reader setting changed (the Canvas editor's textarea, docs/adr/0197). */
+  setScreenReader?: (on: boolean) => void;
   setVertical: (on: boolean) => void;
   destroy: () => void;
 };
@@ -161,6 +165,13 @@ export const createEditor = (o: EditorOptions): Editor => {
   let completeSeq = 0;
   let diagSources = new Map<string, Diag[]>();
   let lastSelMatch: { doc: ReturnType<Core["doc"]>; from: number; to: number } | undefined;
+  // the hover the "show hover" command opened, which holds the focus (docs/adr/0197)
+  let keyHover: { el: HTMLElement; life: AbortController } | null = null;
+  const closeKeyHover = () => {
+    keyHover?.life.abort();
+    keyHover?.el.remove();
+    keyHover = null;
+  };
 
   const view: View = createView({
     parent: o.parent,
@@ -183,6 +194,7 @@ export const createEditor = (o: EditorOptions): Editor => {
   const onUpdate = (tx: Tx | null) => {
     if (tx) {
       diffHover?.close();
+      closeKeyHover();
       comparison = undefined;
       const now = core.text();
       showMarks(now, carryLineKeys(shown.marks, shown.text, now));
@@ -356,6 +368,8 @@ export const createEditor = (o: EditorOptions): Editor => {
         ...(text ? [`<div class="hover">${escape(text)}</div>`] : []),
       ].join("");
       hoverEl = popup("ed-hover", at, view.isVertical(), html);
+      // a dialog for the screen reader, named by what it holds; the focus stays in the text (docs/adr/0197 I13)
+      labelHover(hoverEl, here.length && text ? combinedHoverLabel(true) : here.length ? HOVER_LABEL.problem : HOVER_LABEL.lsp);
       hoverEl.addEventListener("mouseleave", hideHover);
     }, HOVER_DELAY);
   };
@@ -377,6 +391,7 @@ export const createEditor = (o: EditorOptions): Editor => {
     // below the mark in vertical writing (the gutter is above the line), to its lower right in horizontal
     const at = view.isVertical() ? r : new DOMRect(r.right, r.top, 0, r.height);
     hoverEl = popup("ed-hover", at, false, list.map(diagHtml).join(""));
+    labelHover(hoverEl, HOVER_LABEL.problem);
     hoverMark = n;
     hoverEl.addEventListener("mouseleave", (e) => {
       if (markLine(markAt(e.relatedTarget)) !== hoverMark) hideHover();
@@ -421,7 +436,10 @@ export const createEditor = (o: EditorOptions): Editor => {
       if (!current()) return;
       hideHover();
       const rect = view.coordsAt(at);
-      if (rect) hoverEl = popup("ed-hover", rect, view.isVertical(), here.map(diagHtml).join(""));
+      if (rect) {
+        hoverEl = popup("ed-hover", rect, view.isVertical(), here.map(diagHtml).join(""));
+        labelHover(hoverEl, HOVER_LABEL.problem);
+      }
     } }, "-");
     hideHover();
     const append = showContextMenu(event, view.content, actions, point);
@@ -468,6 +486,73 @@ export const createEditor = (o: EditorOptions): Editor => {
     const selected = markAtLine(result, line);
     return selected.length ? { base, text, runs: result.runs, selected, line } : null;
   }, o.onOpenDiff, hideHover);
+
+  // ---- the gutter's marks and the hovers from the keyboard (docs/adr/0197) ----
+
+  /** The diagnostics as problems, weighed by RANK. */
+  const problems = (): Problem[] => {
+    const doc = core.doc();
+    return currentDiags().map((d) => {
+      const line = doc.lineAt(d.from);
+      return { from: d.from, line: line.number, column: d.from - line.from + 1, severity: d.severity, message: d.message, rank: -RANK[d.severity] };
+    });
+  };
+  // where a hover opened from the keyboard gives the focus back, with the caret it had
+  const textFocus = {
+    focus: () => view.focus(),
+    selection: () => ({ anchor: core.sel().anchor, head: core.sel().head }),
+    select: (selection: { anchor: number; head: number }) => {
+      core.select(selection, true);
+      view.syncSelection();
+    },
+  };
+  const showHoverAtCaret = async () => {
+    const pos = core.sel().head;
+    const doc = core.doc();
+    const n = doc.lineAt(pos).number;
+    const here = problems().filter((p) => p.line === n).sort(byWeight);
+    const plugin = plugins.find((p) => p.hover);
+    const text = plugin ? await plugin.hover!(pos).catch(() => null) : null;
+    if (core.doc() !== doc || core.sel().head !== pos || view.composing()) return;
+    if (!text && !here.length) return announce(NO_HOVER_HERE);
+    view.revealCaret();
+    const at = view.coordsAt(pos);
+    if (!at) return;
+    hideHover();
+    closeKeyHover();
+    diffHover?.close();
+    const html = [
+      ...here.map((p) => `<div class="hover-diag sev-${p.severity}">${escape(p.message)}</div>`),
+      ...(text ? [`<div class="hover">${escape(text)}</div>`] : []),
+    ].join("");
+    const el = popup("ed-hover", at, view.isVertical(), html);
+    const life = new AbortController();
+    keyHover = { el, life };
+    // a press outside closes it
+    document.addEventListener("mousedown", (e) => {
+      if (!(e.target instanceof Node && el.contains(e.target))) closeKeyHover();
+    }, { capture: true, signal: life.signal });
+    keyboardHover(el, combinedHoverLabel(here.length > 0), { close: closeKeyHover, back: textFocus });
+  };
+  const a11y: A11yEnv = {
+    caret: () => core.sel().head,
+    lineOf: (offset) => core.doc().lineAt(offset).number - 1,
+    lineStart: (line) => core.doc().line(Math.max(1, Math.min(core.doc().lines, line + 1))).from,
+    problems,
+    marks: () => shown.marks,
+    deletedAtEnd: (line) => deletedAtEnd(comparison?.result, line),
+    goTo: (pos) => {
+      core.select({ anchor: pos, head: pos }, true);
+      updateSelMatches();
+      view.syncSelection();
+      view.revealCaret();
+      o.onCaret?.();
+    },
+    announce,
+    showHover: () => void showHoverAtCaret(),
+    showChange: (line) => !!diffHover && diffHover.showFocused(line, returnTo(textFocus)),
+    openChange: (line) => !!diffHover && diffHover.openAt(line),
+  };
 
   // ---- search ----
 
@@ -573,10 +658,11 @@ export const createEditor = (o: EditorOptions): Editor => {
     command: (id) => {
       // a plugin's command first (the LSP's ⌘S formats before saving), then the editor's own
       for (const p of plugins) for (const k of p.keys ?? []) if (k.id === id && k.run()) return true;
+      if (isA11yCommand(id)) return runA11yCommand(id, a11y);
       const k = KEYS.find((x) => x.id === id);
       return k ? k.run() : false;
     },
-    hasCommand: (id) => plugins.some((p) => p.keys?.some((k) => k.id === id)) || KEYS.some((x) => x.id === id),
+    hasCommand: (id) => plugins.some((p) => p.keys?.some((k) => k.id === id)) || KEYS.some((x) => x.id === id) || isA11yCommand(id),
     completionVisible: () => completion !== null,
     diagnostics: () =>
       currentDiags().map((d) => {
@@ -662,6 +748,7 @@ export const createEditor = (o: EditorOptions): Editor => {
       diffSource.invalidate();
       closeCompletion();
       hideHover();
+      closeKeyHover();
       search?.ui.close();
       cleanups.forEach((f) => f());
       view.destroy();

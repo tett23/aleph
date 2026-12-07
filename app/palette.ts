@@ -281,6 +281,14 @@ export const mountCommands = (ctx: Ctx) => {
     ["editor.deleteToLineEnd", "行末まで削除", "x", ["Ctrl-k"]],
     ["editor.deleteWordBackward", "前の一語を削除", "x", ["Alt-Backspace"]],
     ["editor.deleteToDisplayLineStart", "表示行の先頭まで削除", "x", ["Mod-Backspace"]],
+    // the gutter's marks and the hovers from the keyboard, in both editors (docs/adr/0197)
+    ["editor.nextProblem", "次の問題", "chevron-down", ["Mod-Alt-."]],
+    ["editor.previousProblem", "前の問題", "chevron-down", ["Mod-Alt-,"]],
+    ["editor.nextChange", "次の変更", "chevron-down", ["Mod-Alt-]"]],
+    ["editor.previousChange", "前の変更", "chevron-down", ["Mod-Alt-["]],
+    ["editor.showHover", "ホバーを表示", "eye", ["Mod-Shift-i"]],
+    ["editor.showChange", "変更内容を表示", "eye"],
+    ["editor.openChangeInDiffTab", "差分タブで開く", "external-link"],
   ];
   for (const [id, label, ic, keys, menu] of editorCommands) add(withEdit(id, editorCommand(id, label, ic, keys, menu)));
   add({

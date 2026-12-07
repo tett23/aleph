@@ -5,7 +5,8 @@ import type { Text } from "./text.ts";
 export type Severity = "error" | "warning" | "info" | "hint";
 export type Diag = { from: number; to: number; severity: Severity; message: string; source?: string };
 
-const RANK: Record<Severity, number> = { error: 4, warning: 3, info: 2, hint: 1 };
+/** The weight of a severity, heaviest highest (also the order of the problems, docs/adr/0197). */
+export const RANK: Record<Severity, number> = { error: 4, warning: 3, info: 2, hint: 1 };
 
 /** Each line's (1-based) most severe diagnostic. */
 export const diagLines = (doc: Text, diags: Diag[]): Map<number, Severity> => {

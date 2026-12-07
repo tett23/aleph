@@ -117,7 +117,10 @@ export const mountEditors = (ctx: Ctx) => {
       const canvas = canvasEnabled(!!canvasTrial, trialLauncher, c.config.editorRenderer);
       const renderer = canvasTrial ? item("エディタの描画方式", "本文と Emet の単独タブに適用します。切り替えると取り消し履歴が区切られます。",
         `<select class="field" data-editor-renderer aria-label="エディタの描画方式"><option value="legacy"${canvas ? "" : " selected"}>通常</option><option value="canvas"${canvas ? " selected" : ""}>Canvas</option></select>`) : "";
-      return renderer + item("1 行の字数", "空なら style.toml の [page.grid] characters", `<input class="field num" type="number" min="5" max="200" data-num="charsOverride" value="${c.config.charsOverride ?? ""}" placeholder="—">`) +
+      // the screen reader setting of the Canvas editor (docs/adr/0197)
+      const reader = canvasTrial ? item("読み上げに合わせる", "Canvas のエディタで、キャレットの前後の行を読み上げに渡し、行の変更と問題を説明する",
+        toggle("screenReader", c.config.screenReader)) : "";
+      return renderer + reader + item("1 行の字数", "空なら style.toml の [page.grid] characters", `<input class="field num" type="number" min="5" max="200" data-num="charsOverride" value="${c.config.charsOverride ?? ""}" placeholder="—">`) +
       item("本文の文字サイズ", "gm、md、txt のエディタ（縦書きも）と、本文のプレビュー（既定 16 px）", `<input class="field num" type="number" min="10" max="32" data-num="fontSize" value="${c.config.fontSize}"> px`) +
       item("コードの文字サイズ", "toml、emet などのエディタ（既定 13 px）", `<input class="field num" type="number" min="9" max="28" data-num="codeFontSize" value="${c.config.codeFontSize}"> px`) +
       item("行間", "文字の大きさに対する行の高さ（既定 1.75）", `<input class="field num" type="number" step="0.05" min="1" max="3" data-num="lineHeight" value="${c.config.lineHeight}">`) +
@@ -145,6 +148,12 @@ export const mountEditors = (ctx: Ctx) => {
         c.config.formatToolbar = !c.config.formatToolbar;
         await c.saveConfig();
         refreshFormatToolbars();
+        return true;
+      }
+      if (k === "screenReader") {
+        c.config.screenReader = !c.config.screenReader;
+        await c.saveConfig();
+        ctx.editors.forEach((e) => e.setScreenReader?.(c.config.screenReader));
         return true;
       }
       if (k !== "showInvisibles") return false;

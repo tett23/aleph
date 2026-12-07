@@ -29,6 +29,8 @@ export type Config = {
   showInvisibles: boolean;
   /** The formatting toolbar above the panes of Golem sheets (docs/adr/0191). */
   formatToolbar: boolean;
+  /** Whether the Canvas editor mirrors the lines around the caret and describes its marks for a screen reader (docs/adr/0197). */
+  screenReader: boolean;
   showHiddenFiles: boolean;
   showGitignoredFiles: boolean;
   formatOnSave: boolean;
@@ -69,6 +71,7 @@ export const defaults = (): Config => ({
   lineHeight: 1.75,
   showInvisibles: false,
   formatToolbar: true,
+  screenReader: false,
   showHiddenFiles: false,
   showGitignoredFiles: true,
   formatOnSave: true,
@@ -127,6 +130,7 @@ export const normalize = (raw: unknown): Config => {
     lineHeight: clamp(r.lineHeight, 1, 3, d.lineHeight),
     showInvisibles: bool(r.showInvisibles, d.showInvisibles),
     formatToolbar: bool(r.formatToolbar, d.formatToolbar),
+    screenReader: bool(r.screenReader, d.screenReader),
     showHiddenFiles: bool(r.showHiddenFiles, d.showHiddenFiles),
     showGitignoredFiles: bool(r.showGitignoredFiles, d.showGitignoredFiles),
     formatOnSave: bool(r.formatOnSave, d.formatOnSave),

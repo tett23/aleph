@@ -2,6 +2,7 @@ import { showContextMenu } from "../../ui/context-menu.ts";
 import { sortDiagnostics, type Diagnostic } from "../../diag/parse.ts";
 import { popup } from "../../ed/panels.ts";
 import { esc } from "../../esc.ts";
+import { HOVER_LABEL, labelHover } from "../../ed/hover-focus.ts";
 
 // The diagnostic marks of the Canvas gutter (docs/adr/0054, docs/adr/0195).
 // The gutter tells which mark the pointer entered, left or pressed; `locate`
@@ -37,6 +38,8 @@ export function attachDiagnosticHover(
     const anchor = vertical() ? bounds : new DOMRect(bounds.right, bounds.top, 0, bounds.height);
     el = popup("ed-hover canvas-diagnostic-hover", anchor, false,
       messages.map(diagnostic => `<div class="hover-diag sev-${esc(diagnostic.severity)}">${esc(diagnostic.code)} ${esc(diagnostic.message)}</div>`).join(""));
+    // a dialog for the screen reader; opened by the pointer, it leaves the focus where it is (docs/adr/0197 I13)
+    labelHover(el, HOVER_LABEL.problem);
     el.addEventListener("mouseleave", event => {
       if (lineAt(event.clientX, event.clientY) !== activeLine) close();
     });

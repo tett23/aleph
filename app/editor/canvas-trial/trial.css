@@ -5,6 +5,8 @@
 .canvas-trial textarea { position: absolute; z-index: 1; opacity: 0; padding: 0; margin: 0; border: 0; outline: 0; resize: none; pointer-events: none; box-sizing: border-box; overflow: auto; scrollbar-width: none; white-space: pre-wrap; color: var(--text); background: var(--bg); }
 .canvas-trial textarea.composing { opacity: 1; }
 .canvas-trial textarea.steady { white-space: pre; overflow: hidden; }
+/* the screen reader's logical lines: never wrapped, clipped to the caret's row while composing (docs/adr/0197) */
+.canvas-trial textarea.reader { white-space: pre; overflow: hidden; }
 .canvas-trial textarea::-webkit-scrollbar { display: none; }
 .canvas-trial-menu { padding: 4px; }
 .canvas-trial-menu button { font: inherit; }

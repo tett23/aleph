@@ -1,6 +1,9 @@
 import type { At, Ctx } from "../../ctx.ts";
 import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
-import type { Diagnostic } from "../../diag/parse.ts";
+import { ORDER, type Diagnostic } from "../../diag/parse.ts";
+import { announce, byWeight, deletedAtEnd, describeLine, isA11yCommand, NO_HOVER_HERE, runA11yCommand, type A11yEnv, type Problem } from "../../ed/a11y.ts";
+import { combinedHoverLabel, keyboardHover, returnTo } from "../../ed/hover-focus.ts";
+import { esc } from "../../esc.ts";
 import { carryLineKeys, carryRanges } from "../../carry.ts";
 import { compareLines, type LineMark } from "../../diff.ts";
 import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
@@ -14,7 +17,7 @@ import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanti
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac } from "../../ed/keys.ts";
-import { createSearchPanel, panelHost, type SearchUi } from "../../ed/panels.ts";
+import { createSearchPanel, panelHost, popup, type SearchUi } from "../../ed/panels.ts";
 import { nearest } from "../../ed/search.ts";
 import { strokeOf } from "../../keymap.ts";
 import { CANVAS_COMMANDS, extendingMotion } from "./editing-keys.ts";
@@ -226,10 +229,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     });
   }
 
-  function updateLint() {
+  /** Whether the saved text is the text shown: only then are the diagnostics the text's (docs/adr/0197). */
+  function savedIsShown() {
     const latest = ctx.store.get().panes.flatMap(pane => pane.tabs)
       .flatMap(tab => tab.open).find(sheet => sheet.path === doc.path);
-    const found = doc.project && (latest?.saved ?? doc.saved) === text
+    return (latest?.saved ?? doc.saved) === text;
+  }
+
+  function updateLint() {
+    const found = doc.project && savedIsShown()
       ? golemResults(doc.project).find(result => result.kind === "lint")?.items ?? [] : [];
     lint = new Map();
     const documentPath = resolve("/", doc.path);
@@ -245,6 +253,83 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const offLint = subscribeGolemResults((project, kind) => {
     if (project === doc.project && kind === "lint") updateLint();
   });
+
+  // ---- the gutter's marks and the hovers from the keyboard (docs/adr/0197) ----
+
+  /** The lint results on the text's lines, only while the diagnostics are shown. */
+  function problems(): Problem[] {
+    if (!doc.project || !savedIsShown()) return [];
+    return [...lint].flatMap(([line, list]) => {
+      if (line < 1 || line > documentText.lines) return [];
+      const row = documentText.line(line);
+      return list.map(diag => {
+        const column = Math.min(row.to - row.from, Math.max(0, (diag.span?.column ?? 1) - 1));
+        return { from: row.from + column, line, column: column + 1, severity: diag.severity, message: diag.message, rank: ORDER[diag.severity] ?? 9 };
+      });
+    });
+  }
+
+  /** The description of a line's marks for the textarea (docs/adr/0197 I8). */
+  function lineMarks(offset: number) {
+    const line = documentText.lineAt(offset).number;
+    const here = problems().filter(problem => problem.line === line);
+    return { line, text: describeLine(marks.get(line - 1), deletedAtEnd(comparison?.result, line - 1), here) };
+  }
+
+  // where a hover opened from the keyboard gives the focus back, with the caret it had
+  const textFocus = {
+    focus: () => mounted?.focus(),
+    selection: () => mounted?.selection() ?? { anchor: 0, head: 0 },
+    select: (selection: { anchor: number; head: number }) => mounted?.select(selection.anchor, selection.head),
+  };
+
+  let keyHover: HTMLElement | null = null;
+  const closeKeyHover = () => {
+    keyHover?.remove();
+    keyHover = null;
+  };
+  document.addEventListener("mousedown", event => {
+    if (keyHover && !(event.target instanceof Node && keyHover.contains(event.target))) closeKeyHover();
+  }, { signal, capture: true });
+  scroller.addEventListener("scroll", closeKeyHover, { signal });
+
+  /** The LSP hover at the caret and the problems of its line in one hover, focused (docs/adr/0197). */
+  async function showHoverAtCaret() {
+    const view = mounted;
+    if (!view) return;
+    const at = view.selection().head;
+    const revision = view.revision();
+    const line = documentText.lineAt(at);
+    const here = problems().filter(problem => problem.line === line.number).sort(byWeight);
+    const description = root.closest("[hidden]") ? null
+      : await symbolHoverAt(ctx, doc.path, view.text(), { line: line.number - 1, character: at - line.from }).catch(() => null);
+    if (mounted !== view || view.revision() !== revision || view.selection().head !== at || view.composing()) return;
+    if (!description && !here.length) return announce(NO_HOVER_HERE);
+    const rect = view.caretRect();
+    if (!rect) return;
+    closeKeyHover();
+    diagnosticPopup.close();
+    diffPopup.close();
+    const html = here.map(problem => `<div class="hover-diag sev-${esc(problem.severity)}">${esc(problem.message)}</div>`).join("")
+      + (description ? `<div class="hover">${esc(description)}</div>` : "");
+    const el = popup("ed-hover", rect, vertical, html);
+    keyHover = el;
+    keyboardHover(el, combinedHoverLabel(here.length > 0), { close: closeKeyHover, back: textFocus });
+  }
+
+  const a11y: A11yEnv = {
+    caret: () => mounted?.selection().head ?? 0,
+    lineOf: (offset) => documentText.lineAt(offset).number - 1,
+    lineStart: (line) => documentText.line(Math.max(1, Math.min(documentText.lines, line + 1))).from,
+    problems,
+    marks: () => marks,
+    deletedAtEnd: (line) => deletedAtEnd(comparison?.result, line),
+    goTo: (offset) => mounted?.goTo(offset),
+    announce,
+    showHover: () => void showHoverAtCaret(),
+    showChange: (line) => !!mounted && diffPopup.showFocused(line, returnTo(textFocus)),
+    openChange: (line) => diffPopup.openAt(line),
+  };
 
   // ---- the search and replace panel (docs/adr/0182) ----
 
@@ -322,6 +407,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (next === text) return;
     diagnosticPopup.close();
     diffPopup.close();
+    closeKeyHover();
     const previous = text;
     text = next;
     documentText = textOf(next);
@@ -338,8 +424,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const editor: Editor = {
     edit: null,
     commands: {
-      hasCommand: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id),
-      command: (id) => !!mounted?.command(id),
+      hasCommand: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id),
+      command: (id) => (isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id)),
     },
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
@@ -407,9 +493,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       mounted?.repaint();
     },
     closeDiffHover: diffPopup.close,
-    setVertical(on) { diagnosticPopup.close(); diffPopup.close(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
+    setScreenReader: () => void mounted?.refreshScreenReader(),
+    setVertical(on) { diagnosticPopup.close(); diffPopup.close(); closeKeyHover(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
       lifetime.abort();
+      closeKeyHover();
       search?.ui.close();
       search = null;
       offLint();
@@ -474,6 +562,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       },
       onFind: openSearch,
       searchMarks: () => search?.marks ?? null,
+      screenReader: () => ctx.config.screenReader,
+      describeLine: lineMarks,
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
