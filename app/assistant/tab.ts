@@ -28,6 +28,9 @@ export const promptFile = (path: string, project: string | null, workspace: stri
 export const isSendKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; isComposing: boolean }) =>
   e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.isComposing;
 
+/** The request in the field, or null when it holds only white space and nothing is sent (docs/adr/0176). */
+export const requestToSend = (value: string): string | null => value.trim() || null;
+
 export type Answer = { explanation: string; edits: Edit[] };
 
 /** The answer's JSON of docs/adr/0081, or why it is not. */

@@ -1782,23 +1782,6 @@ fn assistant_project_for(
 }
 
 #[tauri::command]
-async fn assistant_prepare_local(app: AppHandle, webview: tauri::Webview) -> R<()> {
-    tab_ipc::host(&webview)?;
-    blocking(move || {
-        let (_, model, bin) = local_paths(&app)?;
-        let manual = local_manual(&app)?;
-        app.state::<llama::Local>().prepare_manual(
-            &bin,
-            &model,
-            &std::env::temp_dir(),
-            local_context_cap(&app),
-            manual.fixed(),
-        )
-    })
-    .await
-}
-
-#[tauri::command]
 async fn assistant_project_source(
     app: AppHandle,
     webview: tauri::Webview,
@@ -2647,7 +2630,7 @@ pub fn run_app() {
                 *c = config;
             }
             restore_window(app.handle());
-            // llama-server stops five minutes after the last request (docs/adr/0081)
+            // llama-server stops at the first check sixty seconds after the last request (docs/adr/0176)
             let h = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(10));
@@ -2809,7 +2792,6 @@ pub fn run_app() {
             assistant_revoke,
             assistant_ask,
             assistant_manual,
-            assistant_prepare_local,
             assistant_project_source,
             assistant_golem_check
         ])

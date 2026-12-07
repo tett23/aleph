@@ -687,6 +687,32 @@ esac
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn adr0176_i1_a_request_to_an_external_connector_does_not_start_the_local_model() {
+        let dir = testdir::fresh("assistant-external-no-local");
+        let binary = dir.join("claude");
+        script(
+            &binary,
+            &format!("cat > /dev/null\necho '{{\"structured_output\":{OK}}}'\n"),
+        );
+        let answer = ask_with_material(
+            Connector::Claude,
+            true,
+            Some(&binary),
+            &dir,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            |_| panic!("an external request does not start the local model"),
+        )
+        .unwrap();
+        assert_eq!(answer.connector, Connector::Claude);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// A claude that records it was started, its arguments, its working
     /// folder and what it read, then answers.
     fn recording_claude(path: &Path, record: &Path) {

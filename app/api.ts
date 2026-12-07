@@ -154,7 +154,6 @@ export const api = {
     request: { connector, messages, material, manuscript, sourceFile, reference },
     preparation: new Channel(onPreparation),
   }),
-  assistantPrepareLocal: () => invoke<void>("assistant_prepare_local"),
   assistantProjectSource: (target: string, name: string, snapshots: AssistantSnapshot[]) => invoke<string>("assistant_project_source", { target, name, snapshots }),
   /** A bundled chapter of the Golem manual for the material: "03-markup", "04-manifest" or "05-style". */
   assistantManual: (chapter: string) => invoke<string>("assistant_manual", { chapter }),

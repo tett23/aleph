@@ -24,7 +24,7 @@ import { chapterFor, rankSections, splitSections, terms, type Section } from "./
 import { connectorsRevoked } from "./models.ts";
 import { commandList, messages } from "./prompt.ts";
 import { askChecked, checkDiagnostics, checkedFile, type Outcome } from "./request.ts";
-import { connectorChoices, isSendKey, lineDiff, promptFile, seconds, targetLabel, targetOf, targetText, type DiffLine } from "./tab.ts";
+import { connectorChoices, isSendKey, lineDiff, promptFile, requestToSend, seconds, targetLabel, targetOf, targetText, type DiffLine } from "./tab.ts";
 
 type Entry = {
   id: number;
@@ -52,8 +52,6 @@ let chosen: ConnectorId = "local";
 let wholeManuscript = false;
 let connectors: ConnectorInfo[] = [];
 let root: HTMLElement | null = null;
-let preparing = false;
-let localStatus = "";
 
 /** The chapters of the manual, split into sections once; none when the chapter is not bundled. */
 const chapters = new Map<string, Promise<Section[]>>();
@@ -162,38 +160,7 @@ const drawForm = () => {
   sel.innerHTML = connectorChoices(connectors)
     .map((c) => `<option value="${c.id}" ${c.id === chosen ? "selected" : ""}>${esc(c.name)}${c.approved ? "" : "（初めて使うときに承認を求めます）"}</option>`)
     .join("");
-  drawLocalStatus();
   drawTarget();
-};
-
-const drawLocalStatus = () => {
-  const local = chosen === "local";
-  const button = root?.querySelector<HTMLButtonElement>("[data-prepare-local]");
-  const status = root?.querySelector<HTMLElement>("[data-local-status]");
-  if (button) {
-    button.hidden = !local;
-    button.disabled = preparing;
-  }
-  if (status) {
-    status.hidden = !local || localStatus === "";
-    status.textContent = localStatus;
-  }
-};
-
-const prepareLocal = async () => {
-  if (preparing) return;
-  preparing = true;
-  localStatus = "Golem の資料を読み込み中…";
-  drawLocalStatus();
-  try {
-    await api.assistantPrepareLocal();
-    localStatus = "Golem の資料を読み込みました。";
-  } catch (error) {
-    localStatus = withCause("ローカルのモデルに Golem の資料を読み込めませんでした。設定の「アシスタント」でモデルを確かめてから、もう一度「ローカルを準備」を押してください", error);
-  } finally {
-    preparing = false;
-    drawLocalStatus();
-  }
 };
 
 const projectReference = (ctx: Ctx, target: Doc, connector: ConnectorId): AssistantReference | undefined =>
@@ -284,8 +251,9 @@ const answerForManuscript = async (ctx: Ctx, entry: Entry, doc: Doc) => {
 
 const send = async (ctx: Ctx) => {
   const field = root?.querySelector<HTMLTextAreaElement>("textarea");
-  const request = field?.value.trim() ?? "";
-  if (!field || request === "") return;
+  // the local model starts only for a request that is sent (docs/adr/0176)
+  const request = requestToSend(field?.value ?? "");
+  if (!field || request === null) return;
   const c = current(ctx);
   if (!c) return void ctx.toast("テキストのシートを開いてから頼んでください");
   const { doc, sheet, target } = c;
@@ -369,8 +337,7 @@ const build = (ctx: Ctx) => {
     <div class="as-form">
       <div class="as-target muted"></div>
       <textarea class="field wide" rows="3" placeholder="頼みを書く（⌘↩ で送る）"></textarea>
-      <div class="row"><select class="field" data-assistant-target aria-label="対象"><option value="sheet">選択中のシート</option><option value="manuscript">原稿全体</option></select><span class="muted">コネクタ</span><select class="field" data-connector title="コネクタ"></select><button type="button" class="btn" data-prepare-local>ローカルを準備</button><span class="grow"></span><span class="btn pri" data-send title="送る（⌘↩）">送る</span></div>
-      <div class="muted" data-local-status role="status" hidden></div>
+      <div class="row"><select class="field" data-assistant-target aria-label="対象"><option value="sheet">選択中のシート</option><option value="manuscript">原稿全体</option></select><span class="muted">コネクタ</span><select class="field" data-connector title="コネクタ"></select><span class="grow"></span><span class="btn pri" data-send title="送る（⌘↩）">送る</span></div>
     </div>`;
   const field = el.querySelector("textarea")!;
   field.addEventListener("keydown", (k) => {
@@ -382,10 +349,7 @@ const build = (ctx: Ctx) => {
   field.addEventListener("focus", drawTarget);
   el.addEventListener("change", (k) => {
     const t = k.target as HTMLSelectElement;
-    if (t.dataset.connector !== undefined) {
-      chosen = t.value as ConnectorId;
-      drawLocalStatus();
-    }
+    if (t.dataset.connector !== undefined) chosen = t.value as ConnectorId;
     if (t.dataset.assistantTarget !== undefined) {
       wholeManuscript = t.value === "manuscript";
       drawTarget();
@@ -398,9 +362,8 @@ const build = (ctx: Ctx) => {
       void copyText(displayedSections(blocks.map((block) => block.innerText)));
       return;
     }
-    const t = (k.target as HTMLElement).closest<HTMLElement>("[data-send],[data-apply],[data-discard],[data-prepare-local]");
+    const t = (k.target as HTMLElement).closest<HTMLElement>("[data-send],[data-apply],[data-discard]");
     if (!t) return;
-    if (t.dataset.prepareLocal !== undefined) return void prepareLocal();
     if (t.dataset.send !== undefined) return void send(ctx);
     const e = history.find((x) => x.id === Number(t.dataset.apply ?? t.dataset.discard));
     if (!e || e.state !== "answered") return;
