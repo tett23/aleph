@@ -75,10 +75,13 @@ const settle = async (ctx: Ctx, path: string) => {
   const d = docOf(ctx, path);
   const disk = await readDisk(path);
   if (!d || disk === null) return;
-  const m = merge3(d.saved, textOf(ctx, d), disk);
+  // a sheet moved to a sheet window may be typed in while the screen waits: the answer is shifted past it (docs/adr/0196)
+  const read = ctx.view.readSheet?.(d.path) ?? null;
+  const base = read?.text ?? textOf(ctx, d);
+  const m = merge3(d.saved, base, disk);
   const text = m.conflicts ? await settleConflicts(basename(path), m.chunks) : resolve(m.chunks, []);
-  if (text === null) return;
-  put(ctx, d, text, disk);
+  if (text === null) return void read?.finish(base);
+  put(ctx, d, read ? read.finish(text) : text, disk);
   clear(path);
 };
 
@@ -102,6 +105,7 @@ export const followChange = async (ctx: Ctx, path: string) => {
     if (await api.exists(path)) {
       await noteShown(path);
       ctx.editors.get(path)?.reload?.();
+      ctx.view.redrawSheet?.(path);
     }
     return;
   }

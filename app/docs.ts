@@ -55,6 +55,8 @@ export const loadDoc = async (path: string, ctx: Ctx): Promise<Doc> => {
 };
 
 export const openPaths = async (ctx: Ctx, paths: string[], at?: At, opts?: OpenOpts) => {
+  // a sheet shown in a sheet window is brought forward there, not opened here (docs/adr/0196)
+  if (paths.some((p) => ctx.view?.showSheetWindow?.(p))) return;
   if (paths.length === 1) for (const o of ctx.openers) if (await o(paths[0], ctx, opts)) return;
   const workspace = ctx.store.get().workspace;
   const docs = await Promise.all(paths.map((p) => loadDoc(p, ctx)));
@@ -77,6 +79,7 @@ export const diffDestination = (state: State, sourcePane: number, sourceId: numb
 /** A diff frame opens only into its captured destination while that frame remains current. */
 export const openFromDiff = async (ctx: Ctx, path: string, workspace: string, destination: DiffDestination, newTab: boolean, current: () => boolean): Promise<void> => {
   if (!current() || ctx.store.get().workspace !== workspace || workspaceOf(path, [workspace]) !== workspace) return;
+  if (ctx.view?.showSheetWindow?.(path)) return;
   const project = path.endsWith("/plot.csv") ? path.slice(0, -"/plot.csv".length) : null;
   if (project && ctx.projects.includes(project)) {
     if (current() && ctx.store.get().workspace === workspace) ctx.store.dispatch({ type: "plotFromDiff", project, newTab, destination });

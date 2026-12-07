@@ -27,7 +27,12 @@ export type PreviewMode = "plain" | "pages";
  */
 /** A font specimen tab: one font by its path in the project (docs/adr/0127), or with a null path every font of the project (docs/adr/0130). */
 export type FontSpecimen = { project: string; path: string | null };
-export type Tab = { id: number; open: Doc[]; focus: number; plot: string | null; preview: boolean; diff: boolean; snapshot?: SheetSnapshot; fontSpecimen?: FontSpecimen; library?: true };
+/**
+ * `window`: the token of the sheet window a sheet tab was moved to (docs/adr/0196). Such a tab stays in its pane,
+ * so its sheets are edited, saved, renamed and synced with the LSP as before, but it is not shown in the tab row
+ * nor in the editor area, and it is never the selected tab.
+ */
+export type Tab = { id: number; open: Doc[]; focus: number; plot: string | null; preview: boolean; diff: boolean; snapshot?: SheetSnapshot; fontSpecimen?: FontSpecimen; library?: true; window?: string };
 /** A pane of the editor area: its tabs and the selected one. */
 export type Pane = { tabs: Tab[]; active: number };
 
@@ -108,6 +113,17 @@ export type Action =
   | { type: "detachTab"; id: number }
   /** A tab back from its window: at its place, or in the current pane when that pane is gone (docs/adr/0175). */
   | { type: "attachTab"; tab: Omit<Tab, "id">; at: { pane: number; index: number } }
+  /** A sheet tab moved to a sheet window, once the window is ready: it stays, marked and not shown (docs/adr/0196). */
+  | { type: "markWindow"; id: number; token: string }
+  /** The sheet tab back from its window: the mark taken off, and the tab selected (docs/adr/0196). */
+  | { type: "unmarkWindow"; token: string }
+  /** The sheet the window shows in front (docs/adr/0196). */
+  | { type: "windowFocus"; token: string; path: string }
+  /**
+   * A sheet window registered again with a reloaded main window (docs/adr/0196): its text put in as unsaved
+   * content of the tab with the same sheets, or of a new tab, marked with the window.
+   */
+  | { type: "adoptWindow"; token: string; docs: Doc[]; focus: number }
   | { type: "replaceDiffSnapshot"; previous: SheetSnapshot; snapshot: SheetSnapshot }
   /** After the assistant's edit is applied and saved: the diff tab where it does not hide the sheet (docs/adr/0088). */
   | { type: "showDiffAfterApply" }
@@ -137,9 +153,20 @@ export const initialState = (): State => ({
   modal: false,
 });
 
+/** The selected tab of the selected pane; none when that is a tab moved to a sheet window (docs/adr/0196). */
 const activeTab = (s: State): Tab | null => {
   const p = s.panes[s.pane];
-  return p?.tabs[p.active] ?? null;
+  const t = p?.tabs[p.active] ?? null;
+  return t && !t.window ? t : null;
+};
+
+/** The tab nearest `at` in a pane that is shown (not moved to a sheet window); -1 when none is. */
+const nearestShown = (tabs: Tab[], at: number): number => {
+  for (let d = 0; d < tabs.length; d++) {
+    if (tabs[at + d] && !tabs[at + d].window) return at + d;
+    if (tabs[at - d] && !tabs[at - d].window) return at - d;
+  }
+  return -1;
 };
 
 /** The state with `open`, `focus` and `plot` copied from the selected tab. */
@@ -156,6 +183,8 @@ type Content = Omit<Tab, "id">;
 
 /** The selected tab replaced by a new one (or made, in an empty pane). */
 const replaceActive = (s0: State, c: Content): State => {
+  // a tab moved to a sheet window is never replaced (docs/adr/0196)
+  if (s0.panes[s0.pane]?.tabs[s0.panes[s0.pane].active]?.window) return addTab(s0, c);
   const s = { ...s0, seq: s0.seq + 1 };
   const t: Tab = { ...c, id: s0.seq };
   const p = s.panes[s.pane];
@@ -182,7 +211,13 @@ const findDoc = (s: State, path: string) => {
 };
 
 /** Whether a tab holds sheets: neither the preview tab, the diff tab nor a plot, and not empty (docs/adr/0087, docs/adr/0088). */
-const isSheetTab = (t: Tab | null | undefined): t is Tab => !!t && !t.preview && !t.diff && !t.plot && t.open.length > 0;
+const isSheetTab = (t: Tab | null | undefined): t is Tab => !!t && !t.preview && !t.diff && !t.plot && !t.window && t.open.length > 0;
+
+/** The token of the sheet window that shows a sheet, or null when no window does (docs/adr/0196). */
+export const windowOfPath = (s: State, path: string): string | null => {
+  const at = findDoc(s, path);
+  return at ? (s.panes[at.pane].tabs[at.tab].window ?? null) : null;
+};
 
 /** The tabs that stay when a sheet is opened while they are selected: preview, diff, font specimen and library tabs. */
 const stays = (t: Tab | null | undefined) => !!t && (t.preview || t.diff || !!t.fontSpecimen || !!t.library);
@@ -357,6 +392,8 @@ const step = (s: State, a: Action): State => {
         selected: a.docs.length > 1 ? a.docs.map((d) => d.path) : [],
         anchor: a.docs.length === 1 ? a.docs[0].path : s.anchor,
       };
+      // a sheet shown in a sheet window is not opened here; its window is brought forward instead (docs/adr/0196)
+      if (a.docs.some((d) => windowOfPath(s, d.path))) return s;
       // a sheet opens once: one already open (alone or among chapters) is selected where it is
       const other = a.type === "open" && a.otherPane && a.docs.length === 1;
       if (a.docs.length === 1) {
@@ -392,17 +429,21 @@ const step = (s: State, a: Action): State => {
       return { ...(destination ? placeDiff(base, tab, a.newTab, destination) : place(base, tab, a.newTab)), ...tree };
     }
     case "close":
+      if (!activeTab(s)) return s;
       return { ...removeTab(s, s.pane, s.panes[s.pane]?.active ?? 0), selected: [] };
     case "closeTab":
       return removeTab(s, a.pane, a.index);
     case "selectTab":
-      return s.panes[a.pane] && a.index >= 0 && a.index < s.panes[a.pane].tabs.length ? select(s, a.pane, a.index) : s;
+      return s.panes[a.pane] && a.index >= 0 && a.index < s.panes[a.pane].tabs.length && !s.panes[a.pane].tabs[a.index].window ? select(s, a.pane, a.index) : s;
     case "selectPane":
       return a.pane >= 0 && a.pane < s.panes.length && a.pane !== s.pane ? withPanes(s, s.panes, a.pane) : s;
     case "cycleTab": {
       const p = s.panes[s.pane];
-      if (p.tabs.length < 2) return s;
-      return select(s, s.pane, (p.active + a.dir + p.tabs.length) % p.tabs.length);
+      if (p.tabs.filter((t) => !t.window).length < 2) return s;
+      let k = p.active;
+      do k = (k + a.dir + p.tabs.length) % p.tabs.length;
+      while (p.tabs[k].window);
+      return select(s, s.pane, k);
     }
     case "moveTab": {
       const src = s.panes[a.from.pane];
@@ -435,14 +476,19 @@ const step = (s: State, a: Action): State => {
     }
     case "focusDoc": {
       const at = findDoc(s, a.path);
-      if (!at) return s;
+      if (!at || s.panes[at.pane].tabs[at.tab].window) return s;
       const p = s.panes[at.pane];
       return at.pane === s.pane && at.tab === p.active && p.tabs[at.tab].focus === at.doc ? s : select(s, at.pane, at.tab, at.doc);
     }
     case "restoreTabs": {
       if (!a.panes.length) return s;
       let seq = s.seq;
-      const panes = a.panes.map((p) => ({ active: Math.max(0, Math.min(p.active, p.tabs.length - 1)), tabs: p.tabs.map((t) => ({ ...t, preview: !!t.preview, diff: !!t.diff, id: seq++ })) }));
+      const panes = a.panes.map((p) => {
+        const tabs = p.tabs.map((t) => ({ ...t, preview: !!t.preview, diff: !!t.diff, id: seq++ }));
+        // a tab kept with a sheet window's mark waits for the window, not shown (docs/adr/0196)
+        const want = Math.max(0, Math.min(p.active, p.tabs.length - 1));
+        return { active: Math.max(0, nearestShown(tabs, want)), tabs };
+      });
       return withPanes({ ...s, seq }, panes, a.pane);
     }
     case "focus":
@@ -568,6 +614,61 @@ const step = (s: State, a: Action): State => {
       const tabs = [...current.tabs.slice(0, at), { ...a.tab, id: s.seq }, ...current.tabs.slice(at)];
       return withPanes({ ...s, seq: s.seq + 1 }, setPane(s.panes, pane, { tabs, active: at }), pane);
     }
+    case "markWindow": {
+      const at = locate(s, a.id);
+      if (!at) return s;
+      const p = s.panes[at.pane];
+      const tabs = p.tabs.map((t, k) => (k === at.tab ? { ...t, window: a.token } : t));
+      // the selection goes to the nearest tab still shown; with none, the pane shows nothing
+      const active = p.active === at.tab ? Math.max(0, nearestShown(tabs, at.tab)) : p.active;
+      return withPanes(s, setPane(s.panes, at.pane, { tabs, active }));
+    }
+    case "unmarkWindow": {
+      for (const [pi, p] of s.panes.entries()) {
+        const k = p.tabs.findIndex((t) => t.window === a.token);
+        if (k < 0) continue;
+        const tabs = p.tabs.map((t, j) => (j === k ? (({ window: _, ...rest }) => rest)(t) : t));
+        return withPanes(s, setPane(s.panes, pi, { tabs, active: k }), pi);
+      }
+      return s;
+    }
+    case "windowFocus": {
+      for (const [pi, p] of s.panes.entries()) {
+        const k = p.tabs.findIndex((t) => t.window === a.token);
+        if (k < 0) continue;
+        const focus = p.tabs[k].open.findIndex((d) => d.path === a.path);
+        if (focus < 0 || focus === p.tabs[k].focus) return s;
+        return withPanes(s, setPane(s.panes, pi, { ...p, tabs: p.tabs.map((t, j) => (j === k ? { ...t, focus } : t)) }));
+      }
+      return s;
+    }
+    case "adoptWindow": {
+      const texts = new Map(a.docs.map((d) => [d.path, d.text]));
+      const focus = Math.max(0, Math.min(a.focus, a.docs.length - 1));
+      // the tab marked with the window, or the tab with the same sheets
+      const same = (t: Tab) => t.window === a.token || (t.open.length > 0 && t.open.map((d) => d.path).join("\n") === a.docs.map((d) => d.path).join("\n"));
+      for (const [pi, p] of s.panes.entries()) {
+        const k = p.tabs.findIndex(same);
+        if (k < 0) continue;
+        const tabs = p.tabs.map((t, j) => (j === k ? { ...t, window: a.token, focus, open: t.open.map((d) => ({ ...d, text: texts.get(d.path) ?? d.text })) } : t));
+        const active = p.active === k ? Math.max(0, nearestShown(tabs, k)) : p.active;
+        return withPanes(s, setPane(s.panes, pi, { tabs, active }));
+      }
+      // a sheet open in another tab here leaves it: a sheet is shown in one window only (I2)
+      let base = s;
+      for (const d of a.docs) {
+        const at = findDoc(base, d.path);
+        if (!at) continue;
+        const t = base.panes[at.pane].tabs[at.tab];
+        const rest = t.open.filter((x) => x.path !== d.path);
+        base = rest.length
+          ? withPanes(base, setPane(base.panes, at.pane, { ...base.panes[at.pane], tabs: base.panes[at.pane].tabs.map((x, k) => (k === at.tab ? { ...x, open: rest, focus: 0 } : x)) }))
+          : removeTab(base, at.pane, at.tab);
+      }
+      const p = base.panes[base.pane];
+      const t: Tab = { id: base.seq, open: a.docs, focus, plot: null, preview: false, diff: false, window: a.token };
+      return withPanes({ ...base, seq: base.seq + 1 }, setPane(base.panes, base.pane, { ...p, tabs: [...p.tabs, t] }));
+    }
     case "showFontSpecimen": {
       for (const [pane, p] of s.panes.entries()) {
         const index = p.tabs.findIndex(t => t.fontSpecimen?.project === a.font.project && t.fontSpecimen.path === a.font.path);
@@ -641,14 +742,17 @@ export const findLibraryTab = (s: State): { pane: number; index: number } | null
 export const closeTarget = (s: State, pane: number, index: number): Doc[] => (s.panes[pane]?.tabs[index]?.open ?? []).filter((d) => d.text !== d.saved);
 
 /** The tabs as kept in config.json's ui: sheet paths, a plot's project (docs/adr/0024), the preview tab (docs/adr/0087), or the diff tab (docs/adr/0088). */
-export type TabUi = { paths: string[]; focus: number } | { plot: string } | { preview: true } | { diff: true };
+/** A sheet tab moved to a sheet window keeps the window's token (docs/adr/0196), except when Aleph quits. */
+export type TabUi = { paths: string[]; focus: number; window?: string } | { plot: string } | { preview: true } | { diff: true };
 export type TabsUi = { pane: number; panes: { active: number; tabs: TabUi[] }[] };
 
-export const writeTabs = (s: State): TabsUi => ({
+/** With `quitting`, the tabs moved to sheet windows are written without their marks: the next launch shows them as tabs (docs/adr/0196). */
+export const writeTabs = (s: State, quitting = false): TabsUi => ({
   pane: s.pane,
   panes: s.panes.map(p => {
     const tabs = p.tabs.filter(t => !t.fontSpecimen && !t.library).map((t): TabUi =>
-      t.preview ? { preview: true } : t.diff ? { diff: true } : t.plot ? { plot: t.plot } : { paths: t.open.map(d => d.path), focus: t.focus });
+      t.preview ? { preview: true } : t.diff ? { diff: true } : t.plot ? { plot: t.plot }
+        : { paths: t.open.map(d => d.path), focus: t.focus, ...(t.window && !quitting ? { window: t.window } : {}) });
     const beforeActive = p.tabs.slice(0, p.active).filter(t => !t.fontSpecimen && !t.library).length;
     return { active: Math.min(beforeActive, Math.max(0, tabs.length - 1)), tabs };
   }),
@@ -669,7 +773,7 @@ export const readTabs = (v: unknown): TabsUi | null => {
           : t && typeof t === "object" && "plot" in t && typeof t.plot === "string"
           ? [{ plot: t.plot }]
           : t && typeof t === "object" && "paths" in t && isStrs(t.paths) && t.paths.length
-            ? [{ paths: t.paths, focus: typeof t.focus === "number" ? t.focus : 0 }]
+            ? [{ paths: t.paths, focus: typeof t.focus === "number" ? t.focus : 0, ...("window" in t && typeof t.window === "string" && /^[0-9a-f]{32}$/.test(t.window) ? { window: t.window } : {}) }]
             : [],
     );
     return [{ active: typeof p.active === "number" ? p.active : 0, tabs }];
@@ -693,7 +797,7 @@ export const dropMissing = (t: TabsUi, exists: (path: string) => boolean): TabsU
       const kept = p.tabs.flatMap((x, k): { x: TabUi; k: number }[] => {
         if (!("paths" in x)) return [{ x, k }];
         const paths = x.paths.filter(exists);
-        return paths.length ? [{ x: { paths, focus: Math.min(x.focus, paths.length - 1) }, k }] : [];
+        return paths.length ? [{ x: { ...x, paths, focus: Math.min(x.focus, paths.length - 1) }, k }] : [];
       });
       // the selected tab, or the one that took its place (its right neighbour, as when a tab closes)
       const before = kept.filter((y) => y.k < p.active).length;

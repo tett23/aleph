@@ -51,6 +51,20 @@ export type View = {
   detachLibrary?: () => void;
   /** Moves the tab of `id` to a window of its own (docs/adr/0175); nothing when it was closed. */
   moveTabToWindow?: (id: number) => void;
+  /** Moves the sheet tab of `id` to a sheet window (docs/adr/0196). */
+  moveSheetToWindow?: (id: number) => void;
+  /** Brings forward the sheet window that shows `path` and that sheet in it; false when no window shows it (docs/adr/0196). */
+  showSheetWindow?: (path: string) => boolean;
+  /** A moved sheet's text read by a step that waits for an answer; the answer shifted past what its window typed meanwhile (docs/adr/0196). */
+  readSheet?: (path: string) => { text: string; finish: (answer: string) => string } | null;
+  /** Collects the sheet windows' texts into the store before the main window closes or Aleph quits (docs/adr/0196). */
+  collectSheets?: () => Promise<void>;
+  /** Closing or quitting was called off: the sheet windows take input again. */
+  cancelCollect?: () => void;
+  /** After saving before closing or quitting: the sheet windows go. */
+  closeSheetWindows?: () => Promise<void>;
+  /** A PDF or an image shown in a sheet window is drawn again after its file changed. */
+  redrawSheet?: (path: string) => void;
   reloadPlugins?: () => void;
   openLibraryFont?: (font: LibraryFontRequest) => void;
   updateLibraryFont?: (font: LibraryFontRequest) => void;

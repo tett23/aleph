@@ -50,6 +50,7 @@ import { mountAttach } from "./attach.ts";
 import { mountLibrary } from "./libpanel.ts";
 import { mountLibraryWindow, startLibraryWindow } from "./library-window.ts";
 import { mountTabWindows } from "./tab-window.ts";
+import { mountSheetWindows, startSheetWindow } from "./sheet-window.ts";
 import { mountFontPanel } from "./fontpanel.ts";
 import { mountDragOut } from "./dragout.ts";
 import { mountDiagnostics } from "./diag/mount.ts";
@@ -255,6 +256,7 @@ const start = async () => {
   mountAttach(ctx);
   mountLibraryWindow(ctx);
   mountTabWindows(ctx);
+  const sheetWindowsStarted = mountSheetWindows(ctx);
   mountLibrary(ctx);
   mountFontPanel(ctx);
   mountDragOut(ctx);
@@ -297,7 +299,8 @@ const start = async () => {
     draw(store.get(), null);
   });
   // the tabs of the last launch, or else the newest recent sheet
-  void restoreTabs(ctx).then((done) => (done ? undefined : reopenLast(ctx))).then(() => {
+  // the sheet windows still open (the main window was reloaded) are heard and register again (docs/adr/0196)
+  void restoreTabs(ctx).then((done) => (done ? undefined : reopenLast(ctx))).then(() => sheetWindowsStarted()).then(() => {
     if (import.meta.env.DEV && canvasTrial) void import("./editor/canvas-trial/benchmark.ts").then(module => module.maybeBenchmark(ctx));
   });
   keepTabs(ctx);
@@ -315,5 +318,6 @@ const session = new URLSearchParams(location.search).get("session") ?? "";
 if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "", session);
 else if (view === "pages" || view === "plain") void startPreviewWindow(view, new URLSearchParams(location.search).get("project") ?? "", new URLSearchParams(location.search).get("workspace") ?? "", session);
 else if (view === "library") void startLibraryWindow(session);
+else if (view === "sheet") void startSheetWindow(session);
 else if (view === "imelog") startRecorder(document.getElementById("app")!);
 else void start();

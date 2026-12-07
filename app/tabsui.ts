@@ -43,7 +43,7 @@ export const restoreTabs = async (ctx: Ctx): Promise<boolean> => {
                 ? ctx.projects.includes(x.plot)
                   ? [{ open: [], focus: 0, plot: x.plot }]
                   : []
-                : [{ open: await Promise.all(x.paths.map((path) => loadDoc(path, ctx))), focus: x.focus, plot: null }],
+                : [{ open: await Promise.all(x.paths.map((path) => loadDoc(path, ctx))), focus: x.focus, plot: null, ...(x.window ? { window: x.window } : {}) }],
           ),
         )
       ).flat(),
