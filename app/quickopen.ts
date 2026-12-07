@@ -4,7 +4,7 @@
 import type { Entry } from "./api.ts";
 import { fuzzy } from "./fuzzy.ts";
 import { rel } from "./path.ts";
-import { flatten, shownFile } from "./workspace.ts";
+import { flatten, opensOnClick, shownFile } from "./workspace.ts";
 
 export type Sheet = { path: string; rel: string; title?: string };
 export type Ranked = Sheet & { score: number; field: "title" | "rel"; marks: number[] };
@@ -34,8 +34,8 @@ export const rankSheets = (sheets: Sheet[], q: string, recent: string[]): Ranked
     .slice(0, LIMIT);
 };
 
-/** The files the tree shows (docs/adr/0004), with the titles the tree read. */
+/** The files the tree shows (docs/adr/0004) that open as sheets (not fonts, docs/adr/0184), with the titles the tree read. */
 export const sheetsOf = (entries: Entry[], ws: string, titles: Map<string, string>): Sheet[] =>
   flatten(entries)
-    .filter(shownFile)
+    .filter((e) => shownFile(e) && opensOnClick(e.path))
     .map((e) => ({ path: e.path, rel: rel(ws, e.path), title: titles.get(e.path) }));

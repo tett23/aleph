@@ -102,6 +102,8 @@ input.field:focus, textarea.field:focus { border-color: var(--text-2); }
 .file-tree .r { min-height: 27px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 5px; white-space: nowrap; cursor: default; }
 .file-tree .r:hover { background: var(--hover); }
 .file-tree .r.on { background: var(--sel); }
+/* the focused row's ring, apart from the selected rows' background (docs/adr/0184) */
+.file-tree .r:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
 .file-tree .r .ic { color: var(--text-2); }
 /* project rows stand out from files and folders (docs/adr/0020) */
 .file-tree .r.proj { min-height: 34px; font-weight: 600; font-size: 13.5px; }

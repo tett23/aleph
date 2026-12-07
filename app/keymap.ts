@@ -7,8 +7,9 @@ import type { KeyEvent } from "./ed/keys.ts";
 /** One stroke, canonical: the modifiers in the order Mod, Ctrl, Shift, Alt, then the key ("Mod-Shift-k", "g", "F1"). */
 export type Stroke = string;
 /** A command's binding read into strokes. */
-export type BindingContext = "editor" | "completionVisible" | "completionHidden";
-export type KeyContext = "outside" | "completionVisible" | "completionHidden";
+// "tree": a row of the file tree has the focus (docs/adr/0184)
+export type BindingContext = "editor" | "completionVisible" | "completionHidden" | "tree";
+export type KeyContext = "outside" | "tree" | "completionVisible" | "completionHidden";
 export type Binding = string | { key: string; context: BindingContext };
 export type Bound = { id: string; strokes: Stroke[]; context?: BindingContext; available?: KeyContext[] };
 export type Cmd = { id: string; keys?: Binding[]; scope?: "editor"; keyContexts?: readonly BindingContext[] };
@@ -17,9 +18,9 @@ export const isBinding = (value: unknown): value is Binding => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const { key, context } = value as Record<string, unknown>;
   return typeof key === "string" &&
-    (context === "editor" || context === "completionVisible" || context === "completionHidden");
+    (context === "editor" || context === "completionVisible" || context === "completionHidden" || context === "tree");
 };
-const ALL_CONTEXTS: KeyContext[] = ["outside", "completionVisible", "completionHidden"];
+const ALL_CONTEXTS: KeyContext[] = ["outside", "tree", "completionVisible", "completionHidden"];
 const EDITOR_CONTEXTS: KeyContext[] = ["completionVisible", "completionHidden"];
 export const bindingContext = (binding: Binding): "all" | BindingContext =>
   typeof binding === "string" ? "all" : binding.context;
@@ -35,7 +36,7 @@ const allowedStates = (command: Cmd | undefined, context: "all" | BindingContext
   return stateSet(context).filter((state) => scope.includes(state) && conditions.includes(state));
 };
 export const allowedContexts = (command: Cmd): ("all" | BindingContext)[] =>
-  (["all", "editor", "completionVisible", "completionHidden"] as const)
+  (["all", "editor", "completionVisible", "completionHidden", "tree"] as const)
     .filter((context) => allowedStates(command, context).length > 0);
 export const overlapKey = (id: string, strokes: Stroke[], context: "all" | BindingContext = "all") =>
   `${id} ${strokes.join(" ")}${context === "all" ? "" : ` @${context}`}`;
@@ -180,8 +181,16 @@ export const conflicts = (bound: Bound[], strokes: Stroke[], id: string, context
   };
 };
 
-/** The command an exact sequence names (the first bound, as the registry orders them). */
-const exact = (table: Bound[], strokes: Stroke[]) => table.filter((b) => same(b.strokes, strokes)).map((b) => b.id).slice(0, 1);
+/**
+ * The command an exact sequence names: the binding with the fewest contexts (a tree's binding
+ * before an all-context one, docs/adr/0184), then the first bound, as the registry orders them.
+ */
+const exact = (table: Bound[], strokes: Stroke[]) => {
+  const width = (b: Bound) => (b.available ?? ALL_CONTEXTS).length;
+  return table.filter((b) => same(b.strokes, strokes))
+    .reduce<Bound[]>((best, b) => (!best.length || width(b) < width(best[0]) ? [b] : best), [])
+    .map((b) => b.id);
+};
 
 /** What the waiting sequence runs when the time is up: an exact match, or nothing. */
 export const expire = (table: Bound[], pending: Pending, context?: KeyContext): string[] => (pending ? exact(context ? table.filter((binding) => (binding.available ?? ALL_CONTEXTS).includes(context)) : table, pending.strokes) : []);
