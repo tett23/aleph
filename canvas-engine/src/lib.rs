@@ -3,6 +3,10 @@ mod layout;
 mod virtual_layout;
 mod wasm;
 
+// The prototype engine of ADR 0194, built apart as engine-prototype.wasm
+#[cfg(feature = "prototype")]
+pub mod prototype;
+
 #[cfg(test)]
 mod tests;
 

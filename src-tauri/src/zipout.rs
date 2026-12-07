@@ -64,12 +64,12 @@ pub fn within_limits(
 ) -> Result<(), String> {
     if entries > MAX_ENTRIES {
         Err(format!(
-            "項目が {entries} 個あります。zip に入れられるのは 65535 個までです"
+            "項目が {entries} 個あり、zip に入れられる 65535 個を超えるため、書き出せません。中のフォルダを分けて書き出してください"
         ))
     } else if largest > MAX_32 {
-        Err("4 GiB を超えるファイルは zip に入れられません".into())
+        Err("4 GiB を超えるファイルがあるため、zip に書き出せません。そのファイルを外に移してから書き出してください".into())
     } else if central > MAX_32 || central_size > MAX_32 {
-        Err("合わせて 4 GiB を超えるので zip に書き出せません".into())
+        Err("合わせて 4 GiB を超えるため、zip に書き出せません。中のフォルダを分けて書き出してください".into())
     } else {
         Ok(())
     }
@@ -98,7 +98,13 @@ fn mtime_of(m: &std::fs::Metadata) -> i64 {
 }
 
 fn unreadable(path: &Path, e: std::io::Error) -> String {
-    format!("読めません：{}（{e}）", path.display())
+    crate::messages::with_cause(
+        &format!(
+            "{} を読めないため、zip に書き出せません。読む権限を確かめてください",
+            path.display()
+        ),
+        e,
+    )
 }
 
 /// Whether an entry goes in the zip: no `.DS_Store`, nothing of `.git`, no symbolic link.
@@ -161,12 +167,20 @@ fn walk(path: &Path, name: &str, meta: &std::fs::Metadata) -> Result<Vec<Item>, 
 pub fn items(root: &Path) -> Result<Vec<Item>, String> {
     let meta = std::fs::symlink_metadata(root).map_err(|e| unreadable(root, e))?;
     if !meta.is_dir() {
-        return Err(format!("フォルダではありません：{}", root.display()));
+        return Err(format!(
+            "{} がフォルダではないため、zip に書き出せません。ツリーの「読みなおす」を押してから、もう一度選んでください",
+            root.display()
+        ));
     }
     let name = root
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
-        .ok_or_else(|| format!("名前の無いフォルダです：{}", root.display()))?;
+        .ok_or_else(|| {
+            crate::messages::internal(&format!(
+                "名前の無いフォルダを zip に書き出そうとしました：{}",
+                root.display()
+            ))
+        })?;
     walk(root, &name, &meta)
 }
 
@@ -177,17 +191,19 @@ fn named(items: &[Item], names: &HashMap<String, String>) -> Result<Vec<String>,
         .iter()
         .map(|i| {
             names.get(&i.name).cloned().ok_or_else(|| {
-                "書き出す間にフォルダの中身が変わりました。もう一度書き出してください".to_string()
+                "書き出す間にフォルダの中身が変わったため、書き出せませんでした。もう一度「zip で書き出す…」を選んでください".to_string()
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut seen = HashSet::new();
     match written.iter().find(|n| !seen.insert(n.as_str())) {
         Some(n) => Err(format!(
-            "Unicode の正規化 (NFC) をすると同じ名前になる項目があります：{n}"
+            "Unicode の正規化 (NFC) をすると同じ名前になる項目があるため、zip に書き出せません。どちらかの名前を変えてください：{n}"
         )),
         None => match written.iter().find(|n| n.len() > 0xFFFF) {
-            Some(n) => Err(format!("名前が長すぎます：{n}")),
+            Some(n) => Err(format!(
+                "名前が長すぎるため、zip に書き出せません。名前を短くしてください：{n}"
+            )),
             None => Ok(written),
         },
     }
@@ -363,7 +379,7 @@ fn write_entries<W: Write + Seek>(
             let (crc, count) = copy_counting(&item.path, out)?;
             if count != item.size {
                 return Err(format!(
-                    "書き出す間にファイルが変わりました：{}",
+                    "書き出す間に {} が変わったため、書き出せませんでした。もう一度「zip で書き出す…」を選んでください",
                     item.path.display()
                 ));
             }
@@ -396,9 +412,12 @@ fn write_entries<W: Write + Seek>(
 
 /// A path beside `dest` to write to before renaming.
 fn temp_beside(dest: &Path) -> Result<PathBuf, String> {
-    let dir = dest
-        .parent()
-        .ok_or_else(|| format!("保存先のフォルダがありません：{}", dest.display()))?;
+    let dir = dest.parent().ok_or_else(|| {
+        crate::messages::internal(&format!(
+            "zip の保存先にフォルダがありません：{}",
+            dest.display()
+        ))
+    })?;
     let name = dest
         .file_name()
         .map(|n| n.to_string_lossy().to_string())

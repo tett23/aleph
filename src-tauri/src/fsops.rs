@@ -1,9 +1,10 @@
 //! Files and directories for the frontend.
 
+use crate::messages;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::Match;
 use serde::Serialize;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -144,13 +145,146 @@ fn tree_at(
     items
 }
 
+// ---- the texts of the file operations (docs/adr/0189) ----
+
+/// Aleph's own reason a file operation stops, already with its next step: shown as it is.
+#[derive(Debug)]
+struct Own(String);
+
+impl std::fmt::Display for Own {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Own {}
+
+fn own(kind: ErrorKind, text: String) -> std::io::Error {
+    std::io::Error::new(kind, Own(text))
+}
+
+/// The text shown for `e`: Aleph's own reason as it is, else `other`'s text with the OS's after it.
+fn text_of(e: std::io::Error, other: impl FnOnce(std::io::Error) -> String) -> String {
+    match e.get_ref().and_then(|r| r.downcast_ref::<Own>()) {
+        Some(Own(text)) => text.clone(),
+        None => other(e),
+    }
+}
+
+pub fn read_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(&format!("{path} を読めませんでした。ファイルがあるかと、読む権限があるかを確かめてください"), e)
+        })
+    }
+}
+
+pub fn write_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(&format!("{path} に書けませんでした。書く権限と空き容量を確かめてから、もう一度保存してください"), e)
+        })
+    }
+}
+
+pub fn make_dir_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(
+                &format!(
+                    "{path} のフォルダを作れませんでした。書く権限と空き容量を確かめてください"
+                ),
+                e,
+            )
+        })
+    }
+}
+
+pub fn create_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(&format!("{path} を作れませんでした。同じ名前の項目が無いかと、書く権限を確かめてください"), e)
+        })
+    }
+}
+
+pub fn rename_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(&format!("{path} の名前を変えられませんでした。書く権限を確かめてから、もう一度「名前を変える」を選んでください"), e)
+        })
+    }
+}
+
+/// A rename of an item the registered workspaces do not hold.
+pub fn rename_outside(path: &str) -> String {
+    format!("{path} はワークスペースの中に無いため、名前を変えられません。Finder で名前を変えてください")
+}
+
+pub fn move_failed<'a>(from: &'a str, to: &'a str) -> impl FnOnce(std::io::Error) -> String + 'a {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(&format!("{from} を {to} に移せませんでした。書く権限と空き容量を確かめてから、もう一度操作してください"), e)
+        })
+    }
+}
+
+pub fn remove_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(
+                &format!(
+                    "{path} を消せませんでした。書く権限を確かめてから、もう一度操作してください"
+                ),
+                e,
+            )
+        })
+    }
+}
+
+pub fn copy_failed<'a>(from: &'a str, to: &'a str) -> impl FnOnce(std::io::Error) -> String + 'a {
+    move |e| {
+        text_of(e, |e| {
+            messages::with_cause(&format!("{from} を {to} にコピーできませんでした。書く権限と空き容量を確かめてから、もう一度コピーしてください"), e)
+        })
+    }
+}
+
+/// The trash's folder (docs/adr/0033) could not be made.
+pub fn trash_failed(e: impl std::fmt::Display) -> String {
+    messages::with_cause("ゴミ箱のフォルダを用意できませんでした。空き容量と、~/Library/Application Support に書けるかを確かめてください", e)
+}
+
+/// A temporary folder in the app's cache could not be made.
+pub fn temp_failed(e: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "一時のフォルダを作れませんでした。空き容量を確かめてください",
+        e,
+    )
+}
+
+/// A temporary folder's name from the screen that is not one plain name.
+pub fn temp_name_refused(name: &str) -> String {
+    messages::internal(&format!(
+        "一時のフォルダの名前として使えない名前です：{name}"
+    ))
+}
+
+/// A write of bytes whose request has no path or no bytes.
+pub fn bytes_request_broken() -> String {
+    messages::internal("画像の書き込みの要求に、書く先のパスか中身がありません")
+}
+
 /// Refuses to write where a symbolic link is (docs/adr/0045).
 pub fn not_link(path: &Path) -> std::io::Result<()> {
     match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => Err(std::io::Error::other(format!(
-            "シンボリックリンクには書きません：{}",
-            path.display()
-        ))),
+        Ok(m) if m.file_type().is_symlink() => Err(own(
+            ErrorKind::Other,
+            format!(
+                "{} はシンボリックリンクのため書きません。リンク先のファイルを開いて編集してください",
+                path.display()
+            ),
+        )),
         _ => Ok(()),
     }
 }
@@ -158,22 +292,24 @@ pub fn not_link(path: &Path) -> std::io::Result<()> {
 /// Renames one entry within its parent, without replacing an existing entry.
 /// The registered workspace root itself cannot be moved by this operation.
 pub fn rename_path(from: &Path, to: &Path, workspace: &Path) -> std::io::Result<()> {
-    let invalid = |message: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, message);
+    let invalid = |text: &str| own(ErrorKind::InvalidInput, text.to_owned());
     let name = to.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') {
-        return Err(invalid("名前には一つの名前だけを指定してください"));
+        return Err(invalid(
+            "新しい名前が一つの名前ではないため、名前を変えられません。/ を含まない名前を入れてください",
+        ));
     }
     not_link(from)?;
     let from = from.canonicalize()?;
     let workspace = workspace.canonicalize()?;
     let parent = to
         .parent()
-        .ok_or_else(|| invalid("親フォルダがありません"))?
+        .ok_or_else(|| invalid(&messages::internal("改名の先に親フォルダがありません")))?
         .canonicalize()?;
     if from == workspace || !from.starts_with(&workspace) || from.parent() != Some(parent.as_path())
     {
         return Err(invalid(
-            "ワークスペース内の同じフォルダで名前を変えてください",
+            "ワークスペースそのものか、ほかのフォルダへの改名のため、名前を変えられません。同じフォルダの中での名前を入れてください",
         ));
     }
     let project = from
@@ -187,13 +323,16 @@ pub fn rename_path(from: &Path, to: &Path, workspace: &Path) -> std::io::Result<
                 .iter()
                 .any(|name| same_file(&from, &root.join(name)))
     }) {
-        return Err(invalid("プロジェクトの設定ファイルは名前を変えられません"));
+        return Err(invalid(
+            "manifest.toml、plot.csv、style.toml は Golem が名前で読むプロジェクトの設定ファイルのため、名前を変えられません。名前はそのままにしてください",
+        ));
     }
     let to = parent.join(name);
     if std::fs::symlink_metadata(&to).is_ok() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            "同じ名前の項目があります",
+        return Err(own(
+            ErrorKind::AlreadyExists,
+            "同じ名前の項目がすでにあるため、名前を変えられません。ほかの名前を入れてください"
+                .into(),
         ));
     }
     rename_without_replacing(&from, &to)
@@ -244,9 +383,9 @@ pub(crate) fn rename_without_replacing(from: &Path, to: &Path) -> std::io::Resul
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub(crate) fn rename_without_replacing(_: &Path, _: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "置き換えをしない改名をサポートしていません",
+    Err(own(
+        ErrorKind::Unsupported,
+        "この OS では置き換えをしない改名を使えないため、名前を変えられません。macOS の Aleph で名前を変えてください".into(),
     ))
 }
 
@@ -256,13 +395,16 @@ pub fn create_entry(path: &Path, dir: bool) -> std::io::Result<()> {
         .and_then(|part| part.to_str())
         .unwrap_or_default();
     if name.is_empty() || name == "." || name == ".." || name.contains('\\') {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "名前には一つの名前だけを指定してください",
+        return Err(own(
+            ErrorKind::InvalidInput,
+            "名前が一つの名前ではないため、項目を作れません。ほかの名前を入れてください".into(),
         ));
     }
     let parent = path.parent().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "親フォルダがありません")
+        own(
+            ErrorKind::InvalidInput,
+            messages::internal("作る項目に親フォルダがありません"),
+        )
     })?;
     not_link(parent)?;
     if dir {
@@ -412,6 +554,44 @@ pub mod testdir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adr0189_i2_an_os_error_follows_alephs_text_in_parentheses() {
+        let d = testdir::fresh("adr0189-read");
+        let missing = d.join("none.gm");
+        let e = std::fs::read(&missing).unwrap_err();
+        let shown = read_failed(&missing.to_string_lossy())(e);
+        let head = format!(
+            "{} を読めませんでした。ファイルがあるかと、読む権限があるかを確かめてください（",
+            missing.display()
+        );
+        assert!(shown.starts_with(&head), "{shown}");
+        assert!(shown.ends_with('）') && shown.len() > head.len() + "）".len());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn adr0189_i1_alephs_own_reason_is_shown_alone_with_its_next_step() {
+        let d = testdir::fresh("adr0189-rename");
+        std::fs::write(d.join("a.gm"), "").unwrap();
+        std::fs::write(d.join("b.gm"), "").unwrap();
+        let e = rename_path(&d.join("a.gm"), &d.join("b.gm"), &d).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            rename_failed("a.gm")(e),
+            "同じ名前の項目がすでにあるため、名前を変えられません。ほかの名前を入れてください"
+        );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn adr0189_i1_a_name_that_is_not_one_name_says_what_to_enter() {
+        let e = create_entry(Path::new("/w/.."), false).unwrap_err();
+        assert_eq!(
+            create_failed("/w/..")(e),
+            "名前が一つの名前ではないため、項目を作れません。ほかの名前を入れてください"
+        );
+    }
 
     #[test]
     fn adr0093_i1_i2_new_sheet_preserves_existing_content_on_collision() {

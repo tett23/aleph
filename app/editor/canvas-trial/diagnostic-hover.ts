@@ -3,11 +3,17 @@ import { sortDiagnostics, type Diagnostic } from "../../diag/parse.ts";
 import { popup } from "../../ed/panels.ts";
 import { esc } from "../../esc.ts";
 
-const slotOf = (target: EventTarget | null) => target instanceof Element
-  ? target.closest<HTMLElement>(".dg-slot:has(.dg)") : null;
-const lineOf = (slot: HTMLElement | null) => Number(slot?.closest<HTMLElement>(".canvas-gutter-row")?.dataset.line) || null;
-
-export function attachDiagnosticHover(layer: HTMLElement, scroller: HTMLElement, atLine: (line: number) => readonly Diagnostic[]) {
+// The diagnostic marks of the Canvas gutter (docs/adr/0054, docs/adr/0195).
+// The gutter tells which mark the pointer entered, left or pressed; `locate`
+// gives the drawn mark of a 1-based line in screen coordinates and `lineAt`
+// the line of the diagnostic mark under a point, or null.
+export function attachDiagnosticHover(
+  scroller: HTMLElement,
+  atLine: (line: number) => readonly Diagnostic[],
+  locate: (line: number) => DOMRect | null,
+  lineAt: (x: number, y: number) => number | null,
+  vertical: () => boolean,
+) {
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
   let el: HTMLElement | undefined;
@@ -21,56 +27,39 @@ export function attachDiagnosticHover(layer: HTMLElement, scroller: HTMLElement,
     activeLine = null;
   }
 
-  function show(slot: HTMLElement) {
-    const line = lineOf(slot);
-    if (!line || !slot.isConnected) return close();
+  function show(line: number) {
+    const bounds = locate(line);
+    if (!bounds) return close();
     const messages = sortDiagnostics([...atLine(line)]);
     if (!messages.length) return close();
     close();
     activeLine = line;
-    const bounds = slot.getBoundingClientRect();
-    const anchor = layer.classList.contains("vertical") ? bounds : new DOMRect(bounds.right, bounds.top, 0, bounds.height);
+    const anchor = vertical() ? bounds : new DOMRect(bounds.right, bounds.top, 0, bounds.height);
     el = popup("ed-hover canvas-diagnostic-hover", anchor, false,
       messages.map(diagnostic => `<div class="hover-diag sev-${esc(diagnostic.severity)}">${esc(diagnostic.code)} ${esc(diagnostic.message)}</div>`).join(""));
     el.addEventListener("mouseleave", event => {
-      if (lineOf(slotOf(event.relatedTarget)) !== activeLine) close();
+      if (lineAt(event.clientX, event.clientY) !== activeLine) close();
     });
   }
 
-  layer.addEventListener("mouseover", event => {
-    const line = lineOf(slotOf(event.target));
-    if (activeLine === line || event.buttons) return;
+  function enter(line: number, buttons: number) {
+    if (activeLine === line || buttons) return;
     close();
-    if (!line) return;
     activeLine = line;
-    delay = window.setTimeout(() => {
-      const slot = layer.querySelector<HTMLElement>(`.canvas-gutter-row[data-line="${line}"] .dg-slot:has(.dg)`);
-      if (slot) show(slot);
-      else close();
-    }, 350);
-  }, { signal });
-  layer.addEventListener("mouseout", event => {
-    if (!activeLine || lineOf(slotOf(event.relatedTarget)) === activeLine
-        || (event.relatedTarget instanceof Node && el?.contains(event.relatedTarget))) return;
+    delay = window.setTimeout(() => show(line), 350);
+  }
+
+  function leave(line: number, event: MouseEvent) {
+    if (activeLine !== line) return;
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    if (under && el?.contains(under)) return;
     close();
-  }, { signal });
-  layer.addEventListener("contextmenu", event => {
-    const slot = slotOf(event.target);
-    if (slot) showContextMenu(event, slot, [{ label: "診断の詳細を表示", run: () => show(slot) }]);
-  }, { signal });
-  layer.addEventListener("mousedown", event => {
-    const slot = slotOf(event.target);
-    if (event.button !== 0 || !slot) return;
-    event.preventDefault();
-    event.stopPropagation();
-    show(slot);
-  }, { signal, capture: true });
-  layer.addEventListener("click", event => {
-    const slot = slotOf(event.target);
-    if (event.button !== 0 || !slot) return;
-    event.preventDefault();
-    show(slot);
-  }, { signal });
+  }
+
+  function menu(event: MouseEvent, anchor: HTMLElement, line: number) {
+    showContextMenu(event, anchor, [{ label: "診断の詳細を表示", run: () => show(line) }]);
+  }
+
   document.addEventListener("keydown", event => {
     if (activeLine && event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
       close();
@@ -79,9 +68,9 @@ export function attachDiagnosticHover(layer: HTMLElement, scroller: HTMLElement,
     }
   }, { signal, capture: true });
   document.addEventListener("mousedown", event => {
-    if (!(event.target instanceof Node) || (!layer.contains(event.target) && !el?.contains(event.target))) close();
+    if (!(event.target instanceof Node) || !el?.contains(event.target)) close();
   }, { signal, capture: true });
   scroller.addEventListener("scroll", close, { signal });
   window.addEventListener("blur", close, { signal });
-  return { close, destroy() { close(); lifecycle.abort(); } };
+  return { enter, leave, press: show, menu, close, destroy() { close(); lifecycle.abort(); } };
 }

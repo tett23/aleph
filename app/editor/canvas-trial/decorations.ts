@@ -1,12 +1,16 @@
 import type { Diagnostic } from "../../diag/parse.ts";
 import type { LineMark } from "../../diff.ts";
 import type { Text } from "../../ed/text.ts";
+import type { GutterMark, GutterRow } from "../canvas-gutter/gutter.ts";
+import { gutterMarks } from "./gutter-marks.ts";
 import type { Frame, Typography, View } from "./view.ts";
 
 type Marks = ReadonlyMap<number, LineMark>;
 type Lint = ReadonlyMap<number, readonly Diagnostic[]>;
-const cached = new WeakMap<HTMLElement, string>();
-const changeLabel: Record<LineMark, string> = { add: "追加", mod: "変更", del: "削除" };
+type Gutter = {
+  draw(ctx: CanvasRenderingContext2D, rows: readonly GutterRow[], marks: readonly GutterMark[], vertical: boolean,
+    style: { numberColor: string; numberFamily: string }): void;
+};
 
 // Golem reports Unicode character columns and Canvas uses UTF-16 offsets.
 function utf16Column(line: string, column: number) {
@@ -18,6 +22,7 @@ function utf16Column(line: string, column: number) {
   return offset;
 }
 
+// The gutter is drawn into the canvas (docs/adr/0195); `layer` only lends its theme.
 export function drawDecorations(
   layer: HTMLElement,
   canvas: HTMLCanvasElement,
@@ -27,12 +32,13 @@ export function drawDecorations(
   typography: Typography,
   marks: Marks,
   lint: Lint,
+  gutter: Gutter,
 ) {
-  layer.classList.toggle("vertical", frame.vertical);
-  const out = document.createDocumentFragment();
-  const signature: unknown[] = [frame.vertical, port.width, port.height, typography.lineStep, typography.chars, typography.fontSize];
   const ctx = canvas.getContext("2d")!;
   const theme = getComputedStyle(layer);
+  const cssVar = (name: string) => theme.getPropertyValue(name).trim();
+  const rows: GutterRow[] = [];
+  const placed: GutterMark[] = [];
   const isVisible = (line: Frame["lines"][number]) => frame.vertical
     ? line.x >= port.x && line.x <= port.x + port.width
     : line.y >= port.y && line.y <= port.y + port.height;
@@ -66,48 +72,10 @@ export function drawDecorations(
         ctx.stroke();
       }
     }
+    // Wrapped lines carry the gutter on their first visual line only.
     if (offset !== logical.from) continue;
-    signature.push(logical.number, x, y, marks.get(logical.number - 1),
-      diags.map(({ code, severity, message }) => [code, severity, message]));
-
-    const row = document.createElement("div");
-    row.className = "ed-gut canvas-gutter-row";
-    row.dataset.line = String(logical.number);
-    row.style.left = (frame.vertical ? x - typography.lineStep / 2 : x - 64) + "px";
-    row.style.top = (frame.vertical ? y - 64 : y - typography.lineStep / 2) + "px";
-    row.style.width = (frame.vertical ? typography.lineStep : 64) + "px";
-    row.style.height = (frame.vertical ? 64 : typography.lineStep) + "px";
-    const change = document.createElement("span");
-    change.className = "chg-slot";
-    const mark = marks.get(logical.number - 1);
-    if (mark) {
-      const button = document.createElement("button");
-      button.className = "chg chg-" + mark;
-      button.type = "button";
-      button.title = "Git 差分 · " + changeLabel[mark];
-      change.append(button);
-    }
-    const number = document.createElement("span");
-    number.className = "ln";
-    number.textContent = String(logical.number);
-    const diagnostic = document.createElement("span");
-    diagnostic.className = "dg-slot";
-    if (diags.length) {
-      const button = document.createElement("button");
-      button.type = "button";
-      const severity = diags.some(diag => diag.severity === "error") ? "error" :
-        diags.some(diag => diag.severity === "warning") ? "warning" : "info";
-      button.className = "dg dg-" + severity;
-      button.setAttribute("aria-label", "診断の詳細");
-      diagnostic.append(button);
-    }
-    row.append(change, number, diagnostic);
-    out.append(row);
-
+    rows.push({ line: logical.number, x, y, step: typography.lineStep });
+    placed.push(...gutterMarks(logical.number, marks.get(logical.number - 1), diags, cssVar));
   }
-  const key = JSON.stringify(signature);
-  if (cached.get(layer) !== key) {
-    cached.set(layer, key);
-    layer.replaceChildren(out);
-  }
+  gutter.draw(ctx, rows, placed, frame.vertical, { numberColor: cssVar("--faint"), numberFamily: cssVar("--ui") });
 }

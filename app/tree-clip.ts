@@ -45,14 +45,14 @@ export const createClip = () => {
       if (held && held.count === board.count) {
         if (!(await d.exists(held.path))) {
           set(null);
-          return d.notify(`${held.path} が見つかりません`);
+          return d.notify(`${held.path} が見つからないため、貼り付けられません。ほかのアプリで移していないかを確かめて、もう一度「切り取り」を選んでください`);
         }
         if (await d.move(held.path, dir)) set(null);
         return;
       }
       if (held) set(null);
       if (board.files > 0) return d.copy(dir);
-      d.notify("貼り付けるものがありません");
+      d.notify("貼り付けるものがありません。ツリーで「切り取り」か「コピー」を選んでから、貼り付けてください");
     },
   };
 };

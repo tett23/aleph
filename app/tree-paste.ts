@@ -7,6 +7,7 @@ import { copyWithProgress, type Progress } from "./dropin.ts";
 import { basename, rel } from "./path.ts";
 import { createClip, type ClipDeps } from "./tree-clip.ts";
 import { moveTreeItem } from "./tree-move-flow.ts";
+import { withCause } from "./messages.ts";
 
 /** The window's cut; it lives only while the app runs. */
 export const clip = createClip();
@@ -42,13 +43,13 @@ const deps = (ctx: Ctx, refreshTree: (ctx: Ctx) => Promise<void>): ClipDeps => (
 });
 
 export const cutItem = (ctx: Ctx, path: string, refreshTree: (ctx: Ctx) => Promise<void>) =>
-  clip.cut(path, deps(ctx, refreshTree)).catch((error) => ctx.notify({ message: `切り取れませんでした：${String(error)}`, level: "error" }));
+  clip.cut(path, deps(ctx, refreshTree)).catch((error) => ctx.notify({ message: withCause(`${basename(path)} を切り取れませんでした。もう一度「切り取り」を選んでください`, error), level: "error" }));
 
 export const pasteInto = async (ctx: Ctx, dir: string, refreshTree: (ctx: Ctx) => Promise<void>) => {
   try {
     await clip.paste(dir, deps(ctx, refreshTree));
   } catch (error) {
-    ctx.notify({ message: `貼り付けられませんでした：${String(error)}`, level: "error" });
+    ctx.notify({ message: withCause("貼り付けられませんでした。理由を確かめてから、もう一度「貼り付け」を選んでください", error), level: "error" });
   }
   await refreshTree(ctx);
   ctx.store.dispatch({ type: "expand", path: dir, on: true });

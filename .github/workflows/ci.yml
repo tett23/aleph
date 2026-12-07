@@ -164,3 +164,13 @@ jobs:
         run: |
           cargo fmt --manifest-path canvas-engine/Cargo.toml --check
           cargo test --manifest-path canvas-engine/Cargo.toml --locked
+      # The prototype engine of ADR 0194: its invariants, and its benchmark on
+      # this runner (the times recorded in docs/benchmarks come from here)
+      - name: Test and measure the prototype engine
+        if: steps.app.outputs.dir != '' && hashFiles('canvas-engine/Cargo.toml') != ''
+        run: |
+          cargo test --manifest-path canvas-engine/Cargo.toml --locked --features prototype prototype
+          sh scripts/build-canvas-prototype.sh
+          node scripts/bench-prototype-engine.ts > prototype-engine-bench.json
+          cat prototype-engine-bench.json
+          { echo '## Prototype engine (ADR 0194)'; echo '```json'; cat prototype-engine-bench.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -11,6 +11,7 @@ import { createUiState, setUiState, uiState } from "./uistate.ts";
 import { mountPreview } from "./preview/mount.ts";
 import { startPreviewWindow } from "./preview/window.ts";
 import { mountPlotFeature, startPlotWindow } from "./plot/mount.ts";
+import { mountVariants } from "./variants-panel.ts";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { Ctx } from "./ctx.ts";
 import { templateWorkspacePath, workspaceSettings, createStore, initialState, readPreviewMode, type State } from "./store.ts";
@@ -228,6 +229,7 @@ const start = async () => {
   mountWatch(ctx);
   void mountFullscreenMark(getCurrentWindow(), document.documentElement).catch(() => {});
   mountPlotFeature(ctx);
+  mountVariants(ctx);
   mountAttach(ctx);
   mountLibraryWindow(ctx);
   mountLibrary(ctx);
