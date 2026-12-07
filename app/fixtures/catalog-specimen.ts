@@ -54,6 +54,7 @@ async function run() {
     update: async () => "1",
     add: async () => ({font: ""}),
     specimen: async id => files.find(font => font.id === id)!,
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
   });
   await until(() => find("[data-ktav-font='0']"));
   click("[data-ktav-font='0']");
@@ -150,6 +151,7 @@ async function run() {
       if (id === "andika") throw new Error("取り込み済みのファイルがありません");
       return importedFiles.find(font => font.id === id)!;
     },
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
   });
   await until(() => find("[data-ktav-font='0']"));
   check("ADR 0180 I1: an unselected import has no preview", !preview());
@@ -194,6 +196,7 @@ async function searchScopes() {
     update: async () => { throw new Error("Unexpected catalog update"); },
     add: async () => ({font: "/library/Same.ttf"}),
     specimen: async id => ({path: "/specimens/" + id, face: id === importedFont.id ? 1 : 2}),
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
   });
   const choose = (source: string) => {
     scope.value = source;
@@ -276,6 +279,7 @@ async function acquisition() {
     update: async () => "1",
     add: async () => ({font: ""}),
     specimen: async () => ({path: "/s.ttf", face: 0}),
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
     familyName: async id => { asked.push(id); return pixels(40, 0); },
   });
   await until(() => find("[data-ktav-font='2']") && find(".ktav-family-drawn canvas"));
@@ -308,6 +312,7 @@ async function typeLayout() {
     update: async () => "1",
     add: async () => ({font: ""}),
     specimen: async id => ({path: `/specimens/${id}.ttf`, face: 0}),
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
   });
   await until(() => find("[data-ktav-font='1']"));
   click("[data-ktav-font='0']");

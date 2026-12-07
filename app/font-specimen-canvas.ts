@@ -122,6 +122,8 @@ export type SpecimenOptions = {
   delayMs?: number;
   // Keep the last drawing of this font on screen while waiting and drawing (ADR 0166).
   keepPrevious?: boolean;
+  // The OpenType features and axis coordinates at the time of each request (ADR 0198).
+  request?: () => {features?: string; variations?: string};
 };
 
 export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path: string, size: number, face?: number,
@@ -133,7 +135,8 @@ export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path:
   root.setAttribute("role", "img");
   let drawn = false;
   const renderer = createSpecimenRenderer(
-    text => invoke<(string | null)[]>("render_font_specimen", face === undefined ? { path, text, ppem } : { path, text, ppem, face }),
+    text => invoke<(string | null)[]>("render_font_specimen",
+      { path, text, ppem, ...face === undefined ? {} : { face }, ...options.request ? { shaping: options.request() } : {} }),
     frame => {
       if (frame.kind === "busy" && options.keepPrevious && drawn) return;
       drawn = frame.kind === "ready";

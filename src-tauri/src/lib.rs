@@ -513,6 +513,22 @@ async fn library_ktav_specimen(
     .await
 }
 
+/// The features and axes of a face that `library_ktav_specimen` returned (docs/adr/0198).
+#[tauri::command]
+async fn library_ktav_inspect(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+    face: u32,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::inspect(&shared, &ktav, &path, face)
+    })
+    .await
+}
+
 /// The bytes of the current shared library's specimen cache (docs/adr/0171).
 #[tauri::command]
 async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
@@ -845,12 +861,21 @@ async fn render_font_specimen(
     text: String,
     ppem: u32,
     face: Option<u32>,
+    shaping: Option<sofel_specimen::Shaping>,
 ) -> R<Vec<Option<String>>> {
     library_window(&window)?;
     blocking(move || {
         may(&app, &path, RD)?;
         let sofel = resolve_tool_path(&app, "sofel")?;
-        sofel_specimen::render(&sofel, Path::new(&path), &text, ppem, face.unwrap_or(0))
+        let shaping = shaping.unwrap_or_default();
+        sofel_specimen::render(
+            &sofel,
+            Path::new(&path),
+            &text,
+            ppem,
+            face.unwrap_or(0),
+            &shaping,
+        )
     })
     .await
 }
@@ -910,7 +935,14 @@ async fn render_variant_specimens(
     blocking(move || {
         may(&app, &font, RD)?;
         let sofel = resolve_tool_path(&app, "sofel")?;
-        sofel_specimen::render(&sofel, Path::new(&font), &text, ppem, 0)
+        sofel_specimen::render(
+            &sofel,
+            Path::new(&font),
+            &text,
+            ppem,
+            0,
+            &sofel_specimen::Shaping::default(),
+        )
     })
     .await
 }
@@ -2850,6 +2882,7 @@ pub fn run_app() {
             library_ktav_catalog_update,
             library_ktav_copy,
             library_ktav_specimen,
+            library_ktav_inspect,
             library_ktav_specimen_cache_size,
             library_ktav_clear_specimen_cache,
             library_ktav_import,

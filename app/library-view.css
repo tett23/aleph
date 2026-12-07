@@ -147,6 +147,14 @@
 .ktav-type-controls { margin-top: 10px; }
 .ktav-type-controls summary { cursor: pointer; }
 .ktav-type-controls p { color: var(--text-2); }
+/* ADR 0198: one row per feature (tag, name, 既定・オン・オフ) and per axis. */
+.ktav-features, .ktav-axes { border: 0; margin: 8px 0; padding: 0; min-width: 0; display: grid; gap: 6px; }
+.ktav-features legend, .ktav-axes legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.ktav-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.ktav-axis { display: grid; grid-template-columns: minmax(0, 1fr) 6em; gap: 2px 8px; align-items: center; min-width: 0; }
+.ktav-axis > span, .ktav-axis > small { grid-column: 1 / -1; }
+.ktav-axis > small { color: var(--text-2); }
+.ktav-axis input[type=range] { min-width: 0; }
 .resource-library .ktav-catalog-specimen textarea { box-sizing: border-box; padding: 8px 10px; line-height: 1.55; }
 .ktav-catalog-specimen > p { margin: 0; }
 .ktav-catalog-specimen .resource-library-sample { min-width: 0; margin: 0; padding: 10px; }

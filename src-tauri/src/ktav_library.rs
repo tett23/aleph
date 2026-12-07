@@ -2,7 +2,7 @@
 use crate::project_init::relative;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -273,8 +273,15 @@ pub(crate) fn family_name(sofel: &Path, id: &str, ppem: u32) -> Result<Option<St
     if !covered {
         return Ok(None);
     }
-    crate::sofel_specimen::render(sofel, &file.path, &file.family, ppem, file.face)
-        .map(|lines| lines.into_iter().next().flatten())
+    crate::sofel_specimen::render(
+        sofel,
+        &file.path,
+        &file.family,
+        ppem,
+        file.face,
+        &crate::sofel_specimen::Shaping::default(),
+    )
+    .map(|lines| lines.into_iter().next().flatten())
 }
 
 fn annotate_rows(shared: &Path, fonts: Vec<Value>, system: &[Value]) -> Vec<Value> {
@@ -484,10 +491,64 @@ fn imported_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
 }
 
 pub(crate) fn specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
-    if id.starts_with("import-") {
-        return imported_specimen(shared, ktav, id);
+    let found = if id.starts_with("import-") {
+        imported_specimen(shared, ktav, id)
+    } else {
+        catalog_specimen(shared, ktav, id, cache_epoch(shared)?)
+    }?;
+    remember_specimen(&found)?;
+    Ok(found)
+}
+
+/// The (path, face) pairs `specimen` returned while the app runs (ADR 0198 I4).
+static SPECIMENS: Mutex<BTreeSet<(String, u32)>> = Mutex::new(BTreeSet::new());
+
+fn remember_specimen(found: &Specimen) -> Result<()> {
+    SPECIMENS
+        .lock()
+        .map(|mut known| {
+            known.insert((found.path.clone(), found.face));
+        })
+        .map_err(|err| err.to_string())
+}
+
+fn remembered_specimen(path: &str, face: u32) -> bool {
+    SPECIMENS
+        .lock()
+        .is_ok_and(|known| known.contains(&(path.to_owned(), face)))
+}
+
+/// The first face of a `ktav font inspect` result.
+fn first_face(result: Value) -> Result<Value> {
+    match result
+        .get("faces")
+        .and_then(Value::as_array)
+        .and_then(|faces| faces.first())
+    {
+        Some(face) if face.is_object() => Ok(face.clone()),
+        _ => Err("ktav の結果にフェイスがありません".to_owned()),
     }
-    catalog_specimen(shared, ktav, id, cache_epoch(shared)?)
+}
+
+/// The features and axes of a specimen face, read with `ktav font inspect` from the same
+/// file Sofel draws (ADR 0198). Only pairs `specimen` returned, and only while the file
+/// is there, reach ktav (I4).
+pub(crate) fn inspect(shared: &Path, ktav: &Path, path: &str, face: u32) -> Result<Value> {
+    if !remembered_specimen(path, face) {
+        return Err("見本のファイルではありません".to_owned());
+    }
+    if !regular_file(Path::new(path)) {
+        return Err(failure(Path::new(path), "見本のファイルがありません"));
+    }
+    let args = [
+        "font".into(),
+        "inspect".into(),
+        "--file".into(),
+        path.to_owned(),
+        "--face".into(),
+        face.to_string(),
+    ];
+    first_face(run(shared, ktav, &args)?)
 }
 
 /// Serializes catalog specimen fetches, so that concurrent openings share one extraction.
@@ -1090,6 +1151,87 @@ cat "${0%/*}/response.json"
         symlink(&outside, &linked).unwrap();
         response(&id, "import", 2, &linked);
         assert!(specimen(&shared, &ktav, &id).is_err());
+    }
+
+    #[test]
+    fn adr0198_i4_inspect_reads_only_remembered_specimen_files() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("ktav-inspect");
+        let shared = sandbox.join("shared");
+        let package = format!("import-{}", "c".repeat(64));
+        let id = format!("{package}:1");
+        let font_dir = shared.join(".ktav/local/fonts").join(&package).join("font");
+        fs::create_dir_all(&font_dir).unwrap();
+        let font = font_dir.canonicalize().unwrap().join("Variable.ttc");
+        fs::write(&font, b"variable font").unwrap();
+        let log = sandbox.join("calls.log");
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!(
+                r#"#!/bin/sh
+shift 3
+echo "$*" >> "{log}"
+case "$1" in
+show) printf '{{"id":"{id}","origin":"import","face":1,"path":"{font}"}}\n' ;;
+font) printf '{{"source":{{}},"faces":[{{"axes":[{{"tag":"wght","min":100,"default":400,"max":900}}],"gsub":null,"gpos":null}}]}}\n' ;;
+*) exit 1 ;;
+esac
+"#,
+                log = log.display(),
+                font = font.display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        let calls = || fs::read_to_string(&log).unwrap_or_default();
+        let path = path_text(&font).unwrap();
+
+        // Neither a path nor a face that specimen has not returned reaches ktav.
+        assert!(inspect(&shared, &ktav, &path, 1).is_err());
+        assert_eq!(calls(), "");
+        let found = specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!((found.path.as_str(), found.face), (path.as_str(), 1));
+        let shown = calls();
+        let other = sandbox.join("Other.ttf");
+        fs::write(&other, b"other font").unwrap();
+        for (path, face) in [
+            (path.as_str(), 0),
+            (path_text(&other).unwrap().as_str(), 1),
+            ("relative.ttf", 1),
+        ] {
+            assert!(
+                inspect(&shared, &ktav, path, face).is_err(),
+                "{path} {face}"
+            );
+        }
+        assert_eq!(calls(), shown, "refused pairs do not invoke ktav");
+
+        // The remembered pair is read from its file, and the first face is returned.
+        let face = inspect(&shared, &ktav, &path, 1).unwrap();
+        assert_eq!(face["axes"][0]["tag"], "wght");
+        assert_eq!(
+            calls().lines().last(),
+            Some(format!("font inspect --file {path} --face 1").as_str())
+        );
+
+        // A remembered file that is gone is refused without invoking ktav.
+        let before = calls();
+        fs::remove_file(&font).unwrap();
+        assert!(inspect(&shared, &ktav, &path, 1).is_err());
+        assert_eq!(calls(), before);
+    }
+
+    #[test]
+    fn adr0198_i4_inspect_needs_a_face_in_the_output() {
+        assert!(first_face(json!({"faces": []})).is_err());
+        assert!(first_face(json!({"faces": [1]})).is_err());
+        assert!(first_face(json!({})).is_err());
+        assert_eq!(
+            first_face(json!({"faces": [{"axes": []}, {"axes": [1]}]})).unwrap(),
+            json!({"axes": []})
+        );
     }
 
     #[test]

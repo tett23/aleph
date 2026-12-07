@@ -255,6 +255,7 @@ export function mountLibraryView(
     const view = mountKtavCatalog(ktavRoot, mode, {
       search: searchKtav,
       specimen: id => invoke<{path: string; face: number}>("library_ktav_specimen", {id}),
+      inspect: (path, face) => invoke<unknown>("library_ktav_inspect", {path, face}),
       familyName: (id, ppem) => invoke<string | null>("library_ktav_family_name", {id, ppem}),
       update: () => writeKtav(() => invoke<string>("library_ktav_catalog_update")),
       add: (id) => writeKtav(async () => {
