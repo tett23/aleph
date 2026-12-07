@@ -81,9 +81,9 @@ Changes to a project's Emet files or its root `manifest.toml` and `style.toml` r
 
 Scroll inside a PDF or image tab when its contents extend below the visible area.
 
-Right-click the library, preview or plot tab and choose “別ウィンドウで開く” (Open in a separate window) to move it into a window of its own. Choose “タブに戻す” (Return to tab) or close that window to put the tab back where it was.
+Right-click the library, preview, plot, diff or font specimen tab and choose “別ウィンドウで開く” (Open in a separate window) to move it into a window of its own. Choose “タブに戻す” (Return to tab) or close that window to put the tab back where it was. A diff in its own window still opens files in the main window, and a font specimen there follows the sample text you type in the main window.
 
-A tab of text sheets, such as a manuscript, or of an image can move to a window of its own in the same way. Write in that window while the main window shows a preview or other sheets. Edits made in both windows at the same time are merged without losing what you typed, and ⌘S in that window saves the sheet. The window stays open when the main window is reloaded. [ADR 0196](docs/adr/0196-move-sheet-tabs-to-a-separate-window.md)
+A tab of text sheets, such as a manuscript, or of a PDF or an image can move to a window of its own in the same way. Write in that window while the main window shows a preview or other sheets. Diagnostics, completion and hover work there through the main window's Golem LSP connection. Edits made in both windows at the same time are merged without losing what you typed, and ⌘S in that window saves the sheet. The window stays open when the main window is reloaded. [ADR 0196](docs/adr/0196-move-sheet-tabs-to-a-separate-window.md)
 
 The text and page previews keep your scroll position when the same content target refreshes, both in the tab and in a separate window. The position is measured in pixels from the reading start.
 If the preview shows an error message in place of the content, drag to select the message and press ⌘C to copy it.

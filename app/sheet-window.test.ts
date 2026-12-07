@@ -7,7 +7,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import type { At } from "./ctx.ts";
 import { createSheetClient, type SheetClient } from "./sheet-client.ts";
 import { createSheetHost, type SheetHost } from "./sheet-host.ts";
-import type { ToMain, ToWindow } from "./sheet-messages.ts";
+import type { Diag } from "./ed/editor.ts";
+import type { LspQuery, ToMain, ToWindow } from "./sheet-messages.ts";
 import { WAIT_MS } from "./sheet-messages.ts";
 import { detachKind } from "./tab-window-model.ts";
 import { allDocs, createStore, initialState, readTabs, reduce, windowOfPath, writeTabs, type Doc, type State, type Store, type Tab } from "./store.ts";
@@ -55,11 +56,19 @@ type Harness = {
   released: string[];
   closedPaths: string[];
   frozen: boolean[];
+  /** The diagnostics the window put in its editors. */
+  diags: { path: string; list: Diag[] }[];
+  /** The settings the window was shown with: each PDF's project and the dpi. */
+  shownWith: { projects: (string | null)[]; dpi: number }[];
+  /** What the main window's LSP was asked. */
+  asked: LspQuery[];
   deliver: () => Promise<void>;
   clock: ReturnType<typeof clock>;
 };
 
-const harness = (s: State, token = TOKEN): Harness => {
+type Lsp = { diagnostics?: (path: string, text: string) => Diag[] | null; answer?: (q: LspQuery) => unknown; dpi?: number };
+
+const harness = (s: State, token = TOKEN, lsp: Lsp = {}): Harness => {
   const store = createStore(s);
   const toMain: ToMain[] = [];
   const toWindow: ToWindow[] = [];
@@ -68,6 +77,9 @@ const harness = (s: State, token = TOKEN): Harness => {
   const released: string[] = [];
   const closedPaths: string[] = [];
   const frozen: boolean[] = [];
+  const diags: { path: string; list: Diag[] }[] = [];
+  const shownWith: { projects: (string | null)[]; dpi: number }[] = [];
+  const asked: LspQuery[] = [];
   const c = clock();
   const host = createSheetHost({
     store,
@@ -82,10 +94,14 @@ const harness = (s: State, token = TOKEN): Harness => {
     timers: c.timers,
     caret: (at) => void carets.push(at),
     release: (t) => void released.push(t),
+    dpi: () => lsp.dpi ?? 0,
+    lsp: async (q) => (asked.push(q), (lsp.answer?.(q) ?? null) as never),
+    diagnostics: (path, text) => lsp.diagnostics?.(path, text) ?? null,
   });
   const client = createSheetClient((m) => void toMain.push(m), {
-    show: () => {}, apply: () => {}, renamed: () => {}, redraw: () => {}, front: () => {},
+    show: (docs, _focus, _caret, _vertical, dpi) => void shownWith.push({ projects: docs.map((x) => x.project), dpi }), apply: () => {}, renamed: () => {}, redraw: () => {}, front: () => {},
     closed: (path) => void closedPaths.push(path), saved: () => {}, frozen: (on) => void frozen.push(on), empty: () => {},
+    diagnostics: (path, list) => void diags.push({ path, list }),
   });
   const deliver = async () => {
     while (toMain.length || toWindow.length) {
@@ -93,7 +109,7 @@ const harness = (s: State, token = TOKEN): Harness => {
       while (toMain.length) await host.receive(token, toMain.shift()!);
     }
   };
-  return { store, host, client, toMain, toWindow, writes, carets, released, closedPaths, frozen, deliver, clock: c };
+  return { store, host, client, toMain, toWindow, writes, carets, released, closedPaths, frozen, diags, shownWith, asked, deliver, clock: c };
 };
 
 /** A sheet tab moved to its window: the move begun, the window started, ready. */
@@ -383,14 +399,67 @@ test("ADR 0196 I10: a window that does not answer is given up after a second, wi
   assert.equal(h.store.get().panes[0].tabs[0].open[0].text, "a");
 });
 
-test("ADR 0196 A1: a tab of text sheets or images can move to a sheet window; a PDF, the diff and the font specimens not yet", () => {
+test("ADR 0196 A1: tabs of text sheets, PDFs and images move to a sheet window; the diff and the font specimens to a tab window", () => {
   assert.equal(detachKind(tab(1, { open: [doc("/w/p/a.gm")] })), "sheet");
   assert.equal(detachKind(tab(2, { open: [doc("/w/p/1.gm"), doc("/w/p/2.md")] })), "sheet");
   assert.equal(detachKind(tab(3, { open: [doc("/w/p/i.png")] })), "sheet");
-  assert.equal(detachKind(tab(4, { open: [doc("/w/p/x.pdf")] })), null);
-  assert.equal(detachKind(tab(5, { diff: true })), null);
-  assert.equal(detachKind(tab(6, { fontSpecimen: { project: "/w/p", path: null } })), null);
+  assert.equal(detachKind(tab(4, { open: [doc("/w/p/x.pdf")] })), "sheet");
+  assert.equal(detachKind(tab(5, { diff: true })), "diff");
+  assert.equal(detachKind(tab(6, { fontSpecimen: { project: "/w/p", path: null } })), "font");
   assert.equal(detachKind(tab(7)), null);
+});
+
+test("ADR 0196 A1: a PDF's window gets its project folder and the dpi setting, and is drawn again when its file changes", async () => {
+  const h = harness(state([[tab(1, { open: [doc("/w/p/x.pdf")] }), tab(2, { open: [doc("/w/p/b.gm")] })]]), TOKEN, { dpi: 144 });
+  await moved(h, 1);
+  assert.deepEqual(h.shownWith, [{ projects: ["/w/p"], dpi: 144 }]);
+  h.host.redraw("/w/p/x.pdf");
+  assert.deepEqual(h.toWindow, [{ kind: "redraw", path: "/w/p/x.pdf" }]);
+});
+
+// ---- the LSP ----
+
+const items = [{ label: "見出し", apply: "見出し" }];
+
+test("ADR 0196 I1: completion in a sheet window is asked of the main window's client, for the text both windows have", async () => {
+  const h = harness(state([[tab(1, { open: [doc("/w/p/a.gm", "ab")] })]]), TOKEN, { answer: (q) => (q.op === "complete" ? { from: 2, items } : "説明") });
+  await moved(h, 1);
+  h.client.input("/w/p/a.gm", "abc");
+  const asked = h.client.request("/w/p/a.gm", "complete", 3, true);
+  // the request waits until the change before it was accepted
+  assert.deepEqual(h.toMain.map((m) => m.kind), ["changes"]);
+  await h.deliver();
+  assert.deepEqual(await asked, { from: 2, items });
+  assert.deepEqual(h.asked, [{ path: "/w/p/a.gm", kind: "gm", text: "abc", op: "complete", pos: 3, explicit: true }]);
+  const hover = h.client.request("/w/p/a.gm", "hover", 1, false);
+  await h.deliver();
+  assert.equal(await hover, "説明");
+});
+
+test("ADR 0196 I1: an answer for a text the window changed since is dropped", async () => {
+  const h = harness(state([[tab(1, { open: [doc("/w/p/a.gm", "ab")] })]]), TOKEN, { answer: () => ({ from: 0, items }) });
+  await moved(h, 1);
+  const asked = h.client.request("/w/p/a.gm", "complete", 2, false);
+  h.client.input("/w/p/a.gm", "abX");
+  await h.deliver();
+  assert.equal(await asked, null);
+  assert.equal(h.store.get().panes[0].tabs[0].open[0].text, "abX");
+});
+
+test("ADR 0196 I1: the main window sends a moved sheet's diagnostics, placed for the text the window shows", async () => {
+  const list: Diag[] = [{ from: 1, to: 2, severity: "error", message: "誤り" }];
+  const h = harness(state([[tab(1, { open: [doc("/w/p/a.gm", "abc")] })]]), TOKEN, { diagnostics: (_path, text) => (text === "abc" ? list : null) });
+  await moved(h, 1);
+  // sent once the window is ready
+  assert.deepEqual(h.diags, [{ path: "/w/p/a.gm", list }]);
+  // typed before the diagnostics arrive: they move with the input
+  h.client.input("/w/p/a.gm", "Xabc");
+  h.host.diagnosticsChanged("/w/p/a.gm");
+  h.client.receive(h.toWindow.shift()!);
+  assert.deepEqual(h.diags[1], { path: "/w/p/a.gm", list: [{ ...list[0], from: 2, to: 3 }] });
+  // diagnostics of a sheet not moved are not sent
+  h.host.diagnosticsChanged("/w/p/other.gm");
+  assert.deepEqual(h.toWindow, []);
 });
 
 // ---- the permissions ----

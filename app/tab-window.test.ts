@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initialState, reduce, type Doc, type State, type Tab } from "./store.ts";
 import { createTabMoves, detachKind, tabWindowLocation } from "./tab-window-model.ts";
+import { createTabGuest, createTabHost, returnActions, tabStateOf, type TabHostDeps, type TabReturn, type TabState, type TabToMain, type TabToWindow } from "./tab-window-state.ts";
+import type { SheetSnapshot } from "./difftab/snapshot.ts";
+import { createSpecimenSamples, type SpecimenSample } from "./font-specimens.ts";
 
 const doc = (path: string, text = "", saved = text): Doc => ({
   path, kind: path.split(".").pop()!, text, saved, project: "/w/p", workspace: "/w", grid: { chars: 38, lines: 16, vertical: true },
@@ -90,4 +93,94 @@ test("ADR 0175 I4: when its pane is gone, a returned tab goes to the current pan
   assert.equal(back.panes.length, 1);
   assert.deepEqual(back.panes[0].tabs.map((t) => t.plot), [null, null, "/w/p"]);
   assert.equal(back.panes[0].active, 2);
+});
+
+// ---- the diff and the font specimens (docs/adr/0196 差分とフォント見本のタブ) ----
+
+/** A main window's host and a tab window's guest, with the messages between them held until delivered. */
+const tabPair = (st: TabState, source: TabHostDeps["source"], watch: TabHostDeps["watch"] = () => () => {}) => {
+  const toMain: TabToMain[] = [];
+  const toWindow: TabToWindow[] = [];
+  const drawn: TabState[] = [];
+  const samples: SpecimenSample[] = [];
+  const opened: string[] = [];
+  const host = createTabHost({ state: st, send: (m) => void toWindow.push(m), watch, source, open: (path) => void opened.push(path) });
+  const guest = createTabGuest((m) => void toMain.push(m), { draw: (x) => void drawn.push(x), sample: (x) => void samples.push(x), note: () => {} });
+  const deliver = async () => {
+    while (toMain.length || toWindow.length) {
+      while (toWindow.length) guest.receive(toWindow.shift()!);
+      while (toMain.length) await host.receive(toMain.shift()!);
+    }
+  };
+  return { host, guest, drawn, samples, opened, deliver };
+};
+
+const giveBack = (s: State, r: TabReturn, at: { pane: number; index: number }) => returnActions(s, r, at).reduce(reduce, s);
+
+test("ADR 0196 I12: a snapshot diff moved, replaced in its window and given back comes back replaced", async () => {
+  const snapshot: SheetSnapshot = { path: "/w/p/a.gm", workspace: "/w", base: "one\n", text: "one\ntwo\n", runs: [], selected: [], line: 2 };
+  const s = state([[tab(1, { diff: true, snapshot }), tab(2, { open: [doc("/w/p/a.gm", "one\nTWO\n")] })]]);
+  const st = tabStateOf(s.panes[0].tabs[0], s.workspace);
+  assert.deepEqual(st, { kind: "diff", workspace: "/w", snapshot });
+  const p = tabPair(st!, async (path) => ({ base: "one\n", text: path === "/w/p/a.gm" ? "one\nTWO\n" : null }));
+  p.guest.start();
+  await p.deliver();
+  assert.deepEqual(p.drawn, [st]);
+  // the snapshot is replaced in the window, with the main window's text and base
+  p.guest.reload();
+  await p.deliver();
+  const r = p.guest.current();
+  assert.ok(r && r.kind === "diff" && r.snapshot);
+  assert.equal(r.snapshot.text, "one\nTWO\n");
+  assert.equal(r.snapshot.base, "one\n");
+  assert.equal(r.snapshot.reloaded, true);
+  const gone = reduce(s, { type: "detachTab", id: 1 });
+  const returned = giveBack(gone, r, { pane: 0, index: 0 });
+  assert.equal(returned.panes[0].tabs[0].diff, true);
+  assert.deepEqual(returned.panes[0].tabs[0].snapshot, r.snapshot);
+});
+
+test("ADR 0196 I12: the workspace diff moved and given back keeps its workspace; its file links ask the main window", async () => {
+  const s = state([[tab(1, { diff: true }), tab(2)]]);
+  const st = tabStateOf(s.panes[0].tabs[0], "/w");
+  assert.deepEqual(st, { kind: "diff", workspace: "/w" });
+  const p = tabPair(st!, async () => ({ base: null, text: null }));
+  p.guest.start();
+  await p.deliver();
+  p.guest.open("/w/p/a.gm");
+  await p.deliver();
+  assert.deepEqual(p.opened, ["/w/p/a.gm"]);
+  const r = p.guest.current();
+  assert.deepEqual(r, { kind: "diff", workspace: "/w" });
+  const returned = giveBack(reduce(s, { type: "detachTab", id: 1 }), r!, { pane: 0, index: 0 });
+  assert.equal(returned.panes[0].tabs[0].diff, true);
+  assert.equal(returned.panes[0].tabs[0].snapshot, undefined);
+  // a diff tab opened meanwhile is not doubled
+  const twice = giveBack(s, r!, { pane: 0, index: 1 });
+  assert.equal(twice.panes.flatMap((x) => x.tabs).filter((t) => t.diff).length, 1);
+});
+
+test("ADR 0196 I12: a font specimen moved gets the sample text again whenever it changes, and comes back the same font", async () => {
+  const samples = createSpecimenSamples();
+  samples.set("/w/p", { language: "ja", text: "いろは" });
+  const font = { project: "/w/p", path: "fonts/a.otf" };
+  const s = state([[tab(1, { fontSpecimen: font }), tab(2)]]);
+  const st = tabStateOf(s.panes[0].tabs[0], s.workspace);
+  assert.deepEqual(st, { kind: "font", font });
+  const p = tabPair(st!, async () => ({ base: null, text: null }), (project, f) => samples.watch(project, f));
+  p.guest.start();
+  await p.deliver();
+  assert.deepEqual(p.samples, [{ language: "ja", text: "いろは" }]);
+  samples.set("/w/p", { language: "en", text: "fox" });
+  await p.deliver();
+  assert.deepEqual(p.samples.at(-1), { language: "en", text: "fox" });
+  const r = p.guest.current();
+  assert.deepEqual(r, { kind: "font", font });
+  p.host.stop();
+  samples.set("/w/p", { language: "en", text: "dog" });
+  await p.deliver();
+  assert.equal(p.samples.length, 2, "no sample after the window went");
+  const returned = giveBack(reduce(s, { type: "detachTab", id: 1 }), r!, { pane: 0, index: 0 });
+  assert.deepEqual(returned.panes[0].tabs[0].fontSpecimen, font);
+  assert.equal(returned.panes[0].active, 0);
 });

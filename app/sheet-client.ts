@@ -1,13 +1,17 @@
 // A sheet window's side (docs/adr/0196): no store, no LSP and no writing to files of its own. It applies the
 // writer's input at once, sends it to the main window, shifts it past the changes the main window accepted first,
-// and takes those changes in. No DOM and no Tauri here: the sending and the editors are given.
+// and takes those changes in. Completion, hover and diagnostics come from the main window's LSP client.
+// No DOM and no Tauri here: the sending and the editors are given.
 import type { At } from "./ctx.ts";
-import type { Gen, ToMain, ToWindow, WindowDoc } from "./sheet-messages.ts";
-import { makeChange, settled, sheetInput, sheetReceive, sheetRegister, sheetRegistered, sheetSync, type Batch, type Change, type SheetSync } from "./sheet-sync.ts";
+import type { Diag } from "./ed/editor.ts";
+import type { Gen, LspAnswer, LspOp, ToMain, ToWindow, WindowDoc } from "./sheet-messages.ts";
+import { makeChange, mapPosition, settled, sheetInput, sheetReceive, sheetRegister, sheetRegistered, sheetSync, type Batch, type Change, type SheetSync } from "./sheet-sync.ts";
 
 export type ClientView = {
-  /** The sheets to show, in order, with the one in front; made again when the main window sends the state. */
-  show: (docs: WindowDoc[], focus: number, caret: At | null, vertical: boolean) => void;
+  /** The sheets to show, in order, with the one in front; made again when the main window sends the state. `dpi` is for the PDFs. */
+  show: (docs: WindowDoc[], focus: number, caret: At | null, vertical: boolean, dpi: number) => void;
+  /** The main window's diagnostics of a sheet, placed for the text shown. */
+  diagnostics: (path: string, list: Diag[]) => void;
   /** A change from elsewhere, shifted for the text shown, put in the sheet's editor. */
   apply: (path: string, change: Change) => void;
   renamed: (from: string, to: string) => void;
@@ -30,6 +34,32 @@ export const createSheetClient = (send: (m: ToMain) => void, view: ClientView) =
   const saves = new Set<string>();
   let giving: { caret: At | null } | null = null;
   let ready = false;
+  /** The diagnostics last received for each sheet, until the window reaches their version. */
+  const diags = new Map<string, { version: number; list: Diag[] }>();
+  /** Completion and hover asked: those waiting for the sheet's changes to be accepted, and those sent. */
+  let waiting: { path: string; go: () => void }[] = [];
+  const asks = new Map<number, { path: string; text: string; done: (a: LspAnswer) => void }>();
+  let nextAsk = 1;
+
+  /** The diagnostics of the version the window has, moved past the input not yet accepted. */
+  const showDiagnostics = (path: string) => {
+    const s = syncs.get(path);
+    const dg = diags.get(path);
+    if (!s || !dg || dg.version > s.version) return;
+    diags.delete(path);
+    if (dg.version < s.version) return;
+    const at = (pos: number) => s.pending.reduce((p, c) => mapPosition(c, p), pos);
+    view.diagnostics(path, dg.list.map((x) => ({ ...x, from: at(x.from), to: Math.max(at(x.from), at(x.to)) })));
+  };
+
+  /** Drops what was asked of the LSP: the state was sent again, and versions start over. */
+  const dropAsks = () => {
+    for (const a of asks.values()) a.done(null);
+    asks.clear();
+    const was = waiting;
+    waiting = [];
+    for (const x of was) x.go();
+  };
 
   const post = (path: string, batch: Batch | null) => {
     if (batch) send({ kind: "changes", gen, path, batch });
@@ -47,6 +77,13 @@ export const createSheetClient = (send: (m: ToMain) => void, view: ClientView) =
       send({ kind: "return", caret: giving.caret });
       giving = null;
     }
+    // completion and hover go once the sheet's text is the one the main window has
+    const due = waiting.filter((x) => {
+      const s = syncs.get(x.path);
+      return !s || settled(s);
+    });
+    waiting = waiting.filter((x) => !due.includes(x));
+    for (const x of due) x.go();
   };
 
   const texts = () => order.map((path) => ({ path, text: syncs.get(path)!.text }));
@@ -63,8 +100,10 @@ export const createSheetClient = (send: (m: ToMain) => void, view: ClientView) =
           order = m.docs.map((x) => x.path);
           focus = order[m.focus] ?? order[0] ?? "";
           syncs.clear();
+          diags.clear();
           for (const x of m.docs) syncs.set(x.path, sheetSync(x.text));
-          view.show(m.docs, m.focus, m.caret, m.vertical);
+          dropAsks();
+          view.show(m.docs, m.focus, m.caret, m.vertical, m.dpi);
           if (!ready) send({ kind: "mounted" });
           ready = true;
           return;
@@ -75,7 +114,19 @@ export const createSheetClient = (send: (m: ToMain) => void, view: ClientView) =
           syncs.set(m.path, r.sync);
           for (const c of r.applied) view.apply(m.path, c);
           post(m.path, r.send);
+          showDiagnostics(m.path);
           return after();
+        }
+        case "diagnostics":
+          if (m.gen !== gen || !syncs.has(m.path)) return;
+          diags.set(m.path, { version: m.version, list: m.list });
+          return showDiagnostics(m.path);
+        case "lsp": {
+          const a = asks.get(m.id);
+          if (!a) return;
+          asks.delete(m.id);
+          // an answer about a text changed since would be misplaced
+          return a.done(syncs.get(a.path)?.text === a.text ? m.answer : null);
         }
         case "renamed": {
           const s = syncs.get(m.from);
@@ -128,6 +179,26 @@ export const createSheetClient = (send: (m: ToMain) => void, view: ClientView) =
       const r = sheetInput(s, makeChange(s.text, text));
       syncs.set(path, r.sync);
       post(path, r.send);
+    },
+    /**
+     * Completion or hover at `pos` of the text shown, asked of the main window's LSP client (docs/adr/0196 LSP).
+     * Asked once the sheet's changes are accepted, so that both windows have the same text; null when the text
+     * changed before the answer came.
+     */
+    request(path: string, op: LspOp, pos: number, explicit: boolean): Promise<LspAnswer> {
+      return new Promise((done) => {
+        const go = () => {
+          const s = syncs.get(path);
+          if (!s || !settled(s)) return done(null);
+          const id = nextAsk++;
+          asks.set(id, { path, text: s.text, done });
+          send({ kind: "lsp", id, gen, path, version: s.version, op, pos, explicit });
+        };
+        const s = syncs.get(path);
+        if (!s) return done(null);
+        if (settled(s)) return go();
+        waiting.push({ path, go });
+      });
     },
     /** The writer brought another sheet to the front. */
     focus(path: string) {

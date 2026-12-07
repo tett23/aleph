@@ -9,7 +9,60 @@ import {
   type SpecimenLanguage,
 } from "./font-specimens.ts";
 import { basename } from "./path.ts";
-import { shownDoc } from "./store.ts";
+import { shownDoc, type FontSpecimen } from "./store.ts";
+
+type Samples = ReturnType<typeof createSpecimenSamples>;
+
+const allFontsView = (root: HTMLElement, project: string, samples: Samples) => {
+  root.classList.add("font-specimen-tab", "font-specimen-all");
+  root.innerHTML = `<header><h2>${esc(basename(project))}</h2><p>全フォント</p></header>
+    <p data-font-status role="status" hidden></p>
+    <div data-font-rows></div>`;
+  const status = root.querySelector<HTMLElement>("[data-font-status]")!;
+  const list = root.querySelector<HTMLElement>("[data-font-rows]")!;
+  const messages = {
+    loading: "フォントを探しています…",
+    failed: "プロジェクトのフォント一覧を読み込めませんでした。",
+    empty: "このプロジェクトに対応するフォントがありません。",
+  };
+  const view = mountAllFontSpecimens(project, () => api.projectFontSpecimens(project), samples, frame => {
+    status.hidden = frame.kind === "rows";
+    if (frame.kind !== "rows") {
+      status.textContent = messages[frame.kind];
+      return;
+    }
+    list.innerHTML = frame.paths.map(path => `<section class="font-specimen-row">
+      <h3>${esc(path)}</h3>
+      <p data-font-status role="status" hidden></p>
+      <div class="font-specimen-text"></div>
+    </section>`).join("");
+  }, (path, index) => {
+    const row = list.children[index] as HTMLElement;
+    const text = row.querySelector<HTMLElement>(".font-specimen-text")!;
+    return mountSofelSpecimen(text, row.querySelector<HTMLElement>("[data-font-status]")!, project + "/" + path, 28);
+  });
+  return view.destroy;
+};
+
+/**
+ * A font specimen tab's view: one font, or every font of the project, drawn with the project's sample text from
+ * `samples`. The main window's tab and a tab window (docs/adr/0196) both use it. Returns the release.
+ */
+export const fontSpecimenView = (root: HTMLElement, font: FontSpecimen, samples: Samples) => {
+  if (font.path === null) return allFontsView(root, font.project, samples);
+  root.classList.add("font-specimen-tab");
+  root.innerHTML = `<header><h2>${esc(basename(font.project))}</h2><p>${esc(font.path)}</p></header>
+    <p data-font-status role="status" hidden></p>
+    <div class="font-specimen-text"></div>`;
+  const status = root.querySelector<HTMLElement>("[data-font-status]")!;
+  const sample = root.querySelector<HTMLElement>(".font-specimen-text")!;
+  const specimen = mountSofelSpecimen(sample, status, font.project + "/" + font.path, 28);
+  const off = samples.watch(font.project, value => specimen.draw(value.text, value.language));
+  return () => {
+    off();
+    specimen.destroy();
+  };
+};
 
 export const mountFontPanel = (ctx: Ctx) => {
   const samples = createSpecimenSamples();
@@ -17,6 +70,8 @@ export const mountFontPanel = (ctx: Ctx) => {
     language: specimenLanguage(font.language),
     text: font.text,
   });
+  // a font specimen moved to a window of its own gets the sample text whenever it changes (docs/adr/0196)
+  ctx.view.watchFontSample = (project, f) => samples.watch(project, f);
   ctx.view.openLibraryFont = (font) => {
     ctx.view.updateLibraryFont?.(font);
     ctx.store.dispatch({ type: "showFontSpecimen", font: { project: font.origin, path: font.path } });
@@ -35,52 +90,7 @@ export const mountFontPanel = (ctx: Ctx) => {
     workspace = s.workspace;
   });
 
-  const allFontsTab = (root: HTMLElement, project: string) => {
-    root.classList.add("font-specimen-tab", "font-specimen-all");
-    root.innerHTML = `<header><h2>${esc(basename(project))}</h2><p>全フォント</p></header>
-      <p data-font-status role="status" hidden></p>
-      <div data-font-rows></div>`;
-    const status = root.querySelector<HTMLElement>("[data-font-status]")!;
-    const list = root.querySelector<HTMLElement>("[data-font-rows]")!;
-    const messages = {
-      loading: "フォントを探しています…",
-      failed: "プロジェクトのフォント一覧を読み込めませんでした。",
-      empty: "このプロジェクトに対応するフォントがありません。",
-    };
-    const view = mountAllFontSpecimens(project, () => api.projectFontSpecimens(project), samples, frame => {
-      status.hidden = frame.kind === "rows";
-      if (frame.kind !== "rows") {
-        status.textContent = messages[frame.kind];
-        return;
-      }
-      list.innerHTML = frame.paths.map(path => `<section class="font-specimen-row">
-        <h3>${esc(path)}</h3>
-        <p data-font-status role="status" hidden></p>
-        <div class="font-specimen-text"></div>
-      </section>`).join("");
-    }, (path, index) => {
-      const row = list.children[index] as HTMLElement;
-      const text = row.querySelector<HTMLElement>(".font-specimen-text")!;
-      return mountSofelSpecimen(text, row.querySelector<HTMLElement>("[data-font-status]")!, project + "/" + path, 28);
-    });
-    return view.destroy;
-  };
-
-  ctx.view.fontSpecimenTab = (root, font) => {
-    if (font.path === null) return allFontsTab(root, font.project);
-    root.classList.add("font-specimen-tab");
-    root.innerHTML = `<header><h2>${esc(basename(font.project))}</h2><p>${esc(font.path)}</p></header>
-      <p data-font-status role="status" hidden></p>
-      <div class="font-specimen-text"></div>`;
-    const status = root.querySelector<HTMLElement>("[data-font-status]")!;
-    const sample = root.querySelector<HTMLElement>(".font-specimen-text")!;
-    const specimen = mountSofelSpecimen(sample, status, font.project + "/" + font.path, 28);
-    const off = samples.watch(font.project, value => specimen.draw(value.text, value.language));
-    return () => {
-      off();
-      specimen.destroy();
-    };
-  };
+  ctx.view.fontSpecimenTab = (root, font) => fontSpecimenView(root, font, samples);
 
   ctx.sidebar.fonts = {
     icon: "type",

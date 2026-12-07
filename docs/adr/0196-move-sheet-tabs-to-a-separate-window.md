@@ -1,6 +1,6 @@
 # ADR 0196: シート、差分、フォント見本のタブを別ウィンドウに移し、編集を失わずに合わせる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

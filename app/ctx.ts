@@ -2,7 +2,9 @@
 // each part (panels, views, status items, settings sections, commands) plugs in.
 import type { Config } from "./config.ts";
 import type { Handle, NotifyOpts } from "./notify.ts";
-import type { Editor, EditorPlugin } from "./ed/editor.ts";
+import type { Diag, Editor, EditorPlugin } from "./ed/editor.ts";
+import type { SpecimenSample } from "./font-specimens.ts";
+import type { LspAnswer, LspQuery } from "./sheet-messages.ts";
 import type { Doc, FontSpecimen, SidebarPanelId, RightSidebarPanelId, State, Store } from "./store.ts";
 import type { PlotGate } from "./plot/availability.ts";
 
@@ -65,6 +67,16 @@ export type View = {
   closeSheetWindows?: () => Promise<void>;
   /** A PDF or an image shown in a sheet window is drawn again after its file changed. */
   redrawSheet?: (path: string) => void;
+  /** The main window's LSP client, asked on behalf of the sheet windows (docs/adr/0196 LSP). */
+  sheetLsp?: {
+    answer: (q: LspQuery) => Promise<LspAnswer>;
+    /** The diagnostics the client has for a sheet, placed for `text`; null when they are for another text. */
+    diagnostics: (path: string, text: string) => Diag[] | null;
+  };
+  /** The LSP client has new diagnostics for a sheet (docs/adr/0196 LSP). */
+  diagnosticsChanged?: (path: string) => void;
+  /** A project's font sample text, each time it changes; returns the stop (docs/adr/0196). */
+  watchFontSample?: (project: string, f: (sample: SpecimenSample) => void) => () => void;
   reloadPlugins?: () => void;
   openLibraryFont?: (font: LibraryFontRequest) => void;
   updateLibraryFont?: (font: LibraryFontRequest) => void;

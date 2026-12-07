@@ -1,9 +1,21 @@
-import { splitLines, type LineChange } from "../diff.ts";
+import { compareLines, markAtLine, splitLines, type LineChange } from "../diff.ts";
 import { characterSpans } from "./characters.ts";
 import type { DiffLine, DiffSpan } from "./text.ts";
 
 export type GutterSnapshot = { base: string | null; text: string; runs: LineChange[]; selected: LineChange[]; line: number };
 export type SheetSnapshot = GutterSnapshot & { path: string; workspace: string | null; reloaded?: true };
+
+/** The snapshot read again from the sheet's text and its base: the change at its line, or at the nearest line changed. */
+export const reloadedSnapshot = (snapshot: SheetSnapshot, base: string | null, text: string): SheetSnapshot => {
+  const comparison = compareLines(base, text);
+  const selected = markAtLine(comparison, snapshot.line);
+  const line = selected.length ? snapshot.line : [...comparison.byLine.keys()].reduce((nearest, candidate) =>
+    Math.abs(candidate - snapshot.line) < Math.abs(nearest - snapshot.line) ? candidate : nearest, Infinity);
+  return {
+    ...snapshot, base, text, reloaded: true, runs: comparison.runs,
+    selected: markAtLine(comparison, line), line: Number.isFinite(line) ? line : snapshot.line,
+  };
+};
 
 // The full text is retained even when the middle is too long for character LCS.
 export const snapshotCharacterSpans = (before: string, after: string) => characterSpans(before, after, 4_000_000);

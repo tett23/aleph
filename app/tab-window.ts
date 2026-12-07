@@ -2,29 +2,38 @@
 // it is ready, and only then takes the tab out (I2). "タブに戻す", or closing the window while the
 // main window is open, gives the tab back at its place, or in the current pane when that pane is gone
 // (I4). The library keeps its own move (docs/adr/0137). The windows get the same permissions as the
-// preview and plot windows they reuse, no more (I5).
+// preview and plot windows they reuse, no more (I5). The diff and the font specimens move the same way; their
+// windows ask the main window for their state, the main window's sample texts and the snapshots' sources
+// (docs/adr/0196 差分とフォント見本のタブ).
 import { emitTo, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { withCause } from "./messages.ts";
 import { basename } from "./path.ts";
-import { shownDoc, type PreviewMode, type Tab } from "./store.ts";
+import { allDocs, shownDoc, type Tab } from "./store.ts";
 import { createTabMoves, detachKind, tabWindowLocation } from "./tab-window-model.ts";
+import { createTabHost, returnActions, returnOf, tabEvent, tabStateOf, type TabReturn, type TabState, type TabToMain } from "./tab-window-state.ts";
 
-/** What a window gives back with its tab. */
-export type TabReturn = { kind: "preview"; mode: PreviewMode } | { kind: "plot"; project: string };
-type ToMain = { kind: "mounted" } | { kind: "return"; tab: TabReturn } | { kind: "failed"; message: string };
+export type { TabReturn } from "./tab-window-state.ts";
+type ToMain = TabToMain;
 
-const eventName = (token: string, to: "main") => `aleph:tab:${token}:${to}`;
+const eventName = (token: string, to: "main") => tabEvent(token, to);
 const labelOf = (token: string) => `tab-${token}`;
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
 const newToken = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, "0")).join("");
 
 /** The window's page for the tab: the preview or the plot window, joined to the move by its token. */
-const windowFor = (ctx: Ctx, t: Tab, token: string) => {
+const windowFor = (ctx: Ctx, t: Tab, token: string, st: TabState | null) => {
   const s = ctx.store.get();
   const session = `&session=${encodeURIComponent(token)}`;
+  if (st?.kind === "diff") {
+    const name = st.snapshot ? basename(st.snapshot.path) : st.workspace ? basename(st.workspace) : "";
+    return { url: `index.html?view=diff${session}`, title: `差分 — ${name}`, width: 900, height: 820 };
+  }
+  if (st?.kind === "font") {
+    return { url: `index.html?view=font${session}`, title: `フォント見本 — ${st.font.path ?? basename(st.font.project)}`, width: 900, height: 700 };
+  }
   if (t.plot) {
     return { url: `index.html?view=plot&project=${encodeURIComponent(t.plot)}${session}`, title: `プロット — ${basename(t.plot)}`, width: 1300, height: 800 };
   }
@@ -48,15 +57,23 @@ export const mountTabWindows = (ctx: Ctx) => {
 
   /** The tab given back: an equal tab opened meanwhile is selected instead of doubled. */
   const giveBack = (back: TabReturn, at: { pane: number; index: number }) => {
-    const s = ctx.store.get();
-    if (back.kind === "preview") {
-      if (s.previewMode !== back.mode) ctx.store.dispatch({ type: "previewMode", mode: back.mode });
-      if (ctx.store.get().panes.some((p) => p.tabs.some((t) => t.preview))) return ctx.store.dispatch({ type: "showPreview" });
-      return ctx.store.dispatch({ type: "attachTab", tab: { open: [], focus: 0, plot: null, preview: true, diff: false }, at });
-    }
-    if (s.panes.some((p) => p.tabs.some((t) => t.plot === back.project))) return ctx.store.dispatch({ type: "plot", project: back.project });
-    ctx.store.dispatch({ type: "attachTab", tab: { open: [], focus: 0, plot: back.project, preview: false, diff: false }, at });
+    for (const a of returnActions(ctx.store.get(), back, at)) ctx.store.dispatch(a);
   };
+
+  /** What a diff or font specimen window asks of the main window (docs/adr/0196). */
+  const hostFor = (token: string, st: TabState | null) => st && createTabHost({
+    state: st,
+    send: (m) => void emitTo({ kind: "WebviewWindow", label: labelOf(token) }, tabEvent(token, "tab"), m).catch(() => {}),
+    watch: (project, f) => ctx.view.watchFontSample?.(project, f) ?? (() => {}),
+    source: async (path) => {
+      const doc = allDocs(ctx.store.get()).find((d) => d.path === path);
+      if (!doc) return { base: false, text: null };
+      const base = await ctx.baseText(doc).catch(() => false as const);
+      const now = allDocs(ctx.store.get()).find((d) => d.path === path);
+      return { base, text: now ? (ctx.editors.get(path)?.text() ?? now.text) : null };
+    },
+    open: (path) => void ctx.open([path]),
+  });
 
   const move = async (id: number) => {
     const at = tabWindowLocation(ctx.store.get(), id);
@@ -70,8 +87,10 @@ export const mountTabWindows = (ctx: Ctx) => {
     const token = newToken();
     if (!moves.begin(id, token)) return;
     let place = at;
+    const st = tabStateOf(t, ctx.store.get().workspace);
+    const host = hostFor(token, st);
     // what comes back when the window closes without saying (it crashed)
-    let last: TabReturn = kind === "plot" ? { kind, project: t.plot! } : { kind, mode: ctx.store.get().previewMode };
+    let last: TabReturn = st ? returnOf(st) : kind === "plot" ? { kind, project: t.plot! } : { kind: "preview", mode: ctx.store.get().previewMode };
     let child: WebviewWindow | null = null;
     let off: UnlistenFn | null = null;
     let timer = 0;
@@ -79,6 +98,7 @@ export const mountTabWindows = (ctx: Ctx) => {
       clearTimeout(timer);
       off?.();
       off = null;
+      host?.stop();
     };
     const abort = async (why: unknown) => {
       if (moves.abort(token) === null) return;
@@ -108,9 +128,9 @@ export const mountTabWindows = (ctx: Ctx) => {
         else if (m.kind === "return" && moves.isMounted(token)) {
           last = m.tab;
           back(m.tab);
-        }
+        } else void host?.receive(m);
       });
-      const spec = windowFor(ctx, t, token);
+      const spec = windowFor(ctx, t, token, st);
       child = new WebviewWindow(labelOf(token), spec);
       void child.once("tauri://error", ({ payload }) => void abort(payload));
       void child.once("tauri://destroyed", () => {

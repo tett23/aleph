@@ -10,21 +10,21 @@ import type { Editor } from "../ed/editor.ts";
 import { stubEditor } from "../editor/stub.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
-import { argPath, basename, dirname, stem } from "../path.ts";
+import { basename, dirname, stem } from "../path.ts";
 import { manifestChapters } from "../manifest.ts";
 import { previewKey, type PreviewTarget } from "./update.ts";
 import { allDocs, shown, shownDoc, type Doc, type PreviewMode, type State } from "../store.ts";
 import { previewLabel, previewsFor, verticalOn } from "../toolbar.ts";
 import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
-import { golem, shem } from "../tools.ts";
+import { golem } from "../tools.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS } from "../workspace.ts";
 import { autoDpi, pageHeightInches, pageInches, pdfPreviewInput, type DpiInput } from "./pages.ts";
 import { createPageSaves } from "./page-saves.ts";
 import { createWaiter } from "./wait.ts";
+import { drawPdf, rasterizePdf } from "./pdf.ts";
 import { withBuildDir } from "../buildlock.ts";
 import {
-  fileUrl,
   loadZoom,
   onWheelZoom,
   plainHtml,
@@ -36,7 +36,6 @@ import {
   preparePlain,
   previewPane,
   renderMermaid,
-  renderPageImages,
   renderSvg,
   saveZoom,
   zoomByClick,
@@ -147,13 +146,7 @@ const wantedDpi = (ctx: Ctx, inches: number) => {
 
 const hash = (value: string) => Math.abs([...value].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
 
-const rasterize = async (ctx: Ctx, project: string, pdf: string, dpi: number, slot?: number): Promise<Pages> => {
-  const name = slot === undefined ? `pdf-${hash(pdf)}-${dpi}` : `pages-${hash(project)}-${slot}`;
-  const dir = await api.tempDir(name);
-  const o = await shem(ctx, project, ["render", "--dpi", String(dpi), argPath(pdf), argPath(dir)]);
-  const pngs = o.code === 0 ? (await api.listDir(dir)).filter((p) => p.endsWith(".png")).sort() : [];
-  return { pdf, pngs, dpi, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "shem render に失敗しました" };
-};
+const rasterize = (_ctx: Ctx, project: string, pdf: string, dpi: number, slot?: number): Promise<Pages> => rasterizePdf(project, pdf, dpi, slot);
 
 const publishPages = (ctx: Ctx, notice: PagesNotice) => {
   pages.set(notice.target.project, notice);
@@ -519,22 +512,7 @@ const pdfView = (el: HTMLElement, doc: Doc, ctx: Ctx): Editor => {
   const pane = document.createElement("div");
   pane.className = "pbody file-preview";
   el.append(pane);
-  const draw = () => {
-  renderHint(pane, "描いています…");
-  void (async () => {
-    const cwd = doc.project ?? dirname(doc.path);
-    const r = await rasterize(ctx, cwd, doc.path, autoDpi({ width: pane.clientWidth, ratio: devicePixelRatio, zoom: 1, inches: 8.27, fixed: ctx.config.dpi })).catch(() => null);
-    if (r?.ok) return renderPageImages(pane, await Promise.all(r.pngs.map(fileUrl)), 1);
-    renderHint(pane, "shem で描けない PDF です。");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "btn";
-    button.textContent = "既定の PDF アプリで開く";
-    button.onclick = () => void api.openPdf(doc.path).catch(error =>
-      ctx.notify({ level: "error", message: String(error) }));
-    pane.querySelector(".hint")?.append(button);
-  })();
-  };
+  const draw = () => drawPdf(pane, doc.path, doc.project ?? dirname(doc.path), ctx.config.dpi, (error) => ctx.notify({ level: "error", message: String(error) }));
   draw();
   // drawn again when the file changes outside (docs/adr/0063)
   return stubEditor(() => pane.remove(), undefined, draw);

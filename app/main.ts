@@ -51,6 +51,7 @@ import { mountLibrary } from "./libpanel.ts";
 import { mountLibraryWindow, startLibraryWindow } from "./library-window.ts";
 import { mountTabWindows } from "./tab-window.ts";
 import { mountSheetWindows, startSheetWindow } from "./sheet-window.ts";
+import { startTabStateWindow } from "./tab-window-views.ts";
 import { mountFontPanel } from "./fontpanel.ts";
 import { mountDragOut } from "./dragout.ts";
 import { mountDiagnostics } from "./diag/mount.ts";
@@ -319,5 +320,6 @@ if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).g
 else if (view === "pages" || view === "plain") void startPreviewWindow(view, new URLSearchParams(location.search).get("project") ?? "", new URLSearchParams(location.search).get("workspace") ?? "", session);
 else if (view === "library") void startLibraryWindow(session);
 else if (view === "sheet") void startSheetWindow(session);
+else if (view === "diff" || view === "font") void startTabStateWindow(view, session);
 else if (view === "imelog") startRecorder(document.getElementById("app")!);
 else void start();
