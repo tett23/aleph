@@ -3,16 +3,16 @@ import type { State, Tab } from "./store.ts";
 import { IMAGE_KINDS, TEXT_KINDS } from "./workspace.ts";
 
 /**
- * The tabs that can move to a window of their own now; the others are not offered yet. A tab of sheets (text
- * sheets and images) moves to a sheet window (docs/adr/0196); a PDF, the diff and the font specimens not yet.
+ * The tabs that can move to a window of their own. A tab of sheets (text sheets, PDFs and images) moves to a
+ * sheet window and stays in the store; the diff and the font specimens move as the preview does (docs/adr/0196).
  */
-export type DetachKind = "library" | "preview" | "plot" | "sheet";
+export type DetachKind = "library" | "preview" | "plot" | "sheet" | "diff" | "font";
 
-const sheetKind = (kind: string) => TEXT_KINDS.includes(kind) || IMAGE_KINDS.includes(kind);
+const sheetKind = (kind: string) => TEXT_KINDS.includes(kind) || IMAGE_KINDS.includes(kind) || kind === "pdf";
 
 export const detachKind = (tab: Tab): DetachKind | null =>
-  tab.library ? "library" : tab.preview ? "preview" : tab.plot ? "plot"
-    : !tab.diff && !tab.fontSpecimen && !tab.window && tab.open.length && tab.open.every((d) => sheetKind(d.kind)) ? "sheet" : null;
+  tab.library ? "library" : tab.preview ? "preview" : tab.plot ? "plot" : tab.diff ? "diff" : tab.fontSpecimen ? "font"
+    : !tab.window && tab.open.length && tab.open.every((d) => sheetKind(d.kind)) ? "sheet" : null;
 
 /** Where the tab of `id` is now; null once it was closed (the menu's action is then dropped). */
 export const tabWindowLocation = (s: State, id: number): { pane: number; index: number } | null => {

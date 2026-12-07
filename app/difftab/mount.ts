@@ -79,17 +79,48 @@ const relayDiffKey = (ctx: Ctx, body: HTMLElement, request: unknown, current: ()
   return true;
 };
 
-/** Reads the workspace's diff against HEAD and draws the diff tab's head and body. */
-const load = async (ctx: Ctx, head: HTMLElement, body: HTMLElement) => {
+/** What a drawn workspace diff does, given by the window that draws it (the main window, or a tab window of docs/adr/0196). */
+export type WorkspaceDiffActions = {
+  /** Whether the workspace drawn is still the one to show. */
+  current: () => boolean;
+  /** A file link in the diff was followed; `current` tells whether the diff is still shown. */
+  open: (path: string, newTab: boolean, current: () => boolean) => void;
+  /** The frame's other requests (keys); true when one was handled. */
+  relay?: (request: unknown, current: () => boolean) => boolean;
+};
+
+/** The main window's diff tab: the store's workspace, its keys relayed, its links opened in the main window's panes. */
+const load = (ctx: Ctx, head: HTMLElement, body: HTMLElement) => {
+  const ws = ctx.store.get().workspace;
+  const owned = () => {
+    const owner = body.closest<HTMLElement>(".tabview.diff-tab");
+    return !!owner && !owner.hidden;
+  };
+  return drawWorkspaceDiff(head, body, ws, {
+    current: () => ctx.store.get().workspace === ws,
+    relay: (request, current) => relayDiffKey(ctx, body, request, current),
+    open: (path, newTab, current) => {
+      const owner = body.closest<HTMLElement>(".tabview.diff-tab");
+      if (!owner || !owned() || !ws) return;
+      const sourcePane = Number(owner.dataset.pane);
+      const sourceId = Number(owner.dataset.tabId);
+      const plot = path.endsWith("/plot.csv") && ctx.projects.includes(path.slice(0, -"/plot.csv".length));
+      const destination = diffDestination(ctx.store.get(), sourcePane, sourceId, path, plot);
+      if (destination) void openFromDiff(ctx, path, ws, destination, newTab, () => current() && owned());
+    },
+  });
+};
+
+/** Reads a workspace's diff against HEAD and draws the diff's head and body. */
+export const drawWorkspaceDiff = async (head: HTMLElement, body: HTMLElement, ws: string | null, actions: WorkspaceDiffActions): Promise<void> => {
   const mine = nextGeneration(body);
   head.classList.remove("snapshot-head");
-  const stale = () => mine !== generations.get(body) || !body.isConnected || !!body.closest<HTMLElement>(".tabview")?.hidden;
-  const ws = ctx.store.get().workspace;
+  const stale = () => mine !== generations.get(body) || !body.isConnected || !!body.closest<HTMLElement>(".tabview")?.hidden || !actions.current();
   const line = (text: string) => void mountDiffFrame(body, `<div class="muted dline">${esc(text)}</div>`, (request) => {
-    relayDiffKey(ctx, body, request, () => !stale() && ctx.store.get().workspace === ws);
+    actions.relay?.(request, () => !stale());
   });
   head.onclick = (e) => {
-    if (e.button === 0 && (e.target as HTMLElement).closest("[data-diff-reload]")) void load(ctx, head, body);
+    if (e.button === 0 && (e.target as HTMLElement).closest("[data-diff-reload]")) void drawWorkspaceDiff(head, body, ws, actions);
   };
   if (!ws) return void ((head.innerHTML = ""), line("ワークスペースがありません。"));
   const result = await (async () => {
@@ -114,17 +145,11 @@ const load = async (ctx: Ctx, head: HTMLElement, body: HTMLElement) => {
   if (!files.length) return line("HEAD との差分はありません");
   const allowed = new Set(files.filter((file) => file.openable && opensOnClick(file.path)).map((file) => file.path));
   mountDiffFrame(body, files.map(fileHtml).join("") + (moreFiles ? `<div class="muted dmore">ほか ${moreFiles} ファイル</div>` : ""), (request) => {
-    const owner = body.closest<HTMLElement>(".tabview.diff-tab");
-    const current = () => !stale() && body.isConnected && !!owner && !owner.hidden && ctx.store.get().workspace === ws;
+    const current = () => !stale();
     if (!current()) return;
-    if (relayDiffKey(ctx, body, request, current)) return;
+    if (actions.relay?.(request, current)) return;
     const path = validDiffOpen(request, ws, allowed);
-    if (!path) return;
-    const sourcePane = Number(owner!.dataset.pane);
-    const sourceId = Number(owner!.dataset.tabId);
-    const plot = path.endsWith("/plot.csv") && ctx.projects.includes(path.slice(0, -"/plot.csv".length));
-    const destination = diffDestination(ctx.store.get(), sourcePane, sourceId, path, plot);
-    if (destination) void openFromDiff(ctx, path, ws, destination, (request as { newTab: boolean }).newTab, current);
+    if (path) actions.open(path, (request as { newTab: boolean }).newTab, current);
   });
 };
 

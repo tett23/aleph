@@ -3,7 +3,8 @@
 // sends the changes made here, and takes the windows' texts in after a reload and before the main window closes.
 // No DOM and no Tauri here: the store, the sending, the loading, the saving and the clock are given.
 import type { At } from "./ctx.ts";
-import type { Gen, ToMain, ToWindow, WindowText } from "./sheet-messages.ts";
+import type { Diag } from "./ed/editor.ts";
+import type { Gen, LspAnswer, LspQuery, ToMain, ToWindow, WindowText } from "./sheet-messages.ts";
 import { WAIT_MS } from "./sheet-messages.ts";
 import { mainBeginRead, mainFinishRead, mainLocal, mainReceive, mainSync, type MainSync } from "./sheet-sync.ts";
 import type { Doc, State, Store, Tab } from "./store.ts";
@@ -22,6 +23,12 @@ export type HostDeps = {
   caret?: (at: At | null) => void;
   /** The window can go: the tab is back, or its sheets are all closed. */
   release?: (token: string) => void;
+  /** The `dpi` setting (0 for automatic), sent for the PDFs. */
+  dpi?: () => number;
+  /** The main window's LSP client, asked on behalf of a window (docs/adr/0196 LSP). */
+  lsp?: (q: LspQuery) => Promise<LspAnswer>;
+  /** The diagnostics the main window's LSP client has for a sheet, placed for `text`; null when they are for another text. */
+  diagnostics?: (path: string, text: string) => Diag[] | null;
 };
 
 const tabOf = (s: State, token: string): Tab | null => {
@@ -77,7 +84,25 @@ export const createSheetHost = (d: HostDeps) => {
       focus: t?.focus ?? 0,
       caret: null,
       vertical: d.store.get().vertical,
+      dpi: d.dpi?.() ?? 0,
     });
+    for (const path of w.paths) sendDiagnostics(token, w, path);
+  };
+
+  /** The diagnostics the LSP client has for a moved sheet, if they are for the text the main window has now. */
+  const sendDiagnostics = (token: string, w: Win, path: string) => {
+    const sync = w.syncs.get(path);
+    const list = sync && d.diagnostics?.(path, sync.text);
+    if (sync && list) d.send(token, { kind: "diagnostics", gen: w.gen, path, version: sync.version, list });
+  };
+
+  /** Completion or hover asked by a window, answered by the main window's client while the text stays the one asked about. */
+  const answer = async (token: string, w: Win, m: ToMain & { kind: "lsp" }) => {
+    const sync = w.syncs.get(m.path);
+    const kind = tabFor(d.store.get(), token, w)?.open.find((x) => x.path === m.path)?.kind;
+    const current = () => w.gen === m.gen && w.syncs.get(m.path)?.version === m.version && wins.get(token) === w;
+    const asked = sync && kind && d.lsp && current() ? await d.lsp({ path: m.path, kind, text: sync.text, op: m.op, pos: m.pos, explicit: m.explicit }).catch(() => null) : null;
+    d.send(token, { kind: "lsp", id: m.id, answer: current() ? asked : null });
   };
 
   const finishCollect = () => {
@@ -98,6 +123,7 @@ export const createSheetHost = (d: HostDeps) => {
     d.store.dispatch({ type: "adoptWindow", token, docs, focus });
     w.tab = tabOf(d.store.get(), token)?.id ?? -1;
     d.send(token, { kind: "registered", gen });
+    for (const path of w.paths) sendDiagnostics(token, w, path);
   };
 
   const receive = async (token: string, m: ToMain) => {
@@ -137,6 +163,8 @@ export const createSheetHost = (d: HostDeps) => {
         putTexts(token, w, m.docs, m.gen);
         if (collecting?.left.delete(token) && !collecting.left.size) finishCollect();
         return;
+      case "lsp":
+        return answer(token, w, m);
       case "failed":
         return;
     }
@@ -231,6 +259,10 @@ export const createSheetHost = (d: HostDeps) => {
     /** A PDF or an image shown in a window is drawn again after its file changed. */
     redraw(path: string) {
       for (const [token, w] of wins) if (w.paths.includes(path)) d.send(token, { kind: "redraw", path });
+    },
+    /** The LSP client has new diagnostics for a sheet: a window that shows it gets them (docs/adr/0196 LSP). */
+    diagnosticsChanged(path: string) {
+      for (const [token, w] of wins) if (w.mounted && w.syncs.has(path)) sendDiagnostics(token, w, path);
     },
     /** Brings a sheet to the front of its window. */
     front(token: string, path: string) {

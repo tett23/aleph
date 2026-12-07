@@ -7,11 +7,12 @@ import { api } from "./api.ts";
 import { normalize } from "./config.ts";
 import type { At, Ctx } from "./ctx.ts";
 import { loadDoc } from "./docs.ts";
-import { createEditor, type Editor } from "./ed/editor.ts";
+import { createEditor, type Editor, type EditorPlugin } from "./ed/editor.ts";
 import { charsOf } from "./editor/sizing.ts";
 import { esc } from "./esc.ts";
 import { withCause } from "./messages.ts";
-import { basename, stem } from "./path.ts";
+import { basename, dirname, stem } from "./path.ts";
+import { drawPdf } from "./preview/pdf.ts";
 import { renderImage } from "./preview/render.ts";
 import { createSheetClient } from "./sheet-client.ts";
 import { createSheetHost } from "./sheet-host.ts";
@@ -54,7 +55,12 @@ export const mountSheetWindows = (ctx: Ctx) => {
       destroy(token);
       void main.setFocus().catch(() => {});
     },
+    dpi: () => ctx.config.dpi,
+    // the one LSP client of the main window answers for the sheet windows (docs/adr/0196 LSP)
+    lsp: (q) => ctx.view.sheetLsp?.answer(q) ?? Promise.resolve(null),
+    diagnostics: (path, text) => ctx.view.sheetLsp?.diagnostics(path, text) ?? null,
   });
+  ctx.view.diagnosticsChanged = (path) => host.diagnosticsChanged(path);
   const listen = async (token: string) => {
     if (listening.has(token)) return;
     const off = await main.listen<ToMain>(sheetEvent(token, "main"), ({ payload }) => {
@@ -137,7 +143,11 @@ export const mountSheetWindows = (ctx: Ctx) => {
 
 // ---- the sheet window ----
 
-type Shown = { path: string; kind: string; section: HTMLElement; editor: Editor | null };
+/** A sheet shown; a PDF keeps the folder it is drawn in and the dpi setting. */
+type Shown = { path: string; kind: string; section: HTMLElement; editor: Editor | null; project?: string | null; dpi?: number };
+
+/** The kinds the main window's LSP client completes and hovers in (its server decides which TOML files). */
+const LSP_ASSISTED = ["gm", "emet", "toml"];
 
 /** The sheet window: its bar, its editors, and its messages with the main window (docs/adr/0196). */
 export const startSheetWindow = async (token: string) => {
@@ -161,8 +171,20 @@ export const startSheetWindow = async (token: string) => {
   const shownOf = (path: string) => shown.find((x) => x.path === path);
   const docOf = (d: WindowDoc): Doc => ({ ...d, saved: d.text });
 
+  /** Completion and hover, asked of the main window's LSP client: this window starts none (docs/adr/0196 I1). */
+  const lspPlugin = (entry: Shown): EditorPlugin => ({
+    complete: async (pos, explicit) => {
+      const a = await client.request(entry.path, "complete", pos, explicit);
+      return a && typeof a === "object" ? a : null;
+    },
+    hover: async (pos) => {
+      const a = await client.request(entry.path, "hover", pos, false);
+      return typeof a === "string" ? a : null;
+    },
+  });
+
   const client = createSheetClient((m) => void send(m), {
-    show: (docs, focus, caret, isVertical) => {
+    show: (docs, focus, caret, isVertical, dpi) => {
       shown.forEach((x) => x.editor?.destroy());
       body.innerHTML = "";
       vertical = isVertical;
@@ -183,6 +205,15 @@ export const startSheetWindow = async (token: string) => {
           void renderImage(pane, d.path);
           return { path: d.path, kind: d.kind, section, editor: null };
         }
+        if (d.kind === "pdf") {
+          // drawn with the project folder and the dpi setting the main window sent
+          const pane = document.createElement("div");
+          pane.className = "pbody file-preview";
+          at.append(pane);
+          const entry: Shown = { path: d.path, kind: d.kind, section, editor: null, project: d.project, dpi };
+          drawPdf(pane, entry.path, d.project ?? dirname(entry.path), dpi, (error) => say(String(error)));
+          return entry;
+        }
         const doc = docOf(d);
         const entry: Shown = { path: d.path, kind: d.kind, section, editor: null };
         entry.editor = createEditor({
@@ -196,6 +227,7 @@ export const startSheetWindow = async (token: string) => {
           style: PROSE.includes(d.kind) ? "prose" : "code",
           scroller: many ? host : undefined,
           base: () => Promise.resolve(false),
+          plugins: LSP_ASSISTED.includes(d.kind) ? [lspPlugin(entry)] : [],
           // the change made by a change from the main window is no input: the client already has its text
           onChange: (text) => client.input(entry.path, text),
           onSave: () => client.save(entry.path),
@@ -225,8 +257,11 @@ export const startSheetWindow = async (token: string) => {
     redraw: (path) => {
       const x = shownOf(path);
       const pane = x?.section.querySelector<HTMLElement>(".file-preview");
-      if (pane) void renderImage(pane, path);
+      if (!x || !pane) return;
+      if (x.kind === "pdf") drawPdf(pane, path, x.project ?? dirname(path), x.dpi ?? 0, (error) => say(String(error)));
+      else void renderImage(pane, path);
     },
+    diagnostics: (path, list) => shownOf(path)?.editor?.edit?.setDiagnostics(list),
     front: (path) => {
       const x = shownOf(path);
       if (!x) return;

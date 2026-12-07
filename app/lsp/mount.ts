@@ -5,7 +5,7 @@ import { api } from "../api.ts";
 import { withBuildDir } from "../buildlock.ts";
 import { withPreviewInputFormatting } from "../preview/project-inputs.ts";
 import type { Ctx } from "../ctx.ts";
-import { textOf } from "../ed/text.ts";
+import { textOf, type Text } from "../ed/text.ts";
 import type { Diag, EditorPlugin, TextEditor } from "../ed/editor.ts";
 import { argPath, basename, dirname, rel } from "../path.ts";
 import { editingWorkspaces, allDocs, type Doc, type State, shownDoc } from "../store.ts";
@@ -106,6 +106,8 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
       if (!path) return;
       diagnostics.set(path, list);
       paint(path);
+      // a sheet moved to a sheet window gets them there (docs/adr/0196 LSP)
+      ctx.view?.diagnosticsChanged?.(path);
       ctx.refresh(["status"]);
     },
     onExit: (dead) => {
@@ -446,6 +448,46 @@ const positionAt = (t: TextEditor, pos: number) => {
 };
 
 type Item = { label: string; detail?: string; insertText?: string };
+type CompletionResult = NonNullable<Awaited<ReturnType<NonNullable<EditorPlugin["complete"]>>>>;
+
+/**
+ * Completion at `pos` of a sheet's text (`source`), asked of the sheet's server; null once `valid` turns false or the
+ * server's text moved on meanwhile. Used by the main window's editors and, for the sheet windows, by the main window
+ * on their behalf (docs/adr/0196 LSP).
+ */
+const completeAt = async (ctx: Ctx, path: string, kind: string, source: Text, pos: number, explicit: boolean, valid: () => boolean): Promise<CompletionResult | null> => {
+  const sheet = LSP_KINDS.includes(kind);
+  const c = readyClient(path);
+  if (!c) return null;
+  const line = source.lineAt(pos);
+  const before = line.text.slice(0, pos - line.from);
+  const start = (sheet ? completionStart : tomlCompletionStart)(before, explicit);
+  if (start === null) return null;
+  flushLatest(ctx, path, source.toString());
+  const state = synced.get(path);
+  const version = state?.version;
+  const r = await c
+    .request<{ items: Item[] } | Item[] | null>("textDocument/completion", { textDocument: { uri: uriOf(path) }, position: { line: line.number - 1, character: pos - line.from } })
+    .catch(() => null);
+  if (!valid() || synced.get(path) !== state || state?.version !== version || readyClient(path) !== c) return null;
+  const items = Array.isArray(r) ? r : (r?.items ?? []);
+  if (!items.length) return null;
+  // Golem returns only the next key of a project variable path.
+  const from = kind === "gm" && before.startsWith("vars.", start) ? before.lastIndexOf(".") + 1 : start;
+  return {
+    from: line.from + from,
+    items: items.map((i) => ({
+      label: i.label,
+      detail: i.detail,
+      apply: i.insertText ?? i.label,
+      // Golem quotes labels of value candidates when the input is bare.
+      filterText: sheet ? undefined : i.label.replace(/^"(.*)"$/, "$1"),
+    })),
+  };
+};
+
+/** Whether completion and hover apply to a sheet: the Golem sheets, and a project's style.toml and manifest.toml. */
+const assisted = (path: string, kind: string, project: string | null) => LSP_KINDS.includes(kind) || (kind === "toml" && projectSettings(path, project));
 
 const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
   // Bind the view for the lifetime of the sheet; the store may give a
@@ -456,35 +498,9 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
   const current = () => allDocs(ctx.store.get()).find((d) => d.path === doc.path) ?? doc;
   const complete: NonNullable<EditorPlugin["complete"]> = async (pos, explicit) => {
     const path = doc.path;
-    if (!sheet && !projectSettings(path, current().project)) return null;
-    const c = readyClient(path);
-    if (!c || !editor) return null;
-    const line = editor.core.doc().lineAt(pos);
-    const before = line.text.slice(0, pos - line.from);
-    const start = (sheet ? completionStart : tomlCompletionStart)(before, explicit);
-    if (start === null) return null;
+    if (!assisted(path, doc.kind, current().project) || !editor) return null;
     const source = editor.core.doc();
-    flushLatest(ctx, path, source.toString());
-    const state = synced.get(path);
-    const version = state?.version;
-    const r = await c
-      .request<{ items: Item[] } | Item[] | null>("textDocument/completion", { textDocument: { uri: uriOf(path) }, position: positionAt(editor, pos) })
-      .catch(() => null);
-    if (editor?.core.doc() !== source || synced.get(path) !== state || state?.version !== version || readyClient(path) !== c) return null;
-    const items = Array.isArray(r) ? r : (r?.items ?? []);
-    if (!items.length) return null;
-    // Golem returns only the next key of a project variable path.
-    const from = doc.kind === "gm" && before.startsWith("vars.", start) ? before.lastIndexOf(".") + 1 : start;
-    return {
-      from: line.from + from,
-      items: items.map((i) => ({
-        label: i.label,
-        detail: i.detail,
-        apply: i.insertText ?? i.label,
-        // Golem quotes labels of value candidates when the input is bare.
-        filterText: sheet ? undefined : i.label.replace(/^"(.*)"$/, "$1"),
-      })),
-    };
+    return completeAt(ctx, path, doc.kind, source, pos, explicit, () => editor?.core.doc() === source);
   };
   const hover = (pos: number) => editor ? symbolHoverAt(ctx, doc.path, editor.core.text(), positionAt(editor, pos)) : Promise.resolve(null);
   if (!sheet) return { attach: (t) => { editor = t; }, complete, hover };
@@ -532,6 +548,20 @@ export const mountLsp = (ctx: Ctx) => {
     }
   });
   ctx.editorPlugins.push(pluginFor);
+  // the sheet windows start no client: this one answers for them, about the text the main window has (docs/adr/0196 LSP)
+  if (ctx.view) ctx.view.sheetLsp = {
+    answer: async (q) => {
+      const project = allDocs(ctx.store.get()).find((d) => d.path === q.path)?.project ?? null;
+      if (!assisted(q.path, q.kind, project) || q.pos < 0 || q.pos > q.text.length) return null;
+      if (q.op === "hover") {
+        const line = textOf(q.text).lineAt(q.pos);
+        return symbolHoverAt(ctx, q.path, q.text, { line: line.number - 1, character: q.pos - line.from });
+      }
+      const at = () => allDocs(ctx.store.get()).find((d) => d.path === q.path)?.text;
+      return completeAt(ctx, q.path, q.kind, textOf(q.text), q.pos, q.explicit, () => at() === q.text);
+    },
+    diagnostics: (path, text) => (synced.get(path)?.text === text ? toDiagnostics(text, diagnostics.get(path) ?? []) : null),
+  };
   ctx.prepareRename = async (from, to, c) => {
     const project = c.projects.find((p) => from === p || from.startsWith(`${p}/`));
     if (!project) return null;

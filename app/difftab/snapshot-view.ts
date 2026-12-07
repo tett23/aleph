@@ -1,16 +1,32 @@
 import type { Ctx } from "../ctx.ts";
-import { compareLines, markAtLine } from "../diff.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
 import { rel } from "../path.ts";
 import { allDocs, type State } from "../store.ts";
-import { snapshotDiff, type SheetSnapshot } from "./snapshot.ts";
+import { reloadedSnapshot, snapshotDiff, type SheetSnapshot } from "./snapshot.ts";
 import { diffLineHtml } from "./text.ts";
 import { mountDiffFrame } from "./frame.ts";
 
 export const activeSnapshot = (s: State) => s.panes.flatMap((p) => p.tabs).find((t) => t.diff)?.snapshot;
 
-export const drawSnapshot = (ctx: Pick<Ctx, "store" | "editors" | "baseText">, head: HTMLElement, body: HTMLElement, snapshot: SheetSnapshot, onRequest: (message: unknown) => void = () => {}) => {
+export const SNAPSHOT_CLOSED = "対象のエディタが閉じているため、差分を再読み込みできません。";
+export const SNAPSHOT_NO_BASE = "比較元を取得できません。";
+
+/** What the snapshot's head does, given by the window that draws it (the main window, or a tab window of docs/adr/0196). */
+export type SnapshotActions = {
+  /** Why the snapshot cannot be read again now, before anything is read; null when it can. */
+  closed?: () => string | null;
+  /** The sheet's text and its base read again, or why they cannot be. */
+  source: () => Promise<{ base: string | null; text: string } | string>;
+  /** Whether the snapshot drawn is still the one shown. */
+  current: () => boolean;
+  replace: (next: SheetSnapshot) => void;
+  /** "ワークスペース全体の差分". */
+  workspace: () => void;
+};
+
+/** Draws a snapshot's diff and its head, whose buttons act through `actions`. */
+export const drawSnapshotView = (head: HTMLElement, body: HTMLElement, snapshot: SheetSnapshot, actions: SnapshotActions, onRequest: (message: unknown) => void = () => {}) => {
   const { path, workspace } = snapshot;
   const name = workspace ? rel(workspace, path) : path;
   const timing = snapshot.reloaded ? "再読み込み時点" : "クリック時点";
@@ -39,27 +55,35 @@ export const drawSnapshot = (ctx: Pick<Ctx, "store" | "editors" | "baseText">, h
     note.textContent = message;
     note.hidden = !message;
   };
-  head.querySelector<HTMLButtonElement>("[data-snapshot-workspace]")!.onclick = () => ctx.store.dispatch({ type: "showDiff" });
+  head.querySelector<HTMLButtonElement>("[data-snapshot-workspace]")!.onclick = () => actions.workspace();
   head.querySelector<HTMLButtonElement>("[data-snapshot-reload]")!.onclick = async () => {
     const mine = ++request;
-    const editor = ctx.editors.get(path);
-    const doc = allDocs(ctx.store.get()).find((d) => d.path === path);
-    const closed = () => showNote("対象のエディタが閉じているため、差分を再読み込みできません。");
-    if (!editor || !doc) return closed();
+    const closed = actions.closed?.();
+    if (closed) return showNote(closed);
     showNote("比較元を読み込み中…");
-    const base = await ctx.baseText(doc).catch(() => false as const);
-    if (!note.isConnected || head.closest<HTMLElement>(".tabview")?.hidden || mine !== request || activeSnapshot(ctx.store.get()) !== snapshot) return;
-    if (ctx.editors.get(path) !== editor) return closed();
-    if (base === false) return showNote("比較元を取得できません。");
-    const text = editor.text();
-    const comparison = compareLines(base, text);
-    const selected = markAtLine(comparison, snapshot.line);
-    const line = selected.length ? snapshot.line : [...comparison.byLine.keys()].reduce((nearest, candidate) =>
-      Math.abs(candidate - snapshot.line) < Math.abs(nearest - snapshot.line) ? candidate : nearest, Infinity);
-    const next: SheetSnapshot = {
-      ...snapshot, base, text, reloaded: true, runs: comparison.runs,
-      selected: markAtLine(comparison, line), line: Number.isFinite(line) ? line : snapshot.line,
-    };
-    ctx.store.dispatch({ type: "replaceDiffSnapshot", previous: snapshot, snapshot: next });
+    const read = await actions.source().catch(() => SNAPSHOT_NO_BASE);
+    if (!note.isConnected || head.closest<HTMLElement>(".tabview")?.hidden || mine !== request || !actions.current()) return;
+    if (typeof read === "string") return showNote(read);
+    actions.replace(reloadedSnapshot(snapshot, read.base, read.text));
   };
+};
+
+/** The snapshot in the main window's diff tab: read again from the sheet's editor, replaced in the store. */
+export const drawSnapshot = (ctx: Pick<Ctx, "store" | "editors" | "baseText">, head: HTMLElement, body: HTMLElement, snapshot: SheetSnapshot, onRequest: (message: unknown) => void = () => {}) => {
+  const { path } = snapshot;
+  drawSnapshotView(head, body, snapshot, {
+    closed: () => (ctx.editors.get(path) && allDocs(ctx.store.get()).some((d) => d.path === path) ? null : SNAPSHOT_CLOSED),
+    source: async () => {
+      const editor = ctx.editors.get(path);
+      const doc = allDocs(ctx.store.get()).find((d) => d.path === path);
+      if (!editor || !doc) return SNAPSHOT_CLOSED;
+      const base = await ctx.baseText(doc).catch(() => false as const);
+      if (ctx.editors.get(path) !== editor) return SNAPSHOT_CLOSED;
+      if (base === false) return SNAPSHOT_NO_BASE;
+      return { base, text: editor.text() };
+    },
+    current: () => activeSnapshot(ctx.store.get()) === snapshot,
+    replace: (next) => ctx.store.dispatch({ type: "replaceDiffSnapshot", previous: snapshot, snapshot: next }),
+    workspace: () => ctx.store.dispatch({ type: "showDiff" }),
+  }, onRequest);
 };

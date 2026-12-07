@@ -1,5 +1,6 @@
 // The messages between the main window and a sheet window (docs/adr/0196 メッセージ). No DOM and no Tauri here.
 import type { At } from "./ctx.ts";
+import type { CompletionItem, Diag } from "./ed/editor.ts";
 import type { Batch, ToSheet } from "./sheet-sync.ts";
 import type { Grid } from "./store.ts";
 
@@ -16,7 +17,8 @@ export type Gen = number;
 /** From the main window to a sheet window, on `aleph:tab:<token>:sheet`. */
 export type ToWindow =
   /** The sheets, the one in front, the caret and the writing mode: when moved, and when the window asks again. Each sheet's version is 0. */
-  | { kind: "init"; gen: Gen; docs: WindowDoc[]; focus: number; caret: At | null; vertical: boolean }
+  /** `dpi` is the setting (0 for automatic), for the PDFs, which are drawn with their project folder. */
+  | { kind: "init"; gen: Gen; docs: WindowDoc[]; focus: number; caret: At | null; vertical: boolean; dpi: number }
   /** A change of one sheet with its version, or a refusal. */
   | { kind: "sync"; gen: Gen; path: string; msg: ToSheet }
   | { kind: "renamed"; from: string; to: string }
@@ -29,7 +31,11 @@ export type ToWindow =
   /** The registration with a reloaded main window was taken. */
   | { kind: "registered"; gen: Gen }
   | { kind: "quitting" }
-  | { kind: "quitCancelled" };
+  | { kind: "quitCancelled" }
+  /** A moved sheet's diagnostics, placed for its text at `version`. */
+  | { kind: "diagnostics"; gen: Gen; path: string; version: number; list: Diag[] }
+  /** The answer of the main window's LSP client to a completion or a hover the window asked for. */
+  | { kind: "lsp"; id: number; answer: LspAnswer };
 
 /** A sheet's text as the window sends it whole (registering again, answering before the main window closes). */
 export type WindowText = { path: string; text: string };
@@ -48,7 +54,17 @@ export type ToMain =
   /** Registering again with a reloaded main window: the texts shown, and the generation that begins. */
   | { kind: "register"; gen: Gen; docs: WindowText[]; focus: number }
   /** The texts shown, before the main window closes, and the generation that begins. */
-  | { kind: "quitAnswer"; gen: Gen; docs: WindowText[] };
+  | { kind: "quitAnswer"; gen: Gen; docs: WindowText[] }
+  /** Completion or hover at `pos` of the sheet's text at `version`, asked of the main window's LSP client. */
+  | { kind: "lsp"; id: number; gen: Gen; path: string; version: number; op: LspOp; pos: number; explicit: boolean };
+
+/** What a sheet window asks of the main window's LSP client (docs/adr/0196 LSP). */
+export type LspOp = "complete" | "hover";
+export type Completion = { from: number; items: CompletionItem[] };
+/** A completion, a hover's text, or nothing. */
+export type LspAnswer = Completion | string | null;
+/** A question to the main window's LSP client, about the text the main window has. */
+export type LspQuery = { path: string; kind: string; text: string; op: LspOp; pos: number; explicit: boolean };
 
 export const sheetEvent = (token: string, to: "main" | "sheet") => `aleph:tab:${token}:${to}`;
 export const sheetLabel = (token: string) => `sheet-${token}`;
