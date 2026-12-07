@@ -178,7 +178,37 @@ const GOLEM: [&str; 9] = [
 ];
 const SHEM: [&str; 2] = ["render", "--version"];
 
-/// Whether the first argument is a subcommand Aleph uses with that program.
+/// A Golem diagnostic code, `^G[0-9]{5}$` (docs/adr/0190).
+fn golem_code(s: &str) -> bool {
+    s.len() == 6 && s.starts_with('G') && s[1..].bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A word that starts with `[a-z0-9]` and goes on with `[a-z0-9]` or one of `more`.
+fn plugin_word(s: &str, more: &[u8]) -> bool {
+    let plain = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    s.as_bytes()
+        .split_first()
+        .is_some_and(|(h, t)| plain(h) && t.iter().all(|b| plain(b) || more.contains(b)))
+}
+
+/// A plugin's diagnostic code, `^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$` (docs/adr/0190).
+fn plugin_code(s: &str) -> bool {
+    s.split_once('/')
+        .is_some_and(|(p, c)| plugin_word(p, b"_-") && plugin_word(c, b"_.-"))
+}
+
+/// `golem explain` takes exactly one diagnostic code (docs/adr/0190, I4).
+fn explain_args(rest: &[String]) -> Result<(), String> {
+    match rest {
+        [code] if golem_code(code) || plugin_code(code) => Ok(()),
+        [code] => Err(format!("golem explain に渡せない診断のコードです：{code}")),
+        [] => Err("golem explain に診断のコードがありません".into()),
+        _ => Err("golem explain に渡せる診断のコードは一つだけです".into()),
+    }
+}
+
+/// Whether the first argument is a subcommand Aleph uses with that program;
+/// for `golem explain`, also the rest (docs/adr/0190).
 pub fn allowed(program: &str, args: &[String]) -> Result<(), String> {
     let list: &[&str] = match program {
         "golem" => &GOLEM,
@@ -186,6 +216,7 @@ pub fn allowed(program: &str, args: &[String]) -> Result<(), String> {
         _ => &[],
     };
     match args.first() {
+        Some(a) if program == "golem" && a == "explain" => explain_args(&args[1..]),
         Some(a) if list.contains(&a.as_str()) => Ok(()),
         Some(a) => Err(format!("{program} の {a} は Aleph から使えません")),
         None => Err(format!("{program} のサブコマンドがありません")),
@@ -520,6 +551,40 @@ mod tests {
         assert!(allowed("golem", &args(&["serve"])).is_err());
         assert!(allowed("golem", &args(&[])).is_err());
         assert!(allowed("sh", &args(&["-c"])).is_err());
+    }
+
+    #[test]
+    fn adr0190_i4_golem_explain_takes_one_diagnostic_code() {
+        for code in ["G01001", "G99999", "myplug/foo", "my-plug_2/foo.bar-baz_1"] {
+            assert!(
+                allowed("golem", &args(&["explain", code])).is_ok(),
+                "{code}"
+            );
+        }
+    }
+
+    #[test]
+    fn adr0190_i4_golem_explain_refuses_anything_else() {
+        let refused: [&[&str]; 14] = [
+            &["explain"],
+            &["explain", "--help"],
+            &["explain", "G01001", "G01002"],
+            &["explain", ""],
+            &["explain", "G0100"],
+            &["explain", "G010011"],
+            &["explain", "g01001"],
+            &["explain", "G0100a"],
+            &["explain", "Myplug/foo"],
+            &["explain", "-plug/foo"],
+            &["explain", "plug/.foo"],
+            &["explain", "plug/foo/bar"],
+            &["explain", "plug/"],
+            &["explain", "/foo"],
+        ];
+        for a in refused {
+            assert!(allowed("golem", &args(a)).is_err(), "{a:?}");
+        }
+        assert!(allowed("shem", &args(&["explain", "G01001"])).is_err());
     }
 
     #[test]
