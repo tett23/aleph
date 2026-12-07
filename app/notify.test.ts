@@ -355,3 +355,12 @@ test("ADR 0106 I5: a delayed grouped occurrence keeps the newest message and tim
     { message: "newer", at: 200, level: "info", repeats: 2 },
   ]);
 });
+
+test("ADR 0185 I4: a silent notification goes into the history only, never on the screen", () => {
+  const c = fakeClock();
+  const n = createNotifications(c.clock);
+  n.notify({ message: "nested", level: "warning", silent: true });
+  assert.deepEqual(shownMessages(n), []);
+  assert.deepEqual(n.history().map((x) => [x.message, x.level, x.live]), [["nested", "warning", false]]);
+  assert.equal(n.unseen().count, 1);
+});

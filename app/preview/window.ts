@@ -104,7 +104,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     if (!ready) return void updates.select(target, generation);
     void updates.request(target, generation, async () => {
       if (problem !== undefined) throw new Error(problem);
-      const content = await preparePages(body, pages!.pngs, () => zoom);
+      const content = await preparePages(body, pages!.pngs, () => zoom, pages!);
       return {
         ...content,
         mount: () => {

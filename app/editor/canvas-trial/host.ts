@@ -204,6 +204,22 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
     applySymbolChanges,
+    // the formatting toolbar's edits (docs/adr/0191): one external edit, one step of the engine's undo
+    format: {
+      text: () => mounted?.text() ?? text,
+      selection: () => {
+        const s = mounted?.selection() ?? { anchor: 0, head: 0 };
+        return { from: Math.min(s.anchor, s.head), to: Math.max(s.anchor, s.head) };
+      },
+      replace(edit, select) {
+        if (!mounted || mounted.composing()) return false;
+        mounted.applyEdit(edit, mounted.revision());
+        mounted.select(select.anchor, select.head);
+        return true;
+      },
+      undo: () => void mounted?.undo(),
+      focus: () => editor.focus(),
+    },
     revision: () => mounted?.revision(),
     selection() {
       if (!mounted) return null;
