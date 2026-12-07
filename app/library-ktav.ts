@@ -66,6 +66,31 @@ export function createCatalogSpecimenLoader(fetch: (id: string) => Promise<Speci
   };
 }
 
+// The detail specimen waits for typing and IME conversion to settle (ADR 0166).
+export const catalogSampleDelayMs = 1000;
+
+type SampleView = { draw(text: string): unknown; cancel(): void };
+
+export function bindSampleInput(input: HTMLTextAreaElement, view: SampleView, edited: (text: string) => void) {
+  let composing = false;
+  const changed = () => {
+    edited(input.value);
+    view.draw(input.value);
+  };
+  // WebKit has no oncomposition* handler properties, so listen for the events.
+  input.addEventListener("compositionstart", () => {
+    composing = true;
+    view.cancel();
+  });
+  input.addEventListener("compositionend", () => {
+    composing = false;
+    changed();
+  });
+  input.addEventListener("input", event => {
+    if (!composing && !(event as InputEvent).isComposing) changed();
+  });
+}
+
 type CatalogActions = {
   search: ReturnType<typeof ktavSearch>;
   update: () => Promise<string>;
@@ -154,13 +179,19 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     const preview = detail.querySelector<HTMLElement>("[data-ktav-preview]")!;
     const status = detail.querySelector<HTMLElement>("[data-ktav-render-status]")!;
     input.value = sampleText;
-    const mounted = mountSofelSpecimen(preview, status, frame.path, 24, frame.face);
+    // ADR 0166 changes only the 検索 detail; 取り込み keeps the shared 120 ms wait.
+    const mounted = mountSofelSpecimen(preview, status, frame.path, 24, frame.face,
+      searchView ? {delayMs: catalogSampleDelayMs, keepPrevious: true} : {});
     renderer = mounted;
-    input.oninput = () => {
-      sampleText = input.value;
-      mounted.draw(sampleText, "en");
-    };
-    mounted.draw(sampleText, "en");
+    if (searchView) {
+      bindSampleInput(input, {draw: text => mounted.draw(text, "en"), cancel: mounted.cancel}, text => { sampleText = text; });
+    } else {
+      input.oninput = () => {
+        sampleText = input.value;
+        mounted.draw(sampleText, "en");
+      };
+    }
+    mounted.draw(sampleText, "en", searchView);
   }
 
   function render(source: KtavSource, available: boolean) {
