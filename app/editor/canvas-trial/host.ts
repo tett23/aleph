@@ -1,7 +1,8 @@
 import type { At, Ctx } from "../../ctx.ts";
 import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
 import type { Diagnostic } from "../../diag/parse.ts";
-import { compareLines } from "../../diff.ts";
+import { carryLineKeys, carryRanges } from "../../carry.ts";
+import { compareLines, type LineMark } from "../../diff.ts";
 import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
@@ -22,7 +23,7 @@ import { checkTypography } from "./typography-probe.ts";
 import { drawDecorations } from "./decorations.ts";
 import { attachGutter } from "../canvas-gutter/gutter.ts";
 import { changeKey, changeSnapshot, diagnosticKey, readKey } from "./gutter-marks.ts";
-import { loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
+import { canvasEditorMarkup, loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
 const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
 import "./trial.css";
 
@@ -66,7 +67,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const root = document.createElement("div");
   const code = doc.kind === "emet";
   root.className = "ed canvas-trial" + (code ? " code emet" : "");
-  root.innerHTML = '<div class="scroller"><div class="spacer"></div><canvas aria-hidden="true"></canvas></div><div class="canvas-decorations"></div><textarea aria-label="本文" autocomplete="off" spellcheck="false"></textarea>';
+  root.innerHTML = canvasEditorMarkup;
   parent.append(root);
   const layer = root.querySelector<HTMLElement>(".canvas-decorations")!;
   const canvas = root.querySelector("canvas")!;
@@ -84,7 +85,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let timer = 0;
   let semantic: TokenRange[] | undefined;
   const updateSemantic = () => {
-    semantic = semanticTokensFor(doc.path, text);
+    // Keep the carried tokens until the server's tokens for this text arrive (docs/adr/0183).
+    semantic = semanticTokensFor(doc.path, text) ?? semantic;
     root.dataset.semanticTokens = String(semantic?.length ?? 0);
     mounted?.repaintText();
   };
@@ -93,6 +95,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   });
   let lint = new Map<number, Diagnostic[]>();
   let comparison: { base: string | null; text: string; result: ReturnType<typeof compareLines> } | undefined;
+  // The gutter marks drawn, shifted along with edits until a new comparison replaces them (docs/adr/0183).
+  let marks = new Map<number, LineMark>();
 
   const typography = (): Typography => {
     const fontSize = code ? ctx.config.codeFontSize : ctx.config.fontSize;
@@ -172,7 +176,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       selected: picked, current,
       replace: (insert) => {
         mounted?.focus();
-        mounted?.applyEdit({ from, to, insert: insert.replace(/\r\n?/g, "\n") }, snapshot.revision);
+        mounted?.applyEdit({ from, to, insert: insert.replace(/\r\n?/g, "\n") }, snapshot.revision, true);
       },
       selectAll: () => { mounted?.focus(); mounted?.select(0, snapshot.text.length); },
     });
@@ -224,12 +228,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (next === text) return;
     diagnosticPopup.close();
     diffPopup.close();
+    const previous = text;
     text = next;
     documentText = textOf(next);
     highlighter.reset();
-    semantic = undefined;
+    semantic = semantic && carryRanges(semantic, previous, next);
     comparison = undefined;
-    lint = new Map();
+    marks = carryLineKeys(marks, previous, next);
+    lint = carryLineKeys(lint, previous, next, 1);
     clearTimeout(timer);
     timer = window.setTimeout(() => { void editor.refreshMarks(); updateLint(); }, 400);
   }
@@ -239,6 +245,22 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
     applySymbolChanges,
+    // the formatting toolbar's edits (docs/adr/0191): one external edit, one step of the engine's undo
+    format: {
+      text: () => mounted?.text() ?? text,
+      selection: () => {
+        const s = mounted?.selection() ?? { anchor: 0, head: 0 };
+        return { from: Math.min(s.anchor, s.head), to: Math.max(s.anchor, s.head) };
+      },
+      replace(edit, select) {
+        if (!mounted || mounted.composing()) return false;
+        mounted.applyEdit(edit, mounted.revision());
+        mounted.select(select.anchor, select.head);
+        return true;
+      },
+      undo: () => void mounted?.undo(),
+      focus: () => editor.focus(),
+    },
     revision: () => mounted?.revision(),
     fromOutside(next) {
       if (!mounted || mounted.composing() || next === mounted.text()) return;
@@ -261,10 +283,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setWidth(chars) { width = chars; mounted?.setTypography(typography()); },
     setInvisibles: () => {},
     refreshMarks: async (reset = false, forget = false) => {
-      if (forget) { comparison = undefined; source.invalidate(); diffPopup.close(); }
+      if (forget) { comparison = undefined; marks = new Map(); source.invalidate(); diffPopup.close(); }
       const base = await source.get(reset)();
       if (base === undefined || signal.aborted) return;
       comparison = base === false ? undefined : { base, text, result: compareLines(base, text) };
+      marks = comparison?.result.marks ?? new Map();
       mounted?.repaint();
     },
     closeDiffHover: diffPopup.close,
@@ -324,7 +347,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          comparison?.result.marks ?? new Map(), lint, gutter);
+          marks, lint, gutter);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);

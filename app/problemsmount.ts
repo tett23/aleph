@@ -3,6 +3,8 @@
 // check, lint and preflight, grouped by file; the notifications tab with their history
 // (docs/adr/0064); the build log tab after a build (docs/adr/0069); and the assistant's tab
 // (docs/adr/0081), whose element is kept across redraws so its field keeps what is typed.
+// A problem with a code opens to its `golem explain` (docs/adr/0190).
+import { api } from "./api.ts";
 import { assistantTab, assistantView } from "./assistant/mount.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
@@ -10,6 +12,8 @@ import { golemResults } from "./diag/mount.ts";
 import { renderBuildLog } from "./buildlog.ts";
 import { buildLogs, buildProblems } from "./projectbuildmount.ts";
 import { esc } from "./esc.ts";
+import { markdownHtml } from "./md.ts";
+import { explainer, keptOpen, problemRows, toggleOpen, type ProblemRow } from "./problem-explain.ts";
 import { icon } from "./icons.ts";
 import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
@@ -55,12 +59,24 @@ const countsHtml = (c: ReturnType<typeof countProblems>, filter: Filter) =>
     `<span class="pc sev-${sev}${filter === sev ? " on" : ""}" data-sev="${sev}" title="${filter === sev ? "絞りこみを外す" : `${name}だけを出す`}">${icon(ic, 12)}${c[key]}</span>`,
   ).join("");
 
-const rowHtml = (x: Problem, g: number, i: number) => {
+const LOADING = "説明を読み込んでいます…";
+
+const toggleHtml = (r: ProblemRow) =>
+  r.toggle === null ? "" : `<span class="ptoggle" data-toggle role="button" aria-expanded="${r.toggle === "open"}" title="${r.toggle === "open" ? "説明を閉じる" : "説明を開く"}">${r.toggle === "open" ? "▾" : "▸"}</span>`;
+
+const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null) => {
+  const x = r.problem;
   const open = x.line === null ? "診断のファイルを開く" : "診断の位置へ移動";
-  return `<div class="pr sev-${x.severity}" data-g="${g}" data-i="${i}" title="${problemSeverityLabel[x.severity]}">${icon(SEV[x.severity], 13)}<span class="msg">${esc(x.message)}</span><small>${esc(
+  return `<div class="pr sev-${x.severity}" data-g="${g}" data-i="${i}" title="${problemSeverityLabel[x.severity]}">${toggleHtml(r)}${icon(SEV[x.severity], 13)}<span class="msg">${esc(x.message)}</span><small>${esc(
     [x.source, x.code].filter(Boolean).join(" "),
-  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${x.file ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>`;
+  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${x.file ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
+    r.explain ? `<div class="pexp" data-explain>${explanation ?? `<div class="pexp-loading">${LOADING}</div>`}</div>` : ""
+  }`;
 };
+
+/** The Golem reload's: every kept explanation dropped (docs/adr/0190). */
+const reloads = new Set<() => void>();
+export const forgetExplanations = () => reloads.forEach((f) => f());
 
 const time = (at: number) => new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -75,6 +91,39 @@ export const mountBottomPanel = (ctx: Ctx) => {
   const shown = () => uiState().get(SHOW, false);
   let buildSelected = false;
   let filter: Filter = null;
+  // the open rows by problemKey, and what is drawn under each: null while golem explains
+  let opened = new Set<string>();
+  const drawn = new Map<string, { html: string | null }>();
+  const golem = explainer({
+    info: () => api.toolInfo("golem"),
+    run: (code) => {
+      const s = ctx.store.get();
+      return api.tool("golem", focused(s)?.project ?? s.workspace ?? "", ["explain", code]);
+    },
+  });
+  const explain = (key: string, code: string) => {
+    const slot = { html: null as string | null };
+    drawn.set(key, slot);
+    void golem
+      .explain(code)
+      .then((r) => (r.ok ? markdownHtml(r.text) : `<div class="pexp-err">${esc(r.text)}</div>`))
+      .catch((e: unknown) => `<div class="pexp-err">${esc(e instanceof Error ? e.message : String(e))}</div>`)
+      .then((html) => {
+        if (drawn.get(key) !== slot) return;
+        slot.html = html;
+        if (shown()) ctx.refresh(["bottomPanel"]);
+      });
+  };
+  reloads.add(() => {
+    golem.clear();
+    drawn.clear();
+    if (shown()) ctx.refresh(["bottomPanel"]);
+  });
+  const explanation = (r: ProblemRow) => {
+    if (!r.explain) return null;
+    if (!drawn.has(r.key)) explain(r.key, r.problem.code);
+    return drawn.get(r.key)?.html ?? null;
+  };
   const tab = (): Tab => {
     if (buildSelected) return "build-log";
     const kept = uiState().get<string>(TAB, "problems");
@@ -99,6 +148,9 @@ export const mountBottomPanel = (ctx: Ctx) => {
     host.style.height = `${panelHeight(uiState().get(HEIGHT, DEFAULT_HEIGHT), column())}px`;
     const s = ctx.store.get();
     const list = allProblems(ctx);
+    // a redraw keeps the open rows whose diagnostic is still there (A2)
+    opened = keptOpen(opened, list);
+    for (const k of drawn.keys()) if (!opened.has(k)) drawn.delete(k);
     const groups = groupProblems(list, focused(s)?.path ?? null, s.workspace);
     // the list shows the filter's severity only; the counts above stay those of every diagnostic
     const shownGroups = filterGroups(groups, filter);
@@ -117,20 +169,22 @@ export const mountBottomPanel = (ctx: Ctx) => {
       }<span class="iconbtn" data-close title="閉じる（⇧⌘M）">${icon("x", 13)}</span></div>`;
     // the assistant's element stays in place: only the head is drawn again
     const body = host.querySelector<HTMLElement>(".pbody2");
+    const scrolled = t === "problems" && body?.dataset.tab === "problems" ? body.scrollTop : 0;
     if (t === "assistant" && body?.firstElementChild === assistantView(ctx)) {
       host.querySelector(".phead2")!.outerHTML = head;
     } else host.innerHTML = `<div class="pgrip" data-grip></div>
       ${head}
-      <div class="pbody2${t === "assistant" ? " as-body" : ""}" tabindex="-1">${
+      <div class="pbody2${t === "assistant" ? " as-body" : ""}" data-tab="${t}" tabindex="-1">${
         t === "assistant" ? "" : t === "build-log" && log ? renderBuildLog(log) : t === "notifications"
           ? history.length
             ? history.map(noteRow).join("")
             : `<div class="empty">通知はありません</div>`
           : shownGroups.length
-            ? shownGroups.map((g, gi) => `<div class="pg"><div class="pf">${esc(g.label)}<small>${g.items.length}</small></div>${g.items.map((x, i) => rowHtml(x, gi, i)).join("")}</div>`).join("")
+            ? shownGroups.map((g, gi) => `<div class="pg"><div class="pf">${esc(g.label)}<small>${g.items.length}</small></div>${problemRows(g.items, opened).map((r, i) => rowHtml(r, gi, i, explanation(r))).join("")}</div>`).join("")
             : `<div class="empty">${emptyText(filter)}</div>`
       }</div>`;
     if (t === "assistant") host.querySelector(".pbody2")!.append(assistantView(ctx));
+    else if (scrolled) host.querySelector<HTMLElement>(".pbody2")!.scrollTop = scrolled;
 
     host.onmousedown = (e) => {
       if (e.button !== 0) return;
@@ -154,6 +208,16 @@ export const mountBottomPanel = (ctx: Ctx) => {
     host.onclick = (e) => {
       const t = e.target as HTMLElement;
       if (t.closest("[data-copy-problems]")) return void copyText(problemsCopyText(shownGroups));
+      // only the toggle opens and closes a row (I2)
+      const toggled = t.closest("[data-toggle]")?.closest<HTMLElement>("[data-g]");
+      if (toggled) {
+        const r = problemRows(shownGroups[Number(toggled.dataset.g)]?.items ?? [], opened)[Number(toggled.dataset.i)];
+        if (r?.toggle) {
+          opened = toggleOpen(opened, r.key);
+          ctx.refresh(["bottomPanel"]);
+        }
+        return;
+      }
       const row = t.closest("[data-problem-open]")?.closest<HTMLElement>("[data-g]");
       if (!row) return;
       const x = shownGroups[Number(row.dataset.g)]?.items[Number(row.dataset.i)];

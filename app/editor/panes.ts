@@ -22,6 +22,7 @@ import { revealItems, tabTarget } from "../reveal.ts";
 import { useCanvasTrial } from "./canvas-trial/availability.ts";
 import { bindEditorDoc } from "./binding.ts";
 import { dragScroll, edges, reveal, wheelAmount } from "./tabscroll.ts";
+import { formatToolbarHtml, mountFormatToolbar, showsFormatToolbar } from "./format-toolbar.ts";
 
 const tabKey = (t: Tab) => String(t.id);
 
@@ -44,6 +45,10 @@ type View = { el: HTMLElement; host: HTMLElement | null; editors: Map<string, Ed
 
 const SPLIT_KEY = "splitRatio";
 
+let redrawToolbars: (() => void) | undefined;
+/** Shows or hides the formatting toolbars again after the setting changed (docs/adr/0191). */
+export const refreshFormatToolbars = () => redrawToolbars?.();
+
 /** Closes a tab after saving its sheets with changes. */
 export const closeTab = async (ctx: Ctx, pane: number, index: number) => {
   const state = ctx.store.get();
@@ -55,6 +60,7 @@ export const closeTab = async (ctx: Ctx, pane: number, index: number) => {
 
 export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, index: number, scroller: HTMLElement | undefined) => Editor) => {
   let updateEditorRenderer: (() => void) | undefined;
+  const formatToolbar = mountFormatToolbar(ctx);
   ctx.view.editorArea = (el) => {
     const root = h(`<div class="panes"></div>`);
     el.append(root);
@@ -177,9 +183,10 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       // the tabs scroll in their bar; the ＋ stays outside it, at the right (docs/adr/0107)
       paneEls = s.panes.map((_, i) =>
         h(
-          `<div class="pane" data-pane="${i}"><div class="tabstrip"><div class="tabclip"><div class="tabbar"></div><div class="tfade l"></div><div class="tfade r"></div></div><span class="iconbtn tadd" data-tab-add title="新しいタブ">${icon("plus", 13)}</span></div><div class="ebody"></div></div>`,
+          `<div class="pane" data-pane="${i}"><div class="tabstrip"><div class="tabclip"><div class="tabbar"></div><div class="tfade l"></div><div class="tfade r"></div></div><span class="iconbtn tadd" data-tab-add title="新しいタブ">${icon("plus", 13)}</span></div><div class="format-toolbar" hidden></div><div class="ebody"></div></div>`,
         ),
       );
+      paneEls.forEach((p) => formatToolbar.wire(p.querySelector<HTMLElement>(".format-toolbar")!));
       paneEls.forEach((p) => watchBar(p.querySelector<HTMLElement>(".tabbar")!));
       paneEls.forEach((p, i) => {
         if (i > 0) root.append(h(`<div class="ediv" title="ドラッグして幅を変える"></div>`));
@@ -203,6 +210,15 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
           tabMarkup.set(bar, markup);
         }
         showActive(bar);
+        // the formatting toolbar, over a pane that shows Golem sheets (docs/adr/0191)
+        const fmt = pe.querySelector<HTMLElement>(".format-toolbar")!;
+        const shownTab = p.tabs[p.active];
+        fmt.hidden = !showsFormatToolbar(ctx.config.formatToolbar, shownTab);
+        const fmtMarkup = fmt.hidden || !shownTab ? "" : formatToolbarHtml(tabVertical(s, shownTab));
+        if (tabMarkup.get(fmt) !== fmtMarkup) {
+          fmt.innerHTML = fmtMarkup;
+          tabMarkup.set(fmt, fmtMarkup);
+        }
         const body = pe.querySelector<HTMLElement>(".ebody")!;
         body.querySelector(":scope > .welcome")?.remove();
         if (!p.tabs.length) body.insertAdjacentHTML("beforeend", welcome(s));
@@ -418,12 +434,17 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       for (const [path, caret] of carets) ctx.editors.get(path)?.goto(caret.line, caret.col, false);
     };
     draw(ctx.store.get(), null);
+    redrawToolbars = () => {
+      const state = ctx.store.get();
+      draw(state, state);
+    };
     const off = ctx.store.subscribe((s, prev) => {
       if (s.panes !== prev.panes || s.pane !== prev.pane || s.vertical !== prev.vertical || s.workspaces !== prev.workspaces) draw(s, prev);
     });
     return () => {
       off();
       updateEditorRenderer = undefined;
+      redrawToolbars = undefined;
       for (const key of [...views.keys()]) destroy(key);
       root.remove();
     };

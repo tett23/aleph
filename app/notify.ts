@@ -6,7 +6,8 @@ export type Level = "info" | "warning" | "error";
 export type Action = { label: string; run: () => void; primary?: boolean; keep?: boolean };
 /** How far some work has gone (docs/adr/0078): `value` from 0 to 1, and a count to show beside the bar. */
 export type ProgressOpts = { value: number; text: string };
-export type NotifyOpts = { message: string; level?: Level; sticky?: boolean; actions?: Action[]; key?: string; progress?: ProgressOpts };
+/** `silent`: into the history only, never on the screen (docs/adr/0185). */
+export type NotifyOpts = { message: string; level?: Level; sticky?: boolean; actions?: Action[]; key?: string; progress?: ProgressOpts; silent?: boolean };
 
 export type Note = {
   id: number;
@@ -216,7 +217,7 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
   });
 
   return {
-    notify: (o: NotifyOpts): Handle => handle(add(o, true)),
+    notify: (o: NotifyOpts): Handle => handle(add(o, !o.silent)),
     /** Into the history only (a notification another window showed). */
     record: (o: NotifyOpts): void => void add({ ...o, sticky: true, actions: [] }, false),
     receive,

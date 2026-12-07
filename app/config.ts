@@ -27,6 +27,8 @@ export type Config = {
   editorRenderer: EditorRenderer | null;
   lineHeight: number;
   showInvisibles: boolean;
+  /** The formatting toolbar above the panes of Golem sheets (docs/adr/0191). */
+  formatToolbar: boolean;
   showHiddenFiles: boolean;
   showGitignoredFiles: boolean;
   formatOnSave: boolean;
@@ -66,6 +68,7 @@ export const defaults = (): Config => ({
   editorRenderer: null,
   lineHeight: 1.75,
   showInvisibles: false,
+  formatToolbar: true,
   showHiddenFiles: false,
   showGitignoredFiles: true,
   formatOnSave: true,
@@ -123,6 +126,7 @@ export const normalize = (raw: unknown): Config => {
     editorRenderer: r.editorRenderer === "legacy" || r.editorRenderer === "canvas" ? r.editorRenderer : null,
     lineHeight: clamp(r.lineHeight, 1, 3, d.lineHeight),
     showInvisibles: bool(r.showInvisibles, d.showInvisibles),
+    formatToolbar: bool(r.formatToolbar, d.formatToolbar),
     showHiddenFiles: bool(r.showHiddenFiles, d.showHiddenFiles),
     showGitignoredFiles: bool(r.showGitignoredFiles, d.showGitignoredFiles),
     formatOnSave: bool(r.formatOnSave, d.formatOnSave),
