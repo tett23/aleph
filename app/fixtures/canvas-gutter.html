@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Canvas gutter</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  #host { position: absolute; left: 0; top: 0; width: 520px; height: 560px; }
+</style>
+<div id="host"></div>
+<pre id="result"></pre>
+<script>
+  window.addEventListener("error", ({ message }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: message }));
+  });
+  window.addEventListener("unhandledrejection", ({ reason }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: String(reason) }));
+  });
+</script>
+<script type="module" src="./canvas-gutter.ts"></script>

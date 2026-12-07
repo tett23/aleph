@@ -1,4 +1,5 @@
 import type { Ctx } from "../../ctx.ts";
+import type { GutterLayout } from "../canvas-gutter/gutter.ts";
 import { arrowMove } from "./navigation.ts";
 import type { mountCanvasEditor } from "./view.ts";
 
@@ -65,7 +66,11 @@ export function checkArrowKeys(root: HTMLElement, view: EditorView) {
   }
 }
 
-export async function checkGutter(ctx: Ctx, root: HTMLElement, view: EditorView, path: string) {
+type GutterProbe = { layout(): GutterLayout; find(key: string): { visual: DOMRect; hit: DOMRect } | null; keyAt(x: number, y: number): string | null };
+
+// The gutter is drawn in the canvas (docs/adr/0195), so the probe sends pointer
+// events to the canvas at points inside the hit regions.
+export async function checkGutter(ctx: Ctx, root: HTMLElement, view: EditorView, path: string, gutter: GutterProbe) {
   await render();
   await render();
   const selection = view.selection();
@@ -79,30 +84,41 @@ export async function checkGutter(ctx: Ctx, root: HTMLElement, view: EditorView,
   let diagnosticClick = false;
   let gitHover = false;
   let gitClick = false;
-  const point = (target: Element) => {
-    const at = target.getBoundingClientRect();
-    return { clientX: (at.left + at.right) / 2, clientY: (at.top + at.bottom) / 2, bubbles: true, cancelable: true, button: 0 };
+  const canvas = root.querySelector("canvas")!;
+  const red = getComputedStyle(root).getPropertyValue("--del").trim();
+  const keyOf = (kind: string, color?: string) => gutter.layout().marks
+    .find(({ mark }) => mark.key.startsWith(kind + ":") && (!color || mark.color === color))?.mark.key;
+  // A point in the hit region but off the drawn mark, along the line toward the text.
+  const point = (key: string) => {
+    const found = gutter.find(key);
+    if (!found) throw new Error("Gutter mark is gone: " + key);
+    const vertical = gutter.layout().vertical;
+    const clientX = vertical ? (found.hit.left + found.hit.right) / 2 : (found.visual.right + found.hit.right) / 2;
+    const clientY = vertical ? (found.visual.bottom + found.hit.bottom) / 2 : (found.hit.top + found.hit.bottom) / 2;
+    assert(gutter.keyAt(clientX, clientY) === key, "Gutter hit region: " + key);
+    assert(document.elementFromPoint(clientX, clientY) === canvas, "Gutter is drawn in the canvas");
+    return { clientX, clientY, bubbles: true, cancelable: true, button: 0 };
+  };
+  const fire = (key: string, ...types: string[]) => {
+    const at = point(key);
+    for (const type of types) canvas.dispatchEvent(type.startsWith("pointer") ? new PointerEvent(type, at) : new MouseEvent(type, at));
   };
   try {
-    const red = root.querySelector(".dg-error");
-    if (!red) throw new Error("Fixture has no red lint marker");
-    assert(document.elementFromPoint(point(red).clientX, point(red).clientY) === red, "Lint marker hit target");
-    red.dispatchEvent(new MouseEvent("mouseover", point(red)));
+    const lintKey = keyOf("diagnostic", red);
+    if (!lintKey) throw new Error("Fixture has no red lint marker");
+    fire(lintKey, "pointermove", "mousemove");
     await wait(850);
     diagnostics = document.querySelector(".canvas-diagnostic-hover .hover-diag.sev-error")?.textContent?.trim() ?? "";
     diagnosticHover = diagnostics.length > 0;
     escape();
-    const liveRed = root.querySelector(".dg-error")!;
-    liveRed.dispatchEvent(new MouseEvent("mousedown", point(liveRed)));
-    liveRed.dispatchEvent(new MouseEvent("click", point(liveRed)));
+    fire(lintKey, "pointerdown", "click");
     const clickedDetails = document.querySelector(".canvas-diagnostic-hover .hover-diag.sev-error")?.textContent?.trim() ?? "";
     diagnosticClick = diagnosticHover && clickedDetails === diagnostics;
     diagnostics += "/" + clickedDetails;
     escape();
-    const band = root.querySelector(".chg-mod");
+    const band = keyOf("change", getComputedStyle(root).getPropertyValue("--mod").trim());
     if (!band) throw new Error("Fixture has no Git change band");
-    assert(document.elementFromPoint(point(band).clientX, point(band).clientY) === band, "Git band hit target");
-    band.dispatchEvent(new MouseEvent("mousemove", point(band)));
+    fire(band, "pointermove", "mousemove");
     await wait(850);
     const popover = document.querySelector<HTMLElement>(".ed-diff-hover");
     hoverText = (popover?.style.visibility ?? "") + ":" + (popover?.textContent ?? "");
@@ -110,8 +126,7 @@ export async function checkGutter(ctx: Ctx, root: HTMLElement, view: EditorView,
       && !!popover.textContent?.includes("変更後");
     escape();
     if (!diffWasOpen) {
-      band.dispatchEvent(new MouseEvent("mousedown", point(band)));
-      band.dispatchEvent(new MouseEvent("click", point(band)));
+      fire(band, "pointerdown", "click");
       const opened = ctx.store.get().panes.flatMap((pane, p) => pane.tabs
         .flatMap((tab, i) => tab.diff && tab.snapshot?.path === path ? [{ p, i, tab }] : []))[0];
       gitClick = !!opened?.tab.snapshot?.selected.length;

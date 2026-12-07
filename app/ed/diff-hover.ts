@@ -82,17 +82,18 @@ const build = (snapshot: GutterSnapshot) => {
   return { hover, blocks, details };
 };
 
+type Located = { anchor: Rect; mark: Rect };
+
 // This controller never waits on Git. Only marks with a finished comparison
-// can start a dwell, and replacing the comparison cancels the dwell.
-export const attachDiffHover = (
-  content: HTMLElement,
+// can start a dwell, and replacing the comparison cancels the dwell. `locate`
+// gives the hit area and the drawn mark of a 0-based line, or null when the
+// mark is not shown.
+const createDiffHover = (
   snapshotAt: (line: number) => GutterSnapshot | null,
   open: (snapshot: GutterSnapshot) => void,
   suppressOtherHover: () => void,
-  options: { lineSelector?: string } = {},
+  locate: (line: number) => Located | null,
 ) => {
-  const lineSelector = options.lineSelector ?? ".ed-line";
-  const lineOf = (slot: HTMLElement) => Number(slot.closest<HTMLElement>(lineSelector)?.dataset.line) - 1;
   const lifecycle = new AbortController();
   const signal = lifecycle.signal;
   let timer = 0;
@@ -113,19 +114,18 @@ export const attachDiffHover = (
     anchor = null;
     layout = "";
   };
-  const slotAtLine = () => content.querySelector<HTMLElement>(`${lineSelector}[data-line="${line + 1}"] .chg-slot:has(.chg)`);
   const place = () => {
     if (!popup || !anchor) return;
-    const slot = slotAtLine();
-    if (!slot?.getClientRects().length) return close();
+    const located = locate(line);
+    if (!located) return close();
     const vv = window.visualViewport;
     const bounds = hoverBounds(vv
       ? { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height }
       : { left: 0, top: 0, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight });
     const { hover, blocks, details } = popup;
-    anchor = slot.getBoundingClientRect();
-    const mark = rectOf(slot);
-    const nextLayout = JSON.stringify([bounds, mark.x, mark.y, mark.width, mark.height, vv?.scale]);
+    anchor = located.anchor;
+    const mark = located.mark;
+    const nextLayout = JSON.stringify([bounds, mark.left, mark.top, mark.right - mark.left, mark.bottom - mark.top, vv?.scale]);
     if (layout !== nextLayout) {
       layout = nextLayout;
       hover.style.visibility = "hidden";
@@ -154,9 +154,9 @@ export const attachDiffHover = (
   };
   const show = (explicit = false) => {
     timer = 0;
-    const current = slotAtLine();
+    const current = locate(line);
     const snapshot = snapshotAt(line);
-    if (!current?.getClientRects().length || !snapshot || (!explicit && !contains(current.getBoundingClientRect(), point))) return close();
+    if (!current || !snapshot || (!explicit && !contains(current.anchor, point))) return close();
     popup = build(snapshot);
     popup.hover.addEventListener("mousedown", (e) => {
       if (e.target === popup?.details) e.preventDefault();
@@ -165,59 +165,45 @@ export const attachDiffHover = (
     document.body.append(popup.hover);
     place();
   };
-
-  document.addEventListener("mousemove", (e) => {
-    point = { x: e.clientX, y: e.clientY };
-    const slot = e.target instanceof Node && content.contains(e.target) ? markedSlot(e.target) : null;
-    const next = slot && !e.buttons ? lineOf(slot) : -1;
+  // `next` is the 0-based line of the mark under the pointer, or -1.
+  const move = (next: number, at: Point) => {
+    point = at;
     if (next >= 0 && snapshotAt(next)) {
       suppressOtherHover();
       if (next === line) return;
       close();
       line = next;
-      anchor = slot!.getBoundingClientRect();
+      anchor = locate(next)?.anchor ?? null;
       timer = window.setTimeout(() => show(), 300);
     } else if (line >= 0 && (!popup || !anchor || !withinBridge(anchor, popup.hover.getBoundingClientRect(), point))) close();
-  }, { signal, capture: true });
-  content.addEventListener("contextmenu", event => {
-    const slot = markedSlot(event.target);
-    if (!slot) return;
-    const targetLine = lineOf(slot);
+  };
+  const menu = (event: MouseEvent, element: HTMLElement, targetLine: number) => {
     const snapshot = snapshotAt(targetLine);
     if (!snapshot) return;
     close();
     suppressOtherHover();
-    showContextMenu(event, slot, [
+    showContextMenu(event, element, [
       { label: "変更内容を表示", run: () => {
-        if (!slot.isConnected) return;
+        if (!locate(targetLine)) return;
         close();
         line = targetLine;
         show(true);
       } },
-      { label: "差分タブで開く", run: () => { if (slot.isConnected) open(snapshot); } },
+      { label: "差分タブで開く", run: () => { if (locate(targetLine)) open(snapshot); } },
     ]);
-  }, { signal });
-  content.addEventListener("mousedown", (e) => {
-    const slot = markedSlot(e.target);
-    if (!slot || e.button !== 0 || !snapshotAt(lineOf(slot))) return;
-    e.preventDefault();
-    e.stopPropagation();
-  }, { signal, capture: true });
-  content.addEventListener("click", (e) => {
-    const slot = markedSlot(e.target);
-    const snapshot = slot && e.button === 0 && snapshotAt(lineOf(slot));
+  };
+  const press = (targetLine: number) => {
+    const snapshot = snapshotAt(targetLine);
     if (!snapshot) return;
-    e.preventDefault();
-    e.stopPropagation();
     close();
     open(snapshot);
-  }, { signal, capture: true });
-  document.addEventListener("scroll", (e) => {
-    if (anchor && e.target instanceof Element && e.target.contains(content)) {
-      const r = slotAtLine()?.getBoundingClientRect();
-      if (!r || r.x !== anchor.left || r.y !== anchor.top) close();
-    }
-  }, { signal, capture: true });
+  };
+  // Close when the mark moved under a still popup, as scrolling does.
+  const moved = () => {
+    if (!anchor) return;
+    const r = locate(line)?.anchor;
+    if (!r || r.left !== anchor.left || r.top !== anchor.top) close();
+  };
   document.addEventListener("mouseleave", close, { signal });
   window.addEventListener("blur", close, { signal });
   // The window's IME gate handles cancellation before it reaches this listener.
@@ -228,7 +214,79 @@ export const attachDiffHover = (
       e.stopImmediatePropagation();
     }
   }, { signal, capture: true });
-  return { close, destroy: () => { close(); lifecycle.abort(); } };
+  return { move, menu, press, moved, close, signal, destroy: () => { close(); lifecycle.abort(); } };
+};
+
+// The DOM gutter of the ordinary editor: the marks are `.chg` elements in rows.
+export const attachDiffHover = (
+  content: HTMLElement,
+  snapshotAt: (line: number) => GutterSnapshot | null,
+  open: (snapshot: GutterSnapshot) => void,
+  suppressOtherHover: () => void,
+  options: { lineSelector?: string } = {},
+) => {
+  const lineSelector = options.lineSelector ?? ".ed-line";
+  const lineOf = (slot: HTMLElement) => Number(slot.closest<HTMLElement>(lineSelector)?.dataset.line) - 1;
+  const locate = (line: number) => {
+    const slot = content.querySelector<HTMLElement>(`${lineSelector}[data-line="${line + 1}"] .chg-slot:has(.chg)`);
+    return slot?.getClientRects().length ? { anchor: slot.getBoundingClientRect(), mark: rectOf(slot) } : null;
+  };
+  const hover = createDiffHover(snapshotAt, open, suppressOtherHover, locate);
+  const { signal } = hover;
+
+  document.addEventListener("mousemove", (e) => {
+    const slot = e.target instanceof Node && content.contains(e.target) ? markedSlot(e.target) : null;
+    hover.move(slot && !e.buttons ? lineOf(slot) : -1, { x: e.clientX, y: e.clientY });
+  }, { signal, capture: true });
+  content.addEventListener("contextmenu", event => {
+    const slot = markedSlot(event.target);
+    if (slot) hover.menu(event, slot, lineOf(slot));
+  }, { signal });
+  content.addEventListener("mousedown", (e) => {
+    const slot = markedSlot(e.target);
+    if (!slot || e.button !== 0 || !snapshotAt(lineOf(slot))) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, { signal, capture: true });
+  content.addEventListener("click", (e) => {
+    const slot = markedSlot(e.target);
+    if (!slot || e.button !== 0 || !snapshotAt(lineOf(slot))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    hover.press(lineOf(slot));
+  }, { signal, capture: true });
+  document.addEventListener("scroll", (e) => {
+    if (e.target instanceof Element && e.target.contains(content)) hover.moved();
+  }, { signal, capture: true });
+  return { close: hover.close, destroy: hover.destroy };
+};
+
+/**
+ * The Canvas gutter (docs/adr/0195): the gutter tells which mark the pointer
+ * entered, left, pressed or opened a menu on; `locate` gives the hit area and
+ * the drawn mark of a 0-based line in screen coordinates.
+ */
+export const attachGutterDiffHover = (
+  snapshotAt: (line: number) => GutterSnapshot | null,
+  open: (snapshot: GutterSnapshot) => void,
+  suppressOtherHover: () => void,
+  locate: (line: number) => Located | null,
+) => {
+  const hover = createDiffHover(snapshotAt, open, suppressOtherHover, locate);
+  let hovered = -1;
+  // The gutter's pointermove runs before this mousemove, so `hovered` is current.
+  document.addEventListener("mousemove", (e) => {
+    hover.move(e.buttons ? -1 : hovered, { x: e.clientX, y: e.clientY });
+  }, { signal: hover.signal, capture: true });
+  return {
+    enter(line: number) { hovered = line; },
+    leave(line: number) { if (hovered === line) hovered = -1; },
+    press: hover.press,
+    menu: hover.menu,
+    moved: hover.moved,
+    close: hover.close,
+    destroy: hover.destroy,
+  };
 };
 
 export const isChangeMarker = (target: EventTarget | null) => markedSlot(target) !== null;
