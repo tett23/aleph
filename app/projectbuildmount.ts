@@ -151,8 +151,11 @@ export const mountProjectBuild = (ctx: Ctx) => {
     const open = [{ label: "下部パネルを開く", run: () => ctx.statusActions.problems?.(ctx) }];
     if (r.failed) {
       const reason = o.code === -1 ? r.items[0]?.message : undefined;
-      const actions = reason ? [{ label: "出力フォントを確認…", run: () => void reviewFonts(project) }, ...open] : open;
-      ctx.notify({ message: reason || "ビルドできませんでした。「下部パネルを開く」でビルドログを確かめてください", level: "error", sticky: true, actions, key: `build:${project}` });
+      if (reason) {
+        const actions = [{ label: "出力フォントを確認…", run: () => void reviewFonts(project) }, ...open];
+        ctx.notify({ message: reason, level: "error", sticky: true, actions, key: `build:${project}` });
+      }
+      else ctx.notify({ message: "ビルドできませんでした。「下部パネルを開く」でビルドログを確かめてください", level: "error", sticky: true, actions: open, key: `build:${project}` });
     }
     else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります。「下部パネルを開く」で問題を確かめて直してください`, level: "error", sticky: true, actions: open, key: `build:${project}` });
     else {
