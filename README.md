@@ -65,7 +65,9 @@ Select a font and type your own sample text to preview it. Sofel draws the sampl
 
 Open “検索” in the Library’s Fonts section and choose a search scope. Choose “すべて” to search across sources. Each result shows its source. [ADR 0181](docs/adr/0181-select-font-search-sources.md)
 
-Select a catalog result to download a font for preview. Edit the labeled sample field above the preview to see Sofel render your own text. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md) Choose Add to Shared Assets to copy it with its license. The Shared Assets font list shows fonts in the shared library. Drop font files and ZIP archives onto the drop area at the bottom of the Library or select them together in the file picker. The imported fonts appear under “取り込み”. A toast explains import failures and names the affected files when available.
+Select a catalog result and use the buttons beside the font name to download a preview or add the font to Shared Assets with its license. The font’s style, version, source, and license appear below its name. Edit the sample field above the Sofel preview to try your own text. The field expands and shrinks with the text and is always at least two lines high. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md), [ADR 0174](docs/adr/0174-compact-the-catalog-font-detail-header.md)
+
+The Shared Assets font list shows fonts in the shared library. Drop font files and ZIP archives onto the drop area at the bottom of the Library or select them together in the file picker. The imported fonts appear under “取り込み”. A toast explains import failures and names the affected files when available.
 
 Select an imported font under “取り込み” to preview it with Sofel in the details pane. Edit the sample text and switch fonts to compare them with the same text. [ADR 0180](docs/adr/0180-preview-imported-fonts.md)
 

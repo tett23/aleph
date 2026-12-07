@@ -125,16 +125,21 @@
 .ktav-font-results, .ktav-font-detail, .ktav-setup { min-width: 0; padding: 14px 18px; }
 .ktav-font-detail { border-left: 1px solid var(--border); background: var(--bg-2); overflow-wrap: anywhere; }
 .ktav-font-detail h3 { margin: 0; }
-.ktav-font-detail button { margin-right: 5px; }
+.ktav-font-detail-header { display: grid; gap: 5px; }
+.ktav-font-detail-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.ktav-font-detail-top > h3 { min-width: 0; }
+.ktav-font-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; max-width: 100%; }
+.ktav-font-detail-actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ktav-font-detail-metadata { display: flex; flex-wrap: wrap; gap: 3px 12px; list-style: none; color: var(--text-2); padding: 0; margin: 0; }
+.ktav-specimen-status { margin: 8px 0 0; }
 .ktav-catalog-specimen {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: 12px;
 }
-.ktav-catalog-specimen > button { justify-self: start; }
 .ktav-catalog-specimen-label { display: grid; gap: 4px; min-width: 0; }
-.resource-library .ktav-catalog-specimen textarea { box-sizing: border-box; padding: 8px 10px; line-height: 1.55; }
+.resource-library .ktav-catalog-specimen textarea { box-sizing: border-box; padding: 8px 10px; line-height: 1.55; resize: none; overflow: hidden; }
 .ktav-catalog-specimen > p { margin: 0; }
 .ktav-catalog-specimen .resource-library-sample { min-width: 0; margin: 0; padding: 10px; }
 .ktav-catalog-specimen .resource-library-sample:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
