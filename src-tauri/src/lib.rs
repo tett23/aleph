@@ -33,6 +33,7 @@ mod plugin_approval_tests;
 mod process;
 mod project_init;
 mod proofread_numbers;
+mod reload_menu;
 mod replace;
 mod resource_library;
 mod search;
@@ -2506,6 +2507,15 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Greys 画面を再読み込み out while there is no main window (docs/adr/0135).
+fn sync_reload_item(app: &AppHandle, main_exists: bool) {
+    if let Some(item) = app.try_state::<reload_menu::Item>() {
+        let _ = item
+            .0
+            .set_enabled(reload_menu::spec(cfg!(debug_assertions), main_exists).enabled);
+    }
+}
+
 /// The menu bar: the default items, with Quit going through `request_quit` and Close Window on ⇧⌘W.
 fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
@@ -2519,6 +2529,13 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         true,
         Some("CmdOrCtrl+Shift+W"),
     )?;
+    // 画面を再読み込み: in every build, on ⌘R only in the development build (docs/adr/0135)
+    let r = reload_menu::spec(
+        cfg!(debug_assertions),
+        app.get_webview_window("main").is_some(),
+    );
+    let reload = MenuItem::with_id(app, r.id, r.label, r.enabled, r.accelerator)?;
+    app.manage(reload_menu::Item(reload.clone()));
     let about = Submenu::with_items(
         app,
         "Aleph",
@@ -2556,6 +2573,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
             &P::minimize(app, None)?,
             &P::fullscreen(app, None)?,
             &P::separator(app)?,
+            &reload,
             &close,
         ],
     )?;
@@ -2675,6 +2693,11 @@ pub fn run_app() {
         .on_menu_event(|app, e| {
             if e.id() == "quit" {
                 request_quit(app)
+            } else if e.id() == reload_menu::ID {
+                // only the main window's page reloads; it saves first (docs/adr/0135)
+                if app.get_webview_window("main").is_some() {
+                    let _ = app.emit_to("main", reload_menu::EVENT, ());
+                }
             } else if e.id() == "open-library" {
                 let _ = app.emit_to("main", "aleph:library-open", ());
             } else if e.id() == "close_window" {
@@ -2693,6 +2716,10 @@ pub fn run_app() {
                 *c = config;
             }
             restore_window(app.handle());
+            sync_reload_item(
+                app.handle(),
+                app.handle().get_webview_window("main").is_some(),
+            );
             // llama-server stops at the first check sixty seconds after the last request (docs/adr/0176)
             let h = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -2729,6 +2756,9 @@ pub fn run_app() {
                 if let Ok(mut dropped) = kept.ktav_dropped.lock() {
                     dropped.remove(win.label());
                 };
+                if win.label() == "main" {
+                    sync_reload_item(win.app_handle(), false);
+                }
             }
             if matches!(
                 ev,

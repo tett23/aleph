@@ -48,6 +48,8 @@ Right-click a Golem document to add it to or remove it from the project chapters
 
 Right-click menus stay within the window, including when you open them near an edge. If the items do not all fit, scroll within the menu to reach the rest.
 
+If the screen of the main window goes wrong, choose “画面を再読み込み” (reload the screen) from the “ウインドウ” (Window) menu to reload it without quitting Aleph. Aleph asks before saving any unsaved edits, then reloads only the main window and reopens its tabs and the selected pane. The Library and other separate windows stay open. In a development build, ⌘R does the same. [ADR 0135](docs/adr/0135-reload-the-main-window.md)
+
 The ribbon at the left edge shows every item you can use in the normal text color, whether or not it is selected. The selected item also gets a gray background and a bar at the ribbon's edge. An item you cannot use is faint, is not highlighted under the pointer, and does nothing when you click it or press a key on it.
 The plot (“プロット”) can be used only when the project of the sheet you are working on, or of the open plot, has a `plot.csv` that Aleph can read. A `plot.csv` with only its header row counts. To start a plot, create `plot.csv` in the project's folder first. Point at a faint plot item to see why it is unavailable, such as a missing `plot.csv` or one that cannot be read. Aleph checks again when you switch projects or create, delete, or rename files, and once more just before opening the plot. The command palette and keyboard shortcuts follow the same rule.
 

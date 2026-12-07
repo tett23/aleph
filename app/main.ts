@@ -14,7 +14,7 @@ import { mountPlotFeature, startPlotWindow } from "./plot/mount.ts";
 import { mountVariants } from "./variants-panel.ts";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { Ctx } from "./ctx.ts";
-import { templateWorkspacePath, workspaceSettings, createStore, initialState, readPreviewMode, type State } from "./store.ts";
+import { allDocs, templateWorkspacePath, workspaceSettings, createStore, initialState, readPreviewMode, type State } from "./store.ts";
 import { confirmDialog, toast } from "./ui/dom.ts";
 import { notify, notifyError } from "./ui/notices.ts";
 import { finishWrite, mayWrite, mountWatch } from "./watchmount.ts";
@@ -63,6 +63,9 @@ import { currentBranch, mountGit } from "./gitpanel.ts";
 import { mountDiffTab } from "./difftab/mount.ts";
 import { rel } from "./path.ts";
 import { announceCrashRecovery } from "./crash-notice.ts";
+import { reloadMain } from "./reload-main.ts";
+import { modalDialog } from "./difftab/modal.ts";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 /** The parts of the state kept between launches, in config.json's `ui` (docs/adr/0004). */
 const KEPT = ["sidebarPanel", "showSidebar", "rightSidebarPanel", "showRightSidebar", "previewMode", "vertical", "expanded", "workspace"] as const;
@@ -226,6 +229,24 @@ const start = async () => {
   mountProjectBuild(ctx); // after lint and preflight: its status item sits right of them (docs/adr/0058)
   mountPreview(ctx);
   mountGit(ctx);
+  // the Window menu's 画面を再読み込み: save, write the kept tabs, then reload this page once (docs/adr/0135)
+  const reload = reloadMain({
+    dirty: () => allDocs(store.get()).some((d) => (ctx.editors.get(d.path)?.text() ?? d.text) !== d.saved),
+    ask: () => modalDialog(store, {
+      title: "画面を再読み込み",
+      message: ["保存していない変更があります。保存してから画面を再読み込みしますか。"],
+      buttons: [{ label: "キャンセル", value: false }, { label: "保存して再読み込み", value: true, primary: true }],
+      cancel: false,
+    }),
+    save: async () => void (await ctx.save()),
+    writeUi: async () => {
+      clearTimeout(uiTimer);
+      uiLast = JSON.stringify(config.ui);
+      await api.configSave(JSON.stringify(config, null, 2));
+    },
+    reload: () => location.reload(),
+  });
+  void getCurrentWebviewWindow().listen("aleph:reload", () => void reload());
   mountDiffTab(ctx);
   mountWatch(ctx);
   void mountFullscreenMark(getCurrentWindow(), document.documentElement).catch(() => {});
