@@ -42,6 +42,7 @@ Inside a project, New Sheet registers Golem documents as chapters.
 
 To reorder projects in the same folder, right-click a project and choose “一つ上へ” (move up) or “一つ下へ” (move down). Aleph remembers the order for each workspace.
 The file tree shows chapters in their actual folders. The settings can show hidden files or hide files matched by `.gitignore`.
+When you launch Aleph or switch workspaces, the window appears without waiting for the file tree. If reading the tree takes longer than half a second, the tree shows “読み込んでいます…” (loading). Rows show file names first and switch to the headings of Golem and Markdown documents as they are read. [ADR 0186](docs/adr/0186-open-large-workspaces-without-waiting.md)
 Right-click a Golem document to add it to or remove it from the project chapters. Selected Golem documents can be exported as one file in tree order.
 
 Right-click menus stay within the window, including when you open them near an edge. If the items do not all fit, scroll within the menu to reach the rest.

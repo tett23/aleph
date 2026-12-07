@@ -48,6 +48,8 @@ export const api = {
   configSave: (json: string) => invoke<void>("config_save", { json }),
   listTree: (root: string, options?: { showHidden: boolean; showIgnored: boolean }) => invoke<Entry[]>("list_tree", { root, showHidden: options?.showHidden ?? false, showIgnored: options?.showIgnored ?? true }),
   readText: (path: string) => invoke<string>("read_text", { path }),
+  /** The heading a row of the tree shows, read from the head of a gm or md sheet (docs/adr/0186). */
+  treeTitle: (path: string) => invoke<string | null>("tree_title", { path }),
   parseMarkdown: (text: string) => invoke<Block[]>("parse_markdown", { text }),
   parseMarkdownTable: (rows: string[]) => invoke<{ head: Inline[][]; body: Inline[][][]; aligns: ("left" | "center" | "right" | null)[] }>("parse_markdown_table", { rows }),
   countMarkdown: (text: string) => invoke<string[]>("count_markdown", { text }),
