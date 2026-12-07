@@ -1,6 +1,6 @@
 # ADR 0175: すべてのタブを別ウィンドウで開く
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"タブを切り離す","by":["docs/adr/0196-move-sheet-tabs-to-a-separate-window.md"]},{"part":"状態と操作を引き継ぐ","by":["docs/adr/0196-move-sheet-tabs-to-a-separate-window.md"]},{"part":"不変条件 I3","by":["docs/adr/0196-move-sheet-tabs-to-a-separate-window.md"]},{"part":"テスト設計","by":["docs/adr/0196-move-sheet-tabs-to-a-separate-window.md"]}]
 
 ## 文脈
 
