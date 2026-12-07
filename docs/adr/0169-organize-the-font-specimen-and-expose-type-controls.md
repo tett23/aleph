@@ -1,6 +1,6 @@
 # ADR 0169: ライブラリのフォント見本で OpenType の機能と可変軸を試せるようにする
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"機能","by":["docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md"]},{"part":"可変軸とスタイル","by":["docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md"]},{"part":"一覧を読めないとき","by":["docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md"]},{"part":"不変条件 I5 と境界の表","by":["docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md"]},{"part":"受けいれ条件","by":["docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md"]},{"part":"テスト設計","by":["docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md"]}]
 
 ## 文脈
 
