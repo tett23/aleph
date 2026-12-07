@@ -1,6 +1,6 @@
 # ADR 0185: コミットのとき、入れ子のリポジトリをステージせずに知らせる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

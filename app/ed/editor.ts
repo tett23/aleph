@@ -61,11 +61,23 @@ export type TextEditor = {
 /** The editing commands of an editor, by id, that the palette and the keys run (docs/adr/0182). */
 export type EditorCommands = Pick<TextEditor, "hasCommand" | "command">;
 
+/** What the formatting toolbar edits (docs/adr/0191): the text, the selection, one undoable replacement. */
+export type FormatTarget = {
+  text: () => string;
+  selection: () => { from: number; to: number };
+  /** Replaces a range as one undoable step and sets the selection; false when nothing changed. */
+  replace: (edit: { from: number; to: number; insert: string }, select: { anchor: number; head: number }) => boolean;
+  undo: () => void;
+  focus: () => void;
+};
+
 export type Editor = {
   /** The text editor, or null for views that are not text (PDF, images, the plot) and for the Canvas editor. */
   edit: TextEditor | null;
   /** The editing commands: the text editor's, or the Canvas editor's own (docs/adr/0182); none for views that are not text. */
   commands?: EditorCommands;
+  /** For an editor whose `edit` is null but whose text can be formatted (the Canvas editor, docs/adr/0191). */
+  format?: FormatTarget;
   text: () => string;
   setText: (text: string) => void;
   applySymbolChanges?: (changes: Change[]) => boolean;

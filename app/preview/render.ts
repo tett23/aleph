@@ -9,6 +9,7 @@ import { markdownHtml } from "../md.ts";
 import { ext } from "../path.ts";
 import { uiState } from "../uistate.ts";
 import { stripRemoteImages } from "./svgimages.ts";
+import { createPageLoader, estimateVisible } from "./page-loader.ts";
 import { createPreviewUpdates, limitPosition, positionOf, type PreviewTarget } from "./update.ts";
 
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", pdf: "application/pdf" };
@@ -141,20 +142,78 @@ const prepare = async (pane: HTMLElement, draw: (staging: HTMLElement) => void |
   }
 };
 
-export const preparePages = (pane: HTMLElement, paths: string[], zoom: () => number) =>
-  prepare(pane, (staging) => {
-    renderPageImages(staging, [], zoom());
-    surface(staging).innerHTML = paths.map((path, i) =>
-      `<figure class="page"><img data-src="${esc(path)}" alt=""><figcaption>${i + 1}</figcaption></figure>`,
-    ).join("");
-  }).then((content) => ({
-    ...content,
-    mount: () => {
-      const ready = content.mount();
-      surface(pane).style.setProperty("--zoom", String(zoom()));
-      return ready;
-    },
+/** The page's size in inches, which the frames take before their images (docs/adr/0187). */
+export type PageSize = { inches: number; height: number };
+
+/** The pages in view in each pane showing pages, as its IntersectionObserver last saw them. */
+const pagesInView = new WeakMap<HTMLElement, () => number[]>();
+
+export const PAGE_FAILED = "このページを読み込めませんでした";
+
+/**
+ * Pages drawn by shem, read as they come into view (docs/adr/0187). Every page
+ * gets a frame of the page's size; the pages in view are read and decoded before
+ * the swap, the others after it, and those far from the view are given back.
+ */
+export const preparePages = async (pane: HTMLElement, paths: string[], zoom: () => number, size: PageSize) => {
+  const staging = document.createElement("div");
+  const el = surface(staging);
+  el.className = "pview pages";
+  el.style.setProperty("--zoom", String(zoom()));
+  // the frame's ratio is that of the image drawn at any dpi, so it does not change when the image comes or goes
+  el.innerHTML = paths.map((_, i) =>
+    `<figure class="page" data-page="${i}" style="aspect-ratio: ${size.inches} / ${size.height}"><img alt=""><figcaption>${i + 1}</figcaption></figure>`,
+  ).join("");
+  const figures = [...el.querySelectorAll<HTMLElement>("figure.page")];
+  const loader = createPageLoader(
+    figures.map((figure) => ({
+      img: figure.querySelector("img")!,
+      fail: () => figure.insertAdjacentHTML("beforeend", `<div class="page-failed">${PAGE_FAILED}</div>`),
+    })),
+    paths,
+    { load: fileUrl, revoke: (url) => URL.revokeObjectURL(url) },
+  );
+  const before = (pagesInView.get(pane)?.() ?? []).filter((i) => i < paths.length);
+  const inView = new Set(before.length ? before : estimateVisible({
+    width: pane.clientWidth, height: pane.clientHeight, zoom: zoom(), aspect: size.height / size.inches, count: paths.length,
   }));
+  try {
+    await loader.preload([...inView]);
+  } catch (error) {
+    loader.close();
+    throw error;
+  }
+  // the last pages in view; a hidden pane, where none is, keeps them
+  let last = [...inView];
+  const seen = () => last;
+  let observer: IntersectionObserver | null = null;
+  return {
+    dispose: () => {
+      observer?.disconnect();
+      loader.close();
+      if (pagesInView.get(pane) === seen) pagesInView.delete(pane);
+    },
+    mount: () => {
+      pane.classList.remove("from-right");
+      pane.replaceChildren(...staging.childNodes);
+      surface(pane).style.setProperty("--zoom", String(zoom()));
+      pagesInView.set(pane, seen);
+      loader.show(inView);
+      observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          const i = Number((entry.target as HTMLElement).dataset.page);
+          if (entry.isIntersecting) inView.add(i);
+          else inView.delete(i);
+        }
+        if (inView.size) last = [...inView];
+        loader.show(inView);
+      }, { root: pane });
+      figures.forEach((figure) => observer!.observe(figure));
+      void pane.scrollWidth;
+      return document.fonts.ready;
+    },
+  };
+};
 
 /** Tracks the scroll frame independently of the content being loaded for it. */
 export const previewPane = (pane: HTMLElement, failed: (error: unknown, empty: boolean) => void) => {

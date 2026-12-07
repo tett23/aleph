@@ -8,7 +8,7 @@ import type { Ctx } from "./ctx.ts";
 import { diffTextHtml, readStructuredDiff } from "./difftab/text.ts";
 import { MAX_LINES } from "./difftab/read.ts";
 import { esc } from "./esc.ts";
-import { autosaveMessage, shouldAutoCommit, ymd } from "./git.ts";
+import { autosaveMessage, nestedRepositoryNotice, shouldAutoCommit, ymd } from "./git.ts";
 import { gitFailure, gitOperation, type GitStatus } from "./git-ipc.ts";
 import { askGitCredentials, mountGitSettings, openRepositorySettings, showIdentityRequired, withPullInProgress } from "./git-settings.ts";
 import { commitWithIdentity, identityWarningKey, withGitCredentials } from "./git-workflow.ts";
@@ -78,7 +78,10 @@ export const commit = async (ctx: Ctx, ws: string, message: string, opts: { here
     reportFailure(ctx, ws, error, opts.automatic);
     return false;
   }
-  if (!result) {
+  const notice = nestedRepositoryNotice(result.skipped, !!opts.automatic);
+  // one key per workspace: the hourly automatic commit groups its rows instead of piling them up
+  if (notice) ctx.notify({ ...notice, key: `git-nested:${ws}` });
+  if (!result.commit) {
     if (!opts.automatic) ctx.toast("コミットする変更はありません");
     return false;
   }
@@ -137,7 +140,7 @@ const drawPanel = async (el: HTMLElement, ctx: Ctx) => {
     el.innerHTML = `<div class="git">
       <div class="sec"><button type="button" class="iconbtn git-panel-settings" title="Git 設定を開く" aria-label="Git 設定を開く" data-a="settings">${icon("settings", 14)}</button>
         <h5>${esc(basename(ws))} <small>${icon("git-branch", 12)} ${esc(repo.branch ?? "")}</small></h5>
-        ${files.length ? files.map((f) => `<div class="file ${selected === f.path ? "on" : ""}" data-f="${esc(f.path)}" title="${esc(f.path)}">${icon("file-text", 13)}<span>${esc(f.path)}</span><span class="st">${esc(f.xy.trim())}</span></div>`).join("") : '<div class="muted">変更はありません</div>'}
+        ${files.length ? files.map((f) => `<div class="file ${selected === f.path ? "on" : ""}" data-f="${esc(f.path)}" title="${esc(f.path)}">${icon("file-text", 13)}<span>${esc(f.path)}</span>${f.path.endsWith("/") ? '<span class="nested" title="中に別の Git のリポジトリがあるので、コミットに含めません">別のリポジトリ</span>' : ""}<span class="st">${esc(f.xy.trim())}</span></div>`).join("") : '<div class="muted">変更はありません</div>'}
         ${repo.conflicted ? '<p class="ng">競合を解消して手動でコミットしてください。</p>' : ""}
         <textarea class="soft commitmsg" placeholder="コミットメッセージ（⌘↩ でコミット）">${esc(message)}</textarea>
         <div class="row"><button type="button" class="btn pri" data-a="commit">コミット</button><button type="button" class="btn" data-a="push">push</button><button type="button" class="btn" data-a="pull">pull</button><button type="button" class="btn" data-a="refresh" title="読みなおす">${icon("refresh-cw", 12)}</button></div>
