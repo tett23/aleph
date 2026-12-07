@@ -12,14 +12,14 @@ const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["Git", "範囲の制限"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "範囲の制限"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["Git", "範囲の制限"])
+for (const name of ["ファイル", "Git", "範囲の制限"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
@@ -50,4 +50,39 @@ test("ADR 0189 I1: a literal given to a helper is checked as the text it shows",
   assert.deepEqual(screenTexts("x.rs", rust), [`壊れました。${INTERNAL_REPORT}`, "読めません。確かめてください（<>）"]);
   const ts = 'throw { kind: "read", message: "読めません。確かめてください" }; ctx.toast("完了しました"); withCause(`止まりました。${x}してください`, e);';
   assert.deepEqual(screenTexts("x.ts", ts), ["読めません。確かめてください", "止まりました。<>してください（<>）"]);
+});
+
+test("ADR 0189 I1: a notification's message counts when it is an error or a warning, not an info", () => {
+  const ts = [
+    'ctx.notify({ message: "書き出しました" });',
+    'ctx.notify({ message: "書けませんでした。確かめてください", level: "error" });',
+    'ctx.notify({ level: "warning", sticky: true, message: `${name} がありません。閉じてください`, actions: [{ label: "閉じる" }] });',
+    'ctx.notify({ message: "読み込みました", level: "info" });',
+    'return { message: `${t} にコピーできませんでした。もう一度コピーしてください`, level, sticky: true };',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.ts", ts), ["書けませんでした。確かめてください", "<> がありません。閉じてください", "<> にコピーできませんでした。もう一度コピーしてください"]);
+});
+
+test("ADR 0189 I1: the texts given to notifyError and to a notify of a text count", () => {
+  const ts = 'notifyError("書けませんでした。確かめてください"); d.notify(`${p} が見つかりません。確かめてください`); ctx.toast("コピーしました");';
+  assert.deepEqual(screenTexts("x.ts", ts), ["書けませんでした。確かめてください", "<> が見つかりません。確かめてください"]);
+});
+
+test("ADR 0189 I1: a Rust test item is left out, and the code after it still counts", () => {
+  const rust = [
+    'fn a() -> R<()> { Err("読めません。確かめてください".into()) }',
+    "#[cfg(test)]",
+    "#[test]",
+    'fn t() { let s = "見出し{"; assert!(s.len() > 0); }',
+    'fn b() -> R<()> { Err("書けません。確かめてください".into()) }',
+    "#[cfg(test)]",
+    'mod tests { const X: &str = "テスト"; }',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.rs", rust), ["読めません。確かめてください", "書けません。確かめてください"]);
+});
+
+test("ADR 0189 I1: a drop that copies nothing says to try the copy again", () => {
+  const failed = listed("ファイル").filter((t) => t.includes("にコピーできなかったものがあります"));
+  assert.equal(failed.length, 1);
+  assert.match(failed[0], /もう一度コピーしてください/);
 });

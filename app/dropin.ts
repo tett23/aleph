@@ -3,6 +3,7 @@
 // while, and the notification at the end. The clock and notify are given, so tests move them.
 import type { Clock, Handle, Level, NotifyOpts } from "./notify.ts";
 import { dirname } from "./path.ts";
+import { withCause } from "./messages.ts";
 
 /** Where a drop fell in the tree: a folder's (or project's) row, a file's row, or the tree without a row. */
 export type Hit = { kind: "dir"; path: string } | { kind: "file"; path: string } | { kind: "empty" } | null;
@@ -58,12 +59,11 @@ const progressOpts = (key: string, target: string, p: Progress): NotifyOpts => (
 export const dropResult = (target: string, outcomes: Outcome[]): { message: string; level: Level; sticky: boolean } => {
   const copied = outcomes.filter((o) => !o.error);
   const failed = outcomes.filter((o) => o.error);
-  const lines = [
-    copied.length ? `${target} にコピーしました：${copied.map((o) => o.name).join("、")}` : "",
-    failed.length ? `${target} にコピーできなかったもの：\n${failed.map((o) => `・${o.name}（${o.error}）`).join("\n")}` : "",
-  ].filter(Boolean);
-  const level: Level = !failed.length ? "info" : copied.length ? "warning" : "error";
-  return { message: lines.join("\n") || `${target} にコピーするものはありませんでした`, level, sticky: failed.length > 0 };
+  const done = copied.length ? `${target} にコピーしました：${copied.map((o) => o.name).join("、")}\n` : "";
+  if (!failed.length) return { message: done.trim() || `${target} にコピーするものはありませんでした`, level: "info", sticky: false };
+  const why = failed.map((o) => `\n・${o.name}（${o.error}）`).join("");
+  const level: Level = copied.length ? "warning" : "error";
+  return { message: `${done}${target} にコピーできなかったものがあります。理由を確かめてから、もう一度コピーしてください${why}`, level, sticky: true };
 };
 
 /**
@@ -101,7 +101,7 @@ export const copyWithProgress = async (o: {
     return outcomes;
   } catch (e) {
     end();
-    o.notify({ key: o.key, level: "error", sticky: true, message: `${o.target} にコピーできませんでした：${e instanceof Error ? e.message : String(e)}` });
+    o.notify({ key: o.key, level: "error", sticky: true, message: withCause(`${o.target} にコピーできませんでした。書く権限と空き容量を確かめてから、もう一度コピーしてください`, e) });
     throw e;
   }
 };

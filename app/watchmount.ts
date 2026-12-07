@@ -18,6 +18,7 @@ import { notifications } from "./ui/notices.ts";
 import { reloadTree } from "./ui/tree.ts";
 import { classifyChange, saveCheck } from "./watch.ts";
 import { TEXT_KINDS } from "./workspace.ts";
+import { withCause } from "./messages.ts";
 
 /** Sheets whose saves are stopped until the writer chooses: a conflict with the disk, or the file gone. */
 const stopped = new Map<string, "conflict" | "gone">();
@@ -119,7 +120,7 @@ export const followChange = async (ctx: Ctx, path: string) => {
       level: "warning",
       sticky: true,
       key: keyOf(path),
-      message: `${name} がディスクにありません（ほかのアプリで消されたか、名前が変えられました）。保存は止めています。`,
+      message: `ほかのアプリで消されたか名前を変えられたため、${name} がディスクにありません。保存は止めています。「閉じる」か「この内容で作りなおす」を選んでください`,
       actions: [
         { label: "閉じる", run: () => closeSheet(ctx, path) },
         { label: "この内容で作りなおす", primary: true, run: () => void write(ctx, path, textOf(ctx, docOf(ctx, path) ?? d)) },
@@ -148,7 +149,7 @@ export const followChange = async (ctx: Ctx, path: string) => {
     level: "warning",
     sticky: true,
     key: keyOf(path),
-    message: `${name} がほかのアプリで変更され、Aleph での変更と ${m.conflicts} か所で食い違っています。保存は止めています。`,
+    message: `${name} がほかのアプリで変更され、Aleph での変更と ${m.conflicts} か所で食い違っています。保存は止めています。「食い違いを直す」を選ぶか、どちらかの内容にしてください`,
     actions: [
       { label: "ほかのアプリの内容にする", run: () => void useDisk(ctx, path) },
       { label: "Aleph の内容で上書きする", run: () => void overwrite(ctx, path) },
@@ -189,7 +190,7 @@ export const mountWatch = (ctx: Ctx) => {
     if (now === roots) return;
     roots = now;
     watching = await api.watchRoots().catch(() => false);
-    if (!watching && ctx.config.workspaces.length) ctx.notify({ level: "warning", message: "ファイルの変更の見張りを始められませんでした。ウィンドウに戻ったときに確かめます" });
+    if (!watching && ctx.config.workspaces.length) ctx.notify({ level: "warning", message: "ファイルの変更の見張りを始められませんでした。ほかのアプリでファイルを変えたときは、Aleph のウィンドウに戻ると確かめます" });
   };
   void watch();
   // the workspaces or the shared library changed
@@ -213,7 +214,7 @@ export const mountWatch = (ctx: Ctx) => {
     // the batches are taken in turn, the moves before the other changes
     batches = batches.then(async () => {
       const done = await followBatch(ctx, outside, moves).catch((error) => {
-        ctx.notify({ level: "error", sticky: true, message: `ほかのアプリでの移動に追従できませんでした\n${error instanceof Error ? error.message : String(error)}` });
+        ctx.notify({ level: "error", sticky: true, message: withCause("ほかのアプリでの移動に、開いているシートと参照を合わせられませんでした。移した項目を参照しているシートを開いて、参照を確かめてください", error) });
         return { moves: [] as Move[], kept: [] as string[] };
       });
       for (const path of done.kept) void followChange(ctx, path);

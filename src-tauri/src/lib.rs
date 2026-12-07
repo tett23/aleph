@@ -714,7 +714,7 @@ fn library_set_plugin_enabled(
 #[tauri::command]
 fn read_text(app: AppHandle, path: String) -> R<String> {
     may(&app, &path, RD)?;
-    std::fs::read_to_string(path).map_err(err)
+    std::fs::read_to_string(&path).map_err(fsops::read_failed(&path))
 }
 
 /// The heading a row of the tree shows, from the head of the sheet only (docs/adr/0186).
@@ -727,9 +727,9 @@ async fn tree_title(app: AppHandle, path: String) -> R<Option<String>> {
 #[tauri::command]
 fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
     may(&app, &path, RD)?;
-    std::fs::read(path)
+    std::fs::read(&path)
         .map(tauri::ipc::Response::new)
-        .map_err(err)
+        .map_err(fsops::read_failed(&path))
 }
 
 #[tauri::command]
@@ -753,13 +753,13 @@ async fn render_font_specimen(
 #[tauri::command]
 fn write_text(app: AppHandle, path: String, content: String, create_new: Option<bool>) -> R<()> {
     may(&app, &path, WR)?;
-    let path = Path::new(&path);
+    let at = Path::new(&path);
     if create_new.unwrap_or(false) {
-        fsops::write_new_text(path, &content)
+        fsops::write_new_text(at, &content)
     } else {
-        fsops::write_text(path, &content)
+        fsops::write_text(at, &content)
     }
-    .map_err(err)
+    .map_err(fsops::write_failed(&path))
 }
 
 #[tauri::command]
@@ -770,24 +770,27 @@ fn exists(app: AppHandle, path: String) -> bool {
 #[tauri::command]
 fn make_dir(app: AppHandle, path: String) -> R<()> {
     may(&app, &path, WR)?;
-    std::fs::create_dir_all(path).map_err(err)
+    std::fs::create_dir_all(&path).map_err(fsops::make_dir_failed(&path))
 }
 
 #[tauri::command]
 fn create_entry(app: AppHandle, path: String, dir: bool) -> R<()> {
     may(&app, &path, WR)?;
-    fsops::create_entry(Path::new(&path), dir).map_err(err)
+    fsops::create_entry(Path::new(&path), dir).map_err(fsops::create_failed(&path))
 }
 
 #[tauri::command]
 fn rename_path(app: AppHandle, from: String, to: String) -> R<()> {
     let config = kept_config(&app);
-    let source = Path::new(&from).canonicalize().map_err(err)?;
+    let source = Path::new(&from)
+        .canonicalize()
+        .map_err(fsops::rename_failed(&from))?;
     let workspace = guard::workspace_for_rename(&config, &source)
-        .ok_or_else(|| format!("ワークスペース内の項目ではありません：{from}"))?;
+        .ok_or_else(|| fsops::rename_outside(&from))?;
     may(&app, &from, WR)?;
     may(&app, &to, WR)?;
-    fsops::rename_path(Path::new(&from), Path::new(&to), &workspace).map_err(err)
+    fsops::rename_path(Path::new(&from), Path::new(&to), &workspace)
+        .map_err(fsops::rename_failed(&from))
 }
 
 fn registered_roots(app: &AppHandle) -> Vec<PathBuf> {
@@ -858,8 +861,8 @@ async fn tree_move_write(app: AppHandle, plan: tree_move::WritePlan) -> R<tree_m
 /// The trash's folder in the app's config directory (docs/adr/0033).
 #[tauri::command]
 fn trash_dir(app: AppHandle) -> R<String> {
-    let d = config_dir(&app)?.join("trash");
-    std::fs::create_dir_all(&d).map_err(err)?;
+    let d = config_dir(&app).map_err(fsops::trash_failed)?.join("trash");
+    std::fs::create_dir_all(&d).map_err(fsops::trash_failed)?;
     Ok(d.to_string_lossy().into())
 }
 
@@ -867,13 +870,13 @@ fn trash_dir(app: AppHandle) -> R<String> {
 fn move_path(app: AppHandle, from: String, to: String) -> R<()> {
     may(&app, &from, WR)?;
     may(&app, &to, WR)?;
-    fsops::move_path(Path::new(&from), Path::new(&to)).map_err(err)
+    fsops::move_path(Path::new(&from), Path::new(&to)).map_err(fsops::move_failed(&from, &to))
 }
 
 #[tauri::command]
 fn remove_path(app: AppHandle, path: String) -> R<()> {
     may(&app, &path, WR)?;
-    fsops::remove_path(Path::new(&path)).map_err(err)
+    fsops::remove_path(Path::new(&path)).map_err(fsops::remove_failed(&path))
 }
 
 /// Copies a file; the source may also be one dropped from Finder (docs/adr/0050).
@@ -885,7 +888,7 @@ fn copy_file(app: AppHandle, from: String, to: String, new_in: Option<String>) -
         may(&app, &root, WR)?;
         project_init::copy_new_file(Path::new(&root), Path::new(&from), Path::new(&to))
     } else {
-        fsops::copy_file(Path::new(&from), Path::new(&to)).map_err(err)
+        fsops::copy_file(Path::new(&from), Path::new(&to)).map_err(fsops::copy_failed(&from, &to))
     }
 }
 
@@ -987,12 +990,12 @@ fn write_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) -> R<()> {
         .get("path")
         .and_then(|v| v.to_str().ok())
         .and_then(fsops::percent_decode)
-        .ok_or_else(|| "no path".to_string())?;
+        .ok_or_else(fsops::bytes_request_broken)?;
     may(&app, &path, WR)?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("no bytes".to_string());
+        return Err(fsops::bytes_request_broken());
     };
-    fsops::write_bytes(Path::new(&path), bytes).map_err(err)
+    fsops::write_bytes(Path::new(&path), bytes).map_err(fsops::write_failed(&path))
 }
 
 #[tauri::command]
@@ -1007,11 +1010,11 @@ fn list_dir(app: AppHandle, path: String) -> Vec<String> {
 #[tauri::command]
 fn temp_dir(app: AppHandle, name: String) -> R<String> {
     if !guard::plain_name(&name) {
-        return Err(format!("一時のフォルダの名前として使えません：{name}"));
+        return Err(fsops::temp_name_refused(&name));
     }
-    let d = cache_dir(&app)?.join(name);
+    let d = cache_dir(&app).map_err(fsops::temp_failed)?.join(name);
     let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).map_err(err)?;
+    std::fs::create_dir_all(&d).map_err(fsops::temp_failed)?;
     Ok(d.to_string_lossy().into())
 }
 
