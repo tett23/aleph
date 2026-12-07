@@ -57,8 +57,8 @@ export const mountProjectBuild = (ctx: Ctx) => {
     ctx.refresh(["status", "bottomPanel", "sidebar"]);
     const errors = r.items.filter((d) => d.severity === "error").length;
     const open = [{ label: "下部パネルを開く", run: () => ctx.statusActions.problems?.(ctx) }];
-    if (r.failed) ctx.notify({ message: "ビルドできませんでした", level: "error", sticky: true, actions: open, key: `build:${project}` });
-    else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります`, level: "error", sticky: true, actions: open, key: `build:${project}` });
+    if (r.failed) ctx.notify({ message: "ビルドできませんでした。「下部パネルを開く」でビルドログを確かめてください", level: "error", sticky: true, actions: open, key: `build:${project}` });
+    else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります。「下部パネルを開く」で問題を確かめて直してください`, level: "error", sticky: true, actions: open, key: `build:${project}` });
     else {
       // the last build's failure no longer holds
       notifications().dismissKey(`build:${project}`);

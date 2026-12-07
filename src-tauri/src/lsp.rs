@@ -8,6 +8,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::messages;
+
+/// A lock of the servers' table or a slot found poisoned: a panic of Aleph's own.
+fn poisoned(e: impl std::fmt::Display) -> String {
+    messages::internal_with_cause("Golem LSP の管理の表をロックできません", e)
+}
+
+/// A child that cannot be waited on or killed.
+fn unstoppable(e: impl std::fmt::Display) -> String {
+    messages::internal_with_cause("Golem LSP を止められません", e)
+}
+
 type Slot = Arc<Mutex<Option<Server>>>;
 
 struct Server {
@@ -43,11 +55,19 @@ impl Servers {
             impl FnOnce() + Send + 'static,
         ),
     ) -> Result<(), String> {
-        let cwd = cwd.canonicalize().map_err(|e| e.to_string())?;
+        let cwd = cwd.canonicalize().map_err(|e| {
+            messages::with_cause(
+                &format!(
+                    "{} を開けないため、Golem LSP を起動できません。プロジェクトのフォルダがあるかを確かめてください",
+                    cwd.display()
+                ),
+                e,
+            )
+        })?;
         let slot = if temporary {
             Slot::default()
         } else {
-            let mut registry = self.0.lock().map_err(|e| e.to_string())?;
+            let mut registry = self.0.lock().map_err(poisoned)?;
             registry.editing.retain(|_, weak| weak.strong_count() > 0);
             let weak = registry.editing.entry(cwd.clone()).or_default();
             weak.upgrade().unwrap_or_else(|| {
@@ -56,11 +76,13 @@ impl Servers {
                 slot
             })
         };
-        let mut current = slot.lock().map_err(|e| e.to_string())?;
+        let mut current = slot.lock().map_err(poisoned)?;
         {
-            let mut registry = self.0.lock().map_err(|e| e.to_string())?;
+            let mut registry = self.0.lock().map_err(poisoned)?;
             if registry.closing || registry.by_id.contains_key(id) {
-                return Err("LSP の起動を受け付けられません".into());
+                return Err(messages::internal(
+                    "Golem LSP の起動を、終了の処理中か同じ ID の接続があるため受け付けられません",
+                ));
             }
             registry.by_id.insert(id.to_owned(), slot.clone());
         }
@@ -73,11 +95,19 @@ impl Servers {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|e| format!("{}: {e}", program.display()))?;
+                .map_err(|e| {
+                    messages::with_cause(
+                        &format!(
+                            "{} を Golem LSP として起動できませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem の行の「再読み込み」を押してください",
+                            program.display()
+                        ),
+                        e,
+                    )
+                })?;
             let (Some(stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("LSP の入出力を開けません".into());
+                return Err(messages::internal("Golem LSP の入出力を開けません"));
             };
             *current = Some(Server {
                 id: id.to_owned(),
@@ -116,26 +146,15 @@ impl Servers {
 
     fn terminate(&self, current: &mut Option<Server>) -> Result<(), String> {
         if let Some(server) = current {
-            if server
-                .child
-                .try_wait()
-                .map_err(|e| e.to_string())?
-                .is_none()
-            {
+            if server.child.try_wait().map_err(unstoppable)?.is_none() {
                 // The child may exit between try_wait and kill.
                 match server.child.kill() {
-                    Err(error)
-                        if server
-                            .child
-                            .try_wait()
-                            .map_err(|e| e.to_string())?
-                            .is_none() =>
-                    {
-                        return Err(error.to_string());
+                    Err(error) if server.child.try_wait().map_err(unstoppable)?.is_none() => {
+                        return Err(unstoppable(error));
                     }
                     _ => {}
                 }
-                server.child.wait().map_err(|e| e.to_string())?;
+                server.child.wait().map_err(unstoppable)?;
             }
             self.forget(&server.id);
             *current = None;
@@ -158,12 +177,17 @@ impl Servers {
                     .filter(|s| s.id == id)
                     .map(|s| s.stdin.clone())
             })
-            .ok_or_else(|| format!("no server {id}"))?;
-        let mut stdin = stdin.lock().map_err(|e| e.to_string())?;
+            .ok_or_else(|| messages::internal(&format!("Golem LSP の接続がありません：{id}")))?;
+        let mut stdin = stdin.lock().map_err(poisoned)?;
         stdin
             .write_all(&frame(message))
             .and_then(|_| stdin.flush())
-            .map_err(|e| e.to_string())
+            .map_err(|e| {
+                messages::with_cause(
+                    "Golem LSP に送れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem の行の「再読み込み」を押してください",
+                    e,
+                )
+            })
     }
 
     /// Stops the generation named by this ID. The slot might have a newer child.
@@ -171,7 +195,7 @@ impl Servers {
         let Some(slot) = self.get(id) else {
             return Ok(());
         };
-        let mut current = slot.lock().map_err(|e| e.to_string())?;
+        let mut current = slot.lock().map_err(poisoned)?;
         if current.as_ref().is_some_and(|server| server.id == id) {
             self.terminate(&mut current)?;
         }
@@ -431,6 +455,31 @@ mod tests {
         assert!(servers.send(op, "{}").is_err());
         servers.send(editor, "{}").unwrap();
         servers.stop_all();
+    }
+
+    #[test]
+    fn adr0189_i2_a_golem_lsp_that_cannot_start_says_what_to_check() {
+        let e = Servers::default()
+            .start(
+                "x",
+                Path::new("/nonexistent/golem"),
+                &[],
+                Path::new("/"),
+                false,
+                (|_| {}, || {}),
+            )
+            .unwrap_err();
+        assert!(
+            e.starts_with("/nonexistent/golem を Golem LSP として起動できませんでした。"),
+            "{e}"
+        );
+        assert!(e.ends_with('）'), "{e}");
+    }
+
+    #[test]
+    fn adr0189_i3_a_message_to_a_server_that_is_not_there_carries_the_url() {
+        let e = Servers::default().send("none", "{}").unwrap_err();
+        assert!(e.contains(crate::messages::INTERNAL_REPORT), "{e}");
     }
 
     #[test]

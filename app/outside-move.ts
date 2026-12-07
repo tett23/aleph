@@ -13,6 +13,7 @@ import { forgetManifest, loadManifest } from "./separator.ts";
 import { editingWorkspaces, allDocs, type Grid } from "./store.ts";
 import { movedPath, withinMove } from "./tree-move.ts";
 import { projectOf, TEXT_KINDS, workspaceOf } from "./workspace.ts";
+import { withCause } from "./messages.ts";
 
 export type Move = { from: string; to: string };
 export type PlanClient = Pick<Client, "ready" | "supportsMovedReferences" | "request" | "stop">;
@@ -74,7 +75,7 @@ const moveMetadata = async (ctx: Ctx, deps: OutsideDeps, workspace: string, move
     const out = await api.treeMoveWrite({ workspace, documents: [], writes: [...writes.values()] });
     if (out.error) throw new Error(out.error);
   } catch (error) {
-    ctx.notify({ level: "warning", sticky: true, message: `移したシートのノートと目標を移せませんでした。一件も移していません。\n${why(error)}` });
+    ctx.notify({ level: "warning", sticky: true, message: withCause("移したシートのノートと目標を移せなかったため、一件も移していません。ノートと目標は元の場所に残っているので、シートを元の場所に戻すと使えます", why(error)) });
   } finally {
     unfreeze();
     roots.forEach(deps.forgetMeta);
@@ -251,9 +252,9 @@ const update = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Mov
         return;
       }
     }
-    ctx.notify({ level: "warning", sticky: true, message: "参照の更新の対象が変わり続けたため、更新できませんでした" });
+    ctx.notify({ level: "warning", sticky: true, message: "参照の更新の対象が変わり続けたため、更新できませんでした。編集が落ち着いてから、移した項目を参照しているシートを開いて、参照を確かめてください" });
   } catch (error) {
-    ctx.notify({ level: "error", sticky: true, message: `参照を更新できませんでした\n${why(error)}` });
+    ctx.notify({ level: "error", sticky: true, message: withCause("参照を更新できませんでした。移した項目を参照しているシートを開いて、参照を確かめてください", why(error)) });
   } finally {
     await client?.stop();
     running--;
@@ -273,7 +274,7 @@ export const answered = () => answers;
 /** Plans the references of one workspace's moves at once (I10) and asks before changing them (I5). */
 export const offerReferences = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Move[]) => {
   if (!independent(moves)) {
-    ctx.notify({ level: "warning", message: `${moves.length} 件の移動は、参照を更新できない組み合わせです` });
+    ctx.notify({ level: "warning", message: `${moves.length} 件の移動は参照を更新できない組み合わせのため、参照を更新しません。移した項目を参照しているシートを開いて、参照を直してください` });
     return;
   }
   const client = deps.client(workspace);
@@ -283,7 +284,7 @@ export const offerReferences = async (ctx: Ctx, deps: OutsideDeps, workspace: st
       const key = JSON.stringify([workspace, ctx.config.golemPath ?? ""]);
       if (!unsupported.has(key)) {
         unsupported.add(key);
-        ctx.notify({ level: "warning", message: "Golem LSP が移動後の参照の更新に対応していません" });
+        ctx.notify({ level: "warning", message: "Golem LSP が移動後の参照の更新に対応していないため、参照を更新しません。新しい版の Golem にすると、更新できます" });
       }
       return;
     }
@@ -299,7 +300,7 @@ export const offerReferences = async (ctx: Ctx, deps: OutsideDeps, workspace: st
       ],
     });
   } catch (error) {
-    ctx.notify({ level: "error", sticky: true, message: `移動後の参照の更新を計画できませんでした\n${why(error)}` });
+    ctx.notify({ level: "error", sticky: true, message: withCause("移動後の参照の更新を計画できませんでした。移した項目を参照しているシートを開いて、参照を確かめてください", why(error)) });
   } finally {
     await client.stop();
     running--;

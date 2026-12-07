@@ -14,6 +14,7 @@ import { editingWorkspaces, allDocs, type Doc, type Grid } from "./store.ts";
 import { movedPath, treeDrop, withinMove } from "./tree-move.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { projectOf } from "./workspace.ts";
+import { withCause } from "./messages.ts";
 
 const active = new Set<string>();
 /** A tree move is running: a Golem reload waits until it ends (docs/adr/0112 I6). */
@@ -30,7 +31,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
   const target = treeDrop(from, dir, workspace, editingWorkspaces(initial), ctx.projects);
   if (target.kind === "noop") return false;
   if (target.kind === "invalid") { ctx.notify({ message: target.reason, level: "warning" }); return false; }
-  if (active.size) { ctx.notify({ message: `${workspace} で移動を実行中です`, level: "warning" }); return false; }
+  if (active.size) { ctx.notify({ message: `${workspace} でほかの移動を実行しているため、移せません。終わってから、もう一度ドラッグしてください`, level: "warning" }); return false; }
   active.add(workspace);
   const { to } = target;
   try {
@@ -217,7 +218,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
       await client.stop();
     }
   } catch (error) {
-    ctx.notify({ message: `移動を完了できませんでした\n${describe(error)}`, level: "error", sticky: true });
+    ctx.notify({ message: withCause("移動を完了できませんでした。理由を確かめてから、もう一度ドラッグしてください", describe(error)), level: "error", sticky: true });
   } finally {
     active.delete(workspace);
   }

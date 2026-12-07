@@ -182,7 +182,7 @@ test("ADR 0108 I6: a failed write puts back the edits of the open sheets and say
   await press(w, "更新する");
   assert.equal(text, "![](img/a.png)");
   assert.equal(w.disk.get("/w/p/closed.gm"), "![](img/a.png)");
-  assert.match(w.notices.at(-1)!.message, /^参照を更新できませんでした\n書けません：\/w\/p\/closed\.gm/);
+  assert.match(w.notices.at(-1)!.message, /^参照を更新できませんでした。.*（書けません：\/w\/p\/closed\.gm/);
 });
 
 test("ADR 0108 I8, I9: the link and metadata listeners leave the references and the notes to the plans", async () => {
@@ -204,7 +204,7 @@ test("ADR 0108 I8, I9: the link and metadata listeners leave the references and 
   await followBatch(c.ctx, c.deps, [{ from: "/w/p/ch.gm", to: "/w/p/sub/ch.gm" }]);
   assert.equal(c.writes.length, 0);
   assert.equal(c.disk.get("/w/p/.aleph/notes.json"), clash);
-  assert.ok(c.notices.some((n) => n.message.startsWith("移したシートのノートと目標を移せませんでした")));
+  assert.ok(c.notices.some((n) => n.message.startsWith("移したシートのノートと目標を移せなかったため")));
 });
 
 test("ADR 0108 I10: independent moves of a batch are one request and one notice; a chain or a nesting sends none", async () => {
@@ -224,7 +224,7 @@ test("ADR 0108 I10: independent moves of a batch are one request and one notice;
   const c = world([], { "/w/c": "", "/w/e": "" });
   await (await followBatch(c.ctx, c.deps, chain)).offers;
   assert.equal(c.requests.length, 0);
-  assert.ok(c.notices.some((n) => n.message === "2 件の移動は、参照を更新できない組み合わせです"));
+  assert.ok(c.notices.some((n) => n.message.startsWith("2 件の移動は参照を更新できない組み合わせのため")));
 });
 
 test("ADR 0108 I5: a Golem LSP without the contract is told once per workspace and Golem, and nothing changes", async () => {
@@ -233,7 +233,7 @@ test("ADR 0108 I5: a Golem LSP without the contract is told once per workspace a
   w.ctx.config.golemPath = "/golem-old";
   await (await followBatch(w.ctx, w.deps, [{ from: "/w/p/img/a.png", to: "/w/p/sub/a.png" }])).offers;
   await (await followBatch(w.ctx, w.deps, [{ from: "/w/p/sub/a.png", to: "/w/p/img/a.png" }])).offers;
-  assert.equal(w.notices.filter((n) => n.message === "Golem LSP が移動後の参照の更新に対応していません").length, 1);
+  assert.equal(w.notices.filter((n) => n.message.startsWith("Golem LSP が移動後の参照の更新に対応していないため")).length, 1);
   assert.equal(w.writes.length, 0);
   assert.equal(w.order.filter((o) => o.startsWith("renamed:")).length, 2);
 });
@@ -244,5 +244,5 @@ test("ADR 0108 I5: a plan that keeps going stale is given up after three tries, 
   // the disk is checked by the write; make it refuse as stale every time
   api.treeMoveWrite = async () => { throw new Error("/w/p/ch.gm: 計画取得後に本文が変わりました"); };
   await press(w, "更新する");
-  assert.ok(w.notices.some((n) => n.message === "参照の更新の対象が変わり続けたため、更新できませんでした"));
+  assert.ok(w.notices.some((n) => n.message.startsWith("参照の更新の対象が変わり続けたため、更新できませんでした。")));
 });
