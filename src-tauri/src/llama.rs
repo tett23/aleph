@@ -1,7 +1,7 @@
 //! The local inference of the assistant (docs/adr/0081, ローカルの推論): the
-//! bundled llama-server, started on the first request on a UNIX socket in
-//! Aleph's temporary folder, stopped five minutes after the last request and
-//! when Aleph quits. A small HTTP/1.1 client over the socket talks to it.
+//! bundled llama-server, started when a request is sent to the local
+//! connector, on a UNIX socket in Aleph's temporary folder, stopped sixty
+//! seconds after the last request (docs/adr/0176) and when Aleph quits. A small HTTP/1.1 client over the socket talks to it.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -23,8 +23,8 @@ fn select_context(input: usize, cap: u32) -> Option<u32> {
         .into_iter()
         .find(|&context| context <= cap && input <= (context - reply_limit(context)) as usize)
 }
-/// How long llama-server waits for the next request (docs/adr/0081).
-pub const IDLE: Duration = Duration::from_secs(5 * 60);
+/// How long llama-server waits for the next request (docs/adr/0176).
+pub const IDLE: Duration = Duration::from_secs(60);
 
 /// The JSON Schema the answer is bound to (docs/adr/0081, アシスタントの役割).
 pub const ANSWER_SCHEMA: &str = include_str!("../../app/assistant/answer.schema.json");
@@ -280,9 +280,9 @@ pub fn call(
 }
 
 /// Whether llama-server has waited long enough to be stopped: no request
-/// running, and `IDLE` since the last one ended.
-pub fn idle(last: Instant, now: Instant, busy: usize) -> bool {
-    busy == 0 && now.saturating_duration_since(last) >= IDLE
+/// running or waiting (`active`), and `IDLE` since the last one ended.
+pub fn idle(last: Instant, now: Instant, active: usize) -> bool {
+    active == 0 && now.saturating_duration_since(last) >= IDLE
 }
 
 /// The socket in a folder of its own under the temporary directory.
@@ -392,15 +392,32 @@ struct Running {
 #[derive(Default)]
 struct State {
     running: Option<Running>,
-    /// requests running now
+    /// calls to the server running now
     busy: usize,
+    /// local requests from their arrival to their end, waiting or running
+    /// (docs/adr/0176)
+    requests: usize,
     /// when the last request ended
     last: Option<Instant>,
 }
 
-/// The local llama-server: none until the first request (docs/adr/0081).
+/// The local llama-server: none until a request is sent to the local
+/// connector (docs/adr/0176).
 #[derive(Default)]
 pub struct Local(std::sync::Mutex<State>, std::sync::Mutex<()>);
+
+/// One local request, from its arrival until it ends: the start of the model,
+/// the material and the answer are one use, and the server is not stopped
+/// while it lasts (docs/adr/0176).
+pub struct Use<'a>(&'a Local);
+
+impl Drop for Use<'_> {
+    fn drop(&mut self) {
+        let mut s = self.0.state();
+        s.requests -= 1;
+        s.last = Some(Instant::now());
+    }
+}
 
 fn tail(path: &Path) -> String {
     let t = std::fs::read_to_string(path).unwrap_or_default();
@@ -480,6 +497,13 @@ impl Local {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Marks a local request as arrived; it ends when the `Use` is dropped.
+    /// Take it before waiting for the request lock.
+    pub fn begin(&self) -> Use<'_> {
+        self.state().requests += 1;
+        Use(self)
+    }
+
     /// Runs `f` with the socket of a llama-server serving `model`, started
     /// (or restarted with another model) when needed. `f` runs without the
     /// lock, so the server is not stopped while it waits for the answer.
@@ -490,6 +514,7 @@ impl Local {
         tmp: &Path,
         f: impl FnOnce(&Path) -> Result<T, String>,
     ) -> Result<T, String> {
+        let _use = self.begin();
         let _request = self.1.lock().unwrap_or_else(|e| e.into_inner());
         self.with_context(bin, model, tmp, CONTEXT, f)
     }
@@ -550,6 +575,7 @@ impl Local {
             sections,
             manuscript,
         } = request;
+        let _use = self.begin();
         let _request = self.1.lock().unwrap_or_else(|e| e.into_inner());
         let (input, trained) =
             self.with_context(bin, model, tmp, CONTEXT_CHOICES[0], |socket| {
@@ -604,11 +630,13 @@ impl Local {
         })
     }
 
-    /// Stops llama-server when it has waited `IDLE` since the last request.
+    /// Stops llama-server when it has waited `IDLE` since the last request,
+    /// waits for the child to end and removes its socket (docs/adr/0176). The
+    /// state's lock keeps a request from taking the server being stopped.
     pub fn reap(&self, now: Instant) {
         let mut s = self.state();
         let last = s.last.unwrap_or(now);
-        if s.running.is_some() && idle(last, now, s.busy) {
+        if s.running.is_some() && idle(last, now, s.busy + s.requests) {
             if let Some(r) = s.running.take() {
                 halt(r);
             }
@@ -856,14 +884,165 @@ mod tests {
     }
 
     #[test]
-    fn adr0081_llama_server_stops_five_minutes_after_the_last_request() {
+    fn adr0081_llama_server_never_stops_while_a_request_runs() {
         let t = Instant::now();
-        assert!(!idle(t, t + IDLE - Duration::from_secs(1), 0));
-        assert!(idle(t, t + IDLE, 0));
-        assert!(idle(t, t + IDLE + Duration::from_secs(60), 0));
-        // never while a request runs
         assert!(!idle(t, t + IDLE * 10, 1));
-        assert_eq!(IDLE, Duration::from_secs(300));
+    }
+
+    /// A stand-in for llama-server: a child that runs until it is killed,
+    /// put in the state as the server of `model` (docs/adr/0176).
+    fn stand_in(local: &Local, name: &str, model: &Path) -> (u32, PathBuf) {
+        let dir = testdir::fresh(name);
+        let child = std::process::Command::new("sleep")
+            .arg("600")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        local.state().running = Some(Running {
+            child,
+            dir: dir.clone(),
+            socket: dir.join("llama.sock"),
+            model: model.to_path_buf(),
+            context: CONTEXT,
+            manual_digest: None,
+        });
+        (pid, dir)
+    }
+
+    fn alive(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    }
+
+    #[test]
+    fn adr0176_i3_the_idle_time_is_sixty_seconds() {
+        let t = Instant::now();
+        assert_eq!(IDLE, Duration::from_secs(60));
+        assert!(!idle(t, t + Duration::from_secs(59), 0));
+        assert!(idle(t, t + Duration::from_secs(60), 0));
+        assert!(idle(t, t + Duration::from_secs(70), 0));
+    }
+
+    #[test]
+    fn adr0176_i3_the_server_stops_at_the_first_check_after_sixty_seconds() {
+        let local = Local::default();
+        let model = Path::new("/m/a.gguf");
+        let (pid, dir) = stand_in(&local, "llama-idle-stop", model);
+        let last = Instant::now();
+        local.state().last = Some(last);
+        local.reap(last + Duration::from_secs(59));
+        assert!(local.state().running.is_some());
+        assert!(alive(pid));
+        local.reap(last + Duration::from_secs(60));
+        assert!(local.state().running.is_none());
+        // the child has ended and its socket folder is gone
+        assert!(!alive(pid));
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn adr0176_i2_a_request_in_progress_keeps_the_server() {
+        let local = Local::default();
+        let model = Path::new("/m/a.gguf");
+        let (pid, _) = stand_in(&local, "llama-idle-busy", model);
+        local.state().last = Some(Instant::now());
+        let socket = local
+            .with_server(Path::new("/none"), model, Path::new("/none"), |socket| {
+                // the start, the material and the answer take longer than the idle time
+                local.reap(Instant::now() + IDLE * 10);
+                assert!(alive(pid));
+                Ok(socket.to_path_buf())
+            })
+            .unwrap();
+        assert!(socket.ends_with("llama.sock"));
+        // the idle time counts from the end of the request
+        local.reap(Instant::now() + Duration::from_secs(59));
+        assert!(alive(pid));
+        local.stop();
+    }
+
+    #[test]
+    fn adr0176_i2_a_waiting_request_keeps_the_server() {
+        let local = Local::default();
+        let model = Path::new("/m/a.gguf");
+        let (pid, _) = stand_in(&local, "llama-idle-waiting", model);
+        local.state().last = Some(Instant::now());
+        {
+            let _waiting = local.begin();
+            local.reap(Instant::now() + IDLE * 10);
+            assert!(alive(pid));
+        }
+        // the wait ended now: the idle time starts again
+        local.reap(Instant::now() + Duration::from_secs(59));
+        assert!(alive(pid));
+        local.reap(Instant::now() + IDLE);
+        assert!(!alive(pid));
+    }
+
+    #[test]
+    fn adr0176_i4_a_request_after_the_stop_never_reaches_the_stopped_server() {
+        let local = Local::default();
+        let model = Path::new("/m/a.gguf");
+        let (pid, _) = stand_in(&local, "llama-idle-after", model);
+        local.state().last = Some(Instant::now());
+        local.reap(Instant::now() + IDLE);
+        assert!(!alive(pid));
+        // the next request starts a server; here none is bundled, so it fails
+        let e = local
+            .with_server(
+                Path::new("/none/llama-server"),
+                model,
+                Path::new("/none"),
+                |_| -> Result<(), String> { panic!("the stopped server is not used") },
+            )
+            .unwrap_err();
+        assert!(e.contains("llama-server"), "{e}");
+    }
+
+    #[test]
+    fn adr0176_i4_a_send_at_the_stop_uses_a_live_server_once() {
+        let local = std::sync::Arc::new(Local::default());
+        let model = Path::new("/m/a.gguf");
+        let (pid, _) = stand_in(&local, "llama-idle-race", model);
+        local.state().last = Some(Instant::now() - IDLE);
+        let reaper = {
+            let local = local.clone();
+            std::thread::spawn(move || {
+                for _ in 0..200 {
+                    local.reap(Instant::now());
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            })
+        };
+        let calls = std::cell::Cell::new(0);
+        let used = local.with_server(
+            Path::new("/none/llama-server"),
+            model,
+            Path::new("/none"),
+            |_| {
+                calls.set(calls.get() + 1);
+                // the server handed to the request stays alive while it runs
+                assert!(alive(pid));
+                std::thread::sleep(Duration::from_millis(50));
+                assert!(alive(pid));
+                Ok(())
+            },
+        );
+        reaper.join().unwrap();
+        // either the live server answered once, or it was stopped first and
+        // the request failed to start another: never a stopped server
+        match used {
+            Ok(()) => assert_eq!(calls.get(), 1),
+            Err(e) => {
+                assert_eq!(calls.get(), 0);
+                assert!(e.contains("llama-server"), "{e}");
+            }
+        }
+        local.stop();
     }
 
     #[test]

@@ -359,6 +359,8 @@ impl Local {
         Ok(())
     }
 
+    // The manual alone, for bench/assistant/trial.ts; the app warms it as part of a request (docs/adr/0176).
+    #[cfg(test)]
     pub fn prepare_manual(
         &self,
         bin: &Path,
@@ -370,6 +372,7 @@ impl Local {
         if fixed.trim().is_empty() {
             return Err("先読みする Golem の資料がありません".into());
         }
+        let _use = self.begin();
         let _request = self.1.lock().unwrap_or_else(|e| e.into_inner());
         let running = self.context_for_model(model);
         let probing = running.unwrap_or(CONTEXT_CHOICES[0]);
@@ -416,6 +419,7 @@ impl Local {
         project: Option<&Project>,
         preparing_manual: impl Fn(bool),
     ) -> Result<LocalAnswer, String> {
+        let _use = self.begin();
         let _request = self.1.lock().unwrap_or_else(|e| e.into_inner());
         let running = self.context_for_model(model);
         let probing = running.unwrap_or(CONTEXT_CHOICES[0]);

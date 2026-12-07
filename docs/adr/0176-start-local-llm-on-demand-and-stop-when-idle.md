@@ -1,6 +1,6 @@
 # ADR 0176: ローカル LLM を送信時に起動し、未使用時に停止する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
