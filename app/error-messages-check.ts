@@ -75,7 +75,7 @@ const notInfo = (object: string) => /\blevel\b(?!\s*:\s*["'`]info)/.test(object)
 /**
  * The texts of a file that reach the screen, normalized.
  * Rust: every Japanese string literal outside the tests. TypeScript: the Japanese literals
- * given to `notifyError`, to a `notify` of a text, to `new Error`, to the helpers of app/messages.ts,
+ * given to `notifyError`, to a `notify` of a text that is not given the level info, to `new Error`, to the helpers of app/messages.ts,
  * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification.
  */
 export const screenTexts = (path: string, source: string): string[] => {
@@ -87,6 +87,7 @@ export const screenTexts = (path: string, source: string): string[] => {
   }
   return [...source.matchAll(/(message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*)(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)]
     .map((m) => ({ before: m[1], text: m[2] ?? m[3], at: m.index, end: m.index + m[0].length }))
+    .filter(({ before, end }) => !/notify\($/.test(before.trimEnd()) || !/^\s*,\s*["']info["']/.test(source.slice(end)))
     .filter(({ text }) => JAPANESE.test(text))
     .filter(({ before, at, end }) => !before.startsWith("message:") || notInfo(objectAround(source, at, end)))
     .map(({ before, text }) => shown(before, normalizeCode(text, "ts")));

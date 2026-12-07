@@ -2,6 +2,7 @@
 //! A GUI app on macOS does not get the login shell's PATH, so the places are
 //! searched in order instead of relying on it (docs/adr/0003, docs/adr/0008).
 
+use crate::messages;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -21,12 +22,46 @@ pub fn run(program: &Path, cwd: &Path, args: &[String]) -> Result<Out, String> {
 fn output(command: &mut Command, program: &Path) -> Result<Out, String> {
     let o = command
         .output()
-        .map_err(|e| format!("{}: {e}", program.display()))?;
+        .map_err(|e| {
+            messages::with_cause(
+                &format!(
+                    "{} を動かせませんでした。設定の「Golem・shem・ktav・Sofel」で、この道具の場所を確かめてください",
+                    program.display()
+                ),
+                e,
+            )
+        })?;
     Ok(Out {
         code: o.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&o.stdout).into(),
         stderr: String::from_utf8_lossy(&o.stderr).into(),
     })
+}
+
+/// A tool found neither where the settings say nor in the places searched (docs/adr/0189).
+pub fn not_found(name: &str, configured: Option<&str>, searched: &[String]) -> String {
+    match configured {
+        Some(path) => format!(
+            "{name} が設定の場所 {path} に見つかりません。設定の「Golem・shem・ktav・Sofel」で、「選択」から選びなおすか「デフォルトに戻す」を押してください"
+        ),
+        None => format!(
+            "{name} が見つかりません。設定の「Golem・shem・ktav・Sofel」の「選択」で、{name} の場所を選んでください（探した場所：{}）",
+            searched.join("、")
+        ),
+    }
+}
+
+/// A tool or program name the screen gives that Aleph does not have.
+pub fn unknown(name: &str) -> String {
+    messages::internal(&format!("Aleph の知らない道具です：{name}"))
+}
+
+/// A tool found whose own check failed: Sofel without its renderer, ktav without its version.
+pub fn unchecked(name: &str, path: &Path, code: i32) -> String {
+    messages::with_cause(
+        &format!("{name} が使える版かを確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、{name} を新しい版にしてください"),
+        format!("{}、終了コード {code}", path.display()),
+    )
 }
 
 /// The roots the search uses; tests point them at temporary directories.
@@ -237,6 +272,37 @@ mod tests {
         assert_eq!(out.stdout, "[a b]\n[日本語]\n[$HOME]\n");
         assert_eq!(out.stderr, "err\n");
         assert_eq!(out.code, 3);
+    }
+
+    #[test]
+    fn adr0189_i2_a_program_that_cannot_start_follows_alephs_text() {
+        let e = run(Path::new("/nonexistent/golem"), Path::new("/"), &[]).unwrap_err();
+        assert!(
+            e.starts_with("/nonexistent/golem を動かせませんでした。"),
+            "{e}"
+        );
+        assert!(e.ends_with('）'), "{e}");
+    }
+
+    #[test]
+    fn adr0189_i1_a_missing_tool_says_where_to_choose_it() {
+        let searched = not_found("golem", None, &["/a/golem".into(), "/b/golem".into()]);
+        assert!(
+            searched.starts_with("golem が見つかりません。"),
+            "{searched}"
+        );
+        assert!(searched.contains("「選択」"));
+        assert!(searched.ends_with("（探した場所：/a/golem、/b/golem）"));
+        let set = not_found("golem", Some("/x/golem"), &[]);
+        assert!(
+            set.starts_with("golem が設定の場所 /x/golem に見つかりません。"),
+            "{set}"
+        );
+    }
+
+    #[test]
+    fn adr0189_i3_an_unknown_tool_carries_the_url() {
+        assert!(unknown("nope").contains(crate::messages::INTERNAL_REPORT));
     }
 
     #[test]

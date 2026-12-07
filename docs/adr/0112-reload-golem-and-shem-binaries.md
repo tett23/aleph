@@ -1,6 +1,6 @@
 # ADR 0112: 設定から Golem と shem のバイナリを読み込みなおし、デフォルトに戻す
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"移動の最中と、バイナリが見つからないときの通知の文","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"}]
 
 ## 文脈
 

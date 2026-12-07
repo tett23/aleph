@@ -1432,7 +1432,7 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
 /// Picks an external program from the settings.
 #[tauri::command]
 async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
-    let key = guard::binary_key(&name).ok_or_else(|| format!("unknown program {name}"))?;
+    let key = guard::binary_key(&name).ok_or_else(|| process::unknown(&name))?;
     let Some(p) = picked(
         app.dialog()
             .file()
@@ -1452,7 +1452,7 @@ async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
 /// or at once when emptied (back to searching).
 #[tauri::command]
 async fn set_binary(app: AppHandle, name: String, path: String) -> R<Option<String>> {
-    let key = guard::binary_key(&name).ok_or_else(|| format!("unknown program {name}"))?;
+    let key = guard::binary_key(&name).ok_or_else(|| process::unknown(&name))?;
     let path = path.trim().to_string();
     if !path.is_empty()
         && !confirm(
@@ -2237,7 +2237,7 @@ fn save_window(win: &tauri::Window) {
 
 fn tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
     if name != "golem" && name != "shem" {
-        return Err(format!("unknown tool {name}"));
+        return Err(process::unknown(name));
     }
     resolve_tool_path(app, name)
 }
@@ -2246,13 +2246,11 @@ fn resolve_tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
     let r = roots(app);
     let bin = configured(app, name);
     process::find(name, bin.as_deref(), &process::TOOL_ORDER, &r).ok_or_else(|| {
-        match bin.filter(|b| !b.is_empty()) {
-            Some(b) => format!("{name} が見つかりません（設定の {b}）"),
-            None => format!(
-                "{name} が見つかりません（探した場所：{}）",
-                process::searched(name, &process::TOOL_ORDER, &r).join("、")
-            ),
-        }
+        process::not_found(
+            name,
+            bin.as_deref().filter(|b| !b.is_empty()),
+            &process::searched(name, &process::TOOL_ORDER, &r),
+        )
     })
 }
 
@@ -2555,18 +2553,10 @@ fn tool_info_now(app: AppHandle, name: String) -> R<ToolInfo> {
     let out = process::run(&path, Path::new("/"), &args)?;
     let version = out.stdout.trim();
     if name == "sofel" && out.code != 0 {
-        return Err(format!(
-            "Sofel の描画機能を確認できません（{}、終了コード {}）",
-            path.display(),
-            out.code
-        ));
+        return Err(process::unchecked("Sofel", &path, out.code));
     }
     if name == "ktav" && (out.code != 0 || version.is_empty()) {
-        return Err(format!(
-            "ktav の版を確認できません（{}、終了コード {}）",
-            path.display(),
-            out.code
-        ));
+        return Err(process::unchecked("ktav", &path, out.code));
     }
     Ok(ToolInfo {
         path: path.display().to_string(),
