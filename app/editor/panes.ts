@@ -54,6 +54,8 @@ export const refreshFormatToolbars = () => redrawToolbars?.();
 /** Closes a tab after saving its sheets with changes. */
 export const closeTab = async (ctx: Ctx, pane: number, index: number) => {
   const state = ctx.store.get();
+  // a tab moved to a sheet window is closed from its window (docs/adr/0196)
+  if (state.panes[pane]?.tabs[index]?.window) return;
   if (state.panes[pane]?.tabs[index]?.library && ctx.view.canCloseLibrary?.() === false) return;
   const docs = closeTarget(state, pane, index);
   if (docs.length) await ctx.save(docs.map((d) => d.path));
@@ -128,8 +130,10 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
 
     const tabBar = (s: State, pi: number) => {
       const p = s.panes[pi];
+      // a tab moved to a sheet window is not in the row; the others keep their indexes (docs/adr/0196)
       const tabs = p.tabs
         .map((t, k) => {
+          if (t.window) return "";
           const mark = t.open.some(dirty) ? `<span class="dirty">●</span>` : "";
           const tip = t.fontSpecimen ? (t.fontSpecimen.path ?? t.fontSpecimen.project) : (t.open[0] ? (t.open[0].workspace ? rel(t.open[0].workspace, t.open[0].path) : t.open[0].path) : "");
           return `<div class="tab ${k === p.active ? "on" : ""}" data-tab="${k}" title="${esc(tip)}"><span class="tl">${esc(tabTitle(ctx, t))}</span>${mark}<span class="iconbtn tx" data-tab-x="${k}" title="閉じる（⌘W）">${icon("x", 11)}</span></div>`;
@@ -214,7 +218,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         showActive(bar);
         // the formatting toolbar, over a pane that shows Golem sheets (docs/adr/0191)
         const fmt = pe.querySelector<HTMLElement>(".format-toolbar")!;
-        const shownTab = p.tabs[p.active];
+        const shownTab = p.tabs[p.active]?.window ? undefined : p.tabs[p.active];
         fmt.hidden = !showsFormatToolbar(ctx.config.formatToolbar, shownTab);
         const fmtMarkup = fmt.hidden || !shownTab ? "" : formatToolbarHtml(tabVertical(s, shownTab));
         if (tabMarkup.get(fmt) !== fmtMarkup) {
@@ -223,8 +227,10 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         }
         const body = pe.querySelector<HTMLElement>(".ebody")!;
         body.querySelector(":scope > .welcome")?.remove();
-        if (!p.tabs.length) body.insertAdjacentHTML("beforeend", welcome(s));
+        if (!p.tabs.some((t) => !t.window)) body.insertAdjacentHTML("beforeend", welcome(s));
         p.tabs.forEach((t, k) => {
+          // a tab moved to a sheet window has no view here: its editors go (docs/adr/0196)
+          if (t.window) return;
           const key = tabKey(t);
           live.add(key);
           let v = views.get(key);
@@ -392,7 +398,8 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         const onAdd = !!(document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest("[data-tab-add]");
         let k = onAdd ? -1 : tabs.findIndex((x) => e.clientX < x.getBoundingClientRect().left + x.getBoundingClientRect().width / 2);
         if (k < 0) k = tabs.length;
-        target = { pane: toPane, index: k };
+        // the index in the pane's tabs, counting the tabs moved to sheet windows, which have no element
+        target = { pane: toPane, index: tabs[k] ? Number(tabs[k].dataset.tab) : (ctx.store.get().panes[toPane]?.tabs.length ?? 0) };
         (tabs[k] ?? bar).classList.add("drop");
         if (!tabs[k]) bar.classList.add("after");
         if (!frame) frame = requestAnimationFrame(tick);
@@ -460,7 +467,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
     };
   };
 
-  const tabCount = (st: State) => st.panes[st.pane]?.tabs.length ?? 0;
+  const tabCount = (st: State) => st.panes[st.pane]?.tabs.filter((t) => !t.window).length ?? 0;
   addCommands(ctx.commands, 
     { id: "file.newTab", label: "新しいタブでシートを開く", icon: "plus", when: (st) => !!st.workspace, run: (c) => openCommandPalette(c, "", { alt: true }) },
     {
@@ -482,7 +489,12 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       icon: "file",
       keys: [`Mod-${i + 1}`],
       when: (st: State) => tabCount(st) > i,
-      run: (c: Ctx) => c.store.dispatch({ type: "selectTab", pane: c.store.get().pane, index: i }),
+      run: (c: Ctx) => {
+        // the i-th tab shown, not counting the tabs moved to sheet windows (docs/adr/0196)
+        const tabs = c.store.get().panes[c.store.get().pane]?.tabs ?? [];
+        const index = tabs.map((t, k) => (t.window ? -1 : k)).filter((k) => k >= 0)[i];
+        if (index !== undefined) c.store.dispatch({ type: "selectTab", pane: c.store.get().pane, index });
+      },
     })),
     {
       id: "view.split",

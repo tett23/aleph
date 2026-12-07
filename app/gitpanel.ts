@@ -282,12 +282,18 @@ export const mountGit = (ctx: Ctx) => {
   });
 
   // quitting: save first (the menu's Quit, ⌘Q, asks through the Rust side; the window's close button here)
-  void listen("aleph:quit", async () => {
+  // the sheet windows' texts are taken in first, and the windows go after the save (docs/adr/0196)
+  const beforeClosing = async () => {
+    await ctx.view.collectSheets?.().catch(() => {});
     await ctx.save().catch(() => {});
+    await ctx.view.closeSheetWindows?.().catch(() => {});
+  };
+  void listen("aleph:quit", async () => {
+    await beforeClosing();
     await invoke("quit");
   });
   void getCurrentWindow().onCloseRequested(async () => {
-    await ctx.save().catch(() => {});
+    await beforeClosing();
   });
 
   // Refresh after a repository change.

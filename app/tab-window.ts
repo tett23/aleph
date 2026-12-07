@@ -64,6 +64,8 @@ export const mountTabWindows = (ctx: Ctx) => {
     const t = ctx.store.get().panes[at.pane].tabs[at.index];
     const kind = detachKind(t);
     if (kind === "library") return ctx.view.detachLibrary?.();
+    // a tab of sheets stays in the store, shown in a sheet window (docs/adr/0196)
+    if (kind === "sheet") return ctx.view.moveSheetToWindow?.(id);
     if (!kind) return;
     const token = newToken();
     if (!moves.begin(id, token)) return;
