@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <title>Prototype editor engine (ADR 0194)</title>
+    <style>
+      html, body { margin: 0; height: 100%; font-family: sans-serif; }
+      body { display: flex; flex-direction: column; }
+      header { display: flex; gap: 12px; align-items: center; padding: 6px 12px; border-bottom: 1px solid #ccc; font-size: 13px; }
+      #editor { flex: 1; min-height: 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <label>Language <select id="language"><option value="markdown">Markdown</option><option value="golem">Golem</option></select></label>
+      <label>Writing <select id="writing"><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>
+      <label>Size <select id="size"><option value="small">small</option><option value="medium">medium</option><option value="large">large</option><option value="xlarge">1,000,000 characters</option></select></label>
+      <span id="status"></span>
+    </header>
+    <div id="editor"></div>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>

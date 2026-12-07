@@ -18,3 +18,4 @@
 
 /canvas-engine/target/
 /app/editor/canvas-trial/engine.wasm
+/app/editor/prototype-engine/engine-prototype.wasm
