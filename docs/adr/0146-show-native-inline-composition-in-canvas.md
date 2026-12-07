@@ -1,6 +1,6 @@
 # ADR 0146: Canvas の IME 変換を本文の中に表示する
 
-Status: accepted
+Status: superseded [{"part":"トレードオフ","by":["docs/adr/0183-steady-canvas-editor-display.md"]}]
 
 ## 文脈
 
