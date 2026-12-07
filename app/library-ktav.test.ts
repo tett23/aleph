@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
-  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, createSpecimenCacheControl, drawFamilyNames, formatCacheSize, fontRowMarkup, isKtavFontDrop,
+  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, createSpecimenCacheControl, drawFamilyNames, familyStyles, formatCacheSize, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
   ktavLicenseText, ktavSearch, type KtavFontEntry,
 } from "./library-ktav.ts";
 
@@ -103,6 +103,26 @@ test("ADR 0171 A1: the header shows the size, deletes, and counts again; a stale
   await cache.clear();
   assert.deepEqual(shown, ["見本のキャッシュ 2.0 KB", "見本のキャッシュを削除しています…", "見本のキャッシュ 0 B"]);
   assert.deepEqual(disabled, [true, false]);
+});
+
+test("ADR 0169 I5: Bold and Italic come only from real faces of the same family and edition", () => {
+  const face = (id: string, style: string, extra: Partial<KtavFontEntry> = {}): KtavFontEntry =>
+    ({id, family: "Fam", style, origin: "catalog", version: "1", ...extra});
+  const regular = face("r", "Regular");
+  const fonts = [regular, face("b", "Bold"), face("sb", "SemiBold"), face("i", "Italic", {version: "2"}),
+    face("bi", "Bold Italic", {family: "Other"}), face("ib", "Bold Italic", {origin: "import"})];
+  const styles = familyStyles(fonts, regular);
+  assert.deepEqual(styles.map(({label, font, current}) => [label, font?.id, current]), [
+    ["Regular", "r", true], ["Bold", "b", false], ["Italic", undefined, false], ["Bold Italic", undefined, false],
+  ]);
+  const light = face("l", "Light");
+  assert.deepEqual(familyStyles([light, ...fonts], light).map(({label, font, current}) => [label, font?.id, current]), [
+    ["Light", "l", true], ["Regular", "r", false], ["Bold", "b", false], ["Italic", undefined, false], ["Bold Italic", undefined, false],
+  ]);
+  const options = styleOptionsMarkup(styles);
+  assert.match(options, /<option value="1">Bold<\/option>/);
+  assert.match(options, /<option value="2" disabled>Italic<\/option>/, "a style with no real face cannot be chosen");
+  assert.match(options, /<option value="0" selected>Regular<\/option>/);
 });
 
 const fakeSample = () => {
