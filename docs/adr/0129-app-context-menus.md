@@ -1,6 +1,6 @@
 # ADR 0129: 右クリックのメニューを Aleph で表示する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"対象ごとの項目 の、タブのメニュー項目","by":["docs/adr/0175-open-any-tab-in-a-separate-window.md"],"kind":"supplement"}]
 
 ## 文脈
 
