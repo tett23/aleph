@@ -1,4 +1,5 @@
 import { showContextMenu } from "./context-menu.ts";
+import { placeItems } from "./place-menus.ts";
 import { invoke } from "@tauri-apps/api/core";
 // The file tree of the current workspace (docs/adr/0004).
 import { api, type Entry } from "../api.ts";
@@ -14,7 +15,7 @@ import { manifestChapters } from "../manifest.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
-import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, selectChapters, treeRows, workspaceRows, type Row } from "../workspace.ts";
+import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, pluginKindName, projectOf, projectsIn, selectChapters, treeRows, workspaceRows, type Row } from "../workspace.ts";
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
@@ -169,7 +170,7 @@ const row = (r: Row, ctx: Ctx) => {
   const k = kindOf(p);
   const title = r.plot ? "プロット" : (ctx.titles.get(p) ?? stem(r.entry.name));
   // a heading as the name, the file's name small beside it (docs/adr/0004); otherwise the kind
-  const fn = r.plot ? "" : ctx.titles.has(p) ? r.entry.name.replace(/\.gm$/, "") : k;
+  const fn = r.plot ? "" : ctx.titles.has(p) ? r.entry.name.replace(/\.gm$/, "") : (pluginKindName(k) ?? k);
   const on = s.open.some((d) => d.path === p) || s.selected.includes(p) || (r.plot && s.plot === r.project);
   return `<div class="r ${on ? "on" : ""}${cutClass(p)}" ${tab} style="${pad}" data-file="${esc(p)}" ${r.plot ? `data-plot="${esc(r.project!)}"` : ""}>${icon(
     r.plot ? "table-2" : (ICONS[k] ?? (IMAGE_KINDS.includes(k) ? "image" : "file")),
@@ -737,6 +738,10 @@ export const mountTree = (ctx: Ctx) => {
     if (ordered) items.push({ label: "選択した原稿を書き出す", run: () => void exportSelected(ctx, ordered) });
     return items;
   });
+
+  // plugin items: refused once the row is gone (moved, renamed or removed) (docs/adr/0119)
+  treeMenus.push((path, dir) => dir ? [] : placeItems("tree", path,
+    () => document.querySelector(`.file-tree [data-file="${CSS.escape(path)}"]:not([data-plot])`) !== null));
 
   // a row's right-click: the items the other parts add
   document.addEventListener("contextmenu", (e) => {

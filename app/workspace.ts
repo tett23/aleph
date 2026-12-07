@@ -37,8 +37,13 @@ export const workspaceOf = (path: string, workspaces: string[]) =>
 
 export const flatten = (entries: Entry[]): Entry[] => entries.flatMap((e) => (e.dir ? flatten(e.children) : [e]));
 
-/** Whether the tree shows a file: the kinds Aleph opens and the fonts (docs/adr/0184). */
-export const shownFile = (e: Entry) => !e.dir && (OPEN_KINDS.includes(kindOf(e.path)) || FONT_KINDS.includes(kindOf(e.path)));
+/** The lowercased extensions (without the dot) that plugins add to the tree, with their kinds' names (docs/adr/0119). */
+let pluginTreeKinds: ReadonlyMap<string, string> = new Map();
+export const setPluginTreeKinds = (kinds: ReadonlyMap<string, string>) => { pluginTreeKinds = kinds; };
+export const pluginKindName = (kind: string) => OPEN_KINDS.includes(kind) || FONT_KINDS.includes(kind) ? undefined : pluginTreeKinds.get(kind);
+
+/** Whether the tree shows a file: the kinds Aleph opens, the fonts (docs/adr/0184) and the kinds plugins add (docs/adr/0119). */
+export const shownFile = (e: Entry) => !e.dir && (OPEN_KINDS.includes(kindOf(e.path)) || FONT_KINDS.includes(kindOf(e.path)) || pluginTreeKinds.has(ext(e.path)));
 
 /** Whether a click on a file's row opens it; the other rows are only selected (docs/adr/0077). */
 export const opensOnClick = (path: string) => OPEN_KINDS.includes(kindOf(path));

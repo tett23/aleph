@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { runInNewContext } from "node:vm";
+import { constants as vmConstants, runInNewContext } from "node:vm";
 import { createHost } from "./host.ts";
 
 const runtime = readFileSync(new URL("./frame.js", import.meta.url), "utf8");
@@ -25,6 +25,40 @@ const boot = (parent: object, tauri = false) => {
   start({ source: parent, data: { type: "init", source: "export function activate() {}" }, ports: [{ postMessage: (message: unknown) => messages.push(message) }] });
   return JSON.parse(JSON.stringify(messages));
 };
+
+test("ADR 0119 I1: API 2 sends an item as plain data and runs its handler on that item's event only", async () => {
+  const parent = { get document(): never { throw new Error("cross-origin"); } };
+  let start: (event: unknown) => void = () => {};
+  const window = { parent, addEventListener: (_name: string, handler: (event: unknown) => void) => { start = handler; }, removeEventListener: () => {} };
+  const heard: unknown[] = [];
+  const source = `export function activate(aleph) {
+    globalThis.version = aleph.version;
+    aleph.registerContribution({ kind: "status", id: "count", label: "字数", permissions: [], text: "0 字", button: true, extra: () => 1 }, (event) => globalThis.heard.push(["count", event]));
+    aleph.registerContribution({ kind: "status", id: "other", label: "他", permissions: [], text: "", button: true }, (event) => globalThis.heard.push(["other", event]));
+  }`;
+  // The runtime imports the plugin from a blob URL; a data URL stands in for it here.
+  const url = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+  Object.assign(globalThis, { heard });
+  const context = { window, URL: { createObjectURL: () => url, revokeObjectURL: () => {} }, Blob: class {} };
+  runInNewContext(runtime, context, { importModuleDynamically: vmConstants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
+  const messages: unknown[] = [];
+  const port: { postMessage: (m: unknown) => void; start: () => void; onmessage?: (e: { data: unknown }) => Promise<void> } = {
+    postMessage: (message) => messages.push(JSON.parse(JSON.stringify(message))),
+    start: () => {},
+  };
+  start({ source: parent, data: { type: "init", source }, ports: [port] });
+  for (let i = 0; i < 100 && !port.onmessage; i++) await new Promise<void>((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(messages.slice(-1), [{ type: "ready", hasStatus: false, hasSaves: false }]);
+  assert.equal((globalThis as unknown as { version: number }).version, 2);
+  assert.deepEqual(messages, [
+    { type: "register-contribution", item: { kind: "status", id: "count", label: "字数", permissions: [], text: "0 字", button: true } },
+    { type: "register-contribution", item: { kind: "status", id: "other", label: "他", permissions: [], text: "", button: true } },
+    { type: "ready", hasStatus: false, hasSaves: false },
+  ]);
+  await port.onmessage!({ data: { type: "contribution", id: "count", event: { type: "press" } } });
+  await port.onmessage!({ data: { type: "contribution", id: "missing", event: { type: "press" } } });
+  assert.deepEqual(heard, [["count", { type: "press" }]]);
+});
 
 test("ADR 0115 I3: the plugin frame rejects inherited Tauri IPC", () => {
   assert.deepEqual(boot({}, true), [{ type: "failed", error: "隔離したフレームから Tauri IPC に届きます" }]);

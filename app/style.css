@@ -315,6 +315,8 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .status-bar .ok { color: var(--add); }
 .status-bar .ng { color: var(--del); }
 .status-bar span { white-space: nowrap; }
+.status-bar button.plg { font: inherit; color: inherit; background: none; border: 0; padding: 0; white-space: nowrap; cursor: default; }
+.status-bar button.plg:hover { text-decoration: underline; }
 /* table (csv, plot) */
 .bar2 { height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 14px; color: var(--text-2); font-size: 12.5px; border-bottom: 1px solid var(--border); flex: none; }
 .bar2 .sp { flex: 1; }
