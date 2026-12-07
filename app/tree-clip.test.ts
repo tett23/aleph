@@ -45,7 +45,7 @@ const cases: { name: string; cut: boolean; board: Board; exists?: boolean; calls
   { name: "a cut, the same count, file URLs", cut: true, board: { count: 5, files: 2 }, calls: ["board", "exists /w/a.gm", "move /w/a.gm /w/d"], notice: null, left: false, numbers: "I3" },
   { name: "a cut, the count one up, file URLs", cut: true, board: { count: 6, files: 1 }, calls: ["board", "copy /w/d"], notice: null, left: false, numbers: "I3, I4" },
   { name: "a cut, the count one up, no file URLs", cut: true, board: { count: 6, files: 0 }, calls: ["board"], notice: /貼り付けるものがありません/, left: false, numbers: "I3, I4" },
-  { name: "a cut gone from disk, the same count, file URLs", cut: true, board: { count: 5, files: 1 }, exists: false, calls: ["board", "exists /w/a.gm"], notice: /\/w\/a\.gm が見つかりません/, left: false, numbers: "I3, I7" },
+  { name: "a cut gone from disk, the same count, file URLs", cut: true, board: { count: 5, files: 1 }, exists: false, calls: ["board", "exists /w/a.gm"], notice: /\/w\/a\.gm が見つからないため/, left: false, numbers: "I3, I7" },
 ];
 
 for (const c of cases) {

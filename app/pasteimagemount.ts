@@ -7,6 +7,7 @@ import type { TextEditor } from "./ed/editor.ts";
 import { figureInsert, freeName } from "./library.ts";
 import { mdImageInsert, pasteKind, pastedName, pastePlace, toPng } from "./pasteimage.ts";
 import { reloadTree } from "./ui/tree.ts";
+import { withCause } from "./messages.ts";
 
 const fs = { exists: api.exists, readBytes: api.readBytes, readText: api.readText, writeText: api.writeText, copyFile: api.copyFile, listDir: api.listDir };
 
@@ -51,7 +52,7 @@ export const mountPasteImage = (ctx: Ctx) => {
         // the default would bring no text anyway; stopping it also stops beforeinput
         e.preventDefault();
         const path = [...c.editors.entries()].find(([, ed]) => ed.edit === t)?.[0] ?? doc.path;
-        void paste(c, t, path, doc.kind, files.filter((f) => f.type.startsWith("image/"))).catch((err) => c.notify({ message: `画像を書けませんでした：${err}`, level: "error", sticky: true }));
+        void paste(c, t, path, doc.kind, files.filter((f) => f.type.startsWith("image/"))).catch((err) => c.notify({ message: withCause("貼り付けた画像をファイルに書けませんでした。書く権限と空き容量を確かめてから、もう一度貼り付けてください", err), level: "error", sticky: true }));
       };
       t.view.content.addEventListener("paste", onPaste, true);
       return () => t.view.content.removeEventListener("paste", onPaste, true);

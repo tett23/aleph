@@ -1,6 +1,6 @@
 # ADR 0063: 外部で変わったファイルに追従する
 
-Status: accepted
+Status: superseded [{"part":"食い違いがあるときと消えたシートの、通知の文","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"}]
 
 ## 文脈
 

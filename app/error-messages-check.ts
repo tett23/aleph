@@ -30,8 +30,27 @@ export const parseKinds = (spec: string): Kind[] => {
   });
 };
 
-/** A Rust file without its test module. */
-const withoutTests = (source: string) => source.split(/#\[cfg\(test\)\]\s*mod /)[0];
+/** Where the item that starts at `from` ends: after its `;`, or after the `}` that closes its first `{`. */
+const itemEnd = (code: string, from: number) => {
+  let depth = 0;
+  for (let i = from; i < code.length; i++) {
+    const c = code[i];
+    if (c === '"') {
+      for (i++; i < code.length && code[i] !== '"'; i++) if (code[i] === "\\") i++;
+    } else if (c === "'" && /^'(?:\\.|[^\\'])'/.test(code.slice(i, i + 4))) {
+      i = code.indexOf("'", i + 2);
+    } else if (c === ";" && depth === 0) return i + 1;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return i + 1;
+  }
+  return code.length;
+};
+
+/** A Rust file without the items under `#[cfg(test)]` (test modules and test functions). */
+const withoutTests = (source: string): string => {
+  const at = source.search(/#\[cfg\(test\)\]/);
+  return at < 0 ? source : source.slice(0, at) + withoutTests(source.slice(itemEnd(source, at + "#[cfg(test)]".length)));
+};
 
 /** What a literal shows, given the helper it is passed to (src-tauri/src/messages.rs, app/messages.ts). */
 const shown = (before: string, text: string) =>
@@ -40,20 +59,35 @@ const shown = (before: string, text: string) =>
   /(?:with_cause|withCause)\(\s*(?:&?format!\(\s*)?$/.test(before) ? `${text}（${SLOT}）` :
   text;
 
+/** The text of the object literal whose `message:` spans `at` to `end`: from its `{` to the next `}` after the text. */
+const objectAround = (source: string, at: number, end: number) => {
+  const open = source.lastIndexOf("{", at);
+  const close = source.indexOf("}", end);
+  return source.slice(open < 0 ? 0 : open, close < 0 ? source.length : close);
+};
+
+/**
+ * Whether the object's message reaches the screen as an error or a warning: its `level` is one of
+ * them or is worked out when it runs, or it is an error thrown as `{ kind, message }`.
+ */
+const notInfo = (object: string) => /\blevel\b(?!\s*:\s*["'`]info)/.test(object) || /\bkind\b/.test(object);
+
 /**
  * The texts of a file that reach the screen, normalized.
  * Rust: every Japanese string literal outside the tests. TypeScript: the Japanese literals
- * given as a `message:` or to the helpers of app/messages.ts.
+ * given to `notifyError`, to a `notify` of a text, to the helpers of app/messages.ts, or as the
+ * `message:` of an object that is not an info notification.
  */
 export const screenTexts = (path: string, source: string): string[] => {
   if (path.endsWith(".rs")) {
     const code = withoutTests(source);
     return [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
       .filter((m) => JAPANESE.test(m[1]))
-      .map((m) => shown(code.slice(Math.max(0, m.index - 40), m.index), normalizeCode(m[1], "rust")));
+      .map((m) => shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")));
   }
-  return [...source.matchAll(/(message:\s*|(?:internalError|withCause)\(\s*)(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)]
-    .map((m) => ({ before: m[1], text: m[2] ?? m[3] }))
+  return [...source.matchAll(/(message:\s*|(?:internalError|withCause|notifyError|\.notify)\(\s*)(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)]
+    .map((m) => ({ before: m[1], text: m[2] ?? m[3], at: m.index, end: m.index + m[0].length }))
     .filter(({ text }) => JAPANESE.test(text))
+    .filter(({ before, at, end }) => !before.startsWith("message:") || notInfo(objectAround(source, at, end)))
     .map(({ before, text }) => shown(before, normalizeCode(text, "ts")));
 };
