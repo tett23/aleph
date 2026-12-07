@@ -3,6 +3,9 @@ import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
 import { isPostCompositionInput, lineContext, nativeLineEdit } from "./composition-context.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
+import { editingAction, writeSelection } from "./editing-keys.ts";
+import type { SearchMarks } from "./search.ts";
+import type { DocMove, Modify } from "../../ed/vmove.ts";
 import { createSelectionMatchCache, visibleMatchRects } from "./selection-matches.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
 import { inlineLimit as limitByCells } from "../sizing.ts";
@@ -70,6 +73,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     onKey(event: KeyboardEvent): boolean;
     paintDecorations(frame: Frame, port: View): void;
     glyphStyle(offset: number, theme: CSSStyleDeclaration): { font?: string; color?: string };
+    /** ⌘F (docs/adr/0182). */
+    onFind(): void;
+    /** The search panel's matches to mark, or null when it is closed (docs/adr/0182). */
+    searchMarks(): SearchMarks | null;
   }) {
   const canvas = container.querySelector("canvas")!;
   const input = container.querySelector("textarea")!;
@@ -228,6 +235,23 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     for (const rect of frame.selectionRects) {
       ctx.fillRect(rect.x - port.x, rect.y - port.y, rect.width, rect.height);
     }
+    const found = callbacks.searchMarks();
+    if (found?.matches.length) {
+      const band = options.font_size + 2;
+      const mod = style.getPropertyValue("--mod").trim() || "#d97706";
+      const marks = (matches: SearchMarks["matches"], alpha: number) => {
+        ctx.save();
+        ctx.fillStyle = mod;
+        ctx.globalAlpha = alpha;
+        for (const rect of visibleMatchRects(matches, frame.lines, port, frame.vertical, band)) {
+          ctx.fillRect(rect.x - port.x, rect.y - port.y, rect.width, rect.height);
+        }
+        ctx.restore();
+      };
+      // the current match darker than the others, as .ed-match-cur in the regular editor
+      marks(found.matches, .28);
+      if (found.current >= 0) marks([found.matches[found.current]], .55);
+    }
     ctx.drawImage(glyphLayer.canvas, 0, 0, port.width, port.height);
     const matches = findSelectionMatches(state.text, state.selection.anchor, state.selection.head);
     const outlines = visibleMatchRects(matches, frame.lines, port, frame.vertical, options.font_size + 2);
@@ -335,6 +359,21 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   function navigate(event: KeyboardEvent) {
     const move = arrowMove(event, state.vertical);
     if (!move) return false;
+    return moveCaret(move);
+  }
+
+  /** The row of frame.lines that holds an offset, drawn if it was not; -1 when there is none. */
+  function rowOf(offset: number, point: Position): number {
+    const block = state.vertical ? "x" : "y";
+    let row = frame.lines.findIndex(line => line[block] === point[block]);
+    if (row < 0) {
+      revealPoint(point, true);
+      row = frame.lines.findIndex(line => line.stops.some(stop => stop.offset === offset));
+    }
+    return row;
+  }
+
+  function moveCaret(move: Modify | DocMove) {
     const current = state.selection;
     const forward = "doc" in move ? move.doc === "end" : move.direction === "forward";
     const extend = "doc" in move ? move.extend : move.alter === "extend";
@@ -357,14 +396,9 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       head = forward ? line.head : line.anchor;
     } else {
       const axis = state.vertical ? "y" : "x";
-      const block = state.vertical ? "x" : "y";
       const caret = pointAt(head);
       if (!caret) return true;
-      let row = frame.lines.findIndex(line => line[block] === caret[block]);
-      if (row < 0) {
-        revealPoint(caret, true);
-        row = frame.lines.findIndex(line => line.stops.some(stop => stop.offset === head));
-      }
+      let row = rowOf(head, caret);
       if (row < 0) return true;
       if (move.granularity === "lineboundary") {
         const stops = frame.lines[row].stops;
@@ -377,11 +411,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
           const edge = forward ? Math.max(current.anchor, current.head) : Math.min(current.anchor, current.head);
           const edgePoint = pointAt(edge);
           if (edgePoint) {
-            let edgeRow = frame.lines.findIndex(line => line[block] === edgePoint[block]);
-            if (edgeRow < 0) {
-              revealPoint(edgePoint, true);
-              edgeRow = frame.lines.findIndex(line => line.stops.some(stop => stop.offset === edge));
-            }
+            const edgeRow = rowOf(edge, edgePoint);
             if (edgeRow >= 0) row = edgeRow;
           }
         }
@@ -400,6 +430,36 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     select(extend ? current.anchor : head, head, position, across);
     const next = frame.caret ?? pointAt(head);
     if (next) revealPoint(next);
+    return true;
+  }
+
+  /** The start of the display line the caret is on (⌘⌫, docs/adr/0182). */
+  function displayLineStart(head: number): number {
+    const caret = pointAt(head);
+    const row = caret ? rowOf(head, caret) : -1;
+    return row < 0 ? head : frame.lines[row].stops[0]?.offset ?? head;
+  }
+
+  /** The macOS editing keys the Canvas editor takes (docs/adr/0182); false for a command it does not have. */
+  function command(id: string, extend = false): boolean {
+    const action = editingAction(id, { extend, composing: state.composing });
+    if (!action) return false;
+    if (action.kind === "find") {
+      callbacks.onFind();
+      return true;
+    }
+    if (action.kind === "move") return moveCaret(action.move);
+    const head = state.selection.head;
+    if (action.kind === "engine") apply(action.op, action.fields);
+    else {
+      const at = action.to === "word" ? wordMove(state.text, head, false, words) : displayLineStart(head);
+      apply("delete_back_to", { at });
+    }
+    affinity = null;
+    preferredInline = null;
+    const caret = frame.caret ?? pointAt(state.selection.head);
+    if (caret) revealPoint(caret);
+    callbacks.onCaret(state.selection.head);
     return true;
   }
 
@@ -558,6 +618,16 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision });
     }
   }, { signal });
+  // ⌘C and ⌘X: the whole selection, not the one line the textarea holds (docs/adr/0182)
+  input.addEventListener("copy", event => {
+    if (!state.composing) writeSelection(event, state.text, state.selection);
+  }, { signal });
+  input.addEventListener("cut", event => {
+    if (state.composing) return;
+    if (!writeSelection(event, state.text, state.selection)) return;
+    const { anchor, head } = state.selection;
+    apply("external_edit", { from: Math.min(anchor, head), to: Math.max(anchor, head), text: "", revision: state.revision });
+  }, { signal });
   input.addEventListener("keydown", event => {
     hideHover();
     if (event.keyCode !== 229) committedText = null;
@@ -635,7 +705,13 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }
   return {
     ready: () => frame, text: () => state.text, revision: () => state.revision,
-    selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, setVertical,
+    selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, setVertical, command,
+    /** Selects a range and scrolls it into view (a match of the search panel). */
+    reveal(anchor: number, head: number) {
+      select(anchor, head);
+      const point = pointAt(Math.min(anchor, head));
+      if (point) revealPoint(point, true);
+    },
     goTo(offset: number) {
       select(offset, offset);
       const point = pointAt(offset);

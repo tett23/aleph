@@ -201,6 +201,76 @@ impl Editor {
         }
     }
 
+    /// ⌘A (docs/adr/0182).
+    fn select_all(&mut self) {
+        let end = self.text.encode_utf16().count();
+        self.select(Selection {
+            anchor: 0,
+            head: end,
+        });
+    }
+
+    /// ⌃A and ⌃E: to the start of the line or before its newline, whatever the wrapping (docs/adr/0182).
+    fn move_to_line_boundary(&mut self, forward: bool, extend: bool) {
+        if self.composing.is_some() {
+            return;
+        }
+        let line = self.line_selection(self.selection.head);
+        let head = if forward { line.head } else { line.anchor };
+        let anchor = if extend { self.selection.anchor } else { head };
+        self.select(Selection { anchor, head });
+    }
+
+    /// The selection when it is not empty, otherwise `range` (docs/adr/0182).
+    fn deletion(&self, range: Selection) -> Option<Selection> {
+        if self.composing.is_some() {
+            return None;
+        }
+        let selection = self.selection;
+        if selection.anchor != selection.head {
+            Some(selection)
+        } else {
+            (range.anchor != range.head).then_some(range)
+        }
+    }
+
+    /// ⌃D: the character after the caret (docs/adr/0182).
+    fn delete_forward(&mut self) -> bool {
+        let head = self.selection.head;
+        let next = self.step_character(head, true);
+        self.deletion(Selection {
+            anchor: head,
+            head: next,
+        })
+        .is_some_and(|range| self.replace(range, ""))
+    }
+
+    /// ⌃K: to the end of the line, or its newline at the end (docs/adr/0182).
+    fn delete_to_line_end(&mut self) -> bool {
+        let head = self.selection.head;
+        let end = self.line_selection(head).head;
+        let to = if end > head {
+            end
+        } else {
+            self.step_character(head, true)
+        };
+        self.deletion(Selection {
+            anchor: head,
+            head: to,
+        })
+        .is_some_and(|range| self.replace(range, ""))
+    }
+
+    /// ⌥⌫ and ⌘⌫: from `at`, which the host finds, to the caret (docs/adr/0182).
+    fn delete_back_to(&mut self, at: usize) -> bool {
+        let head = self.selection.head;
+        self.deletion(Selection {
+            anchor: at.min(head),
+            head,
+        })
+        .is_some_and(|range| self.replace(range, ""))
+    }
+
     fn start_composition(&mut self) {
         self.composing.get_or_insert(self.selection);
     }
