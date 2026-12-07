@@ -1,6 +1,6 @@
 # ADR 0199: ツールバーとコンテキストメニューを利用者が変えられるようにする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

@@ -28,6 +28,7 @@ import { canVertical } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
 import { variantsMenuItem } from "../../variants-panel.ts";
 import { menu } from "../../ui/dom.ts";
+import { withUserSection } from "../../ui/user-menus.ts";
 import { checkArrowKeys, checkGutter } from "./interaction-probe.ts";
 import { checkTypography } from "./typography-probe.ts";
 import { drawDecorations } from "./decorations.ts";
@@ -213,7 +214,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       const project = doc.project;
       items.push({ label: "lint を実行", run: () => { openLint(); void runDiag(ctx, project, "lint"); } });
     }
-    const append = menu(canvas, items, { x: snapshot.x, y: snapshot.y });
+    // the writer's section before the LSP's items that come later (docs/adr/0199)
+    const append = menu(canvas, withUserSection(ctx, "editor", items), { x: snapshot.x, y: snapshot.y });
     void contextSymbolsAt(ctx, doc.path, snapshot.text, snapshot.at, current).then(items => {
       if (items.length && current()) append(["-", ...items]);
     });

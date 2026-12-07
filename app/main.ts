@@ -35,6 +35,7 @@ import { canvasTrialLaunch } from "./editor/canvas-trial/availability.ts";
 import { mountJson } from "./jsonfeature.ts";
 import { mountCommands } from "./palette.ts";
 import { cleanKeyBindings, mountKeybind } from "./keybind.ts";
+import { mountToolbarSettings } from "./toolbar-settings.ts";
 import { mountBookmarks } from "./bookmarkpanel.ts";
 import { mountQuickOpen } from "./quickopenmount.ts";
 import { mountWikilinks } from "./wikilinkmount.ts";
@@ -274,6 +275,7 @@ const start = async () => {
   mountTrash(ctx);
   // last: the built-in commands, the settings sections as commands, and the window's keys (docs/adr/0023)
   mountKeybind(ctx);
+  mountToolbarSettings(ctx);
   mountCommands(ctx);
   cleanKeyBindings(ctx);
   // a file to open, sent by another window (the plot window)

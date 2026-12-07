@@ -112,6 +112,26 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
     await tree.ondblclick!(eventFor("/w/book/chapters", true));
     assert.equal(renamed.length, 2);
 
+    await t.test("ADR 0199 I5: a folder's and a project's rows show the writer's section", () => {
+      let toggled = 0;
+      (ctx.commands as unknown[]).push({ id: "bookmark.toggle", label: "ブックマークを切り替える", when: () => true, run: () => void toggled++ });
+      ctx.config.contextMenus = { tree: ["bookmark.toggle"] };
+      for (const dir of ["/w/book/chapters", "/w/book"]) {
+        menuElement = null;
+        listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { dir } }) }, preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20 });
+        const children = (menuElement as FakeElement | null)?.children ?? [];
+        const at = children.findIndex((child: FakeElement) => child.innerHTML.includes("ブックマークを切り替える"));
+        assert.ok(at > 0, dir);
+        // after the row's own items, one separator between
+        assert.match(children[at - 1].innerHTML, /<hr/);
+        assert.equal(at, children.length - 1);
+        children[at].onmouseup?.({ button: 0 });
+      }
+      assert.equal(toggled, 2);
+      ctx.config.contextMenus = {};
+      ctx.commands.length = 0;
+    });
+
     let manifest = 'chapters = ["a.gm"]\n';
     let exported: { path: string; live: string | null }[] = [];
     api.listTree = async () => [{ path: "/w/book", name: "book", dir: true, children: [

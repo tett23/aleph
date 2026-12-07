@@ -69,14 +69,20 @@ export const rankCommands = (list: Command[], s: State, q: string, recent: strin
     const rest = avail.filter((c) => !recent.includes(c.id)).sort((a, b) => a.label.localeCompare(b.label, "ja"));
     return [...rec, ...rest];
   }
-  return avail
-    .flatMap((c) => {
-      const scores = [fuzzy(q, c.label)?.score, fuzzy(q, c.id)?.score].filter((x): x is number => x !== undefined);
-      return scores.length ? [{ c, score: Math.max(...scores) }] : [];
-    })
-    .sort((a, b) => b.score - a.score || a.c.label.localeCompare(b.c.label, "ja"))
-    .map((x) => x.c);
+  return rankByQuery(avail, q);
 };
+
+/** Items with a name and an id, by the palette's fuzzy score on either; all of them, by name, for an empty query. */
+export const rankByQuery = <T extends { id: string; label: string }>(list: T[], q: string): T[] =>
+  q
+    ? list
+        .flatMap((c) => {
+          const scores = [fuzzy(q, c.label)?.score, fuzzy(q, c.id)?.score].filter((x): x is number => x !== undefined);
+          return scores.length ? [{ c, score: Math.max(...scores) }] : [];
+        })
+        .sort((a, b) => b.score - a.score || a.c.label.localeCompare(b.c.label, "ja"))
+        .map((x) => x.c)
+    : [...list].sort((a, b) => a.label.localeCompare(b.label, "ja"));
 
 export const RECENT_LIMIT = 20;
 export const pushRecent = (recent: string[], id: string) => [id, ...recent.filter((x) => x !== id)].slice(0, RECENT_LIMIT);

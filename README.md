@@ -177,6 +177,8 @@ To find the variants of a character, select that one character in the editor. Th
 Right-click a sheet, tab, or selection to see the actions available for that target.
 Control-click does the same on macOS.
 
+Under Settings → “ツールバーとメニュー” (Toolbar and menus), you can add any command to the toolbar, remove or reorder the toolbar's items, and put separators between them. The title always stays and takes the width the other items leave. In the same place, choose commands to add at the end of the right-click menus of the editor, the file tree, and the tabs. Reorder an item by dragging it, or by focusing it and pressing Option-↑ or Option-↓. A command chosen from the toolbar or a menu runs as it does from the command palette, on the sheet or selection you have at that moment. When a command cannot run, its toolbar item is greyed out and the menus leave it out. “既定に戻す” (Reset) restores a list. [ADR 0199](docs/adr/0199-customize-the-toolbar-and-context-menus.md)
+
 ## Status
 
 The first version is implemented: one editor for horizontal and vertical writing, golem lsp, previews of the text and the pages, saving and Git, goals and notes, the plot and its Gantt chart, the shared library, diagnostics and search, building the project, and the conversion from Markdown.

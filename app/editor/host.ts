@@ -16,6 +16,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { charsOf } from "./sizing.ts";
 import { variantsMenuItem } from "../variants-panel.ts";
 import { placeItems } from "../ui/place-menus.ts";
+import { withUserSection } from "../ui/user-menus.ts";
 
 /** The characters per line for a sheet: the setting, or style.toml's; code is wide. */
 export { charsOf } from "./sizing.ts";
@@ -74,7 +75,8 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     menuItems: () => {
       // plugin items for the sheet this editor shows now; refused once it shows another (docs/adr/0119)
       const path = [...ctx.editors.entries()].find(([, e]) => e === self)?.[0];
-      return [variantsMenuItem(ctx), ...(path ? placeItems("editor", path, () => !!self && ctx.editors.get(path) === self) : [])];
+      // then the writer's section (docs/adr/0199)
+      return withUserSection(ctx, "editor", [variantsMenuItem(ctx), ...(path ? placeItems("editor", path, () => !!self && ctx.editors.get(path) === self) : [])]);
     },
     plugins: ctx.editorPlugins.flatMap((f) => f(doc, ctx) ?? []),
     keys: (e) => dispatchKey(ctx, e, true),

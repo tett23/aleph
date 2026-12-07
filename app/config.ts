@@ -4,6 +4,7 @@ import { clampTimeout, DEFAULT_LEADER, DEFAULT_TIMEOUT, leaderOf, isBinding, typ
 import { defaultProofread, readProofread, type ProofreadConfig } from "./proofread.ts";
 import type { ProjectOrder } from "./project-order.ts";
 import { readKeyBindings, readUi } from "./legacy-names.ts";
+import { readContextMenus, readToolbar, type ContextMenus } from "./toolbar-menus.ts";
 
 export type EditorRenderer = "legacy" | "canvas";
 export type Theme = "auto" | "light" | "dark";
@@ -46,6 +47,10 @@ export type Config = {
   leaderKey: string;
   /** How long to wait for the next stroke of a sequence, in milliseconds. */
   keySequenceTimeout: number;
+  /** The toolbar's items by id; absent for the default toolbar (docs/adr/0199). */
+  toolbar?: string[];
+  /** The commands of each place's section of the context menus (docs/adr/0199). */
+  contextMenus: ContextMenus;
   /** The writing checks (docs/adr/0030). */
   proofread: ProofreadConfig;
   /** How the Markdown preview draws a paragraph's newlines (docs/adr/0035). */
@@ -85,6 +90,7 @@ export const defaults = (): Config => ({
   keyBindings: {},
   leaderKey: DEFAULT_LEADER,
   keySequenceTimeout: DEFAULT_TIMEOUT,
+  contextMenus: {},
   proofread: defaultProofread(),
   markdownBreaks: "newline",
   ui: {},
@@ -153,6 +159,9 @@ export const normalize = (raw: unknown): Config => {
         : d.keyBindings,
     leaderKey: leaderOf(r.leaderKey),
     keySequenceTimeout: clampTimeout(r.keySequenceTimeout),
+    // ids of commands not registered now (a stopped plugin's) are kept (docs/adr/0199)
+    ...(readToolbar(r.toolbar) ? { toolbar: readToolbar(r.toolbar) } : {}),
+    contextMenus: readContextMenus(r.contextMenus),
     proofread: readProofread(r.proofread),
     markdownBreaks: r.markdownBreaks === "blank-line" ? "blank-line" : "newline",
     // the old names of the screen's state and of the command ids are read as the new ones (docs/adr/0082)

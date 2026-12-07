@@ -160,6 +160,15 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .toolbar .title { flex: 1; text-align: center; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar .title small { color: var(--faint); margin-left: 6px; }
 .toolbar .title .dirty { color: var(--faint); }
+/* the writer's items (docs/adr/0199): the title takes the width the others leave, down to 120px; what does not fit past the right end is hidden */
+.toolbar { overflow: hidden; }
+.toolbar > * { flex: none; }
+.toolbar > .title { flex: 1 1 0; min-width: 120px; }
+.toolbar .tbsep { width: 1px; height: 16px; background: var(--border); }
+.toolbar button.iconbtn, .toolbar .tbtext { border: 0; padding: 0; background: transparent; }
+.toolbar .tbtext { height: 26px; padding: 0 6px; border-radius: 4px; font-size: 12px; color: var(--text-2); white-space: nowrap; cursor: default; }
+.toolbar .tbtext:hover:not(:disabled), .toolbar button.iconbtn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.toolbar button.iconbtn:disabled, .toolbar .tbtext:disabled { color: var(--faint); background: transparent; }
 .toolbar .devmark { display: inline-block; margin-right: 8px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-size: 10px; line-height: 15px; vertical-align: 1px; letter-spacing: .04em; }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .seg span { padding: 2px 9px; font-size: 12px; color: var(--text-2); cursor: default; }
@@ -718,6 +727,27 @@ body.tree-dragging, body.tree-dragging * { user-select: none; -webkit-user-selec
 .kbrow .kb { display: inline-flex; align-items: center; gap: 1px; }
 .kbrow kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; }
 .btn.small { padding: 1px 7px; font-size: 11px; }
+/* the settings' lists of the toolbar and the menus (docs/adr/0199) */
+.tmlist { margin: 14px 0 4px; }
+.tmhead { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.tmhead h3 { flex: 1; margin: 0; font-size: 12.5px; font-weight: 600; }
+.tmlist button.btn { font: inherit; font-size: 11px; color: inherit; }
+.tmlist button.btn:disabled { opacity: 0.45; }
+.tmrows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.tmrow { display: flex; align-items: center; gap: 6px; padding: 4px 2px; border-bottom: 1px solid var(--border); font-size: 12.5px; cursor: default; }
+.tmrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tmrow small { color: var(--faint); font-size: 11px; margin-right: auto; }
+.tmrow .grip { color: var(--faint); display: inline-grid; }
+.tmrow.sep .line { flex: 1; height: 1px; background: var(--border); margin-right: 8px; }
+.tmrow.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tmrows.drop-end { box-shadow: 0 2px 0 var(--accent); }
+.tmpick { margin-bottom: 6px; }
+.tmpick .field { width: 100%; box-sizing: border-box; }
+.tmpick ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 200px; overflow: auto; border: 1px solid var(--border); border-radius: 5px; }
+.tmpick li { display: flex; gap: 6px; align-items: center; padding: 3px 6px; font-size: 12.5px; cursor: default; }
+.tmpick li:hover { background: var(--hover); }
+.tmpick li small { color: var(--faint); font-size: 11px; margin-left: auto; }
+.tmpick li.empty { color: var(--faint); }
 .keyseq { font-family: var(--mono); color: var(--accent); }
 
 /* panes and tabs (docs/adr/0024) */
