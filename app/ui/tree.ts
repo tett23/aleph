@@ -13,7 +13,7 @@ import { manifestChapters } from "../manifest.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
-import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, selectChapters, titleOf, treeRows, workspaceRows, type Row } from "../workspace.ts";
+import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, projectOf, projectsIn, selectChapters, treeRows, workspaceRows, type Row } from "../workspace.ts";
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
@@ -22,6 +22,7 @@ import { keepScroll } from "./scroll.ts";
 import { item, toggle } from "./settings.ts";
 import { revealItems } from "../reveal.ts";
 import { canRenameTreeItem, renameTarget } from "../tree-rename.ts";
+import { titleOrder, treeLoader } from "../tree-load.ts";
 import { createdPath, SHEET_KINDS } from "../tree-create.ts";
 import { moveProject, orderProjectEntries, projectNeighbors } from "../project-order.ts";
 import { clip, cutItem, pasteInto } from "../tree-paste.ts";
@@ -62,46 +63,91 @@ const initializing = new Map<string, 'placing' | 'refreshing'>();
 /** Items of a row's right-click menu, by the parts that add them (bookmarks, the trash). */
 export const treeMenus: ((path: string, dir: boolean, ctx: Ctx) => MenuItem[])[] = [];
 
-/** Run after the tree and the titles were read again (the wikilinks' index, docs/adr/0027). */
+/** Run once after the tree was read again, before the headings (the wikilinks' index, docs/adr/0027, docs/adr/0186). */
 export const treeReloaded: ((ctx: Ctx) => void | Promise<void>)[] = [];
 
-/** Reads the workspace again: the tree, the projects, their chapters and the sheets' titles. */
-export const reloadTree = async (ctx: Ctx) => {
-  const ws = ctx.store.get().workspace;
-  baseEntries = ws ? await api.listTree(ws).catch(() => []) : [];
-  entries = ws && (ctx.config?.showHiddenFiles || ctx.config?.showGitignoredFiles === false)
-    ? await api.listTree(ws, { showHidden: ctx.config?.showHiddenFiles ?? false, showIgnored: ctx.config?.showGitignoredFiles ?? true }).catch(() => [])
-    : baseEntries;
-  const templateWorkspace = ctx.store.get().templateWorkspace;
-  if (ws && ws === templateWorkspace) {
-    const completed = (entry: Entry) => !entry.name.startsWith(".aleph-template-");
-    baseEntries = baseEntries.filter(completed);
-    entries = entries.filter(completed);
-  }
-  const projects = new Set(ws && ws !== templateWorkspace ? projectsIn(ws, baseEntries) : collectProjects(baseEntries));
+type Structure = { base: Entry[]; shown: Entry[]; projects: string[]; chapters: Map<string, string[]> };
+
+/** The first stage: the lists of files of every workspace, at once, and the projects' manifests (docs/adr/0186). */
+const readStructure = async (ctx: Ctx): Promise<Structure> => {
+  const { workspace: ws, workspaces, templateWorkspace } = ctx.store.get();
+  const filtered = !!ws && (!!ctx.config?.showHiddenFiles || ctx.config?.showGitignoredFiles === false);
+  const others = (workspaces ?? []).filter((w) => w !== ws && w !== templateWorkspace);
+  const none: Entry[] = [];
+  const [listed, shownListed, otherTrees] = await Promise.all([
+    ws ? api.listTree(ws).catch(() => none) : none,
+    filtered ? api.listTree(ws!, { showHidden: ctx.config?.showHiddenFiles ?? false, showIgnored: ctx.config?.showGitignoredFiles ?? true }).catch(() => none) : null,
+    Promise.all(others.map((w) => api.listTree(w).catch(() => none))),
+  ]);
+  const completed = (entry: Entry) => !(ws && ws === templateWorkspace) || !entry.name.startsWith(".aleph-template-");
+  const base = listed.filter(completed);
+  const shown = shownListed ? shownListed.filter(completed) : base;
+  const projects = new Set(ws && ws !== templateWorkspace ? projectsIn(ws, base) : collectProjects(base));
   // projects of every workspace, for the cross-project panels
-  for (const w of ctx.store.get().workspaces) if (w !== ws && w !== templateWorkspace) projectsIn(w, await api.listTree(w).catch(() => [])).forEach((p) => projects.add(p));
+  others.forEach((w, i) => projectsIn(w, otherTrees[i]).forEach((p) => projects.add(p)));
   if (templateWorkspace) projects.delete(templateWorkspace);
   for (const [root, stage] of initializing) if (stage === 'placing') projects.delete(root);
-  ctx.projects = [...projects];
-  chapters.clear();
-  await Promise.all(
-    [...projects].map(async (p) => chapters.set(p, manifestChapters(await api.readText(`${p}/manifest.toml`).catch(() => "")).map((r) => `${p}/${r}`))),
+  const read = await Promise.all(
+    [...projects].map(async (p) => [p, manifestChapters(await api.readText(`${p}/manifest.toml`).catch(() => "")).map((r) => `${p}/${r}`)] as const),
   );
-  await Promise.all(
-    [...new Map([...flatten(baseEntries), ...flatten(entries)].map((entry) => [entry.path, entry])).values()]
-      .filter((e) => ["gm", "md"].includes(kindOf(e.path)))
-      .map(async (e) => {
-        const t = titleOf(kindOf(e.path), await api.readText(e.path).catch(() => ""));
-        if (t) ctx.titles.set(e.path, t);
-        else ctx.titles.delete(e.path);
-      }),
-  );
-  for (const f of treeReloaded) await f(ctx);
+  return { base, shown, projects: [...projects], chapters: new Map(read) };
 };
 
 /** The row that holds the tree's one tab stop (docs/adr/0184 I1). */
 let treeFocus: string | null = null;
+/** The gm and md sheets of the tree, those in open folders first (docs/adr/0186). */
+const titledSheets = (ctx: Ctx, s: Structure) => {
+  const { workspace, workspaces, expanded } = ctx.store.get();
+  const open = new Set([...(expanded ?? []), ...(workspaces ?? []), ...(workspace ? [workspace] : [])]);
+  const sheets = [...new Map([...flatten(s.base), ...flatten(s.shown)].map((entry) => [entry.path, entry])).values()]
+    .filter((e) => ["gm", "md"].includes(kindOf(e.path)))
+    .map((e) => e.path);
+  return titleOrder(sheets, (dir) => open.has(dir));
+};
+
+// the context of the latest reading; the loader is one for the window
+let loaderCtx: Ctx | null = null;
+const loader = treeLoader<Structure>({
+  read: () => readStructure(loaderCtx!),
+  apply: (s) => {
+    baseEntries = s.base;
+    entries = s.shown;
+    loaderCtx!.projects = s.projects;
+    chapters.clear();
+    s.chapters.forEach((v, k) => chapters.set(k, v));
+  },
+  titles: (s) => titledSheets(loaderCtx!, s),
+  readTitle: (path) => api.treeTitle(path),
+  setTitle: (path, title) => {
+    const titles = loaderCtx!.titles;
+    if ((titles.get(path) ?? null) === title) return false;
+    if (title) titles.set(path, title);
+    else titles.delete(path);
+    return true;
+  },
+  reloaded: async () => {
+    for (const f of treeReloaded) await f(loaderCtx!);
+  },
+  forget: () => {
+    baseEntries = [];
+    entries = [];
+    chapters.clear();
+  },
+  redraw: () => loaderCtx?.refresh?.(["sidebar"]),
+});
+
+/**
+ * Reads the workspace again in two stages (docs/adr/0186): resolves once the tree, the projects and their chapters
+ * are drawn; the sheets' headings follow. `opening`: a workspace was opened, so the tree shown before is dropped and
+ * the loading mark shows if the first stage is slow.
+ */
+export const reloadTree = (ctx: Ctx, opts?: { opening?: boolean }) => {
+  loaderCtx = ctx;
+  return loader.reload(opts?.opening ?? false);
+};
+
+/** Settles when the headings of the latest reading have been read (docs/adr/0186). */
+export const treeTitlesRead = () => loader.titlesRead();
 
 // the item cut is drawn faint until it is pasted (docs/adr/0109)
 const cutClass = (path: string) => (clip.current()?.path === path ? " cut" : "");
@@ -219,7 +265,11 @@ const drawRows = (el: HTMLElement, ctx: Ctx) => {
       <span class="iconbtn" data-act="collapse" title="すべて閉じる">${icon("chevrons-down-up")}</span>
     </div>
     <div class="file-tree">${
-      !s.workspace
+      loader.state() === "loading"
+        ? `<div class="tree-loading" role="status">${icon("refresh-cw", 14)}<span>読み込んでいます…</span></div>`
+        : loader.state() === "waiting"
+        ? ""
+        : !s.workspace
         ? `<div class="empty">ワークスペースを足してください。<br><span class="btn" data-act="add-ws">フォルダを選ぶ</span></div>`
         : rowsWithFocus(ctx).map((r) => row(r, ctx)).join("") || `<div class="empty">空のワークスペースです。</div>`
     }</div>`;
@@ -551,7 +601,7 @@ export const mountTree = (ctx: Ctx) => {
     icon: "files",
     title: "ファイル",
     render: async (el) => {
-      if (!entries.length) await reloadTree(ctx);
+      if (!entries.length && loader.state() === "idle") await reloadTree(ctx);
       draw(el, ctx);
       el.onclick = async (e) => {
         const settings = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-project-git]");

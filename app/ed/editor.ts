@@ -58,9 +58,21 @@ export type TextEditor = {
   completionVisible: () => boolean;
 };
 
+/** What the formatting toolbar edits (docs/adr/0191): the text, the selection, one undoable replacement. */
+export type FormatTarget = {
+  text: () => string;
+  selection: () => { from: number; to: number };
+  /** Replaces a range as one undoable step and sets the selection; false when nothing changed. */
+  replace: (edit: { from: number; to: number; insert: string }, select: { anchor: number; head: number }) => boolean;
+  undo: () => void;
+  focus: () => void;
+};
+
 export type Editor = {
   /** The text editor, or null for views that are not text (PDF, images, the plot). */
   edit: TextEditor | null;
+  /** For an editor whose `edit` is null but whose text can be formatted (the Canvas editor, docs/adr/0191). */
+  format?: FormatTarget;
   text: () => string;
   setText: (text: string) => void;
   applySymbolChanges?: (changes: Change[]) => boolean;
