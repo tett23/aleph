@@ -1,6 +1,6 @@
 # ADR 0135: メインウィンドウの画面を再読み込みする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
