@@ -5,7 +5,7 @@ export type KtavFont = {
   family: string;
   style: string;
   version?: string | null;
-  origin?: "catalog" | "local" | "import";
+  origin?: "catalog" | "local" | "import" | "system";
   source?: string | null;
   available?: boolean;
 };

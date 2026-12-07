@@ -27,6 +27,7 @@ It edits these formats:
 - Images (PNG, JPEG, GIF, WebP), for viewing
 
 Right-click a sheet, folder, or project in the file tree to rename it. Open sheets follow the new path.
+Click a row in the file tree to give it the keyboard focus. Then ↑ and ↓ move between rows, → and ← open and close folders, and Space opens the row. ⌘C, ⌘X, ⌘V, Enter, and ⌘⌫ copy, cut, paste, rename, and move to the trash, as the right-click menu does. ⌘V on a file pastes into its folder. ⌘A selects every row shown. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
 Drag a sheet, file, folder, or project to another folder in the same workspace to move it. A drop on a file uses its parent folder, and a drop on the empty part of the tree uses the workspace root.
 A translucent copy of the item's name and icon follows the pointer while dragging. It stays inside the window, marks unavailable destinations, and disappears when the drag ends or passes to another application. Images use the same display when dragged into a Golem chapter.
 When the move crosses a project boundary, Aleph confirms the change and shows any chapter registrations that will move. Every move requires a Golem LSP with workspace move plan version 1. The bundled Golem 0.1.0-rc4 does not support this feature. Use a compatible Golem executable in settings. Open sheets, notes, goals, and references follow the move.
@@ -42,6 +43,7 @@ Inside a project, New Sheet registers Golem documents as chapters.
 
 To reorder projects in the same folder, right-click a project and choose “一つ上へ” (move up) or “一つ下へ” (move down). Aleph remembers the order for each workspace.
 The file tree shows chapters in their actual folders. The settings can show hidden files or hide files matched by `.gitignore`.
+When you launch Aleph or switch workspaces, the window appears without waiting for the file tree. If reading the tree takes longer than half a second, the tree shows “読み込んでいます…” (loading). Rows show file names first and switch to the headings of Golem and Markdown documents as they are read. [ADR 0186](docs/adr/0186-open-large-workspaces-without-waiting.md)
 Right-click a Golem document to add it to or remove it from the project chapters. Selected Golem documents can be exported as one file in tree order.
 
 Right-click menus stay within the window, including when you open them near an edge. If the items do not all fit, scroll within the menu to reach the rest.
@@ -61,7 +63,11 @@ Choose “テンプレートワークスペースを開く” to edit your templ
 
 Select a font and type your own sample text to preview it. Sofel draws the sample in the Library and the project’s font specimen tabs. Choose “別ウィンドウで開く” to work alongside the editor, and “タブに戻す” to bring the library back with its search and sample text. [ADR 0136](docs/adr/0136-manage-resources-across-workspaces.md), [ADR 0137](docs/adr/0137-detach-the-library-window.md)
 
-In the Library’s Fonts section, open the catalog to download a font for preview. Edit the labeled sample field above the preview to see Sofel render your own text. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md) Choose Add to Shared Assets to copy it with its license. The Shared Assets font list shows fonts in the shared library. Drop font files and ZIP archives onto the drop area at the bottom of the Library or select them together in the file picker. The imported fonts appear under “取り込み”. A toast explains import failures and names the affected files when available.
+Open “検索” in the Library’s Fonts section and choose a search scope. Choose “すべて” to search across sources. Each result shows its source. [ADR 0181](docs/adr/0181-select-font-search-sources.md)
+
+Select a catalog result to download a font for preview. Edit the labeled sample field above the preview to see Sofel render your own text. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md) Choose Add to Shared Assets to copy it with its license. The Shared Assets font list shows fonts in the shared library. Drop font files and ZIP archives onto the drop area at the bottom of the Library or select them together in the file picker. The imported fonts appear under “取り込み”. A toast explains import failures and names the affected files when available.
+
+Select an imported font under “取り込み” to preview it with Sofel in the details pane. Edit the sample text and switch fonts to compare them with the same text. [ADR 0180](docs/adr/0180-preview-imported-fonts.md)
 
 Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
 
@@ -73,6 +79,10 @@ Scroll inside a PDF or image tab when its contents extend below the visible area
 
 The text and page previews keep your scroll position when the same content target refreshes, both in the tab and in a separate window. The position is measured in pixels from the reading start.
 If the preview shows an error message in place of the content, drag to select the message and press ⌘C to copy it.
+
+The page preview loads only the pages in view and the two pages before and after them, and unloads pages that are ten or more pages away, so long manuscripts stay light. While a page is loading it shows as a blank page of the right size, so the scroll position does not jump. If a page outside the view cannot be loaded, that page says so and the others stay. [ADR 0187](docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md)
+
+On macOS, if a window's web view stops (for example, under the memory load of a very long page preview), Aleph reloads that window and shows one error notification in it. Unsaved changes may go back to the last autosave.
 
 Select text and press ⌘C to copy individual passages from Problems, the text preview, or an assistant response. The copy buttons copy the filtered Problems list, the displayed preview text, or a single assistant response as plain text.
 
@@ -88,6 +98,7 @@ If ktav reports that a font’s license needs manual confirmation, choose “個
 The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
 
 Press the error, warning or other count beside the “問題” (Problems) tab in the bottom panel to show only diagnostics of that severity; press the same count again to show them all.
+A problem row that has a Golem diagnostic code starts with ▸; press it to show `golem explain` for that code under the row, and press ▾ to hide it again.
 
 Closing a notification that stays on screen marks it as seen and updates the unread count on the “通知” (Notifications) tab in the bottom panel.
 This also works in separate page preview and plot windows.
@@ -114,6 +125,10 @@ In the settings, each of the Golem, shem, ktav, and Sofel rows has “選択” 
 Choose the app's appearance under “一般” (General) → “外観” (Appearance) in the settings: “OS に合わせる” (match the OS, the default), “ライト” (light), or “ダーク” (dark). Light and dark stay fixed when the OS appearance changes. The saved choice applies to the main window and to the separate text preview, page preview, and plot windows. Windows opened later use it too, and it is kept after a restart. It changes only the app's colors, not the manuscript, the typesetting colors, or exported PDFs.
 
 In the text editor, press Escape or Control-E to dismiss suggestions. With suggestions closed, Control-E moves to the end of the logical line. Each shortcut’s context can be changed in the key binding settings.
+
+Above a pane that shows a Golem sheet, the formatting toolbar inserts Golem's notation: ruby, emphasis dots (kenten), strong, bold, tate-chu-yoko, paragraph alignment, and character styles from the project's `style.toml`. Each item wraps the selected text, or inserts an empty frame at the caret, as one undoable step. Alignment wraps the paragraphs in a fenced `@style … align="…"`, and “揃えを外す” (remove alignment) takes that wrapper off. Strikethrough and underline are character styles; when `style.toml` has none, the toolbar offers to add one and changes `style.toml` only after you confirm. Hide the toolbar under Settings → Editor, and bind keys to the `format.*` commands in the key binding settings. [ADR 0191](docs/adr/0191-editor-formatting-toolbar.md)
+
+Open sheets in the same project share one Golem language server for editing. Aleph waits for the old process to exit before starting its replacement. [ADR 0177](docs/adr/0177-prevent-duplicate-golem-language-servers.md)
 
 In a Golem manuscript or an Emet file, right-click a command or selection to show the edits offered by Golem LSP. Press Shift+F10 to open the menu at the caret. Where Golem supports the operation, you can go to a definition or type definition, show references, or rename a symbol. Hover over a name to see the type or kind reported by Golem.
 
@@ -146,6 +161,7 @@ For push and pull, configure a tracking branch on an SSH or HTTPS remote. SSH us
 
 The **Font specimens** ribbon panel lists a project’s font files.
 Open a font from the list to see its specimen in an editor tab.
+The file tree also shows font files. Click a font in a project to open its specimen tab. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
 Edit the sample in the sidebar to update every open specimen of that project.
 
 Right-click a sheet, tab, or selection to see the actions available for that target.

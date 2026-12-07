@@ -132,7 +132,7 @@ pub enum Response {
     History(Vec<HistoryEntry>),
     Diff(DiffResult),
     Identity(Option<Box<identity::Identity>>),
-    Commit(Option<HistoryEntry>),
+    Commit(CommitOutcome),
     Done,
 }
 
@@ -495,6 +495,14 @@ pub struct HistoryEntry {
     summary: String,
 }
 
+/// A commit, if one was made, and the nested repositories left out of it
+/// (docs/adr/0185), relative to the staged folder with their final `/`.
+#[derive(Debug, Serialize)]
+pub struct CommitOutcome {
+    commit: Option<HistoryEntry>,
+    skipped: Vec<String>,
+}
+
 fn history(repo: &Repository) -> Result<Vec<HistoryEntry>> {
     if find_head(repo)?.is_none() {
         return Ok(Vec::new());
@@ -679,7 +687,7 @@ fn check_scoped_commit(repo: &Repository, root: &Path, workspace: &Path) -> Resu
     Ok(())
 }
 
-fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result<()> {
+fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result<Vec<String>> {
     let root = repo
         .workdir()
         .ok_or_else(|| Error::invalid("作業ツリーがありません"))?
@@ -687,6 +695,7 @@ fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result
     let prefix = workspace
         .strip_prefix(&root)
         .map_err(|_| Error::invalid("ワークスペースは Git 作業ツリーの範囲外です"))?;
+    let mut skipped = Vec::new();
     for entry in status_entries(repo)?.iter() {
         let status = entry.status();
         let delta = entry.index_to_workdir();
@@ -703,6 +712,14 @@ fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result
             .and_then(|d| d.new_file().path())
             .unwrap_or_else(|| Path::new(std::ffi::OsStr::from_bytes(entry.path_bytes())));
         if !path.starts_with(prefix) {
+            continue;
+        }
+        // libgit2 reports a folder holding its own .git as one entry ending in `/`;
+        // the index refuses it, so it is left out and reported (docs/adr/0185).
+        if path.as_os_str().as_bytes().ends_with(b"/") {
+            if let Some(relative) = path.strip_prefix(prefix).ok().and_then(Path::to_str) {
+                skipped.push(format!("{}/", relative.trim_end_matches('/')));
+            }
             continue;
         }
         if status.intersects(
@@ -734,7 +751,7 @@ fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result
             index.remove_path(path)?;
         }
     }
-    Ok(())
+    Ok(skipped)
 }
 
 fn commit(
@@ -743,7 +760,7 @@ fn commit(
     config: &git2::Config,
     message: &str,
     automatic: bool,
-) -> Result<Option<HistoryEntry>> {
+) -> Result<CommitOutcome> {
     let signature = identity::signature(repo, config)?;
     let message = message.trim();
     if message.is_empty() || message.contains('\0') {
@@ -757,7 +774,7 @@ fn commit(
         ));
     }
     let mut index = repo.index()?;
-    stage(repo, workspace, &mut index)?;
+    let skipped = stage(repo, workspace, &mut index)?;
     if index.has_conflicts() {
         return Err(Error::new(ErrorKind::Conflict, "Git の競合が残っています"));
     }
@@ -780,7 +797,10 @@ fn commit(
     } else if parents.first().is_some_and(|p| p.tree_id() == tree.id())
         || (parents.is_empty() && index.is_empty())
     {
-        return Ok(None);
+        return Ok(CommitOutcome {
+            commit: None,
+            skipped,
+        });
     }
     let parents: Vec<_> = parents.iter().collect();
     index.write()?;
@@ -795,10 +815,13 @@ fn commit(
     if state == RepositoryState::Merge {
         repo.cleanup_state()?;
     }
-    Ok(Some(HistoryEntry {
-        id: id.to_string(),
-        summary: message.lines().next().unwrap_or_default().into(),
-    }))
+    Ok(CommitOutcome {
+        commit: Some(HistoryEntry {
+            id: id.to_string(),
+            summary: message.lines().next().unwrap_or_default().into(),
+        }),
+        skipped,
+    })
 }
 
 #[cfg(test)]

@@ -73,7 +73,7 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
     api.rename = async (from: string, to: string) => { renamed.push([from, to]); };
     const state = { workspace: "/w", workspaces: ["/w"], expanded: [], panes: [], open: [], selected: [], plot: null };
     const ctx = {
-      sidebar: {}, settings: [], beforeRename: [], onRename: [], projects: ["/w/book"], decor: [], titles: new Map(), editors: new Map(),
+      sidebar: {}, settings: [], commands: [], beforeRename: [], onRename: [], projects: ["/w/book"], decor: [], titles: new Map(), editors: new Map(),
       config: normalize({}), saveConfig: async () => {},
       store: { get: () => state, dispatch: () => {}, subscribe: () => () => {} },
       save: async () => {}, refresh: () => {}, toast: () => {},
@@ -189,17 +189,20 @@ test("ADR 0067 invariant 2: display filters do not change the base tree used by 
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
-    const { reloadTree, treeEntries } = await server.ssrLoadModule("/app/ui/tree.ts");
+    const { reloadTree, treeEntries, treeTitlesRead } = await server.ssrLoadModule("/app/ui/tree.ts");
     const sheet = (path: string) => ({ path, name: path.split("/").at(-1)!, dir: false, children: [] });
     api.listTree = async (_root: string, options?: { showHidden: boolean; showIgnored: boolean }) =>
       options?.showHidden ? [sheet("/w/.draft.gm")] : options?.showIgnored === false ? [] : [sheet("/w/ignored.gm")];
-    api.readText = async () => "# Heading\n";
+    api.readText = async () => "";
+    // the headings are read from the head of each sheet after the tree is drawn (Aleph ADR 0186)
+    api.treeTitle = async () => "Heading";
     const ctx = {
       config: { showHiddenFiles: true, showGitignoredFiles: false },
-      store: { get: () => ({ workspace: "/w", workspaces: ["/w"] }) },
-      titles: new Map<string, string>(), projects: [],
+      store: { get: () => ({ workspace: "/w", workspaces: ["/w"], expanded: [] }) },
+      titles: new Map<string, string>(), projects: [], refresh: () => {},
     } as unknown as Ctx;
     await reloadTree(ctx);
+    await treeTitlesRead();
     assert.deepEqual(treeEntries().map((entry: { path: string }) => entry.path), ["/w/ignored.gm"]);
     assert.equal(ctx.titles.get("/w/.draft.gm"), "Heading");
     assert.equal(ctx.titles.get("/w/ignored.gm"), "Heading");

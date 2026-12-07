@@ -8,6 +8,7 @@ import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { afterPathChange, mayChangePath, reload, resetEnabled, type ReloadDeps } from "./golem-reload.ts";
 import { forgetUnsupported, updatingReferences } from "./outside-move.ts";
+import { forgetExplanations } from "./problemsmount.ts";
 import { movingTree } from "./tree-move-flow.ts";
 import { item } from "./ui/settings.ts";
 
@@ -44,7 +45,8 @@ const deps = (ctx: Ctx, infoRow?: HTMLElement | null): ReloadDeps => ({
   resetLsp: () => ctx.stopAllLsp?.(),
   resync: async () => ctx.syncLsp?.(),
   reread: () => rereadComposition(ctx),
-  forget: forgetUnsupported,
+  // the Golem reload also drops the problems' kept explanations (docs/adr/0190)
+  forget: () => (forgetUnsupported(), forgetExplanations()),
   redraw: () => {},
   notify: (message, level) => void ctx.notify({ message, level, sticky: level === "error" }),
 });

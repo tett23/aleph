@@ -1,4 +1,4 @@
-import { mountKtavCatalog } from "../library-ktav.ts";
+import { mountKtavCatalog, type KtavFontEntry } from "../library-ktav.ts";
 
 const root = document.querySelector<HTMLElement>(".ktav-font-pane")!;
 const output = document.querySelector<HTMLOutputElement>("output")!;
@@ -39,14 +39,14 @@ Object.assign(window, {__TAURI_INTERNALS__: {
     if (command !== "render_font_specimen") throw new Error(command);
     calls.push(args);
     if (actual && calls.length === 1) return Promise.resolve([actual.pgm]);
-    if (args.text === "遅い") return new Promise(resolve => { finishOld = resolve; });
+    if (args.text === "遅い" && args.face !== 4) return new Promise(resolve => { finishOld = resolve; });
     return Promise.resolve(args.text.split("\n").map((line, i) => line ? pixels(1500, i ? 128 : 0) : null));
   },
 }});
 
 const files = [
-  {id: "andika", family: "Andika", style: "Regular", version: "7.000", path: actual?.font ?? "/specimens/Andika-Regular.ttf", face: 0},
-  {id: "next", family: "Next", style: "Regular", version: "2", path: "/specimens/Next.ttc", face: 3},
+  {id: "andika", family: "Andika", style: "Regular", version: "7.000", origin: "catalog" as const, path: actual?.font ?? "/specimens/Andika-Regular.ttf", face: 0},
+  {id: "next", family: "Next", style: "Regular", version: "2", origin: "catalog" as const, path: "/specimens/Next.ttc", face: 3},
 ];
 async function run() {
   const catalog = mountKtavCatalog(root, "catalog", {
@@ -124,6 +124,129 @@ async function run() {
     && calls.at(-1)?.face === 3 && calls.at(-1)?.text === "確定\n"
     && preview().querySelector("canvas")?.width === 1500 && preview().querySelectorAll("canvas").length === 1);
   catalog.destroy();
+
+  const importedFiles = [...files, {...files[1], id: "other-face", style: "Wide", face: 4}]
+    .map(font => ({...font, origin: "import" as const}));
+  const imports = mountKtavCatalog(root, "local", {
+    search: async () => ({fonts: importedFiles, catalog_available: true}),
+    update: async () => { throw new Error("Unexpected catalog update"); },
+    add: async () => { throw new Error("Unexpected catalog addition"); },
+    specimen: async id => {
+      if (id === "andika") throw new Error("取り込み済みのファイルがありません");
+      return importedFiles.find(font => font.id === id)!;
+    },
+  });
+  await until(() => find("[data-ktav-font='0']"));
+  check("ADR 0180 I1: an unselected import has no preview", !preview());
+  click("[data-ktav-font='0']");
+  await until(() => find("[data-ktav-detail]")?.textContent?.includes("取り込み済みのファイルがありません"));
+  check("ADR 0180 I3: a missing import displays its error without a specimen", !preview());
+  click("[data-ktav-font='1']");
+  await until(() => preview()?.querySelector("canvas"));
+  check("ADR 0180 I1, A2: the selected face renders and clears the previous error",
+    !find("[data-ktav-detail]")?.textContent?.includes("取り込み済みのファイルがありません")
+    && calls.at(-1)?.path === files[1].path && calls.at(-1)?.face === 3
+    && calls.at(-1)?.text === sample().value && sample().value.length > 0);
+  check("ADR 0180 I2: an import does not offer a download", !find("[data-ktav-specimen]"));
+  finishOld = undefined;
+  edit("遅い");
+  const oldImport = await until(() => finishOld);
+  click("[data-ktav-font='2']");
+  await until(() => preview()?.querySelector("canvas"));
+  oldImport([pixels(10, 0)]);
+  await wait(30);
+  check("ADR 0180 I1, A2: switching faces in the same file keeps text and rejects the old drawing",
+    sample().value === "遅い" && calls.at(-1)?.path === files[1].path && calls.at(-1)?.face === 4
+    && preview().querySelector("canvas")?.width === 1500);
+  edit("AV\n仮名");
+  await until(() => preview().querySelectorAll("canvas").length === 2);
+  check("ADR 0180 I1: custom text renders with the selected face",
+    calls.at(-1)?.text === "AV\n仮名" && calls.at(-1)?.face === 4);
+  edit("");
+  check("ADR 0180 I1: clearing text clears the rendering", !preview().querySelector("canvas"));
+  imports.destroy();
+  await searchScopes();
+}
+
+async function searchScopes() {
+  const catalogFont: KtavFontEntry = {id: "catalog:same", family: "Same", style: "Regular", origin: "catalog"};
+  const importedFont: KtavFontEntry = {id: "import-same:0", family: "Same", style: "Regular", origin: "import"};
+  const systemFont: KtavFontEntry = {id: "system:same", family: "Same", style: "Regular", version: "2", origin: "system"};
+  type Result = {fonts: KtavFontEntry[]; catalog_available: boolean};
+  const searches: {query: string; source: string; resolve: (value: Result) => void; reject: (error: Error) => void}[] = [];
+  const view = mountKtavCatalog(root, "catalog", {
+    search: (query, source) => new Promise((resolve, reject) => { searches.push({query, source, resolve, reject}); }),
+    update: async () => { throw new Error("Unexpected catalog update"); },
+    add: async () => ({font: "/library/Same.ttf"}),
+    specimen: async id => ({path: "/specimens/" + id, face: id === importedFont.id ? 1 : 2}),
+  });
+  const choose = (source: string) => {
+    scope.value = source;
+    scope.dispatchEvent(new Event("change", {bubbles: true}));
+  };
+  const scope = find<HTMLSelectElement>("[data-ktav-source]")!;
+  const query = find<HTMLInputElement>("input[type=search]")!;
+  const detail = find("[data-ktav-detail]")!;
+  const status = find("[data-ktav-status]")!;
+  check("ADR 0181 A1: catalog is the initial search scope", scope?.value === "catalog" && searches[0]?.source === "catalog");
+  check("ADR 0181 A1: the scope, search field and button have the same height",
+    scope.getBoundingClientRect().height === query.getBoundingClientRect().height &&
+    scope.getBoundingClientRect().height === find("button[type=submit]")?.getBoundingClientRect().height);
+  searches[0].resolve({fonts: [catalogFont], catalog_available: true});
+  await until(() => find("[data-ktav-font='0']"));
+  click("[data-ktav-font='0']");
+  query.value = "Same";
+  choose("all");
+  check("ADR 0181 I1, A1: changing scopes preserves the query and immediately clears the old result",
+    query.value === "Same" && searches[1]?.query === "Same" && searches[1]?.source === "all"
+    && !find("[data-ktav-font]") && !detail.querySelector("h3"));
+  choose("import");
+  await until(() => searches[2]);
+  searches[2].resolve({fonts: [importedFont], catalog_available: false});
+  await until(() => find("[data-ktav-font='0']"));
+  searches[1].resolve({fonts: [catalogFont, importedFont, systemFont], catalog_available: true});
+  await wait(30);
+  check("ADR 0181 I1: stale success cannot replace current results",
+    !find("[data-ktav-font='1']") && find("[data-ktav-font='0']")?.textContent?.includes("取り込み済み") === true
+    && find<HTMLButtonElement>("[data-ktav-update]")?.hidden === true);
+  choose("system");
+  choose("all");
+  await until(() => searches[4]);
+  searches[4].resolve({fonts: [catalogFont, importedFont, systemFont], catalog_available: true});
+  await until(() => find("[data-ktav-font='2']"));
+  searches[3].reject(new Error("Old search failed"));
+  await wait(30);
+  check("ADR 0181 I1: stale error does not overwrite the current results",
+    !status.textContent?.includes("Old search failed") && find<HTMLButtonElement>("[data-ktav-update]")?.hidden === false);
+  check("ADR 0181 I2, A1: same-name results display their separate origins",
+    ["カタログ", "取り込み済み", "システムフォント"].every((origin, i) =>
+      find(`[data-ktav-font='${i}']`)?.textContent?.includes(origin)));
+  click("[data-ktav-font='0']");
+  click("[data-ktav-specimen]");
+  await until(() => preview()?.querySelector("canvas"));
+  check("ADR 0181 I2, A2: the catalog row loads its own specimen", calls.at(-1)?.path === "/specimens/" + catalogFont.id);
+  click("[data-ktav-font='1']");
+  await until(() => preview()?.querySelector("canvas"));
+  check("ADR 0181 I2, A2: the imported row loads its own specimen",
+    calls.at(-1)?.path === "/specimens/" + importedFont.id && !find("[data-ktav-add]"));
+  click("[data-ktav-font='2']");
+  check("ADR 0181 I2: system rows show metadata without catalog actions",
+    detail.textContent?.includes("2") === true && !find("[data-ktav-add]") && !preview());
+  choose("local");
+  await until(() => searches[5]);
+  searches[5].reject(new Error("Current search failed"));
+  await until(() => status.textContent?.includes("Current search failed"));
+  check("ADR 0181 I1: only the current scope's failure is shown",
+    !find("[data-ktav-font]") && !detail.querySelector("h3") && !status.textContent?.includes("Old search failed"));
+  choose("all");
+  await until(() => searches[6]);
+  searches[6].resolve({fonts: [importedFont, systemFont], catalog_available: false});
+  await until(() => find("[data-ktav-font='1']"));
+  check("ADR 0181 I3: all fonts shows available origins without a catalog",
+    find("[data-ktav-font='0']")?.textContent?.includes("取り込み済み") === true
+    && find("[data-ktav-font='1']")?.textContent?.includes("システムフォント") === true
+    && !find("[data-ktav-font='2']"));
+  view.destroy();
 }
 
 run().then(() => report({ok: true, checks}), error => report({ok: false, checks, error: String(error)}));

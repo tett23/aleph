@@ -1,6 +1,6 @@
 # ADR 0097: プレビュー更新後にスクロール位置を復元する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"実装すること","by":["docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md"]}]
 
 ## 文脈
 

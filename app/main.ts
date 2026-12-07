@@ -1,6 +1,8 @@
 // Entry of the main window: the settings, the store and the frame drawn from it.
 import "./style.css";
 import { api } from "./api.ts";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { mountFullscreenMark } from "./window-buttons.ts";
 import { normalize, type Config } from "./config.ts";
 import { installContextMenus } from "./ui/context-menu.ts";
 import { applyTheme, mountAppearance } from "./theme.ts";
@@ -21,6 +23,7 @@ import { debugBuild } from "./build.ts";
 import { mountShell, renderRibbon, renderRightSidebarHead, renderStatus, renderToolbar, renderWorkspaceBar, type Shell } from "./ui/shell.ts";
 import { openPaths, saveSheets } from "./docs.ts";
 import { mountTree, reloadTree, treeReloaded } from "./ui/tree.ts";
+import { openBeforeTree } from "./tree-load.ts";
 import { readTitleOnSave } from "./savedtitles.ts";
 import { mountTools } from "./tools.ts";
 import { gitFailure, gitOperation } from "./git-ipc.ts";
@@ -57,6 +60,7 @@ import { mountPlugins } from "./plugins/mount.ts";
 import { currentBranch, mountGit } from "./gitpanel.ts";
 import { mountDiffTab } from "./difftab/mount.ts";
 import { rel } from "./path.ts";
+import { announceCrashRecovery } from "./crash-notice.ts";
 
 /** The parts of the state kept between launches, in config.json's `ui` (docs/adr/0004). */
 const KEPT = ["sidebarPanel", "showSidebar", "rightSidebarPanel", "showRightSidebar", "previewMode", "vertical", "expanded", "workspace"] as const;
@@ -222,6 +226,7 @@ const start = async () => {
   mountGit(ctx);
   mountDiffTab(ctx);
   mountWatch(ctx);
+  void mountFullscreenMark(getCurrentWindow(), document.documentElement).catch(() => {});
   mountPlotFeature(ctx);
   mountAttach(ctx);
   mountLibraryWindow(ctx);
@@ -245,9 +250,9 @@ const start = async () => {
   cleanKeyBindings(ctx);
   // a file to open, sent by another window (the plot window)
   void listen<{ path: string }>("aleph:open", (e) => void ctx.open([e.payload.path]));
-  await reloadTree(ctx);
+  // a workspace opened drops the tree shown and reads its own (docs/adr/0186)
   store.subscribe((s, prev) => {
-    if (s.workspace !== prev.workspace) void reloadTree(ctx).then(() => ctx.refresh(["sidebar"]));
+    if (s.workspace !== prev.workspace) void reloadTree(ctx, { opening: true }).then(() => ctx.refresh(["sidebar"]));
   });
   // a saved sheet's title is read again from what was saved; drawn again only when it changed (docs/adr/0079)
   store.subscribe((s, prev, a) =>
@@ -259,10 +264,13 @@ const start = async () => {
     }),
   );
 
-  // the ribbon's plot runs view.plot, which checks plot.csv again first (docs/adr/0098)
-  shell = mountShell(document.getElementById("app")!, ctx);
-  store.subscribe((s, prev) => draw(s, prev));
-  draw(store.get(), null);
+  // the frame is drawn without waiting for the tree, which shows a loading mark while it is slow (docs/adr/0186)
+  await openBeforeTree(() => reloadTree(ctx, { opening: true }), () => {
+    // the ribbon's plot runs view.plot, which checks plot.csv again first (docs/adr/0098)
+    shell = mountShell(document.getElementById("app")!, ctx);
+    store.subscribe((s, prev) => draw(s, prev));
+    draw(store.get(), null);
+  });
   // the tabs of the last launch, or else the newest recent sheet
   void restoreTabs(ctx).then((done) => (done ? undefined : reopenLast(ctx))).then(() => {
     if (import.meta.env.DEV && canvasTrial) void import("./editor/canvas-trial/benchmark.ts").then(module => module.maybeBenchmark(ctx));
@@ -275,6 +283,8 @@ const start = async () => {
 // links never move a window; http(s) opens in the browser after asking (docs/adr/0044)
 installContextMenus();
 guardLinks(api.openUrl, confirmDialog);
+// every window: one notice when it was reloaded after its webview crashed (docs/adr/0187)
+void announceCrashRecovery(api.webviewCrashed, (message) => notifyError(message));
 const view = new URLSearchParams(location.search).get("view");
 if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "");
 else if (view === "pages" || view === "plain") void startPreviewWindow(view, new URLSearchParams(location.search).get("project") ?? "", new URLSearchParams(location.search).get("workspace") ?? "");

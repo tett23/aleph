@@ -67,6 +67,8 @@ export const api = {
   configSave: (json: string) => invoke<void>("config_save", { json }),
   listTree: (root: string, options?: { showHidden: boolean; showIgnored: boolean }) => invoke<Entry[]>("list_tree", { root, showHidden: options?.showHidden ?? false, showIgnored: options?.showIgnored ?? true }),
   readText: (path: string) => invoke<string>("read_text", { path }),
+  /** The heading a row of the tree shows, read from the head of a gm or md sheet (docs/adr/0186). */
+  treeTitle: (path: string) => invoke<string | null>("tree_title", { path }),
   parseMarkdown: (text: string) => invoke<Block[]>("parse_markdown", { text }),
   parseMarkdownTable: (rows: string[]) => invoke<{ head: Inline[][]; body: Inline[][][]; aligns: ("left" | "center" | "right" | null)[] }>("parse_markdown_table", { rows }),
   countMarkdown: (text: string) => invoke<string[]>("count_markdown", { text }),
@@ -102,6 +104,8 @@ export const api = {
   writeBytes: (path: string, bytes: Uint8Array) => invoke<void>("write_bytes", bytes, { headers: { path: encodeURIComponent(path) } }),
   listDir: (path: string) => invoke<string[]>("list_dir", { path }),
   tempDir: (name: string) => invoke<string>("temp_dir", { name }),
+  /** Whether this window's webview was reloaded after its content process ended; asked once at start (docs/adr/0187). */
+  webviewCrashed: () => invoke<boolean>("webview_crashed"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
   reviewOutputFonts: (cwd: string, args: string[], includeEditions = false) =>
@@ -115,7 +119,7 @@ export const api = {
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),
   /** Watches the workspaces and the shared library with FSEvents again (docs/adr/0063); false when it could not. */
   watchRoots: () => invoke<boolean>("watch_roots"),
-  lspStart: (id: string, cwd: string) => invoke<void>("lsp_start", { id, cwd }),
+  lspStart: (id: string, cwd: string, temporary: boolean) => invoke<void>("lsp_start", { id, cwd, temporary }),
   lspSend: (id: string, message: string) => invoke<void>("lsp_send", { id, message }),
   lspStop: (id: string) => invoke<void>("lsp_stop", { id }),
   /** Opens an http(s) link in the default browser (docs/adr/0044). */

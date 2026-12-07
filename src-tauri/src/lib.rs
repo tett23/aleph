@@ -8,6 +8,7 @@ mod assistant_project;
 mod assistant_trial;
 mod chapter_export;
 mod connectors;
+mod crash;
 mod dropcopy;
 mod font_import;
 mod font_output;
@@ -39,6 +40,7 @@ mod sofel_specimen;
 mod spell;
 mod tab_ipc;
 mod tree_move;
+mod tree_title;
 mod watchfs;
 mod window;
 mod zipout;
@@ -713,6 +715,13 @@ fn library_set_plugin_enabled(
 fn read_text(app: AppHandle, path: String) -> R<String> {
     may(&app, &path, RD)?;
     std::fs::read_to_string(path).map_err(err)
+}
+
+/// The heading a row of the tree shows, from the head of the sheet only (docs/adr/0186).
+#[tauri::command]
+async fn tree_title(app: AppHandle, path: String) -> R<Option<String>> {
+    may(&app, &path, RD)?;
+    blocking(move || Ok(tree_title::sheet_title(Path::new(&path)))).await
 }
 
 #[tauri::command]
@@ -2441,28 +2450,30 @@ async fn search_files(app: AppHandle, args: SearchArgs) -> R<search::Found> {
 /// Starts `golem lsp` in a project; its messages arrive as `lsp-<id>` events,
 /// and `lsp-<id>-exit` when it ends.
 #[tauri::command]
-fn lsp_start(
-    app: AppHandle,
-    servers: tauri::State<lsp::Servers>,
-    id: String,
-    cwd: String,
-) -> R<()> {
-    may(&app, &cwd, RD)?;
-    let program = tool_path(&app, "golem")?;
-    let (a, b) = (app.clone(), app.clone());
-    let (ev, exit) = (format!("lsp-{id}"), format!("lsp-{id}-exit"));
-    servers.start(
-        &id,
-        &program,
-        &["lsp"],
-        Path::new(&cwd),
-        move |m| {
-            let _ = a.emit(&ev, m);
-        },
-        move || {
-            let _ = b.emit(&exit, ());
-        },
-    )
+async fn lsp_start(app: AppHandle, id: String, cwd: String, temporary: bool) -> R<()> {
+    blocking(move || {
+        let cwd = Path::new(&cwd).canonicalize().map_err(|e| e.to_string())?;
+        may(&app, &cwd.to_string_lossy(), RD)?;
+        let program = tool_path(&app, "golem")?;
+        let (a, b) = (app.clone(), app.clone());
+        let (ev, exit) = (format!("lsp-{id}"), format!("lsp-{id}-exit"));
+        app.state::<lsp::Servers>().start(
+            &id,
+            &program,
+            &["lsp"],
+            &cwd,
+            temporary,
+            (
+                move |m| {
+                    let _ = a.emit(&ev, m);
+                },
+                move || {
+                    let _ = b.emit(&exit, ());
+                },
+            ),
+        )
+    })
+    .await
 }
 
 /// ⌘Q (docs/adr/0011): the frontend saves first and then calls `quit`;
@@ -2542,13 +2553,13 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 }
 
 #[tauri::command]
-fn lsp_send(servers: tauri::State<lsp::Servers>, id: String, message: String) -> R<()> {
-    servers.send(&id, &message)
+async fn lsp_send(app: AppHandle, id: String, message: String) -> R<()> {
+    blocking(move || app.state::<lsp::Servers>().send(&id, &message)).await
 }
 
 #[tauri::command]
-fn lsp_stop(servers: tauri::State<lsp::Servers>, id: String) {
-    servers.stop(&id)
+async fn lsp_stop(app: AppHandle, id: String) -> R<()> {
+    blocking(move || app.state::<lsp::Servers>().stop(&id)).await
 }
 
 #[derive(serde::Serialize)]
@@ -2621,7 +2632,7 @@ fn bundled_version(name: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run_app() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("suppress-context-menu")
@@ -2653,6 +2664,11 @@ pub fn run_app() {
         .manage(tab_ipc::Registry::default())
         .manage(plugin_approval::Registry::default())
         .manage(Downloading::default())
+        .manage(crash::Crashed::default());
+    // a webview whose content process ended is logged and reloaded, and is told so (docs/adr/0187)
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.on_web_content_process_terminate(crash::on_terminate);
+    builder
         .menu(menu)
         .on_menu_event(|app, e| {
             if e.id() == "quit" {
@@ -2734,6 +2750,7 @@ pub fn run_app() {
             pasteboard_state,
             paste_files,
             drag_out,
+            crash::webview_crashed,
             tab_ipc::tab_ipc_open,
             tab_ipc::tab_ipc_grant,
             tab_ipc::tab_ipc_read_text,
@@ -2774,6 +2791,7 @@ pub fn run_app() {
             proofread_number_ranges,
             write_bytes,
             read_text,
+            tree_title,
             mdgm::parse_markdown,
             mdgm::parse_markdown_table,
             mdgm::count_markdown,

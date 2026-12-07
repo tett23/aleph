@@ -128,3 +128,9 @@ test("ADR 0073 invariant 2: normalization discards unsupported binding contexts 
   } });
   assert.deepEqual(settings.keyBindings["editor.moveToLineEnd"], [{ key: "Ctrl-e", context: "completionHidden" }]);
 });
+
+test("ADR 0191: the formatting toolbar is shown by default and can be turned off", () => {
+  assert.equal(normalize({}).formatToolbar, true);
+  assert.equal(normalize({ formatToolbar: false }).formatToolbar, false);
+  assert.equal(normalize({ formatToolbar: "no" }).formatToolbar, true);
+});

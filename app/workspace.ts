@@ -7,6 +7,8 @@ export const TEXT_KINDS = ["gm", "emet", "md", "txt", "toml", "csv", "tsv", "svg
 export const IMAGE_KINDS = ["png", "jpg", "jpeg", "gif", "webp"];
 /** Every kind Aleph opens (docs/adr/0002). */
 export const OPEN_KINDS = [...TEXT_KINDS, "pdf", ...IMAGE_KINDS];
+/** Fonts: shown in the tree, opened as a specimen tab and never as a sheet (docs/adr/0184). */
+export const FONT_KINDS = ["otf", "ttf", "ttc", "otc", "woff", "woff2"];
 
 export const kindOf = (path: string) => {
   const e = ext(path);
@@ -35,8 +37,8 @@ export const workspaceOf = (path: string, workspaces: string[]) =>
 
 export const flatten = (entries: Entry[]): Entry[] => entries.flatMap((e) => (e.dir ? flatten(e.children) : [e]));
 
-/** Whether the tree shows a file: the kinds Aleph opens. */
-export const shownFile = (e: Entry) => !e.dir && OPEN_KINDS.includes(kindOf(e.path));
+/** Whether the tree shows a file: the kinds Aleph opens and the fonts (docs/adr/0184). */
+export const shownFile = (e: Entry) => !e.dir && (OPEN_KINDS.includes(kindOf(e.path)) || FONT_KINDS.includes(kindOf(e.path)));
 
 /** Whether a click on a file's row opens it; the other rows are only selected (docs/adr/0077). */
 export const opensOnClick = (path: string) => OPEN_KINDS.includes(kindOf(path));

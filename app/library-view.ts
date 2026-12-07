@@ -110,7 +110,7 @@ export function mountLibraryView(
       </div>
       <nav class="ktav-font-nav" aria-label="フォント管理" data-ktav-nav hidden>
         <button type="button" data-font-mode="assets">共有アセット</button>
-        <button type="button" data-font-mode="catalog">カタログ</button>
+        <button type="button" data-font-mode="catalog">検索</button>
         <button type="button" data-font-mode="local">取り込み</button>
         <button type="button" data-font-mode="compose">合成フォント</button>
       </nav>
@@ -215,7 +215,7 @@ export function mountLibraryView(
     }
     if (mode === "compose") {
       const destroy = mountKtavCompose(ktavRoot, {
-        search: async (query, source) => (await searchKtav(query, source)).fonts,
+        search: async (query, source) => (await searchKtav(query, source === "local" ? "import" : source)).fonts,
         compose: recipe => writeKtav(async () => ({font: await invoke<string>("library_ktav_compose", {recipe})})),
         onCreated: (path) => {
           options.onAssetsChanged?.();

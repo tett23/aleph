@@ -2,12 +2,24 @@ import { esc } from "./esc.ts";
 import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import { defaultSample } from "./font-specimens.ts";
 
-export type KtavSource = "catalog" | "local";
+const originLabels = {
+  catalog: "カタログ",
+  local: "手元のフォント",
+  import: "取り込み済み",
+  system: "システムフォント",
+};
+
+export type KtavSource = "all" | keyof typeof originLabels;
+const searchSources: [KtavSource, string][] = [
+  ["all", "すべて"], ["catalog", originLabels.catalog], ["local", "手元のフォント（登録・取り込み）"],
+  ["import", originLabels.import], ["system", originLabels.system],
+];
 export type KtavFontEntry = {
   id: string;
   family: string;
   style: string;
   version?: string | null;
+  origin?: keyof typeof originLabels;
   source?: string | null;
   license_kind?: string | null;
   license_unconfirmed?: boolean;
@@ -62,12 +74,16 @@ type CatalogActions = {
   reveal?: (path: string) => void;
 };
 
-export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions: CatalogActions) {
-  const catalog = source === "catalog";
-  root.innerHTML = `<div class="ktav-font-layout">
-    <section class="ktav-font-results" aria-label="${catalog ? "カタログ" : "取り込み"}">
-      <form class="ktav-search"><input type="search" aria-label="フォントを検索" placeholder="ファミリー名・スタイルで検索">
-        <button type="submit">検索</button>${catalog ? '<button type="button" data-ktav-update>カタログを取得</button>' : ""}</form>
+export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", actions: CatalogActions) {
+  const searchView = mode === "catalog";
+  root.innerHTML = `<div class="ktav-font-layout" ${searchView ? "data-ktav-search" : ""}>
+    <section class="ktav-font-results" aria-label="${searchView ? "フォント検索" : "取り込み"}">
+      <form class="ktav-search">
+      ${searchView ? `<select aria-label="検索対象" data-ktav-source>
+        ${searchSources.map(([value, label]) => `<option value="${value}" ${value === "catalog" ? "selected" : ""}>${label}</option>`).join("")}
+      </select>` : ""}
+      <input type="search" aria-label="フォントを検索" placeholder="ファミリー名・スタイルで検索">
+        <button type="submit">検索</button>${searchView ? '<button type="button" data-ktav-update>カタログを取得</button>' : ""}</form>
       <div data-ktav-rows></div>
       <p role="status" data-ktav-status></p>
     </section>
@@ -76,6 +92,9 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const form = q<HTMLFormElement>("form");
   const query = q<HTMLInputElement>("input");
+  const sourceSelect = root.querySelector<HTMLSelectElement>("[data-ktav-source]");
+  const updateButton = root.querySelector<HTMLButtonElement>("[data-ktav-update]");
+  const searchSource = (): KtavSource => sourceSelect ? sourceSelect.value as KtavSource : "import";
   const rows = q<HTMLElement>("[data-ktav-rows]");
   const detail = q<HTMLElement>("[data-ktav-detail]");
   const status = q<HTMLElement>("[data-ktav-status]");
@@ -83,6 +102,7 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
   let selected: KtavFontEntry | undefined;
   let installed: {id: string; path: string} | undefined;
   let active = true;
+  let lookupSequence = 0;
   let working = false;
 
   let sampleText = defaultSample("en");
@@ -92,13 +112,15 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
   });
 
   function select(font: KtavFontEntry | undefined) {
-    const changed = selected?.id !== font?.id;
+    const changed = selected?.id !== font?.id || selected?.origin !== font?.origin;
     selected = font;
-    if (changed) specimen.reset();
+    if (font?.origin === "import" && (changed || specimen.state().kind === "failed")) {
+      void specimen.load(font.id);
+    } else if (changed) specimen.reset();
     else renderDetail();
   }
 
-  function specimenMarkup(frame: SpecimenState) {
+  function specimenMarkup(frame: SpecimenState, catalogFont: boolean) {
     if (frame.kind === "ready") return `<div class="ktav-catalog-specimen">
       <label class="ktav-catalog-specimen-label">見本文字列
         <textarea spellcheck="false" rows="3" data-ktav-sample></textarea>
@@ -108,8 +130,8 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
     </div>`;
     const busy = frame.kind === "busy";
     return `<div class="ktav-catalog-specimen">
-      <button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>
-      ${busy ? '<p role="status">見本を取得しています…</p>' : ""}
+      ${catalogFont ? `<button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>` : ""}
+      ${busy ? `<p role="status">${catalogFont ? "見本を取得しています…" : "見本を読み込んでいます…"}</p>` : ""}
       ${frame.kind === "failed" ? `<p role="status">${esc(frame.message)}</p>` : ""}
     </div>`;
   }
@@ -118,15 +140,16 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
     renderer?.destroy();
     renderer = undefined;
     const frame = specimen.state();
+    const catalogFont = selected?.origin === "catalog";
     detail.innerHTML = selected ? `<h3>${esc(selected.family)}</h3>
       <p>${esc(selected.style)}${selected.version ? " · " + esc(selected.version) : ""}</p>
-      ${selected.source && catalog ? `<p>${esc(selected.source)}</p>` : ""}
+      ${selected.source && catalogFont ? `<p>${esc(selected.source)}</p>` : ""}
       <p>ライセンス ${esc(ktavLicenseText(selected))}</p>
-      ${catalog ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
+      ${catalogFont ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
       ${installed?.id === selected.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
-      ${catalog ? specimenMarkup(frame) : ""}`
+      ${catalogFont || selected.origin === "import" ? specimenMarkup(frame, catalogFont) : ""}`
       : "<p>フォントを選択してください。</p>";
-    if (!catalog || !selected || frame.kind !== "ready") return;
+    if (!selected || (selected.origin !== "catalog" && selected.origin !== "import") || frame.kind !== "ready") return;
     const input = detail.querySelector<HTMLTextAreaElement>("[data-ktav-sample]")!;
     const preview = detail.querySelector<HTMLElement>("[data-ktav-preview]")!;
     const status = detail.querySelector<HTMLElement>("[data-ktav-render-status]")!;
@@ -140,65 +163,88 @@ export function mountKtavCatalog(root: HTMLElement, source: KtavSource, actions:
     mounted.draw(sampleText, "en");
   }
 
-  function render(available: boolean) {
-    rows.innerHTML = fonts.length ? `<div class="ktav-font-heading"><span>ファミリー</span><span>スタイル</span><span>ライセンス</span></div>` +
-      fonts.map((font, i) => `<button type="button" class="ktav-font-row" data-ktav-font="${i}" aria-pressed="${selected?.id === font.id}">
-        <strong>${esc(font.family)}</strong><span>${esc(font.style)}</span><span>${esc(ktavLicenseText(font))}</span></button>`).join("")
-      : catalog && !available ? "<p>カタログを取得するとフォントを検索できます。</p>" : "<p>一致するフォントはありません。</p>";
+  function render(source: KtavSource, available: boolean) {
+    rows.innerHTML = fonts.length ? `<div class="ktav-font-heading"><span>ファミリー</span><span>スタイル</span><span>ライセンス</span>${searchView ? "<span>入手元</span>" : ""}</div>` +
+      fonts.map((font, i) => `<button type="button" class="ktav-font-row" data-ktav-font="${i}" aria-pressed="${selected?.id === font.id && selected.origin === font.origin}">
+        <strong>${esc(font.family)}</strong><span>${esc(font.style)}</span><span>${esc(ktavLicenseText(font))}</span>${searchView ? `<span>${font.origin ? esc(originLabels[font.origin] ?? "不明") : "不明"}</span>` : ""}</button>`).join("")
+      : source === "catalog" && !available ? "<p>カタログを取得するとフォントを検索できます。</p>" : "<p>一致するフォントはありません。</p>";
   }
 
-  const lookup = async () => {
-    const result = await actions.search(query.value, source);
-    if (!active) return;
-    fonts = result.fonts;
-    select(fonts.find(font => font.id === selected?.id));
-    render(result.catalog_available);
-  };
-
-  async function run(operation: () => Promise<void>, initial = "読み込んでいます…") {
-    if (working || !active) return;
-    working = true;
-    status.textContent = initial;
-    form.querySelectorAll("button").forEach(button => { button.disabled = true; });
-    try { await operation(); if (status.textContent === initial) status.textContent = ""; }
-    catch (error) { status.textContent = String(error); }
-    finally {
-      working = false;
-      form.querySelectorAll("button").forEach(button => { button.disabled = false; });
+  async function lookup(keepSelection = false) {
+    const request = ++lookupSequence;
+    const source = searchSource();
+    const previous = keepSelection ? selected : undefined;
+    fonts = [];
+    rows.replaceChildren();
+    select(undefined);
+    detail.replaceChildren();
+    status.textContent = "検索しています…";
+    try {
+      const result = await actions.search(query.value, source);
+      if (!active || request !== lookupSequence) return false;
+      fonts = result.fonts;
+      select(fonts.find(font => font.id === previous?.id && font.origin === previous?.origin));
+      render(source, result.catalog_available);
+      status.textContent = "";
+      return true;
+    } catch (error) {
+      if (active && request === lookupSequence) status.textContent = "フォントを検索できませんでした。 " + String(error);
+      return false;
     }
   }
 
-  form.onsubmit = event => { event.preventDefault(); void run(lookup); };
+  async function run(operation: (request: number) => Promise<void>, initial: string) {
+    if (working || !active) return;
+    working = true;
+    const request = lookupSequence;
+    status.textContent = initial;
+    if (updateButton) updateButton.disabled = true;
+    try { await operation(request); }
+    catch (error) { if (active && request === lookupSequence) status.textContent = String(error); }
+    finally {
+      working = false;
+      if (updateButton) updateButton.disabled = false;
+    }
+  }
+
+  form.onsubmit = event => { event.preventDefault(); void lookup(); };
+  if (sourceSelect && updateButton) sourceSelect.onchange = () => {
+    updateButton.hidden = searchSource() !== "catalog" && searchSource() !== "all";
+    void lookup();
+  };
   root.onclick = (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
-    if (!button || working) return;
+    if (!button) return;
     if (button.dataset.ktavFont !== undefined) {
       select(fonts[Number(button.dataset.ktavFont)]);
       rows.querySelectorAll("[data-ktav-font]").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
-    } else if (button.hasAttribute("data-ktav-specimen") && catalog && selected) {
+    } else if (button.hasAttribute("data-ktav-specimen") && selected?.origin === "catalog") {
       void specimen.load(selected.id);
-    } else if (button.hasAttribute("data-ktav-update")) {
-      void run(async () => {
+    } else if (button === updateButton && !updateButton.hidden) {
+      void run(async request => {
         const version = await actions.update();
-        await lookup();
-        status.textContent = `カタログ ${version} を取得しました。`;
+        if (active && request === lookupSequence && await lookup(true)) {
+          status.textContent = `カタログ ${version} を取得しました。`;
+        }
       }, "カタログを取得しています…");
-    } else if (button.hasAttribute("data-ktav-add") && selected) {
+    } else if (button.hasAttribute("data-ktav-add") && selected?.origin === "catalog") {
       const {id, family} = selected;
-      void run(async () => {
+      void run(async request => {
         const result = await actions.add(id);
         if (!active) return;
         installed = {id, path: result.font};
-        renderDetail();
-        status.textContent = `${family} をライセンス文書と一緒に共有アセットへ追加しました。`;
+        if (selected?.id === id) renderDetail();
+        if (request === lookupSequence) {
+          status.textContent = `${family} をライセンス文書と一緒に共有アセットへ追加しました。`;
+        }
       }, "フォントを追加しています…");
     } else if (button.hasAttribute("data-ktav-reveal") && installed) {
       actions.reveal?.(installed.path);
     }
   };
-  void run(lookup);
+  void lookup();
   return {
-    refresh: () => void run(lookup),
+    refresh: () => void lookup(true),
     destroy: () => {
       active = false;
       specimen.reset();

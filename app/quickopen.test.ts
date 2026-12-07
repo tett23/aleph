@@ -54,3 +54,8 @@ test("the candidates are the files the tree shows, folded folders included", () 
     { path: "/w/data.json", rel: "data.json", title: undefined },
   ]);
 });
+
+test("ADR 0184: fonts the tree shows are not candidates, since they never open as sheets", () => {
+  const f = (path: string) => ({ path, name: path.split("/").pop()!, dir: false, children: [] });
+  assert.deepEqual(sheetsOf([f("/w/p/fonts/Body.otf"), f("/w/p/a.md")], "/w", new Map()), [{ path: "/w/p/a.md", rel: "p/a.md", title: undefined }]);
+});
