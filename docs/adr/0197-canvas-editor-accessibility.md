@@ -1,6 +1,6 @@
 # ADR 0197: Canvas のエディタを、読み上げとキーボードで使えるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
