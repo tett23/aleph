@@ -151,6 +151,16 @@
 .resource-library .ktav-font-row { width: 100%; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 .ktav-font-row>* { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ktav-font-row[aria-pressed=true] { background: var(--sel); box-shadow: inset 2px 0 var(--accent); }
+/* ADR 0167: family names drawn by Sofel, acquisition icons, and rows ktav cannot read. */
+.ktav-family { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ktav-family canvas { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; object-fit: contain; object-position: left; }
+.theme-dark .ktav-family canvas { filter: invert(1); }
+.ktav-family-drawn [data-ktav-family-text] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ktav-acquired-icons { display: inline-flex; gap: 3px; flex: none; color: var(--text-2); }
+.ktav-acquired { display: inline-flex; }
+.resource-library .ktav-font-row-unavailable,
+.resource-library .ktav-font-row-unavailable:hover { background: var(--bg-2); color: var(--text-2); cursor: not-allowed; opacity: 1; }
+.ktav-unavailable-reason { display: block; overflow: hidden; text-overflow: ellipsis; font-size: .85em; }
 [data-ktav-status] { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 660px) {
   .ktav-font-layout { grid-template-columns: 1fr; }

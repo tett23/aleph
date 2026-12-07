@@ -454,6 +454,23 @@ async fn library_ktav_search(
     .await
 }
 
+/// A search row's family name drawn with its own drawable file (docs/adr/0167).
+/// The file comes from the last search, never from the page.
+#[tauri::command]
+async fn library_ktav_family_name(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    ppem: u32,
+) -> R<Option<String>> {
+    library_window(&window)?;
+    blocking(move || {
+        let sofel = resolve_tool_path(&app, "sofel")?;
+        ktav_library::family_name(&sofel, &id, ppem)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn library_ktav_catalog_update(
     app: AppHandle,
@@ -2777,6 +2794,7 @@ pub fn run_app() {
             library_create_from_template,
             library_add_golem_wasm,
             library_ktav_search,
+            library_ktav_family_name,
             library_ktav_catalog_update,
             library_ktav_copy,
             library_ktav_specimen,

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
-import { bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, isKtavFontDrop, ktavLicenseText, ktavSearch } from "./library-ktav.ts";
+import {
+  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, drawFamilyNames, fontRowMarkup, isKtavFontDrop,
+  ktavLicenseText, ktavSearch, type KtavFontEntry,
+} from "./library-ktav.ts";
 
 test("ADR 0154 I3: only font files enter the managed import route, and unknown license stays visible", () => {
   for (const path of ["Font.TTC", "/tmp/A.otf", "/tmp/A.ttf", "/tmp/A.otc"]) {
@@ -34,6 +37,43 @@ test("ADR 0162 I2: only the current edition publishes a specimen", async () => {
   assert.deepEqual(shown, [
     {kind:"busy"}, {kind:"idle"}, {kind:"busy"}, {kind:"ready", path:"/second.ttc", face:2},
   ]);
+});
+
+test("ADR 0167 I2, I3: rows carry acquisition icons, and unavailable rows are grey and disabled", () => {
+  const row = (font: Partial<KtavFontEntry>) => fontRowMarkup({id: "x", family: "Fam <i>", style: "Regular", origin: "catalog", ...font}, 0, false, true);
+  const plain = row({});
+  assert.doesNotMatch(plain, /disabled/);
+  assert.doesNotMatch(plain, /role="img"/);
+  assert.match(plain, /data-ktav-family-text>Fam &lt;i&gt;</, "the family name stays as text for screen readers");
+  const states = row({acquired: ["installed", "added", "specimen"]});
+  for (const label of ["インストール済み", "追加済み", "見本取得済み"]) assert.match(states, new RegExp(`role="img" aria-label="${label}"`));
+  assert.doesNotMatch(row({acquired: ["specimen"]}), /インストール済み|追加済み/);
+  const unavailable = row({available: false});
+  assert.match(unavailable, /^<button[^>]* disabled/, "a disabled button can be neither clicked nor reached by Tab");
+  assert.match(unavailable, /ktav-font-row-unavailable/);
+  assert.match(unavailable, /フォントのファイルを読めません/);
+  assert.match(row({drawable: true}), /data-ktav-drawable/);
+  assert.doesNotMatch(row({drawable: true, available: false}), /data-ktav-drawable/);
+});
+
+test("ADR 0167 I1: only drawable rows ask Sofel for their family name, one search at a time", async () => {
+  const asked: string[] = [];
+  const painted: [number, string | null][] = [];
+  const fonts: KtavFontEntry[] = [
+    {id: "a", family: "A", style: "R", drawable: true},
+    {id: "b", family: "B", style: "R"},
+    {id: "c", family: "C", style: "R", drawable: true, available: false},
+    {id: "d", family: "D", style: "R", drawable: true},
+  ];
+  let current = true;
+  await drawFamilyNames(fonts, async id => { asked.push(id); return id === "d" ? null : "P5"; },
+    (index, image) => painted.push([index, image]), () => current);
+  assert.deepEqual(asked, ["a", "d"]);
+  assert.deepEqual(painted, [[0, "P5"]], "a missing glyph keeps the UI font");
+  asked.length = 0;
+  current = false;
+  await drawFamilyNames(fonts, async id => { asked.push(id); return "P5"; }, () => assert.fail("stale"), () => current);
+  assert.deepEqual(asked, []);
 });
 
 const fakeSample = () => {

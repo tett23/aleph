@@ -102,6 +102,22 @@ export function createSpecimenRenderer(
   };
 }
 
+// One Sofel line as a Canvas whose ink is the inverse of the P5 gray, sized by the device ratio.
+export function lineCanvas(doc: Document, line: SpecimenLine, ratio: number) {
+  const canvas = doc.createElement("canvas");
+  canvas.width = line.width;
+  canvas.height = line.height;
+  canvas.style.width = `${line.width / ratio}px`;
+  canvas.style.height = `${line.height / ratio}px`;
+  canvas.setAttribute("aria-hidden", "true");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas を利用できません。");
+  const pixels = ctx.createImageData(line.width, line.height);
+  for (let i = 0; i < line.gray.length; i++) pixels.data[i * 4 + 3] = 255 - line.gray[i];
+  ctx.putImageData(pixels, 0, 0);
+  return canvas;
+}
+
 export type SpecimenOptions = {
   delayMs?: number;
   // Keep the last drawing of this font on screen while waiting and drawing (ADR 0166).
@@ -132,19 +148,7 @@ export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path:
         row.className = "sofel-specimen-row";
         row.style.minHeight = `${size * 1.45}px`;
         rows.append(row);
-        if (!line) continue;
-        const canvas = doc.createElement("canvas");
-        canvas.width = line.width;
-        canvas.height = line.height;
-        canvas.style.width = `${line.width / ratio}px`;
-        canvas.style.height = `${line.height / ratio}px`;
-        canvas.setAttribute("aria-hidden", "true");
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("Canvas を利用できません。");
-        const pixels = ctx.createImageData(line.width, line.height);
-        for (let i = 0; i < line.gray.length; i++) pixels.data[i * 4 + 3] = 255 - line.gray[i];
-        ctx.putImageData(pixels, 0, 0);
-        row.append(canvas);
+        if (line) row.append(lineCanvas(doc, line, ratio));
       }
       root.append(rows);
     },

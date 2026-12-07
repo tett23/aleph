@@ -1,5 +1,5 @@
 import { esc } from "./esc.ts";
-import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
+import { decodeSpecimenLine, lineCanvas, mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import { defaultSample } from "./font-specimens.ts";
 
 const originLabels = {
@@ -23,8 +23,43 @@ export type KtavFontEntry = {
   source?: string | null;
   license_kind?: string | null;
   license_unconfirmed?: boolean;
+  // ADR 0167: whether ktav can read the file, where the edition already lies, and
+  // whether Aleph found a file of the same edition and face to draw the family with.
+  available?: boolean;
+  acquired?: Acquired[];
+  drawable?: boolean;
 };
 type Catalog = { fonts: KtavFontEntry[]; catalog_available: boolean };
+type Acquired = "installed" | "added" | "specimen";
+
+// Lucide icons (ISC; docs/adr/0003), inlined so this module also loads outside Vite.
+const svg = (body: string) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const acquiredIcons: [Acquired, string, string][] = [
+  ["installed", "インストール済み", svg('<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>')],
+  ["added", "追加済み", svg('<rect width="8" height="18" x="3" y="3" rx="1"/><path d="M7 3v18"/><path d="M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z"/>')],
+  ["specimen", "見本取得済み", svg('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>')],
+];
+
+export function fontRowMarkup(font: KtavFontEntry, index: number, selected: boolean, searchView: boolean) {
+  const unavailable = font.available === false;
+  const icons = acquiredIcons.filter(([state]) => font.acquired?.includes(state))
+    .map(([, label, image]) => `<span class="ktav-acquired" role="img" aria-label="${label}" title="${label}">${image}</span>`).join("");
+  const origin = searchView ? `<span>${font.origin ? esc(originLabels[font.origin] ?? "不明") : "不明"}</span>` : "";
+  return `<button type="button" class="ktav-font-row${unavailable ? " ktav-font-row-unavailable" : ""}" data-ktav-font="${index}"${unavailable ? " disabled" : ""} aria-pressed="${selected}">
+        <strong class="ktav-family"${font.drawable && !unavailable ? " data-ktav-drawable" : ""}><span data-ktav-family-text>${esc(font.family)}</span>${icons ? `<span class="ktav-acquired-icons">${icons}</span>` : ""}</strong><span>${esc(font.style)}${unavailable ? '<small class="ktav-unavailable-reason">フォントのファイルを読めません</small>' : ""}</span><span>${esc(ktavLicenseText(font))}</span>${origin}</button>`;
+}
+
+// Draw family names one row after another, stopping when a newer search replaces the rows.
+export async function drawFamilyNames(fonts: KtavFontEntry[], request: (id: string) => Promise<string | null>,
+  paint: (index: number, image: string) => void, current: () => boolean) {
+  for (const [index, font] of fonts.entries()) {
+    if (!current()) return;
+    if (!font.drawable || font.available === false) continue;
+    const image = await request(font.id).catch(() => null);
+    if (!current()) return;
+    if (image) paint(index, image);
+  }
+}
 
 export const isKtavFontDrop = (path: string): boolean => /\.(ttf|otf|ttc|otc)$/i.test(path);
 
@@ -97,6 +132,8 @@ type CatalogActions = {
   add: (id: string) => Promise<{font: string}>;
   specimen: (id: string) => Promise<Specimen>;
   reveal?: (path: string) => void;
+  // A P5 line of the row's family name drawn with its own file, or null (ADR 0167).
+  familyName?: (id: string, ppem: number) => Promise<string | null>;
 };
 
 export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", actions: CatalogActions) {
@@ -130,6 +167,8 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   let lookupSequence = 0;
   let working = false;
 
+  const familySize = 15;
+  const familyPpem = Math.min(128, Math.max(1, Math.round(familySize * (root.ownerDocument.defaultView?.devicePixelRatio || 1))));
   let sampleText = defaultSample("en");
   let renderer: ReturnType<typeof mountSofelSpecimen> | undefined;
   const specimen = createCatalogSpecimenLoader(actions.specimen, () => {
@@ -196,9 +235,19 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
 
   function render(source: KtavSource, available: boolean) {
     rows.innerHTML = fonts.length ? `<div class="ktav-font-heading"><span>ファミリー</span><span>スタイル</span><span>ライセンス</span>${searchView ? "<span>入手元</span>" : ""}</div>` +
-      fonts.map((font, i) => `<button type="button" class="ktav-font-row" data-ktav-font="${i}" aria-pressed="${selected?.id === font.id && selected.origin === font.origin}">
-        <strong>${esc(font.family)}</strong><span>${esc(font.style)}</span><span>${esc(ktavLicenseText(font))}</span>${searchView ? `<span>${font.origin ? esc(originLabels[font.origin] ?? "不明") : "不明"}</span>` : ""}</button>`).join("")
+      fonts.map((font, i) => fontRowMarkup(font, i, selected?.id === font.id && selected.origin === font.origin, searchView)).join("")
       : source === "catalog" && !available ? "<p>カタログを取得するとフォントを検索できます。</p>" : "<p>一致するフォントはありません。</p>";
+    const request = lookupSequence;
+    const familyName = actions.familyName;
+    if (familyName) void drawFamilyNames(fonts, id => familyName(id, familyPpem), (index, image) => {
+      const name = rows.querySelector<HTMLElement>(`[data-ktav-font="${index}"] [data-ktav-drawable]`);
+      if (!name) return;
+      try {
+        const line = decodeSpecimenLine(image);
+        name.prepend(lineCanvas(name.ownerDocument, line, familyPpem / familySize));
+        name.classList.add("ktav-family-drawn");
+      } catch { /* A malformed image keeps the UI font. */ }
+    }, () => active && request === lookupSequence);
   }
 
   async function lookup(keepSelection = false) {
@@ -214,7 +263,8 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       const result = await actions.search(query.value, source);
       if (!active || request !== lookupSequence) return false;
       fonts = result.fonts;
-      select(fonts.find(font => font.id === previous?.id && font.origin === previous?.origin));
+      // A selected row that became unavailable closes the detail (ADR 0167 I2).
+      select(fonts.find(font => font.id === previous?.id && font.origin === previous?.origin && font.available !== false));
       render(source, result.catalog_available);
       status.textContent = "";
       return true;
@@ -247,7 +297,9 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
     if (!button) return;
     if (button.dataset.ktavFont !== undefined) {
-      select(fonts[Number(button.dataset.ktavFont)]);
+      const font = fonts[Number(button.dataset.ktavFont)];
+      if (button.disabled || font?.available === false) return;
+      select(font);
       rows.querySelectorAll("[data-ktav-font]").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
     } else if (button.hasAttribute("data-ktav-specimen") && selected?.origin === "catalog") {
       void specimen.load(selected.id);
