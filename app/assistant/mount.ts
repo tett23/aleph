@@ -17,6 +17,7 @@ import { copyText } from "../ui/notices.ts";
 import { applyAnswer, assistantChange } from "./applyflow.ts";
 import { applyEdits, type Scope } from "./edits.ts";
 import { manifestChapters } from "../manifest.ts";
+import { withCause } from "../messages.ts";
 import { rel, within } from "../path.ts";
 import { parseManuscriptAnswer, rangeLabel, runManuscript } from "./manuscript.ts";
 import { chapterFor, rankSections, splitSections, terms, type Section } from "./material.ts";
@@ -188,7 +189,7 @@ const prepareLocal = async () => {
     await api.assistantPrepareLocal();
     localStatus = "Golem の資料を読み込みました。";
   } catch (error) {
-    localStatus = String(error);
+    localStatus = withCause("ローカルのモデルに Golem の資料を読み込めませんでした。設定の「アシスタント」でモデルを確かめてから、もう一度「ローカルを準備」を押してください", error);
   } finally {
     preparing = false;
     drawLocalStatus();
@@ -315,7 +316,7 @@ const send = async (ctx: Ctx) => {
     e.state = "answered";
   } catch (err) {
     e.state = "failed";
-    e.error = String(err);
+    e.error = withCause("アシスタントから答えを得られませんでした。括弧の中の理由を確かめ、頼みかコネクタを変えてから、もう一度「送る」を押してください", err);
   }
   drawHistory();
   // the approval of Claude Code or Codex may have changed
@@ -334,7 +335,7 @@ const apply = async (ctx: Ctx, e: Entry) => {
   const editor = () => ctx.editors.get(e.path);
   if (e.requireVersion && !editor()?.edit) {
     try { await ctx.open([e.path]); }
-    catch (error) { e.note = String(error); return drawHistory(); }
+    catch (error) { e.note = withCause("このシートを開けませんでした。ツリーからシートを開いてから、もう一度「適用」を押してください", error); return drawHistory(); }
   }
   if (!doc() || !editor()?.edit) {
     e.note = "このシートは開いていません。開いてから「適用」を押してください。";
@@ -357,7 +358,7 @@ const apply = async (ctx: Ctx, e: Entry) => {
     edits,
   ).catch((err) => ({ kind: "unapplicable" as const, reason: String(err) }));
   e.state = r.kind === "applied" ? "applied" : "answered";
-  e.note = r.kind === "unapplicable" ? `当てられません：${r.reason}` : "";
+  e.note = r.kind === "unapplicable" ? withCause("この案を当てられません。もう一度頼んで、新しい案を出してください", r.reason) : "";
   drawHistory();
 };
 

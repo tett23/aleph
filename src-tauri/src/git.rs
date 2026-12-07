@@ -4,6 +4,7 @@ mod remote;
 pub use identity::Identity;
 
 use crate::guard::{self, Access};
+use crate::messages;
 use git2::{DiffOptions, ErrorCode, Repository, RepositoryState, Status, StatusOptions};
 use serde::{Deserialize, Serialize};
 use std::os::unix::ffi::OsStrExt;
@@ -11,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 type Result<T> = std::result::Result<T, Error>;
+
+const OUTSIDE_WORKTREE: &str = "ワークスペースが Git の作業ツリーの外にあるため、Git を使えません。設定の「ワークスペース」で、作業ツリーの中のフォルダをワークスペースとして足してください";
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,17 +59,43 @@ impl Error {
     fn invalid(message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Invalid, message)
     }
+
+    /// Aleph's own inconsistency, with the URL to report it (docs/adr/0189 I3).
+    fn internal(what: &str) -> Self {
+        Self::invalid(messages::internal(what))
+    }
+
+    /// The Git work stopped before it returned, as when its task panicked.
+    pub fn stopped(cause: impl std::fmt::Display) -> Self {
+        Self::new(
+            ErrorKind::Read,
+            messages::internal_with_cause("Git の処理が途中で止まりました", cause),
+        )
+    }
 }
 
+// libgit2's and the OS's texts follow Aleph's, never alone (docs/adr/0189 I2).
 impl From<git2::Error> for Error {
     fn from(error: git2::Error) -> Self {
-        Self::new(ErrorKind::Read, error.message())
+        Self::new(
+            ErrorKind::Read,
+            messages::with_cause(
+                "Git の操作に失敗しました。Git のパネルの「読みなおす」を押してから、もう一度操作してください",
+                error.message(),
+            ),
+        )
     }
 }
 
 impl From<std::io::Error> for Error {
     fn from(error: std::io::Error) -> Self {
-        Self::new(ErrorKind::Read, error.to_string())
+        Self::new(
+            ErrorKind::Read,
+            messages::with_cause(
+                "Git のファイルを読み書きできませんでした。ファイルの権限と空き容量を確かめてから、もう一度操作してください",
+                error,
+            ),
+        )
     }
 }
 
@@ -162,7 +191,7 @@ pub fn save_global_identity(
 ) -> Result<identity::Identity> {
     let _guard = WRITES
         .lock()
-        .map_err(|_| Error::invalid("Git の設定をロックできません"))?;
+        .map_err(|_| Error::internal("Git の設定をロックできません"))?;
     identity::save_global(&target, &name, &email)
 }
 
@@ -185,7 +214,7 @@ pub fn operate_with_reach(
         Some(
             WRITES
                 .lock()
-                .map_err(|_| Error::invalid("Git をロックできません"))?,
+                .map_err(|_| Error::internal("Git をロックできません"))?,
         )
     } else {
         None
@@ -194,7 +223,7 @@ pub fn operate_with_reach(
     reach.check(cwd, access).map_err(Error::invalid)?;
     let workspace = cwd.canonicalize()?;
     if !workspace.is_dir() {
-        return Err(Error::invalid("ワークスペースはフォルダを指定してください"));
+        return Err(Error::invalid("ワークスペースがフォルダではないため、Git を使えません。設定の「ワークスペース」で、フォルダをワークスペースとして足してください"));
     }
     let Some(repo) = discover(&workspace)? else {
         return match operation {
@@ -204,24 +233,22 @@ pub fn operate_with_reach(
             Operation::Initialize => Ok(Response::Repository(Some(repository_info(&initialize(
                 &workspace,
             )?)?))),
-            _ => Err(Error::invalid("Git リポジトリがありません")),
+            _ => Err(Error::invalid("ワークスペースに Git のリポジトリが無いため、操作できません。Git のパネルの「初期化する」でリポジトリを作ってください")),
         };
     };
     let root = repo
         .workdir()
-        .ok_or_else(|| Error::invalid("作業ツリーがありません"))?
+        .ok_or_else(|| Error::internal("Git のリポジトリに作業ツリーがありません"))?
         .canonicalize()?;
     if !workspace.starts_with(&root) {
-        return Err(Error::invalid(
-            "ワークスペースはこの Git 作業ツリーの外です",
-        ));
+        return Err(Error::invalid(OUTSIDE_WORKTREE));
     }
     validate_metadata(&repo, &root)?;
     let path = |path: &str| -> Result<PathBuf> {
         let path = literal_path(&workspace, path)?;
         Ok(path
             .strip_prefix(&root)
-            .map_err(|_| Error::invalid("Git 作業ツリーの範囲外です"))?
+            .map_err(|_| Error::invalid("ファイルが Git の作業ツリーの外にあるため、Git で比べられません。作業ツリーの中のファイルを選んでください"))?
             .to_path_buf())
     };
     match operation {
@@ -311,7 +338,7 @@ fn validate_metadata(repo: &Repository, root: &Path) -> Result<()> {
             return Ok(());
         }
     }
-    Err(Error::invalid("Git の管理ディレクトリを確認できません"))
+    Err(Error::invalid("Git の管理ディレクトリ (.git) が作業ツリーと対応していないため、Git を使えません。.git が作業ツリーを正しく指しているか確かめてください"))
 }
 
 fn literal_path(workspace: &Path, file: &str) -> Result<PathBuf> {
@@ -322,16 +349,16 @@ fn literal_path(workspace: &Path, file: &str) -> Result<PathBuf> {
             .components()
             .all(|c| matches!(c, Component::Normal(name) if !name.eq_ignore_ascii_case(".git")))
     {
-        return Err(Error::invalid(
-            "ワークスペースからのファイルパスを指定してください",
+        return Err(Error::internal(
+            "Git に渡したファイルのパスが、ワークスペースからの相対パスではありません",
         ));
     }
     let path = workspace.join(rel);
     let parent = path
         .parent()
-        .ok_or_else(|| Error::invalid("ファイルパスを確認できません"))?;
+        .ok_or_else(|| Error::internal("Git に渡したファイルのパスに親のフォルダがありません"))?;
     if !guard::resolve(parent).is_some_and(|p| p.starts_with(workspace)) {
-        return Err(Error::invalid("ファイルはワークスペースの範囲外です"));
+        return Err(Error::invalid("ファイルがワークスペースの外にあるため、Git で扱えません。ワークスペースの中のファイルを選んでください"));
     }
     Ok(path)
 }
@@ -350,7 +377,7 @@ fn repository_info(repo: &Repository) -> Result<RepositoryInfo> {
     Ok(RepositoryInfo {
         root: repo
             .workdir()
-            .ok_or_else(|| Error::invalid("作業ツリーがありません"))?
+            .ok_or_else(|| Error::internal("Git のリポジトリに作業ツリーがありません"))?
             .canonicalize()?,
         git_dir: repo.path().canonicalize()?,
         linked: repo.is_worktree(),
@@ -391,7 +418,7 @@ fn head_text(repo: &Repository, path: &Path) -> Result<HeadText> {
     let text = std::str::from_utf8(blob.content()).map_err(|_| {
         Error::new(
             ErrorKind::Read,
-            "HEAD のファイルは UTF-8 のテキストではありません",
+            "最後のコミットのファイルが UTF-8 のテキストではないため、変更を比べられません。ファイルを UTF-8 で保存してからコミットしてください",
         )
     })?;
     Ok(HeadText::Text { text: text.into() })
@@ -424,11 +451,11 @@ fn status_code(status: Status, opts: &[(Status, char)]) -> char {
 fn statuses(repo: &Repository, workspace: &Path) -> Result<Vec<StatusEntry>> {
     let root = repo
         .workdir()
-        .ok_or_else(|| Error::invalid("作業ツリーがありません"))?
+        .ok_or_else(|| Error::internal("Git のリポジトリに作業ツリーがありません"))?
         .canonicalize()?;
     let prefix = workspace
         .strip_prefix(&root)
-        .map_err(|_| Error::invalid("ワークスペースは Git 作業ツリーの範囲外です"))?;
+        .map_err(|_| Error::invalid(OUTSIDE_WORKTREE))?;
     let entries = status_entries(repo)?;
     Ok(entries
         .iter()
@@ -657,7 +684,7 @@ fn check_filter_with_flags(
             return Err(Error::new(
                 ErrorKind::UnsupportedFilter,
                 format!(
-                    "{} に未対応の属性 {attr} が設定されています",
+                    "{} に Aleph の未対応の属性 {attr} が設定されているため、Git で扱えません。.gitattributes で、このファイルの {attr} を外してください",
                     path.display()
                 ),
             ));
@@ -669,7 +696,7 @@ fn check_filter_with_flags(
 fn check_scoped_commit(repo: &Repository, root: &Path, workspace: &Path) -> Result<()> {
     let prefix = workspace
         .strip_prefix(root)
-        .map_err(|_| Error::invalid("ワークスペースは Git 作業ツリーの範囲外です"))?;
+        .map_err(|_| Error::invalid(OUTSIDE_WORKTREE))?;
     if repo.state() != RepositoryState::Clean
         || status_entries(repo)?.iter().any(|entry| {
             entry.head_to_index().is_some_and(|delta| {
@@ -682,7 +709,7 @@ fn check_scoped_commit(repo: &Repository, root: &Path, workspace: &Path) -> Resu
             })
         })
     {
-        return Err(Error::invalid("ワークスペース外の変更がステージに含まれています。リポジトリのルートをワークスペースに登録してください"));
+        return Err(Error::invalid("ワークスペースの外の変更がステージに含まれているため、このワークスペースだけをコミットできません。設定の「ワークスペース」で、リポジトリのルートのフォルダをワークスペースとして足してください"));
     }
     Ok(())
 }
@@ -690,11 +717,11 @@ fn check_scoped_commit(repo: &Repository, root: &Path, workspace: &Path) -> Resu
 fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result<Vec<String>> {
     let root = repo
         .workdir()
-        .ok_or_else(|| Error::invalid("作業ツリーがありません"))?
+        .ok_or_else(|| Error::internal("Git のリポジトリに作業ツリーがありません"))?
         .canonicalize()?;
     let prefix = workspace
         .strip_prefix(&root)
-        .map_err(|_| Error::invalid("ワークスペースは Git 作業ツリーの範囲外です"))?;
+        .map_err(|_| Error::invalid(OUTSIDE_WORKTREE))?;
     let mut skipped = Vec::new();
     for entry in status_entries(repo)?.iter() {
         let status = entry.status();
@@ -733,7 +760,7 @@ fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result
             let parent = absolute.parent().and_then(guard::resolve);
             if !parent.is_some_and(|parent| parent.starts_with(workspace)) {
                 return Err(Error::invalid(format!(
-                    "Git でステージするファイルが範囲外です。{}",
+                    "ステージするファイル {} がワークスペースの外を指しているため、コミットできません。このファイルのシンボリックリンクの先を確かめてください",
                     path.display()
                 )));
             }
@@ -764,19 +791,19 @@ fn commit(
     let signature = identity::signature(repo, config)?;
     let message = message.trim();
     if message.is_empty() || message.contains('\0') {
-        return Err(Error::invalid("Git のコミットメッセージを入力してください"));
+        return Err(Error::invalid("コミットメッセージが空のため、コミットできません。Git のパネルでコミットメッセージを書いてください"));
     }
     let state = repo.state();
     if state != RepositoryState::Clean && (automatic || state != RepositoryState::Merge) {
         return Err(Error::new(
             ErrorKind::Conflict,
-            "Git の統合を解消してから手動でコミットしてください",
+            "Git の統合の途中のため、自動ではコミットできません。統合を終えてから、Git のパネルの「コミット」でコミットしてください",
         ));
     }
     let mut index = repo.index()?;
     let skipped = stage(repo, workspace, &mut index)?;
     if index.has_conflicts() {
-        return Err(Error::new(ErrorKind::Conflict, "Git の競合が残っています"));
+        return Err(Error::new(ErrorKind::Conflict, "Git の競合が残っているため、コミットできません。競合を解消してから、Git のパネルの「コミット」でコミットしてください"));
     }
     let tree = repo.find_tree(index.write_tree()?)?;
     let mut parents: Vec<git2::Commit<'_>> = find_head(repo)?

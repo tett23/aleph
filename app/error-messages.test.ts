@@ -1,0 +1,136 @@
+// ADR 0189 I1: the texts that reach the screen, in each reviewed kind, are those of the list in
+// docs/specifications.md, "エラーと警告の文", after both sides' insertions become one mark.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { normalizeCode, normalizeListed, parseKinds, screenTexts } from "./error-messages-check.ts";
+import { INTERNAL_REPORT } from "./messages.ts";
+
+const root = new URL("../", import.meta.url).pathname;
+const read = (p: string) => readFileSync(root + p, "utf8");
+const kinds = parseKinds(read("docs/specifications.md"));
+const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
+
+test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント"]);
+  for (const k of kinds) {
+    assert.ok(k.files.length > 0, `${k.name}: no files`);
+    assert.ok(k.texts.length > 0, `${k.name}: no texts`);
+  }
+});
+
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント"])
+  test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
+    const kind = kinds.find((k) => k.name === name);
+    assert.ok(kind, `${name}: not in the specification`);
+    const list = new Set(listed(name));
+    const inCode = new Set(kind.files.flatMap((f) => screenTexts(f, read(f))));
+    assert.deepEqual([...inCode].filter((t) => !list.has(t)), [], `${name}: texts in the code, not in the list`);
+    assert.deepEqual([...list].filter((t) => !inCode.has(t)), [], `${name}: texts in the list, not in the code`);
+  });
+
+test("ADR 0189 I1: a push refused by a remote ahead says to pull first", () => {
+  assert.ok(listed("Git").includes("リモートの履歴が先に進んでいるため push できません。先に pull して取り込んでから push してください"));
+});
+
+test("ADR 0189 I1: a path outside Aleph's reach matches the listed text", () => {
+  const outside = listed("範囲の制限").find((t) => t.startsWith("Aleph の扱う範囲の外です：<>。"));
+  assert.ok(outside);
+  assert.ok(screenTexts("src-tauri/src/guard.rs", read("src-tauri/src/guard.rs")).includes(outside));
+});
+
+test("ADR 0189 I1: insertions of the code and names of the list become one mark", () => {
+  assert.equal(normalizeCode("{} に未対応の属性 {attr} があります", "rust"), "<> に未対応の属性 <> があります");
+  assert.equal(normalizeCode("${path} がありません", "ts"), "<> がありません");
+  assert.equal(normalizeListed("<パス> に未対応の属性 <属性> があります"), "<> に未対応の属性 <> があります");
+});
+
+test("ADR 0189 I1: a literal given to a helper is checked as the text it shows", () => {
+  const rust = 'fn f() { Err(messages::internal("壊れました")); Err(messages::with_cause("読めません。確かめてください", e)); }\n#[cfg(test)]\nmod tests { const X: &str = "テスト"; }';
+  assert.deepEqual(screenTexts("x.rs", rust), [`壊れました。${INTERNAL_REPORT}`, "読めません。確かめてください（<>）"]);
+  const ts = 'throw { kind: "read", message: "読めません。確かめてください" }; ctx.toast("完了しました"); withCause(`止まりました。${x}してください`, e);';
+  assert.deepEqual(screenTexts("x.ts", ts), ["読めません。確かめてください", "止まりました。<>してください（<>）"]);
+});
+
+test("ADR 0189 I1: a notification's message counts when it is an error or a warning, not an info", () => {
+  const ts = [
+    'ctx.notify({ message: "書き出しました" });',
+    'ctx.notify({ message: "書けませんでした。確かめてください", level: "error" });',
+    'ctx.notify({ level: "warning", sticky: true, message: `${name} がありません。閉じてください`, actions: [{ label: "閉じる" }] });',
+    'ctx.notify({ message: "読み込みました", level: "info" });',
+    'return { message: `${t} にコピーできませんでした。もう一度コピーしてください`, level, sticky: true };',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.ts", ts), ["書けませんでした。確かめてください", "<> がありません。閉じてください", "<> にコピーできませんでした。もう一度コピーしてください"]);
+});
+
+test("ADR 0189 I1: the texts given to notifyError and to a notify of a text count", () => {
+  const ts = 'notifyError("書けませんでした。確かめてください"); d.notify(`${p} が見つかりません。確かめてください`); ctx.toast("コピーしました");';
+  assert.deepEqual(screenTexts("x.ts", ts), ["書けませんでした。確かめてください", "<> が見つかりません。確かめてください"]);
+});
+
+test("ADR 0189 I1: a Rust test item is left out, and the code after it still counts", () => {
+  const rust = [
+    'fn a() -> R<()> { Err("読めません。確かめてください".into()) }',
+    "#[cfg(test)]",
+    "#[test]",
+    'fn t() { let s = "見出し{"; assert!(s.len() > 0); }',
+    'fn b() -> R<()> { Err("書けません。確かめてください".into()) }',
+    "#[cfg(test)]",
+    'mod tests { const X: &str = "テスト"; }',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.rs", rust), ["読めません。確かめてください", "書けません。確かめてください"]);
+});
+
+test("ADR 0189 I1: a drop that copies nothing says to try the copy again", () => {
+  const failed = listed("ファイル").filter((t) => t.includes("にコピーできなかったものがあります"));
+  assert.equal(failed.length, 1);
+  assert.match(failed[0], /もう一度コピーしてください/);
+});
+
+test("ADR 0189 I1: the texts of thrown errors and of refusal reasons count", () => {
+  const ts = 'throw new Error(`${p} が変わりました`); return { kind: "invalid", reason: "移せません。ほかのフォルダに落としてください" }; new Error("plain");';
+  assert.deepEqual(screenTexts("x.ts", ts), ["<> が変わりました", "移せません。ほかのフォルダに落としてください"]);
+});
+
+test("ADR 0189 I1, I2: a failed golem fmt says what to do and puts golem's output after it", () => {
+  const fmt = listed("Golem と LSP").find((t) => t.includes("golem fmt で整形できませんでした"));
+  assert.ok(fmt);
+  assert.ok(fmt.endsWith("（<>）"), fmt);
+});
+
+test("ADR 0189 I1: a notify of a text given the level info does not count", () => {
+  const ts = 'd.notify(`${name} を読み込みなおしました`, "info"); d.notify("読み込みなおせません。待ってください", "warning");';
+  assert.deepEqual(screenTexts("x.ts", ts), ["読み込みなおせません。待ってください"]);
+});
+
+test("ADR 0189 I1: a tool that is not found says where to choose it", () => {
+  const missing = listed("道具の実行ファイル").filter((t) => t.startsWith("<> が見つかりません。"));
+  assert.equal(missing.length, 1);
+  assert.match(missing[0], /「選択」/);
+});
+
+test("ADR 0189 I1: a Rust raw string does not end a test item early", () => {
+  const rust = [
+    "#[cfg(test)]",
+    'mod tests { const A: &str = r#"{"a":"}"}"#; const B: &str = "テスト"; }',
+    'fn b() -> R<()> { Err("書けません。確かめてください".into()) }',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.rs", rust), ["書けません。確かめてください"]);
+});
+
+test("ADR 0189 I1: a Rust literal marked as not an error text does not count", () => {
+  const rust = [
+    "// ADR 0189: not an error text",
+    'let prompt = "資料を読んでください";',
+    'let heading = "# 見出し"; // ADR 0189: not an error text',
+    'Err("読めません。確かめてください".into())',
+  ].join("\n");
+  assert.deepEqual(screenTexts("x.rs", rust), ["読めません。確かめてください"]);
+});
+
+test("ADR 0189 I1, I2: a failed request to the assistant says to send it again and puts the reason after it", () => {
+  const failed = listed("アシスタント").filter((t) => t.includes("答えを得られませんでした"));
+  assert.equal(failed.length, 1);
+  assert.match(failed[0], /「送る」/);
+  assert.ok(failed[0].endsWith("（<>）"), failed[0]);
+});

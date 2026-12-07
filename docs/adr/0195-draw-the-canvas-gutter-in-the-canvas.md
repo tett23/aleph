@@ -1,6 +1,6 @@
 # ADR 0195: Canvas のエディタの溝を Canvas に描き、印の判定を広げる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

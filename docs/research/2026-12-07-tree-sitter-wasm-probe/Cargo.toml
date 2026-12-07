@@ -1,0 +1,12 @@
+[package]
+name = "tree-sitter-wasm-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tree-sitter = "=0.27.2"
+tree-sitter-md = "=0.5.4"

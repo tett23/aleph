@@ -2,8 +2,8 @@ import type { At, Ctx } from "../../ctx.ts";
 import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
 import type { Diagnostic } from "../../diag/parse.ts";
 import { carryLineKeys, carryRanges } from "../../carry.ts";
-import { compareLines, markAtLine, type LineMark } from "../../diff.ts";
-import { attachDiffHover } from "../../ed/diff-hover.ts";
+import { compareLines, type LineMark } from "../../diff.ts";
+import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
@@ -12,15 +12,24 @@ import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
 import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
-import { dispatchKey, keyContextChanged } from "../../keybind.ts";
+import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
+import { isMac } from "../../ed/keys.ts";
+import { createSearchPanel, panelHost, type SearchUi } from "../../ed/panels.ts";
+import { nearest } from "../../ed/search.ts";
+import { strokeOf } from "../../keymap.ts";
+import { CANVAS_COMMANDS, extendingMotion } from "./editing-keys.ts";
+import { replaceAllEdit, searchMarks, type SearchMarks } from "./search.ts";
 import { resolve } from "../../path.ts";
 import type { Doc } from "../../store.ts";
 import { canVertical } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
+import { variantsMenuItem } from "../../variants-panel.ts";
 import { menu } from "../../ui/dom.ts";
 import { checkArrowKeys, checkGutter } from "./interaction-probe.ts";
 import { checkTypography } from "./typography-probe.ts";
 import { drawDecorations } from "./decorations.ts";
+import { attachGutter } from "../canvas-gutter/gutter.ts";
+import { changeKey, changeSnapshot, diagnosticKey, readKey } from "./gutter-marks.ts";
 import { canvasEditorMarkup, loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
 const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
 import "./trial.css";
@@ -103,16 +112,51 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   };
 
   const scroller = root.querySelector<HTMLElement>(".scroller")!;
-  const diagnosticPopup = attachDiagnosticHover(layer, scroller, line => lint.get(line) ?? []);
-  const diffPopup = attachDiffHover(layer, line => {
-    if (!comparison) return null;
-    const { base, text, result } = comparison;
-    const selected = markAtLine(result, line);
-    return selected.length ? { base, text, runs: result.runs, selected, line } : null;
-  }, (snapshot: GutterSnapshot) => {
+  // The gutter is drawn in the canvas and tells which mark it hit (docs/adr/0195).
+  const diagnosticPopup = attachDiagnosticHover(scroller, line => lint.get(line) ?? [],
+    line => gutter.find(diagnosticKey(line))?.visual ?? null,
+    (x, y) => { const hit = readKey(gutter.keyAt(x, y) ?? ""); return hit?.kind === "diagnostic" ? hit.line : null; },
+    () => vertical);
+  // The diff hover counts lines from 0 and the gutter from 1.
+  const diffPopup = attachGutterDiffHover(line => changeSnapshot(comparison, line), (snapshot: GutterSnapshot) => {
     ctx.store.dispatch({ type: "showDiff", snapshot: { ...snapshot, path: doc.path, workspace: doc.workspace } });
-  }, diagnosticPopup.close, { lineSelector: ".canvas-gutter-row" });
+  }, () => diagnosticPopup.close(), line => {
+    const found = gutter.find(changeKey(line + 1));
+    return found ? { anchor: found.hit, mark: found.visual } : null;
+  });
+  const gutter = attachGutter(root, canvas, {
+    enter({ key, event }) {
+      const hit = readKey(key);
+      if (hit?.kind === "change") { canvas.style.cursor = "pointer"; diffPopup.enter(hit.line - 1); }
+      if (hit?.kind === "diagnostic") diagnosticPopup.enter(hit.line, event.buttons);
+    },
+    leave({ key, event }) {
+      const hit = readKey(key);
+      canvas.style.cursor = "";
+      if (hit?.kind === "change") diffPopup.leave(hit.line - 1);
+      if (hit?.kind === "diagnostic") diagnosticPopup.leave(hit.line, event);
+    },
+    press({ key }) {
+      const hit = readKey(key);
+      if (hit?.kind === "change") diffPopup.press(hit.line - 1);
+      if (hit?.kind === "diagnostic") diagnosticPopup.press(hit.line);
+    },
+    menu({ key, event }) {
+      const hit = readKey(key);
+      if (hit?.kind === "change") diffPopup.menu(event, canvas, hit.line - 1);
+      if (hit?.kind === "diagnostic") diagnosticPopup.menu(event, canvas, hit.line);
+    },
+  });
   scroller.addEventListener("scroll", diffPopup.close, { signal });
+  // The gutter reads its colours from the theme each time it is drawn.
+  let dark = document.body.classList.contains("theme-dark");
+  const themeWatch = new MutationObserver(() => {
+    if (dark === document.body.classList.contains("theme-dark")) return;
+    dark = !dark;
+    mounted?.repaint();
+  });
+  themeWatch.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  signal.addEventListener("abort", () => themeWatch.disconnect(), { once: true });
 
   function openLint() { ctx.statusActions["diag-lint"]?.(ctx); }
 
@@ -143,6 +187,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       },
       selectAll: () => { mounted?.focus(); mounted?.select(0, snapshot.text.length); },
     });
+    items.push("-", variantsMenuItem(ctx));
     const ruby = doc.kind === "gm" ? rubyExamples.get(picked) : undefined;
     if (ruby) items.push({ label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
       if (current()) mounted?.applyEdit({ from, to, insert: ruby }, snapshot.revision);
@@ -187,6 +232,78 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (project === doc.project && kind === "lint") updateLint();
   });
 
+  // ---- the search and replace panel (docs/adr/0182) ----
+
+  let search: { ui: SearchUi; marks: SearchMarks } | null = null;
+
+  function findMatches(move: boolean) {
+    if (!search || !mounted) return;
+    search.marks = searchMarks(mounted.text(), search.ui.query(), mounted.selection());
+    const { matches, current } = search.marks;
+    search.ui.setCount(current + 1, matches.length);
+    if (move && current < 0) gotoMatch(1, Math.min(mounted.selection().anchor, mounted.selection().head));
+    else mounted.repaint();
+  }
+
+  function gotoMatch(dir: 1 | -1, from?: number) {
+    if (!search || !mounted) return;
+    const { anchor, head } = mounted.selection();
+    const match = nearest(search.marks.matches, from ?? (dir > 0 ? Math.max(anchor, head) : Math.min(anchor, head)), dir);
+    if (match) mounted.reveal(match.from, match.to);
+    findMatches(false);
+  }
+
+  function openSearch() {
+    if (!mounted) return;
+    const { anchor, head } = mounted.selection();
+    const selected = mounted.text().slice(Math.min(anchor, head), Math.max(anchor, head));
+    if (!search) {
+      const ui = createSearchPanel(panelHost(root), {
+        change: () => findMatches(true),
+        next: (dir) => gotoMatch(dir),
+        replace: () => {
+          if (!search || !mounted) return;
+          const { matches, current } = search.marks;
+          const match = matches[current];
+          if (match) {
+            const query = search.ui.query();
+            const edit = replaceAllEdit(mounted.text(), [match], query);
+            if (edit) mounted.applyEdit(edit, mounted.revision());
+          }
+          findMatches(false);
+          gotoMatch(1);
+        },
+        replaceAll: () => {
+          if (!search || !mounted) return;
+          const edit = replaceAllEdit(mounted.text(), search.marks.matches, search.ui.query());
+          if (edit) mounted.applyEdit(edit, mounted.revision());
+          findMatches(false);
+        },
+        close: closeSearch,
+      });
+      search = { ui, marks: { matches: [], current: -1 } };
+    }
+    search.ui.focus(selected && !selected.includes("\n") ? selected : undefined);
+    findMatches(false);
+  }
+
+  function closeSearch() {
+    search?.ui.close();
+    search = null;
+    mounted?.repaint();
+    mounted?.focus();
+  }
+
+  /** ⇧ with a move's key extends the selection (docs/adr/0182). */
+  function extendMove(event: KeyboardEvent) {
+    if (!mounted || event.isComposing || event.keyCode === 229 || ctx.store.get().modal) return false;
+    const id = extendingMotion(strokeOf(event, isMac()), (id) => {
+      const command = ctx.commands.find((c) => c.id === id);
+      return command ? bindingsOf(ctx, command) : [];
+    }, ctx.config.leaderKey);
+    return !!id && mounted.command(id, true);
+  }
+
   function changed(next: string) {
     if (next === text) return;
     diagnosticPopup.close();
@@ -197,6 +314,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     highlighter.reset();
     semantic = semantic && carryRanges(semantic, previous, next);
     comparison = undefined;
+    if (search && mounted) search.marks = searchMarks(next, search.ui.query(), mounted.selection());
     marks = carryLineKeys(marks, previous, next);
     lint = carryLineKeys(lint, previous, next, 1);
     clearTimeout(timer);
@@ -205,6 +323,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   const editor: Editor = {
     edit: null,
+    commands: {
+      hasCommand: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id),
+      command: (id) => !!mounted?.command(id),
+    },
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
     applySymbolChanges,
@@ -225,6 +347,23 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       focus: () => editor.focus(),
     },
     revision: () => mounted?.revision(),
+    selection() {
+      if (!mounted) return null;
+      const { anchor, head } = mounted.selection();
+      const from = Math.min(anchor, head), to = Math.max(anchor, head);
+      const revision = mounted.revision();
+      return {
+        from, to, text: mounted.text().slice(from, to),
+        replace: (insert) => {
+          if (!mounted || mounted.composing() || mounted.revision() !== revision) return false;
+          const now = mounted.selection();
+          if (now.anchor !== anchor || now.head !== head) return false;
+          mounted.focus();
+          mounted.applyEdit({ from, to, insert }, revision);
+          return true;
+        },
+      };
+    },
     fromOutside(next) {
       if (!mounted || mounted.composing() || next === mounted.text()) return;
       mounted.applyEdit({ from: 0, to: mounted.text().length, insert: next }, mounted.revision());
@@ -257,10 +396,13 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setVertical(on) { diagnosticPopup.close(); diffPopup.close(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
       lifetime.abort();
+      search?.ui.close();
+      search = null;
       offLint();
       offSemantic();
       diagnosticPopup.destroy();
       diffPopup.destroy();
+      gutter.destroy();
       source.invalidate();
       clearTimeout(timer);
       mounted?.destroy();
@@ -305,11 +447,17 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
       },
       onSave() { void ctx.save([doc.path], { explicit: true }); },
-      onKey: event => dispatchKey(ctx, event, true),
+      onKey: event => {
+        if (dispatchKey(ctx, event, true) || extendMove(event)) return true;
+        if (event.key === "Escape" && search) return closeSearch(), true;
+        return false;
+      },
+      onFind: openSearch,
+      searchMarks: () => search?.marks ?? null,
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          marks, lint);
+          marks, lint, gutter);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);
@@ -331,8 +479,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (!doc.path.includes("/canvas-fixture/")) return;
     const stop = performance.now() + 5000;
     while (!signal.aborted && performance.now() < stop) {
-      const marks = layer.querySelectorAll(".chg");
-      const diagnostics = layer.querySelectorAll(".dg");
+      const drawn = gutter.layout();
+      const marks = drawn.marks.filter(({ mark }) => mark.key.startsWith("change:"));
+      const diagnostics = drawn.marks.filter(({ mark }) => mark.key.startsWith("diagnostic:"));
       if (marks.length && (code || diagnostics.length) && canvas.clientWidth && semantic?.length) {
         const priorFocus = document.activeElement;
         const bounds = canvas.getBoundingClientRect();
@@ -361,11 +510,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
             try {
               for (const direction of [false, true]) {
                 editor.setVertical(direction);
-                const gutter = await checkGutter(ctx, root, view, doc.path);
+                const result = await checkGutter(ctx, root, view, doc.path, gutter);
                 void fetch("/__canvas_trial_interaction?" + new URLSearchParams({
                   arrowsHorizontal: "ok", arrowsVertical: "ok", shift: "ok", gutterVertical: String(direction),
-                  diagnosticHover: String(gutter.diagnosticHover), diagnosticClick: String(gutter.diagnosticClick),
-                  gitHover: String(gutter.gitHover), gitClick: String(gutter.gitClick),
+                  diagnosticHover: String(result.diagnosticHover), diagnosticClick: String(result.diagnosticClick),
+                  gitHover: String(result.gitHover), gitClick: String(result.gitClick),
                 }), { method: "POST" });
               }
             } finally {
@@ -375,7 +524,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
             void fetch("/__canvas_trial_interaction_error?" + new URLSearchParams({ error: String(error) }), { method: "POST" });
           }
         }
-        const lineNumbers = layer.querySelectorAll(".ln").length;
+        const lineNumbers = drawn.rows.length;
         const color = getComputedStyle(root).getPropertyValue("--cmd").trim();
         const ink = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
         const colors = new Set<number>();

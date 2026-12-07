@@ -227,6 +227,7 @@ impl Manual {
 
     fn from_sources<'a>(sources: impl IntoIterator<Item = (&'static str, &'a str)>) -> Self {
         let sources: Vec<_> = sources.into_iter().collect();
+        // ADR 0189: not an error text
         let mut fixed = "# Golem マニュアル\n\n".to_owned();
         for label in FIXED_LABELS {
             if let Some((_, source)) = sources.iter().find(|(candidate, _)| candidate == label) {
@@ -238,6 +239,7 @@ impl Manual {
             .find(|(label, _)| *label == ERRORS)
             .map_or_else(Vec::new, |(_, source)| diagnostics(source));
         if !diagnostics.is_empty() {
+            // ADR 0189: not an error text
             fixed.push_str("## 診断コードの索引\n\n");
             for diagnostic in &diagnostics {
                 for (code, message) in &diagnostic.messages {
@@ -264,8 +266,10 @@ impl Manual {
     fn select(&self, file: &str, query: &str, full_manual: bool) -> Vec<String> {
         let (primary, reference) = matching_file(file);
         let ascii_folded = query.to_ascii_lowercase();
+        // ADR 0189: not an error text
         let emet = primary == "app-emet" || ascii_folded.contains("emet") || query.contains("関数");
         let preflight = reference == "app-preflight"
+            // ADR 0189: not an error text
             || query.contains("プリフライト")
             || ascii_folded.contains("preflight");
         let terms = keywords(query);
@@ -292,7 +296,9 @@ impl Manual {
                 "app-emet" => emet && !full_manual,
                 "app-preflight" => preflight,
                 "app-indesign" => ascii_folded.contains("indesign"),
+                // ADR 0189: not an error text
                 "app-glossary" => query.contains("用語") || query.contains("とは"),
+                // ADR 0189: not an error text
                 "app-known-issues" => query.contains("不具合") || query.contains("既知"),
                 _ => false,
             })

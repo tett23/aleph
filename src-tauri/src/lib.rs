@@ -7,6 +7,7 @@ mod assistant_project;
 #[cfg(test)]
 mod assistant_trial;
 mod chapter_export;
+mod cmap;
 mod connectors;
 mod crash;
 mod dropcopy;
@@ -24,6 +25,7 @@ mod llama;
 mod lsp;
 mod mdconvert;
 mod mdgm;
+mod messages;
 mod models;
 mod nav;
 mod plugin_approval;
@@ -41,6 +43,7 @@ mod spell;
 mod tab_ipc;
 mod tree_move;
 mod tree_title;
+mod variants;
 mod watchfs;
 mod window;
 mod zipout;
@@ -714,7 +717,7 @@ fn library_set_plugin_enabled(
 #[tauri::command]
 fn read_text(app: AppHandle, path: String) -> R<String> {
     may(&app, &path, RD)?;
-    std::fs::read_to_string(path).map_err(err)
+    std::fs::read_to_string(&path).map_err(fsops::read_failed(&path))
 }
 
 /// The heading a row of the tree shows, from the head of the sheet only (docs/adr/0186).
@@ -727,9 +730,9 @@ async fn tree_title(app: AppHandle, path: String) -> R<Option<String>> {
 #[tauri::command]
 fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
     may(&app, &path, RD)?;
-    std::fs::read(path)
+    std::fs::read(&path)
         .map(tauri::ipc::Response::new)
-        .map_err(err)
+        .map_err(fsops::read_failed(&path))
 }
 
 #[tauri::command]
@@ -750,16 +753,76 @@ async fn render_font_specimen(
     .await
 }
 
+/// The variants of a base character (docs/adr/0192), and the specimen font they are marked by.
+#[derive(serde::Serialize)]
+struct VariantsFound {
+    font: Option<String>,
+    candidates: Vec<variants::Candidate>,
+}
+
+#[tauri::command]
+async fn find_variants(app: AppHandle, project: Option<String>, base: String) -> R<VariantsFound> {
+    blocking(move || {
+        let mut chars = base.chars();
+        let (Some(base), None) = (chars.next(), chars.next()) else {
+            return Err("一字を選んでください".to_owned());
+        };
+        let font = match project {
+            Some(project) => {
+                let style = Path::new(&project).join("style.toml");
+                let style = style.to_string_lossy().into_owned();
+                may(&app, &style, RD)?;
+                std::fs::read_to_string(&style)
+                    .ok()
+                    .and_then(|text| variants::body_ja_font(Path::new(&project), &text))
+                    .filter(|font| font.is_file())
+            }
+            None => None,
+        };
+        let font = font.map(|f| f.to_string_lossy().into_owned());
+        let map = match &font {
+            Some(font) => {
+                may(&app, font, RD)?;
+                Some(cmap::parse(std::fs::read(font).map_err(err)?)?)
+            }
+            None => None,
+        };
+        let candidates = variants::candidates(
+            variants::table(),
+            base as u32,
+            map.as_ref().map(|m| m as &dyn variants::Coverage),
+        );
+        Ok(VariantsFound { font, candidates })
+    })
+    .await
+}
+
+/// The specimens of variants, one line each, by Sofel in the specimen font (docs/adr/0192).
+#[tauri::command]
+async fn render_variant_specimens(
+    app: AppHandle,
+    font: String,
+    text: String,
+    ppem: u32,
+) -> R<Vec<Option<String>>> {
+    blocking(move || {
+        may(&app, &font, RD)?;
+        let sofel = resolve_tool_path(&app, "sofel")?;
+        sofel_specimen::render(&sofel, Path::new(&font), &text, ppem, 0)
+    })
+    .await
+}
+
 #[tauri::command]
 fn write_text(app: AppHandle, path: String, content: String, create_new: Option<bool>) -> R<()> {
     may(&app, &path, WR)?;
-    let path = Path::new(&path);
+    let at = Path::new(&path);
     if create_new.unwrap_or(false) {
-        fsops::write_new_text(path, &content)
+        fsops::write_new_text(at, &content)
     } else {
-        fsops::write_text(path, &content)
+        fsops::write_text(at, &content)
     }
-    .map_err(err)
+    .map_err(fsops::write_failed(&path))
 }
 
 #[tauri::command]
@@ -770,24 +833,27 @@ fn exists(app: AppHandle, path: String) -> bool {
 #[tauri::command]
 fn make_dir(app: AppHandle, path: String) -> R<()> {
     may(&app, &path, WR)?;
-    std::fs::create_dir_all(path).map_err(err)
+    std::fs::create_dir_all(&path).map_err(fsops::make_dir_failed(&path))
 }
 
 #[tauri::command]
 fn create_entry(app: AppHandle, path: String, dir: bool) -> R<()> {
     may(&app, &path, WR)?;
-    fsops::create_entry(Path::new(&path), dir).map_err(err)
+    fsops::create_entry(Path::new(&path), dir).map_err(fsops::create_failed(&path))
 }
 
 #[tauri::command]
 fn rename_path(app: AppHandle, from: String, to: String) -> R<()> {
     let config = kept_config(&app);
-    let source = Path::new(&from).canonicalize().map_err(err)?;
+    let source = Path::new(&from)
+        .canonicalize()
+        .map_err(fsops::rename_failed(&from))?;
     let workspace = guard::workspace_for_rename(&config, &source)
-        .ok_or_else(|| format!("ワークスペース内の項目ではありません：{from}"))?;
+        .ok_or_else(|| fsops::rename_outside(&from))?;
     may(&app, &from, WR)?;
     may(&app, &to, WR)?;
-    fsops::rename_path(Path::new(&from), Path::new(&to), &workspace).map_err(err)
+    fsops::rename_path(Path::new(&from), Path::new(&to), &workspace)
+        .map_err(fsops::rename_failed(&from))
 }
 
 fn registered_roots(app: &AppHandle) -> Vec<PathBuf> {
@@ -858,8 +924,8 @@ async fn tree_move_write(app: AppHandle, plan: tree_move::WritePlan) -> R<tree_m
 /// The trash's folder in the app's config directory (docs/adr/0033).
 #[tauri::command]
 fn trash_dir(app: AppHandle) -> R<String> {
-    let d = config_dir(&app)?.join("trash");
-    std::fs::create_dir_all(&d).map_err(err)?;
+    let d = config_dir(&app).map_err(fsops::trash_failed)?.join("trash");
+    std::fs::create_dir_all(&d).map_err(fsops::trash_failed)?;
     Ok(d.to_string_lossy().into())
 }
 
@@ -867,13 +933,13 @@ fn trash_dir(app: AppHandle) -> R<String> {
 fn move_path(app: AppHandle, from: String, to: String) -> R<()> {
     may(&app, &from, WR)?;
     may(&app, &to, WR)?;
-    fsops::move_path(Path::new(&from), Path::new(&to)).map_err(err)
+    fsops::move_path(Path::new(&from), Path::new(&to)).map_err(fsops::move_failed(&from, &to))
 }
 
 #[tauri::command]
 fn remove_path(app: AppHandle, path: String) -> R<()> {
     may(&app, &path, WR)?;
-    fsops::remove_path(Path::new(&path)).map_err(err)
+    fsops::remove_path(Path::new(&path)).map_err(fsops::remove_failed(&path))
 }
 
 /// Copies a file; the source may also be one dropped from Finder (docs/adr/0050).
@@ -885,7 +951,7 @@ fn copy_file(app: AppHandle, from: String, to: String, new_in: Option<String>) -
         may(&app, &root, WR)?;
         project_init::copy_new_file(Path::new(&root), Path::new(&from), Path::new(&to))
     } else {
-        fsops::copy_file(Path::new(&from), Path::new(&to)).map_err(err)
+        fsops::copy_file(Path::new(&from), Path::new(&to)).map_err(fsops::copy_failed(&from, &to))
     }
 }
 
@@ -987,12 +1053,12 @@ fn write_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) -> R<()> {
         .get("path")
         .and_then(|v| v.to_str().ok())
         .and_then(fsops::percent_decode)
-        .ok_or_else(|| "no path".to_string())?;
+        .ok_or_else(fsops::bytes_request_broken)?;
     may(&app, &path, WR)?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("no bytes".to_string());
+        return Err(fsops::bytes_request_broken());
     };
-    fsops::write_bytes(Path::new(&path), bytes).map_err(err)
+    fsops::write_bytes(Path::new(&path), bytes).map_err(fsops::write_failed(&path))
 }
 
 #[tauri::command]
@@ -1007,11 +1073,11 @@ fn list_dir(app: AppHandle, path: String) -> Vec<String> {
 #[tauri::command]
 fn temp_dir(app: AppHandle, name: String) -> R<String> {
     if !guard::plain_name(&name) {
-        return Err(format!("一時のフォルダの名前として使えません：{name}"));
+        return Err(fsops::temp_name_refused(&name));
     }
-    let d = cache_dir(&app)?.join(name);
+    let d = cache_dir(&app).map_err(fsops::temp_failed)?.join(name);
     let _ = std::fs::remove_dir_all(&d);
-    std::fs::create_dir_all(&d).map_err(err)?;
+    std::fs::create_dir_all(&d).map_err(fsops::temp_failed)?;
     Ok(d.to_string_lossy().into())
 }
 
@@ -1367,7 +1433,7 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
 /// Picks an external program from the settings.
 #[tauri::command]
 async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
-    let key = guard::binary_key(&name).ok_or_else(|| format!("unknown program {name}"))?;
+    let key = guard::binary_key(&name).ok_or_else(|| process::unknown(&name))?;
     let Some(p) = picked(
         app.dialog()
             .file()
@@ -1387,7 +1453,7 @@ async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
 /// or at once when emptied (back to searching).
 #[tauri::command]
 async fn set_binary(app: AppHandle, name: String, path: String) -> R<Option<String>> {
-    let key = guard::binary_key(&name).ok_or_else(|| format!("unknown program {name}"))?;
+    let key = guard::binary_key(&name).ok_or_else(|| process::unknown(&name))?;
     let path = path.trim().to_string();
     if !path.is_empty()
         && !confirm(
@@ -1422,7 +1488,7 @@ async fn git_blocking<T: Send + 'static>(
 ) -> Result<T, git::Error> {
     tauri::async_runtime::spawn_blocking(run)
         .await
-        .map_err(|error| git::Error::new(git::ErrorKind::Read, error.to_string()))?
+        .map_err(git::Error::stopped)?
 }
 
 #[tauri::command]
@@ -2172,7 +2238,7 @@ fn save_window(win: &tauri::Window) {
 
 fn tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
     if name != "golem" && name != "shem" {
-        return Err(format!("unknown tool {name}"));
+        return Err(process::unknown(name));
     }
     resolve_tool_path(app, name)
 }
@@ -2181,13 +2247,11 @@ fn resolve_tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
     let r = roots(app);
     let bin = configured(app, name);
     process::find(name, bin.as_deref(), &process::TOOL_ORDER, &r).ok_or_else(|| {
-        match bin.filter(|b| !b.is_empty()) {
-            Some(b) => format!("{name} が見つかりません（設定の {b}）"),
-            None => format!(
-                "{name} が見つかりません（探した場所：{}）",
-                process::searched(name, &process::TOOL_ORDER, &r).join("、")
-            ),
-        }
+        process::not_found(
+            name,
+            bin.as_deref().filter(|b| !b.is_empty()),
+            &process::searched(name, &process::TOOL_ORDER, &r),
+        )
     })
 }
 
@@ -2589,18 +2653,10 @@ fn tool_info_now(app: AppHandle, name: String) -> R<ToolInfo> {
     let out = process::run(&path, Path::new("/"), &args)?;
     let version = out.stdout.trim();
     if name == "sofel" && out.code != 0 {
-        return Err(format!(
-            "Sofel の描画機能を確認できません（{}、終了コード {}）",
-            path.display(),
-            out.code
-        ));
+        return Err(process::unchecked("Sofel", &path, out.code));
     }
     if name == "ktav" && (out.code != 0 || version.is_empty()) {
-        return Err(format!(
-            "ktav の版を確認できません（{}、終了コード {}）",
-            path.display(),
-            out.code
-        ));
+        return Err(process::unchecked("ktav", &path, out.code));
     }
     Ok(ToolInfo {
         path: path.display().to_string(),
@@ -2800,6 +2856,8 @@ pub fn run_app() {
             mdconvert::update_manifest_chapter,
             read_bytes,
             render_font_specimen,
+            find_variants,
+            render_variant_specimens,
             write_text,
             exists,
             make_dir,

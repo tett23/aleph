@@ -49,6 +49,16 @@ enum Request {
         revision: u64,
     },
     Backspace,
+    SelectAll,
+    LineBoundary {
+        forward: bool,
+        extend: bool,
+    },
+    DeleteForward,
+    DeleteToLineEnd,
+    DeleteBackTo {
+        at: usize,
+    },
     Undo,
     Redo,
     View(Viewport),
@@ -198,6 +208,17 @@ fn execute(editor: &mut Editor, request: Request) -> serde_json::Result<Vec<u8>>
         }
         Request::Backspace => {
             editor.backspace();
+        }
+        Request::SelectAll => editor.select_all(),
+        Request::LineBoundary { forward, extend } => editor.move_to_line_boundary(forward, extend),
+        Request::DeleteForward => {
+            editor.delete_forward();
+        }
+        Request::DeleteToLineEnd => {
+            editor.delete_to_line_end();
+        }
+        Request::DeleteBackTo { at } => {
+            editor.delete_back_to(at);
         }
         Request::Undo => {
             editor.undo();

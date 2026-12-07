@@ -10,12 +10,12 @@ export type TreeDrop = { kind: "move"; to: string } | { kind: "noop" } | { kind:
 
 export const treeDrop = (from: string, dir: string, workspace: string, workspaces: string[], projects: string[]): TreeDrop => {
   if (workspaceOf(from, workspaces) !== workspace || workspaceOf(dir, workspaces) !== workspace)
-    return { kind: "invalid", reason: "同じワークスペース内で移動してください" };
+    return { kind: "invalid", reason: "ほかのワークスペースへは移せません。同じワークスペースの中のフォルダに落としてください" };
   if (!canRenameTreeItem(from, workspaces, projects))
-    return { kind: "invalid", reason: "ワークスペースとプロジェクト直下の設定ファイルは移動できません" };
-  if (withinMove(dir, from)) return { kind: "invalid", reason: "項目自身やその子孫へは移動できません" };
+    return { kind: "invalid", reason: "ワークスペースそのものと、プロジェクト直下の設定ファイルは移せません。ほかの項目をドラッグしてください" };
+  if (withinMove(dir, from)) return { kind: "invalid", reason: "項目を、それ自身かその中へは移せません。ほかのフォルダに落としてください" };
   if (dirname(from) === dir) return { kind: "noop" };
   if ((projects.includes(dir) || projectOf(dir, projects)) && projects.some((p) => withinMove(p, from)))
-    return { kind: "invalid", reason: "プロジェクトを入れ子にはできません" };
+    return { kind: "invalid", reason: "プロジェクトの中にプロジェクトは置けないため、移せません。プロジェクトの外のフォルダに落としてください" };
   return { kind: "move", to: dir + "/" + basename(from) };
 };

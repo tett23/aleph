@@ -342,3 +342,212 @@ fn adr0142_i1_i2_horizontal_layout_geometry_uses_one_centered_origin() {
         }
     }
 }
+
+// ADR 0182: the macOS editing keys of the Canvas editor, as the engine's operations.
+
+type Adr0182Delete = fn(&mut Editor) -> bool;
+
+const ADR0182_WRAPPED: &str = "五月雨が降ります。五月雨が降ります。\n次の行";
+
+fn adr0182_wrapped() -> Editor {
+    let mut editor = Editor::new(ADR0182_WRAPPED.to_owned());
+    editor.options.inline_limit = 50.0;
+    editor
+}
+
+/// The start of the second display row of the first line, and an offset inside that row.
+fn adr0182_second_row(editor: &mut Editor) -> (usize, usize) {
+    let lines = &editor.layout().lines;
+    assert!(lines.len() >= 3, "the first line wraps");
+    let stops = &lines[1].stops;
+    assert!(stops.len() >= 3);
+    (stops[0].1, stops[2].1)
+}
+
+fn adr0182_caret(editor: &mut Editor, at: usize) {
+    editor.select(Selection {
+        anchor: at,
+        head: at,
+    });
+}
+
+/// The text without the UTF-16 range `from..to`.
+fn adr0182_without(text: &str, from: usize, to: usize) -> String {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    String::from_utf16(&[&units[..from], &units[to..]].concat()).unwrap()
+}
+
+#[test]
+fn adr0182_i1_select_all_spans_the_whole_text() {
+    let mut editor = Editor::new("前🌊後\n次".to_owned());
+    editor.select_all();
+    assert_eq!(editor.selection, Selection { anchor: 0, head: 6 });
+    let mut empty = Editor::new(String::new());
+    empty.select_all();
+    assert_eq!(empty.selection, Selection { anchor: 0, head: 0 });
+}
+
+#[derive(serde::Deserialize)]
+struct Adr0182Case {
+    text: String,
+    at: usize,
+    start: usize,
+    end: usize,
+}
+
+#[test]
+fn adr0182_i2_line_start_and_end_match_the_shared_cases() {
+    // The same cases are checked against the regular editor's moveToLineEnd
+    // in app/editor/canvas-trial/editing-keys.test.ts.
+    let cases: Vec<Adr0182Case> =
+        serde_json::from_str(include_str!("adr0182-line-boundaries.json")).unwrap();
+    for case in cases {
+        let mut editor = Editor::new(case.text.clone());
+        editor.options.inline_limit = 50.0;
+        for (forward, expected) in [(false, case.start), (true, case.end)] {
+            adr0182_caret(&mut editor, case.at);
+            editor.move_to_line_boundary(forward, false);
+            assert_eq!(
+                editor.selection,
+                Selection {
+                    anchor: expected,
+                    head: expected
+                },
+                "{:?} at {} forward {}",
+                case.text,
+                case.at,
+                forward
+            );
+        }
+    }
+}
+
+#[test]
+fn adr0182_i2_line_boundaries_ignore_wrapping() {
+    let mut editor = adr0182_wrapped();
+    let (_, inside) = adr0182_second_row(&mut editor);
+    adr0182_caret(&mut editor, inside);
+    editor.move_to_line_boundary(false, false);
+    assert_eq!(editor.selection, Selection { anchor: 0, head: 0 });
+    adr0182_caret(&mut editor, inside);
+    editor.move_to_line_boundary(true, false);
+    assert_eq!(
+        editor.selection,
+        Selection {
+            anchor: 18,
+            head: 18
+        }
+    );
+}
+
+#[test]
+fn adr0182_i2_extending_keeps_the_anchor() {
+    let mut editor = Editor::new("abc\ndef".to_owned());
+    adr0182_caret(&mut editor, 5);
+    editor.move_to_line_boundary(true, true);
+    assert_eq!(editor.selection, Selection { anchor: 5, head: 7 });
+    editor.move_to_line_boundary(false, true);
+    assert_eq!(editor.selection, Selection { anchor: 5, head: 4 });
+}
+
+#[test]
+fn adr0182_i3_delete_to_display_line_start_removes_only_that_row_part() {
+    let mut editor = adr0182_wrapped();
+    let (row, inside) = adr0182_second_row(&mut editor);
+    adr0182_caret(&mut editor, inside);
+    assert!(editor.delete_back_to(row));
+    assert_eq!(editor.text, adr0182_without(ADR0182_WRAPPED, row, inside));
+    assert_eq!(
+        editor.selection,
+        Selection {
+            anchor: row,
+            head: row
+        }
+    );
+}
+
+#[test]
+fn adr0182_i3_delete_to_line_end_at_a_wrap_a_line_end_and_the_text_end() {
+    let mut editor = adr0182_wrapped();
+    let (row, _) = adr0182_second_row(&mut editor);
+    adr0182_caret(&mut editor, row);
+    assert!(editor.delete_to_line_end());
+    assert_eq!(editor.text, adr0182_without(ADR0182_WRAPPED, row, 18));
+
+    for text in ["ab\ncd", "ab\r\ncd"] {
+        let mut editor = Editor::new(text.to_owned());
+        adr0182_caret(&mut editor, 2);
+        assert!(editor.delete_to_line_end());
+        assert_eq!(editor.text, "abcd");
+    }
+
+    let mut editor = Editor::new("ab\ncd".to_owned());
+    adr0182_caret(&mut editor, 5);
+    assert!(!editor.delete_to_line_end());
+    assert_eq!(editor.text, "ab\ncd");
+}
+
+#[test]
+fn adr0182_i3_deleting_keys_remove_only_a_nonempty_selection() {
+    let cases: [(&str, Adr0182Delete); 4] = [
+        ("delete_forward", |e| e.delete_forward()),
+        ("backspace", |e| e.backspace()),
+        ("delete_to_line_end", |e| e.delete_to_line_end()),
+        ("delete_back_to", |e| e.delete_back_to(0)),
+    ];
+    for (name, run) in cases {
+        let mut editor = Editor::new("one\ntwo\nthree\nfour".to_owned());
+        editor.select(Selection { anchor: 1, head: 9 });
+        assert!(run(&mut editor), "{name}");
+        assert_eq!(editor.text, "ohree\nfour", "{name}");
+        assert_eq!(editor.selection, Selection { anchor: 1, head: 1 }, "{name}");
+    }
+}
+
+#[test]
+fn adr0182_i3_deleting_keys_with_a_caret_remove_their_range() {
+    let mut editor = Editor::new("前🌊後".to_owned());
+    adr0182_caret(&mut editor, 1);
+    assert!(editor.delete_forward());
+    assert_eq!(editor.text, "前後");
+    adr0182_caret(&mut editor, 2);
+    assert!(!editor.delete_forward());
+
+    let mut editor = Editor::new("one two".to_owned());
+    adr0182_caret(&mut editor, 7);
+    assert!(editor.delete_back_to(4));
+    assert_eq!(editor.text, "one ");
+    assert!(!editor.delete_back_to(4));
+}
+
+#[test]
+fn adr0182_i4_one_undo_restores_the_text_and_selection() {
+    let ops: [Adr0182Delete; 4] = [
+        |e| e.delete_forward(),
+        |e| e.backspace(),
+        |e| e.delete_to_line_end(),
+        |e| e.delete_back_to(0),
+    ];
+    for run in ops {
+        let mut editor = Editor::new("abc\ndef".to_owned());
+        adr0182_caret(&mut editor, 2);
+        assert!(run(&mut editor));
+        assert!(editor.undo());
+        assert_eq!(editor.text, "abc\ndef");
+        assert_eq!(editor.selection, Selection { anchor: 2, head: 2 });
+    }
+}
+
+#[test]
+fn adr0182_i5_composition_blocks_the_keys() {
+    let mut editor = Editor::new("abc\ndef".to_owned());
+    adr0182_caret(&mut editor, 5);
+    editor.start_composition();
+    editor.select_all();
+    editor.move_to_line_boundary(true, false);
+    assert!(!editor.delete_forward());
+    assert!(!editor.delete_to_line_end());
+    assert!(!editor.delete_back_to(0));
+    assert_eq!(editor.text, "abc\ndef");
+    assert_eq!(editor.selection, Selection { anchor: 5, head: 5 });
+}

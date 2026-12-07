@@ -59,6 +59,11 @@ export type TextEditor = {
   completionVisible: () => boolean;
 };
 
+/** The editing commands of an editor, by id, that the palette and the keys run (docs/adr/0182). */
+export type EditorCommands = Pick<TextEditor, "hasCommand" | "command">;
+
+export type EditorSelection = { from: number; to: number; text: string; replace: (insert: string) => boolean };
+
 /** What the formatting toolbar edits (docs/adr/0191): the text, the selection, one undoable replacement. */
 export type FormatTarget = {
   text: () => string;
@@ -70,8 +75,10 @@ export type FormatTarget = {
 };
 
 export type Editor = {
-  /** The text editor, or null for views that are not text (PDF, images, the plot). */
+  /** The text editor, or null for views that are not text (PDF, images, the plot) and for the Canvas editor. */
   edit: TextEditor | null;
+  /** The editing commands: the text editor's, or the Canvas editor's own (docs/adr/0182); none for views that are not text. */
+  commands?: EditorCommands;
   /** For an editor whose `edit` is null but whose text can be formatted (the Canvas editor, docs/adr/0191). */
   format?: FormatTarget;
   text: () => string;
@@ -84,6 +91,8 @@ export type Editor = {
   /** Draws a view of a file again after it changed outside (PDF, images). */
   reload?: () => void;
   caret?: () => At;
+  /** The selection, and a replacement of it that applies only while the text and the selection stay as they were (docs/adr/0192). */
+  selection?: () => EditorSelection | null;
   composing?: () => boolean;
   goto: (line: number, col?: number, focus?: boolean) => void;
   focus: () => void;
@@ -128,6 +137,8 @@ export type EditorOptions = {
   keys?: (e: KeyboardEvent) => boolean;
   /** After the diagnostics change (the bottom panel, docs/adr/0055). */
   onDiagnostics?: () => void;
+  /** Items added to the context menu (docs/adr/0192). */
+  menuItems?: () => MenuItem[];
 };
 
 const HOVER_DELAY = 350;
@@ -403,6 +414,8 @@ export const createEditor = (o: EditorOptions): Editor => {
       },
       selectAll: () => { view.focus(); selectAll(); },
     });
+    const extra = o.menuItems?.() ?? [];
+    if (extra.length) actions.push("-", ...extra);
     const here = currentDiags().filter(d => d.from <= at && at <= d.to);
     if (here.length) actions.unshift({ label: "診断の詳細を表示", run: () => {
       if (!current()) return;
@@ -574,6 +587,7 @@ export const createEditor = (o: EditorOptions): Editor => {
 
   const editor: Editor = {
     edit: text,
+    commands: { hasCommand: text.hasCommand, command: text.command },
     text: () => core.text(),
     setText: (t) => view.whenIdle(() => t !== core.text() && core.setText(t)),
     fromOutside: (t) =>
@@ -592,6 +606,22 @@ export const createEditor = (o: EditorOptions): Editor => {
       const offset = core.sel().head;
       const line = core.doc().lineAt(offset);
       return { line: line.number, col: offset - line.from };
+    },
+    selection: () => {
+      const document = core.doc();
+      const selection = core.sel();
+      const { from, to } = core.range();
+      return {
+        from, to, text: document.slice(from, to),
+        replace: (insert) => {
+          if (view.composing() || core.doc() !== document || core.sel().anchor !== selection.anchor || core.sel().head !== selection.head) return false;
+          const caret = from + insert.length;
+          view.focus();
+          core.apply([{ from, to, insert }], "input.variant", { anchor: caret, head: caret });
+          view.revealCaret();
+          return true;
+        },
+      };
     },
     composing: view.composing,
     goto: (line, col = 0, focus = true) => {

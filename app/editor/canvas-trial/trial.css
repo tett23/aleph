@@ -14,10 +14,4 @@
 .canvas-trial-menu button:disabled { color: var(--faint); }
 .canvas-trial-menu button:focus-visible, .canvas-trial-menu button:not(:disabled):hover { background: var(--sel); }
 .canvas-decorations { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.canvas-gutter-row { inset: auto; }
-.canvas-decorations.vertical .canvas-gutter-row { writing-mode: vertical-rl; }
-.canvas-gutter-row button { pointer-events: auto; cursor: pointer; padding: 0; }
-.canvas-gutter-row .chg-add, .canvas-gutter-row .chg-mod, .canvas-gutter-row .dg { border: 0; }
-.canvas-gutter-row .chg-del { border-block: 4px solid transparent; border-inline-start: 5px solid var(--del); border-inline-end: 0; }
 .canvas-trial .scroller { overflow-anchor: none; }
-.canvas-gutter-row .dg-slot:has(.dg), .canvas-gutter-row .chg-slot:has(.chg) { pointer-events: auto; }

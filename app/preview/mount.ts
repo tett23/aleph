@@ -48,6 +48,7 @@ import { chapterBody } from "./xhtmldom.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { createProjectInputWatch, previewInput, type InputChange, type InputContent } from "./project-inputs.ts";
 import { mountIsolatedError } from "./error-frame.ts";
+import { withCause } from "../messages.ts";
 
 // ---- builds ----
 
@@ -288,7 +289,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
         tab.errorFrame?.();
         tab.errorFrame = mountIsolatedError(body, tab.error);
       }
-      ctx.notify({ message: `プレビューの更新に失敗しました：${tab.error}`, level: "error" });
+      ctx.notify({ message: withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", tab.error), level: "error" });
       const status = head.querySelector<HTMLElement>("[data-preview-status]");
       if (status) {
         status.textContent = "更新できませんでした";
@@ -508,7 +509,7 @@ export const openWindow = async (ctx: Ctx, view: "plain" | "pages", project: str
     width: 620,
     height: 820,
   });
-  w.once("tauri://error", (e) => ctx.notify({ message: `ウィンドウを開けません：${String(e.payload)}`, level: "error", sticky: true }));
+  w.once("tauri://error", (e) => ctx.notify({ message: withCause(`${basename(project)} のプレビューのウィンドウを開けませんでした。もう一度開いてください`, e.payload), level: "error", sticky: true }));
 };
 
 // ---- PDF and images in place of the editor ----

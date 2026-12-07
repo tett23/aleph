@@ -152,9 +152,9 @@ export const mountProjectBuild = (ctx: Ctx) => {
     if (r.failed) {
       const reason = o.code === -1 ? r.items[0]?.message : undefined;
       const actions = reason ? [{ label: "出力フォントを確認…", run: () => void reviewFonts(project) }, ...open] : open;
-      ctx.notify({ message: reason || "ビルドできませんでした", level: "error", sticky: true, actions, key: `build:${project}` });
+      ctx.notify({ message: reason || "ビルドできませんでした。「下部パネルを開く」でビルドログを確かめてください", level: "error", sticky: true, actions, key: `build:${project}` });
     }
-    else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります`, level: "error", sticky: true, actions: open, key: `build:${project}` });
+    else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります。「下部パネルを開く」で問題を確かめて直してください`, level: "error", sticky: true, actions: open, key: `build:${project}` });
     else {
       // the last build's failure no longer holds
       notifications().dismissKey(`build:${project}`);

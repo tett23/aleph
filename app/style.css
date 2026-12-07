@@ -546,6 +546,17 @@ table.grid tr.dragged td { opacity: 0.45; }
 .dialog.font-permission { width: min(540px, 92vw); max-height: 88vh; color: var(--text); border: 0; overflow: auto; }
 .dialog.font-permission::backdrop { background: rgba(0, 0, 0, 0.32); }
 .dialog.font-permission code { overflow-wrap: anywhere; }
+/* the panel of variant characters (docs/adr/0192) */
+.dialog.variants-panel { width: min(560px, 92vw); height: auto; max-height: 80vh; flex-direction: column; padding: 18px 20px; gap: 12px; }
+.dialog.variants-panel .mtitle { font-weight: 600; line-height: 1.6; }
+.dialog.variants-panel .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
+.variants-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; overflow: auto; }
+.variant { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.variant:hover { background: var(--hover); }
+.variant.faint { opacity: 0.4; }
+.variant-glyph { display: grid; place-items: center; min-height: 48px; font: 40px/1.2 var(--body); }
+.variant-code { font: 10px/1.4 var(--mono); color: var(--text-2); }
+.variant-note { font-size: 10px; line-height: 1.4; color: var(--text-2); text-align: center; }
 .dialog.lsp-locations { width: min(540px, 88vw); height: auto; max-height: 70vh; color: var(--text); border: 0; }
 .dialog.lsp-locations::backdrop { background: rgba(0, 0, 0, 0.32); }
 .lsp-location-list { display: grid; gap: 4px; padding: 4px; overflow: auto; }

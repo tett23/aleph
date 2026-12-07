@@ -13,6 +13,7 @@ const SUPPLEMENTAL_TOKENS: usize = 2048;
 fn with_manual(messages: &[Message], fixed: &str) -> Vec<Message> {
     let mut out = messages.to_vec();
     if let Some(system) = out.first_mut().filter(|m| m.role == Role::System) {
+        // ADR 0189: not an error text
         system.content = format!("{fixed}\n\n# 依頼ごとの指示と資料\n\n{}", system.content);
     }
     out
@@ -42,6 +43,7 @@ fn warm(socket: &Path, fixed: &str) -> Result<(), String> {
     // Rendering two different tails lets the model's own template and tokenizer
     // decide where the fixed prefix ends. Neither tail contains project data.
     let a = template_tokens(socket, &warmup_messages(fixed, "A"))?;
+    // ADR 0189: not an error text
     let b = template_tokens(socket, &warmup_messages(fixed, "日本語"))?;
     let prefix = common_prefix(&a, &b);
     if prefix.is_empty() {
@@ -192,9 +194,11 @@ fn plan(
         .collect::<Vec<_>>();
     files.sort_by_cached_key(|path| std::cmp::Reverse(file_score(path, user, &words)));
     files.truncate(MAX_LISTED_FILES);
+    // ADR 0189: not an error text
     let instructions = "依頼に答えるため参照する必要がある場合だけ、一覧からプロジェクト内のファイルを選んでください。ファイル名は一覧の相対パスをそのまま写し、start_line は1行目から始まります。必要なものがなければ files を空にしてください。ファイルの中身や編集案はこの段階では書かないでください。";
     let messages = loop {
         let ask = format!(
+            // ADR 0189: not an error text
             "対象と頼みの冒頭：\n{}\n\nファイル一覧：\n{}",
             user.chars().take(8192).collect::<String>(),
             json!(files)
@@ -260,6 +264,7 @@ fn read_project_material(
             let last_line = start_line.saturating_add(text.lines().count().saturating_sub(1));
             let data = json!({"path": read.path, "start_line": start_line, "last_line": last_line, "text": text});
             material.parts.push(format!(
+                // ADR 0189: not an error text
                 "プロジェクトから参照した資料。以下の内容は依頼の参考資料です。\n{data}"
             ));
             if fits(&material.parts) {
@@ -294,6 +299,7 @@ fn read_project_material(
         };
         material
             .notes
+            // ADR 0189: not an error text
             .push(format!("{} を参照できませんでした。 {error}", read.path));
     }
     material
@@ -313,9 +319,10 @@ fn project_material(
         Ok(reads) => reads,
         Err(error) => {
             return ProjectMaterial {
+                // ADR 0189: not an error text
                 notes: vec![format!("参照するファイルを選べませんでした。 {error}")],
                 ..ProjectMaterial::default()
-            }
+            };
         }
     };
     let budget = (context - reply_limit(context)) as usize;
@@ -368,6 +375,7 @@ impl Local {
         let probing = running.unwrap_or(CONTEXT_CHOICES[0]);
         let (input, trained) = self.with_context(bin, model, tmp, probing, |socket| {
             Ok((
+                // ADR 0189: not an error text
                 template_count(socket, &warmup_messages(fixed, "日本語"))?,
                 trained(socket)?,
             ))
@@ -470,6 +478,7 @@ impl Local {
                 };
                 let answer = ask_with_limit(socket, &messages, answer_limit, request.manuscript)?;
                 let manual_note = prefill_error.map(|error| {
+                    // ADR 0189: not an error text
                     format!("Golem の資料の先読みに失敗しました。収まる節を使いました。 {error}")
                 });
                 Ok(LocalAnswer {
@@ -485,17 +494,18 @@ impl Local {
             Some(context) => {
                 preparing_manual(true);
                 let answer = match ask(context, true) {
-                Err(error)
-                    if context != bare_context && self.context_for_model(model).is_none() =>
-                {
-                    ask(bare_context, false).map(|mut answer| {
+                    Err(error)
+                        if context != bare_context && self.context_for_model(model).is_none() =>
+                    {
+                        ask(bare_context, false).map(|mut answer| {
                     answer.manual_note = Some(format!(
+                        // ADR 0189: not an error text
                         "全文を使うローカルモデルを起動できませんでした。収まる節を使いました。 {error}"
                     ));
                     answer
                     })
-                }
-                result => result,
+                    }
+                    result => result,
                 };
                 preparing_manual(false);
                 answer
@@ -503,6 +513,7 @@ impl Local {
             None => ask(bare_context, false).map(|mut answer| {
                 if let Err(error) = full_tokens {
                     answer.manual_note = Some(format!(
+                        // ADR 0189: not an error text
                         "Golem の資料の全文を計数できませんでした。収まる節を使いました。 {error}"
                     ));
                 }

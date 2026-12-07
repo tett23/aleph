@@ -53,7 +53,10 @@ pub fn initialize(
         } else {
             output.stderr.trim()
         };
-        Err(format!("golem {} に失敗しました: {log}", args[0]))
+        Err(crate::messages::with_cause(
+            &format!("golem {} に失敗しました", args[0]),
+            log,
+        ))
     };
     initialize_with(
         root,

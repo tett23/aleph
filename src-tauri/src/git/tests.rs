@@ -598,6 +598,38 @@ fn adr0105_a4_i5_file_modified_after_commit_yields_typed_lines() {
     );
 }
 
+#[test]
+fn adr0189_i2_a_libgit2_or_os_failure_keeps_its_text_after_alephs() {
+    let from_git: Error = git2::Error::from_str("object not found").into();
+    let from_os: Error =
+        std::io::Error::new(std::io::ErrorKind::PermissionDenied, "permission denied").into();
+    for (error, cause) in [
+        (from_git, "object not found"),
+        (from_os, "permission denied"),
+    ] {
+        let (aleph, rest) = error.message.split_once('（').unwrap();
+        assert!(aleph.ends_with("ください"), "{}", error.message);
+        assert_eq!(rest, format!("{cause}）"));
+    }
+}
+
+#[test]
+fn adr0189_i3_a_stopped_git_task_carries_the_url_to_report() {
+    let error = Error::stopped("task panicked");
+    assert!(
+        error
+            .message
+            .contains("https://github.com/tett23/aleph/issues"),
+        "{}",
+        error.message
+    );
+    assert!(
+        error.message.ends_with("（task panicked）"),
+        "{}",
+        error.message
+    );
+}
+
 fn adr0185_repository(name: &str) -> (PathBuf, Repository, git2::Config) {
     let dir = testdir::fresh(name).canonicalize().unwrap();
     let repo = initialize(&dir).unwrap();
