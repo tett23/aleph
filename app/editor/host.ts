@@ -14,6 +14,7 @@ import { mountPanes } from "./panes.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { charsOf } from "./sizing.ts";
+import { variantsMenuItem } from "../variants-panel.ts";
 
 /** The characters per line for a sheet: the setting, or style.toml's; code is wide. */
 export { charsOf } from "./sizing.ts";
@@ -69,6 +70,7 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     onDiagnostics: () => ctx.refresh(["bottomPanel", "status"]),
     contextActions: (text, from, to) => contextActionsAt(ctx, doc.path, text, from, to),
     contextSymbols: (text, at, current) => contextSymbolsAt(ctx, doc.path, text, at, current),
+    menuItems: () => [variantsMenuItem(ctx)],
     plugins: ctx.editorPlugins.flatMap((f) => f(doc, ctx) ?? []),
     keys: (e) => dispatchKey(ctx, e, true),
   });

@@ -58,6 +58,8 @@ export type TextEditor = {
   completionVisible: () => boolean;
 };
 
+export type EditorSelection = { from: number; to: number; text: string; replace: (insert: string) => boolean };
+
 export type Editor = {
   /** The text editor, or null for views that are not text (PDF, images, the plot). */
   edit: TextEditor | null;
@@ -71,6 +73,8 @@ export type Editor = {
   /** Draws a view of a file again after it changed outside (PDF, images). */
   reload?: () => void;
   caret?: () => At;
+  /** The selection, and a replacement of it that applies only while the text and the selection stay as they were (docs/adr/0192). */
+  selection?: () => EditorSelection | null;
   composing?: () => boolean;
   goto: (line: number, col?: number, focus?: boolean) => void;
   focus: () => void;
@@ -115,6 +119,8 @@ export type EditorOptions = {
   keys?: (e: KeyboardEvent) => boolean;
   /** After the diagnostics change (the bottom panel, docs/adr/0055). */
   onDiagnostics?: () => void;
+  /** Items added to the context menu (docs/adr/0192). */
+  menuItems?: () => MenuItem[];
 };
 
 const HOVER_DELAY = 350;
@@ -383,6 +389,8 @@ export const createEditor = (o: EditorOptions): Editor => {
       },
       selectAll: () => { view.focus(); selectAll(); },
     });
+    const extra = o.menuItems?.() ?? [];
+    if (extra.length) actions.push("-", ...extra);
     const here = currentDiags().filter(d => d.from <= at && at <= d.to);
     if (here.length) actions.unshift({ label: "診断の詳細を表示", run: () => {
       if (!current()) return;
@@ -572,6 +580,22 @@ export const createEditor = (o: EditorOptions): Editor => {
       const offset = core.sel().head;
       const line = core.doc().lineAt(offset);
       return { line: line.number, col: offset - line.from };
+    },
+    selection: () => {
+      const document = core.doc();
+      const selection = core.sel();
+      const { from, to } = core.range();
+      return {
+        from, to, text: document.slice(from, to),
+        replace: (insert) => {
+          if (view.composing() || core.doc() !== document || core.sel().anchor !== selection.anchor || core.sel().head !== selection.head) return false;
+          const caret = from + insert.length;
+          view.focus();
+          core.apply([{ from, to, insert }], "input.variant", { anchor: caret, head: caret });
+          view.revealCaret();
+          return true;
+        },
+      };
     },
     composing: view.composing,
     goto: (line, col = 0, focus = true) => {

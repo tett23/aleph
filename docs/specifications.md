@@ -500,6 +500,29 @@ Markdown のプレビューの改行の扱いを設定で選び、GFM の拡張�
 
 見本タブ、ライブラリの詳細と拡大表示で同じ Sofel の描画処理を使う。見本文字列は改行ごとに描画し、長い行は横スクロールで読める。[ADR 0159](adr/0159-render-font-specimens-with-sofel.md)
 
+## 異体字
+
+エディタで一字を選び、右クリックのメニューの「異体字を探す」かコマンド `edit.findVariants` を呼ぶと、その字の異体字のパネルを開く（[ADR 0192](adr/0192-find-variant-characters.md)）。
+一字は、基底の字と、その直後に続く 0 個か 1 個の異体字セレクタ（`U+FE00`–`U+FE0F`、`U+E0100`–`U+E01EF`）の組である。
+二字以上や空を選んでいるときは、パネルを開かず、「一字を選んでください」と知らせる。
+
+パネルは、基底の字の候補を、まず IVD に登録された異体字セレクタの組の順に、次に Unihan の異体の関係にある別の字の順に、すべて並べる。
+候補が一つも無いときは、「この字の異体字は見つかりませんでした」と出す。
+候補を押すと、選んだ一字だけを一つの取り消しで置き換える。
+IVD の候補は基底の字の直後にセレクタを直接書き、`[ivs …]` の記法は使わない。
+Unihan の候補は別の符号位置の字に置き換え、セレクタを付けない。
+選択か本文がパネルを開いた後に変わっていたときは、置き換えずに知らせる。
+
+候補の見本は、シートのプロジェクトの `style.toml` の `[fonts.body]` の `ja` のフォント（見本の書体）で Sofel が描く。
+見本の書体で組めない候補は薄くし、「この書体では組めません」と添えるが、押せば差し込める。
+組めないとは、IVD の候補では書体の `cmap` の format 14 にその組が無いこと、Unihan の候補では format 12 か format 4 にその字が無いことである。
+`cmap` は Rust の側で format 4、12、14 だけを読み、コレクション（`.ttc`）では最初のフォントを読む。
+プロジェクトの外のシートと、`ja` のフォントが無いときは、画面のフォントで候補の字を示し、どの候補も薄くしない。
+
+候補の表は、IVD の `IVD_Sequences.txt`（2026-08-03）と Unihan の `Unihan_Variants.txt`（Unicode 18.0.0）から `scripts/variant-table.sh` で作り、`src-tauri/data/variants.tsv` としてアプリに組み込む。
+Unihan の欄は、字形が似ているだけの `kSpoofingVariant` を除いたすべてを使う。
+取得元、版、Unicode License v3 の文書は、`src-tauri/resources/licenses/unicode-ivd/` と `src-tauri/resources/licenses/unihan/` に置く。
+
 ## エディタ
 
 シートは、縦書きと横書きの両方を書ける一つのエディタで書く（[ADR 0019](adr/0019-one-editor-for-both-writing-modes.md)）。

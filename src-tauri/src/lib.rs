@@ -7,6 +7,7 @@ mod assistant_project;
 #[cfg(test)]
 mod assistant_trial;
 mod chapter_export;
+mod cmap;
 mod connectors;
 mod dropcopy;
 mod font_import;
@@ -38,6 +39,7 @@ mod sofel_specimen;
 mod spell;
 mod tab_ipc;
 mod tree_move;
+mod variants;
 mod watchfs;
 mod window;
 mod zipout;
@@ -736,6 +738,66 @@ async fn render_font_specimen(
         may(&app, &path, RD)?;
         let sofel = resolve_tool_path(&app, "sofel")?;
         sofel_specimen::render(&sofel, Path::new(&path), &text, ppem, face.unwrap_or(0))
+    })
+    .await
+}
+
+/// The variants of a base character (docs/adr/0192), and the specimen font they are marked by.
+#[derive(serde::Serialize)]
+struct VariantsFound {
+    font: Option<String>,
+    candidates: Vec<variants::Candidate>,
+}
+
+#[tauri::command]
+async fn find_variants(app: AppHandle, project: Option<String>, base: String) -> R<VariantsFound> {
+    blocking(move || {
+        let mut chars = base.chars();
+        let (Some(base), None) = (chars.next(), chars.next()) else {
+            return Err("一字を選んでください".to_owned());
+        };
+        let font = match project {
+            Some(project) => {
+                let style = Path::new(&project).join("style.toml");
+                let style = style.to_string_lossy().into_owned();
+                may(&app, &style, RD)?;
+                std::fs::read_to_string(&style)
+                    .ok()
+                    .and_then(|text| variants::body_ja_font(Path::new(&project), &text))
+                    .filter(|font| font.is_file())
+            }
+            None => None,
+        };
+        let font = font.map(|f| f.to_string_lossy().into_owned());
+        let map = match &font {
+            Some(font) => {
+                may(&app, font, RD)?;
+                Some(cmap::parse(std::fs::read(font).map_err(err)?)?)
+            }
+            None => None,
+        };
+        let candidates = variants::candidates(
+            variants::table(),
+            base as u32,
+            map.as_ref().map(|m| m as &dyn variants::Coverage),
+        );
+        Ok(VariantsFound { font, candidates })
+    })
+    .await
+}
+
+/// The specimens of variants, one line each, by Sofel in the specimen font (docs/adr/0192).
+#[tauri::command]
+async fn render_variant_specimens(
+    app: AppHandle,
+    font: String,
+    text: String,
+    ppem: u32,
+) -> R<Vec<Option<String>>> {
+    blocking(move || {
+        may(&app, &font, RD)?;
+        let sofel = resolve_tool_path(&app, "sofel")?;
+        sofel_specimen::render(&sofel, Path::new(&font), &text, ppem, 0)
     })
     .await
 }
@@ -2684,6 +2746,8 @@ pub fn run_app() {
             mdconvert::update_manifest_chapter,
             read_bytes,
             render_font_specimen,
+            find_variants,
+            render_variant_specimens,
             write_text,
             exists,
             make_dir,
