@@ -7,6 +7,7 @@ import { api, type ConnectorId, type ConnectorInfo } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { assistantContextLimitOf, assistantContextLimits } from "../config.ts";
 import { esc } from "../esc.ts";
+import { withCause } from "../messages.ts";
 import { item } from "../ui/item.ts";
 
 /** A model of the list as Rust reports it. */
@@ -94,7 +95,7 @@ const revoke = async (button: HTMLElement, id: ConnectorId) => {
   try {
     await api.assistantRevoke(id);
   } catch (e) {
-    lastError = String(e);
+    lastError = withCause("承認を取り消せませんでした。もう一度「承認を取り消す」を押してください", e);
     reuse = true;
     return true;
   }
@@ -118,7 +119,7 @@ export const mountAssistantSettings = (ctx: Ctx) => {
         const [models, connectorList, activeContext] = await Promise.all([api.assistantModels(), readConnectors(), api.assistantLocalContext().catch(() => null)]);
         return modelsHtml(models, lastError, connectorList, ctx.config.assistantContextLimit, activeContext);
       } catch (e) {
-        return `<p class="ng">${esc(String(e))}</p>`;
+        return `<p class="ng">${esc(withCause("アシスタントの設定を読めませんでした。設定を閉じて、開きなおしてください", e))}</p>`;
       }
     },
     onClick: async (el) => {
@@ -135,7 +136,9 @@ export const mountAssistantSettings = (ctx: Ctx) => {
           await api.assistantDownloadModel(download);
         } else if (del) await api.assistantDeleteModel(del);
       } catch (e) {
-        lastError = String(e);
+        lastError = download
+          ? withCause("モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「ダウンロード」を押してください", e)
+          : withCause("モデルを消せませんでした。もう一度「消す」を押してください", e);
       }
       return true;
     },
@@ -151,7 +154,7 @@ export const mountAssistantSettings = (ctx: Ctx) => {
       try {
         await api.assistantChooseModel(el.value);
       } catch (e) {
-        lastError = String(e);
+        lastError = withCause("使うモデルを変えられませんでした。もう一度「使うモデル」で選んでください", e);
       }
       return true;
     },
