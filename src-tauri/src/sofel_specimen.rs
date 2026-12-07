@@ -8,17 +8,68 @@ const MAX_PPEM: u32 = 128;
 const MAX_LINE_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: usize = 12 * 1024 * 1024;
 
+/// The OpenType features and axis coordinates of a specimen (docs/adr/0198). The page
+/// builds the lists; empty or absent lists are not passed to Sofel.
+#[derive(Debug, Default, serde::Deserialize)]
+pub(super) struct Shaping {
+    pub(super) features: Option<String>,
+    pub(super) variations: Option<String>,
+}
+
 pub(super) fn render(
     sofel: &Path,
     font: &Path,
     text: &str,
     ppem: u32,
     face: u32,
+    shaping: &Shaping,
 ) -> Result<Vec<Option<String>>, String> {
     check_font(font)?;
+    let shaping = shaping_args(shaping)?;
     render_lines(text, ppem, |line| {
-        render_line(sofel, font, line, ppem, face)
+        render_line(sofel, font, line, ppem, face, &shaping)
     })
+}
+
+/// A feature is a tag of one to four printable characters, `-` before it turns it off.
+fn valid_feature(item: &str) -> bool {
+    let tag = item.strip_prefix('-').unwrap_or(item);
+    (1..=4).contains(&tag.len())
+        && tag
+            .bytes()
+            .all(|byte| (0x21..=0x7e).contains(&byte) && byte != b',' && byte != b'=')
+}
+
+/// A coordinate is `tag=value`, with a tag that cannot be read as an option.
+fn valid_variation(item: &str) -> bool {
+    item.split_once('=').is_some_and(|(tag, value)| {
+        !tag.starts_with('-')
+            && (1..=4).contains(&tag.len())
+            && tag.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+            && value.parse::<f64>().is_ok_and(f64::is_finite)
+    })
+}
+
+fn given(value: &Option<String>) -> Option<&str> {
+    value.as_deref().filter(|value| !value.is_empty())
+}
+
+/// The Sofel arguments of the features and coordinates; `--features=` keeps a leading
+/// `-` of the list from being read as an option.
+fn shaping_args(shaping: &Shaping) -> Result<Vec<String>, String> {
+    let features = match given(&shaping.features) {
+        Some(value) if value.split(',').all(valid_feature) => vec![format!("--features={value}")],
+        Some(_) => return Err("OpenType の機能の指定が正しくありません".to_owned()),
+        None => Vec::new(),
+    };
+    let variations = match given(&shaping.variations) {
+        Some(value) if value.split(',').all(valid_variation) => {
+            vec!["--variations".to_owned(), value.to_owned()]
+        }
+        Some(_) => return Err("可変軸の指定が正しくありません".to_owned()),
+        None => Vec::new(),
+    };
+    Ok([features, variations].concat())
 }
 
 fn check_font(path: &Path) -> Result<(), String> {
@@ -89,6 +140,7 @@ fn render_line(
     text: &str,
     ppem: u32,
     face: u32,
+    shaping: &[String],
 ) -> Result<Vec<u8>, String> {
     let mut child = Command::new(sofel)
         .args([
@@ -97,9 +149,9 @@ fn render_line(
             &ppem.to_string(),
             "--face",
             &face.to_string(),
-            "--text",
-            text,
         ])
+        .args(shaping)
+        .args(["--text", text])
         .arg(font)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -228,6 +280,53 @@ mod tests {
             &b"P5\n2147483648 2147483648\n255\n \xff"[..],
         ] {
             assert!(render_lines("office", 48, |_| Ok(bytes.to_vec())).is_err());
+        }
+    }
+
+    #[test]
+    fn adr0198_i2_i3_shaping_arguments_follow_the_request() {
+        let none = Shaping::default();
+        assert_eq!(shaping_args(&none), Ok(Vec::<String>::new()));
+        let both = Shaping {
+            features: Some("-liga,ss01".into()),
+            variations: Some("wght=700,opsz=12.35".into()),
+        };
+        assert_eq!(
+            shaping_args(&both).unwrap(),
+            [
+                "--features=-liga,ss01",
+                "--variations",
+                "wght=700,opsz=12.35"
+            ]
+        );
+        let empty = Shaping {
+            features: Some(String::new()),
+            variations: Some(String::new()),
+        };
+        assert_eq!(shaping_args(&empty), Ok(Vec::<String>::new()));
+        for shaping in [
+            Shaping {
+                features: Some("liga,toolong".into()),
+                variations: None,
+            },
+            Shaping {
+                features: Some("li\nga".into()),
+                variations: None,
+            },
+            Shaping {
+                features: None,
+                variations: Some("--face=1".into()),
+            },
+            Shaping {
+                features: None,
+                variations: Some("wght=heavy".into()),
+            },
+            Shaping {
+                features: None,
+                variations: Some("wght=700,".into()),
+            },
+        ] {
+            assert!(shaping_args(&shaping).is_err(), "{shaping:?}");
         }
     }
 

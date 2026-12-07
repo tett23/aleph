@@ -1,6 +1,7 @@
 import { esc } from "./esc.ts";
 import { decodeSpecimenLine, lineCanvas, mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import { defaultSample } from "./font-specimens.ts";
+import { createTypeControls, debounceRedraw, formatAxisValue, typeControlsMarkup, type FeatureChoice, type InspectAxis } from "./library-ktav-type-controls.ts";
 
 const originLabels = {
   catalog: "カタログ",
@@ -101,8 +102,8 @@ export function createCatalogSpecimenLoader(fetch: (id: string) => Promise<Speci
   };
 }
 
-// ADR 0169: styles from the real faces of the selected family. Named instances and
-// axes wait for a Sofel subcommand that lists them.
+// ADR 0169: styles from the real faces of the selected family. ADR 0198: a style
+// without a real face comes from the axes of the selected face, once they are read.
 type StyleSlot = "Regular" | "Bold" | "Italic" | "Bold Italic";
 const styleSlots: StyleSlot[] = ["Regular", "Bold", "Italic", "Bold Italic"];
 const slotOf = (style: string): StyleSlot | undefined => {
@@ -113,21 +114,40 @@ const slotOf = (style: string): StyleSlot | undefined => {
   if (rest !== "" && !bold && !/^(regular|normal|book|roman|plain)$/.test(rest)) return undefined;
   return bold ? (italic ? "Bold Italic" : "Bold") : italic ? "Italic" : "Regular";
 };
-export type FamilyStyle = {label: string; font: KtavFontEntry | undefined; current: boolean};
+// `axes` are the axis values a style made with axes sets on the selected face.
+export type FamilyStyle = {label: string; font: KtavFontEntry | undefined; current: boolean; axes?: Record<string, number>};
 
-export function familyStyles(fonts: KtavFontEntry[], selected: KtavFontEntry): FamilyStyle[] {
+// The axis values of a style on the selected face, by the table of ADR 0198, or
+// undefined when its axes cannot make it.
+function axisStyle(slot: StyleSlot, own: StyleSlot, axes: InspectAxis[]): Record<string, number> | undefined {
+  const italic = own === "Italic" || own === "Bold Italic";
+  const holds = (tag: string, value: number) => axes.some(axis => axis.tag === tag && axis.min <= value && value <= axis.max);
+  const wght = axes.find(axis => axis.tag === "wght");
+  const slanted: Record<string, number> | undefined = italic ? {} : holds("ital", 1) ? {ital: 1} : undefined;
+  switch (slot) {
+    case "Regular": return !italic && wght ? {wght: wght.default} : undefined;
+    case "Bold": return !italic && holds("wght", 700) ? {wght: 700} : undefined;
+    case "Italic": return slanted;
+    case "Bold Italic": return slanted && holds("wght", 700) ? {wght: 700, ...slanted} : undefined;
+  }
+}
+
+export function familyStyles(fonts: KtavFontEntry[], selected: KtavFontEntry, axes?: InspectAxis[]): FamilyStyle[] {
   const faces = fonts.filter(font => font.family === selected.family && font.origin === selected.origin
     && (font.version ?? null) === (selected.version ?? null) && font.available !== false);
   const own = slotOf(selected.style);
   const slots = styleSlots.map(slot => {
-    const font = slot === own ? selected : faces.find(face => slotOf(face.style) === slot);
-    return {label: slot, font, current: slot === own};
+    const face = slot === own ? selected : faces.find(face => slotOf(face.style) === slot);
+    const made = own && axes && (slot === own || !face) ? axisStyle(slot, own, axes) : undefined;
+    const style: FamilyStyle = {label: slot, font: face ?? (made ? selected : undefined), current: slot === own};
+    return made ? {...style, axes: made} : style;
   });
   return own ? slots : [{label: selected.style, font: selected, current: true}, ...slots];
 }
 
-export const styleOptionsMarkup = (styles: FamilyStyle[]) => styles.map((style, i) =>
-  `<option value="${i}"${style.current ? " selected" : ""}${style.font ? "" : " disabled"}>${esc(style.label)}</option>`).join("");
+// `chosen` is the style chosen through axes, which replaces the face's own style.
+export const styleOptionsMarkup = (styles: FamilyStyle[], chosen?: number) => styles.map((style, i) =>
+  `<option value="${i}"${(chosen === undefined ? style.current : i === chosen) ? " selected" : ""}${style.font ? "" : " disabled"}>${esc(style.label)}</option>`).join("");
 
 // ADR 0171: the size of the shared library's specimen cache, in the 共有アセット header.
 export function formatCacheSize(bytes: number) {
@@ -198,6 +218,8 @@ type CatalogActions = {
   update: () => Promise<string>;
   add: (id: string) => Promise<{font: string}>;
   specimen: (id: string) => Promise<Specimen>;
+  // The `ktav font inspect` face of a specimen file (ADR 0198).
+  inspect: (path: string, face: number) => Promise<unknown>;
   reveal?: (path: string) => void;
   // A P5 line of the row's family name drawn with its own file, or null (ADR 0167).
   familyName?: (id: string, ppem: number) => Promise<string | null>;
@@ -238,9 +260,22 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   const familyPpem = Math.min(128, Math.max(1, Math.round(familySize * (root.ownerDocument.defaultView?.devicePixelRatio || 1))));
   let sampleText = defaultSample("en");
   let renderer: ReturnType<typeof mountSofelSpecimen> | undefined;
-  const specimen = createCatalogSpecimenLoader(actions.specimen, () => {
-    if (active) renderDetail();
+  // ADR 0198: the features and axes of the shown specimen, read when its file arrives.
+  const types = createTypeControls(actions.inspect, () => {
+    if (active) renderTypes();
   });
+  let typesOpen = false;
+  const redraw = debounceRedraw(() => renderer?.draw(sampleText, "en", true), catalogSampleDelayMs);
+  const specimen = createCatalogSpecimenLoader(actions.specimen, next => {
+    if (!active) return;
+    if (next.kind === "ready") void types.load(next.path, next.face);
+    else types.reset();
+    renderDetail();
+  });
+  const readAxes = () => {
+    const state = types.state();
+    return state.kind === "ready" ? state.face.axes : undefined;
+  };
 
   // `load` fetches a catalog face at once, when a style switch replaces a shown specimen.
   function select(font: KtavFontEntry | undefined, load = false) {
@@ -254,7 +289,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
 
   // ADR 0169: the style choice sits in the 見本 section, between the text and the drawing.
   const styleMarkup = (font: KtavFontEntry) => `<label class="ktav-style-label">スタイル
-        <select data-ktav-style>${styleOptionsMarkup(familyStyles(fonts, font))}</select>
+        <select data-ktav-style>${styleOptionsMarkup(familyStyles(fonts, font, readAxes()), types.style())}</select>
       </label>`;
 
   function specimenMarkup(frame: SpecimenState, catalogFont: boolean, font: KtavFontEntry) {
@@ -292,9 +327,9 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
         <h4 id="ktav-specimen-heading">見本</h4>
         ${specimenMarkup(frame, catalogFont, font)}
       </section>
-      <details class="ktav-type-controls">
+      <details class="ktav-type-controls"${typesOpen ? " open" : ""}>
         <summary>機能と可変軸</summary>
-        <p>同梱の Sofel には、フェイスの機能と可変軸を一覧する手段がないため、まだ指定できません。見本文とスタイルは使えます。</p>
+        <div data-ktav-types>${typeControlsMarkup(frame.kind === "ready", types)}</div>
       </details>` : ""}
       <section class="ktav-detail-section" aria-labelledby="ktav-info-heading">
         <h4 id="ktav-info-heading">フォント情報</h4>
@@ -303,17 +338,61 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       </section>`;
   }
 
+  // Only the fold and the style choice change when the list of the face arrives.
+  function renderTypes() {
+    const body = detail.querySelector<HTMLElement>("[data-ktav-types]");
+    if (body) body.innerHTML = typeControlsMarkup(specimen.state().kind === "ready", types);
+    const style = detail.querySelector<HTMLSelectElement>("[data-ktav-style]");
+    if (style && selected) style.innerHTML = styleOptionsMarkup(familyStyles(fonts, selected, readAxes()), types.style());
+  }
+
+  function bindTypeControls() {
+    const folded = detail.querySelector<HTMLDetailsElement>("details.ktav-type-controls");
+    if (!folded) return;
+    folded.ontoggle = () => { typesOpen = folded.open; };
+    const axisInputs = (tag: string) => [...folded.querySelectorAll<HTMLInputElement>("input")]
+      .filter(input => input.dataset.ktavAxisRange === tag || input.dataset.ktavAxisNumber === tag);
+    const setAxis = (tag: string, input: string, except?: HTMLInputElement) => {
+      const value = formatAxisValue(types.setValue(tag, input));
+      for (const field of axisInputs(tag)) if (field !== except) field.value = value;
+      redraw.schedule();
+    };
+    folded.oninput = event => {
+      const target = event.target as HTMLInputElement;
+      if (target.dataset.ktavAxisRange) setAxis(target.dataset.ktavAxisRange, target.value, target);
+    };
+    folded.onchange = event => {
+      const target = event.target as HTMLInputElement | HTMLSelectElement;
+      if (target.tagName === "SELECT" && target.dataset.ktavFeature) {
+        types.choose(target.dataset.ktavFeature, target.value as FeatureChoice);
+        redraw.schedule();
+      } else if (target.dataset.ktavAxisNumber) setAxis(target.dataset.ktavAxisNumber, target.value);
+    };
+  }
+
   function renderDetail() {
     renderer?.destroy();
     renderer = undefined;
+    redraw.cancel();
     const frame = specimen.state();
     detail.innerHTML = selected ? detailMarkup(selected, frame) : "<p>フォントを選択してください。</p>";
+    bindTypeControls();
     const style = detail.querySelector<HTMLSelectElement>("[data-ktav-style]");
     if (style && selected) {
-      const choices = familyStyles(fonts, selected);
       style.onchange = () => {
-        const font = choices[Number(style.value)]?.font;
-        if (!font || font === selected) return;
+        if (!selected) return;
+        const index = Number(style.value);
+        const choice = familyStyles(fonts, selected, readAxes())[index];
+        const font = choice?.font;
+        if (!font) return;
+        if (font === selected) {
+          // A style made with axes sets its axes on this face (ADR 0198).
+          if (types.state().kind !== "ready") return;
+          types.applyStyle(index, choice.axes ?? {});
+          renderTypes();
+          redraw.schedule();
+          return;
+        }
         select(font, specimen.state().kind === "ready");
         rows.querySelectorAll<HTMLElement>("[data-ktav-font]").forEach(el =>
           el.setAttribute("aria-pressed", String(fonts[Number(el.dataset.ktavFont)] === font)));
@@ -326,7 +405,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     input.value = sampleText;
     // ADR 0166 changes only the 検索 detail; 取り込み keeps the shared 120 ms wait.
     const mounted = mountSofelSpecimen(preview, status, frame.path, 24, frame.face,
-      searchView ? {delayMs: catalogSampleDelayMs, keepPrevious: true} : {});
+      {...searchView ? {delayMs: catalogSampleDelayMs, keepPrevious: true} : {}, request: types.request});
     renderer = mounted;
     if (searchView) {
       bindSampleInput(input, {draw: text => mounted.draw(text, "en"), cancel: mounted.cancel}, text => { sampleText = text; });
@@ -427,6 +506,11 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
           status.textContent = `${family} をライセンス文書と一緒に共有アセットへ追加しました。`;
         }
       }, "フォントを追加しています…");
+    } else if (button.hasAttribute("data-ktav-types-reset")) {
+      // Features to 既定, axes to their defaults, and the style back to the face's own.
+      types.restore();
+      renderTypes();
+      redraw.schedule();
     } else if (button.hasAttribute("data-ktav-reveal") && installed) {
       actions.reveal?.(installed.path);
     }
@@ -436,6 +520,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     refresh: () => void lookup(true),
     destroy: () => {
       active = false;
+      redraw.cancel();
       specimen.reset();
       renderer?.destroy();
       root.onclick = null;

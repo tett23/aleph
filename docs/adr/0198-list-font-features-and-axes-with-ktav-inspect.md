@@ -1,6 +1,6 @@
 # ADR 0198: フォント見本の機能と可変軸の一覧を ktav font inspect で読む
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
