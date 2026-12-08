@@ -3,7 +3,7 @@
 // The recently opened sheets (docs/adr/0026) are drawn below them.
 import { addCommands } from "./commands.ts";
 import { api } from "./api.ts";
-import { moveBookmark, parseBookmarks, relocate, removeBookmark, renameBookmarks, toggleBookmark, writeBookmarks, type Bookmark } from "./bookmarks.ts";
+import { canBookmarkLine, caretLine, moveBookmark, parseBookmarks, relocate, removeBookmark, renameBookmarks, toggleBookmark, writeBookmarks, type Bookmark } from "./bookmarks.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
@@ -139,16 +139,13 @@ export const mountBookmarks = (ctx: Ctx) => {
       label: "カーソルの行をブックマーク",
       icon: "map-pin",
       keys: ["Mod-d"],
-      when: (s) => {
-        const d = focused(s);
-        return !!d && !!ctx.editors.get(d.path)?.edit;
-      },
+      when: (s) => canBookmarkLine(focused(s), (path) => ctx.editors.get(path)),
       run: (c) => {
         const d = focused(c.store.get());
-        const t = d && c.editors.get(d.path)?.edit;
-        if (!d || !t) return;
-        const l = t.core.doc().lineAt(t.core.sel().head);
-        return toggle(c, d.path, { n: l.number, text: l.text });
+        const e = d && c.editors.get(d.path);
+        const l = e && caretLine(e.caret?.(), e.text());
+        if (!d || !l) return;
+        return toggle(c, d.path, l);
       },
     },
     {

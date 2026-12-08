@@ -1,6 +1,9 @@
 // Bookmarks of sheets and lines, kept per workspace in .aleph/bookmarks.json
 // with paths from the workspace's root (docs/adr/0025).
 
+import type { At } from "./ctx.ts";
+import { textOf } from "./ed/text.ts";
+
 export type Bookmark = { path: string; line?: number; text?: string };
 
 const same = (a: Bookmark, b: Bookmark) => a.path === b.path && (a.line ?? 0) === (b.line ?? 0);
@@ -52,3 +55,18 @@ export const relocate = (lines: string[], kept: number, text: string): number =>
 /** A file or a folder renamed (paths from the workspace's root): the bookmarks on it or under it follow. */
 export const renameBookmarks = (list: Bookmark[], from: string, to: string): Bookmark[] =>
   list.map((b) => (b.path === from ? { ...b, path: to } : b.path.startsWith(from + "/") ? { ...b, path: to + b.path.slice(from.length) } : b));
+
+/**
+ * The caret's line, from an editor's `caret` and `text` (docs/adr/0201): its number and its text,
+ * or null without a caret or with a number outside the text.
+ */
+export const caretLine = (caret: At | undefined, text: string): { n: number; text: string } | null => {
+  if (!caret) return null;
+  const doc = textOf(text);
+  if (caret.line < 1 || caret.line > doc.lines) return null;
+  return { n: caret.line, text: doc.line(caret.line).text };
+};
+
+/** Whether the focused sheet's editor can give a caret line (docs/adr/0201), without calling the caret. */
+export const canBookmarkLine = (sheet: { path: string } | null | undefined, editorOf: (path: string) => { caret?: unknown } | undefined): boolean =>
+  !!sheet && editorOf(sheet.path)?.caret !== undefined;

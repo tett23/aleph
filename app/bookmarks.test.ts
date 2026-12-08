@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { moveBookmark, parseBookmarks, relocate, removeBookmark, renameBookmarks, toggleBookmark, writeBookmarks, type Bookmark } from "./bookmarks.ts";
+import { canBookmarkLine, caretLine, moveBookmark, parseBookmarks, relocate, removeBookmark, renameBookmarks, toggleBookmark, writeBookmarks, type Bookmark } from "./bookmarks.ts";
 
 const sheet = (path: string): Bookmark => ({ path });
 const line = (path: string, n: number, text: string): Bookmark => ({ path, line: n, text });
@@ -46,4 +46,39 @@ test("renaming a file or a folder moves the bookmarks under it", () => {
   const l = [sheet("ch/01.gm"), line("ch/02.gm", 2, "x"), sheet("chapter.md"), sheet("notes/a.md")];
   assert.deepEqual(renameBookmarks(l, "ch/01.gm", "ch/one.gm").map((b) => b.path), ["ch/one.gm", "ch/02.gm", "chapter.md", "notes/a.md"]);
   assert.deepEqual(renameBookmarks(l, "ch", "chapters").map((b) => b.path), ["chapters/01.gm", "chapters/02.gm", "chapter.md", "notes/a.md"]);
+});
+
+// ADR 0201: the caret line from the editor's `caret` and `text`, in either editor.
+test("ADR 0201 I1: no caret gives no line", () => {
+  assert.equal(caretLine(undefined, "一行め"), null);
+});
+
+test("ADR 0201 I2: a line number outside the text gives no line", () => {
+  assert.equal(caretLine({ line: 0 }, "一行め"), null);
+  assert.equal(caretLine({ line: 2 }, "一行め"), null);
+  assert.equal(caretLine({ line: -1, col: 0 }, "一\n二"), null);
+});
+
+test("ADR 0201 I3: a line number inside the text gives that line of textOf", () => {
+  assert.deepEqual(caretLine({ line: 1 }, ""), { n: 1, text: "" });
+  assert.deepEqual(caretLine({ line: 1 }, "一行め"), { n: 1, text: "一行め" });
+  assert.deepEqual(caretLine({ line: 3, col: 1 }, "一\n二\n三"), { n: 3, text: "三" });
+  assert.deepEqual(caretLine({ line: 2 }, "一行め\n"), { n: 2, text: "" });
+});
+
+test("ADR 0201 I4: a line can be bookmarked only with a sheet whose editor has a caret", () => {
+  const caret = () => ({ line: 1 });
+  const editors = new Map<string, { caret?: () => { line: number } }>([["/ws/a.gm", { caret }], ["/ws/b.pdf", {}]]);
+  const editorOf = (path: string) => editors.get(path);
+  assert.equal(canBookmarkLine(null, editorOf), false);
+  assert.equal(canBookmarkLine({ path: "/ws/none.gm" }, editorOf), false);
+  assert.equal(canBookmarkLine({ path: "/ws/b.pdf" }, editorOf), false);
+  assert.equal(canBookmarkLine({ path: "/ws/a.gm" }, editorOf), true);
+});
+
+test("ADR 0201 I4: deciding does not call the caret", () => {
+  let called = 0;
+  const editorOf = () => ({ caret: () => (called++, { line: 1 }) });
+  assert.equal(canBookmarkLine({ path: "/ws/a.gm" }, editorOf), true);
+  assert.equal(called, 0);
 });
