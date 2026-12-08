@@ -128,6 +128,19 @@ export function rowPlacement(value: string, rowStart: number) {
 }
 
 /**
+ * How far down a horizontal textarea one line step high goes so that its text sits on the alphabetic baseline
+ * the Canvas draws the row on (docs/adr/0216). `ascent` and `descent` are the font's
+ * fontBoundingBoxAscent and fontBoundingBoxDescent measured with textBaseline "alphabetic";
+ * `alphabeticBaseline` is measured with textBaseline "middle" and, as TextMetrics gives it,
+ * is positive when the baseline is above the middle line.
+ */
+export function baselineShift(o: { lineStep: number; ascent: number; descent: number; alphabeticBaseline: number }) {
+  const canvas = o.lineStep / 2 - o.alphabeticBaseline;
+  const textarea = (o.lineStep - (o.ascent + o.descent)) / 2 + o.ascent;
+  return canvas - textarea;
+}
+
+/**
  * The textarea's box in content coordinates while composing with the setting on
  * (docs/adr/0197 I7): the caret's logical line lies on the caret's display row, and
  * `visible` (relative to the box) is that row alone. `shift` is the width of the

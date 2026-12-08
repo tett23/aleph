@@ -1,4 +1,4 @@
-// Checks of docs/adr/0183 in WKWebView: run with
+// Checks of docs/adr/0183 and docs/adr/0216 in WKWebView: run with
 // sh scripts/check-diff-hover-webkit.sh app/fixtures/canvas-steady.html
 // (build the engine first with sh scripts/build-canvas.sh).
 import engine from "../editor/canvas-trial/engine.wasm?url&inline";
@@ -121,8 +121,113 @@ try {
   }
   input.dispatchEvent(new CompositionEvent("compositionend", { data: "か" }));
   await frames();
+  view.destroy();
+  root.remove();
+
+  // docs/adr/0216: the rows of the row's pixels stay put when composition starts and ends.
+  await checkCompositionRow(core, family);
   result.textContent = JSON.stringify({ ok: true, cases, changes });
 } catch (error) {
   result.textContent = JSON.stringify({ ok: false, error: String(error), cases });
 }
 bridge?.report.postMessage(result.textContent ?? "");
+
+/**
+ * Checks of docs/adr/0216. The probe types through the input method's own path (NSTextInputClient's
+ * setMarkedText and insertText) and returns, for each column of a rectangle, the first and last rows of
+ * dark pixels; each case compares the rows of the columns that hold no unconfirmed text.
+ * Menlo stands for a font whose vertical metrics differ from --body's first font: its ascent to descent ratio
+ * is far from Hiragino Mincho ProN's, and every macOS has it. Its row is Latin text, because Menlo has no kana
+ * and ADR 0216 leaves the fallback font's kana unconfirmed.
+ */
+async function checkCompositionRow(core: Awaited<ReturnType<typeof loadCore>>, body: string) {
+  type Probe = Record<"mark" | "commit" | "ink", { postMessage: (message: string) => void }>;
+  const probe = (window as typeof window & { webkit?: { messageHandlers: Probe } }).webkit?.messageHandlers;
+  if (!probe) throw new Error("the checks of docs/adr/0216 need the WKWebView probe");
+  const hold = window as typeof window & { resumeProbe?: (value?: unknown) => void };
+  const send = <T>(name: keyof Probe, message: string) =>
+    new Promise<T>(resolve => { hold.resumeProbe = value => resolve(value as T); probe[name].postMessage(message); });
+  const settle = () => frames(2);
+  const ratio = (family: string) => {
+    const metrics = document.createElement("canvas").getContext("2d")!;
+    metrics.font = `16px ${family}`;
+    const m = metrics.measureText("あ");
+    return m.fontBoundingBoxAscent / m.fontBoundingBoxDescent;
+  };
+  const other = "Menlo";
+  const first = body.split(",")[0].trim();
+  check("ADR 0216 I1: Menlo's ascent to descent ratio differs from --body's first font's by 0.05 or more",
+    Math.abs(ratio(other) - ratio(first)) >= 0.05, { other: ratio(other), body: ratio(first) });
+
+  const text = "あいうえおかきくけこ\n二行目の文";
+  for (const { family, screenReader, label } of [
+    { family: body, screenReader: false, label: "" },
+    { family: body, screenReader: true, label: " with the screen reader setting" },
+    { family: other, screenReader: false, label: " in Menlo" },
+  ]) {
+    const host = document.createElement("div");
+    host.style.cssText = "position: absolute; left: 0; top: 0; width: 520px; height: 200px;";
+    host.className = "ed canvas-trial";
+    host.innerHTML = canvasEditorMarkup;
+    document.body.append(host);
+    const editor = mountCanvasEditor(host, core, family === other ? "Hamburgefonstiv\nline two" : text, { fontSize: 16, lineStep: 28, chars: 40, family }, { vertical: false }, {
+      onChange: () => {}, onContextMenu: () => {}, onHover: () => Promise.resolve(null), onFocus: () => {}, onCaret: () => {},
+      onSave: () => {}, onKey: () => false, paintDecorations: () => {}, glyphStyle: () => ({}), screenReader: () => screenReader,
+    });
+    await frames(10);
+    const spacer = host.querySelector<HTMLElement>(".spacer")!;
+    const measure = document.createElement("canvas").getContext("2d")!;
+    measure.font = `16px ${family}`;
+    const row = editor.ready().lines[0];
+    const start = row.x;
+    const end = row.stops.at(-1)!.x;
+    /** The first and last dark rows over the content columns [from, to), the row's top being row 0. */
+    const ink = async (from: number, to: number) => {
+      const box = spacer.getBoundingClientRect();
+      const columns = await send<number[][]>("ink", JSON.stringify({
+        x: Math.round(box.left + from), y: Math.round(box.top + row.y - 14), width: Math.round(to - from), height: 28 }));
+      const dark = columns.filter(column => column.length === 2);
+      return dark.length ? [Math.min(...dark.map(c => c[0])), Math.max(...dark.map(c => c[1]))] : null;
+    };
+    const same = (a: number[] | null, b: number[] | null) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
+    // Two pixels on each side keep out the caret and the glyphs' antialiased edges.
+    const stable = (shift = 0) => ink(start + shift + 2, end + shift - 2);
+
+    // the end of the row: before, while and after composing, and composing again right after a confirmation
+    const last = row.stops.at(-1)!.offset;
+    editor.select(last, last);
+    editor.focus();
+    await settle();
+    const idle = await stable();
+    await send("mark", "k");
+    await settle();
+    const composing = await stable();
+    check(`ADR 0216 I1: composing at the end of the row keeps the row's pixels${label}`, same(idle, composing), { idle, composing });
+    if (!screenReader && family === body) {
+      await send("commit", "か");
+      await settle();
+      const confirmed = await stable();
+      check("ADR 0216 I2: confirming the unconfirmed text keeps the row's pixels", same(confirmed, composing), { confirmed, composing });
+      await send("mark", "s");
+      await settle();
+      const next = await stable();
+      check("ADR 0216 I1, I2: composing right after a confirmation keeps the row's pixels",
+        same(next, confirmed) && same(next, idle), { idle, confirmed, next });
+      await send("commit", "さ");
+      await settle();
+
+      // the head of the row: the text after the unconfirmed text moves right, its rows stay
+      editor.select(0, 0);
+      await settle();
+      const head = await stable();
+      await send("mark", "k");
+      await settle();
+      const after = await stable(Math.ceil(measure.measureText("k").width));
+      check("ADR 0216 I1: composing at the head of the row keeps the rows of the text after it", same(head, after), { head, after });
+    }
+    await send("commit", "");
+    await settle();
+    editor.destroy();
+    host.remove();
+  }
+}
