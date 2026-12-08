@@ -1,6 +1,6 @@
 # ADR 0202: 「追加」の候補をボタンを押し下げたときにも選ぶ
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
