@@ -195,6 +195,35 @@ pub fn save_global_identity(
     identity::save_global(&target, &name, &email)
 }
 
+/// The native confirmation's text before the global identity changes (docs/adr/0204).
+pub fn global_identity_question(target: &Path, name: &str, email: &str) -> String {
+    let shown = |value: &str| match value.trim() {
+        // ADR 0189: not an error text
+        "" => "(空)".to_string(),
+        value => value.to_string(),
+    };
+    format!(
+        // ADR 0189: not an error text
+        "すべてのリポジトリの既定の名前とメールアドレスを {} <{}> にしますか。保存先：{}",
+        shown(name),
+        shown(email),
+        target.display()
+    )
+}
+
+/// Saves the global identity only when the writer agreed; none when the writer
+/// stopped, and the file stays as it was (docs/adr/0204).
+pub fn save_global_identity_answered(
+    agreed: bool,
+    target: PathBuf,
+    name: String,
+    email: String,
+) -> Result<Option<identity::Identity>> {
+    agreed
+        .then(|| save_global_identity(target, name, email))
+        .transpose()
+}
+
 #[cfg(test)]
 fn operate(reach: &guard::Reach, cwd: &Path, operation: Operation) -> Result<Response> {
     operate_with_reach(|| Ok(reach.clone()), cwd, operation)

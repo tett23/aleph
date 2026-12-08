@@ -1646,13 +1646,22 @@ async fn git_global_identity() -> Result<git::Identity, git::Error> {
     git_blocking(git::global_identity).await
 }
 
+/// Asks the writer natively before the identity of every repository changes;
+/// none when the writer stopped (docs/adr/0204).
 #[tauri::command]
 async fn git_save_global_identity(
+    app: AppHandle,
     target: PathBuf,
     name: String,
     email: String,
-) -> Result<git::Identity, git::Error> {
-    git_blocking(move || git::save_global_identity(target, name, email)).await
+) -> Result<Option<git::Identity>, git::Error> {
+    let agreed = confirm(
+        &app,
+        "Git のグローバルの設定を変える",
+        &git::global_identity_question(&target, &name, &email),
+        "保存する",
+    );
+    git_blocking(move || git::save_global_identity_answered(agreed, target, name, email)).await
 }
 
 // ---- the assistant's local inference and models (docs/adr/0081, docs/adr/0086) ----

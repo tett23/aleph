@@ -755,3 +755,101 @@ fn adr0185_i1_operation_reports_skipped_paths_relative_to_the_workspace() {
         serde_json::json!(["v-is-for-virtual/"])
     );
 }
+
+#[test]
+fn adr0204_i5_stopping_the_confirmation_leaves_the_global_file() {
+    let dir = testdir::fresh("adr0204-i5").canonicalize().unwrap();
+    let target = dir.join(".gitconfig");
+    std::fs::write(&target, "[user]\n\tname = Before\n").unwrap();
+    let saved = save_global_identity_answered(
+        false,
+        target.clone(),
+        "After".into(),
+        "after@example.test".into(),
+    )
+    .unwrap();
+    assert!(saved.is_none());
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        "[user]\n\tname = Before\n"
+    );
+    assert!(!dir.join(".gitconfig.lock").exists());
+}
+
+#[test]
+fn adr0204_the_question_names_the_values_and_the_target() {
+    let target = Path::new("/home/w/.gitconfig");
+    assert_eq!(
+        global_identity_question(target, "書き手", "w@example.test"),
+        "すべてのリポジトリの既定の名前とメールアドレスを 書き手 <w@example.test> にしますか。保存先：/home/w/.gitconfig"
+    );
+    assert_eq!(
+        global_identity_question(target, " ", ""),
+        "すべてのリポジトリの既定の名前とメールアドレスを (空) <(空)> にしますか。保存先：/home/w/.gitconfig"
+    );
+}
+
+// The global target is a temporary directory: the test runs itself again with
+// HOME and XDG_CONFIG_HOME there, so the writer's own Git settings are never read or written.
+#[test]
+fn adr0204_i6_agreeing_writes_the_same_values_and_returns_them() {
+    use std::process::Command;
+    let key = "ALEPH_ADR0204_TEST_ROOT";
+    let Ok(dir) = std::env::var(key) else {
+        let run = testdir::fresh("adr0204-i6").canonicalize().unwrap();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "git::tests::adr0204_i6_agreeing_writes_the_same_values_and_returns_them",
+            ])
+            .env(key, &run)
+            .env("HOME", &run)
+            .env("XDG_CONFIG_HOME", run.join("xdg"))
+            .env_remove("GIT_CONFIG_GLOBAL")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(stdout.contains("1 passed"), "{stdout}");
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let target = dir.join(".gitconfig");
+    std::fs::write(&target, "[core]\n\teditor = keep-me\n").unwrap();
+    let global = serde_json::to_value(global_identity().unwrap()).unwrap();
+    assert_eq!(global["target"], target.to_str().unwrap());
+
+    let before = std::fs::read(&target).unwrap();
+    assert!(save_global_identity_answered(
+        false,
+        target.clone(),
+        "Stopped".into(),
+        "stopped@example.test".into()
+    )
+    .unwrap()
+    .is_none());
+    assert_eq!(std::fs::read(&target).unwrap(), before);
+
+    let saved = save_global_identity_answered(
+        true,
+        target.clone(),
+        "Author".into(),
+        "author@example.test".into(),
+    )
+    .unwrap()
+    .map(|identity| serde_json::to_value(identity).unwrap())
+    .unwrap();
+    assert_eq!(saved["effective"]["name"]["value"], "Author");
+    assert_eq!(saved["effective"]["email"]["value"], "author@example.test");
+    let config = git2::Config::open(&target).unwrap();
+    assert_eq!(config.get_string("user.name").unwrap(), "Author");
+    assert_eq!(
+        config.get_string("user.email").unwrap(),
+        "author@example.test"
+    );
+    assert_eq!(config.get_string("core.editor").unwrap(), "keep-me");
+}

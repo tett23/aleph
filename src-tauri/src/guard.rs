@@ -104,6 +104,23 @@ fn canon(p: &Path) -> Option<PathBuf> {
         .flatten()
 }
 
+/// Whether a path has a `.git` component; case is ignored, as APFS ignores it (docs/adr/0204).
+fn has_git_dir(p: &Path) -> bool {
+    p.components()
+        .any(|c| matches!(c, Component::Normal(name) if name.eq_ignore_ascii_case(".git")))
+}
+
+/// Whether `p` as given, or `r` as resolved, has a `.git` component below `root`.
+/// The given path is cut at its deepest ancestor that resolves to `root`.
+fn into_git_dir(p: &Path, r: &Path, root: &Path) -> bool {
+    let given = || {
+        p.ancestors()
+            .find(|a| canon(a).as_deref() == Some(root))
+            .and_then(|a| p.strip_prefix(a).ok())
+    };
+    r.strip_prefix(root).is_ok_and(has_git_dir) || given().is_some_and(has_git_dir)
+}
+
 impl Reach {
     /// The reach from the settings Rust keeps and the app's own directories.
     pub fn new(config: &Value, config_dir: &Path, cache_dir: &Path, dropped: &[PathBuf]) -> Reach {
@@ -160,6 +177,22 @@ impl Reach {
             // config.json and plugins/ are written by Rust alone; the trash is the webview's
             Access::Write => in_trash || (self.roots.iter().any(under) && !in_config),
         };
+        // Git's own directory is never written from the webview, even in the trash
+        // (docs/adr/0204); counted below the root, so a root inside one still works.
+        if ok
+            && access == Access::Write
+            && self
+                .roots
+                .iter()
+                .chain(std::iter::once(&self.trash))
+                .filter(|root| under(root))
+                .any(|root| into_git_dir(p, &r, root))
+        {
+            return Err(format!(
+                "Git の管理ディレクトリ (.git) の中には書けません：{}",
+                p.display()
+            ));
+        }
         if ok {
             Ok(())
         } else {
@@ -1306,5 +1339,87 @@ mod tests {
         let (aleph, cause) = error.split_once('（').unwrap();
         assert!(aleph.ends_with("ください"), "{error}");
         assert!(cause.ends_with('）') && cause.len() > "）".len(), "{error}");
+    }
+
+    fn git_setup(tag: &str) -> (PathBuf, Reach) {
+        let (d, r) = setup(tag);
+        for p in ["ws/.git/hooks", "ws/sub/.git/hooks"] {
+            std::fs::create_dir_all(d.join(p)).unwrap();
+        }
+        std::fs::write(d.join("ws/.git/config"), "").unwrap();
+        (d, r)
+    }
+
+    fn refused_as_git(r: &Reach, p: &Path) -> bool {
+        r.check(p, Access::Write)
+            .is_err_and(|e| e.starts_with("Git の管理ディレクトリ (.git) の中には書けません："))
+    }
+
+    #[test]
+    fn adr0204_i1_a_component_named_git_below_the_root_refuses_writes() {
+        let (d, r) = git_setup("adr0204-i1");
+        for p in [
+            "ws/.git/config",
+            "ws/.GIT/config",
+            "ws/.Git/new",
+            "ws/sub/.git/hooks/pre-commit",
+            "ws/.git",
+            "cfg/trash/1/.git/config",
+        ] {
+            assert!(refused_as_git(&r, &d.join(p)), "{p}");
+        }
+    }
+
+    #[test]
+    fn adr0204_i2_a_link_resolving_into_git_refuses_writes() {
+        let (d, r) = git_setup("adr0204-i2");
+        std::os::unix::fs::symlink(d.join("ws/.git"), d.join("ws/link")).unwrap();
+        assert!(refused_as_git(&r, &d.join("ws/link/config")));
+        assert!(refused_as_git(&r, &d.join("ws/link/new")));
+    }
+
+    #[test]
+    fn adr0204_i3_other_paths_keep_their_result() {
+        let (d, r) = git_setup("adr0204-i3");
+        std::fs::create_dir_all(d.join("ws/a.git")).unwrap();
+        assert!(r.check(&d.join("ws/.gitignore"), Access::Write).is_ok());
+        assert!(r.check(&d.join("ws/.gitattributes"), Access::Write).is_ok());
+        assert!(r.check(&d.join("ws/a.git/x"), Access::Write).is_ok());
+        assert!(r.check(&d.join("ws/.gitx/x"), Access::Write).is_ok());
+        let outside = r.check(&d.join("out/x/y"), Access::Write).unwrap_err();
+        assert!(
+            outside.starts_with("Aleph の扱う範囲の外です："),
+            "{outside}"
+        );
+        let outside_git = r
+            .check(&d.join("out/.git/config"), Access::Write)
+            .unwrap_err();
+        assert!(
+            outside_git.starts_with("Aleph の扱う範囲の外です："),
+            "{outside_git}"
+        );
+        assert!(r
+            .check(&d.join("cfg/plugins/.git/x"), Access::Write)
+            .is_err());
+    }
+
+    #[test]
+    fn adr0204_i3_a_root_below_a_git_directory_is_still_written() {
+        let d = testdir::fresh("adr0204-root");
+        std::fs::create_dir_all(d.join("x/.git/ws")).unwrap();
+        let config = json!({ "workspaces": [d.join("x/.git/ws").to_str().unwrap()] });
+        let r = Reach::new(&config, &d.join("cfg"), &d.join("cache"), &[]);
+        assert!(r.check(&d.join("x/.git/ws/a.gm"), Access::Write).is_ok());
+        assert!(refused_as_git(&r, &d.join("x/.git/ws/.git/config")));
+    }
+
+    #[test]
+    fn adr0204_i4_reading_inside_git_is_unchanged() {
+        let (d, r) = git_setup("adr0204-i4");
+        std::os::unix::fs::symlink(d.join("ws/.git"), d.join("ws/link")).unwrap();
+        assert!(r.check(&d.join("ws/.git/config"), Access::Read).is_ok());
+        assert!(r.check(&d.join("ws/.GIT/config"), Access::Read).is_ok());
+        assert!(r.check(&d.join("ws/link/config"), Access::Read).is_ok());
+        assert!(r.check(&d.join("out/.git/config"), Access::Read).is_err());
     }
 }
