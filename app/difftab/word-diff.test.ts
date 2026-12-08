@@ -35,7 +35,7 @@ test("ADR 0105 I5: English changes have the same code-point granularity", () => 
   assert.match(diffTextHtml(diff.lines), /<del[^>]*>r<\/del><ins[^>]*>b<\/ins>ed cat/);
 });
 
-test("ADR 0105 I5: preserves exact combining points and emoji and escapes markup", () => {
+test("ADR 0105 I5, ADR 0096 I2: preserves exact combining points and emoji and escapes markup", () => {
   const before = "é👋🏻[-x-]{+x+}<em>&\n";
   const after = "è👋🏽[-x-]{+x+}<em>&\n";
   const diff = read(before, after);

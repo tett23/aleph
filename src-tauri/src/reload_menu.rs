@@ -26,12 +26,29 @@ pub fn spec(debug: bool, main_exists: bool) -> Spec {
     }
 }
 
+/// The windows that hear [`EVENT`] among the open windows `labels`: the main window only, so
+/// the library and sheet windows never reload with it (docs/adr/0135 I4).
+pub fn targets<'a>(labels: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    labels
+        .into_iter()
+        .filter(|label| *label == "main")
+        .collect()
+}
+
 /// The item held so that it can be greyed out when the main window goes.
 pub struct Item(pub tauri::menu::MenuItem<tauri::Wry>);
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adr0135_i4_the_reload_reaches_the_main_window_only() {
+        assert_eq!(targets(["library", "main", "sheet-1"]), vec!["main"]);
+        assert_eq!(targets(["main"]), vec!["main"]);
+        assert!(targets(["library", "sheet-1"]).is_empty());
+        assert!(targets([]).is_empty());
+    }
 
     #[test]
     fn adr0135_i1_the_development_build_has_the_item_on_cmd_r() {

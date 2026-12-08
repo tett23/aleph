@@ -294,10 +294,48 @@ async fn project_font_specimens(app: AppHandle, project: String) -> R<font_speci
 
 /// The same trusted library view may be docked or in its dedicated window.
 fn library_window(window: &tauri::WebviewWindow) -> R<()> {
-    match window.label() {
+    library_label(window.label())
+}
+
+/// Whether the window named `label` shows the library: the main window's tab or its own window.
+fn library_label(label: &str) -> R<()> {
+    match label {
         "main" | "library" => Ok(()),
         _ => Err("ライブラリの操作はライブラリ画面に限ります".to_owned()),
     }
+}
+
+/// The plan of a copy asked for by the window `label`. The tab and the dedicated window go
+/// through the same checks (docs/adr/0137 I3).
+fn library_copy_plan(
+    label: &str,
+    reach: &guard::Reach,
+    roots: &resource_library::Roots,
+    source: &Path,
+    target: &Path,
+) -> R<resource_library::Plan> {
+    library_label(label)?;
+    reach.check(source, RD)?;
+    reach.check(target, WR)?;
+    resource_library::plan(roots, source, target)
+}
+
+/// The copy asked for by the window `label`, after its plan's confirmation (docs/adr/0137 I3).
+fn library_copy_apply(
+    label: &str,
+    reach: &guard::Reach,
+    roots: &resource_library::Roots,
+    source: &Path,
+    target: &Path,
+    revision: &str,
+    overwrite: bool,
+) -> R<()> {
+    library_label(label)?;
+    reach.check(source, RD)?;
+    reach.check(target, WR)?;
+    resource_library::apply(roots, source, target, revision, overwrite, |path| {
+        reach.check(path, WR)
+    })
 }
 
 fn library_roots(app: &AppHandle) -> R<resource_library::Roots> {
@@ -712,11 +750,15 @@ async fn library_plan(
     target: PathBuf,
 ) -> R<resource_library::Plan> {
     library_window(&window)?;
+    let label = window.label().to_owned();
     blocking(move || {
-        let reach = reach(&app)?;
-        reach.check(&source, RD)?;
-        reach.check(&target, WR)?;
-        resource_library::plan(&library_roots(&app)?, &source, &target)
+        library_copy_plan(
+            &label,
+            &reach(&app)?,
+            &library_roots(&app)?,
+            &source,
+            &target,
+        )
     })
     .await
 }
@@ -731,17 +773,16 @@ async fn library_apply(
     overwrite: bool,
 ) -> R<()> {
     library_window(&window)?;
+    let label = window.label().to_owned();
     blocking(move || {
-        let reach = reach(&app)?;
-        reach.check(&source, RD)?;
-        reach.check(&target, WR)?;
-        resource_library::apply(
+        library_copy_apply(
+            &label,
+            &reach(&app)?,
             &library_roots(&app)?,
             &source,
             &target,
             &revision,
             overwrite,
-            |path| reach.check(path, WR),
         )
     })
     .await
@@ -2242,6 +2283,104 @@ mod tests {
     }
 
     #[test]
+    fn adr0137_i3_the_library_window_copies_as_the_library_tab_does() {
+        use crate::fsops::testdir;
+        use std::path::Path;
+        let temp = testdir::fresh("library-window-copy");
+        let put = |rel: &str, text: &str| {
+            let path = temp.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        put("shared/images/logo.svg", "shared logo");
+        put(
+            "workspace/book/manifest.toml",
+            "[metadata]\nlanguage = 'ja'\n",
+        );
+        put("workspace/book/images/logo.svg", "project logo");
+        put(
+            "outside/book/manifest.toml",
+            "[metadata]\nlanguage = 'ja'\n",
+        );
+        let roots = || crate::resource_library::Roots {
+            workspaces: vec![temp.join("workspace")],
+            shared: Some(temp.join("shared")),
+            plugins: temp.join("plugins"),
+            disabled: vec![],
+        };
+        let config = serde_json::json!({
+            "workspaces": [temp.join("workspace")],
+            "libraryDir": temp.join("shared"),
+        });
+        let reach =
+            crate::guard::Reach::new(&config, &temp.join("config"), &temp.join("cache"), &[]);
+        let source = temp.join("shared/images/logo.svg");
+        let project = temp.join("workspace/book");
+        let outside = temp.join("outside/book");
+        let plan = |label: &str, target: &Path| {
+            super::library_copy_plan(label, &reach, &roots(), &source, target)
+                .map(|p| (p.overwrite, p.revision))
+        };
+
+        // the same permission: the library and the main window may copy, a sheet window may not
+        assert!(super::library_label("library").is_ok());
+        assert!(super::library_label("main").is_ok());
+        assert!(super::library_label("sheet-1").is_err());
+        assert!(plan("sheet-1", &project).is_err());
+        // the same target and the same range check
+        let (overwrite, revision) = plan("library", &project).unwrap();
+        assert_eq!(plan("main", &project), Ok((overwrite, revision.clone())));
+        assert!(overwrite, "a different file asks to overwrite");
+        assert_eq!(plan("library", &outside), plan("main", &outside));
+        assert!(plan("library", &outside).is_err(), "outside the reach");
+        // the same confirmation: no copy without the overwrite, then the copy with it
+        for label in ["library", "main"] {
+            assert!(super::library_copy_apply(
+                label,
+                &reach,
+                &roots(),
+                &source,
+                &project,
+                &revision,
+                false
+            )
+            .is_err());
+        }
+        assert_eq!(
+            std::fs::read_to_string(project.join("images/logo.svg")).unwrap(),
+            "project logo"
+        );
+        assert!(super::library_copy_apply(
+            "sheet-1",
+            &reach,
+            &roots(),
+            &source,
+            &project,
+            &revision,
+            true
+        )
+        .is_err());
+        assert_eq!(
+            std::fs::read_to_string(project.join("images/logo.svg")).unwrap(),
+            "project logo"
+        );
+        super::library_copy_apply(
+            "library",
+            &reach,
+            &roots(),
+            &source,
+            &project,
+            &revision,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(project.join("images/logo.svg")).unwrap(),
+            "shared logo"
+        );
+    }
+
+    #[test]
     fn work_off_the_main_thread_gives_what_it_gave_before() {
         // docs/adr/0062: a program run in spawn_blocking returns the same Out, and errors stay errors
         let out = tauri::async_runtime::block_on(super::blocking(|| {
@@ -2777,8 +2916,9 @@ pub fn run_app() {
                 request_quit(app)
             } else if e.id() == reload_menu::ID {
                 // only the main window's page reloads; it saves first (docs/adr/0135)
-                if app.get_webview_window("main").is_some() {
-                    let _ = app.emit_to("main", reload_menu::EVENT, ());
+                let open = app.webview_windows();
+                for label in reload_menu::targets(open.keys().map(String::as_str)) {
+                    let _ = app.emit_to(label, reload_menu::EVENT, ());
                 }
             } else if e.id() == "open-library" {
                 let _ = app.emit_to("main", "aleph:library-open", ());

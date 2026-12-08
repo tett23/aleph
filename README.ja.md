@@ -256,6 +256,7 @@ git config core.hooksPath .githooks
 開発版で Canvas エディタを試すには、PATH に `golem` を置いて `sh scripts/dev-canvas.sh` を実行します。
 試験専用のプロファイルが作られます。
 起動時に `ALEPH_CANVAS_BENCHMARK=1` を指定すると、横書きと縦書きで現行エディタと最初の編集までの時間を比べます。
+`sh scripts/dev-canvas.sh --print-config` は、ビルドもアプリの起動もせずに、プロファイルの Tauri の設定を出します。
 
 ## ライセンス
 

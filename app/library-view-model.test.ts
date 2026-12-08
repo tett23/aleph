@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { initialLibraryViewState, libraryImportFeedback, matchesLibraryEntry, type LibraryEntry } from "./library-view-model.ts";
+import {
+  initialLibraryViewState, latestOnly, libraryImportFeedback, matchesLibraryEntry, sampleFor, withSample, withScope, type LibraryEntry,
+} from "./library-view-model.ts";
+import { readFileSync } from "node:fs";
 
 const file = (changes: Partial<LibraryEntry> = {}): LibraryEntry => ({
   kind: "emet", name: "見出し.emet", path: "/w/book/functions/見出し.emet", relative: "functions/見出し.emet",
@@ -77,4 +80,54 @@ test("ADR 0172 I2: successful and empty results do not show a failure toast", ()
     toast: null,
   });
   assert.deepEqual(libraryImportFeedback({ imported: 0, errors: [] }), { footer: "", toast: null });
+});
+
+test("ADR 0136 I2: switching the scope changes the scope and nothing else", () => {
+  const state = {
+    ...initialLibraryViewState(), query: "見出し", selected: "k", targets: ["/w/book"],
+    samples: { "/w/book": { language: "ja" as const, text: "あ" } },
+  };
+  const next = withScope(state, "project:/w/book");
+  assert.equal(next.scope, "project:/w/book");
+  assert.deepEqual({ ...next, scope: state.scope }, state);
+  assert.equal(state.scope, "all", "the state before is kept");
+  // the scope select changes the library's own state only: nothing of the main window is told
+  const view = readFileSync(new URL("./library-view.ts", import.meta.url), "utf8");
+  assert.match(view, /scope\.onchange = \(\) => \{ state = withScope\(state, scope\.value\); filters\(\); \};/);
+  const filters = /const filters = \(\) => \{[^}]*\}/.exec(view)?.[0] ?? "";
+  assert.ok(filters, "filters() is in library-view.ts");
+  assert.doesNotMatch(filters, /options\.on(?!Change)|invoke\(|api\./, "filters() opens, switches or writes nothing");
+});
+
+test("ADR 0136 I5: a list or comparison that arrives after a newer request is dropped", async () => {
+  const requests = latestOnly();
+  const shown: string[] = [];
+  const deferred = () => { let resolve!: (v: string) => void; return { promise: new Promise<string>(r => { resolve = r; }), resolve }; };
+  const load = async (pending: Promise<string>) => {
+    const token = requests.begin();
+    const result = await pending;
+    if (requests.current(token)) shown.push(result);
+  };
+  const older = deferred(), newer = deferred();
+  const a = load(older.promise); // the scope or row chosen first
+  const b = load(newer.promise); // then another
+  newer.resolve("project B");
+  await b;
+  older.resolve("project A");
+  await a;
+  assert.deepEqual(shown, ["project B"]);
+  assert.equal(requests.current(requests.latest()), true);
+  const view = readFileSync(new URL("./library-view.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(view, /Epoch/, "the list and the comparisons go through latestOnly");
+});
+
+test("ADR 0136 I7: the specimen text keeps line breaks and blanks, for its own scope only", () => {
+  const typed = { language: "ja" as const, text: "一行目\n\n  三行目 " };
+  const state = withSample(initialLibraryViewState(), "/w/book", typed);
+  assert.deepEqual(sampleFor(state, "/w/book", "en"), typed);
+  const empty = withSample(state, "/w/other", { language: "en", text: "" });
+  assert.deepEqual(sampleFor(empty, "/w/other", "en"), { language: "en", text: "" }, "a blank text stays blank");
+  assert.deepEqual(sampleFor(empty, "/w/book", "en"), typed, "the other scope's text is unchanged");
+  assert.notEqual(sampleFor(empty, "/shared", "ja").text, "", "a scope never typed in shows the default");
+  assert.deepEqual(state.samples["/w/other"], undefined, "the state before is kept");
 });

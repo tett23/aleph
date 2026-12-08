@@ -2,7 +2,7 @@ import type { Diagnostic } from "../../diag/parse.ts";
 import type { LineMark } from "../../diff.ts";
 import type { Text } from "../../ed/text.ts";
 import type { GutterMark, GutterRow } from "../canvas-gutter/gutter.ts";
-import { gutterMarks } from "./gutter-marks.ts";
+import { gutterOf, type VisualStart } from "./gutter-marks.ts";
 import type { Frame, Typography, View } from "./view.ts";
 
 type Marks = ReadonlyMap<number, LineMark>;
@@ -37,8 +37,7 @@ export function drawDecorations(
   const ctx = canvas.getContext("2d")!;
   const theme = getComputedStyle(layer);
   const cssVar = (name: string) => theme.getPropertyValue(name).trim();
-  const rows: GutterRow[] = [];
-  const placed: GutterMark[] = [];
+  const starts: VisualStart[] = [];
   const isVisible = (line: Frame["lines"][number]) => frame.vertical
     ? line.x >= port.x && line.x <= port.x + port.width
     : line.y >= port.y && line.y <= port.y + port.height;
@@ -72,10 +71,9 @@ export function drawDecorations(
         ctx.stroke();
       }
     }
-    // Wrapped lines carry the gutter on their first visual line only.
-    if (offset !== logical.from) continue;
-    rows.push({ line: logical.number, x, y, step: typography.lineStep });
-    placed.push(...gutterMarks(logical.number, marks.get(logical.number - 1), diags, cssVar));
+    starts.push({ offset, x, y });
   }
+  // Wrapped lines carry the gutter on their first visual line only.
+  const { rows, marks: placed } = gutterOf(starts, offset => doc.lineAt(offset), typography.lineStep, marks, lint, cssVar);
   gutter.draw(ctx, rows, placed, frame.vertical, { numberColor: cssVar("--faint"), numberFamily: cssVar("--ui") });
 }

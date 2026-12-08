@@ -9,7 +9,7 @@ import { dispatchKey, keyContextChanged } from "../keybind.ts";
 import { markdownHook } from "../preview/render.ts";
 import { allDocs, type Doc, shownDoc } from "../store.ts";
 import { canVertical, PROSE } from "../toolbar.ts";
-import { canvasEnabled, useCanvasTrial } from "./canvas-trial/availability.ts";
+import { canvasEnabled, rendererItem, useCanvasTrial } from "./canvas-trial/availability.ts";
 import { mountPanes, refreshFormatToolbars } from "./panes.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -117,8 +117,7 @@ export const mountEditors = (ctx: Ctx) => {
     group: "オプション",
     render: (c) => {
       const canvas = canvasEnabled(!!canvasTrial, trialLauncher, c.config.editorRenderer);
-      const renderer = canvasTrial ? item("エディタの描画方式", "本文と Emet の単独タブに適用します。切り替えると取り消し履歴が区切られます。",
-        `<select class="field" data-editor-renderer aria-label="エディタの描画方式"><option value="legacy"${canvas ? "" : " selected"}>通常</option><option value="canvas"${canvas ? " selected" : ""}>Canvas</option></select>`) : "";
+      const renderer = canvasTrial ? rendererItem(canvas) : "";
       // the screen reader setting of the Canvas editor (docs/adr/0197)
       const reader = canvasTrial ? item("読み上げに合わせる", "Canvas のエディタで、キャレットの前後の行を読み上げに渡し、行の変更と問題を説明する",
         toggle("screenReader", c.config.screenReader)) : "";

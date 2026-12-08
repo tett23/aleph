@@ -8,7 +8,7 @@ import { showContextMenu } from "../ui/context-menu.ts";
 import { addCommands } from "../commands.ts";
 import { notifyError } from "../ui/notices.ts";
 import { detachKind } from "../tab-window-model.ts";
-import type { At, Ctx } from "../ctx.ts";
+import type { Ctx } from "../ctx.ts";
 import type { Editor } from "../ed/editor.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
@@ -22,7 +22,7 @@ import { revealItems, tabTarget } from "../reveal.ts";
 import { placeItems } from "../ui/place-menus.ts";
 import { withUserSection } from "../ui/user-menus.ts";
 
-import { useCanvasTrial } from "./canvas-trial/availability.ts";
+import { switchRenderer } from "./renderer-switch.ts";
 import { bindEditorDoc } from "./binding.ts";
 import { dragScroll, edges, reveal, wheelAmount } from "./tabscroll.ts";
 import { formatToolbarHtml, mountFormatToolbar, showsFormatToolbar } from "./format-toolbar.ts";
@@ -439,19 +439,13 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       document.addEventListener("mouseup", up, true);
     };
 
-    updateEditorRenderer = () => {
-      const state = ctx.store.get();
-      const carets = new Map<string, At>();
-      for (const pane of state.panes) for (const tab of pane.tabs) {
-        if (tab.open.length !== 1 || !useCanvasTrial(true, tab.open[0].kind, false)) continue;
-        const path = tab.open[0].path;
-        const caret = views.get(tabKey(tab))?.editors.get(path)?.caret?.();
-        if (caret) carets.set(path, caret);
-        destroy(tabKey(tab));
-      }
-      draw(state, state);
-      for (const [path, caret] of carets) ctx.editors.get(path)?.goto(caret.line, caret.col, false);
-    };
+    updateEditorRenderer = () => switchRenderer(
+      ctx.store,
+      (tab, path) => views.get(tabKey(tab))?.editors.get(path),
+      tab => destroy(tabKey(tab)),
+      state => draw(state, state),
+      path => ctx.editors.get(path),
+    );
     draw(ctx.store.get(), null);
     redrawToolbars = () => {
       const state = ctx.store.get();

@@ -151,6 +151,8 @@ expect "ADR 0207 I3: the app job of ci.yml installs Rust by no channel name" pas
   "$(check_app_rust "$ci")"
 expect "ADR 0207 I4: the changes job of ci.yml runs no docs-only.sh of the checkout" pass \
   "$(check_runs_no_script "$ci" changes docs-only.sh)"
+expect "ADR 0207 I4: the changes job of ci.yml runs no ci-changes.sh of the checkout" pass \
+  "$(check_runs_no_script "$ci" changes ci-changes.sh)"
 expect "ADR 0207 I4: the translations job of ci.yml runs no check-translations.sh of the checkout" pass \
   "$(check_runs_no_script "$ci" translations check-translations.sh)"
 

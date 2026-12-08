@@ -40,6 +40,23 @@ test(".md: headings, lists, quotes, code, emphasis, links, fences", () => {
   assert.deepEqual(toks("md", "```\n# not\n```", 3), [["```", "t-meta"]]);
 });
 
+/** Whether a token of any line of `src` is a code block's inside. */
+const codeBlockTexts = (kind: string, src: string) =>
+  src.split("\n").flatMap((_, i) => toks(kind, src, i + 1)).filter(([, cls]) => cls === "t-code-block").map(([text]) => text);
+
+test("ADR 0148 I1, I2: only the inside of a code block of .gm and Markdown is a code block", () => {
+  assert.deepEqual(codeBlockTexts("gm", "本文 `x`\n```\nlet a = 1\n```\n後"), ["let a = 1"]);
+  assert.deepEqual(codeBlockTexts("md", "本文 `x`\n```ts\nlet a = 1\n```\n後"), ["let a = 1"]);
+});
+
+test("ADR 0148 I2: inline code, fence marks, text and Emet are not a code block", () => {
+  assert.deepEqual(codeBlockTexts("md", "本文 `inline` と **強**"), []);
+  assert.deepEqual(codeBlockTexts("md", "```\n```"), [], "the fence marks alone");
+  assert.deepEqual(codeBlockTexts("gm", "[ruby: 霧|む]と本文"), []);
+  assert.deepEqual(codeBlockTexts("emet", "pub fn f :: Int -> Int\n```\nx\n```"), []);
+  assert.deepEqual(codeBlockTexts("toml", 'a = """\nx\n"""'), []);
+});
+
 test(".toml: tables, keys, strings, numbers, booleans, comments, multi-line strings", () => {
   assert.deepEqual(toml('[page.grid]'), [["[page.grid]", "t-heading"]]);
   assert.deepEqual(toml('size = "A6" # c'), [["size", "t-attr"], ["=", "t-operator"], ['"A6"', "t-string"], ["# c", "t-comment"]]);

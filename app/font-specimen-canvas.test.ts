@@ -61,7 +61,7 @@ test("ADR 0159 I2: blank input clears immediately and disposal ignores a pending
   assert.deepEqual(frames, [{ kind: "busy" }, { kind: "empty" }, { kind: "busy" }]);
 });
 
-test("ADR 0159 I2: the latest rendering failure is visible", async () => {
+test("ADR 0159 I2, ADR 0125 I3: the latest rendering failure is visible", async () => {
   const frames: SpecimenFrame[] = [];
   const renderer = createSpecimenRenderer(async () => { throw "Sofel failed"; }, frame => frames.push(frame), 0);
   await renderer.draw("AV");

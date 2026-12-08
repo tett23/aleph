@@ -12,7 +12,7 @@ import "./font-specimen-canvas.css";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
 import { libSubdir, freeName, imagePreviewMime } from "./library.ts";
 import {
-  initialLibraryViewState, libraryEntryKey, libraryImportFeedback, matchesLibraryEntry,
+  initialLibraryViewState, latestOnly, libraryEntryKey, libraryImportFeedback, matchesLibraryEntry, sampleFor, withSample, withScope,
   type LibraryCatalog, type LibraryEntry, type LibraryViewState,
 } from "./library-view-model.ts";
 import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
@@ -76,7 +76,7 @@ export function mountLibraryView(
   let catalog: LibraryCatalog = { projects: [], shared: null, items: [], templates: [], errors: [], workspaces: [] };
   let pluginStatuses: LoadResult[] = [];
   let approvals: PluginApprovalDecision[] = [];
-  let inventoryEpoch = 0, detailEpoch = 0;
+  const inventoryRequests = latestOnly(), detailRequests = latestOnly();
   let note = "";
   let loading = true;
   let mounted = true;
@@ -325,7 +325,7 @@ export function mountLibraryView(
 
   function updateSample(item: LibraryEntry, lang: SpecimenLanguage, text: string) {
     const base = origin(item, catalog);
-    state.samples[base] = { language: lang, text };
+    state = withSample(state, base, { language: lang, text });
     detailSpecimen?.draw(text, lang);
     expandedSpecimen?.draw(text, lang);
     options.onSampleChange?.({ origin: base, path: item.relative, language: lang, text });
@@ -335,7 +335,7 @@ export function mountLibraryView(
   function fontSample(item: LibraryEntry): SpecimenSample {
     const base = origin(item, catalog);
     const language = specimenLanguage(catalog.projects.find(p => p.path === item.project)?.language ?? null);
-    return state.samples[base] ?? { language, text: defaultSample(language) };
+    return sampleFor(state, base, language);
   }
 
   function drawFont(item: LibraryEntry) {
@@ -364,12 +364,12 @@ export function mountLibraryView(
   }
 
   function drawDetail(item: LibraryEntry | undefined) {
-    detailEpoch++;
+    detailRequests.begin();
     detailSpecimen?.destroy();
     detailSpecimen = null;
     if (imageUrl) { URL.revokeObjectURL(imageUrl); imageUrl = null; }
     if (!item) { detail.innerHTML = "<p>項目を選択してください。</p>"; return; }
-    const epoch = detailEpoch;
+    const epoch = detailRequests.latest();
     const base = `<header><h3>${esc(item.name)}</h3><p>${esc(owner(item))}</p><code>${esc(item.relative)}</code></header>`;
     if (item.kind === "aleph") {
       const host = pluginStatuses.find(status => status.name === item.name);
@@ -409,24 +409,24 @@ export function mountLibraryView(
         const image = pane.querySelector("img")!;
         const status = pane.querySelector("p")!;
         void api.readBytes(item.path).then(bytes => {
-          if (epoch !== detailEpoch || !mounted) return;
+          if (!detailRequests.current(epoch) || !mounted) return;
           imageUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
           image.alt = item.name;
           image.onload = () => {
-            if (epoch !== detailEpoch || !mounted) return;
+            if (!detailRequests.current(epoch) || !mounted) return;
             image.hidden = false;
             status.hidden = true;
           };
           image.onerror = () => {
-            if (epoch !== detailEpoch || !mounted) return;
+            if (!detailRequests.current(epoch) || !mounted) return;
             status.textContent = "画像を表示できませんでした。";
             image.hidden = true;
           };
           image.src = imageUrl;
-        }).catch(() => { if (epoch === detailEpoch && mounted) status.textContent = "画像を読み込めませんでした。"; });
+        }).catch(() => { if (detailRequests.current(epoch) && mounted) status.textContent = "画像を読み込めませんでした。"; });
       }
     }
-    if (item.copyable) void inspect(item, detailEpoch);
+    if (item.copyable) void inspect(item, detailRequests.latest());
   }
 
   function wireCompositeRecipe(item: LibraryEntry, epoch: number) {
@@ -438,10 +438,10 @@ export function mountLibraryView(
       requested = true;
       content.textContent = "レシピを読み込んでいます…";
       void invoke<Recipe>("library_ktav_recipe", { source: item.path }).then(saved => {
-        if (mounted && epoch === detailEpoch) content.innerHTML = renderCompositeRecipe(saved);
+        if (mounted && detailRequests.current(epoch)) content.innerHTML = renderCompositeRecipe(saved);
       }).catch(error => {
         requested = false;
-        if (mounted && epoch === detailEpoch) content.textContent = "レシピを読み込めませんでした。 " + String(error);
+        if (mounted && detailRequests.current(epoch)) content.textContent = "レシピを読み込めませんでした。 " + String(error);
       });
     };
   }
@@ -450,7 +450,7 @@ export function mountLibraryView(
     const section = detail.querySelector<HTMLElement>("[data-library-license]")!;
     try {
       const paths = await invoke<string[]>("library_font_licenses", { source: item.path });
-      if (epoch !== detailEpoch) return;
+      if (!detailRequests.current(epoch)) return;
       section.lastElementChild?.remove();
       if (!paths.length) {
         section.insertAdjacentHTML("beforeend", "<p>対応するファイルを確認できません。</p>");
@@ -465,7 +465,7 @@ export function mountLibraryView(
         section.append(button);
       }
     } catch {
-      if (epoch === detailEpoch) section.lastElementChild!.textContent = "ライセンスを読み込めませんでした。";
+      if (detailRequests.current(epoch)) section.lastElementChild!.textContent = "ライセンスを読み込めませんでした。";
     }
   }
 
@@ -513,13 +513,13 @@ export function mountLibraryView(
     drawTargets(container, results, true);
     let cursor = 0;
     await Promise.all(Array.from({ length: Math.min(results.length, 4) }, async () => {
-      while (epoch === detailEpoch && mounted && cursor < results.length) {
+      while (detailRequests.current(epoch) && mounted && cursor < results.length) {
         const row = results[cursor++];
         try { row.plan = await invoke<Plan>("library_plan", { source: item.path, target: row.target }); }
         catch (error) { row.error = String(error); }
       }
     }));
-    if (mounted && epoch === detailEpoch) drawTargets(container, results, false);
+    if (mounted && detailRequests.current(epoch)) drawTargets(container, results, false);
   }
 
   function showDialog(content: string) {
@@ -609,16 +609,16 @@ export function mountLibraryView(
   }
 
   async function load() {
-    const epoch = ++inventoryEpoch;
+    const epoch = inventoryRequests.begin();
     try {
       const next = await invoke<LibraryCatalog>("library_inventory");
-      if (!mounted || epoch !== inventoryEpoch) return;
+      if (!mounted || !inventoryRequests.current(epoch)) return;
       catalog = next;
     } catch (error) {
-      if (!mounted || epoch !== inventoryEpoch) return;
+      if (!mounted || !inventoryRequests.current(epoch)) return;
       catalog = { ...catalog, errors: [String(error)] };
     }
-    if (!mounted || epoch !== inventoryEpoch) return;
+    if (!mounted || !inventoryRequests.current(epoch)) return;
     loading = false;
     if (!busy && state.kind === "template" && doc.activeElement?.closest("[data-template-action]")) return;
     controls();
@@ -809,7 +809,7 @@ export function mountLibraryView(
   root.addEventListener("submit", onTemplateSubmit);
   root.addEventListener("click", onClick);
   root.addEventListener("contextmenu", onContextMenu);
-  scope.onchange = () => { state.scope = scope.value; filters(); };
+  scope.onchange = () => { state = withScope(state, scope.value); filters(); };
   pluginKind.onchange = query.oninput = filters;
 
   function waitFor(off: Promise<() => void>) {
@@ -888,7 +888,7 @@ export function mountLibraryView(
     destroy: () => {
       mounted = false;
       ktavPane?.destroy();
-      detailEpoch++;
+      detailRequests.begin();
       detailSpecimen?.destroy();
       expandedSpecimen?.destroy();
       if (watcher !== undefined) clearTimeout(watcher);

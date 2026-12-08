@@ -228,7 +228,7 @@ test("ADR 0088 I6: an empty git status: no file", () => {
   assert.deepEqual(diffFixture("", new Map()), { files: [], moreFiles: 0 });
 });
 
-test("ADR 0105 I5: one file ` M`: a change, with the + and - after @@ counted", () => {
+test("ADR 0105 I5, ADR 0096 I3: one file ` M`: a change, with the + and - after @@ counted", () => {
   const f = one(" M a.txt\0", hunk(["-old", "+new", "+more", " same"]));
   assert.equal(f.path, "a.txt");
   assert.equal(f.kind, "変更");
@@ -291,14 +291,14 @@ test("ADR 0088 I6: literal workspace-relative paths are shown as received", () =
   assert.equal(files[0].path, "a[1].txt");
 });
 
-test("ADR 0105 I5: a removed line whose content starts with -- (----) is counted as removed", () => {
+test("ADR 0105 I5, ADR 0096 I3: a removed line whose content starts with -- (----) is counted as removed", () => {
   const f = one(" M a.txt\0", hunk(["----", "++++", " ---"]));
   assert.equal(f.removed, 1);
   assert.equal(f.added, 1);
   assert.equal(diffTextHtml(f.lines), '<span class="d-hunk">@@ -1,2 +1,2 @@</span>\n<del class="d-word-del">---</del><ins class="d-word-add">+++</ins>\n---\n');
 });
 
-test("ADR 0105 I5: hunk headings and the full line counts are retained", () => {
+test("ADR 0105 I5, ADR 0096 I3: hunk headings and the full line counts are retained", () => {
   const r = fixtureRead("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n@@ -9 +9 @@\n+c\n");
   assert.equal(r.lines.length, 4);
   assert.deepEqual(r.lines.flatMap((line) => line.kind === "hunk" ? [line.text] : []), ["@@ -1 +1 @@", "@@ -9 +9 @@"]);

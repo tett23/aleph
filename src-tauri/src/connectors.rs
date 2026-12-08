@@ -713,6 +713,43 @@ esac
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn adr0121_i4_a_request_an_external_connector_completes_starts_no_local_prefill() {
+        // the local closure is where the app opens the manual and warms the local model
+        for c in [Connector::Claude, Connector::Codex] {
+            for manuscript in [false, true] {
+                let d = testdir::fresh("i4-no-prefill");
+                let record = d.join("started");
+                let bin = d.join("bin").join(c.program().unwrap());
+                match c {
+                    Connector::Codex => recording_codex(&bin, &record),
+                    _ => recording_claude(&bin, &record),
+                }
+                let prefills = Cell::new(0);
+                let answer = ask_with_material(
+                    c,
+                    true,
+                    Some(&bin),
+                    &d,
+                    TIMEOUT,
+                    crate::llama::SizedRequest {
+                        messages: &messages(),
+                        sections: &["## Golem の節\n本文".to_owned()],
+                        manuscript,
+                    },
+                    |_| {
+                        prefills.set(prefills.get() + 1);
+                        Err("the local prefill was started".to_owned())
+                    },
+                )
+                .unwrap();
+                assert_eq!(answer.connector, c);
+                assert_eq!(prefills.get(), 0, "{c:?}, manuscript {manuscript}");
+                std::fs::remove_dir_all(d).unwrap();
+            }
+        }
+    }
+
     /// A claude that records it was started, its arguments, its working
     /// folder and what it read, then answers.
     fn recording_claude(path: &Path, record: &Path) {

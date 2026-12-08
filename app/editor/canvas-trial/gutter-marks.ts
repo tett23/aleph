@@ -3,7 +3,7 @@
 import type { Diagnostic } from "../../diag/parse.ts";
 import { markAtLine, type LineComparison, type LineMark } from "../../diff.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
-import type { GutterMark } from "../canvas-gutter/gutter.ts";
+import type { GutterMark, GutterRow } from "../canvas-gutter/gutter.ts";
 
 /** `line` is the 1-based line number, as the gutter shows it. */
 export const changeKey = (line: number) => "change:" + line;
@@ -33,4 +33,30 @@ export const changeSnapshot = (comparison: { base: string | null; text: string; 
   const { base, text, result } = comparison;
   const selected = markAtLine(result, line);
   return selected.length ? { base, text, runs: result.runs, selected, line } : null;
+};
+
+/** A visual line of the frame: where it starts in the text, and its place in the view. */
+export type VisualStart = { offset: number; x: number; y: number };
+
+/**
+ * The gutter rows and marks of the visual lines `visuals`. A wrapped line shows its line number
+ * and its marks once, on the visual line that holds its first character (docs/adr/0126 I3).
+ * `marks` is keyed by the 0-based line, `lint` by the 1-based line.
+ */
+export const gutterOf = (
+  visuals: readonly VisualStart[],
+  lineAt: (offset: number) => { number: number; from: number },
+  step: number,
+  marks: ReadonlyMap<number, LineMark>,
+  lint: ReadonlyMap<number, readonly Diagnostic[]>,
+  color: (name: string) => string,
+): { rows: GutterRow[]; marks: GutterMark[] } => {
+  const firsts = visuals.flatMap(visual => {
+    const logical = lineAt(visual.offset);
+    return visual.offset === logical.from ? [{ visual, line: logical.number }] : [];
+  });
+  return {
+    rows: firsts.map(({ visual, line }) => ({ line, x: visual.x, y: visual.y, step })),
+    marks: firsts.flatMap(({ line }) => gutterMarks(line, marks.get(line - 1), lint.get(line) ?? [], color)),
+  };
 };

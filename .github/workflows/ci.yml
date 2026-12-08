@@ -69,9 +69,10 @@ jobs:
           sh "$check" range "$BASE_SHA" "$HEAD_SHA"
 
   # Whether the change touches documentation only (docs/adr/0080). A diff that
-  # cannot be made counts as not docs only, so the app is checked. The check
-  # comes from the base commit (docs/adr/0207); a base without it counts as
-  # not docs only too.
+  # cannot be made counts as not docs only, so the app is checked. The check,
+  # scripts/ci-changes.sh with scripts/docs-only.sh, comes from the base commit
+  # (docs/adr/0207, docs/adr/0210); a base without it counts as not docs only
+  # too.
   changes:
     runs-on: ubuntu-24.04
     outputs:
@@ -88,22 +89,14 @@ jobs:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
-          files=
           case "$BASE_SHA" in ''|*[!0]*) ;; *) BASE_SHA= ;; esac
-          if [ "$EVENT" = pull_request ]; then range="$BASE_SHA...$HEAD_SHA"; else range="$BASE_SHA..$HEAD_SHA"; fi
-          if [ -n "$BASE_SHA" ] && files=$(git diff --name-only "$range"); then
-            check=$(mktemp)
-            if git show "$BASE_SHA:scripts/docs-only.sh" > "$check" 2>/dev/null; then
-              only=$(printf '%s\n' "$files" | sh "$check")
-            else
-              only=false
-            fi
+          check=$(mktemp)
+          if [ -n "$BASE_SHA" ] && git show "$BASE_SHA:scripts/ci-changes.sh" > "$check" 2>/dev/null; then
+            sh "$check" "$EVENT" "$BASE_SHA" "$HEAD_SHA" || echo "docs-only=false" >> "$GITHUB_OUTPUT"
           else
-            only=false
+            echo "docs-only: false"
+            echo "docs-only=false" >> "$GITHUB_OUTPUT"
           fi
-          printf '%s\n' "$files" | sed 's/^/changed: /'
-          echo "docs-only: $only"
-          echo "docs-only=$only" >> "$GITHUB_OUTPUT"
 
   # The app: the TypeScript side (type check, node --test, Vite build) and the
   # Rust side (rustfmt, clippy, cargo test), on macOS, the platform Aleph
@@ -151,6 +144,14 @@ jobs:
         if: steps.app.outputs.dir != ''
         working-directory: ${{ steps.app.outputs.dir }}
         run: sh scripts/check-test-names.sh
+      # The sh tests of invariants (docs/adr/0210): the changes job's check of
+      # docs-only changes, and the profile of the Canvas trial
+      - name: Tests of the shell scripts
+        if: steps.app.outputs.dir != ''
+        working-directory: ${{ steps.app.outputs.dir }}
+        run: |
+          sh scripts/test-ci-changes.sh
+          sh scripts/test-dev-canvas.sh
       # rust-toolchain.toml gives the version, components and target
       # (docs/adr/0207). rustup reads the file in `toolchain install` from 1.28.
       # The rustup of the macOS runner may refuse to update itself; the step
@@ -169,6 +170,11 @@ jobs:
         working-directory: ${{ steps.app.outputs.dir }}
         # tauri::generate_context! embeds the built frontend, including the Wasm engine.
         run: npm run build
+      # The production build carries the Canvas editor (docs/adr/0139 I1, docs/adr/0210)
+      - name: Check the production build
+        if: steps.app.outputs.dir != ''
+        working-directory: ${{ steps.app.outputs.dir }}
+        run: sh scripts/check-production-build.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.app.outputs.dir != ''
         with:

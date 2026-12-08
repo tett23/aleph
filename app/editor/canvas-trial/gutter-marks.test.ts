@@ -5,7 +5,7 @@ import { compareLines } from "../../diff.ts";
 import { textOf } from "../../ed/text.ts";
 import type { GutterMark, GutterRow } from "../canvas-gutter/gutter.ts";
 import { drawDecorations } from "./decorations.ts";
-import { changeSnapshot, gutterMarks, readKey } from "./gutter-marks.ts";
+import { changeSnapshot, gutterMarks, gutterOf, readKey } from "./gutter-marks.ts";
 import type { Frame } from "./view.ts";
 
 const color = (name: string) => "var(" + name + ")";
@@ -80,4 +80,23 @@ test("ADR 0195 I1: drawing decorations leaves no gutter rows in the decoration l
   } finally {
     globalThis.getComputedStyle = saved;
   }
+});
+
+test("ADR 0126 I3: a wrapped line shows its number and marks once, on its first visual line", () => {
+  // line 1 wraps over three visual lines, line 2 takes one
+  const doc = textOf("あいうえおかきくけこさし\n短い");
+  const visuals = [
+    { offset: 0, x: 64, y: 15 }, { offset: 5, x: 64, y: 45 }, { offset: 10, x: 64, y: 75 },
+    { offset: 13, x: 64, y: 105 },
+  ];
+  const error = { severity: "error", message: "e", span: { file: "a.gm", line: 1, column: 7 } } as Diagnostic;
+  const changes = new Map([[0, "mod" as const]]);
+  const lint = new Map([[1, [error]]]);
+  const { rows, marks } = gutterOf(visuals, offset => doc.lineAt(offset), 30, changes, lint, color);
+  assert.deepEqual(rows, [{ line: 1, x: 64, y: 15, step: 30 }, { line: 2, x: 64, y: 105, step: 30 }]);
+  assert.deepEqual(marks.map(mark => [mark.line, mark.key]), [[1, "change:1"], [1, "diagnostic:1"]]);
+  // scrolled until line 1's first visual line is out of view: line 1 shows nothing on the rest
+  const later = gutterOf(visuals.slice(1), offset => doc.lineAt(offset), 30, changes, lint, color);
+  assert.deepEqual(later.rows.map(row => row.line), [2]);
+  assert.deepEqual(later.marks, []);
 });
