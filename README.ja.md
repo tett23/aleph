@@ -205,6 +205,7 @@ Aleph のプラグインは**実験的な機能**で、将来のリリースで�
 ## 動かし方
 
 Node.js（最新の LTS）、Rust、[Golem](https://github.com/tett23/golem) と [shem](https://github.com/tett23/shem) を入れます（または `scripts/bundle-tools.sh` で同梱したものを Aleph に使わせます）。
+リポジトリのルートの `rust-toolchain.toml` が Rust の版を固定し、rustup はその版を、rustfmt、clippy、`wasm32-unknown-unknown` ターゲットとともに入れます。
 
 ```sh
 npm ci
@@ -216,7 +217,6 @@ Apple Silicon の Mac 向けの配布物を作るとき、Tauri は ktav と Sof
 golem、shem、アシスタントの llama-server と既定のモデル（Qwen3.5-4B、ダウンロードは約 2.7 GB）、Golem のマニュアルを中に入れてアプリを作るには、次のようにします。
 
 ```sh
-rustup target add wasm32-unknown-unknown
 sh scripts/bundle-tools.sh
 npx tauri build
 ```
@@ -245,7 +245,7 @@ git config core.hooksPath .githooks
 
 変更の進め方は [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md) を見てください。
 
-開発版で Canvas エディタを試すには、Rust の `wasm32-unknown-unknown` ターゲットを入れ、PATH に `golem` を置いて `sh scripts/dev-canvas.sh` を実行します。
+開発版で Canvas エディタを試すには、PATH に `golem` を置いて `sh scripts/dev-canvas.sh` を実行します。
 試験専用のプロファイルが作られます。
 起動時に `ALEPH_CANVAS_BENCHMARK=1` を指定すると、横書きと縦書きで現行エディタと最初の編集までの時間を比べます。
 

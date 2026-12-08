@@ -1,0 +1,7 @@
+# The Rust version of CI and of local builds (docs/adr/0207). To move to a new
+# version, change it here in a pull request and let CI check it.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
