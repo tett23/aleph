@@ -1,6 +1,7 @@
 // The page preview's resolution: the page's width from style.toml, and the dpi
 // that fills the pane on this screen at this zoom (docs/adr/0010).
 import { manifestChapters } from "../manifest.ts";
+import { argPath } from "../path.ts";
 import { readGrid } from "../workspace.ts";
 
 const UNIT: Record<string, number> = { mm: 1 / 25.4, pt: 1 / 72, Q: 0.25 / 25.4, H: 0.25 / 25.4, in: 1 };
@@ -78,3 +79,6 @@ export const MAX_DPI = 1200;
 /** The dpi whose pixels fill the page's width exactly; zooming out keeps the pane's. */
 export const autoDpi = ({ width, ratio, zoom, inches, fixed = 0, padding = 36 }: DpiInput): number =>
   fixed > 0 ? fixed : Math.min(MAX_DPI, Math.max(MIN_DPI, Math.ceil(((width - padding) * ratio * Math.max(1, zoom)) / inches)));
+
+/** `shem render`'s arguments: Rust takes only a whole dpi (docs/adr/0203), and paths never read as options (docs/adr/0048). */
+export const renderArgs = (pdf: string, dir: string, dpi: number): string[] => ["render", "--dpi", String(Math.round(dpi)), argPath(pdf), argPath(dir)];

@@ -118,7 +118,22 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 - CSP で、読み込めるスクリプトをアプリのもの、プラグインの起動コードのハッシュと blob に限る。メイン画面の接続は IPC に、プラグインの接続は専用のメッセージポートに限る。`object`、`base`、フォームの送り先は使わない。
 - 画面からファイルを読み書きできるのは、ワークスペース、共有ライブラリ、アプリの一時のディレクトリの下に限る。アプリの設定のディレクトリ（`config.json`、`plugins/`、`trash/`）は読めるが、書けるのはゴミ箱だけである。パスは `canonicalize` してから確かめるので、`..` やシンボリックリンクで外へ出るものも拒む。範囲の外は誤りを返し、`exists` は偽を、ツリーと一覧は空を返す。
 - Finder から落としたファイルとフォルダは、アプリが動いているあいだだけ、コピーの元として読める。
-- golem と shem の実行ファイルは、Rust の側が設定から決める。サブコマンドは golem の `build`、`check`、`fmt`、`lint`、`new`、`preflight`、`lsp`、`--version`、`kinsoku`（[ADR 0090](adr/0090-editor-composition-settings.md)）、`explain`（[ADR 0190](adr/0190-fold-problems-to-show-golem-explain.md)）と、shem の `render`、`--version` に限る。組み込みの Git は型付きの操作を受け付ける（[ADR 0105](adr/0105-use-libgit2-without-git-executable.md)）。サブコマンドのうち `explain` だけは、二つめからの引数も確かめる。引数は診断のコード一つだけとし、Golem のコード（`^G[0-9]{5}$`）かプラグインのコード（`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$`）に合わないもの、コードが無いもの、三つめの引数があるものは Rust の側で拒む。Rust 側で対象のパスを正規化し、読み取りと書き込みの許可範囲を確かめる。
+- golem と shem の実行ファイルは、Rust の側が設定から決める。組み込みの Git は型付きの操作を受け付ける（[ADR 0105](adr/0105-use-libgit2-without-git-executable.md)）。
+- 画面から golem と shem を動かす `tool` コマンドは、引数の全体を Rust の側で確かめ、Aleph が渡す形のほかは動かさずに誤りを返す（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)）。許すサブコマンドと形は次の表のとおりである。オプションは表の語と完全に一致するものだけを、それぞれ高々一度だけ許し、値を取るオプションは次の引数を値とする（`--format=json` の形や `--for` のような略は拒む）。`-` で始まる引数はすべてオプションとして照らすので、`-` で始まる位置引数は拒まれる。`golem lsp`、`golem --version`、`shem --version` は `tool` を通らない経路で動かすので、`tool` では拒む。
+
+  | サブコマンド | オプション | 位置引数 |
+  | --- | --- | --- |
+  | `golem build` | `--format json`、`--no-notices`、`--profile dev\|prod`、`--target html\|epub\|text\|pdf\|pdf-screen`、`--marks japanese\|western\|none` | なし |
+  | `golem check`、`golem lint` | `--format json`、`-v` | なし |
+  | `golem preflight` | `--format json` | なし |
+  | `golem fmt` | なし | 書けるファイルのパスを一つ |
+  | `golem new` | `--no-fonts` | 作業ディレクトリの直下に作る名前を一つ |
+  | `golem kinsoku`（[ADR 0090](adr/0090-editor-composition-settings.md)） | なし | 読めるパスを一つ |
+  | `golem explain`（[ADR 0190](adr/0190-fold-problems-to-show-golem-explain.md)） | なし | 診断のコードを一つ |
+  | `shem render` | `--dpi <36 から 1200 の整数>` | 読める PDF のパスと、書けるディレクトリのパスの二つ |
+
+  位置引数のパスは、絶対のパスならそのまま、相対のパスなら作業ディレクトリとつないで解き、画面から読み書きできる範囲（ワークスペース、共有ライブラリ、アプリの一時のディレクトリなど）と照らす。`golem new` の名前は、`/` を含まず、空でも `.` でも `..` でもない一つの名前に限り、作業ディレクトリとつないだ先に書けることを求める。`golem explain` の診断のコードは、Golem のコード（`^G[0-9]{5}$`）かプラグインのコード（`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$`）に限る。画面は、`shem render` に渡す dpi を四捨五入して整数にしてから渡す。
+- 画面から渡すパスは、Rust の側で正規化してから、読み取りと書き込みの許可範囲と照らす。
 - 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath` は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`tab-*`、`sheet-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で、タブを移した独立ウィンドウの `tab-*` は [ADR 0175](adr/0175-open-any-tab-in-a-separate-window.md) で、シートのタブを移したウィンドウの `sheet-*` は [ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md) で決めた。`sheet-*` には `tab-*` と同じ権限を与える。
 - ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。アプリが読み込む `blob:` と隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。プレビューのリンクを押しても、ウィンドウは移らない。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
@@ -1676,6 +1691,13 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `Aleph の扱う範囲の外です：<パス>。設定の「ワークスペース」で、このパスを含むフォルダを足してください` | 画面が、ワークスペース、共有ライブラリ、設定のフォルダなどの外のパスを読み書きしようとしたとき |
 | `<プログラム> の <サブコマンド> は Aleph から使えません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem の許していないサブコマンドを動かそうとしたとき |
 | `<プログラム> のサブコマンドがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem をサブコマンド無しで動かそうとしたとき |
+| `<コマンド> の引数 <引数> は Aleph から使えません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem に、許していないオプションか `-` で始まる位置引数を渡そうとしたとき。`<コマンド>` は `golem build` のようなプログラムとサブコマンドである（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| `<コマンド> の引数 <オプション> が二度あります。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、同じオプションを二度渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| `<コマンド> の <オプション> に <値> は渡せません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、オプションに許していない値を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| `<コマンド> の <オプション> に値がありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、値を取るオプションを値無しで渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| `<コマンド> に渡せる位置引数は <数> 個です（渡されたのは <数> 個）。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、サブコマンドの決まりと違う数の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| `<コマンド> に空の引数があります。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、空の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| `プロジェクトの名前 <名前> は使えません。「/」を含まない一つのフォルダ名にしてください` | `golem new` に渡す名前が、`/` を含むか、空か、`.` か `..` のとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
 | `診断のコード <コード> は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください` | `golem explain` の引数が、Golem のコードにもプラグインのコードにも合わないとき |
 | `golem explain に診断のコードがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` を診断のコード無しで動かそうとしたとき |
 | `golem explain に渡せる診断のコードは一つだけです。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` に引数を二つ以上渡そうとしたとき |

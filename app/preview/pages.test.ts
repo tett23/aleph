@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoDpi, lengthInches, pageHeightInches, pageInches } from "./pages.ts";
+import { autoDpi, lengthInches, pageHeightInches, pageInches, renderArgs } from "./pages.ts";
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a} ≈ ${b}`);
 
@@ -50,4 +50,10 @@ test("the resolution is kept between 72 and 1200, and a fixed one wins", () => {
   assert.equal(autoDpi({ width: 60, ratio: 1, zoom: 1, inches: 8 }), 72);
   assert.equal(autoDpi({ width: 3000, ratio: 3, zoom: 4, inches: 4 }), 1200);
   assert.equal(autoDpi({ width: 500, ratio: 2, zoom: 1, inches: 4, fixed: 150 }), 150);
+});
+
+test("ADR 0203 I1: shem render gets a whole dpi and paths that never read as options", () => {
+  assert.deepEqual(renderArgs("a.pdf", "/tmp/out", 150.5), ["render", "--dpi", "151", "./a.pdf", "/tmp/out"]);
+  assert.deepEqual(renderArgs("/w/a.pdf", "out", 144), ["render", "--dpi", "144", "/w/a.pdf", "./out"]);
+  assert.deepEqual(renderArgs("a.pdf", "out", 36.4), ["render", "--dpi", "36", "./a.pdf", "./out"]);
 });

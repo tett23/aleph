@@ -170,20 +170,6 @@ impl Reach {
 
 // ---- subcommands ----
 
-const GOLEM: [&str; 9] = [
-    "build",
-    "check",
-    "fmt",
-    "lint",
-    "new",
-    "preflight",
-    "lsp",
-    "--version",
-    // the resolved kinsoku and hanging of a project (docs/adr/0090)
-    "kinsoku",
-];
-const SHEM: [&str; 2] = ["render", "--version"];
-
 /// A Golem diagnostic code, `^G[0-9]{5}$` (docs/adr/0190).
 fn golem_code(s: &str) -> bool {
     s.len() == 6 && s.starts_with('G') && s[1..].bytes().all(|b| b.is_ascii_digit())
@@ -217,24 +203,183 @@ fn explain_args(rest: &[String]) -> Result<(), String> {
     }
 }
 
-/// Whether the first argument is a subcommand Aleph uses with that program;
-/// for `golem explain`, also the rest (docs/adr/0190).
-pub fn allowed(program: &str, args: &[String]) -> Result<(), String> {
-    let list: &[&str] = match program {
-        "golem" => &GOLEM,
-        "shem" => &SHEM,
-        _ => &[],
-    };
-    match args.first() {
-        Some(a) if program == "golem" && a == "explain" => explain_args(&args[1..]),
-        Some(a) if list.contains(&a.as_str()) => Ok(()),
-        Some(a) => Err(messages::internal(&format!(
-            "{program} の {a} は Aleph から使えません"
-        ))),
-        None => Err(messages::internal(&format!(
-            "{program} のサブコマンドがありません"
-        ))),
+// ---- the arguments of golem and shem (docs/adr/0203) ----
+
+/// What follows an option on the command line.
+#[derive(Clone, Copy)]
+enum Takes {
+    Nothing,
+    OneOf(&'static [&'static str]),
+    /// A whole dpi from 36 to 1200, written without a sign or leading zeros.
+    Dpi,
+}
+
+/// What a positional argument names.
+#[derive(Clone, Copy)]
+enum Positional {
+    /// A path, absolute or from the working directory, that the reach lets be read or written.
+    Path(Access),
+    /// A folder name made right under the working directory, which must be writable there.
+    NewName,
+}
+
+type Options = &'static [(&'static str, Takes)];
+
+const FORMAT_JSON: (&str, Takes) = ("--format", Takes::OneOf(&["json"]));
+const VERBOSE: (&str, Takes) = ("-v", Takes::Nothing);
+
+/// The options and positional arguments Aleph passes to each subcommand; the rest are refused.
+fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
+    match (program, sub) {
+        ("golem", "build") => Some((
+            &[
+                FORMAT_JSON,
+                ("--no-notices", Takes::Nothing),
+                ("--profile", Takes::OneOf(&["dev", "prod"])),
+                (
+                    "--target",
+                    Takes::OneOf(&["html", "epub", "text", "pdf", "pdf-screen"]),
+                ),
+                ("--marks", Takes::OneOf(&["japanese", "western", "none"])),
+            ],
+            &[],
+        )),
+        ("golem", "check" | "lint") => Some((&[FORMAT_JSON, VERBOSE], &[])),
+        ("golem", "preflight") => Some((&[FORMAT_JSON], &[])),
+        ("golem", "fmt") => Some((&[], &[Positional::Path(Access::Write)])),
+        ("golem", "new") => Some((&[("--no-fonts", Takes::Nothing)], &[Positional::NewName])),
+        // the resolved kinsoku and hanging of a project (docs/adr/0090)
+        ("golem", "kinsoku") => Some((&[], &[Positional::Path(Access::Read)])),
+        ("shem", "render") => Some((
+            &[("--dpi", Takes::Dpi)],
+            &[
+                Positional::Path(Access::Read),
+                Positional::Path(Access::Write),
+            ],
+        )),
+        _ => None,
     }
+}
+
+fn dpi(s: &str) -> bool {
+    !s.starts_with('0')
+        && !s.is_empty()
+        && s.bytes().all(|b| b.is_ascii_digit())
+        && s.parse::<u32>().is_ok_and(|n| (36..=1200).contains(&n))
+}
+
+fn takes(t: Takes, v: &str) -> bool {
+    match t {
+        Takes::Nothing => true,
+        Takes::OneOf(list) => list.contains(&v),
+        Takes::Dpi => dpi(v),
+    }
+}
+
+/// The positional arguments of `rest`, after checking every option in it against `options`:
+/// each word exactly as listed, at most once, its value in the next argument.
+fn positionals<'a>(
+    what: &str,
+    options: Options,
+    rest: &'a [String],
+    seen: &[&str],
+) -> Result<Vec<&'a str>, String> {
+    match rest {
+        [] => Ok(vec![]),
+        [a, tail @ ..] if a.starts_with('-') => {
+            let Some(&(name, t)) = options.iter().find(|(n, _)| n == a) else {
+                return Err(messages::internal(&format!(
+                    "{what} の引数 {a} は Aleph から使えません"
+                )));
+            };
+            if seen.contains(&name) {
+                return Err(messages::internal(&format!(
+                    "{what} の引数 {a} が二度あります"
+                )));
+            }
+            let tail = match (t, tail) {
+                (Takes::Nothing, _) => tail,
+                (_, [v, after @ ..]) if takes(t, v) => after,
+                (_, [v, ..]) => {
+                    return Err(messages::internal(&format!(
+                        "{what} の {a} に {v} は渡せません"
+                    )))
+                }
+                (_, []) => {
+                    return Err(messages::internal(&format!(
+                        "{what} の {a} に値がありません"
+                    )))
+                }
+            };
+            positionals(what, options, tail, &[seen, &[name]].concat())
+        }
+        [a, tail @ ..] => positionals(what, options, tail, seen)
+            .map(|later| std::iter::once(a.as_str()).chain(later).collect()),
+    }
+}
+
+/// A name for `golem new`: one plain folder name, no path.
+fn folder_name(s: &str) -> bool {
+    !s.is_empty() && !s.contains('/') && s != "." && s != ".."
+}
+
+fn positional(
+    what: &str,
+    kind: Positional,
+    a: &str,
+    cwd: &Path,
+    reach: &Reach,
+) -> Result<(), String> {
+    let at = |p: &str| {
+        let p = Path::new(p);
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            cwd.join(p)
+        }
+    };
+    match kind {
+        Positional::NewName if folder_name(a) => reach.check(&cwd.join(a), Access::Write),
+        Positional::NewName => Err(format!(
+            "プロジェクトの名前 {a} は使えません。「/」を含まない一つのフォルダ名にしてください"
+        )),
+        Positional::Path(_) if a.is_empty() => {
+            Err(messages::internal(&format!("{what} に空の引数があります")))
+        }
+        Positional::Path(access) => reach.check(&at(a), access),
+    }
+}
+
+/// Whether `args` are an argument list Aleph passes to `program` run in `cwd`: the
+/// subcommand, its options and their values, and its positional arguments, whose
+/// paths `reach` must let be read or written (docs/adr/0042, docs/adr/0190, docs/adr/0203).
+pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> {
+    let Some((sub, rest)) = args.split_first() else {
+        return Err(messages::internal(&format!(
+            "{program} のサブコマンドがありません"
+        )));
+    };
+    if program == "golem" && sub == "explain" {
+        return explain_args(rest);
+    }
+    let what = format!("{program} {sub}");
+    let Some((options, kinds)) = shape(program, sub) else {
+        return Err(messages::internal(&format!(
+            "{program} の {sub} は Aleph から使えません"
+        )));
+    };
+    let found = positionals(&what, options, rest, &[])?;
+    if found.len() != kinds.len() {
+        return Err(messages::internal(&format!(
+            "{what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
+            kinds.len(),
+            found.len()
+        )));
+    }
+    kinds
+        .iter()
+        .zip(found)
+        .try_for_each(|(&kind, a)| positional(&what, kind, a, cwd, reach))
 }
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
@@ -561,32 +706,269 @@ mod tests {
         a.iter().map(|s| s.to_string()).collect()
     }
 
+    /// The project `ws/p` with a sheet and a PDF, and the reach around it (docs/adr/0203).
+    fn tool_setup(tag: &str) -> (PathBuf, PathBuf, Reach) {
+        let (d, r) = setup(tag);
+        let cwd = d.join("ws/p");
+        std::fs::create_dir_all(cwd.join("chapters")).unwrap();
+        std::fs::write(cwd.join("a.gm"), "").unwrap();
+        std::fs::write(cwd.join("a.pdf"), "").unwrap();
+        (d, cwd, r)
+    }
+
+    fn tool_ok(program: &str, a: &[&str], cwd: &Path, r: &Reach) -> Result<(), String> {
+        allowed(program, &args(a), cwd, r)
+    }
+
     #[test]
     fn only_the_subcommands_aleph_uses_pass() {
-        for s in [
-            "build",
-            "check",
-            "fmt",
-            "lint",
-            "new",
-            "preflight",
-            "lsp",
-            "--version",
-        ] {
-            assert!(allowed("golem", &args(&[s])).is_ok(), "{s}");
+        let (_, cwd, r) = tool_setup("tool-subcommands");
+        for s in ["build", "check", "lint", "preflight"] {
+            assert!(tool_ok("golem", &[s], &cwd, &r).is_ok(), "{s}");
         }
-        assert!(allowed("shem", &args(&["render", "a.pdf"])).is_ok());
-        assert!(allowed("git", &args(&["status"])).is_err());
-        assert!(allowed("golem", &args(&["serve"])).is_err());
-        assert!(allowed("golem", &args(&[])).is_err());
-        assert!(allowed("sh", &args(&["-c"])).is_err());
+        assert!(tool_ok("git", &["status"], &cwd, &r).is_err());
+        assert!(tool_ok("golem", &["serve"], &cwd, &r).is_err());
+        assert!(tool_ok("golem", &[], &cwd, &r).is_err());
+        assert!(tool_ok("sh", &["-c"], &cwd, &r).is_err());
+    }
+
+    #[test]
+    fn adr0203_i1_every_argument_aleph_passes_is_allowed() {
+        let (d, cwd, r) = tool_setup("adr0203-i1");
+        let out = d.join("cache/pdf-1");
+        let out = out.to_str().unwrap();
+        let project = cwd.to_str().unwrap();
+        let golem: [&[&str]; 16] = [
+            &["preflight", "--format", "json"],
+            &["check", "--format", "json", "-v"],
+            &["lint", "--format", "json", "-v"],
+            // the outputs of buildArgs in app/projectbuild.test.ts
+            &[
+                "build",
+                "--format",
+                "json",
+                "--no-notices",
+                "--profile",
+                "dev",
+            ],
+            &[
+                "build",
+                "--format",
+                "json",
+                "--no-notices",
+                "--profile",
+                "prod",
+                "--target",
+                "pdf",
+                "--marks",
+                "japanese",
+            ],
+            &[
+                "build",
+                "--format",
+                "json",
+                "--no-notices",
+                "--profile",
+                "dev",
+                "--marks",
+                "western",
+            ],
+            &[
+                "build",
+                "--format",
+                "json",
+                "--no-notices",
+                "--profile",
+                "dev",
+                "--target",
+                "pdf",
+                "--marks",
+                "none",
+            ],
+            &["build", "--target", "html"],
+            &["build", "--target", "pdf"],
+            &["build", "--target", "epub"],
+            &["build", "--target", "text"],
+            &["build", "--target", "pdf-screen"],
+            &["fmt", "./a.gm"],
+            &["new", "book", "--no-fonts"],
+            &["kinsoku", project],
+            &["explain", "G01001"],
+        ];
+        for a in golem {
+            assert_eq!(tool_ok("golem", a, &cwd, &r), Ok(()), "{a:?}");
+        }
+        let shem: [&[&str]; 4] = [
+            &["render", "--dpi", "144", "./a.pdf", out],
+            &["render", "--dpi", "36", "./a.pdf", "./out"],
+            &["render", "--dpi", "1200", "./a.pdf", "./out"],
+            &["render", "--dpi", "72", "./a.pdf", out],
+        ];
+        for a in shem {
+            assert_eq!(tool_ok("shem", a, &cwd, &r), Ok(()), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn adr0203_i2_an_option_outside_the_table_is_refused() {
+        let (_, cwd, r) = tool_setup("adr0203-i2");
+        let refused: [&[&str]; 8] = [
+            &[
+                "build",
+                "--target",
+                "pdf",
+                "--check-font-licenses",
+                "--ktav",
+                "/bin/sh",
+            ],
+            &["build", "--staging-dir", "/tmp/x"],
+            &["build", "--ktav-state-dir", "/tmp/x"],
+            &["build", "--font-approval"],
+            &["preflight", "--format", "json", "--rules", "/etc/passwd"],
+            &["check", "--format=json"],
+            &["check", "--for", "json"],
+            &["lint", "-v", "--verbose"],
+        ];
+        for a in refused {
+            let e = tool_ok("golem", a, &cwd, &r).unwrap_err();
+            assert!(e.contains(crate::messages::INTERNAL_REPORT), "{a:?}: {e}");
+        }
+        let jobs = ["render", "--jobs", "4", "./a.pdf", "./out"];
+        assert!(tool_ok("shem", &jobs, &cwd, &r).is_err());
+        assert!(tool_ok("golem", &["fmt", "--check", "./a.gm"], &cwd, &r).is_err());
+        let e = tool_ok("golem", &["build", "--ktav", "/bin/sh"], &cwd, &r).unwrap_err();
+        assert!(e.contains("--ktav"), "{e}");
+    }
+
+    #[test]
+    fn adr0203_i3_a_value_outside_the_list_is_refused() {
+        let (_, cwd, r) = tool_setup("adr0203-i3");
+        let golem: [&[&str]; 6] = [
+            &["build", "--target", "exe"],
+            &["build", "--format", "human"],
+            &["build", "--profile", "release"],
+            &["build", "--marks", "both"],
+            &["build", "--target"],
+            &["check", "--format", "human"],
+        ];
+        for a in golem {
+            assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
+        }
+        for dpi in ["150.5", "0", "35", "1201", "", "+144", "0144", "1e3", "-1"] {
+            let a = ["render", "--dpi", dpi, "./a.pdf", "./out"];
+            assert!(tool_ok("shem", &a, &cwd, &r).is_err(), "{dpi}");
+        }
+    }
+
+    #[test]
+    fn adr0203_i4_an_option_given_twice_is_refused() {
+        let (_, cwd, r) = tool_setup("adr0203-i4");
+        let twice: [(&str, &[&str]); 4] = [
+            ("golem", &["build", "--target", "pdf", "--target", "html"]),
+            ("golem", &["check", "-v", "-v"]),
+            ("golem", &["new", "book", "--no-fonts", "--no-fonts"]),
+            (
+                "shem",
+                &["render", "--dpi", "72", "--dpi", "144", "./a.pdf", "./out"],
+            ),
+        ];
+        for (program, a) in twice {
+            assert!(tool_ok(program, a, &cwd, &r).is_err(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn adr0203_i5_a_wrong_number_of_positional_arguments_is_refused() {
+        let (_, cwd, r) = tool_setup("adr0203-i5");
+        let refused: [(&str, &[&str]); 9] = [
+            ("golem", &["fmt"]),
+            ("golem", &["fmt", "./a.gm", "./b.gm"]),
+            ("golem", &["new", "--no-fonts"]),
+            ("golem", &["new", "a", "b", "--no-fonts"]),
+            ("golem", &["kinsoku"]),
+            ("golem", &["build", "./a.gm"]),
+            ("golem", &["check", "./a.gm"]),
+            ("shem", &["render", "--dpi", "72", "./a.pdf"]),
+            (
+                "shem",
+                &["render", "--dpi", "72", "./a.pdf", "./out", "./more"],
+            ),
+        ];
+        for (program, a) in refused {
+            assert!(tool_ok(program, a, &cwd, &r).is_err(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn adr0203_i6_a_path_outside_the_reach_is_refused() {
+        let (d, cwd, r) = tool_setup("adr0203-i6");
+        let outside = d.join("out/x");
+        let outside = outside.to_str().unwrap();
+        let refused: [(&str, &[&str]); 6] = [
+            ("golem", &["fmt", "../../outside.gm"]),
+            ("golem", &["fmt", outside]),
+            ("golem", &["kinsoku", outside]),
+            ("golem", &["kinsoku", "/etc"]),
+            ("shem", &["render", "--dpi", "144", "./a.pdf", outside]),
+            ("shem", &["render", "--dpi", "144", "/etc/hosts", "./out"]),
+        ];
+        for (program, a) in refused {
+            assert!(tool_ok(program, a, &cwd, &r).is_err(), "{a:?}");
+        }
+        // the settings are read, never written: fmt and shem's output need writing
+        let config = d.join("cfg/config.json");
+        std::fs::write(&config, "{}").unwrap();
+        let config = config.to_str().unwrap();
+        let plugins = d.join("cfg/plugins");
+        let plugins = plugins.to_str().unwrap();
+        assert!(tool_ok("golem", &["kinsoku", config], &cwd, &r).is_ok());
+        assert!(tool_ok("golem", &["fmt", config], &cwd, &r).is_err());
+        assert!(tool_ok("shem", &["render", "./a.pdf", plugins], &cwd, &r).is_err());
+        // golem new makes its folder in a working directory it may write
+        let cfg = d.join("cfg");
+        assert!(tool_ok("golem", &["new", "book", "--no-fonts"], &cfg, &r).is_err());
+        let e = tool_ok("golem", &["fmt", outside], &cwd, &r).unwrap_err();
+        assert!(e.contains("Aleph の扱う範囲の外です"), "{e}");
+    }
+
+    #[test]
+    fn adr0203_i7_a_positional_argument_like_an_option_is_refused() {
+        let (_, cwd, r) = tool_setup("adr0203-i7");
+        let refused: [(&str, &[&str]); 5] = [
+            ("golem", &["kinsoku", "-x"]),
+            ("golem", &["fmt", "-a.gm"]),
+            ("golem", &["new", "-book", "--no-fonts"]),
+            ("shem", &["render", "--dpi", "72", "-a.pdf", "./out"]),
+            ("shem", &["render", "./a.pdf", "-out"]),
+        ];
+        for (program, a) in refused {
+            assert!(tool_ok(program, a, &cwd, &r).is_err(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn adr0203_i8_lsp_and_version_are_not_run_through_tool() {
+        let (_, cwd, r) = tool_setup("adr0203-i8");
+        assert!(tool_ok("golem", &["lsp"], &cwd, &r).is_err());
+        assert!(tool_ok("golem", &["--version"], &cwd, &r).is_err());
+        assert!(tool_ok("shem", &["--version"], &cwd, &r).is_err());
+    }
+
+    #[test]
+    fn adr0203_i9_golem_new_takes_one_plain_name() {
+        let (_, cwd, r) = tool_setup("adr0203-i9");
+        for name in ["/abs/path", "../x", "..", ".", "a/b", ""] {
+            let a = ["new", name, "--no-fonts"];
+            assert!(tool_ok("golem", &a, &cwd, &r).is_err(), "{name}");
+        }
     }
 
     #[test]
     fn adr0190_i4_golem_explain_takes_one_diagnostic_code() {
+        let (_, cwd, r) = tool_setup("adr0190-explain-ok");
         for code in ["G01001", "G99999", "myplug/foo", "my-plug_2/foo.bar-baz_1"] {
             assert!(
-                allowed("golem", &args(&["explain", code])).is_ok(),
+                tool_ok("golem", &["explain", code], &cwd, &r).is_ok(),
                 "{code}"
             );
         }
@@ -594,6 +976,7 @@ mod tests {
 
     #[test]
     fn adr0190_i4_golem_explain_refuses_anything_else() {
+        let (_, cwd, r) = tool_setup("adr0190-explain-refused");
         let refused: [&[&str]; 14] = [
             &["explain"],
             &["explain", "--help"],
@@ -611,14 +994,15 @@ mod tests {
             &["explain", "/foo"],
         ];
         for a in refused {
-            assert!(allowed("golem", &args(a)).is_err(), "{a:?}");
+            assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
         }
-        assert!(allowed("shem", &args(&["explain", "G01001"])).is_err());
+        assert!(tool_ok("shem", &["explain", "G01001"], &cwd, &r).is_err());
     }
 
     #[test]
     fn adr0090_i1_golem_kinsoku_passes() {
-        assert!(allowed("golem", &args(&["kinsoku", "/w/p"])).is_ok());
+        let (_, cwd, r) = tool_setup("adr0090-kinsoku");
+        assert!(tool_ok("golem", &["kinsoku", cwd.to_str().unwrap()], &cwd, &r).is_ok());
     }
 
     #[test]
@@ -811,8 +1195,9 @@ mod tests {
         assert_eq!(reset[key], "");
         assert_eq!(reset["golemPath"], "/golem");
         assert_eq!(reset["shemPath"], "/shem");
-        assert!(allowed("ktav", &["--version".into()]).is_err());
-        assert!(allowed("ktav", &["list".into()]).is_err());
+        let (_, cwd, r) = tool_setup("adr0153-ktav");
+        assert!(tool_ok("ktav", &["--version"], &cwd, &r).is_err());
+        assert!(tool_ok("ktav", &["list"], &cwd, &r).is_err());
     }
 
     #[test]
@@ -903,10 +1288,11 @@ mod tests {
     #[test]
     fn adr0189_i3_requests_aleph_never_makes_carry_the_url_to_report() {
         let cur = json!({});
+        let (_, cwd, r) = tool_setup("adr0189-report");
         for error in [
             revoked(&cur, "other").unwrap_err(),
-            allowed("golem", &args(&["rm"])).unwrap_err(),
-            allowed("golem", &[]).unwrap_err(),
+            tool_ok("golem", &["rm"], &cwd, &r).unwrap_err(),
+            tool_ok("golem", &[], &cwd, &r).unwrap_err(),
         ] {
             assert!(error.ends_with(crate::messages::INTERNAL_REPORT), "{error}");
             assert!(error.contains("https://github.com/tett23/aleph/issues"));
