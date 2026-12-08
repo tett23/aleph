@@ -191,6 +191,7 @@ It targets macOS on Apple Silicon first.
 ## Running
 
 Install Node.js (the latest LTS), Rust, and [Golem](https://github.com/tett23/golem) and [shem](https://github.com/tett23/shem) (or let Aleph use the copies bundled by `scripts/bundle-tools.sh`).
+`rust-toolchain.toml` at the root of the repository fixes the Rust version, and rustup installs that version with rustfmt, clippy, and the `wasm32-unknown-unknown` target.
 
 ```sh
 npm ci
@@ -202,7 +203,6 @@ When packaging Aleph for macOS on Apple Silicon, Tauri fetches and verifies ktav
 To build the app with golem, shem, llama-server, the default assistant model (Qwen3.5-4B, about 2.7 GB to download), and the Golem manual inside it:
 
 ```sh
-rustup target add wasm32-unknown-unknown
 sh scripts/bundle-tools.sh
 npx tauri build
 ```
@@ -231,8 +231,8 @@ git config core.hooksPath .githooks
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made.
 
-To try the Canvas editor in a disposable development profile, install the Rust
-`wasm32-unknown-unknown` target and put `golem` on PATH, then run
+To try the Canvas editor in a disposable development profile, put `golem` on
+PATH, then run
 `sh scripts/dev-canvas.sh`. Set `ALEPH_CANVAS_BENCHMARK=1` to compare first-edit
 latency with the current editor in both writing directions.
 

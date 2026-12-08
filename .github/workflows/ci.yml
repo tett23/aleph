@@ -23,7 +23,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: tett23/adr-guard@v0.13.1
+      - uses: tett23/adr-guard@ab55769152ed0f8a3465ee3435a2df43ab9d067f # v0.13.1
         with:
           base: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           head: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
@@ -50,14 +50,28 @@ jobs:
       # The check of docs-only changes runs on every change too (docs/adr/0080)
       - name: Tests of the docs-only check
         run: sh scripts/test-docs-only.sh
+      # The workflows pin their actions and Rust, and read the checks from the
+      # base commit (docs/adr/0207)
+      - name: Tests of the shape of the workflows
+        run: sh scripts/test-ci-workflows.sh
+      # The check itself comes from the base commit, so a pull request cannot
+      # change how it is checked (docs/adr/0207). A base without the script
+      # fails the job.
       - name: Check the translations of the commits
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: sh scripts/check-translations.sh range "$BASE_SHA" "$HEAD_SHA"
+        run: |
+          case "$BASE_SHA" in ''|*[!0]*) ;; *) BASE_SHA= ;; esac
+          if [ -z "$BASE_SHA" ]; then echo "no base commit to read the check from"; exit 1; fi
+          check=$(mktemp)
+          git show "$BASE_SHA:scripts/check-translations.sh" > "$check"
+          sh "$check" range "$BASE_SHA" "$HEAD_SHA"
 
   # Whether the change touches documentation only (docs/adr/0080). A diff that
-  # cannot be made counts as not docs only, so the app is checked.
+  # cannot be made counts as not docs only, so the app is checked. The check
+  # comes from the base commit (docs/adr/0207); a base without it counts as
+  # not docs only too.
   changes:
     runs-on: ubuntu-24.04
     outputs:
@@ -78,7 +92,12 @@ jobs:
           case "$BASE_SHA" in ''|*[!0]*) ;; *) BASE_SHA= ;; esac
           if [ "$EVENT" = pull_request ]; then range="$BASE_SHA...$HEAD_SHA"; else range="$BASE_SHA..$HEAD_SHA"; fi
           if [ -n "$BASE_SHA" ] && files=$(git diff --name-only "$range"); then
-            only=$(printf '%s\n' "$files" | sh scripts/docs-only.sh)
+            check=$(mktemp)
+            if git show "$BASE_SHA:scripts/docs-only.sh" > "$check" 2>/dev/null; then
+              only=$(printf '%s\n' "$files" | sh "$check")
+            else
+              only=false
+            fi
           else
             only=false
           fi
@@ -127,12 +146,14 @@ jobs:
           files=$(find . -name '*.test.ts' -not -path './node_modules/*' | sort)
           if [ -z "$files" ]; then echo "no tests yet"; exit 0; fi
           node --test $files
+      # rust-toolchain.toml gives the version, components and target
+      # (docs/adr/0207). rustup reads the file in `toolchain install` from 1.28.
       - name: Install Rust
         if: steps.app.outputs.dir != ''
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
-          rustup target add wasm32-unknown-unknown
+          rustup self update
+          rustup toolchain install
+          rustc --version
       - name: Build the frontend
         if: steps.app.outputs.dir != ''
         working-directory: ${{ steps.app.outputs.dir }}
