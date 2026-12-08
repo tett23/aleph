@@ -1,8 +1,7 @@
 // A PDF drawn with shem, without the main window's context: what the main window's PDF tab and a sheet window's
 // PDF (docs/adr/0196) both draw from the file, the folder shem runs in and the dpi setting.
 import { api } from "../api.ts";
-import { argPath } from "../path.ts";
-import { autoDpi } from "./pages.ts";
+import { autoDpi, renderArgs } from "./pages.ts";
 import { fileUrl, renderHint, renderPageImages } from "./render.ts";
 
 /** The pages of a PDF as PNG files drawn by shem. */
@@ -15,7 +14,7 @@ const out = (o: { stdout: string; stderr: string }) => (o.stderr || o.stdout).tr
 export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, slot?: number): Promise<Rasterized> => {
   const name = slot === undefined ? `pdf-${hash(pdf)}-${dpi}` : `pages-${hash(cwd)}-${slot}`;
   const dir = await api.tempDir(name);
-  const o = await api.tool("shem", cwd, ["render", "--dpi", String(dpi), argPath(pdf), argPath(dir)]);
+  const o = await api.tool("shem", cwd, renderArgs(pdf, dir, dpi));
   const pngs = o.code === 0 ? (await api.listDir(dir)).filter((p) => p.endsWith(".png")).sort() : [];
   return { pdf, pngs, dpi, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "shem render に失敗しました" };
 };

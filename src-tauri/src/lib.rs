@@ -2379,8 +2379,10 @@ async fn tool(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R
 }
 
 fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<process::Out> {
-    guard::allowed(&name, &args)?;
-    may(&app, &cwd, RD)?;
+    // every argument, and the paths in them, against the reach (docs/adr/0203)
+    let reach = reach(&app)?;
+    guard::allowed(&name, &args, Path::new(&cwd), &reach)?;
+    reach.check(Path::new(&cwd), RD)?;
     process::run(&tool_path(&app, &name)?, Path::new(&cwd), &args)
 }
 
