@@ -9,6 +9,16 @@ test("HTML renderer escapes parsed content and blocks dangerous links", async ()
   assert.equal(await markdownHtmlBlocks([{ t: "heading", level: 1, c: [{ t: "text", v: "a <b>" }] }]), "<h1>a &lt;b&gt;</h1>");
 });
 
+test("ADR 0208 I8: links that hrefOk refuses become #", () => {
+  const link = (href: string) => inlineHtml([{ t: "link", href, c: [{ t: "text", v: "x" }] }]);
+  assert.equal(link("java\tscript:alert(1)"), '<a href="#">x</a>');
+  assert.equal(link("\x01javascript:1"), '<a href="#">x</a>');
+  assert.equal(link("mailto:a@e"), '<a href="#">x</a>');
+  assert.equal(link("https://e/"), '<a href="https://e/">x</a>');
+  assert.equal(link("#a"), '<a href="#a">x</a>');
+  assert.equal(link("other.md"), '<a href="other.md">x</a>');
+});
+
 test("nested lists and line break options retain their rendering", async () => {
   const list: Block = { t: "list", items: [
     { depth: 0, ordered: false, c: [{ t: "text", v: "a" }] },

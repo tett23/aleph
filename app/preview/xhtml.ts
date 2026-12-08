@@ -35,7 +35,8 @@ const squeeze = (v: string) => v.replace(/[\x00-\x20\x7f]/g, "");
 const scheme = (v: string) => /^([a-z][a-z0-9+.-]*):/i.exec(squeeze(v))?.[1].toLowerCase() ?? null;
 const relative = (v: string) => scheme(v) === null && !squeeze(v).startsWith("//") && !squeeze(v).startsWith("/");
 
-const hrefOk = (v: string) => {
+/** A link Aleph keeps: `#…`, a relative path, http or https (also Markdown's links, docs/adr/0208). */
+export const hrefOk = (v: string) => {
   const s = scheme(v);
   return squeeze(v).startsWith("#") || relative(v) || s === "http" || s === "https";
 };
@@ -70,4 +71,50 @@ export const sanitize = (nodes: XNode[], place: Place): ChapterBody => {
     return VOID.has(tag) ? open : `${open}${inner()}</${tag}>`;
   };
   return { html: nodes.map(walk).join("").trim(), images };
+};
+
+/** The absolute path with `.` and `..` resolved, when it stays under `root`. */
+const under = (root: string, p: string): string | null => {
+  const base = root.replace(/\/+$/, "");
+  if (!base.startsWith("/") || !p.startsWith("/")) return null;
+  const out: string[] = [];
+  for (const part of p.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part !== "..") out.push(part);
+    else if (!out.length) return null;
+    else out.pop();
+  }
+  const r = `/${out.join("/")}`;
+  return r.startsWith(`${base}/`) ? r : null;
+};
+
+/**
+ * The HTML another window sent, checked again before it is drawn (docs/adr/0208): only the
+ * shape `sanitize` gives, with images read from `data-src` under the window's workspace.
+ */
+export const resanitize = (nodes: XNode[], workspace: string): string => {
+  const walk = (n: XNode): string => {
+    if (n.kind === "text") return esc(n.text);
+    const tag = n.tag.toLowerCase();
+    if (DROPPED.has(tag)) return "";
+    const inner = () => n.children.map(walk).join("");
+    if (!KEPT.has(tag)) return inner();
+    const attrs: string[] = [];
+    const get = (name: string) => n.attrs.find(([k]) => k.toLowerCase() === name)?.[1];
+    for (const [k, v] of n.attrs) {
+      const name = k.toLowerCase();
+      if (ATTRS.has(name)) attrs.push(`${name}="${esc(v)}"`);
+      else if (name === "data-epub-type") attrs.push(`data-epub-type="${esc(v)}"`);
+      else if (name === "href" && tag === "a" && hrefOk(v)) attrs.push(`href="${esc(v.trim())}"`);
+      else if (name === "open" && tag === "details") attrs.push(`open=""`);
+    }
+    if (tag === "img") {
+      const p = under(workspace, get("data-src") ?? "");
+      if (!p) return `<span class="img-alt">${esc(get("alt") ?? "")}</span>`;
+      attrs.push(`data-src="${esc(p)}"`);
+    }
+    const open = `<${tag}${attrs.map((a) => ` ${a}`).join("")}>`;
+    return VOID.has(tag) ? open : `${open}${inner()}</${tag}>`;
+  };
+  return nodes.map(walk).join("").trim();
 };

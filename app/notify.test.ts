@@ -364,3 +364,19 @@ test("ADR 0185 I4: a silent notification goes into the history only, never on th
   assert.deepEqual(n.history().map((x) => [x.message, x.level, x.live]), [["nested", "warning", false]]);
   assert.equal(n.unseen().count, 1);
 });
+
+test("ADR 0208 I3: events with a level not one of the three, or an id not a non-negative integer, add nothing", () => {
+  const n = createNotifications(fakeClock().clock);
+  const event = { type: "added", origin: "plot:a", id: 3, message: "m", level: "error", sticky: true } as const;
+  const bad: unknown[] = [
+    { ...event, level: "info x" }, { ...event, level: 1 }, { ...event, id: "1" }, { ...event, id: -1 }, { ...event, id: 1.5 },
+    { ...event, message: 3 }, null, "added", { ...event, type: "other" },
+  ];
+  for (const b of bad) n.receive(b as Parameters<typeof n.receive>[0]);
+  assert.equal(n.history().length, 0);
+  assert.deepEqual(n.unseen(), { count: 0, error: false });
+  n.receive({ type: "acknowledged", origin: "plot:a", ids: ["x", -1] } as unknown as Parameters<typeof n.receive>[0]);
+  n.receive(event);
+  assert.deepEqual(n.history().map((x) => [x.message, x.level]), [["m", "error"]]);
+  assert.deepEqual(n.unseen(), { count: 1, error: true });
+});

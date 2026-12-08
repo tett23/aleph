@@ -6,6 +6,7 @@ import { icon } from "../icons.ts";
 import { basename } from "../path.ts";
 import { allDocs, focused, shownDoc } from "../store.ts";
 import { golem } from "../tools.ts";
+import { diagItemHtml } from "./item.ts";
 import { parseDiagnostics, sortDiagnostics, statusOf, type Diagnostic, type Result } from "./parse.ts";
 
 export type Kind = "check" | "lint" | "preflight";
@@ -39,20 +40,6 @@ export const runDiag = async (ctx: Ctx, project: string, kind: Kind) => {
   return done.result;
 };
 
-const SEV: Record<Diagnostic["severity"], [string, string]> = {
-  error: ["circle-x", "エラー"],
-  warning: ["triangle-alert", "警告"],
-  notice: ["info", "notice"],
-  info: ["info", "info"],
-};
-
-const itemHtml = (d: Diagnostic, i: number) =>
-  `<div class="dgi ${d.severity}" data-i="${i}" title="${esc(SEV[d.severity]?.[1] ?? d.severity)}">${icon(SEV[d.severity]?.[0] ?? "info", 13)}<div class="dgb"><div>${esc(d.message)}</div><small>${esc(d.code)}${
-    d.span ? ` · ${d.span.line} 行 ${d.span.column} 列` : ""
-  }${d.facts && Object.keys(d.facts).length ? ` · ${Object.entries(d.facts).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join("、")}` : ""}</small>${(d.related ?? [])
-    .map((r) => `<small class="rel">${esc(r.message ?? "")}${r.span ? `（${esc(r.span.file)} ${r.span.line} 行）` : ""}</small>`)
-    .join("")}</div></div>`;
-
 const drawPanel = (el: HTMLElement, ctx: Ctx) => {
   const project = shown.project ?? focused(ctx.store.get())?.project ?? ctx.projects[0] ?? null;
   shown.project = project;
@@ -69,7 +56,7 @@ const drawPanel = (el: HTMLElement, ctx: Ctx) => {
       r?.result.raw
         ? `<div class="sec"><pre class="error">${esc(r.result.raw)}</pre></div>`
         : files
-            .map((f) => `<div class="sec"><h5>${esc(f || "（位置のない診断）")}</h5>${items.map((d, i) => ((d.span?.file ?? "") === f ? itemHtml(d, i) : "")).join("")}</div>`)
+            .map((f) => `<div class="sec"><h5>${esc(f || "（位置のない診断）")}</h5>${items.map((d, i) => ((d.span?.file ?? "") === f ? diagItemHtml(d, i, icon) : "")).join("")}</div>`)
             .join("")
     }</div>`;
   el.onchange = (e) => {

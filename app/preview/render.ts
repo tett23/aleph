@@ -3,7 +3,6 @@
 // pane, never onto the pane itself, so its class and scrolling stay.
 import { api } from "../api.ts";
 import { esc } from "../esc.ts";
-import { gmBlocks } from "../gm.ts";
 import { icon } from "../icons.ts";
 import { markdownHtml } from "../md.ts";
 import { ext } from "../path.ts";
@@ -11,6 +10,8 @@ import { uiState } from "../uistate.ts";
 import { stripRemoteImages } from "./svgimages.ts";
 import { createPageLoader, estimateVisible } from "./page-loader.ts";
 import { createPreviewUpdates, limitPosition, positionOf, type PreviewTarget } from "./update.ts";
+
+export { plainHtml } from "./plain.ts";
 
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", pdf: "application/pdf" };
 
@@ -26,18 +27,6 @@ export const surface = (pane: HTMLElement): HTMLElement => {
   pane.replaceChildren(el);
   return el;
 };
-
-/** The text without commands and expressions, when Golem's HTML is not there yet. */
-export const plainHtml = (src: string) =>
-  gmBlocks(src)
-    .map((b) =>
-      b.kind === "h"
-        ? `<h${Math.min(6, b.level)}>${esc(b.text)}</h${Math.min(6, b.level)}>`
-        : b.kind === "p"
-          ? `<p>${esc(b.text)}</p>`
-          : `<div class="plain-break">改ページ</div>`,
-    )
-    .join("");
 
 export type PlainSection = { title: string; html: string };
 

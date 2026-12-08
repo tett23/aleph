@@ -82,7 +82,7 @@ const time = (at: number) => new Date(at).toLocaleTimeString("ja-JP", { hour: "2
 
 /** A row of the history: still on the screen and sticky, it has the notification's buttons. */
 const noteRow = (n: Note) =>
-  `<div class="nr lv-${n.level}">${icon(LEVEL_ICON[n.level], 13)}<span class="tm">${time(n.at)}</span><div class="msg">${esc(n.message)}${n.repeats > 1 ? `<span class="rep">×${n.repeats}</span>` : ""}${
+  `<div class="nr lv-${esc(n.level)}">${icon(LEVEL_ICON[n.level], 13)}<span class="tm">${time(n.at)}</span><div class="msg">${esc(n.message)}${n.repeats > 1 ? `<span class="rep">×${n.repeats}</span>` : ""}${
     n.live && n.actions.length ? `<div class="btns">${n.actions.map((a, i) => `<span class="btn${a.primary ? " pri" : ""}" data-nid="${n.id}" data-na="${i}">${esc(a.label)}</span>`).join("")}</div>` : ""
   }</div></div>`;
 

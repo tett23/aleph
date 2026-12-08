@@ -22,17 +22,24 @@ export const linkAction = (href: string | null, wikilink: boolean): LinkAction =
   return /^https?:\/\//i.test(h) ? { kind: "browser", url: href.trim() } : { kind: "none" };
 };
 
+/** A link in HTML or SVG: an SVG `<a>` may carry only `xlink:href`, in the XLink namespace (docs/adr/0208). */
+export const LINK = "a[href], a[*|href], a.wikilink";
+const XLINK = "http://www.w3.org/1999/xlink";
+
+/** The link's href; without one in no namespace, the XLink one. */
+export const hrefOf = (a: Element): string | null => a.getAttribute("href") ?? a.getAttributeNS(XLINK, "href");
+
 /** Catches the clicks on links in every window, and window.open. */
 export const guardLinks = (open: (url: string) => Promise<void>, confirm: (title: string, ok: string) => Promise<boolean>) => {
   window.open = () => null;
   document.addEventListener("auxclick", (e) => {
-    if ((e.target as HTMLElement).closest?.("a[href]")) e.preventDefault();
+    if ((e.target as Element).closest?.(LINK)) e.preventDefault();
   });
   document.addEventListener("click", (e) => {
-    const a = (e.target as HTMLElement).closest?.<HTMLAnchorElement>("a[href], a.wikilink");
+    const a = (e.target as Element).closest?.(LINK);
     if (!a) return;
     e.preventDefault();
-    const act = linkAction(a.getAttribute("href"), a.classList.contains("wikilink"));
+    const act = linkAction(hrefOf(a), a.classList.contains("wikilink"));
     if (act.kind === "jump") {
       const scope = a.closest(".pview") ?? document;
       const to = [...scope.querySelectorAll<HTMLElement>("[id]")].find((el) => el.id === act.id);

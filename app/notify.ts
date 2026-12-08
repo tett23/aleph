@@ -42,6 +42,27 @@ type Added = NotificationIdentity & {
 export type NotificationEvent = Added | (NotificationIdentity & { type: "acknowledged"; ids: readonly number[] });
 type Forwarding = NotificationIdentity & { send: (event: NotificationEvent) => void };
 
+const LEVELS: readonly Level[] = ["info", "warning", "error"];
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+
+/**
+ * An event from another window in the shape of its type, or null (docs/adr/0208): an added one
+ * needs one of the three levels and a non-negative integer id, which keys the duplicates.
+ */
+export const validEvent = (v: unknown): NotificationEvent | null => {
+  if (typeof v !== "object" || v === null) return null;
+  const e = v as Record<string, unknown>;
+  if (typeof e.origin !== "string") return null;
+  if (e.type === "acknowledged")
+    return Array.isArray(e.ids) ? { type: "acknowledged", origin: e.origin, ids: e.ids.filter(isCount) } : null;
+  if (e.type !== "added" || !isCount(e.id) || !LEVELS.includes(e.level as Level) || typeof e.message !== "string") return null;
+  return {
+    type: "added", origin: e.origin, id: e.id, message: e.message, level: e.level as Level, sticky: e.sticky === true,
+    ...(typeof e.key === "string" ? { key: e.key } : {}),
+    ...(typeof e.at === "number" && Number.isFinite(e.at) ? { at: e.at } : {}),
+  };
+};
+
 export const TIMEOUT = 5000;
 export const MAX_SHOWN = 4;
 export const HISTORY_MAX = 500;
@@ -176,7 +197,9 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
     return n;
   };
 
-  const receive = (event: NotificationEvent) => {
+  const receive = (payload: NotificationEvent) => {
+    const event = validEvent(payload);
+    if (!event) return;
     let ids = received.get(event.origin);
     if (!ids) {
       ids = new Map();

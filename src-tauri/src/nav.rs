@@ -1,7 +1,8 @@
 //! Where windows may go and what opens in the browser (docs/adr/0044).
 
 /// Whether a window may navigate to `url`: the app's own pages (and the dev
-/// server while developing), and the blob and about pages they make.
+/// server while developing), and the srcdoc frames they make; blob URLs are
+/// refused (docs/adr/0208).
 pub fn navigation_allowed(url: &str, dev: Option<&str>) -> bool {
     let own = ["tauri://localhost", "http://tauri.localhost"];
     let under = |base: &str, u: &str| {
@@ -10,7 +11,6 @@ pub fn navigation_allowed(url: &str, dev: Option<&str>) -> bool {
     };
     own.iter().any(|b| under(b, url))
         || dev.is_some_and(|d| under(d, url))
-        || url.starts_with("blob:")
         || matches!(url, "about:blank" | "about:srcdoc")
 }
 
@@ -33,6 +33,22 @@ mod tests {
     }
 
     #[test]
+    fn adr0208_i9_refuses_blob_urls_and_keeps_srcdoc_and_the_apps_pages() {
+        let dev = Some("http://localhost:1420");
+        for blob in [
+            "blob:tauri://localhost/1234",
+            "blob:http://tauri.localhost/1234",
+            "blob:http://localhost:1420/1234",
+            "blob:null/1234",
+        ] {
+            assert!(!navigation_allowed(blob, dev), "{blob}");
+        }
+        assert!(navigation_allowed("about:srcdoc", None));
+        assert!(navigation_allowed("tauri://localhost/index.html", None));
+        assert!(navigation_allowed("http://localhost:1420/index.html", dev));
+    }
+
+    #[test]
     fn only_the_apps_pages_and_the_dev_server_are_allowed() {
         let dev = Some("http://localhost:1420");
         assert!(navigation_allowed("tauri://localhost", None));
@@ -41,7 +57,7 @@ mod tests {
             None
         ));
         assert!(navigation_allowed("http://localhost:1420/index.html", dev));
-        assert!(navigation_allowed("blob:tauri://localhost/1234", None));
+        assert!(!navigation_allowed("blob:tauri://localhost/1234", None));
         assert!(
             !navigation_allowed("http://localhost:1420/", None),
             "no dev server in a build"

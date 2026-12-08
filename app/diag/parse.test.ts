@@ -43,3 +43,38 @@ test("the status bar's colour and count: info is not counted", () => {
   assert.deepEqual(statusOf({ items: [], raw: "golem: not found" }), { cls: "ng", count: 0 });
   assert.deepEqual(statusOf(null), { cls: "", count: 0 });
 });
+
+const one = (x: unknown) => parseDiagnostics(JSON.stringify([x])).items;
+const base = { code: "G0", severity: "error", message: "m", span: { file: "a.gm", line: 3, column: 4 } };
+
+test("ADR 0208 I1: an empty array gives no diagnostics", () => {
+  assert.deepEqual(parseDiagnostics("[]"), { items: [], raw: null });
+});
+
+test("ADR 0208 I1: a severity that is not one of the four becomes info", () => {
+  assert.equal(one({ ...base, severity: 'x" onmouseover="y' })[0].severity, "info");
+  assert.equal(one({ ...base, severity: 3 })[0].severity, "info");
+  for (const s of ["error", "warning", "notice", "info"]) assert.equal(one({ ...base, severity: s })[0].severity, s);
+});
+
+test("ADR 0208 I1: a span without non-negative integer line and column, or a string file, is removed", () => {
+  assert.equal(one({ ...base, span: { file: "a.gm", line: "<b>1</b>", column: 1 } })[0].span, undefined);
+  assert.equal(one({ ...base, span: { file: "a.gm", line: -1, column: 1 } })[0].span, undefined);
+  assert.equal(one({ ...base, span: { file: "a.gm", line: 1.5, column: 1 } })[0].span, undefined);
+  assert.equal(one({ ...base, span: { file: 1, line: 1, column: 1 } })[0].span, undefined);
+  assert.equal(one({ ...base, span: "a.gm" })[0].span, undefined);
+  assert.deepEqual(one({ ...base, span: { file: "a.gm", line: 0, column: 0, start: 2, end: 5 } })[0].span, { file: "a.gm", line: 0, column: 0, start: 2, end: 5 });
+  assert.deepEqual(one({ ...base, related: [{ message: "r", span: { file: "b.gm", line: "x", column: 1 } }] })[0].related, [{ message: "r" }]);
+});
+
+test("ADR 0208 I1: facts keep only string values, related messages only strings, code and message become strings", () => {
+  const [d] = one({ ...base, code: 7, message: null, facts: { a: 3, b: "ok", c: null }, related: [{ message: null, span: { file: "b.gm", line: 2, column: 1 } }, "x"] });
+  assert.equal(d.code, "7");
+  assert.equal(d.message, "null");
+  assert.deepEqual(d.facts, { b: "ok" });
+  assert.deepEqual(d.related, [{ span: { file: "b.gm", line: 2, column: 1 } }]);
+});
+
+test("ADR 0208 I1: elements that are not objects are dropped", () => {
+  assert.deepEqual(parseDiagnostics(JSON.stringify([1, "x", null, [base], base])).items.map((x) => x.code), ["G0"]);
+});

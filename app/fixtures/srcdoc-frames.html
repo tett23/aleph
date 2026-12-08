@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- The app's CSP with frame-src 'none' (docs/adr/0208). script-src takes 'unsafe-inline' in place of
+     the app's hashes, because the probe inlines this page's module; frame-src is what is checked. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>srcdoc frames under frame-src 'none'</title>
+<div id="plugin"></div>
+<div id="error" style="width: 300px; height: 120px"></div>
+<div id="diff" style="width: 300px; height: 120px"></div>
+<div id="twins"></div>
+<pre id="result"></pre>
+<script>
+  window.addEventListener("error", ({ message }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: message }));
+  });
+  window.addEventListener("unhandledrejection", ({ reason }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: String(reason) }));
+  });
+</script>
+<script type="module" src="./srcdoc-frames.ts"></script>
