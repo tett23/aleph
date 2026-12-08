@@ -1,6 +1,6 @@
 # ADR 0172: ライブラリの取り込み失敗をトーストで知らせる
 
-Status: accepted
+Status: superseded [{"part":"テスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
 
 ## 文脈
 

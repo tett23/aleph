@@ -1,6 +1,6 @@
 # ADR 0160: Sofel を同梱して設定から管理する
 
-Status: accepted
+Status: superseded [{"part":"実装すること","by":["docs/adr/0206-pin-bundled-tools-by-sha256.md"],"kind":"supplement"}]
 
 ## 文脈
 

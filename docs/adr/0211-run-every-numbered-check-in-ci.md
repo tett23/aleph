@@ -1,6 +1,6 @@
 # ADR 0211: 番号の付いた確かめをすべて CI で動かす
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

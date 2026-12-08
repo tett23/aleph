@@ -1,6 +1,6 @@
 # ADR 0213: ロードマップ、仕様書、予算の一覧の食い違いを直す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

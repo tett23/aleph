@@ -1,6 +1,6 @@
 # ADR 0163: ファイルツリーから共有ライブラリへコピーする
 
-Status: accepted
+Status: superseded [{"part":"受けいれ条件とテスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0008: Golem と shem の呼び出し
 
-Status: accepted
+Status: superseded [{"part":"実装すること","by":["docs/adr/0206-pin-bundled-tools-by-sha256.md"],"kind":"supplement"}]
 
 ## 文脈
 

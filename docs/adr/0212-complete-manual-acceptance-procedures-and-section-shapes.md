@@ -1,6 +1,6 @@
 # ADR 0212: 手の受けいれ条件の手順と ADR の節の形を補い、確かめ残しを終える
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

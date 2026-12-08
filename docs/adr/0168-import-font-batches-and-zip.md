@@ -1,6 +1,6 @@
 # ADR 0168: フォントを複数ファイルと ZIP から取り込む
 
-Status: accepted
+Status: superseded [{"part":"受けいれ条件とテスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
 
 ## 文脈
 

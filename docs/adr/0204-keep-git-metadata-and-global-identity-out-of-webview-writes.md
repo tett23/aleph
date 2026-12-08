@@ -1,6 +1,6 @@
 # ADR 0204: webview から `.git` の中とグローバルの Git の名前を黙って書かせない
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

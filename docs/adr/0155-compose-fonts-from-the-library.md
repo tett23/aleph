@@ -1,6 +1,6 @@
 # ADR 0155: ライブラリで ktav の合成フォントを作る
 
-Status: accepted
+Status: superseded [{"part":"テスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0209: 不変条件の番号とテストの名前を共通の決まりの形にそろえる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

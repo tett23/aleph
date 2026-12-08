@@ -1,6 +1,6 @@
 # ADR 0210: テストの無い不変条件にテストを足す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

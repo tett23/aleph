@@ -1,6 +1,6 @@
 # ADR 0208: 2026-12-07 の監査が見つけた HTML の差し込みの穴をふさぐ
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

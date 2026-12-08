@@ -1,6 +1,6 @@
 # ADR 0125: プロジェクト内のフォントを見本パネルで比べる
 
-Status: superseded [{"part":"見本文の反映先とプロジェクト切り替え時の初期化","by":["docs/adr/0127-font-specimen-editor-tabs.md"]},{"part":"フォント見本の描画先と読み込み時期","by":["docs/adr/0127-font-specimen-editor-tabs.md"]}]
+Status: superseded [{"part":"見本文の反映先とプロジェクト切り替え時の初期化","by":["docs/adr/0127-font-specimen-editor-tabs.md"]},{"part":"フォント見本の描画先と読み込み時期","by":["docs/adr/0127-font-specimen-editor-tabs.md"]},{"part":"不変条件","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
 
 ## 文脈
 

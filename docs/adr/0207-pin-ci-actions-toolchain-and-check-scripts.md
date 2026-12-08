@@ -1,6 +1,6 @@
 # ADR 0207: CI の adr-guard と Rust を固定し、判定のスクリプトをベースの側から読む
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

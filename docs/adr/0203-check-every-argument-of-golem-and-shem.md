@@ -1,6 +1,6 @@
 # ADR 0203: golem と shem に渡す引数を、Aleph が使う形だけに限る
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

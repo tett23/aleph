@@ -1,6 +1,6 @@
 # ADR 0076: adr-guard を v0.13.1 に上げ、ADR のステータスの行を新形式に移す
 
-Status: accepted
+Status: superseded [{"part":"実装すること の adr ジョブの action の参照","by":["docs/adr/0207-pin-ci-actions-toolchain-and-check-scripts.md"],"kind":"replace"}]
 
 ## 文脈
 

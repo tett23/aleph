@@ -1,6 +1,6 @@
 # ADR 0115: タブを隔離し、Rust のコマンドを権限で制限する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"Rust のコマンドと権限","by":["docs/adr/0205-limit-app-commands-per-window.md"],"kind":"supplement"}]
 
 ## 文脈
 
