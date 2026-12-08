@@ -1,6 +1,6 @@
 # ADR 0216: 横書きの変換中の行を Canvas の行と同じ高さに描く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
