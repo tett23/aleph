@@ -19,7 +19,7 @@ const sel = (from: number, to = from) => ({ from, to });
 
 // ---- I1: the selected word is wrapped, the rest unchanged, special characters escaped
 
-test("ADR 0191 I1: the selected 五月雨 with the reading さみだれ becomes [ruby さみだれ: 五月雨]", () => {
+test("ADR 0191 I1, ADR 0131 I2: the selected 五月雨 with the reading さみだれ becomes [ruby さみだれ: 五月雨]", () => {
   const text = "雨の名は五月雨という。";
   const e = rubyEdit(text, sel(4, 7), "さみだれ");
   assert.equal(run(text, e), "雨の名は[ruby さみだれ: 五月雨]という。");

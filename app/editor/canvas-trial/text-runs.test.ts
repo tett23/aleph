@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTextRuns } from "./text-runs.ts";
 
-test("loaded font invalidates cached glyph widths for the same font string", () => {
+test("ADR 0148 I3: loaded font invalidates cached glyph widths for the same font string", () => {
   let width = 8;
   let measured = 0;
   const canvas = {

@@ -24,7 +24,7 @@ test("ADR 0198 I1, I8: a face with neither features nor axes says so", () => {
   assert.deepEqual(inspectReasons(face), ["このフェイスには OpenType の機能も可変軸もありません"]);
 });
 
-test("ADR 0198 I1: features join GSUB and GPOS, once each, sorted, with required ones and without null tags", () => {
+test("ADR 0198 I1, ADR 0169 I1: features join GSUB and GPOS, once each, sorted, with required ones and without null tags", () => {
   const face = inspected({
     gsub: table("present", ["liga", null, "kern", "calt"], {required: "rqd1"}),
     gpos: table("present", ["kern", "mark"]),
@@ -62,14 +62,14 @@ test("features carry Aleph's names, style sets and character variants by number"
   assert.equal(featureLabel("zzzz"), "zzzz");
 });
 
-test("ADR 0198 I2: only features off the default go to --features, in list order", () => {
+test("ADR 0198 I2, ADR 0169 I2: only features off the default go to --features, in list order", () => {
   const tags = ["kern", "liga", "ss01"];
   assert.equal(featuresArgument(tags, new Map()), undefined);
   assert.equal(featuresArgument(tags, new Map([["liga", "default"]])), undefined);
   assert.equal(featuresArgument(tags, new Map([["ss01", "on"], ["liga", "off"]])), "-liga,ss01");
 });
 
-test("ADR 0198 I3: axis input rounds to two places, clamps to the range, and keeps the last value for non-numbers", () => {
+test("ADR 0198 I3, ADR 0169 I4: axis input rounds to two places, clamps to the range, and keeps the last value for non-numbers", () => {
   const wght = axis("wght", 100, 400, 900);
   assert.equal(axisValue(wght, "1200", 400), 900);
   assert.equal(axisValue(wght, "50", 400), 100);
@@ -90,7 +90,7 @@ const loadedControls = async (face: Record<string, unknown>) => {
   return controls;
 };
 
-test("ADR 0198 I2, I3, I9: the request follows the choices, and restoring the defaults drops both lists", async () => {
+test("ADR 0198 I2, I3, I9, ADR 0169 I2: the request follows the choices, and restoring the defaults drops both lists", async () => {
   const controls = await loadedControls({
     axes: [axis("wght", 100, 400, 900), axis("opsz", 8, 12, 144)],
     gsub: table("present", ["liga", "ss01"]),
@@ -176,7 +176,7 @@ test("ADR 0198 I7, I8: a failed inspect shows its reason and leaves the text, re
   assert.match(typeControlsMarkup(false, controls), /見本を取得すると、機能と可変軸を指定できます/);
 });
 
-test("ADR 0198 I8: the fold lists features with names and axes with their range", async () => {
+test("ADR 0198 I8, ADR 0169 I1: the fold lists features with names and axes with their range", async () => {
   const controls = await loadedControls({axes: [axis("wght", 100, 400, 900), axis("XHGT", 0, 0, 100)], gsub: table("present", ["liga", "ss02"], {complete: false})});
   const markup = typeControlsMarkup(true, controls);
   assert.match(markup, /機能の一覧は途中までです/);
