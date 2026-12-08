@@ -1,0 +1,243 @@
+# The application commands each kind of window may call (docs/adr/0205).
+#
+# Every set allows open_url, webview_crashed, paste_text and copy_text, which
+# app/main.ts calls in every window before it reads `?view=`. Each capability
+# in ../capabilities/ gives one of these sets to one kind of window.
+# tab_ipc_open, tab_ipc_grant, tab_ipc_read_text, tab_ipc_close,
+# assistant_local_ask, assistant_local_count and assistant_local_template_count
+# are in no set, because nothing in app/ calls them.
+
+[[set]]
+identifier = "window-main"
+description = "The main window (main): every application command but the seven that nothing calls."
+permissions = [
+  "allow-open-url",
+  "allow-webview-crashed",
+  "allow-paste-text",
+  "allow-copy-text",
+  "allow-watch-roots",
+  "allow-reveal-path",
+  "allow-export-chapters",
+  "allow-zip-entries",
+  "allow-zip-folder",
+  "allow-copy-files",
+  "allow-open-pdf",
+  "allow-pasteboard-state",
+  "allow-paste-files",
+  "allow-drag-out",
+  "allow-plugin-session-open",
+  "allow-plugin-session-close",
+  "allow-plugin-sheet-access",
+  "allow-plugin-sheet-use",
+  "allow-plugin-approval-prompt",
+  "allow-plugin-approval-reply",
+  "allow-plugin-approval-list",
+  "allow-plugin-approval-forget",
+  "allow-debug-build",
+  "allow-config-load",
+  "allow-config-save",
+  "allow-list-tree",
+  "allow-project-font-specimens",
+  "allow-library-inventory",
+  "allow-library-needs-shared-folder",
+  "allow-library-prepare-template-workspace",
+  "allow-library-register-template",
+  "allow-library-create-from-template",
+  "allow-library-add-golem-wasm",
+  "allow-library-ktav-search",
+  "allow-library-ktav-family-name",
+  "allow-library-ktav-catalog-update",
+  "allow-library-ktav-copy",
+  "allow-library-ktav-specimen",
+  "allow-library-ktav-inspect",
+  "allow-library-ktav-specimen-cache-size",
+  "allow-library-ktav-clear-specimen-cache",
+  "allow-library-ktav-import",
+  "allow-library-ktav-import-batch",
+  "allow-library-ktav-pick-imports",
+  "allow-library-ktav-compose",
+  "allow-library-ktav-recipe",
+  "allow-library-font-licenses",
+  "allow-library-plan",
+  "allow-library-apply",
+  "allow-library-trash-plan",
+  "allow-library-trash",
+  "allow-library-trash-restore",
+  "allow-library-set-plugin-enabled",
+  "allow-spell-check",
+  "allow-proofread-number-ranges",
+  "allow-write-bytes",
+  "allow-read-text",
+  "allow-tree-title",
+  "allow-parse-markdown",
+  "allow-parse-markdown-table",
+  "allow-count-markdown",
+  "allow-plan-markdown-conversion",
+  "allow-finish-markdown-conversion",
+  "allow-update-manifest-chapter",
+  "allow-read-bytes",
+  "allow-render-font-specimen",
+  "allow-find-variants",
+  "allow-render-variant-specimens",
+  "allow-write-text",
+  "allow-exists",
+  "allow-make-dir",
+  "allow-create-entry",
+  "allow-rename-path",
+  "allow-tree-move-inventory",
+  "allow-tree-move-read",
+  "allow-tree-move-apply",
+  "allow-tree-move-write",
+  "allow-copy-file",
+  "allow-initialize-workspace-project",
+  "allow-copy-dropped",
+  "allow-list-dir",
+  "allow-temp-dir",
+  "allow-git-operation",
+  "allow-git-global-identity",
+  "allow-git-save-global-identity",
+  "allow-tool",
+  "allow-tool-info",
+  "allow-lsp-start",
+  "allow-lsp-send",
+  "allow-lsp-stop",
+  "allow-quit",
+  "allow-search-files",
+  "allow-replace-files",
+  "allow-replace-text",
+  "allow-replace-preview",
+  "allow-trash-dir",
+  "allow-move-path",
+  "allow-remove-path",
+  "allow-plugins-dir",
+  "allow-install-plugin",
+  "allow-remove-plugin",
+  "allow-open-plugins-folder",
+  "allow-add-workspace",
+  "allow-choose-library",
+  "allow-choose-binary",
+  "allow-set-binary",
+  "allow-assistant-models",
+  "allow-assistant-download-model",
+  "allow-assistant-delete-model",
+  "allow-assistant-choose-model",
+  "allow-assistant-local-context",
+  "allow-assistant-connectors",
+  "allow-assistant-revoke",
+  "allow-assistant-ask",
+  "allow-assistant-manual",
+  "allow-assistant-project-source",
+  "allow-assistant-golem-check",
+]
+
+[[set]]
+identifier = "window-plot"
+description = "The plot windows (plot-*)."
+permissions = [
+  "allow-open-url",
+  "allow-webview-crashed",
+  "allow-paste-text",
+  "allow-copy-text",
+  "allow-config-load",
+  "allow-read-text",
+  "allow-write-text",
+]
+
+[[set]]
+identifier = "window-preview"
+description = "The preview windows (plain-* and pages-*)."
+permissions = [
+  "allow-open-url",
+  "allow-webview-crashed",
+  "allow-paste-text",
+  "allow-copy-text",
+  "allow-config-load",
+  "allow-read-bytes",
+]
+
+[[set]]
+identifier = "window-imelog"
+description = "The IME log windows (imelog-*)."
+permissions = [
+  "allow-open-url",
+  "allow-webview-crashed",
+  "allow-paste-text",
+  "allow-copy-text",
+  "allow-write-text",
+]
+
+[[set]]
+identifier = "window-sheet"
+description = "The sheet windows (sheet-*)."
+permissions = [
+  "allow-open-url",
+  "allow-webview-crashed",
+  "allow-paste-text",
+  "allow-copy-text",
+  "allow-config-load",
+  "allow-read-bytes",
+  "allow-temp-dir",
+  "allow-tool",
+  "allow-list-dir",
+  "allow-open-pdf",
+]
+
+[[set]]
+identifier = "window-tab"
+description = "The tab windows (tab-*), which hold diff, font, plot and preview tabs."
+permissions = [
+  "allow-open-url",
+  "allow-webview-crashed",
+  "allow-paste-text",
+  "allow-copy-text",
+  "allow-config-load",
+  "allow-project-font-specimens",
+  "allow-render-font-specimen",
+  "allow-read-text",
+  "allow-write-text",
+  "allow-read-bytes",
+]
+
+[[set]]
+identifier = "window-library"
+description = "The library window (library)."
+permissions = [
+  "allow-open-url",
+  "allow-webview-crashed",
+  "allow-paste-text",
+  "allow-copy-text",
+  "allow-config-load",
+  "allow-render-font-specimen",
+  "allow-reveal-path",
+  "allow-plugin-approval-list",
+  "allow-plugin-approval-forget",
+  "allow-read-bytes",
+  "allow-choose-library",
+  "allow-install-plugin",
+  "allow-exists",
+  "allow-copy-file",
+  "allow-library-inventory",
+  "allow-library-register-template",
+  "allow-library-create-from-template",
+  "allow-library-add-golem-wasm",
+  "allow-library-ktav-search",
+  "allow-library-ktav-family-name",
+  "allow-library-ktav-catalog-update",
+  "allow-library-ktav-copy",
+  "allow-library-ktav-specimen",
+  "allow-library-ktav-inspect",
+  "allow-library-ktav-specimen-cache-size",
+  "allow-library-ktav-clear-specimen-cache",
+  "allow-library-ktav-import",
+  "allow-library-ktav-import-batch",
+  "allow-library-ktav-pick-imports",
+  "allow-library-ktav-compose",
+  "allow-library-ktav-recipe",
+  "allow-library-font-licenses",
+  "allow-library-plan",
+  "allow-library-apply",
+  "allow-library-trash-plan",
+  "allow-library-trash",
+  "allow-library-trash-restore",
+  "allow-library-set-plugin-enabled",
+]
