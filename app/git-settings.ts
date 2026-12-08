@@ -13,7 +13,9 @@ const source = (v: IdentityValue | null) => v ? `${esc(v.value)}（${esc(v.sourc
 const nameField = "input[data-identity=name]";
 const loading = "Git 設定を読み込んでいます…";
 
-const identityForm = (el: HTMLElement, state: GitIdentity, save: (values: { target: string; name: string; email: string }) => Promise<GitIdentity>, local: boolean) => {
+// The global save resolves null when the writer stopped Rust's confirmation (docs/adr/0204):
+// the typed values stay in the fields.
+export const identityForm = (el: HTMLElement, state: GitIdentity, save: (values: { target: string; name: string; email: string }) => Promise<GitIdentity | null>, local: boolean) => {
   const input = (key: IdentityKey) => `<input class="field" aria-label="${labels[key]}" type="text" data-identity="${key}" value="${esc(state.local[key] ?? "")}">`;
   const fields = keys.map((key) => item(labels[key], `有効値 ${source(state.effective[key])}${local ? `<br>継承値 ${source(state.inherited[key])}` : ""}`, input(key))).join("");
   el.innerHTML = `<p class="muted">${local
@@ -48,6 +50,10 @@ const identityForm = (el: HTMLElement, state: GitIdentity, save: (values: { targ
     try {
       const next = await save(useInherited ? { target: state.target, name: "", email: "" } : values());
       if (!el.isConnected) return;
+      if (!next) {
+        note.textContent = "保存しませんでした";
+        return;
+      }
       identityForm(el, next, save, local);
       el.querySelector<HTMLElement>("[data-git-note]")!.textContent = "保存しました";
       el.querySelector<HTMLElement>(nameField)?.focus();
