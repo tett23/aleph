@@ -124,9 +124,10 @@
 .ktav-font-nav button { border-color: transparent; }
 .ktav-font-nav button[aria-pressed=true] { background: var(--sel); border-color: var(--border); }
 .ktav-font-pane { border-top: 1px solid var(--border); flex: 1; min-height: 0; overflow: auto; }
-.ktav-font-layout { min-height: 100%; display: grid; grid-template-columns: minmax(0, 1.64fr) minmax(210px, 1fr); }
+.ktav-font-layout { height: 100%; display: grid; grid-template-columns: minmax(0, 1.64fr) minmax(210px, 1fr); }
 .ktav-font-results, .ktav-font-detail, .ktav-setup { min-width: 0; padding: 14px 18px; }
 .ktav-font-detail { border-left: 1px solid var(--border); background: var(--bg-2); overflow-wrap: anywhere; }
+.ktav-font-results, .ktav-font-detail { overflow: auto; min-height: 0; }
 .ktav-font-detail h3 { margin: 0; }
 .ktav-font-detail button { margin-right: 5px; }
 .ktav-catalog-specimen {
@@ -184,6 +185,6 @@
 .ktav-unavailable-reason { display: block; overflow: hidden; text-overflow: ellipsis; font-size: .85em; }
 [data-ktav-status] { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 660px) {
-  .ktav-font-layout { grid-template-columns: 1fr; }
+  .ktav-font-layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, .8fr) minmax(0, 1fr); }
   .ktav-font-detail { border-left: 0; border-top: 1px solid var(--border); }
 }

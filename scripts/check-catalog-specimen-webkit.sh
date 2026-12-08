@@ -46,6 +46,11 @@ final class Probe: NSObject, WKScriptMessageHandler {
             web.keyDown(with: tab)
             return
         }
+        if message.name == "resize" {
+            let width = Double(message.body as? String ?? "") ?? 1000
+            window.setContentSize(NSSize(width: width, height: 720))
+            return
+        }
         let result = message.body as? String ?? ""
         print(result)
         exit(result.contains("\"ok\":true") ? 0 : 1)
@@ -60,6 +65,7 @@ let configuration = WKWebViewConfiguration()
 configuration.websiteDataStore = .nonPersistent()
 configuration.userContentController.add(probe, name: "report")
 configuration.userContentController.add(probe, name: "tab")
+configuration.userContentController.add(probe, name: "resize")
 let web = WKWebView(frame: window.contentView!.bounds, configuration: configuration)
 window.contentView = web
 window.makeKeyAndOrderFront(nil)
