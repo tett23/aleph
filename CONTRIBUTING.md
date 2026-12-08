@@ -22,7 +22,7 @@ The toolchains of the application (Rust, Node.js and Tauri) are decided in ADRs.
 1. Write an ADR with the status line `Status: proposed`, and have it reviewed. Do not commit the ADR before the review.
 2. When the review accepts it, commit the ADR as `Status: proposed`. In the next commit, set its status to `accepted-pending` if it needs an implementation, or to `accepted` if it does not.
 3. Write the tests of the ADR's test design, and see them fail.
-4. Implement the change, and make the tests pass. The implementation changes the ADR's status from `accepted-pending` to `accepted`.
+4. Implement the change, and make the tests pass. The implementation changes the ADR's status from `accepted-pending` to `accepted`, unless the ADR has acceptance conditions checked by hand whose results are not yet recorded (see [ADRs](#adrs)).
 5. Update docs/specifications.md and the README in the same pull request.
 6. Push a branch and open a pull request.
 7. When CI passes, merge it into `main` with a merge commit (`--no-ff`).
@@ -33,6 +33,7 @@ Fixes of typos and of documents that do not change the specification need no ADR
 
 - ADRs are in `docs/adr/`, named like `0001-scope-and-formats.md`: a sequential number and a readable kebab-case name.
 - An ADR has exactly one status line, which begins with `Status:`. Its value is one of `proposed`, `accepted-pending`, `accepted`, `superseded [...]`, `superseded-pending [...]`, `rejected` and `discarded`. An ADR whose decision a later ADR changes becomes `superseded` (`superseded-pending` if it awaits its implementation), with the changed part and the path of the later ADR written as JSON, like `Status: superseded [{"part":"...","by":["docs/adr/...md"]}]`. The pre-commit hook and CI check the transitions of the status.
+- An ADR with acceptance conditions that a person checks by hand stays `accepted-pending` until the results of all of those checks are recorded, even when its implementation is done. The change that records the results, in a pull request or in `docs/audits/`, sets the status to `accepted` ([ADR 0212](docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md)).
 - A committed ADR does not change, except for its status line and its links. adr-guard enforces this in the pre-commit hook and in CI. To change a decision, write a new ADR that supersedes the old one.
 - Two ADRs in the same directory never share a number. CI checks this with `adr-guard check-numbers`; `adr-guard renumber` repairs a duplicate.
 - To discard an ADR, set its status to `discarded` and write the reason in docs/specifications.md.
