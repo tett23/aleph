@@ -1,6 +1,6 @@
 # ADR 0201: Canvas エディタでもカーソルの行をブックマークする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
