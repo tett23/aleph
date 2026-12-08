@@ -5,6 +5,7 @@
   "permissions": [
     "core:event:default",
     "core:window:allow-destroy",
-    "core:window:allow-get-all-windows"
+    "core:window:allow-get-all-windows",
+    "window-library"
   ]
 }

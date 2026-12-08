@@ -464,10 +464,11 @@ test("ADR 0196 I1: the main window sends a moved sheet's diagnostics, placed for
 
 // ---- the permissions ----
 
-test("ADR 0196 I8: the sheet windows get the same capabilities as the tab windows", () => {
+test("ADR 0196 I8, ADR 0214 I1: the sheet windows get the same capabilities as the tab windows", () => {
   const dir = new URL("../src-tauri/capabilities/", import.meta.url);
   const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
   const caps = files.map((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")) as { windows: string[] });
   assert.ok(caps.some((c) => c.windows.includes("sheet-*")));
+  assert.equal(caps.filter((c) => c.windows.includes("sheet-*")).length, 1);
   for (const c of caps) assert.equal(c.windows.includes("sheet-*"), c.windows.includes("tab-*"));
 });
