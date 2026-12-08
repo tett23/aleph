@@ -1,10 +1,14 @@
 #!/bin/sh
 # Puts the tools and files of tools.versions into src-tauri/resources/
-# (docs/adr/0008, docs/adr/0081). A row of tools.versions is one of:
+# (docs/adr/0008, docs/adr/0081, docs/adr/0206). A row of tools.versions is
+# one of:
 #
-#   <name> <tag> <archive>
-#       a release of github.com/tett23/<name> (golem, shem), checked against
-#       the release's SHA256SUMS; installs <name> and licenses/<name>/.
+#   <name> <tag> <archive> <sha256>
+#       a release of github.com/tett23/<name> (golem, shem, ktav, sofel),
+#       checked against <sha256> and against the release's SHA256SUMS
+#       (<archive>.sha256 for ktav); installs <name> and licenses/<name>/.
+#       Unless every such row has a lowercase 64-digit <sha256>, nothing is
+#       fetched and the script stops with 64.
 #   <name> <tag> <archive> <repo> <sha256> <file>...
 #       a release archive of github.com/<repo> (llama.cpp), checked against
 #       <sha256>; installs each <file> into <name>/, and LICENSE into
@@ -76,10 +80,15 @@ stage="$work/stage"
 mkdir -p "$stage"
 
 grep -v '^[[:space:]]*#' "$versions" | grep -v '^[[:space:]]*$' > "$work/rows" || true
+# the released tools pin the SHA-256 of their archives (docs/adr/0206)
+awk '$1 ~ /^(golem|shem|ktav|sofel)$/ && (NF != 4 || $4 !~ /^[0-9a-f]+$/ || length($4) != 64) { print $1; exit 1 }' "$work/rows" > "$work/unpinned" || {
+  echo "bundle-tools: the $(cat "$work/unpinned") row needs <name> <tag> <archive> <sha256> with a lowercase 64-digit SHA-256" >&2
+  exit 64
+}
 if [ "$mode" != all ]; then
   awk -v mode="$mode" '
     $1 == "ktav" || (mode == "macos" && $1 == "sofel") {
-      if (NF != 3 || $3 !~ /aarch64-apple-darwin[.]tar[.]gz$/) exit 1
+      if (NF != 4 || $3 !~ /aarch64-apple-darwin[.]tar[.]gz$/) exit 1
       print
       count[$1]++
     }
@@ -95,9 +104,10 @@ if grep -Eq '^[[:space:]]*manual(-manifest|-label)?[[:space:]]' "$work/rows" && 
   exit 64
 fi
 
-# a release of github.com/tett23/<name>, checked against SHA256SUMS
-released() { # name tag pattern
-  name=$1 tag=$2
+# a release of github.com/tett23/<name>, checked against the SHA-256 given
+# (when given) and against the release's SHA256SUMS
+released() { # name tag pattern [sha256]
+  name=$1 tag=$2 pin=${4:-}
   archive=$(printf '%s' "$3" | sed "s/{tag}/$tag/g")
   url="$releases/$name/releases/download/$tag"
   dir="$work/$name"
@@ -106,8 +116,10 @@ released() { # name tag pattern
   checksum=SHA256SUMS
   if [ "$name" = ktav ]; then checksum="$archive.sha256"; fi
   fetch "$url/$checksum" "$dir/$checksum"
+  got=$(sha256 "$dir/$archive")
+  [ -z "$pin" ] || [ "$pin" = "$got" ] || fail "$archive does not match its SHA-256 in tools.versions"
   want=$(awk -v a="$archive" '$2 == a || $2 == "*" a { print $1 }' "$dir/$checksum")
-  [ -n "$want" ] && [ "$want" = "$(sha256 "$dir/$archive")" ] || fail "$archive does not match $checksum"
+  [ -n "$want" ] && [ "$want" = "$got" ] || fail "$archive does not match $checksum"
   tar -xzf "$dir/$archive" -C "$dir"
   top="$dir/$(basename "$archive" .tar.gz)"
   if [ "$name" = ktav ]; then top="$dir"; fi
@@ -119,7 +131,8 @@ released() { # name tag pattern
   cp "$top/LICENSE" "$stage/licenses/$name/LICENSE"
   if [ "$name" = sofel ]; then cp "$top/THIRD_PARTY_NOTICES.md" "$stage/licenses/$name/THIRD_PARTY_NOTICES.md"; fi
   if [ -d "$top/THIRD_PARTY_LICENSES" ]; then cp -R "$top/THIRD_PARTY_LICENSES" "$stage/licenses/$name/"; fi
-  echo "checked $name $tag"
+  if [ -n "$pin" ]; then echo "checked $name $tag against tools.versions"
+  else echo "checked $name $tag"; fi
 }
 
 # the directory an archive was unpacked into, or its one top directory
@@ -269,6 +282,8 @@ while read -r first second rest; do
   elif [ "$first" = manual-label ] || [ "$first" = manual-manifest ]; then :
   elif [ "$first" = model ]; then
     if [ -n "$skip_models" ]; then echo "skipped model $second"; else model "$second" "$@"; fi
+  elif [ "$first" = golem ] || [ "$first" = shem ] || [ "$first" = ktav ] || [ "$first" = sofel ]; then
+    released "$first" "$second" "$@"
   elif [ $# -eq 1 ]; then released "$first" "$second" "$1"
   else pinned "$first" "$second" "$@"; fi
 done < "$work/rows"
