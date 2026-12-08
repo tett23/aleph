@@ -30,7 +30,8 @@ test("ADR 0081 I10: the settings offer no way to delete the default model", () =
   assert.match(html, /同梱/);
 });
 
-test("ADR 0081: a model not installed can be downloaded, an installed one deleted", () => {
+// ADR 0081
+test("a model not installed can be downloaded, an installed one deleted", () => {
   const idle = modelsHtml(list.filter((x) => !x.downloading));
   assert.match(idle, /data-download="small"/);
   assert.doesNotMatch(idle, /data-delete="small"/);
@@ -50,7 +51,8 @@ test("ADR 0081 I10: the model to use is chosen from the installed ones, the one 
   assert.deepEqual(options, [["mid", false], ["big", true]]);
 });
 
-test("ADR 0081: names and errors are escaped", () => {
+// ADR 0081
+test("names and errors are escaped", () => {
   const html = modelsHtml([m("x", { name: "<b>", default: true, installed: true, inUse: true })], "<失敗>");
   assert.match(html, /&lt;b&gt;/);
   assert.match(html, /&lt;失敗&gt;/);
@@ -96,7 +98,8 @@ test("ADR 0089 I5: not found and not approved: 「見つかりません」, with
   assert.doesNotMatch(html, /data-revoke/);
 });
 
-test("ADR 0089: the section shows the rows of Claude Code and Codex after the models, without the local connector", () => {
+// ADR 0089
+test("the section shows the rows of Claude Code and Codex after the models, without the local connector", () => {
   const connectors: ConnectorInfo[] = [
     { id: "local", name: "ローカル", found: true, approved: true },
     { id: "claude", name: "Claude Code", found: true, approved: true },

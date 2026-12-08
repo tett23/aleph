@@ -301,8 +301,9 @@ fn adr0194_i4_highlight_classes_follow_highlights_scm() {
     }
 }
 
+// ADR 0194
 #[test]
-fn adr0194_editing_keeps_the_caret_row_on_the_same_screen_position() {
+fn editing_keeps_the_caret_row_on_the_same_screen_position() {
     let text = prose(1_000_000);
     let mut engine = open(&text);
     engine.frame();

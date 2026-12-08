@@ -1,4 +1,4 @@
-// The library's ktav composition form (Aleph ADR 0155).
+// The library's ktav composition form (ADR 0155).
 
 export type KtavFont = {
   id: string;

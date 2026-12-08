@@ -1,4 +1,4 @@
-// Check the editor tab's PDF and image scrolling in WebKit (Aleph ADR 0010).
+// Check the editor tab's PDF and image scrolling in WebKit (ADR 0010).
 import { api } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { mountPanes } from "../editor/panes.ts";

@@ -18,11 +18,13 @@ test("an empty tab shows nothing", () => {
   assert.equal(tabTarget({ id: 1, open: [], focus: 0, plot: null, preview: false, diff: false }), null);
 });
 
-test("the preview tab shows nothing (docs/adr/0087)", () => {
+// ADR 0087
+test("the preview tab shows nothing", () => {
   assert.equal(tabTarget({ id: 1, open: [], focus: 0, plot: null, preview: true, diff: false }), null);
 });
 
-test("the diff tab shows nothing (docs/adr/0088)", () => {
+// ADR 0088
+test("the diff tab shows nothing", () => {
   assert.equal(tabTarget({ id: 1, open: [], focus: 0, plot: null, preview: false, diff: true }), null);
 });
 

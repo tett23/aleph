@@ -776,8 +776,9 @@ fn adr0204_i5_stopping_the_confirmation_leaves_the_global_file() {
     assert!(!dir.join(".gitconfig.lock").exists());
 }
 
+// ADR 0204
 #[test]
-fn adr0204_the_question_names_the_values_and_the_target() {
+fn the_global_identity_question_names_the_values_and_the_target() {
     let target = Path::new("/home/w/.gitconfig");
     assert_eq!(
         global_identity_question(target, "書き手", "w@example.test"),

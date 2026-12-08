@@ -1,4 +1,4 @@
-//! Shared library assets moved to Aleph's trash and back (Aleph ADR 0173).
+//! Shared library assets moved to Aleph's trash and back (ADR 0173).
 use super::{failure, scan, templates, Inventory, Kind, Roots};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -30,7 +30,7 @@ pub struct Origin {
     pub name: String,
 }
 
-/// The trash's record (Aleph ADR 0033), with the asset's origin added.
+/// The trash's record (ADR 0033), with the asset's origin added.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {

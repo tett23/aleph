@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { canVertical, previewLabel, previewsFor, verticalOn } from "./toolbar.ts";
 
-test("previews by kind, without \"none\" (docs/adr/0087)", () => {
+// ADR 0087
+test("previews by kind, without \"none\"", () => {
   assert.deepEqual(previewsFor("gm"), ["plain", "pages"]);
   assert.deepEqual(previewsFor("md"), ["plain"]);
   assert.deepEqual(previewsFor("svg"), ["plain"]);
@@ -23,7 +24,8 @@ test("labels", () => {
   assert.equal(previewLabel("gm", "pages"), "ページ");
 });
 
-test("vertical holds for several sheets when all of them are prose (docs/adr/0019)", () => {
+// ADR 0019
+test("vertical holds for several sheets when all of them are prose", () => {
   const st = (vertical: boolean, kinds: string[]) => ({ vertical, open: kinds.map((kind) => ({ kind })) });
   assert.equal(verticalOn(st(true, ["gm", "gm", "gm"])), true);
   assert.equal(verticalOn(st(true, ["gm"])), true);

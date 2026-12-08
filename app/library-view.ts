@@ -1,4 +1,4 @@
-// The app-wide library and copy inspection (Aleph ADR 0136).
+// The app-wide library and copy inspection (ADR 0136).
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -46,7 +46,7 @@ export type LibraryViewOptions = {
   onAssetsChanged?: () => void;
   onBusy?: (busy: boolean) => void;
   onChange?: () => void;
-  /** The paths of the sheets open in the main window's tabs (Aleph ADR 0173). */
+  /** The paths of the sheets open in the main window's tabs (ADR 0173). */
   openSheets?: () => Promise<string[]>;
 };
 
@@ -765,7 +765,7 @@ export function mountLibraryView(
     }, true);
   }
 
-  // Aleph ADR 0173: the right-clicked row alone is the target, whatever row was selected.
+  // ADR 0173: the right-clicked row alone is the target, whatever row was selected.
   const onContextMenu = (event: MouseEvent) => {
     const row = (event.target as HTMLElement).closest<HTMLElement>("[data-library-rows] [data-entry], [data-library-rows] [data-template-path]");
     if (!row || busy) return;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createBuildLogs, revealBuildAction, renderBuildLog } from "./buildlog.ts";
 import type { Out } from "./api.ts";
 
-test("ADR 0069 invariants 1 and 2: projects finishing in reverse order retain their actions and logs", async () => {
+test("ADR 0069 I1, I2: projects finishing in reverse order retain their actions and logs", async () => {
   const logs = createBuildLogs();
   assert.equal(logs.get("/a"), undefined);
   let finish!: (out: Out) => void;
@@ -28,7 +28,7 @@ test("ADR 0069 invariants 1 and 2: projects finishing in reverse order retain th
   assert.doesNotMatch(replaced, /built A|--target/);
 });
 
-test("ADR 0069 invariant 2: a launch failure retains the arguments and reason", async () => {
+test("ADR 0069 I2: a launch failure retains the arguments and reason", async () => {
   const logs = createBuildLogs();
   await logs.run("/a", ["build", "--profile", "prod"], async () => { throw new Error("no binary"); });
   const html = renderBuildLog(logs.get("/a")!);

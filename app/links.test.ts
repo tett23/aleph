@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { linkAction } from "./links.ts";
 
-test("links in a preview: jump inside, ask for the browser, open in Aleph, or nothing (docs/adr/0044)", () => {
+// ADR 0044
+test("links in a preview: jump inside, ask for the browser, open in Aleph, or nothing", () => {
   assert.deepEqual(linkAction("#fn-1", false), { kind: "jump", id: "fn-1" });
   assert.deepEqual(linkAction("#%E6%B3%A8", false), { kind: "jump", id: "注" });
   assert.deepEqual(linkAction("https://example.com/a", false), { kind: "browser", url: "https://example.com/a" });

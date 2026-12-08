@@ -72,28 +72,29 @@ test("put back at the end when the array got shorter; under a new name when rena
   assert.equal(restoreChapters('chapters = ["a.gm"]\n', removed, { from: "x.gm", to: "x-2.gm" }), 'chapters = ["a.gm", "x-2.gm"]\n');
 });
 
-test("several chapters of one folder are taken out together and put back (docs/adr/0033)", () => {
+// ADR 0033
+test("several chapters of one folder are taken out together and put back", () => {
   const src = 'chapters = ["part1/a.gm", "x.gm", "part1/b.gm"]\n';
   const r = removeChapters(src, ["part1/a.gm", "part1/b.gm"]);
   assert.equal(r.src, 'chapters = ["x.gm"]\n');
   assert.equal(restoreChapters(r.src, r.removed), src);
 });
 
-test("ADR 0066 invariant 1: chapter toggle removes duplicate nested references without changing neighbours", () => {
+test("ADR 0066 I1: chapter toggle removes duplicate nested references without changing neighbours", () => {
   const src = 'chapters = [\n  "a.gm",\n  ["x.gm", { file = "x.gm", paragraph-separator = "line" }],\n  { file = "b.gm", paragraph-separator = "line" },\n]\n';
   const removed = removeChapters(src, ["x.gm"]).src;
   assert.deepEqual(manifestChapters(removed), ["a.gm", "b.gm"]);
   assert.match(removed, /\{ file = "b.gm", paragraph-separator = "line" \}/);
 });
 
-test("ADR 0066 invariant 1: removing a sibling on the same line preserves the other chapter", () => {
+test("ADR 0066 I1: removing a sibling on the same line preserves the other chapter", () => {
   const source = 'chapters = [\n  "a.gm", "b.gm", # both on the same line\n  { file = "c.gm", paragraph-separator = "line" },\n]\n';
   const removed = removeChapters(source, ["a.gm"]).src;
   assert.deepEqual(manifestChapters(removed), ["b.gm", "c.gm"]);
   assert.match(removed, /paragraph-separator = "line"/);
 });
 
-test("ADR 0066 invariant 1: a temporary project keeps gm contents and the adjacent chapter", () => {
+test("ADR 0066 I1: a temporary project keeps gm contents and the adjacent chapter", () => {
   const dir = mkdtempSync(join(tmpdir(), "aleph-0066-"));
   try {
     const gm = join(dir, "chapter.gm");
@@ -109,7 +110,7 @@ test("ADR 0066 invariant 1: a temporary project keeps gm contents and the adjace
   }
 });
 
-test("ADR 0066 invariant 1: deleting the only item with a trailing comma leaves an empty array", () => {
+test("ADR 0066 I1: deleting the only item with a trailing comma leaves an empty array", () => {
   const removed = removeChapters('chapters = ["a.gm",]\n', ["a.gm"]).src;
   assert.equal(removed, "chapters = []\n");
 });

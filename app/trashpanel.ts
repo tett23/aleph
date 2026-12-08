@@ -144,7 +144,7 @@ const purge = async (entry: Entry) => api.removePath(`${await api.trashDir()}/${
 
 const KIND = { sheet: "シート", folder: "フォルダ", project: "プロジェクト", asset: "共有アセット" };
 
-/** A shared asset goes back through Rust (Aleph ADR 0173); a refusal is told and the entry stays. */
+/** A shared asset goes back through Rust (ADR 0173); a refusal is told and the entry stays. */
 const restoreEntry = async (ctx: Ctx, entry: Entry) => {
   if (entry.kind !== "asset") return restore(ctx, entry);
   try {

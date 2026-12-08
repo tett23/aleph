@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { ANSWER_SCHEMA } from "../../bench/assistant/lib/judge.ts";
 
-test("ADR 0081: the schema the local connector binds the answer to is the benchmark's", () => {
+// ADR 0081
+test("the schema the local connector binds the answer to is the benchmark's", () => {
   const file = JSON.parse(readFileSync(new URL("./answer.schema.json", import.meta.url), "utf8")) as unknown;
   assert.deepEqual(file, ANSWER_SCHEMA);
 });

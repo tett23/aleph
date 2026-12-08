@@ -40,7 +40,8 @@ try {
     check(a.namespaceURI === "http://www.w3.org/2000/svg", "an SVG a");
     check(a.getAttribute("href") === null, "no href without a namespace");
     check(a.getAttributeNS("http://www.w3.org/1999/xlink", "href") === "https://e.example/", "the XLink href");
-    check(text("out").closest("a[href]") === null, "a[href] alone does not find it (ADR 0208 指摘 5)");
+    // ADR 0208 指摘 5
+    check(text("out").closest("a[href]") === null, "a[href] alone does not find it");
   });
   run("ADR 0208 I7: an external xlink:href is stopped and goes through linkAction to the browser question", () => {
     check(!click(text("out")), "default stopped");

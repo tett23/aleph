@@ -66,7 +66,8 @@ test("ADR 0197 I13: a hover opened by the pointer is labelled and leaves the foc
   assert.equal(active, input);
 });
 
-test("ADR 0197: the labels of the hovers", () => {
+// ADR 0197
+test("the labels of the hovers", () => {
   assert.deepEqual(HOVER_LABEL, { change: "変更内容", problem: "問題", lsp: "説明" });
   assert.equal(combinedHoverLabel(true), "問題と説明");
   assert.equal(combinedHoverLabel(false), "説明");

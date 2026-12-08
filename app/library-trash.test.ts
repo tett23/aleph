@@ -16,7 +16,7 @@ const deps = (confirm: boolean, moved: string[] = []): TrashDeps => ({
   trash: async ({ asset }) => { moved.push(asset); return { id: "1-asset-0" }; },
 });
 
-test("Aleph ADR 0173 I1: the right-clicked row is the target, not the row already selected", () => {
+test("ADR 0173 I1: the right-clicked row is the target, not the row already selected", () => {
   const rows = [entry({ name: "a.png", path: "/lib/images/a.png" }), entry({ name: "b.png", path: "/lib/images/b.png" })];
   const selected = rows[0];
   const clicked = rows[1];
@@ -27,7 +27,7 @@ test("Aleph ADR 0173 I1: the right-clicked row is the target, not the row alread
     { path: "/lib/templates/Novel", name: "Novel", library: "/lib" });
 });
 
-test("Aleph ADR 0173 I1: rows that are not shared assets get no menu item", () => {
+test("ADR 0173 I1: rows that are not shared assets get no menu item", () => {
   const run = () => {};
   const items = libraryTrashMenu(libraryTrashTarget({ entry: entry() }, "/lib"), run);
   assert.deepEqual(items.map(item => item === "-" ? item : item.label), ["ゴミ箱に移す"]);
@@ -40,7 +40,7 @@ test("Aleph ADR 0173 I1: rows that are not shared assets get no menu item", () =
   assert.equal(libraryTrashTarget(null, "/lib"), null);
 });
 
-test("Aleph ADR 0173 I1: cancelling the confirmation moves nothing", async () => {
+test("ADR 0173 I1: cancelling the confirmation moves nothing", async () => {
   const moved: string[] = [];
   const target = libraryTrashTarget({ entry: entry() }, "/lib")!;
   assert.deepEqual(await trashLibraryAsset(target, deps(false, moved)), { status: "cancelled" });
@@ -49,14 +49,14 @@ test("Aleph ADR 0173 I1: cancelling the confirmation moves nothing", async () =>
   assert.deepEqual(moved, ["/lib/images/logo.png"]);
 });
 
-test("Aleph ADR 0173 I1: the confirmation names the asset and the projects that may lose it", () => {
+test("ADR 0173 I1: the confirmation names the asset and the projects that may lose it", () => {
   const text = libraryTrashPrompt("logo.png");
   assert.match(text, /「logo\.png」/);
   assert.match(text, /共有ライブラリから外れ/);
   assert.match(text, /参照するプロジェクト/);
 });
 
-test("Aleph ADR 0173 I5: a shared asset's trash record keeps its library and path", () => {
+test("ADR 0173 I5: a shared asset's trash record keeps its library and path", () => {
   const record = { id: "1-asset-0", original: "/lib/images/logo.png", deletedAt: 1, workspace: "/lib", kind: "asset", chapters: null, notes: null,
     asset: { library: "/lib", relative: "images/logo.png", name: "logo.png" } };
   assert.deepEqual(parseEntry(JSON.stringify(record)), record);

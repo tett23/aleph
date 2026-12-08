@@ -1,4 +1,4 @@
-// Aleph ADR 0137: the library has one presentation, with a private handoff.
+// ADR 0137: the library has one presentation, with a private handoff.
 import "./library-window.css";
 import { emitTo, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -62,7 +62,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
       return reloadTree(ctx);
     }).then(() => ctx.refresh(["sidebar", "rightSidebar"])).catch((error) => info(describe(error)));
   };
-  /** The sheets open in this window's tabs, which a template must not hold when it is trashed (Aleph ADR 0173). */
+  /** The sheets open in this window's tabs, which a template must not hold when it is trashed (ADR 0173). */
   const openSheets = () => ctx.store.get().panes.flatMap((pane) => pane.tabs.flatMap((t) => t.open.map((doc) => doc.path)));
   const pluginReload = async () => {
     ctx.config.disabledPlugins = normalize(JSON.parse(await api.configLoad())).disabledPlugins;
@@ -258,7 +258,7 @@ export const startLibraryWindow = async (token: string) => {
   let busy = false;
   let changeTimer = 0;
   const notifyMain = (message: ToMain) => void sendMain(message).catch((error) => showError(describe(error)));
-  // The main window holds the tabs; it answers which sheets are open (Aleph ADR 0173).
+  // The main window holds the tabs; it answers which sheets are open (ADR 0173).
   let sheetRequest = 0;
   const sheetAnswers = new Map<number, (paths: string[]) => void>();
   const openSheets = () => new Promise<string[]>((resolve, reject) => {

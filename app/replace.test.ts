@@ -21,7 +21,8 @@ test("the chosen matches by path", () => {
   assert.deepEqual(spotsOf(hits, new Set([0, 2])), { "/a": [{ line: 1, column: 0, matched: "父" }], "/b": [{ line: 1, column: 1, matched: "父" }] });
 });
 
-test("the projects to check after replacing: once each, only for kinds lint reads, not outside projects (docs/adr/0041)", () => {
+// ADR 0041
+test("the projects to check after replacing: once each, only for kinds lint reads, not outside projects", () => {
   const projects = ["/w/p", "/w/q", "/w/r"];
   assert.deepEqual(projectsTouched(["/w/p/a.gm", "/w/p/b.gm", "/w/q/notes.md", "/w/r/style.toml", "/w/x.gm"], projects), ["/w/p", "/w/r"]);
   assert.deepEqual(projectsTouched([], projects), []);

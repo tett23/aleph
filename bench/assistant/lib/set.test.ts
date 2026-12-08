@@ -22,7 +22,8 @@ const sources = JSON.parse(readFileSync(join(here, "sources.json"), "utf8")) as 
   budget: { model: string; context: number };
 };
 
-test("ADR 0081: ten or more tasks of each of the five kinds, at least one essential", () => {
+// ADR 0081
+test("ten or more tasks of each of the five kinds, at least one essential", () => {
   for (const kind of KINDS) {
     const of = tasks.filter((t) => t.kind === kind);
     assert.ok(of.length >= 10, `${kind}: ${of.length}`);
@@ -88,7 +89,8 @@ test("every command of the list is still a command of the app", () => {
   }
 });
 
-test("ADR 0081: the model list has the four candidates, pinned, with the fields the app will need", () => {
+// ADR 0081
+test("the model list has the four candidates, pinned, with the fields the app will need", () => {
   assert.deepEqual(
     models.map((m) => m.name),
     ["Qwen3-0.6B", "Qwen3.5-0.8B", "Qwen3.5-2B", "Qwen3.5-4B"],

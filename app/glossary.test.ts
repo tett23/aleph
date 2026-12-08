@@ -82,7 +82,8 @@ test("ADR 0088 I9: the glossary's names are ADR 0087 I7's (ADR 0082's table with
   assert.deepEqual(rows.map((r) => Object.values(r)), [...added, ...diff].map((r) => Object.values(r)));
 });
 
-test("ADR 0081: the assistant tab's row names the bottom panel tab of app/assistant/mount.ts and its command", () => {
+// ADR 0081
+test("the assistant tab's row names the bottom panel tab of app/assistant/mount.ts and its command", () => {
   const row = glossary().find((r) => r["正式な名前"] === "アシスタントのタブ");
   assert.ok(row);
   assert.deepEqual(quoted(row["画面の文言"]), ["アシスタント"]);
@@ -92,7 +93,8 @@ test("ADR 0081: the assistant tab's row names the bottom panel tab of app/assist
   assert.ok(read("app/assistant/mount.ts").includes('"assistant.open"'));
 });
 
-test("ADR 0089: the connector row and its button name the code of app/assistant/models.ts", () => {
+// ADR 0089
+test("the connector row and its button name the code of app/assistant/models.ts", () => {
   const row = glossary().find((r) => r["正式な名前"] === "コネクタの行");
   assert.ok(row);
   assert.deepEqual(quoted(row["画面の文言"]), []);
@@ -108,7 +110,8 @@ test("ADR 0089: the connector row and its button name the code of app/assistant/
   assert.ok(read("src-tauri/src/lib.rs").includes("fn assistant_revoke("));
 });
 
-test("ADR 0191: the formatting toolbar's row names the code of app/editor/format-toolbar.ts", () => {
+// ADR 0191
+test("the formatting toolbar's row names the code of app/editor/format-toolbar.ts", () => {
   const row = glossary().find((r) => r["正式な名前"] === "書式のツールバー");
   assert.ok(row);
   assert.match(row["コードの名前"], /\.format-toolbar/);

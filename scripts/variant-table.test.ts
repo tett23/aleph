@@ -38,7 +38,8 @@ const fixtures = () => {
   return dir;
 };
 
-test("ADR 0192: the table from small extracts of IVD and Unihan", () => {
+// ADR 0192
+test("the table from small extracts of IVD and Unihan", () => {
   const dir = fixtures();
   const run = spawnSync("sh", [script, "build", join(dir, "IVD_Sequences.txt"), join(dir, "Unihan_Variants.txt")], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
@@ -52,7 +53,8 @@ test("ADR 0192: the table from small extracts of IVD and Unihan", () => {
   assert.match(run.stdout, /^# .*IVD_Sequences\.txt 2026-08-03, Unihan_Variants\.txt 18\.0\.0; Unicode License v3\./m);
 });
 
-test("ADR 0192: a download that does not match the pinned SHA-256 is refused", () => {
+// ADR 0192
+test("a download that does not match the pinned SHA-256 is refused", () => {
   const site = mkdtempSync(join(tmpdir(), "aleph-unicode-"));
   mkdirSync(join(site, "ivd", "data", "2026-08-03"), { recursive: true });
   writeFileSync(join(site, "ivd", "data", "2026-08-03", "IVD_Sequences.txt"), IVD);

@@ -1,4 +1,4 @@
-// The one restore of a shared library asset (Aleph ADR 0173), used by the
+// The one restore of a shared library asset (ADR 0173), used by the
 // notification after the move and by the trash panel alike.
 import { emit } from "@tauri-apps/api/event";
 import { api } from "./api.ts";

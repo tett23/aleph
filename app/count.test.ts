@@ -57,11 +57,13 @@ test("manuscript lines count characters without spaces, as the character count d
   assert.equal(stats(["あ".repeat(20) + "　".repeat(10)], 20, 1).sheets, 1);
 });
 
-test("a wikilink counts as the text it shows (docs/adr/0027)", async () => {
+// ADR 0027
+test("a wikilink counts as the text it shows", async () => {
   assert.deepEqual(await paragraphsOf("md", "父は[[人物|あの人]]と[[場所#灯台]]へ"), ["父はあの人と場所 > 灯台へ"]);
 });
 
-test("strikethrough counts; task marks do not (docs/adr/0035)", async () => {
+// ADR 0035
+test("strikethrough counts; task marks do not", async () => {
   assert.deepEqual(await paragraphsOf("md", "~~消す~~文\n\n- [x] 読む"), ["消す文", "読む"]);
 });
 

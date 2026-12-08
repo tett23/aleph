@@ -89,7 +89,7 @@ test("archives that match SHA256SUMS are unpacked into the resources with their 
   assert.ok(existsSync(join(r.res, "licenses", "golem", "LICENSE")));
 });
 
-test("ADR 0154: the flat ktav release uses its own checksum and includes the license", () => {
+test("ADR 0206 I2, I5: the flat ktav release uses its own checksum and includes the license", () => {
   const base = mkdtempSync(join(tmpdir(), "aleph-ktav-release-"));
   const build = mkdtempSync(join(tmpdir(), "aleph-ktav-archive-"));
   const dl = join(base, "ktav", "releases", "download", "v1.0.0-rc1");
@@ -112,7 +112,7 @@ test("ADR 0154: the flat ktav release uses its own checksum and includes the lic
   assert.ok(!existsSync(join(bad.res, "ktav")));
 });
 
-test("ADR 0157 I1, Aleph ADR 0160 I1: the macOS hook runs the pinned tool installer", () => {
+test("ADR 0157 I1, ADR 0160 I1: the macOS hook runs the pinned tool installer", () => {
   const config = JSON.parse(readFileSync(tauriMacConfig, "utf8")) as {build: {beforeBundleCommand: {cwd: string; script: string}}};
   assert.deepEqual(config.build.beforeBundleCommand, {cwd: "..", script: "sh scripts/bundle-tools.sh --macos"});
 });
@@ -150,7 +150,7 @@ const macosFixture = () => {
   return {base, versions, resources, checksum, sofelArchive, runMac};
 };
 
-test("Aleph ADR 0160 I1: macOS hook checks Sofel and ktav before installing either", () => {
+test("ADR 0160 I1: macOS hook checks Sofel and ktav before installing either", () => {
   const {base, versions, resources, checksum, sofelArchive, runMac} = macosFixture();
   assert.equal(runMac().status, 0);
   assert.equal(execFileSync(join(resources, "sofel"), {encoding: "utf8"}), "sofel\n");
@@ -470,7 +470,8 @@ const runModel = (versions: string, hf: string, more: { res?: string; env?: Reco
   return { ...r, res };
 };
 
-test("ADR 0081: the default model is taken from its pinned revision and installed into models/", () => {
+// ADR 0081
+test("the default model is taken from its pinned revision and installed into models/", () => {
   const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
   const r = runModel(model(hf, "Fake-Q4_K_M.gguf", "weights\n"), hf);
   assert.equal(r.status, 0, r.stderr);
@@ -478,7 +479,7 @@ test("ADR 0081: the default model is taken from its pinned revision and installe
   assert.match(r.stdout, /checked model Fake-Q4_K_M\.gguf/);
 });
 
-test("ADR 0081: a model that does not match its SHA-256 in tools.versions leaves the resources untouched", () => {
+test("ADR 0081 I7: a model that does not match its SHA-256 in tools.versions leaves the resources untouched", () => {
   const s = fullSet();
   const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
   const v = s.head + model(hf, "Fake-Q4_K_M.gguf", "tampered\n", true);
@@ -499,7 +500,8 @@ test("ADR 0081: a model that does not match its SHA-256 in tools.versions leaves
   assert.ok(!existsSync(join(res, "models")));
 });
 
-test("ADR 0081: a model already installed that matches is kept without fetching it again", () => {
+// ADR 0081
+test("a model already installed that matches is kept without fetching it again", () => {
   const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
   const row = model(hf, "Fake-Q4_K_M.gguf", "weights\n");
   const res = join(mkdtempSync(join(tmpdir(), "aleph-res-")), "resources");
@@ -515,7 +517,7 @@ test("ADR 0081: a model already installed that matches is kept without fetching 
   assert.ok(!existsSync(join(res, "models", "Old-Q4_K_M.gguf")));
 });
 
-test("ADR 0081: a model installed that does not match is fetched again", () => {
+test("ADR 0081 I7: a model installed that does not match is fetched again", () => {
   const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
   const row = model(hf, "Fake-Q4_K_M.gguf", "weights\n");
   const res = join(mkdtempSync(join(tmpdir(), "aleph-res-")), "resources");
@@ -526,7 +528,8 @@ test("ADR 0081: a model installed that does not match is fetched again", () => {
   assert.equal(readFileSync(join(res, "models", "Fake-Q4_K_M.gguf"), "utf8"), "weights\n");
 });
 
-test("ADR 0081: ALEPH_SKIP_MODELS leaves the model rows out and the installed models as they were", () => {
+// ADR 0081
+test("ALEPH_SKIP_MODELS leaves the model rows out and the installed models as they were", () => {
   const s = fullSet();
   const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
   const res = join(mkdtempSync(join(tmpdir(), "aleph-res-")), "resources");
@@ -551,7 +554,8 @@ test("ADR 0081: ALEPH_SKIP_MODELS leaves the model rows out and the installed mo
   assert.equal(readFileSync(join(res, "models", "Kept.gguf"), "utf8"), "kept\n");
 });
 
-test("ADR 0081: the model row of tools.versions is the default model of the list", () => {
+// ADR 0081
+test("the model row of tools.versions is the default model of the list", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const row = readFileSync(join(root, "tools.versions"), "utf8").split("\n").find((l) => l.startsWith("model "));
   const list = JSON.parse(readFileSync(join(root, "bench", "assistant", "models.json"), "utf8")) as {

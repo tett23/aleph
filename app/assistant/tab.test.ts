@@ -5,14 +5,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connectorChoices, isSendKey, lineDiff, parseAnswer, promptFile, seconds, targetLabel, targetOf, targetText } from "./tab.ts";
 
-test("ADR 0081: the target is the selection when the editor has one", () => {
+// ADR 0081
+test("the target is the selection when the editor has one", () => {
   const t = targetOf("/w/p/style.toml", "a = 1\nb = 2\n", { from: 6, to: 11 });
   assert.deepEqual(t.scope, { kind: "selection", text: "b = 2" });
   assert.equal(targetText(t, "a = 1\nb = 2\n"), "b = 2");
   assert.equal(targetLabel(t), "選択の範囲（5 字）");
 });
 
-test("ADR 0081: the target is the whole sheet without a selection", () => {
+// ADR 0081
+test("the target is the whole sheet without a selection", () => {
   for (const range of [null, { from: 3, to: 3 }]) {
     const t = targetOf("/w/a.md", "本文。\n", range);
     assert.deepEqual(t.scope, { kind: "sheet" });
@@ -21,19 +23,22 @@ test("ADR 0081: the target is the whole sheet without a selection", () => {
   }
 });
 
-test("ADR 0081: the selection's length counts characters, not UTF-16 units", () => {
+// ADR 0081
+test("the selection's length counts characters, not UTF-16 units", () => {
   const t = targetOf("/w/a.md", "𠮷野家", { from: 0, to: 4 });
   assert.equal(targetLabel(t), "選択の範囲（3 字）");
 });
 
-test("ADR 0081: the file in the prompt is the path from the project, else from the workspace, else the name", () => {
+// ADR 0081
+test("the file in the prompt is the path from the project, else from the workspace, else the name", () => {
   assert.equal(promptFile("/w/p/chapters/01.gm", "/w/p", "/w"), "chapters/01.gm");
   assert.equal(promptFile("/w/notes/a.md", null, "/w"), "notes/a.md");
   assert.equal(promptFile("/lib/a.md", null, "/w"), "a.md");
   assert.equal(promptFile("/w/a.md", null, null), "a.md");
 });
 
-test("ADR 0081: ⌘↩ sends the request; ↩ alone, ⇧⌘↩ and ↩ while composing do not", () => {
+// ADR 0081
+test("⌘↩ sends the request; ↩ alone, ⇧⌘↩ and ↩ while composing do not", () => {
   const k = { key: "Enter", metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, isComposing: false };
   assert.equal(isSendKey(k), true);
   assert.equal(isSendKey({ ...k, metaKey: false }), false);
@@ -42,7 +47,8 @@ test("ADR 0081: ⌘↩ sends the request; ↩ alone, ⇧⌘↩ and ↩ while com
   assert.equal(isSendKey({ ...k, key: "a" }), false);
 });
 
-test("ADR 0081: an answer's JSON gives the explanation and the edits", () => {
+// ADR 0081
+test("an answer's JSON gives the explanation and the edits", () => {
   assert.deepEqual(parseAnswer('{"explanation":"広げます。","edits":[{"find":"a","replace":"b"}]}'), {
     ok: true,
     answer: { explanation: "広げます。", edits: [{ find: "a", replace: "b" }] },
@@ -50,7 +56,8 @@ test("ADR 0081: an answer's JSON gives the explanation and the edits", () => {
   assert.deepEqual(parseAnswer('{"explanation":"設定を使います。","edits":[]}'), { ok: true, answer: { explanation: "設定を使います。", edits: [] } });
 });
 
-test("ADR 0081: an answer that is not the JSON of the form is refused with the reason", () => {
+// ADR 0081
+test("an answer that is not the JSON of the form is refused with the reason", () => {
   for (const raw of ["", "not json", "[]", '{"edits":[]}', '{"explanation":"x"}', '{"explanation":"x","edits":[{"find":1}]}']) {
     const r = parseAnswer(raw);
     assert.equal(r.ok, false, raw);
@@ -58,7 +65,8 @@ test("ADR 0081: an answer that is not the JSON of the form is refused with the r
   }
 });
 
-test("ADR 0081: the diff shows the changed lines with one line of context", () => {
+// ADR 0081
+test("the diff shows the changed lines with one line of context", () => {
   const before = "a\nb\nc\nd\ne\nf\ng\n";
   const after = "a\nb\nC\nd\ne\nf\nG\n";
   assert.deepEqual(lineDiff(before, after), [
@@ -74,7 +82,8 @@ test("ADR 0081: the diff shows the changed lines with one line of context", () =
   ]);
 });
 
-test("ADR 0081: the diff of equal texts is empty; added and removed lines show alone", () => {
+// ADR 0081
+test("the diff of equal texts is empty; added and removed lines show alone", () => {
   assert.deepEqual(lineDiff("a\n", "a\n"), []);
   assert.deepEqual(lineDiff("a", "a\nb"), [
     { op: " ", text: "a" },
@@ -86,12 +95,14 @@ test("ADR 0081: the diff of equal texts is empty; added and removed lines show a
   ]);
 });
 
-test("ADR 0081: the time an answer took is in seconds with one decimal", () => {
+// ADR 0081
+test("the time an answer took is in seconds with one decimal", () => {
   assert.equal(seconds(12345), "12.3 秒");
   assert.equal(seconds(0), "0.0 秒");
 });
 
-test("ADR 0081: the connectors offered are the local one and those found", () => {
+// ADR 0081
+test("the connectors offered are the local one and those found", () => {
   const infos = [
     { id: "local" as const, name: "ローカル", found: true, approved: true },
     { id: "claude" as const, name: "Claude Code", found: false, approved: false },

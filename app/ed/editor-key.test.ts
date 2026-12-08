@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "vite";
 
-test("ADR 0073 invariants 1, 3 and 5: editor key path dismisses once and then moves to the logical line end", async () => {
+test("ADR 0073 I1, I3, I5: editor key path dismisses once and then moves to the logical line end", async () => {
   let keyHandler: (event: KeyboardEvent) => boolean = () => false;
   let composing = false;
   let popupOpen = false;
@@ -73,17 +73,17 @@ test("ADR 0073 invariants 1, 3 and 5: editor key path dismisses once and then mo
     editor.setVertical(true);
     editor.edit!.core.select({ anchor: 8, head: 1 });
     assert.equal(press("e", "KeyE", true), true);
-    assert.deepEqual(editor.edit!.core.sel(), { anchor: 3, head: 3 }, "ADR 0073 invariant 5: the moving end controls a reversed selection in vertical mode");
+    assert.deepEqual(editor.edit!.core.sel(), { anchor: 3, head: 3 }, "ADR 0073 I5: the moving end controls a reversed selection in vertical mode");
     assert.equal(press("Escape", "Escape"), false);
     resolveLate({ from: 0, items: [{ label: "abc", apply: "abc" }] });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.equal(editor.edit!.completionVisible(), false, "ADR 0073 invariant 4: the response started before dismissal stays hidden");
+    assert.equal(editor.edit!.completionVisible(), false, "ADR 0073 I4: the response started before dismissal stays hidden");
     delayedResponse = null;
     assert.equal(editor.edit!.command("editor.complete"), true);
     await new Promise((resolve) => setTimeout(resolve, 5));
     ctx.config.keyBindings["editor.dismissCompletion"] = ["Ctrl-e"];
     assert.equal(press("Escape", "Escape"), false);
-    assert.equal(editor.edit!.completionVisible(), true, "ADR 0073 invariant 2: removing Esc leaves it unbound");
+    assert.equal(editor.edit!.completionVisible(), true, "ADR 0073 I2: removing Esc leaves it unbound");
     delete ctx.config.keyBindings["editor.dismissCompletion"];
     assert.equal(press("Escape", "Escape"), true);
     assert.equal(editor.edit!.completionVisible(), false);
@@ -93,7 +93,7 @@ test("ADR 0073 invariants 1, 3 and 5: editor key path dismisses once and then mo
     assert.equal(editor.edit!.command("editor.complete"), true);
     assert.equal(press("e", "KeyE", true), true);
     await new Promise((resolve) => setTimeout(resolve, 5));
-    assert.equal(editor.edit!.completionVisible(), false, "ADR 0073 invariant 4: the request reserved before dismissal stays hidden");
+    assert.equal(editor.edit!.completionVisible(), false, "ADR 0073 I4: the request reserved before dismissal stays hidden");
     editor.edit!.core.select({ anchor: 2, head: 6 });
     assert.equal(press("e", "KeyE", true), true);
     assert.deepEqual(editor.edit!.core.sel(), { anchor: 8, head: 8 });

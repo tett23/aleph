@@ -4,7 +4,7 @@ import { createServer } from "vite";
 import type { Ctx } from "../ctx.ts";
 import { normalize } from "../config.ts";
 
-test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tree handlers act on the clicked row", async (t) => {
+test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on the clicked row", async (t) => {
   const listeners = new Map<string, (event: unknown) => void>();
   let answer = "";
   let menuElement: FakeElement | null = null;
@@ -150,10 +150,10 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
     (state as { expanded: string[] }).expanded = ["/w/book"];
     await (await server.ssrLoadModule("/app/ui/tree.ts")).reloadTree(ctx);
     const menuFor = (path: string) => treeMenus.flatMap((f: (p: string, d: boolean, c: Ctx) => { label?: string; run?: () => void }[]) => f(path, false, ctx));
-    assert.ok(menuFor("/w/book/ruby.emet").some((item: { label?: string }) => item.label === "共有ライブラリにコピー"), "Aleph ADR 0163 A1");
+    assert.ok(menuFor("/w/book/ruby.emet").some((item: { label?: string }) => item.label === "共有ライブラリにコピー"), "ADR 0163 A1: right-click offers shared copy for supported files");
     assert.equal(menuFor("/w/book/notes.md").some((item: { label?: string }) => item.label === "共有ライブラリにコピー"), false);
     const exportItem = menuFor("/w/book/a.gm").find((item: { label?: string }) => item.label === "選択した原稿を書き出す");
-    assert.ok(exportItem?.run, "ADR 0066 invariant 2: selected gm files have an export action");
+    assert.ok(exportItem?.run, "ADR 0066 I2: selected gm files have an export action");
     exportItem.run();
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.deepEqual(exported.map((part) => part.path), ["/w/book/a.gm", "/w/book/b.gm"]);
@@ -178,7 +178,7 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
       ctx.store.dispatch = dispatch;
     });
     const removeItem = menuFor("/w/book/a.gm").find((item: { label?: string }) => item.label === "chapters から削除");
-    assert.ok(removeItem?.run, "ADR 0066 invariant 1: the clicked registered chapter can be removed");
+    assert.ok(removeItem?.run, "ADR 0066 I1: the clicked registered chapter can be removed");
     removeItem.run();
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(manifest, "chapters = []\n");
@@ -205,7 +205,7 @@ test("ADR 0070 invariants 1-3, ADR 0066 invariants 1-2, ADR 0074 invariant 1: tr
   }
 });
 
-test("ADR 0067 invariant 2: display filters do not change the base tree used by search and trash", async () => {
+test("ADR 0067 I2: display filters do not change the base tree used by search and trash", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
@@ -214,7 +214,7 @@ test("ADR 0067 invariant 2: display filters do not change the base tree used by 
     api.listTree = async (_root: string, options?: { showHidden: boolean; showIgnored: boolean }) =>
       options?.showHidden ? [sheet("/w/.draft.gm")] : options?.showIgnored === false ? [] : [sheet("/w/ignored.gm")];
     api.readText = async () => "";
-    // the headings are read from the head of each sheet after the tree is drawn (Aleph ADR 0186)
+    // the headings are read from the head of each sheet after the tree is drawn (ADR 0186)
     api.treeTitle = async () => "Heading";
     const ctx = {
       config: { showHiddenFiles: true, showGitignoredFiles: false },
@@ -231,7 +231,7 @@ test("ADR 0067 invariant 2: display filters do not change the base tree used by 
   }
 });
 
-test("ADR 0067 invariant 2: trash identifies a visible hidden folder and all its descendants", async () => {
+test("ADR 0067 I2: trash identifies a visible hidden folder and all its descendants", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");

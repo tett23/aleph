@@ -3,7 +3,7 @@ import test from "node:test";
 import { createServer } from "vite";
 import type { Command } from "./commands.ts";
 
-test("ADR 0073 invariants 1, 3, 5: a visible suggestion consumes Ctrl+E once; the next press moves to line end", async () => {
+test("ADR 0073 I1, I3, I5: a visible suggestion consumes Ctrl+E once; the next press moves to line end", async () => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel" } });
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
@@ -41,7 +41,7 @@ test("ADR 0073 invariants 1, 3, 5: a visible suggestion consumes Ctrl+E once; th
   }
 });
 
-test("ADR 0073 invariants 1 and 5: the actual command registry has two context-specific shortcuts", async () => {
+test("ADR 0073 I1, I5: the actual command registry has two context-specific shortcuts", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { mountCommands } = await server.ssrLoadModule("/app/palette.ts");
@@ -58,7 +58,7 @@ test("ADR 0073 invariants 1 and 5: the actual command registry has two context-s
   }
 });
 
-test("ADR 0073 invariant 6: a waiting sequence loses old candidates without gaining a new context's candidates", async () => {
+test("ADR 0073 I6: a waiting sequence loses old candidates without gaining a new context's candidates", async () => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel" } });
   Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout } });
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
@@ -95,7 +95,7 @@ test("ADR 0073 invariant 6: a waiting sequence loses old candidates without gain
   }
 });
 
-test("ADR 0073 invariants 1 and 3: compositionstart cancels a waiting sequence and IME keys cannot expire it", async () => {
+test("ADR 0073 I1, I3: compositionstart cancels a waiting sequence and IME keys cannot expire it", async () => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel" } });
   const oldWindow = globalThis.window;
   const oldPerformance = globalThis.performance;
