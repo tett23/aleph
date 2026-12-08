@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import type { Command } from "./commands.ts";
 import { defaults, normalize } from "./config.ts";
 import {
-  addCandidates, canAdd, DEFAULT_TOOLBAR, dropIndex, insertSeparator, moveItem, readContextMenus, readToolbar,
+  addCandidates, canAdd, DEFAULT_TOOLBAR, dropIndex, insertSeparator, moveItem, pickOf, readContextMenus, readToolbar,
   sectionCommands, settingsRows, tidySeparators, toolbarEntries, withSection, type ToolbarEntry,
 } from "./toolbar-menus.ts";
 
@@ -236,4 +236,43 @@ test("ADR 0199: adding offers every command, available or not, and removed built
 test("ADR 0199: a separator goes after the focused item, or at the end", () => {
   assert.deepEqual(insertSeparator(["a", "b"], 0), ["a", "-", "b"]);
   assert.deepEqual(insertSeparator(["a", "b"], null), ["a", "b", "-"]);
+});
+
+const rowTarget = (tmPick?: string) => ({
+  closest: (s: string) => (s === "[data-tm-pick]" ? { dataset: { tmPick } } : null),
+});
+const noRow = { closest: () => null };
+
+test("ADR 0202 I1: 候補の行の中の要素を主ボタンで押すと、その行のコマンドの ID を返す", () => {
+  assert.equal(pickOf(rowTarget("bookmark.toggle"), 0), "bookmark.toggle");
+});
+
+test("ADR 0202 I1: 候補の行そのものを主ボタンで押すと、その行の ID を返す", () => {
+  const row = { dataset: { tmPick: "view.split" } as { tmPick?: string } };
+  const self = { closest: (s: string) => (s === "[data-tm-pick]" ? row : null) };
+  assert.equal(pickOf(self, 0), "view.split");
+});
+
+test("ADR 0202 I2: 中ボタンでは候補の行でも null を返す", () => {
+  assert.equal(pickOf(rowTarget("bookmark.toggle"), 1), null);
+});
+
+test("ADR 0202 I2: 右ボタンでは候補の行でも null を返す", () => {
+  assert.equal(pickOf(rowTarget("bookmark.toggle"), 2), null);
+});
+
+test("ADR 0202 I3: 一致する候補が無いときの li.empty では null を返す", () => {
+  assert.equal(pickOf(noRow, 0), null);
+});
+
+test("ADR 0202 I3: 検索欄や並びの項目では null を返す", () => {
+  assert.equal(pickOf(noRow, 0), null);
+});
+
+test("ADR 0202 I3: tmPick が空の文字列の行では null を返す", () => {
+  assert.equal(pickOf(rowTarget(""), 0), null);
+});
+
+test("ADR 0202 I3: tmPick が未定義の行では null を返す", () => {
+  assert.equal(pickOf(rowTarget(undefined), 0), null);
 });

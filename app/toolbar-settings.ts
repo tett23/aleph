@@ -5,7 +5,7 @@ import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
 import {
-  addCandidates, canAdd, DEFAULT_TOOLBAR, dropIndex, insertSeparator, LIMIT, moveItem, settingsRows, SEPARATOR,
+  addCandidates, canAdd, DEFAULT_TOOLBAR, dropIndex, insertSeparator, LIMIT, moveItem, pickOf, settingsRows, SEPARATOR,
   type ListPlace,
 } from "./toolbar-menus.ts";
 
@@ -175,6 +175,9 @@ export const mountSection = (el: HTMLElement, ctx: Ctx) => {
   el.addEventListener("mousedown", (down) => {
     const t = down.target as HTMLElement;
     const place = placeOf(t);
+    const id = pickOf(t, down.button);
+    // a candidate is added when pressed down: the window may deliver mouseup before mousedown, so no click follows (docs/adr/0202)
+    if (place && id) return add(place, id);
     const from = rowOf(t);
     if (down.button !== 0 || !place || from === null || t.closest("button")) return;
     const ul = t.closest<HTMLElement>(".tmrows")!;

@@ -37,6 +37,12 @@ export const countItems = (list: readonly string[]) => list.filter((x) => x !== 
 
 export const canAdd = (list: readonly string[]) => countItems(list) < LIMIT;
 
+/** The command of the candidate row under a press of the primary button (docs/adr/0202), or null. */
+export const pickOf = (
+  target: { closest(selector: string): { dataset: { tmPick?: string } } | null },
+  button: number,
+): string | null => (button === 0 ? target.closest("[data-tm-pick]")?.dataset.tmPick || null : null);
+
 /** Steps 1 to 3 of reading a list: strings of an id's form or "-", the reserved ids the place refuses dropped, the first of each id kept. */
 const readList = (raw: unknown[], keep: (id: string) => boolean) =>
   raw
