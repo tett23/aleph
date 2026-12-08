@@ -1,5 +1,6 @@
 // Tests of scripts/bundle-tools.sh with fake releases served from file://
-// (docs/adr/0008, and llama.cpp and the Golem manual of docs/adr/0081).
+// (docs/adr/0008, and llama.cpp and the Golem manual of docs/adr/0081; the
+// SHA-256 in tools.versions of the tools' rows is docs/adr/0206).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -12,8 +13,11 @@ import { fileURLToPath } from "node:url";
 const script = join(dirname(fileURLToPath(import.meta.url)), "bundle-tools.sh");
 const tauriMacConfig = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "tauri.macos.conf.json");
 
-/** A fake release of `name` with an archive holding an executable that prints `out`. */
-const release = (base: string, name: string, tag: string, out: string, tamper = false) => {
+/**
+ * A fake release of `name` with an archive holding an executable that prints
+ * `out`. The row pins the archive's SHA-256, or `pin` when given (ADR 0206).
+ */
+const release = (base: string, name: string, tag: string, out: string, tamper = false, pin?: string) => {
   const top = `${name}-${tag}-test`;
   const build = mkdtempSync(join(tmpdir(), "aleph-rel-"));
   mkdirSync(join(build, top), { recursive: true });
@@ -25,7 +29,7 @@ const release = (base: string, name: string, tag: string, out: string, tamper = 
   execFileSync("tar", ["-czf", join(dl, `${top}.tar.gz`), "-C", build, top]);
   const sum = createHash("sha256").update(readFileSync(join(dl, `${top}.tar.gz`))).digest("hex");
   writeFileSync(join(dl, "SHA256SUMS"), `${tamper ? "0".repeat(64) : sum}  ${top}.tar.gz\n`);
-  return `${name} ${tag} ${name}-{tag}-test.tar.gz\n`;
+  return `${name} ${tag} ${name}-{tag}-test.tar.gz ${pin ?? sum}\n`;
 };
 
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -96,7 +100,7 @@ test("ADR 0154: the flat ktav release uses its own checksum and includes the lic
   const archive = join(dl, leaf);
   execFileSync("tar", ["-czf", archive, "-C", build, "ktav", "LICENSE"]);
   const checksum = archive + ".sha256";
-  const versions = 'ktav v1.0.0-rc1 ktav-{tag}-aarch64-apple-darwin.tar.gz\n';
+  const versions = `ktav v1.0.0-rc1 ktav-{tag}-aarch64-apple-darwin.tar.gz ${sha256(archive)}\n`;
   writeFileSync(checksum, `${sha256(archive)}  ${leaf}\n`);
   const ok = run(versions, base);
   assert.equal(ok.status, 0, ok.stderr);
@@ -113,7 +117,8 @@ test("ADR 0157 I1, Aleph ADR 0160 I1: the macOS hook runs the pinned tool instal
   assert.deepEqual(config.build.beforeBundleCommand, {cwd: "..", script: "sh scripts/bundle-tools.sh --macos"});
 });
 
-test("Aleph ADR 0160 I1: macOS hook checks Sofel and ktav before installing either", () => {
+/** Fake ktav and Sofel releases and a four-field tools.versions for --macos (ADR 0160, ADR 0206). */
+const macosFixture = () => {
   const base = mkdtempSync(join(tmpdir(), "aleph-sofel-hook-"));
   const dir = mkdtempSync(join(tmpdir(), "aleph-sofel-fixture-"));
   const resources = join(dir, "resources");
@@ -139,8 +144,14 @@ test("Aleph ADR 0160 I1: macOS hook checks Sofel and ktav before installing eith
   const sum = sha256(join(sofelDl, sofelArchive));
   const checksum = join(sofelDl, "SHA256SUMS");
   writeFileSync(checksum, `${sum}  ${sofelArchive}\n`);
-  writeFileSync(versions, `ktav v1 ktav-{tag}-aarch64-apple-darwin.tar.gz\nsofel v1 sofel-{tag}-aarch64-apple-darwin.tar.gz\n`);
+  const ktavSum = sha256(join(ktavDl, ktavArchive));
+  writeFileSync(versions, `ktav v1 ktav-{tag}-aarch64-apple-darwin.tar.gz ${ktavSum}\nsofel v1 sofel-{tag}-aarch64-apple-darwin.tar.gz ${sum}\n`);
   const runMac = () => spawnSync("sh", [script, "--macos", versions, resources], {env: {...process.env, ALEPH_RELEASES_URL: `file://${base}`, TAURI_ENV_ARCH: "aarch64"}, encoding: "utf8"});
+  return {base, versions, resources, checksum, sofelArchive, runMac};
+};
+
+test("Aleph ADR 0160 I1: macOS hook checks Sofel and ktav before installing either", () => {
+  const {base, versions, resources, checksum, sofelArchive, runMac} = macosFixture();
   assert.equal(runMac().status, 0);
   assert.equal(execFileSync(join(resources, "sofel"), {encoding: "utf8"}), "sofel\n");
   assert.equal(readFileSync(join(resources, "licenses", "sofel", "LICENSE"), "utf8"), "sofel license\n");
@@ -169,7 +180,7 @@ test("ADR 0157 I1, I2: --ktav leaves other tools alone and fails without changin
   const dir = mkdtempSync(join(tmpdir(), "aleph-ktav-only-"));
   const versions = join(dir, "tools.versions");
   const resources = join(dir, "resources");
-  writeFileSync(versions, `golem v9 missing.tar.gz\nktav v1.0.0-rc1 ktav-{tag}-aarch64-apple-darwin.tar.gz\n`);
+  writeFileSync(versions, `golem v9 missing.tar.gz ${"0".repeat(64)}\nktav v1.0.0-rc1 ktav-{tag}-aarch64-apple-darwin.tar.gz ${sha256(archive)}\n`);
   mkdirSync(resources);
   writeFileSync(join(resources, "golem"), "keep golem");
   const runKtav = () => spawnSync("sh", [script, "--ktav", versions, resources], {
@@ -205,7 +216,7 @@ test("an archive that does not match stops the script and is not installed", () 
 
 test("a missing release stops the script", () => {
   const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
-  const r = run("golem v9 golem-{tag}-test.tar.gz\n", base);
+  const r = run(`golem v9 golem-{tag}-test.tar.gz ${"0".repeat(64)}\n`, base);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /cannot fetch/);
 });
@@ -216,6 +227,86 @@ test("a later archive that does not match leaves nothing installed, not even the
   assert.equal(r.status, 1);
   assert.ok(!existsSync(join(r.res, "golem")));
   assert.ok(!existsSync(join(r.res, "shem")));
+});
+
+test("ADR 0206 I1: a release whose archive and SHA256SUMS were replaced together stops and installs nothing", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const r = run(release(base, "golem", "v1", "golem-1") + release(base, "shem", "v2", "replaced", false, "a".repeat(64)), base);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /shem-v2-test\.tar\.gz does not match its SHA-256 in tools\.versions/);
+  assert.ok(!existsSync(join(r.res, "golem")));
+  assert.ok(!existsSync(join(r.res, "shem")));
+});
+
+test("ADR 0206 I2: an archive matching tools.versions and SHA256SUMS is installed and reported", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const r = run(release(base, "golem", "v1", "golem-1") + release(base, "shem", "v2", "shem-2"), base);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^checked golem v1 against tools\.versions$/m);
+  assert.match(r.stdout, /^checked shem v2 against tools\.versions$/m);
+  assert.equal(execFileSync(join(r.res, "shem"), { encoding: "utf8" }), "shem-2\n");
+});
+
+test("ADR 0206 I5: an archive matching tools.versions but not SHA256SUMS stops and installs nothing", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const r = run(release(base, "golem", "v1", "golem-1", true), base);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /does not match SHA256SUMS/);
+  assert.ok(!existsSync(join(r.res, "golem")));
+});
+
+test("ADR 0206 I3: a tool row without a lowercase 64-digit SHA-256 is a usage error before any fetch", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const sum = release(base, "golem", "v1", "golem-1").trim().split(" ")[3];
+  // releases at a missing place: a fetch would stop with 1, not 64
+  const missing = join(base, "nothing-here");
+  const cases = [
+    "golem v1 golem-{tag}-test.tar.gz\n",
+    `golem v1 golem-{tag}-test.tar.gz ${sum}\nshem v2 shem-{tag}-test.tar.gz\n`,
+    `golem v1 golem-{tag}-test.tar.gz ${sum.slice(1)}\n`,
+    `golem v1 golem-{tag}-test.tar.gz ${sum.slice(1)}A\n`,
+    `golem v1 golem-{tag}-test.tar.gz ${sum} extra\n`,
+  ];
+  for (const v of cases) {
+    const r = run(v, missing);
+    assert.equal(r.status, 64, `${v}: ${r.stderr}`);
+    assert.match(r.stderr, /SHA-256/);
+    assert.doesNotMatch(r.stderr, /cannot fetch/);
+  }
+});
+
+test("ADR 0206 I3: --ktav and --macos reject a ktav row without its SHA-256", () => {
+  const dir = mkdtempSync(join(tmpdir(), "aleph-ktav-pin-"));
+  const versions = join(dir, "tools.versions");
+  writeFileSync(versions, `ktav v1 ktav-{tag}-aarch64-apple-darwin.tar.gz\nsofel v1 sofel-{tag}-aarch64-apple-darwin.tar.gz ${"0".repeat(64)}\n`);
+  for (const mode of ["--ktav", "--macos"]) {
+    const r = spawnSync("sh", [script, mode, versions, join(dir, "resources")], {
+      env: {...process.env, ALEPH_RELEASES_URL: "file:///nonexistent", TAURI_ENV_ARCH: "aarch64"}, encoding: "utf8",
+    });
+    assert.equal(r.status, 64, `${mode}: ${r.stderr}`);
+  }
+});
+
+test("ADR 0206 I2: --macos installs four-field ktav and sofel rows and reports both checks", () => {
+  const {resources, runMac} = macosFixture();
+  const r = runMac();
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^checked ktav v1 against tools\.versions$/m);
+  assert.match(r.stdout, /^checked sofel v1 against tools\.versions$/m);
+  assert.equal(execFileSync(join(resources, "sofel"), {encoding: "utf8"}), "sofel\n");
+  assert.equal(execFileSync(join(resources, "ktav"), {encoding: "utf8"}), "ktav\n");
+});
+
+test("ADR 0206 I4: the tool rows of tools.versions each pin a SHA-256", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const rows = readFileSync(join(root, "tools.versions"), "utf8").split("\n")
+    .map((l) => l.trim().split(/\s+/))
+    .filter((f) => ["golem", "shem", "ktav", "sofel"].includes(f[0]));
+  assert.deepEqual(rows.map((f) => f[0]).sort(), ["golem", "ktav", "shem", "sofel"]);
+  for (const f of rows) {
+    assert.equal(f.length, 4, f.join(" "));
+    assert.match(f[3], /^[0-9a-f]{64}$/);
+  }
 });
 
 /** golem and shem releases, a llama.cpp archive and the three chapters, all good. */

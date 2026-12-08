@@ -369,9 +369,14 @@ golem と shem に渡す相対のパスには `./` を付け、オプション�
 - プレビューと `check`、`lint`、`preflight` の結果は読みなおさない。次のビルドと検査で新しいバイナリの結果に替わる。
 
 同梱する版は、リポジトリの根の `tools.versions` に書く。
-`scripts/bundle-tools.sh` が、GitHub Releases から配布物と `SHA256SUMS` を取り、照合してから、バイナリとライセンスを `src-tauri/resources/` に入れる。
+golem、shem、ktav、Sofel の行は、名前、タグ、配布物の名前、配布物の SHA-256 の四つの欄を持つ。
+`scripts/bundle-tools.sh` は、まずこの四つの道具の行をすべて検査し、SHA-256 の欄が無いか、64 桁の小文字の 16 進数でない行があれば、配布物を一つも取らずに終了コード 64 で止まる。
+次に、GitHub Releases から配布物と照合のファイル（ktav では `<archive>.sha256`、そのほかでは `SHA256SUMS`）を取る。
+配布物の SHA-256 を、`tools.versions` の値と、照合のファイルの値の両方と照らし、どちらかと一致しなければ何も入れずに止まる。
+両方と一致した行は `checked <名前> <タグ> against tools.versions` を出し、バイナリとライセンスを `src-tauri/resources/` に入れる（[ADR 0206](adr/0206-pin-bundled-tools-by-sha256.md)）。
+道具の版を上げるときは、タグと SHA-256 を同じ変更で書き換え、SHA-256 は取った配布物から計算した値を書く。
 
-Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `scripts/bundle-tools.sh --macos` を実行する。スクリプトは `tools.versions` に固定した ktav と Sofel のアーカイブを取得し、配布元のチェックサムと照合する。取得と照合に成功すると、実行ファイルとライセンス文書を同梱する。どちらかが失敗すると、パッケージの作成を止める（[ADR 0157](adr/0157-bundle-ktav-for-macos.md)、[ADR 0160](adr/0160-manage-and-bundle-sofel.md)）。
+Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `scripts/bundle-tools.sh --macos` を実行する。スクリプトは `tools.versions` に固定した ktav と Sofel のアーカイブを取得し、`tools.versions` の SHA-256 と配布元のチェックサムの両方と照合する。取得と照合に成功すると、実行ファイルとライセンス文書を同梱する。どちらかが失敗すると、パッケージの作成を止める（[ADR 0157](adr/0157-bundle-ktav-for-macos.md)、[ADR 0160](adr/0160-manage-and-bundle-sofel.md)、[ADR 0206](adr/0206-pin-bundled-tools-by-sha256.md)）。
 
 アシスタントの `llama-server` も同梱する（[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md)）。`tools.versions` の llama.cpp の行は、配布元のリポジトリ（`ggml-org/llama.cpp`）、ビルド番号のタグ、アーカイブの名前、アーカイブの SHA-256、写すファイルを持ち、`bundle-tools.sh` はアーカイブをその SHA-256 で照らす。`llama-server` と、それが読む動的ライブラリは `src-tauri/resources/llama.cpp/` に、`LICENSE` は `src-tauri/resources/licenses/llama.cpp/` に入れる。
 アシスタントに渡す Golem マニュアルも同梱する。同梱の golem と同じタグから、マニュアルのマニフェストと、`tools.versions` に指定した見出しラベルの `.gm` 原本を取る。SHA-256 を照合し、`src-tauri/resources/manual/` に入れる。外部コネクタ用の既存のファイル名も用意する。 [ADR 0121](adr/0121-preload-golem-manual-for-local-assistant.md)
