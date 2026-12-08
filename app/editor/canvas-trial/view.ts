@@ -2,7 +2,7 @@ import { popup } from "../../ed/panels.ts";
 import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
 import { isPostCompositionInput, nativeLineEdit } from "./composition-context.ts";
-import { clipPathOf, compositionBox, mirrorFor, rowPlacement, selectionFromMirror, type Mirror, type MirrorState } from "./mirror.ts";
+import { baselineShift, clipPathOf, compositionBox, mirrorFor, rowPlacement, selectionFromMirror, type Mirror, type MirrorState } from "./mirror.ts";
 import { HOVER_LABEL, labelHover } from "../../ed/hover-focus.ts";
 import { descriptionChanged } from "../../ed/a11y.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
@@ -301,7 +301,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       else {
         if (input.style.clipPath) input.style.clipPath = "";
         input.style.left = (line.x - (frame.vertical ? typography.lineStep / 2 : 0)) + "px";
-        input.style.top = (line.y - (frame.vertical ? 0 : typography.lineStep / 2)) + "px";
+        input.style.top = (line.y - (frame.vertical ? 0 : typography.lineStep / 2 - rowShift())) + "px";
         inputWidth = frame.vertical ? typography.lineStep : Math.max(typography.fontSize, Math.min(options.inline_limit, port.width - line.x + port.x));
         input.style.width = inputWidth + "px";
         input.style.height = (frame.vertical ? Math.max(typography.fontSize, Math.min(options.inline_limit, port.height - line.y + port.y)) : typography.lineStep) + "px";
@@ -333,6 +333,25 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   // the screen reader's textarea (docs/adr/0197): its box, and the width of the caret's line before the caret's row
   let screenBox: { width: number; height: number } | null = null;
   let measuredShift: { text: string; font: string; width: number } | null = null;
+  let measuredBaseline: { font: string; lineStep: number; shift: number } | null = null;
+
+  /** How far down the horizontal textarea goes to put its text on the row's Canvas baseline (docs/adr/0216). */
+  function rowShift() {
+    if (measuredBaseline?.font === font && measuredBaseline.lineStep === typography.lineStep) return measuredBaseline.shift;
+    const previous = { font: ctx.font, baseline: ctx.textBaseline };
+    ctx.font = font;
+    // The font's box is measured from the alphabetic baseline, the baseline from the middle line the row is drawn on.
+    ctx.textBaseline = "alphabetic";
+    const box = ctx.measureText("あ");
+    ctx.textBaseline = "middle";
+    const middle = ctx.measureText("あ");
+    ctx.font = previous.font;
+    ctx.textBaseline = previous.baseline;
+    const shift = baselineShift({ lineStep: typography.lineStep, ascent: box.fontBoundingBoxAscent,
+      descent: box.fontBoundingBoxDescent, alphabeticBaseline: middle.alphabeticBaseline });
+    measuredBaseline = { font, lineStep: typography.lineStep, shift };
+    return shift;
+  }
 
   /** Puts the caret's logical line of the screen reader's textarea on the caret's row, showing that row alone (docs/adr/0197 I7). */
   function placeScreenMirror(mirror: Mirror<DrawLine>, line: DrawLine, port: View) {
@@ -349,7 +368,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const box = compositionBox({ vertical: frame.vertical, row: line, lineStep: typography.lineStep,
       linesBefore: placement.linesBefore, lineCount: placement.lineCount, shift: measuredShift.width, extent });
     input.style.left = box.left + "px";
-    input.style.top = box.top + "px";
+    input.style.top = (box.top + (frame.vertical ? 0 : rowShift())) + "px";
     input.style.width = box.width + "px";
     input.style.height = box.height + "px";
     input.style.clipPath = clipPathOf(box.visible);

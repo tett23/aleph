@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  MIRROR_LIMIT, clipPathOf, compositionBox, mirrorFor, mirrorRange, rowPlacement, screenMirror, selectionFromMirror,
+  MIRROR_LIMIT, baselineShift, clipPathOf, compositionBox, mirrorFor, mirrorRange, rowPlacement, screenMirror, selectionFromMirror,
 } from "./mirror.ts";
 
 const row = (from: number, to: number, x: number, y: number) => ({
@@ -154,4 +154,14 @@ test("ADR 0197 I7: composing on the wrapped second row of the fifth logical line
   // vertical-rl puts the first line at the right edge: the caret's line is the fifth from the right
   assert.equal(tate.left + tate.width - 5 * lineStep, 100 - lineStep / 2);
   assert.equal(tate.top + shift, 300);
+});
+
+test("ADR 0216 I1: the textarea goes down by the Canvas baseline less the textarea's baseline", () => {
+  // WebKit's 16px Hiragino Mincho ProN: ascent 14 and descent 3 from the alphabetic baseline, which lies 5 below the
+  // middle line. The Canvas baseline is 14 + 5 = 19 below the row's top, the textarea's (28 - 17) / 2 + 14 = 19.5.
+  assert.equal(baselineShift({ lineStep: 28, ascent: 14, descent: 3, alphabeticBaseline: -5 }), -0.5);
+  // the line step cancels out
+  assert.equal(baselineShift({ lineStep: 40, ascent: 14, descent: 3, alphabeticBaseline: -5 }), -0.5);
+  // a font whose box the middle line splits where the textarea centres it needs no shift
+  assert.equal(baselineShift({ lineStep: 28, ascent: 12, descent: 4, alphabeticBaseline: -4 }), 0);
 });
