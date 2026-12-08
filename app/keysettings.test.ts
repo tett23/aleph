@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
 
-test("ADR 0073 invariant 2: settings remove, restore and directly re-add Escape without losing other shortcuts", async () => {
+test("ADR 0073 I2: settings remove, restore and directly re-add Escape without losing other shortcuts", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
   const previous = globalThis.window;
   const previousDocument = globalThis.document;
@@ -52,7 +52,7 @@ test("ADR 0073 invariant 2: settings remove, restore and directly re-add Escape 
   }
 });
 
-test("ADR 0073 invariants 2 and 6: broadening a shortcut asks before replacing an overlapping mapping; cancel keeps both", async () => {
+test("ADR 0073 I2, I6: broadening a shortcut asks before replacing an overlapping mapping; cancel keeps both", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
   const oldWindow = globalThis.window;
   const oldDocument = globalThis.document;

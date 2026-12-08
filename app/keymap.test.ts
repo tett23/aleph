@@ -165,13 +165,15 @@ test("the input method composing stops the waiting and passes the key on", () =>
   assert.deepEqual(press(table, { strokes: ["Mod-;"], at: 0 }, null, 100, T), { pending: null, run: [], take: false, retry: false });
 });
 
-test("a recording that starts with the leader key is written with Leader, even alone (docs/adr/0034)", () => {
+// ADR 0034
+test("a recording that starts with the leader key is written with Leader, even alone", () => {
   assert.equal(writtenBinding(["Mod-;", "g", "c"], "Mod-;"), "Leader g c");
   assert.equal(writtenBinding(["Mod-;"], "Mod-;"), "Leader");
   assert.equal(writtenBinding(["Mod-k", "Mod-;"], "Mod-;"), "Mod-k Mod-;");
 });
 
-test("replacing takes the binding away from the other command (docs/adr/0034)", () => {
+// ADR 0034
+test("replacing takes the binding away from the other command", () => {
   const cmds = [
     { id: "file.save", keys: ["Mod-s"] },
     { id: "git.commit", keys: ["Mod-Shift-k", "Mod-s"] },
@@ -179,7 +181,8 @@ test("replacing takes the binding away from the other command (docs/adr/0034)", 
   assert.deepEqual(takeAway({}, cmds, ["git.commit"], ["Mod-s"], "Mod-;"), { "git.commit": ["Mod-Shift-k"] });
 });
 
-test("⇧⌘W is the menu's, ⌘W can be bound; ⌘W unbound from file.closeTab reaches nothing (docs/adr/0036)", () => {
+// ADR 0036
+test("⇧⌘W is the menu's, ⌘W can be bound; ⌘W unbound from file.closeTab reaches nothing", () => {
   assert.equal(reservedKey("Mod-Shift-w"), true);
   assert.equal(reservedKey("Mod-w"), false);
   const cmds = [{ id: "file.closeTab", keys: ["Mod-w"] }];
@@ -188,7 +191,8 @@ test("⇧⌘W is the menu's, ⌘W can be bound; ⌘W unbound from file.closeTab 
   assert.deepEqual(press(off, null, "Mod-w", 0, 1000), { pending: null, run: [], take: false, retry: false });
 });
 
-test("overlaps: each binding that starts or is started by another's, by command and binding (docs/adr/0040)", () => {
+// ADR 0040
+test("overlaps: each binding that starts or is started by another's, by command and binding", () => {
   const cmds = [
     { id: "git.status", keys: [] as string[] },
     { id: "git.commit", keys: [] as string[] },
@@ -207,7 +211,7 @@ test("overlaps: each binding that starts or is started by another's, by command 
   assert.equal(overlaps(effectiveBindings(cmds, { "git.status": ["Leader x"] }, "Mod-;")).has("git.status Mod-; x"), false);
 });
 
-test("ADR 0073 invariant 2: contextual bindings and standalone Escape survive cleaning and reset", () => {
+test("ADR 0073 I2: contextual bindings and standalone Escape survive cleaning and reset", () => {
   const commands = [
     { id: "editor.dismissCompletion", keys: ["Escape", "Ctrl-e"], keyContexts: ["completionVisible"] as const },
     { id: "editor.moveToLineEnd", keys: [{ key: "Ctrl-e", context: "completionHidden" as const }], keyContexts: ["editor"] as const },
@@ -219,7 +223,7 @@ test("ADR 0073 invariant 2: contextual bindings and standalone Escape survive cl
   assert.deepEqual(setBinding(escOnly, commands, "editor.dismissCompletion", null), {});
 });
 
-test("ADR 0073 invariant 6: disjoint visible and hidden contexts do not conflict", () => {
+test("ADR 0073 I6: disjoint visible and hidden contexts do not conflict", () => {
   const commands = [
     { id: "editor.dismissCompletion", keys: ["Ctrl-e"], keyContexts: ["completionVisible"] as const },
     { id: "editor.moveToLineEnd", keys: [{ key: "Ctrl-e", context: "completionHidden" as const }], keyContexts: ["editor"] as const },
@@ -231,7 +235,7 @@ test("ADR 0073 invariant 6: disjoint visible and hidden contexts do not conflict
   assert.deepEqual(overlaps(bound), new Map());
 });
 
-test("ADR 0073 invariant 2: a user's overlapping key takes priority over a default, including after reload", () => {
+test("ADR 0073 I2: a user's overlapping key takes priority over a default, including after reload", () => {
   const commands = [
     { id: "editor.dismissCompletion", keys: ["Ctrl-e"], keyContexts: ["completionVisible"] as const },
     { id: "editor.moveToLineEnd", keys: [{ key: "Ctrl-e", context: "completionHidden" as const }], keyContexts: ["editor"] as const },
@@ -243,7 +247,7 @@ test("ADR 0073 invariant 2: a user's overlapping key takes priority over a defau
   assert.deepEqual(press(table, null, "Ctrl-e", 0, T, "completionHidden").run, ["editor.moveToLineEnd"]);
 });
 
-test("ADR 0073 invariant 6: replacement removes the overlapping assignment as one unit", () => {
+test("ADR 0073 I6: replacement removes the overlapping assignment as one unit", () => {
   const commands = [
     { id: "editor.dismissCompletion", keys: [] as string[], keyContexts: ["completionVisible"] as const },
     { id: "editor.moveToLineEnd", keys: [{ key: "Ctrl-e", context: "editor" as const }], keyContexts: ["editor"] as const },
@@ -253,7 +257,7 @@ test("ADR 0073 invariant 6: replacement removes the overlapping assignment as on
   });
 });
 
-test("ADR 0073 invariant 6: prefix warnings follow context overlap", () => {
+test("ADR 0073 I6: prefix warnings follow context overlap", () => {
   const commands = [
     { id: "editor.visible", keys: [{ key: "Ctrl-e", context: "completionVisible" as const }], keyContexts: ["editor"] as const },
     { id: "editor.hidden", keys: [{ key: "Ctrl-e g", context: "completionHidden" as const }], keyContexts: ["editor"] as const },
@@ -264,7 +268,7 @@ test("ADR 0073 invariant 6: prefix warnings follow context overlap", () => {
   assert.deepEqual(conflicts(table, ["Ctrl-e"], "editor.visible", "completionHidden", commands), { same: [], prefix: ["editor.hidden", "editor.all"] });
 });
 
-test("ADR 0073 invariant 6: a pending sequence loses candidates when its context changes", () => {
+test("ADR 0073 I6: a pending sequence loses candidates when its context changes", () => {
   const bindings: Bound[] = [{ id: "editor.visible", strokes: ["Ctrl-e", "g"], available: ["completionVisible"] }];
   const waiting = press(bindings, null, "Ctrl-e", 0, T, "completionVisible");
   assert.equal(waiting.take, true);
@@ -273,7 +277,7 @@ test("ADR 0073 invariant 6: a pending sequence loses candidates when its context
 });
 
 
-test("ADR 0073 invariant 6: overlap display ignores disjoint defaults even when one command is visible-only", () => {
+test("ADR 0073 I6: overlap display ignores disjoint defaults even when one command is visible-only", () => {
   const commands = [
     { id: "editor.dismissCompletion", keys: ["Ctrl-e"], keyContexts: ["completionVisible"] as const },
     { id: "editor.moveToLineEnd", keys: [{ key: "Ctrl-e g", context: "completionHidden" as const }], keyContexts: ["editor"] as const },
@@ -281,7 +285,7 @@ test("ADR 0073 invariant 6: overlap display ignores disjoint defaults even when 
   assert.deepEqual(overlaps(effectiveBindings(commands, {}, DEFAULT_LEADER)), new Map());
 });
 
-test("ADR 0184: a binding for the tree runs only while a tree row has the focus", () => {
+test("ADR 0184 I3: a binding for the tree runs only while a tree row has the focus", () => {
   const commands = [{ id: "tree.selectAll", keys: ["Mod-a"], keyContexts: ["tree"] as const }];
   const table = effectiveBindings(commands, {}, DEFAULT_LEADER);
   assert.deepEqual(press(table, null, "Mod-a", 0, T, "tree").run, ["tree.selectAll"]);
@@ -289,7 +293,8 @@ test("ADR 0184: a binding for the tree runs only while a tree row has the focus"
     assert.deepEqual(press(table, null, "Mod-a", 0, T, context), { pending: null, run: [], take: false, retry: false });
 });
 
-test("ADR 0184: Enter can be a default binding of the tree; an all-context binding also runs in the tree", () => {
+// ADR 0184
+test("Enter can be a default binding of the tree; an all-context binding also runs in the tree", () => {
   const commands = [
     { id: "tree.rename", keys: ["Enter"], keyContexts: ["tree"] as const },
     { id: "file.save", keys: ["Mod-s"] },
@@ -309,7 +314,8 @@ test("ADR 0184 I2: in the tree, the tree's binding wins over an all-context bind
   assert.deepEqual(press(table, null, "Mod-Backspace", 0, T, "outside").run, ["file.trash"]);
 });
 
-test("ADR 0184: a binding scoped to the tree is read and kept from config.json", () => {
+// ADR 0184
+test("a binding scoped to the tree is read and kept from config.json", () => {
   const commands = [{ id: "tree.rename", keys: ["Enter"], keyContexts: ["tree"] as const }];
   assert.deepEqual(cleanBindings({ "tree.rename": [{ key: "Mod-r", context: "tree" }] }, commands), { "tree.rename": [{ key: "Mod-r", context: "tree" }] });
   assert.deepEqual(cleanBindings({ "tree.rename": [{ key: "Mod-r", context: "editor" }] }, commands), { "tree.rename": [] });

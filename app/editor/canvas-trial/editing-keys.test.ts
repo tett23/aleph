@@ -26,7 +26,8 @@ test("ADR 0182 I2: ⌃A and ⌃E keep the anchor only with ⇧", () => {
     { kind: "engine", op: "line_boundary", fields: { forward: false, extend: true } });
 });
 
-test("ADR 0182: ⌃F ⌃B ⌃N ⌃P move in the order of the text", () => {
+// ADR 0182
+test("⌃F ⌃B ⌃N ⌃P move in the order of the text", () => {
   assert.deepEqual(editingAction("editor.moveForward", { extend: false, composing: false }),
     { kind: "move", move: { alter: "move", direction: "forward", granularity: "character" } });
   assert.deepEqual(editingAction("editor.moveBackward", { extend: true, composing: false }),
@@ -37,7 +38,8 @@ test("ADR 0182: ⌃F ⌃B ⌃N ⌃P move in the order of the text", () => {
     { kind: "move", move: { alter: "move", direction: "backward", granularity: "line" } });
 });
 
-test("ADR 0182: every command of the table has an action, and no other id does", () => {
+// ADR 0182
+test("every command of the table has an action, and no other id does", () => {
   for (const id of CANVAS_COMMANDS) assert.ok(editingAction(id, { extend: false, composing: false }), id);
   assert.equal(editingAction("editor.indent", { extend: false, composing: false }), null);
 });
@@ -52,7 +54,8 @@ test("ADR 0182 I5: while composing, no key of the table changes the text or the 
   assert.deepEqual(requests, []);
 });
 
-test("ADR 0182: ⇧ extends the move bound to the key without ⇧, as the writer bound it", () => {
+// ADR 0182
+test("⇧ extends the move bound to the key without ⇧, as the writer bound it", () => {
   const defaults: Record<string, Binding[]> = {
     "editor.moveToLineStart": ["Ctrl-a"],
     "editor.moveToLineEnd": [{ key: "Ctrl-e", context: "completionHidden" }],

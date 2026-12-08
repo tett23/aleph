@@ -1,5 +1,5 @@
 // Shared library assets moved to Aleph's trash from the library's context menu
-// (Aleph ADR 0173). Pure, so that node --test can run it; Rust resolves, moves
+// (ADR 0173). Pure, so that node --test can run it; Rust resolves, moves
 // and restores the asset.
 import type { LibraryEntry } from "./library-view-model.ts";
 import type { MenuItem } from "./ui/dom.ts";

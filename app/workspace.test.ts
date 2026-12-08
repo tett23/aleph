@@ -87,7 +87,8 @@ test("without an anchor among the rows, the click alone", () => {
   assert.deepEqual(selectChapters(["/a.gm", "/b.gm"], [], "/x.md", "/b.gm", "range"), ["/b.gm"]);
 });
 
-test("JSON, JSONC, JSON5 and JSON Lines open as text, are shown in the tree and searched (docs/adr/0021)", () => {
+// ADR 0021
+test("JSON, JSONC, JSON5 and JSON Lines open as text, are shown in the tree and searched", () => {
   for (const k of ["json", "jsonc", "json5", "jsonl"]) {
     assert.equal(kindOf(`/w/a.${k}`), k);
     assert.equal(TEXT_KINDS.includes(k), true, k);
@@ -120,7 +121,7 @@ test("the tree of a root project: its row first, then its chapters in order", ()
   assert.deepEqual(workspaceRows("/w", tree, new Set(), () => []), treeRows(tree, new Set(), () => []));
 });
 
-test("ADR 0067 invariant 1: registered chapters stay under their actual parent once", () => {
+test("ADR 0067 I1: registered chapters stay under their actual parent once", () => {
   const nested = [d("/w/p", [d("/w/p/chapters", [d("/w/p/chapters/part", [f("/w/p/chapters/part/a.gm")])]), f("/w/p/manifest.toml")])];
   const rows = treeRows(nested, new Set(["/w/p", "/w/p/chapters", "/w/p/chapters/part"]), () => ["/w/p/chapters/part/a.gm"]);
   assert.deepEqual(rows.map((r) => [r.entry.path, r.depth]), [
@@ -132,13 +133,13 @@ test("ADR 0067 invariant 1: registered chapters stay under their actual parent o
   assert.deepEqual(collapsed.map((r) => r.entry.path), ["/w/p", "/w/p/chapters", "/w/p/manifest.toml"]);
 });
 
-test("ADR 0067 invariant 1: registered siblings follow manifest order, then plot", () => {
+test("ADR 0067 I1: registered siblings follow manifest order, then plot", () => {
   const nested = [d("/w/p", [f("/w/p/b.gm"), f("/w/p/plot.csv"), f("/w/p/a.gm"), f("/w/p/manifest.toml")])];
   const rows = treeRows(nested, new Set(["/w/p"]), () => ["/w/p/a.gm", "/w/p/b.gm"]);
   assert.deepEqual(rows.map((r) => r.entry.name), ["p", "a.gm", "b.gm", "plot.csv", "manifest.toml"]);
 });
 
-test("ADR 0067 invariant 1: a known project stays a project when its manifest is hidden by display settings", () => {
+test("ADR 0067 I1: a known project stays a project when its manifest is hidden by display settings", () => {
   const visible = [d("/w/book", [f("/w/book/plot.csv"), d("/w/book/chapters", [f("/w/book/chapters/a.gm")])])];
   const rows = workspaceRows("/w", visible, new Set(["/w/book", "/w/book/chapters"]), () => ["/w/book/chapters/a.gm"], new Set(["/w/book"]));
   assert.equal(rows[0].t, "dir");

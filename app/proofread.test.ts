@@ -27,7 +27,7 @@ test("rules do not cross a left-out range, and positions are the document's (UTF
   assert.deepEqual(checkText("txt", src, only("punctuation")).map((d) => [d.from, d.to]), [[2, 4]]);
 });
 
-test("ADR 0123 I1/ADR 0123 I2: number ranges separate the prose and retain UTF-16 offsets", () => {
+test("ADR 0123 I1, I2: number ranges separate the prose and retain UTF-16 offsets", () => {
   const src = "𠮷見れる##1##食べれる\n、##10##、";
   const first = src.indexOf("##1##");
   const second = src.indexOf("##10##");
@@ -98,7 +98,8 @@ test("English words: two or more Latin letters, apostrophes inside; ignored word
   assert.equal(d[0].source, "spelling");
 });
 
-test("image URLs in .md are left out; only words not asked yet are asked (docs/adr/0030)", () => {
+// ADR 0030
+test("image URLs in .md are left out; only words not asked yet are asked", () => {
   assert.deepEqual(texts("md", "見て ![図](images/見れる.png) です"), ["見て ![図", " です"]);
   const known = new Map([["hello", false]]);
   assert.deepEqual(toAsk(["hello", "wrold", "wrold"], known), ["wrold"]);

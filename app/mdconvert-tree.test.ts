@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
 
-test("ADR 0065 invariant 3: a clicked md uses its live text while another tab is active", async () => {
+test("ADR 0065 I3: a clicked md uses its live text while another tab is active", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");

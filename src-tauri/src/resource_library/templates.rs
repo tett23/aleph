@@ -1,4 +1,4 @@
-//! Project snapshots in the app-wide library (Aleph ADR 0150).
+//! Project snapshots in the app-wide library (ADR 0150).
 use super::{failure, project_target, regular, Roots};
 use crate::project_init::relative;
 use serde::Serialize;

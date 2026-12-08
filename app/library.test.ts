@@ -44,7 +44,7 @@ test("the library's files by kind", async () => {
   );
 });
 
-test("Aleph ADR 0149: image files belong to images and can be listed", async () => {
+test("ADR 0149 I2: image files belong to images and can be listed", async () => {
   const d = tmp();
   for (const name of ["logo.png", "photo.JPEG", "mark.svg", "page.pdf"]) put(`${d}/images/${name}`, "image");
   assert.deepEqual((await libraryFiles(nodeFs, d)).map(f => [f.kind, f.name]), [
@@ -54,7 +54,7 @@ test("Aleph ADR 0149: image files belong to images and can be listed", async () 
   assert.equal(libSubdir("/tmp/LICENSE.svg"), "images");
 });
 
-test("Aleph ADR 0149 I3: raster and SVG previews use image MIME types, while PDF opens in Finder", () => {
+test("ADR 0149 I3: raster and SVG previews use image MIME types, while PDF opens in Finder", () => {
   assert.equal(imagePreviewMime("logo.PNG"), "image/png");
   assert.equal(imagePreviewMime("photo.jpeg"), "image/jpeg");
   assert.equal(imagePreviewMime("mark.svg"), "image/svg+xml");

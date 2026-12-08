@@ -157,8 +157,9 @@ mod tests {
         ]
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_the_list_has_the_four_candidates_with_qwen3_5_4b_as_the_default() {
+    fn the_list_has_the_four_candidates_with_qwen3_5_4b_as_the_default() {
         let l = list();
         assert_eq!(
             l.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
@@ -178,8 +179,9 @@ mod tests {
         }
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_the_bundled_default_is_the_model_row_of_tools_versions() {
+    fn the_bundled_default_is_the_model_row_of_tools_versions() {
         // tools.versions: model <file> <repo> <revision> <sha256>
         let row: Vec<String> = include_str!("../../tools.versions")
             .lines()
@@ -196,8 +198,9 @@ mod tests {
         );
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_a_model_comes_from_its_file_at_the_pinned_revision() {
+    fn a_model_comes_from_its_file_at_the_pinned_revision() {
         let m = model("small", false);
         assert_eq!(
             url("https://huggingface.co", &m),

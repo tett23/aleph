@@ -18,7 +18,8 @@ const TABLE: [string, string[]][] = [
   ["editor.deleteToDisplayLineStart", ["Mod-Backspace"]],
 ];
 
-test("ADR 0182: the palette and the keys reach the Canvas editor's commands, not the regular editor's new ones", async () => {
+// ADR 0182
+test("the palette and the keys reach the Canvas editor's commands, not the regular editor's new ones", async () => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel" } });
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {

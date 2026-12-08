@@ -56,13 +56,14 @@ try {
     await frames(6);
     view.repaint();
     const layout = gutter.layout();
-    check(`ADR 0195 I1 (${name}): no DOM gutter rows`, !root.querySelector(".canvas-gutter-row") && layer.childElementCount === 0);
-    check(`ADR 0195 (${name}): every line has a number and the marks are laid out`,
+    check(`ADR 0195 I1: (${name}) no DOM gutter rows`, !root.querySelector(".canvas-gutter-row") && layer.childElementCount === 0);
+    // ADR 0195
+    check(`(${name}) every line has a number and the marks are laid out`,
       layout.rows.length === 4 && layout.marks.length === 4, { rows: layout.rows.length, marks: layout.marks.map(p => p.mark.key) });
 
     const added = gutter.find("change:1")!.visual;
     const modified = gutter.find("change:2")!.visual;
-    check(`ADR 0195 A1, I2 (${name}): added and modified marks share their position along the line`,
+    check(`ADR 0195 A1, I2: (${name}) added and modified marks share their position along the line`,
       vertical ? added.top === modified.top && added.bottom === modified.bottom : added.left === modified.left && added.right === modified.right,
       { added, modified });
 
@@ -74,13 +75,14 @@ try {
     const middle = (rect: DOMRect) => [rect.left + rect.width / 2, rect.top + rect.height / 2] as const;
     const empty = vertical ? [modified.left + modified.width / 2 - 2 * typography.lineStep, modified.top + 1]
       : [modified.left + 1, modified.top + modified.height / 2 + 2 * typography.lineStep];
-    check(`ADR 0195 (${name}): the change mark is drawn in the canvas`,
+    // ADR 0195
+    check(`(${name}) the change mark is drawn in the canvas`,
       pixel(...middle(modified)) !== pixel(empty[0], empty[1]), { mark: pixel(...middle(modified)), empty: pixel(empty[0], empty[1]) });
 
     // A2: a point off the drawn mark but inside the hit region reaches the mark, not the text.
     const hit = gutter.find("change:2")!.hit;
     const [x, y] = vertical ? [hit.left + hit.width / 2, modified.bottom + 4] : [modified.right + 4, hit.top + hit.height / 2];
-    check(`ADR 0195 A2 (${name}): the point off the mark lies on the canvas`, document.elementFromPoint(x, y) === canvas);
+    check(`ADR 0195 A2: (${name}) the point off the mark lies on the canvas`, document.elementFromPoint(x, y) === canvas);
     const selection = view.selection();
     notices.length = 0;
     const at = { clientX: x, clientY: y, bubbles: true, cancelable: true, button: 0 };
@@ -88,7 +90,7 @@ try {
     canvas.dispatchEvent(new PointerEvent("pointerdown", at));
     canvas.dispatchEvent(new MouseEvent("click", at));
     const after = view.selection();
-    check(`ADR 0195 A2 (${name}): hovering and pressing next to the mark reach it and keep the selection`,
+    check(`ADR 0195 A2: (${name}) hovering and pressing next to the mark reach it and keep the selection`,
       notices.join() === "enter change:2,press change:2" && after.anchor === selection.anchor && after.head === selection.head,
       { notices, selection, after });
 
@@ -96,14 +98,14 @@ try {
     const row = gutter.layout().rows.find(candidate => candidate.line === 4)!;
     const first = { clientX: origin.left + row.x + (vertical ? 0 : 2), clientY: origin.top + row.y + (vertical ? 2 : 0),
       bubbles: true, cancelable: true, button: 0 };
-    check(`ADR 0195 I3 (${name}): the text side of the gutter edge is not a mark`, gutter.keyAt(first.clientX, first.clientY) === null);
+    check(`ADR 0195 I3: (${name}) the text side of the gutter edge is not a mark`, gutter.keyAt(first.clientX, first.clientY) === null);
     notices.length = 0;
     canvas.dispatchEvent(new PointerEvent("pointermove", first));
     canvas.dispatchEvent(new PointerEvent("pointerdown", first));
     window.dispatchEvent(new PointerEvent("pointerup", first));
     const line = doc.line(4);
     const head = view.selection().head;
-    check(`ADR 0195 A2 (${name}): pressing the first character of a line still moves the caret`,
+    check(`ADR 0195 A2: (${name}) pressing the first character of a line still moves the caret`,
       head >= line.from && head <= line.from + 1 && !notices.some(notice => notice.startsWith("press")), { head, from: line.from, notices });
   }
   result.textContent = JSON.stringify({ ok: true, cases });

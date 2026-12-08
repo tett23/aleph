@@ -129,8 +129,9 @@ mod tests {
 
     const SMALL: &str = "# comment\n845B\tE0100 E0101\t\n9F8D\tE0100\t7ADC 9F99\n5F0C\t\t4E00\n";
 
+    // ADR 0192
     #[test]
-    fn adr0192_parses_the_table() {
+    fn parses_the_table() {
         let table = parse_table(SMALL);
         assert_eq!(table.len(), 3);
         assert_eq!(
@@ -199,8 +200,9 @@ mod tests {
         );
     }
 
+    // ADR 0192
     #[test]
-    fn adr0192_the_bundled_table_has_kudzu_and_dragon() {
+    fn the_bundled_table_has_kudzu_and_dragon() {
         let table = table();
         assert_eq!(
             table[&0x845B].selectors,
@@ -210,8 +212,9 @@ mod tests {
         assert!(!table.contains_key(&0x3042));
     }
 
+    // ADR 0192
     #[test]
-    fn adr0192_the_specimen_font_is_body_ja() {
+    fn the_specimen_font_is_body_ja() {
         let project = Path::new("/w/p");
         assert_eq!(
             body_ja_font(

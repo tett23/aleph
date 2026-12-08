@@ -75,7 +75,7 @@ test("ADR 0081 I1: when the edit no longer fits after the commit, it is not appl
   assert.deepEqual(log, []);
 });
 
-test("ADR 0081: the edit is applied to the text as it is after the dialog (a save meanwhile)", async () => {
+test("ADR 0081 I1, I2: the edit is applied to the text as it is after the dialog (a save meanwhile)", async () => {
   const log: Log = [];
   let text = "a = 1\nb = 2\n";
   const d = { ...deps(log), text: () => text, prepare: async () => ((text = "a = 1\nb = 3\n"), "apply" as const), change: (_: string, after: string) => void (text = after) };
@@ -83,13 +83,15 @@ test("ADR 0081: the edit is applied to the text as it is after the dialog (a sav
   assert.equal(text, "a = 9\nb = 3\n");
 });
 
-test("ADR 0088: without Git or a repository, the sheet is saved and the diff tab is not shown", async () => {
+// ADR 0088
+test("without Git or a repository, the sheet is saved and the diff tab is not shown", async () => {
   const log: Log = [];
   await applyAnswer(deps(log, { diff: false }), sheet, edit);
   assert.deepEqual(log.slice(-1), ["save"]);
 });
 
-test("ADR 0088: when the save fails, the diff tab is not shown", async () => {
+// ADR 0088
+test("when the save fails, the diff tab is not shown", async () => {
   const log: Log = [];
   const r = await applyAnswer(deps(log, { save: false }), sheet, edit);
   assert.deepEqual(r, { kind: "applied" });

@@ -665,7 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0078_progress_is_sent_at_most_once_every_100_ms_and_always_at_the_end() {
+    fn adr0078_i8_progress_is_sent_at_most_once_every_100_ms_and_always_at_the_end() {
         let mut t = throttle(Duration::from_millis(100));
         let t0 = Instant::now();
         let p = |bytes| Progress {

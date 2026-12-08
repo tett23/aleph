@@ -43,7 +43,8 @@ test("ADR 0081 I9: no sections give the command list alone", async () => {
   assert.equal(p.material, commandList(commands) + SEPARATOR);
 });
 
-test("ADR 0081: golem check runs for a project's .gm, style.toml and manifest.toml, not for .md or a sheet outside a project", () => {
+// ADR 0081
+test("golem check runs for a project's .gm, style.toml and manifest.toml, not for .md or a sheet outside a project", () => {
   assert.equal(checkedFile({ path: "/w/p/chapters/01.gm", kind: "gm", project: "/w/p" }), "chapters/01.gm");
   assert.equal(checkedFile({ path: "/w/p/style.toml", kind: "toml", project: "/w/p" }), "style.toml");
   assert.equal(checkedFile({ path: "/w/p/manifest.toml", kind: "toml", project: "/w/p" }), "manifest.toml");
@@ -55,11 +56,13 @@ test("ADR 0081: golem check runs for a project's .gm, style.toml and manifest.to
 const err = (file: string, code: string, message = code): Diagnostic => ({ code, severity: "error", message, span: { file, line: 1, column: 1 } });
 const warn = (file: string, code: string): Diagnostic => ({ code, severity: "warning", message: code, span: { file, line: 1, column: 1 } });
 
-test("ADR 0081: the errors counted are the target file's errors alone", () => {
+// ADR 0081
+test("the errors counted are the target file's errors alone", () => {
   assert.equal(errorsIn([err("style.toml", "a"), err("manifest.toml", "b"), warn("style.toml", "c")], "style.toml").length, 1);
 });
 
-test("ADR 0081: the added errors are those after the edit that were not there before, each counted", () => {
+// ADR 0081
+test("the added errors are those after the edit that were not there before, each counted", () => {
   const before = [err("style.toml", "a")];
   const after = [err("style.toml", "a"), err("style.toml", "a"), err("style.toml", "b"), err("other.toml", "c")];
   assert.deepEqual(
@@ -69,7 +72,8 @@ test("ADR 0081: the added errors are those after the edit that were not there be
   assert.deepEqual(addedErrors(after, before, "style.toml"), []);
 });
 
-test("ADR 0081: asking again adds the added diagnostics to the request", () => {
+// ADR 0081
+test("asking again adds the added diagnostics to the request", () => {
   const r = retryRequest("行送りを広げて", [{ ...err("style.toml", "E1", "値が正しくありません"), span: { file: "style.toml", line: 3, column: 1 } }]);
   assert.match(r, /^行送りを広げて/);
   assert.match(r, /golem check/);
@@ -84,7 +88,8 @@ const target = { path: "/w/p/style.toml", scope: { kind: "sheet" as const }, fro
 // golem check that reports one error for each "BAD" in the text
 const checkByBad: CheckRun = async (texts) => texts.map((t) => Array.from({ length: t.split("BAD").length - 1 }, () => err("style.toml", "bad")));
 
-test("ADR 0081: an answer that keeps the errors is shown after one check, not asked again", async () => {
+// ADR 0081
+test("an answer that keeps the errors is shown after one check, not asked again", async () => {
   const asked: string[] = [];
   const o = await askChecked({
     ask: async (r) => (asked.push(r), answer([{ find: '"18H"', replace: '"20H"' }])),
@@ -99,7 +104,8 @@ test("ADR 0081: an answer that keeps the errors is shown after one check, not as
   assert.deepEqual(o.check, { before: 0, after: 0, added: [], retried: false });
 });
 
-test("ADR 0081: when the errors increase, the request is asked again once with the added diagnostics", async () => {
+// ADR 0081
+test("when the errors increase, the request is asked again once with the added diagnostics", async () => {
   const asked: string[] = [];
   const replies = [answer([{ find: '"18H"', replace: "BAD" }]), answer([{ find: '"18H"', replace: '"20H"' }])];
   const o = await askChecked({ ask: async (r) => (asked.push(r), replies[asked.length - 1]), request: "広げて", sheet, target, file: "style.toml", check: checkByBad });
@@ -109,7 +115,8 @@ test("ADR 0081: when the errors increase, the request is asked again once with t
   assert.deepEqual(o.check, { before: 0, after: 0, added: [], retried: true });
 });
 
-test("ADR 0081: when the errors still increase after asking again, the answer is shown with the diagnostics", async () => {
+// ADR 0081
+test("when the errors still increase after asking again, the answer is shown with the diagnostics", async () => {
   const asked: string[] = [];
   const o = await askChecked({
     ask: async (r) => (asked.push(r), answer([{ find: '"18H"', replace: "BAD BAD" }])),
@@ -126,7 +133,8 @@ test("ADR 0081: when the errors still increase after asking again, the answer is
   assert.equal(o.check && "retried" in o.check ? o.check.retried : false, true);
 });
 
-test("ADR 0081: when asking again gives nothing that applies, the first answer is shown with its diagnostics", async () => {
+// ADR 0081
+test("when asking again gives nothing that applies, the first answer is shown with its diagnostics", async () => {
   const replies = [answer([{ find: '"18H"', replace: "BAD" }]), { answer: "not json" }];
   let n = 0;
   const o = await askChecked({ ask: async () => replies[n++], request: "広げて", sheet, target, file: "style.toml", check: checkByBad });
@@ -135,7 +143,8 @@ test("ADR 0081: when asking again gives nothing that applies, the first answer i
   assert.deepEqual(o.check && "added" in o.check ? o.check.added.map((d) => d.code) : null, ["bad"]);
 });
 
-test("ADR 0081: no check for a file outside the check, an answer without edits, or one that does not apply", async () => {
+// ADR 0081
+test("no check for a file outside the check, an answer without edits, or one that does not apply", async () => {
   let checked = 0;
   const check: CheckRun = async (ts) => (checked++, ts.map(() => []));
   const base = { request: "r", sheet, target, check };
@@ -150,7 +159,8 @@ test("ADR 0081: no check for a file outside the check, an answer without edits, 
   assert.equal(checked, 0);
 });
 
-test("ADR 0081: when golem check cannot run, the answer is shown and the check says why", async () => {
+// ADR 0081
+test("when golem check cannot run, the answer is shown and the check says why", async () => {
   const o = await askChecked({ ask: async () => answer([{ find: '"18H"', replace: '"20H"' }]), request: "r", sheet, target, file: "style.toml", check: async (ts) => ts.map(() => null) });
   assert.equal(o.after, 'line-pitch = "20H"\n');
   assert.ok(o.check && "failed" in o.check);
@@ -162,14 +172,15 @@ test("ADR 0081 I4: asking and checking never touch the sheet's text", async () =
   assert.notEqual(o.after, sheet);
 });
 
-test("ADR 0081: the edits of a selection apply inside the selection", async () => {
+test("ADR 0081 I1, I2: the edits of a selection apply inside the selection", async () => {
   const text = "a = 1\na = 1\n";
   const t = { path: "/w/p/style.toml", scope: { kind: "selection" as const, text: "a = 1\n" + "a" }, from: 0, to: 7 };
   const o = await askChecked({ ask: async () => answer([{ find: "a = 1", replace: "a = 2" }]), request: "r", sheet: text, target: t, file: null, check: checkByBad });
   assert.equal(o.after, "a = 2\na = 1\n");
 });
 
-test("ADR 0081: golem check's JSON is read from standard output, or from standard error when the output is empty", () => {
+// ADR 0081
+test("golem check's JSON is read from standard output, or from standard error when the output is empty", () => {
   const ds = JSON.stringify([err("style.toml", "a")]);
   assert.equal(checkDiagnostics({ code: 0, stdout: ds, stderr: "" })?.length, 1);
   assert.equal(checkDiagnostics({ code: 1, stdout: "", stderr: ds })?.length, 1);
@@ -177,6 +188,6 @@ test("ADR 0081: golem check's JSON is read from standard output, or from standar
   assert.equal(checkDiagnostics({ code: 2, stdout: "", stderr: "error: no manifest" }), null);
 });
 
-test("ADR 0086: the context of the material's limit is the local connector's 4,096", () => {
+test("ADR 0086 I4: the context of the material's limit is the local connector's 4,096", () => {
   assert.equal(LOCAL_CONTEXT, 4096);
 });

@@ -172,7 +172,8 @@ test("ADR 0191 I4: the labels are left, center and right horizontally, and å¤©ä»
 
 // ---- the character styles of style.toml
 
-test("ADR 0191: the character styles of style.toml are listed with their lines", () => {
+// ADR 0191
+test("the character styles of style.toml are listed with their lines", () => {
   const toml = [
     "[page.grid]",
     "characters = 40",
@@ -198,7 +199,8 @@ test("ADR 0191: the character styles of style.toml are listed with their lines",
   ]);
 });
 
-test("ADR 0191: the definition to add has a name not yet used", () => {
+// ADR 0191
+test("the definition to add has a name not yet used", () => {
   const a = styleAddition("", "strikethrough");
   assert.equal(a.name, "strikethrough");
   assert.equal(a.text, "[character-styles.strikethrough]\nstrikethrough = true\n");

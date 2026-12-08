@@ -1,4 +1,4 @@
-//! ktav composite fonts in the shared library (Aleph ADR 0155).
+//! ktav composite fonts in the shared library (ADR 0155).
 use crate::project_init::relative;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

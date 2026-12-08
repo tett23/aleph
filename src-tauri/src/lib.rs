@@ -747,7 +747,7 @@ async fn library_apply(
     .await
 }
 
-/// A shared asset's move to the trash, checked before the confirmation (Aleph ADR 0173).
+/// A shared asset's move to the trash, checked before the confirmation (ADR 0173).
 #[tauri::command]
 async fn library_trash_plan(
     app: AppHandle,

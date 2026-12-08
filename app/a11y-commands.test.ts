@@ -13,7 +13,8 @@ const TABLE: [string, string, string[] | undefined][] = [
   ["editor.openChangeInDiffTab", "差分タブで開く", undefined],
 ];
 
-test("ADR 0197: the keyboard commands have their default keys and reach both editors", async () => {
+// ADR 0197
+test("the keyboard commands have their default keys and reach both editors", async () => {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel" } });
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {

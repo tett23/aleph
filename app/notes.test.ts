@@ -35,7 +35,8 @@ test("the goal: the one set by hand, else the plot's planned characters, else no
   assert.deepEqual(goalOf(undefined, null), { goal: null, from: null });
 });
 
-test("keywords are read and written; an empty list is left out; renaming carries them (docs/adr/0028)", () => {
+// ADR 0028
+test("keywords are read and written; an empty list is left out; renaming carries them", () => {
   assert.deepEqual(parseMeta('{"a.gm":{"note":"","done":[],"keywords":["父","灯台",3]}}'), { "a.gm": { note: "", done: [], keywords: ["父", "灯台"] } });
   assert.deepEqual(parseMeta('{"a.gm":{"note":"","done":[],"keywords":[]}}'), {});
   const m = { "a.gm": { note: "", done: [], keywords: ["父"] }, "b.gm": { note: "", done: [], keywords: [] } };

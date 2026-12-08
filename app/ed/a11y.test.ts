@@ -126,7 +126,8 @@ test("ADR 0197 I10: after deleting the document's last line, the previous change
   assert.deepEqual(t.said, ["4 行、この後ろで削除"]);
 });
 
-test("ADR 0197: showing a change or a hover with nothing to show only tells", () => {
+// ADR 0197
+test("showing a change or a hover with nothing to show only tells", () => {
   const t = env({ at: 0, showChange: () => false, openChange: () => false });
   runA11yCommand("editor.showChange", t.env);
   runA11yCommand("editor.openChangeInDiffTab", t.env);

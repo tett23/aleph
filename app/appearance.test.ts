@@ -125,7 +125,8 @@ test("ADR 0099 I4: changing the appearance saves nothing but the theme", async (
   assert.deepEqual({ ...after, theme: before.theme }, before);
 });
 
-test("ADR 0099: the setting shows the three choices with the current one selected", () => {
+// ADR 0099
+test("the setting shows the three choices with the current one selected", () => {
   for (const t of ["auto", "light", "dark"] as const) {
     const html = themeChoicesHtml(t);
     const buttons = [...html.matchAll(/<span class="btn( pri)?" data-theme="(\w+)" aria-pressed="(true|false)">([^<]+)<\/span>/g)];
@@ -136,7 +137,8 @@ test("ADR 0099: the setting shows the three choices with the current one selecte
   }
 });
 
-test("ADR 0099: a drawing that depends on the theme is drawn again when the theme changes", () => {
+// ADR 0099
+test("a drawing that depends on the theme is drawn again when the theme changes", () => {
   assert.notEqual(drawingRevision("graph TD; a-->b", true), drawingRevision("graph TD; a-->b", false));
   assert.equal(drawingRevision("graph TD; a-->b", true), drawingRevision("graph TD; a-->b", true));
 });

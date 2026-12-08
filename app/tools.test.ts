@@ -4,12 +4,13 @@ import { createServer } from "vite";
 import { normalize } from "./config.ts";
 import type { Ctx } from "./ctx.ts";
 
-test("ADR 0153: tools settings", async t => {
+// ADR 0153
+test("tools settings", async t => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts") as typeof import("./api.ts");
     const { mountTools } = await server.ssrLoadModule("/app/tools.ts") as typeof import("./tools.ts");
-    await t.test("ADR 0153 A1, I1; Aleph ADR 0160 I2: tool rows show the binary actually found and its version", async t => {
+    await t.test("ADR 0153 A1, I1, ADR 0160 I2: tool rows show the binary actually found and its version", async t => {
       const read = t.mock.method(api, "toolInfo", async (name: string) => ({
         path: "/bin/" + name, version: name + " 1.2.3", bundled: "",
       }));
@@ -56,7 +57,7 @@ test("ADR 0153: tools settings", async t => {
       assert.equal(saves, 0);
     });
 
-    await t.test("Aleph ADR 0160 I2: Sofel selection and reset use the same configured tool", async t => {
+    await t.test("ADR 0160 I2: Sofel selection and reset use the same configured tool", async t => {
       const pick = t.mock.method(api, "chooseBinary", async () => JSON.stringify({sofelPath: "/custom/sofel"}));
       const set = t.mock.method(api, "setBinary", async () => JSON.stringify({sofelPath: ""}));
       const read = t.mock.method(api, "toolInfo", async () => ({path: "/custom/sofel", version: "版情報なし", bundled: "v1.0.0-rc1"}));

@@ -26,7 +26,8 @@ test("resolving a relative path against a directory", async () => {
   assert.equal(resolve("/w", "../../x"), "/x");
 });
 
-test("underRoot: a path that stays under its root, normalized; climbing out, absolute and ~ are refused (docs/adr/0048)", () => {
+// ADR 0048
+test("underRoot: a path that stays under its root, normalized; climbing out, absolute and ~ are refused", () => {
   assert.equal(underRoot("/w", "a/b.md"), "a/b.md");
   assert.equal(underRoot("/w", "./a/./b.md"), "a/b.md");
   assert.equal(underRoot("/w", "a/../b.md"), "b.md");
@@ -36,7 +37,8 @@ test("underRoot: a path that stays under its root, normalized; climbing out, abs
   }
 });
 
-test("argPath: a relative path never reads as an option (docs/adr/0048)", () => {
+// ADR 0048
+test("argPath: a relative path never reads as an option", () => {
   assert.equal(argPath("-x.gm"), "./-x.gm");
   assert.equal(argPath("chapters/01.gm"), "./chapters/01.gm");
   assert.equal(argPath("/w/p/a.pdf"), "/w/p/a.pdf");

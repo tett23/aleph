@@ -1,6 +1,6 @@
 // Check in WebKit that the page preview reads only the pages near the view, keeps
 // the frames' size and the scroll position, and swaps only when the pages in
-// view are decoded (Aleph ADR 0187 I1, I2, I3).
+// view are decoded (ADR 0187 I1, I2, I3).
 import { api } from "../api.ts";
 import { gap, RELEASE } from "../preview/page-loader.ts";
 import { PAGE_FAILED, preparePages } from "../preview/render.ts";

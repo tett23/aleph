@@ -254,8 +254,9 @@ fn adr0136_a2_distinguishes_equal_wasm_and_missing_or_conflicting_declaration() 
     assert_eq!(roots.disabled, ["separate.js"]);
 }
 
+// ADR 0136
 #[test]
-fn adr0136_font_licenses_must_be_siblings_inside_a_registered_folder() {
+fn font_licenses_must_be_siblings_inside_a_registered_folder() {
     let temp = testdir::fresh("library-font-license");
     let shared = temp.join("shared");
     put(&shared, "fonts/Writer-Regular.otf", "font");

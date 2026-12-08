@@ -30,7 +30,8 @@ test("ADR 0195 I6: the Canvas gutter's notice and the DOM gutter open the same c
   assert.equal(changeSnapshot(undefined, 1), null);
 });
 
-test("ADR 0195: change and diagnostic marks become plain gutter marks", () => {
+// ADR 0195
+test("change and diagnostic marks become plain gutter marks", () => {
   const error = { severity: "error", code: "E1", message: "m" } as Diagnostic;
   const warning = { severity: "warning", code: "W1", message: "m" } as Diagnostic;
   assert.deepEqual(gutterMarks(4, "add", [], color), [{ line: 4, column: "before", shape: "bar", color: "var(--add)", key: "change:4" }]);

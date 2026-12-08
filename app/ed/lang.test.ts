@@ -159,25 +159,30 @@ test("JSON Lines: each line read as JSON", () => {
   assert.deepEqual(vals("jsonl", `{"a": 1}\n["b"]`, 2), [[`"b"`, "t-string"]]);
 });
 
-test(".md: wikilinks, with their marks apart from the target (docs/adr/0027)", () => {
+// ADR 0027
+test(".md: wikilinks, with their marks apart from the target", () => {
   assert.deepEqual(toks("md", "見て[[人物#家族|父]]だ"), [["[[", "t-mark"], ["人物", "t-wikilink"], ["#", "t-mark"], ["家族", "t-wikilink"], ["|", "t-mark"], ["父", "t-wikilink"], ["]]", "t-mark"]]);
   assert.deepEqual(toks("md", "`[[a]]`"), [["`[[a]]`", "t-code"]]);
 });
 
-test(".md: an embed's leading ! is a mark (docs/adr/0029)", () => {
+// ADR 0029
+test(".md: an embed's leading ! is a mark", () => {
   assert.deepEqual(toks("md", "![[人物]]"), [["![[", "t-mark"], ["人物", "t-wikilink"], ["]]", "t-mark"]]);
 });
 
-test(".md: strikethrough, task marks, autolinks (docs/adr/0035)", () => {
+// ADR 0035
+test(".md: strikethrough, task marks, autolinks", () => {
   // the list mark and the task mark are one keyword token (same class, side by side)
   assert.deepEqual(toks("md", "- [x] ~~a~~ https://x.y"), [["- [x]", "t-keyword"], ["~~a~~", "t-del"], ["https://x.y", "t-link"]]);
 });
 
-test("JSON: the punctuation is a token of its own; JSON5's NaN and 8. are numbers (docs/adr/0021)", () => {
+// ADR 0021
+test("JSON: the punctuation is a token of its own; JSON5's NaN and 8. are numbers", () => {
   assert.deepEqual(toks("json", '{"a": [1, 2]}'), [["{", "t-punct"], ['"a"', "t-attr"], [":", "t-punct"], ["[", "t-punct"], ["1", "t-number"], [",", "t-punct"], ["2", "t-number"], ["]}", "t-punct"]]);
   assert.deepEqual(toks("json5", "[NaN, 8.]").filter(([, c]) => c === "t-number").map(([t]) => t), ["NaN", "8."]);
 });
 
-test(".md: autolinks in angle brackets and www. (docs/adr/0035)", () => {
+// ADR 0035
+test(".md: autolinks in angle brackets and www.", () => {
   assert.deepEqual(toks("md", "<https://x.y> www.x.y"), [["<https://x.y>", "t-link"], ["www.x.y", "t-link"]]);
 });

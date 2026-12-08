@@ -37,7 +37,8 @@ test("diagnostics are kept inside the text, and one at a point underlines the ne
   assert.equal(out[0].message, "a");
 });
 
-test("diagnostics from several sources lie together; each source replaces only its own (docs/adr/0030)", () => {
+// ADR 0030
+test("diagnostics from several sources lie together; each source replaces only its own", () => {
   const d = (from: number, source: string): Diag => ({ from, to: from + 1, severity: "info", message: source, source });
   let by = withSource(new Map(), "lsp", [d(0, "lsp")]);
   by = withSource(by, "proofread", [d(2, "punctuation"), d(4, "raNuki")]);
