@@ -148,12 +148,17 @@ jobs:
           node --test $files
       # rust-toolchain.toml gives the version, components and target
       # (docs/adr/0207). rustup reads the file in `toolchain install` from 1.28.
+      # The rustup of the macOS runner may refuse to update itself; the step
+      # then goes on, and fails unless rustc is the version of the file.
       - name: Install Rust
         if: steps.app.outputs.dir != ''
         run: |
-          rustup self update
+          rustup --version
+          rustup self update || echo "rustup cannot update itself here; using $(rustup --version 2>/dev/null)"
           rustup toolchain install
+          want=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
           rustc --version
+          rustc --version | grep -F "rustc $want " > /dev/null
       - name: Build the frontend
         if: steps.app.outputs.dir != ''
         working-directory: ${{ steps.app.outputs.dir }}
