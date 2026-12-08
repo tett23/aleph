@@ -1,6 +1,6 @@
 # ADR 0215: フォントの一覧と詳細を別々にスクロールする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

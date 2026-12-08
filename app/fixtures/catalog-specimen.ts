@@ -339,6 +339,59 @@ async function typeLayout() {
     calls.at(-1)?.text === "AV" && find("[data-ktav-font='1']")?.getAttribute("aria-pressed") === "true"
     && find<HTMLSelectElement>("[data-ktav-style]")?.selectedOptions[0].textContent === "Bold");
   view.destroy();
+  await fontScroll("narrow");
+  if (native.webkit?.messageHandlers.resize) {
+    native.webkit.messageHandlers.resize.postMessage("1000");
+    await until(() => window.innerWidth === 1000);
+    await fontScroll("wide");
+  }
+}
+
+async function fontScroll(width: string) {
+  const library = root.parentElement!;
+  library.style.height = "460px";
+  const fonts = Array.from({length: 60}, (_, i): KtavFontEntry =>
+    ({id: `scroll-${i}`, family: `Scroll ${i}`, style: "Regular", version: "1", origin: "catalog"}));
+  for (const mode of ["catalog", "local"] as const) {
+    const view = mountKtavCatalog(root, mode, {
+      search: async () => ({fonts, catalog_available: true}),
+      update: async () => "1",
+      add: async () => ({font: ""}),
+      specimen: async id => ({path: `/specimens/${id}.ttf`, face: 0}),
+      inspect: async () => ({axes: [], gsub: null, gpos: null}),
+    });
+    await until(() => find("[data-ktav-font='59']"));
+    click("[data-ktav-font='50']");
+    await until(() => find("[data-ktav-detail] h3"));
+    const results = find(".ktav-font-results")!;
+    const detail = find(".ktav-font-detail")!;
+    const top = (box: HTMLElement) => box.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    const inside = (box: HTMLElement) => {
+      const outer = root.getBoundingClientRect();
+      const inner = box.getBoundingClientRect();
+      return inner.top >= outer.top - 0.5 && inner.bottom <= outer.bottom + 0.5
+        && inner.left >= outer.left - 0.5 && inner.right <= outer.right + 0.5;
+    };
+    const where = `${width} ${mode}`;
+    const both = () => inside(results) && inside(detail);
+    check(`ADR 0215 I2: the list and the detail fit the pane (${where})`, both(),
+      `pane ${root.clientHeight}, list ${results.getBoundingClientRect().height}, detail ${detail.getBoundingClientRect().height}`);
+    const detailBefore = [detail.scrollTop, top(detail)];
+    results.scrollTop = results.scrollHeight;
+    check(`ADR 0215 I1, I2, A1: scrolling the list leaves the detail in place (${where})`,
+      results.scrollTop > 0 && detail.scrollTop === detailBefore[0] && top(detail) === detailBefore[1] && both(),
+      `list ${results.scrollTop}, detail ${detail.scrollTop}/${top(detail)} was ${detailBefore.join("/")}`);
+    const filler = document.createElement("div");
+    filler.style.height = "2000px";
+    detail.append(filler);
+    const listBefore = [results.scrollTop, top(results)];
+    detail.scrollTop = detail.scrollHeight;
+    check(`ADR 0215 I2, I3: scrolling the detail leaves the list in place (${where})`,
+      detail.scrollTop > 0 && results.scrollTop === listBefore[0] && top(results) === listBefore[1] && both(),
+      `detail ${detail.scrollTop}, list ${results.scrollTop}/${top(results)} was ${listBefore.join("/")}`);
+    view.destroy();
+  }
+  library.style.height = "";
 }
 
 run().then(() => report({ok: true, checks}), error => report({ok: false, checks, error: String(error)}));
