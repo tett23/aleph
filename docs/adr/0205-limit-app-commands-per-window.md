@@ -1,6 +1,6 @@
 # ADR 0205: ウィンドウごとに呼べるアプリのコマンドを限る
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"ウィンドウごとの permission の組を作る","by":["docs/adr/0214-share-app-commands-between-sheet-and-tab-windows.md"],"kind":"replace"},{"part":"不変条件","by":["docs/adr/0214-share-app-commands-between-sheet-and-tab-windows.md"],"kind":"replace"}]
 
 ## 文脈
 
