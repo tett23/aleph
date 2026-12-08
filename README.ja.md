@@ -235,6 +235,13 @@ npm test
 (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
 ```
 
+CI は macOS で、WKWebView での確かめのページと、Git の転送のサーバーか同梱の Golem が要る無視された Rust のテストも実行します。
+
+```sh
+sh scripts/check-fixtures-webkit.sh
+sh scripts/run-ignored-adr-tests.sh
+```
+
 変更が文書（README、CONTRIBUTING、ADR、仕様書と、`scripts/docs-only.sh` が挙げる `docs/` のほかのファイル）だけのときは、CI はこれらの検査を省きます。ADR と翻訳の検査は、どの変更でも走ります。
 
 [adr-guard](https://github.com/tett23/adr-guard) v0.13.1 以降を入れ、clone ごとに git の hook を有効にします。

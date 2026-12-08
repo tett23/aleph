@@ -3,5 +3,14 @@
 <meta charset="utf-8">
 <title>Aleph ADR 0105 project settings fixture</title>
 <div id="tree"></div>
+<pre id="result"></pre>
+<script>
+  window.addEventListener("error", (event) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: event.message, stack: event.error?.stack, line: event.lineno, column: event.colno }));
+  });
+  window.addEventListener("unhandledrejection", (event) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: String(event.reason) }));
+  });
+</script>
 <script type="module" src="./git-project-settings.ts"></script>
 </html>
