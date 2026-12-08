@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>ADR 0141 settings fields fixture</title>
+<link rel="stylesheet" href="../style.css">
+<div id="settings"></div>
+<output aria-live="polite"></output>
+<script>
+  window.addEventListener("error", event => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ok: false, error: event.message, line: event.lineno}));
+  });
+</script>
+<script type="module" src="./settings-fields.ts"></script>
+</html>

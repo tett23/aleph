@@ -34,6 +34,8 @@ import { checkTypography } from "./typography-probe.ts";
 import { drawDecorations } from "./decorations.ts";
 import { attachGutter } from "../canvas-gutter/gutter.ts";
 import { changeKey, changeSnapshot, diagnosticKey, readKey } from "./gutter-marks.ts";
+import { glyphFont } from "./glyph-font.ts";
+import { canvasSaveHandlers } from "./save-handlers.ts";
 import { canvasEditorMarkup, loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
 const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
 import "./trial.css";
@@ -523,19 +525,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const className = lexical ?? "";
     const colorClass = semanticClass ? "t-" + semanticClass : semantic ? "" : className;
     const color = colorFor[colorClass] ? theme.getPropertyValue(colorFor[colorClass]).trim() : undefined;
-    const size = code ? ctx.config.codeFontSize : ctx.config.fontSize;
-    if (className === "t-code-block") {
-      requestCodeBlockFont();
-      const family = theme.getPropertyValue(codeBlockFontReady ? "--code-block-font" : "--code-block-fallback").trim();
-      const weight = theme.getPropertyValue("--code-block-weight").trim();
-      return { color, font: `${weight} ${size}px ${family}` };
-    }
-    const monospace = ["t-cmd", "t-expr", "t-keyword", "t-string", "t-code"].includes(className)
-      || semanticClass === "cmd" || semanticClass === "expr";
-    const family = theme.getPropertyValue(monospace || code ? "--mono" : "--body").trim();
-    const font = (semanticClass === "heading" || className === "t-heading" || className === "t-strong"
-      ? "600 " : className === "t-em" ? "italic " : "")
-      + size * (monospace && !code && className !== "t-code" ? .86 : 1) + "px " + family;
+    if (className === "t-code-block") requestCodeBlockFont();
+    const font = glyphFont({
+      className,
+      semanticClass: semanticClass || undefined,
+      code,
+      fontSize: ctx.config.fontSize,
+      codeFontSize: ctx.config.codeFontSize,
+      codeBlockReady: codeBlockFontReady,
+    }, name => theme.getPropertyValue(name).trim());
     return { color, font };
   }
 
@@ -550,13 +548,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         const line = documentText.lineAt(at);
         return symbolHoverAt(ctx, doc.path, text, { line: line.number - 1, character: at - line.from });
       },
-      onChange(next) { changed(next); ctx.store.dispatch({ type: "edit", path: doc.path, text: next }); },
+      ...canvasSaveHandlers(ctx, doc.path, changed),
       onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); keyContextChanged(ctx, true); },
       onCaret(offset) {
         const line = documentText.lineAt(offset);
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
       },
-      onSave() { void ctx.save([doc.path], { explicit: true }); },
       onKey: event => {
         if (dispatchKey(ctx, event, true) || extendMove(event)) return true;
         if (event.key === "Escape" && search) return closeSearch(), true;

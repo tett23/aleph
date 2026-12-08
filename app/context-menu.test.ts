@@ -62,6 +62,16 @@ test("the context-menu shortcut preserves the current caret or selection", async
   assert.equal(isContextMenuKey({ ...key("F10", true), ctrlKey: true }), false);
 });
 
+test("ADR 0131 I1: a selection of three characters of .gm goes to codeAction as one range from its start to its end", async () => {
+  const { contextActionParams } = await import("./lsp/context-actions.ts");
+  const text = "序\n雨の名は五月雨という。";
+  const from = text.indexOf("五月雨");
+  const params = contextActionParams("/w/book/chapter.gm", text, from, from + 3, []);
+  assert.deepEqual(params.textDocument, { uri: "file:///w/book/chapter.gm" });
+  assert.deepEqual(params.range, { start: { line: 1, character: 4 }, end: { line: 1, character: 7 } });
+  assert.equal(Object.keys(params).filter(key => key === "range" || key === "ranges").length, 1, "one range, not one per character");
+});
+
 test("Emet sends the caret or the full selection to codeAction using UTF-16 positions", async () => {
   const { contextActionParams, contextEdits } = await import("./lsp/context-actions.ts");
   const path = "/w/functions/sample.emet";

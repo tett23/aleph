@@ -1,4 +1,4 @@
-import type { SpecimenSample } from "./font-specimens.ts";
+import { defaultSample, type SpecimenSample } from "./font-specimens.ts";
 import type { NotifyOpts } from "./notify.ts";
 
 export type LibraryEntry = {
@@ -38,7 +38,40 @@ export const initialLibraryViewState = (scope = "all"): LibraryViewState => ({
   scope, query: "", kind: "emet", pluginKind: "all", selected: null, targets: [], samples: {},
 });
 
-export const libraryEntryKey = (entry: LibraryEntry) => JSON.stringify([entry.kind, entry.path, entry.declaration?.name ?? ""]);
+/**
+ * The state after the scope select changed: only the scope. The library's state holds nothing of
+ * the main window, so the workspace being edited and the open sheets stay (docs/adr/0136 I2).
+ */
+export const withScope = (state: LibraryViewState, scope: string): LibraryViewState => ({ ...state, scope });
+
+/**
+ * Requests of which only the latest may use its result: a list or a comparison that arrives
+ * after a newer request began is dropped (docs/adr/0136 I5).
+ */
+export const latestOnly = () => {
+  let latest = 0;
+  return {
+    /** Begins a request and gives its token. */
+    begin: () => ++latest,
+    /** The token of the latest request. */
+    latest: () => latest,
+    /** Whether the request of `token` is still the latest. */
+    current: (token: number) => token === latest,
+  };
+};
+
+/**
+ * The state after the specimen text of the scope `origin` was typed: the text as it is, with its
+ * line breaks and blanks, for that scope only (docs/adr/0136 I7).
+ */
+export const withSample = (state: LibraryViewState, origin: string, sample: SpecimenSample): LibraryViewState =>
+  ({ ...state, samples: { ...state.samples, [origin]: { ...sample } } });
+
+/** The specimen text of the scope `origin`: what was typed there, or the language's default. */
+export const sampleFor = (state: LibraryViewState, origin: string, language: SpecimenSample["language"]): SpecimenSample =>
+  state.samples[origin] ?? { language, text: defaultSample(language) };
+
+export const libraryEntryKey =(entry: LibraryEntry) => JSON.stringify([entry.kind, entry.path, entry.declaration?.name ?? ""]);
 
 export const matchesLibraryEntry = (entry: LibraryEntry, state: LibraryViewState): boolean => {
   if (state.kind === "plugin") {

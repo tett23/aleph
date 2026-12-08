@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>ADR 0161 library layout fixture</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  html, body { margin: 0; height: 100%; }
+  #library { position: absolute; inset: 0; width: 900px; height: 560px; display: flex; flex-direction: column; }
+</style>
+<div id="library"></div>
+<output aria-live="polite"></output>
+<script>
+  window.addEventListener("error", event => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ok: false, error: event.message, line: event.lineno}));
+  });
+  window.addEventListener("unhandledrejection", ({ reason }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ok: false, error: String(reason)}));
+  });
+</script>
+<script type="module" src="./library-layout.ts"></script>
+</html>

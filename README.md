@@ -242,6 +242,8 @@ To try the Canvas editor in a disposable development profile, put `golem` on
 PATH, then run
 `sh scripts/dev-canvas.sh`. Set `ALEPH_CANVAS_BENCHMARK=1` to compare first-edit
 latency with the current editor in both writing directions.
+`sh scripts/dev-canvas.sh --print-config` prints the Tauri settings of the
+profile without building or starting the app.
 
 ## License
 

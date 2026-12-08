@@ -11,7 +11,7 @@ import type { SearchMarks } from "./search.ts";
 import type { DocMove, Modify } from "../../ed/vmove.ts";
 import { createSelectionMatchCache, visibleMatchRects } from "./selection-matches.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
-import { inlineLimit as limitByCells } from "../sizing.ts";
+import { wrapWidth } from "../sizing.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
@@ -103,12 +103,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   const horizontalReferenceWidth = Number.isFinite(referenceWidth) && referenceWidth > 0 ? referenceWidth : null;
   function inlineLimit(vertical: boolean): number {
     const size = vertical ? scroller.clientHeight : scroller.clientWidth;
-    const inset = !vertical && horizontalReferenceWidth !== null ? Math.max(0, (size - horizontalReferenceWidth) / 2) : 0;
     const previous = ctx.font;
     if (typography.halfwidth) ctx.font = `${typography.fontSize}px ${typography.family}`;
     const cell = typography.halfwidth ? ctx.measureText("0").width : typography.fontSize;
     if (typography.halfwidth) ctx.font = previous;
-    return limitByCells(typography.chars, cell, size - 88 - inset);
+    return wrapWidth(typography.chars, cell, size, horizontalReferenceWidth, vertical);
   }
 
   const options: EditorOptions = {
