@@ -220,6 +220,13 @@ npm test
 (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
 ```
 
+CI also runs, on macOS, the fixture pages in a WKWebView and the ignored Rust tests that need the Git transport servers or the bundled Golem:
+
+```sh
+sh scripts/check-fixtures-webkit.sh
+sh scripts/run-ignored-adr-tests.sh
+```
+
 CI skips these checks when a change touches only documentation (README, CONTRIBUTING, the ADRs, the specification and the other files under `docs/` that `scripts/docs-only.sh` lists). The ADR and translation checks run on every change.
 
 Install [adr-guard](https://github.com/tett23/adr-guard) v0.13.1 or later, and enable the git hooks in each clone.

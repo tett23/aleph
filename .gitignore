@@ -19,3 +19,5 @@
 /canvas-engine/target/
 /app/editor/canvas-trial/engine.wasm
 /app/editor/prototype-engine/engine-prototype.wasm
+# the temporary pages of scripts/test-check-fixtures-webkit.sh
+/.check-fixtures-test.*

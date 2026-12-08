@@ -1,5 +1,5 @@
-// Checks ADR 0188 I1 and I2 in a browser: open window-buttons.html from the Vite dev server, or run
-// `scripts/check-diff-hover-webkit.sh app/fixtures/window-buttons.html` for a macOS WKWebView.
+// Checks ADR 0188 I1 and I2: run `scripts/check-fixtures-webkit.sh` for a macOS WKWebView, or
+// open window-buttons.html from the Vite dev server.
 // The result is written to #result and to window.windowButtonsResult.
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);

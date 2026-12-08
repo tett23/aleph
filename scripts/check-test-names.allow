@@ -4,3 +4,11 @@
 app/error-messages.test.ts:// ADR 0189: not an error text
 app/error-messages.test.ts:let heading = "# 見出し"; // ADR 0189: not an error text
 scripts/docs-only.test.ts:test("the key settings (docs/adr/0034)", () => {}); // docs/adr/0057: a note
+scripts/check-ci-coverage.test.ts:check("ADR 0001 I1: x");\n
+scripts/check-ci-coverage.test.ts:run("ADR 0001 I1: x", () => {});\n
+scripts/check-ci-coverage.test.ts:console.log('ADR 0001 A1: x');\n
+scripts/check-ci-coverage.test.ts:// Checks ADR 0001 in a comment only\nconst name = \"page\";\n
+scripts/check-ci-coverage.test.ts:test("ADR 0001 I1: x", () => {});\n
+scripts/check-ci-coverage.test.ts:check("ADR 0001 I1: x")
+scripts/check-ci-coverage.test.ts:run(`ADR 0001 I1: x`, f)
+scripts/check-ci-coverage.test.ts:// ADR 0001 I1\nconst x = 1;

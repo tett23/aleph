@@ -205,3 +205,54 @@ jobs:
           node scripts/bench-prototype-engine.ts > prototype-engine-bench.json
           cat prototype-engine-bench.json
           { echo '## Prototype engine (ADR 0194)'; echo '```json'; cat prototype-engine-bench.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The checks that carry ADR numbers outside node --test and cargo test
+  # (docs/adr/0211): the fixture pages in a WKWebView, and the #[ignore] Rust
+  # tests with the Git transport servers and the bundled Golem. Runs beside
+  # the app job; skipped for docs-only changes (docs/adr/0080).
+  checks-macos:
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install the packages
+        run: npm ci --no-audit --no-fund
+      # rust-toolchain.toml gives the version, components and target
+      # (docs/adr/0207), as in the app job
+      - name: Install Rust
+        run: |
+          rustup --version
+          rustup self update || echo "rustup cannot update itself here; using $(rustup --version 2>/dev/null)"
+          rustup toolchain install
+          want=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -F "rustc $want " > /dev/null
+      # The HTTPS server of scripts/git-transport-fixtures needs WEBrick
+      - name: Install WEBrick
+        run: /usr/bin/ruby -rwebrick -e 0 2>/dev/null || sudo /usr/bin/gem install webrick
+      - name: Build the frontend
+        # tauri::generate_context! embeds the built frontend
+        run: npm run build
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-checks-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Tests of the fixture runner
+        run: sh scripts/test-check-fixtures-webkit.sh
+      - name: Tests of the ignored-test runner
+        run: sh scripts/test-run-ignored-adr-tests.sh
+      - name: Fixture pages in WKWebView
+        run: sh scripts/check-fixtures-webkit.sh
+      - name: Ignored tests with ADR numbers
+        run: sh scripts/run-ignored-adr-tests.sh

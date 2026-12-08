@@ -114,9 +114,11 @@ const checkDiffTab = async (editor: Editor, clicked: GutterSnapshot) => {
   const draw = () => drawSnapshot(ctx, head, body, activeSnapshot(store.get())!);
   const reload = () => head.querySelector<HTMLButtonElement>("[data-snapshot-reload]")!.click();
   draw();
+  // The diff draws in an isolated srcdoc frame; read the diff section of the document it was given.
+  const shown = new DOMParser().parseFromString(body.querySelector("iframe")?.srcdoc ?? "", "text/html").querySelector(".snapshot-diff");
   check("ADR 0104 I1, I5, A3: the tab renders the unsaved snapshot and escapes its source",
-    head.textContent!.includes("未保存") && !!body.querySelector("[data-snapshot-target]") &&
-    body.textContent!.includes("新末尾<script>") && !body.querySelector("script"));
+    head.textContent!.includes("未保存") && !!shown?.querySelector("[data-snapshot-target]") &&
+    shown.textContent!.includes("新末尾<script>") && !shown.querySelector("script"));
   editor.setText(after + " 最新");
   check("ADR 0104 I1: subsequent edits leave the clicked snapshot intact", activeSnapshot(store.get())!.text === after);
   reload();
@@ -133,7 +135,7 @@ const checkDiffTab = async (editor: Editor, clicked: GutterSnapshot) => {
   check("ADR 0104 I1: the heading indicates when the refreshed snapshot was taken", head.textContent!.includes("再読み込み時点"));
   ctx.editors.delete(path);
   reload();
-  check("ADR 0104 I3: reloading after closing the editor displays the reason", body.textContent!.includes("閉じている"));
+  check("ADR 0104 I3: reloading after closing the editor displays the reason", head.textContent!.includes("閉じている"));
   head.querySelector<HTMLButtonElement>("[data-snapshot-workspace]")!.click();
   check("ADR 0104 A3: the return control selects workspace scope in the same tab", !activeSnapshot(store.get()) && !!store.get().panes[0].tabs.find((tab) => tab.diff));
   editor.setText(after);

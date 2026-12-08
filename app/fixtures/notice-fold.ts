@@ -1,6 +1,7 @@
-// Checks ADR 0111 I1, I2, I5 and I6 in a browser: open notice-fold.html from the Vite dev
-// server; the result is written to #result and to window.noticeFoldResult. Resize the
-// window and call window.noticeFoldRun() again to check another height.
+// Checks ADR 0111 I1, I2, I5 and I6: run `scripts/check-fixtures-webkit.sh` for a macOS
+// WKWebView, or open notice-fold.html from the Vite dev server. The result goes to the report
+// handler, to #result and to window.noticeFoldResult. Resize the window and call
+// window.noticeFoldRun() again to check another height.
 import { notifications, notify } from "../ui/notices.ts";
 
 function check(condition: unknown, message: string): asserts condition {
@@ -92,6 +93,8 @@ const report = (ok: boolean, error?: unknown) => {
   const result = { ok, height: innerHeight, results: [...results], ...(error ? { error: String(error) } : {}) };
   document.querySelector("#result")!.textContent = JSON.stringify(result, null, 1);
   (window as unknown as { noticeFoldResult: unknown }).noticeFoldResult = result;
+  (window as unknown as { webkit?: { messageHandlers: { report: { postMessage(s: string): void } } } })
+    .webkit?.messageHandlers.report.postMessage(JSON.stringify(result));
 };
 const start = () => main().then(() => report(true), (error) => report(false, error));
 (window as unknown as { noticeFoldRun: () => Promise<void> }).noticeFoldRun = start;
