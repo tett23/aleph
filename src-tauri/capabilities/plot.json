@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "windows": ["main", "plain-*", "pages-*", "plot-*", "tab-*", "sheet-*", "imelog-*"],
+  "identifier": "plot",
+  "windows": ["plot-*"],
   "permissions": [
     "core:default",
     "core:webview:allow-create-webview-window",
     "core:window:allow-set-title",
     "core:window:allow-destroy",
     "core:window:allow-start-dragging",
-    "core:event:default"
+    "core:event:default",
+    "window-plot"
   ]
 }
