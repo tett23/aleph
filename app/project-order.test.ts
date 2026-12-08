@@ -15,7 +15,7 @@ const tree = [
 const known = new Set(["/w/collection/A", "/w/collection/B", "/w/drafts/A"]);
 const paths = (entries: Entry[]) => entries.map((e) => e.path);
 
-test("ADR 0074 invariant 1: only adjacent sibling project slots exchange", () => {
+test("ADR 0074 I1: only adjacent sibling project slots exchange", () => {
   assert.deepEqual(projectNeighbors("/w", tree, known, {}, "/w/collection/A"), { up: null, down: "/w/collection/B" });
   const order = moveProject("/w", tree, known, {}, "/w/collection/A", "down");
   assert.deepEqual(paths(orderProjectEntries("/w", tree, known, order)[0].children), ["/w/collection/B", "/w/collection/notes", "/w/collection/A"]);
@@ -26,7 +26,7 @@ test("ADR 0074 invariant 1: only adjacent sibling project slots exchange", () =>
   assert.deepEqual(projectNeighbors("/w", [d("/w/folder", [])], new Set(), {}, "/w/folder"), { up: null, down: null });
 });
 
-test("ADR 0074 invariant 2: child rows retain parents, expansion and selection are unchanged", () => {
+test("ADR 0074 I2: child rows retain parents, expansion and selection are unchanged", () => {
   const order = moveProject("/w", tree, known, {}, "/w/collection/A", "down");
   const ordered = orderProjectEntries("/w", tree, known, order);
   const expanded = new Set(["/w/collection", "/w/collection/A", "/w/drafts"]);
@@ -38,7 +38,7 @@ test("ADR 0074 invariant 2: child rows retain parents, expansion and selection a
   assert.deepEqual(selected, ["/w/collection/A/a.gm"]);
 });
 
-test("ADR 0074 invariant 3: config restores each workspace independently and appends new projects", () => {
+test("ADR 0074 I3: config restores each workspace independently and appends new projects", () => {
   const saved = moveProject("/w", tree, known, {}, "/w/collection/A", "down");
   const restored = normalize({ projectOrder: saved }).projectOrder;
   const changed = [d("/w/collection", [project("/w/collection/A"), d("/w/collection/notes", []), project("/w/collection/C")])];
@@ -48,7 +48,7 @@ test("ADR 0074 invariant 3: config restores each workspace independently and app
   assert.deepEqual(paths(orderProjectEntries("/v", other, new Set(paths(other)), restored)), paths(other));
 });
 
-test("ADR 0074 invariant 1: invisible projects are not menu destinations and inherited keys are ignored", () => {
+test("ADR 0074 I1: invisible projects are not menu destinations and inherited keys are ignored", () => {
   const onlyA = [project("/w/collection/A")];
   const visible = [d("/w/collection", onlyA)];
   const allKnown = new Set(["/w/collection/A", "/w/collection/B"]);

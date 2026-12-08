@@ -1,4 +1,4 @@
-// Golem root ADR 0399, contract version 1 (Aleph ADR 0100).
+// Golem root ADR 0399, contract version 1 (ADR 0100).
 import { pathOfFileUri, planFileRename, type Snapshot, type TextDocumentEdit } from "./file-rename.ts";
 
 export type MoveProject = { uri: string; plotCsv: string | null };

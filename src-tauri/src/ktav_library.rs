@@ -1,4 +1,4 @@
-//! Fixed ktav operations for the shared library (Aleph ADR 0154).
+//! Fixed ktav operations for the shared library (ADR 0154).
 use crate::project_init::relative;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

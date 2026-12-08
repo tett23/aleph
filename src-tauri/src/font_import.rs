@@ -1,4 +1,4 @@
-//! Examine font bundles before handing their files to ktav (Aleph ADR 0168).
+//! Examine font bundles before handing their files to ktav (ADR 0168).
 
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};

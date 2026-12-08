@@ -1,0 +1,6 @@
+# Strings that scripts/check-test-names.sh reads but that are not test names
+# (docs/adr/0209). One FILE:STRING per line; the string as it is in the source.
+# These are inputs that the tests give to the code they test.
+app/error-messages.test.ts:// ADR 0189: not an error text
+app/error-messages.test.ts:let heading = "# 見出し"; // ADR 0189: not an error text
+scripts/docs-only.test.ts:test("the key settings (docs/adr/0034)", () => {}); // docs/adr/0057: a note

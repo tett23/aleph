@@ -6,7 +6,7 @@ const chosen = (font: string, changes: Partial<AdjustmentSelection> = {}): Adjus
   font, size: 100, baseline: 0, verticalScale: 100, horizontalScale: 100, scaleFromCenter: false, ...changes,
 });
 
-test("Aleph ADR 0155 I1: six edition IDs and explicit adjustments use ktav rc1 kebab-case fields", () => {
+test("ADR 0155 I1: six edition IDs and explicit adjustments use ktav rc1 kebab-case fields", () => {
   const recipe = buildRecipe("灯台 合成", {
     kanji: chosen("catalog:andika@1"),
     kana: chosen("catalog:andika@1", { size: 95, scaleFromCenter: true }),
@@ -23,7 +23,7 @@ test("Aleph ADR 0155 I1: six edition IDs and explicit adjustments use ktav rc1 k
     "vertical-scale": 100, "horizontal-scale": 95, "scale-from-center": false }]);
 });
 
-test("Aleph ADR 0155: incomplete IDs, empty special characters and invalid center baseline are rejected", () => {
+test("ADR 0155 I1: incomplete IDs, empty special characters and invalid center baseline are rejected", () => {
   const roles = {
     kanji: chosen("a"), kana: chosen("a"), "fullwidth-punctuation": chosen("a"),
     "fullwidth-symbols": chosen("a"), "halfwidth-latin": chosen("a"), "halfwidth-digits": chosen("a"),

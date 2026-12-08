@@ -158,7 +158,8 @@ test("ADR 0186 I3: the loader reads 100 headings at most 8 at once", async () =>
   assert.equal(h.log.titles.size, 100);
 });
 
-test("ADR 0186: headings in open folders are read first", () => {
+// ADR 0186
+test("headings in open folders are read first", () => {
   const open = new Set(["/w", "/w/p"]);
   assert.deepEqual(
     titleOrder(["/w/q/1.gm", "/w/p/1.gm", "/w/a.md", "/w/q/2.gm"], (dir) => open.has(dir)),

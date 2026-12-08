@@ -233,7 +233,8 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       sendEditsToStore = true;
     });
 
-    await t.test("ADR 0134: project variable completion preserves the dotted path", async () => {
+    // ADR 0134
+    await t.test("project variable completion preserves the dotted path", async () => {
       const path = project + "/chapter.gm";
       const source = "[= vars.book.pr]";
       const { editor: chapter } = open(path, source, project, "gm");
@@ -246,7 +247,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       assert.equal(chapter.text(), "[= vars.book.price]");
     });
 
-    await t.test("ADR 0134: Emet sends the selected UTF-16 range and uses only current edits", async () => {
+    await t.test("ADR 0134 I3: Emet sends the selected UTF-16 range and uses only current edits", async () => {
       const path = project + "/library.emet";
       const { editor: emet } = open(path, "😀x", project, "emet");
       const uri = uriOf(path);

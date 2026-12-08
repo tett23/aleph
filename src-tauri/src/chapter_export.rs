@@ -91,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0066_2_writes_in_requested_order_with_two_lfs_between_texts() {
+    fn adr0066_i2_writes_in_requested_order_with_two_lfs_between_texts() {
         let d = fresh();
         fs::write(d.join("a.gm"), "A").unwrap();
         fs::write(d.join("b.gm"), "B").unwrap();
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0066_3_cancel_read_failure_and_input_destination_preserve_files() {
+    fn adr0066_i3_cancel_read_failure_and_input_destination_preserve_files() {
         let d = fresh();
         fs::write(d.join("a.gm"), "A").unwrap();
         fs::write(d.join("out.gm"), "previous").unwrap();

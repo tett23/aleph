@@ -1,4 +1,4 @@
-//! The app-wide library inventory and inspected copies (Aleph ADR 0136).
+//! The app-wide library inventory and inspected copies (ADR 0136).
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;

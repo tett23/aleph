@@ -7,7 +7,7 @@ import { createStore, allDocs, type Doc } from "../store.ts";
 import { createWaiter } from "./wait.ts";
 import type { SaveOptions } from "../ctx.ts";
 
-test("0072 conditions 1, 3, 4 and 5: schedule only changed final saves of eligible projects", () => {
+test("ADR 0072 I1, I3, I4, I5: schedule only changed final saves of eligible projects", () => {
   assert.equal(pageSaveTiming("explicit", "a", "b", true), "now");
   assert.equal(pageSaveTiming("automatic", "a", "b", true), "wait");
   for (const kind of ["explicit", "automatic"] as const) {
@@ -17,7 +17,7 @@ test("0072 conditions 1, 3, 4 and 5: schedule only changed final saves of eligib
   assert.equal(pageSaveTiming("intermediate", "a", "b", true), null);
 });
 
-test("0072 conditions 2 and 5: compare saved content with the last successful build across files", () => {
+test("ADR 0072 I2, I5: compare saved content with the last successful build across files", () => {
   const inputs = createPageInputs();
   inputs.save("a", "one", "two");
   inputs.save("a", "two", "one");
@@ -34,7 +34,7 @@ test("0072 conditions 2 and 5: compare saved content with the last successful bu
   assert.equal(inputs.changed(), false);
 });
 
-test("0072 conditions 1–5: successful final saves reach only the intended project's page queue", async (t) => {
+test("ADR 0072 I1, I2, I3, I4, I5: successful final saves reach only the intended project's page queue", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 100 });
   const waiter = createWaiter({ now: Date.now, set: (f, ms) => Number(setTimeout(f, ms)), clear: clearTimeout });
   const saves = createPageSaves(waiter);

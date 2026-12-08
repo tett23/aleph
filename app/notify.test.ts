@@ -29,7 +29,8 @@ const fakeClock = () => {
 
 const shownMessages = (n: ReturnType<typeof createNotifications>) => n.shown().notes.map((x) => x.message);
 
-test("a timed notification goes after 5 seconds; a sticky one stays (docs/adr/0064)", () => {
+// ADR 0064
+test("a timed notification goes after 5 seconds; a sticky one stays", () => {
   const c = fakeClock();
   const n = createNotifications(c.clock);
   n.notify({ message: "a" });

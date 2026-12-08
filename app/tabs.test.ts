@@ -136,7 +136,7 @@ test("edits, saves and renames reach the sheets of every tab", () => {
   assert.deepEqual(allDocs(s).map((d) => d.path), [A, "/w/e/x.md"]);
 });
 
-test("ADR 0070 invariant 4: renaming an ancestor keeps descendant edits, tabs, and plot paths", () => {
+test("ADR 0070 I4: renaming an ancestor keeps descendant edits, tabs, and plot paths", () => {
   let s = run([
     { type: "open", docs: [{ ...doc("/w/book/chapters/01.gm"), project: "/w/book" }] },
     { type: "edit", path: "/w/book/chapters/01.gm", text: "unfinished" },
@@ -194,14 +194,16 @@ test("focusing a sheet's editor selects its pane and tab and follows that sheet"
   assert.equal(run([{ type: "focusDoc", path: "/none" }], s), s);
 });
 
-test("split again moves the selected tab to the end of the other pane and selects it (docs/adr/0037)", () => {
+// ADR 0037
+test("split again moves the selected tab to the end of the other pane and selects it", () => {
   const s = run([{ type: "open", docs: [doc(A)] }, { type: "open", docs: [doc(B)], newTab: true }, { type: "open", docs: [doc(C)], newTab: true }, { type: "split" }, { type: "selectPane", pane: 0 }, { type: "split" }]);
   assert.deepEqual(paths(s), [[A], [C, B]]);
   assert.equal(s.pane, 1);
   assert.equal(s.open[0].path, B);
 });
 
-test("the left pane emptied, by closing or by moving, ends the split too (docs/adr/0037)", () => {
+// ADR 0037
+test("the left pane emptied, by closing or by moving, ends the split too", () => {
   const split = run([{ type: "open", docs: [doc(A)] }, { type: "open", docs: [doc(B)], newTab: true }, { type: "split" }]);
   let s = run([{ type: "closeTab", pane: 0, index: 0 }], split);
   assert.deepEqual(paths(s), [[B]]);

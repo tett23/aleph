@@ -30,7 +30,8 @@ test("a renamed file or folder takes its place in the list", () => {
   assert.deepEqual(renameRecent(["/w/a.gm"], "/w/a.gm", "/w/b.gm"), ["/w/b.gm"]);
 });
 
-test("sheets that no longer exist drop out when the list is written again; workspaces stay apart (docs/adr/0026)", () => {
+// ADR 0026
+test("sheets that no longer exist drop out when the list is written again; workspaces stay apart", () => {
   assert.deepEqual(keepExisting(["/w/a.md", "/w/gone.md", "/w/b.md"], new Set(["/w/a.md", "/w/b.md"])), ["/w/a.md", "/w/b.md"]);
   const r = parseRecent({ "/w": ["/w/a.md"], "/v": ["/v/b.md"] });
   assert.deepEqual([r["/w"], r["/v"]], [["/w/a.md"], ["/v/b.md"]]);

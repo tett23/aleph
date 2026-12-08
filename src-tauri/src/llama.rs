@@ -736,8 +736,9 @@ mod tests {
         assert!(e.ends_with(crate::messages::INTERNAL_REPORT), "{e}");
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_llama_server_runs_the_model_at_4096_without_thinking() {
+    fn llama_server_runs_the_model_at_4096_without_thinking() {
         let a = server_args(
             Path::new("/m/a.gguf"),
             Path::new("/t/l.sock"),
@@ -752,8 +753,9 @@ mod tests {
         assert!(a.contains(&"--no-webui".to_string()));
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_the_request_binds_the_answer_at_temperature_0_without_thinking() {
+    fn the_request_binds_the_answer_at_temperature_0_without_thinking() {
         let ms = vec![
             Message {
                 role: Role::System,
@@ -884,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0081_llama_server_never_stops_while_a_request_runs() {
+    fn adr0176_i2_llama_server_never_stops_while_a_request_runs() {
         let t = Instant::now();
         assert!(!idle(t, t + IDLE * 10, 1));
     }

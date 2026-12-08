@@ -3,7 +3,7 @@ import test from "node:test";
 import { bindEditorDoc } from "./binding.ts";
 import type { Doc } from "../store.ts";
 
-test("ADR 0070 invariant 4: the mounted editor saves edits through its renamed document", () => {
+test("ADR 0070 I4: the mounted editor saves edits through its renamed document", () => {
   const initial = { path: "/w/book/draft/a.md", project: "/w/book", text: "draft" } as Doc;
   const binding = bindEditorDoc(initial);
   const saved = new Map<string, string>();

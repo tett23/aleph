@@ -49,7 +49,8 @@ test("ADR 0198 I1, I8: an unreadable or null table adds no features and gives it
   assert.throws(() => readInspectFace(null));
 });
 
-test("ADR 0198: features carry Aleph's names, style sets and character variants by number", () => {
+// ADR 0198
+test("features carry Aleph's names, style sets and character variants by number", () => {
   assert.equal(featureLabel("liga"), "liga 標準の合字");
   assert.equal(featureLabel("palt"), "palt プロポーショナル幅");
   assert.equal(featureLabel("ss01"), "ss01 スタイルセット 1");
@@ -189,7 +190,8 @@ test("ADR 0198 I8: the fold lists features with names and axes with their range"
   assert.match(markup, /機能と可変軸を既定に戻す/);
 });
 
-test("ADR 0198: feature and axis changes redraw 1,000 ms after the last change (ADR 0166)", t => {
+// ADR 0198, ADR 0166
+test("feature and axis changes redraw 1,000 ms after the last change", t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let draws = 0;
   const redraw = debounceRedraw(() => draws++);

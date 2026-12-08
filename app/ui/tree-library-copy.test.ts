@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { copyTreeAsset, offersSharedCopy } from "./tree-library-copy.ts";
 
-test("Aleph ADR 0163 A1: right-click offers shared copy for supported files outside the library", () => {
+test("ADR 0163 A1: right-click offers shared copy for supported files outside the library", () => {
   for (const name of ["chapter.emet", "plugin.wasm", "face.OTC", "font.woff2", "photo.jpg", "mark.svg", "page.pdf"])
     assert.equal(offersSharedCopy(`/w/book/${name}`, false, "/shared"), true, name);
   for (const name of ["notes.md", "LICENSE.txt", "folder"])
@@ -12,7 +12,7 @@ test("Aleph ADR 0163 A1: right-click offers shared copy for supported files outs
   assert.equal(offersSharedCopy("/shared2/a.emet", false, "/shared"), true);
 });
 
-test("Aleph ADR 0163 I1, I2: plan revision is applied without overwrite and source is retained", async () => {
+test("ADR 0163 I1, I2: plan revision is applied without overwrite and source is retained", async () => {
   const calls: [string, Record<string, unknown>][] = [];
   const notices: string[] = [];
   const invoke = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
@@ -28,7 +28,7 @@ test("Aleph ADR 0163 I1, I2: plan revision is applied without overwrite and sour
   assert.match(notices[0], /共有ライブラリにコピー/);
 });
 
-test("Aleph ADR 0163 I2: changed destination and missing library do not apply", async () => {
+test("ADR 0163 I2: changed destination and missing library do not apply", async () => {
   const calls: string[] = [];
   const notices: string[] = [];
   const invoke = async (name: string): Promise<unknown> => {

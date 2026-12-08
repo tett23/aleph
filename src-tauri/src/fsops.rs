@@ -605,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0065_1_and_2_creates_one_entry_and_preserves_existing() {
+    fn adr0065_i1_i2_creates_one_entry_and_preserves_existing() {
         let root = testdir::fresh("tree-create");
         let nested = root.join("draft");
         std::fs::create_dir(&nested).unwrap();
@@ -629,7 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0070_1_protects_only_the_project_root_files() {
+    fn adr0070_i1_protects_only_the_project_root_files() {
         let d = testdir::fresh("rename-protected");
         let project = d.join("project");
         write_text(&project.join("manifest.toml"), "manifest.toml").unwrap();
@@ -671,7 +671,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0070_3_cancelled_or_invalid_destination_never_changes_contents() {
+    fn adr0070_i3_cancelled_or_invalid_destination_never_changes_contents() {
         let d = testdir::fresh("rename-invalid");
         write_text(&d.join("a.gm"), "first").unwrap();
         write_text(&d.join("b.gm"), "second").unwrap();
@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0070_3_cannot_overwrite_a_protected_destination() {
+    fn adr0070_i3_cannot_overwrite_a_protected_destination() {
         let d = testdir::fresh("rename-target");
         write_text(&d.join("project/manifest.toml"), "manifest").unwrap();
         write_text(&d.join("project/plot.csv"), "plot").unwrap();
@@ -711,7 +711,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn adr_0070_3_rename_flag_refuses_a_destination_created_after_validation() {
+    fn adr0070_i3_rename_flag_refuses_a_destination_created_after_validation() {
         let d = testdir::fresh("rename-race");
         write_text(&d.join("source.gm"), "source").unwrap();
         write_text(&d.join("destination.gm"), "destination").unwrap();
@@ -727,7 +727,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0070_4_folder_rename_keeps_descendant_files() {
+    fn adr0070_i4_folder_rename_keeps_descendant_files() {
         let d = testdir::fresh("rename-folder");
         write_text(&d.join("project/manifest.toml"), "project").unwrap();
         write_text(&d.join("project/chapters/part/one.gm"), "draft").unwrap();
@@ -743,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0067_2_visibility_follows_nested_gitignore_and_hidden_conditions() {
+    fn adr0067_i2_visibility_follows_nested_gitignore_and_hidden_conditions() {
         let d = testdir::fresh("visibility");
         for (path, text) in [
             (".gitignore", "ignored/\n*.md\n!keep.md\n"),
@@ -792,7 +792,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn adr_0067_2_symlinked_gitignore_is_not_read() {
+    fn adr0067_i2_symlinked_gitignore_is_not_read() {
         use std::os::unix::fs::symlink;
         let d = testdir::fresh("gitignore-symlink");
         write_text(&d.join("outside.rules"), "hidden.gm\n").unwrap();

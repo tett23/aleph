@@ -41,6 +41,37 @@ Fixes of typos and of documents that do not change the specification need no ADR
 - After writing an ADR or a document, run `adr-guard links --fix` to add links to ADR references.
 - A reference to an ADR of another repository puts the repository name and the number together in the text of a link to GitHub, like `[tett23/adr-guard ADR 0019: ...](https://github.com/tett23/adr-guard/blob/main/docs/adr/...)`. adr-guard reads the word just before `ADR NNNN` as a qualifier, and reports a qualified reference that has no target.
 
+### Invariants, acceptance conditions and test names
+
+ADRs number their invariants and acceptance conditions, and tests name the numbers they check, by the rule that all the maintainer's repositories share ([tett23/dotfiles ADR 0124](https://github.com/tett23/dotfiles/blob/main/docs/adr/0124-invariant-and-test-naming.md), [ADR 0209](docs/adr/0209-name-invariants-and-tests-by-the-shared-rule.md)).
+Aleph is not a monorepo, so its ADRs and test names put no module name before `ADR`.
+
+The numbers follow these rules.
+
+- An ADR numbers its invariants `I1`, `I2`, … and its acceptance conditions `A1`, `A2`, …. Other letters (`F5`, `S1`) are not used for them.
+- A number does not change after the ADR is first committed.
+- A reference to a number of another ADR is written `ADR NNNN I1`. A reference to an ADR of another repository puts the repository first, as in `dotfiles ADR 0124`.
+
+The invariant section of an ADR has this form.
+
+- Each invariant is written as `- I1: ` followed by one sentence that a test can state as a predicate.
+- The section ends with one table of boundary inputs, with the columns input, expected and invariant. The invariant column names the numbers that the input checks (`I1`, `I1, I2`). Boundary inputs are such inputs as empty, one, just fitting and one over.
+
+A test names the numbers it checks at the head of its own name, even when an outer group of tests already names the ADR.
+
+- A name that is a string begins with `ADR NNNN I1: ` (`ADR NNNN A1: ` for an acceptance condition), followed by what the test checks: `test("ADR 0124 I1: an empty input returns empty", …)`. The check pages in `app/fixtures/` name their checks in the same form.
+- A name that is an identifier, such as a Rust `#[test]` function, is `adrNNNN_i1_…` (`adrNNNN_a1_…`): `adr0124_i1_empty_input_returns_empty`.
+- Several numbers of one ADR are joined with `, ` in a string and with `_` in an identifier: `ADR 0124 I1, I2: …`, `adr0124_i1_i2_…`. Numbers of two ADRs are written `ADR 0122 I1, ADR 0124 I2: …` and `adr0122_i1_adr0124_i2_…`.
+- When a later ADR changes an invariant of an earlier one, the tests of the changed invariant are named by the later ADR and its number.
+- An acceptance condition that a command can check has a test named in the form above. One that needs a person names its number in the steps of the ADR's test design.
+- A test that checks a property that is neither an invariant nor an acceptance condition does not put an ADR number in its name. A comment just before the test names the ADR instead (`// ADR 0081`).
+
+`scripts/check-test-names.sh` checks the names in CI.
+It reads the string literals that contain `ADR NNNN` or `(docs/adr/NNNN)` in the test files (`*.test.ts`, `*.test.mjs`) and the check pages (`app/fixtures/`), and the names of the Rust `#[test]` functions that contain `adr` and four digits.
+It fails on a name that does not begin in the forms above.
+Names that begin with `Golem ADR NNNN`, which refer to Golem's ADRs, and template literals with `${…}` in the place of the numbers are not checked.
+Strings that are not names, such as inputs that a test gives to the code it tests, are listed as `FILE:STRING` in `scripts/check-test-names.allow`.
+
 ## Languages
 
 - Commit messages, release notes and the CHANGELOG are written in English.

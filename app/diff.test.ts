@@ -51,6 +51,7 @@ test("an empty base makes all lines added", () => {
   assert.deepEqual(marks("", "a\nb"), { 0: "add", 1: "add" });
 });
 
-test("with no git to compare with (docs/adr/0060), no marks rather than all added", () => {
+// ADR 0060
+test("with no git to compare with, no marks rather than all added", () => {
   assert.deepEqual(Object.fromEntries(lineMarks(false, "a\nb")), {});
 });

@@ -117,13 +117,15 @@ test("a rename rewrites links by path and by file name, keeping labels and headi
 
 // ---- found in the review against the ADRs ----
 
-test("an image path resolves to the image (docs/adr/0029)", () => {
+// ADR 0029
+test("an image path resolves to the image", () => {
   const s: Sheet[] = [{ path: "/w/notes/images/a.png" }, { path: "/w/notes/images/b.jpg" }, { path: "/w/notes/x.md" }];
   assert.equal(resolveLink("images/a.png", "/w/notes/x.md", s, "/w").path, "/w/notes/images/a.png");
   assert.equal(resolveLink("images/b.jpg", "/w/notes/x.md", s, "/w").path, "/w/notes/images/b.jpg");
 });
 
-test("the preview's links to missing targets are marked (docs/adr/0027)", () => {
+// ADR 0027
+test("the preview's links to missing targets are marked", () => {
   const html = '<p><a class="wikilink" data-wikilink="人物" href="#">人物</a> <a class="wikilink" data-wikilink="未定&amp;仮" href="#">x</a></p>';
   assert.equal(
     markMissing(html, (t) => t === "人物"),
@@ -131,7 +133,8 @@ test("the preview's links to missing targets are marked (docs/adr/0027)", () => 
   );
 });
 
-test("backlinks grouped by sheet in path order, lines in order, a line once, with counts (docs/adr/0038)", () => {
+// ADR 0038
+test("backlinks grouped by sheet in path order, lines in order, a line once, with counts", () => {
   const texts = new Map([
     ["/w/b.md", "[[人物]]\n二行目 [[人物]] と [[登場人物]]"],
     ["/w/a.md", "x\n[[人物]]"],

@@ -27,16 +27,19 @@ test("the median and the nearest-rank p95", () => {
 
 const four = [[s()], [s()], [s()], [s()]];
 
-test("ADR 0081 regressions: with fewer than four previous runs nothing is judged", () => {
+// ADR 0081
+test("with fewer than four previous runs nothing is judged", () => {
   assert.deepEqual(regressions([s({ answerMsP95: 99999, essentialFailed: ["x"] })], four.slice(0, 3), []), []);
 });
 
-test("ADR 0081 regressions: a configuration with fewer than four previous results is not judged", () => {
+// ADR 0081
+test("a configuration with fewer than four previous results is not judged", () => {
   const other = [[s()], [s()], [s()], [s({ key: "n@4096" })]];
   assert.deepEqual(regressions([s({ answerMsP95: 99999 })], other, []), []);
 });
 
-test("ADR 0081 regressions: 20% worse than the median of the previous four is a regression; less is not", () => {
+// ADR 0081
+test("20% worse than the median of the previous four is a regression; less is not", () => {
   assert.deepEqual(regressions([s({ answerMsP95: 2399 })], four, []), []);
   const r = regressions([s({ answerMsP95: 2400, answerMsMedian: 1200, peakRssMb: 1200 })], four, []);
   assert.deepEqual(
@@ -46,7 +49,8 @@ test("ADR 0081 regressions: 20% worse than the median of the previous four is a 
   assert.equal(r[1].baseline, 2000);
 });
 
-test("ADR 0081 regressions: a success rate five points below the median is a regression", () => {
+// ADR 0081
+test("a success rate five points below the median is a regression", () => {
   assert.deepEqual(regressions([s({ successRate: 0.76 })], four, []), []);
   assert.deepEqual(
     regressions([s({ successRate: 0.75 })], four, []).map((x) => x.metric),
@@ -54,20 +58,23 @@ test("ADR 0081 regressions: a success rate five points below the median is a reg
   );
 });
 
-test("ADR 0081 regressions: one essential task failing is a regression", () => {
+// ADR 0081
+test("one essential task failing is a regression", () => {
   assert.deepEqual(
     regressions([s({ essentialFailed: ["gm-ruby"] })], four, []).map((x) => x.metric),
     ["essential"],
   );
 });
 
-test("ADR 0081 regressions: the same regression in the previous run makes it consecutive", () => {
+// ADR 0081
+test("the same regression in the previous run makes it consecutive", () => {
   const r = regressions([s({ peakRssMb: 5000 })], four, [{ key: "m@4096", metric: "peak-rss-mb" }, { key: "m@8192", metric: "answer-ms-p95" }]);
   assert.deepEqual(r.map((x) => [x.metric, x.consecutive]), [["peak-rss-mb", true]]);
   assert.equal(regressions([s({ peakRssMb: 5000 })], four, [{ key: "m@4096", metric: "answer-ms-p95" }])[0].consecutive, false);
 });
 
-test("ADR 0081 default model: a configuration qualifies with every essential task, 70% overall, 50% per kind and the budgets", () => {
+// ADR 0081
+test("a configuration qualifies with every essential task, 70% overall, 50% per kind and the budgets", () => {
   assert.equal(qualifies(s()).ok, true);
   assert.equal(qualifies(s({ essentialFailed: ["a"] })).ok, false);
   assert.equal(qualifies(s({ successRate: 0.69 })).ok, false);
@@ -81,7 +88,8 @@ test("ADR 0081 default model: a configuration qualifies with every essential tas
   assert.equal(qualifies(s({ peakRssMb: 2048 })).ok, true);
 });
 
-test("ADR 0081 default model: of those that qualify, the smallest peak RSS; none when none qualifies", () => {
+// ADR 0081
+test("of those that qualify, the smallest peak RSS; none when none qualifies", () => {
   const all = [s({ key: "a", peakRssMb: 900, successRate: 0.5 }), s({ key: "b", peakRssMb: 1500 }), s({ key: "c", peakRssMb: 1100 })];
   assert.equal(pickDefault(all), "c");
   assert.equal(pickDefault([s({ essentialFailed: ["x"] })]), null);

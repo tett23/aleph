@@ -37,7 +37,8 @@ const main = () => {
     check(getComputedStyle(ribbon).paddingTop === "10px", `ribbon ${getComputedStyle(ribbon).paddingTop}`);
     root.classList.remove("fullscreen");
   });
-  run("ADR 0188: with the sidebar open, the toolbar keeps its 10px padding", () => {
+  // ADR 0188
+  run("with the sidebar open, the toolbar keeps its 10px padding", () => {
     sidebar.classList.remove("hidden");
     check(getComputedStyle(toolbar).paddingLeft === "10px", `toolbar ${getComputedStyle(toolbar).paddingLeft}`);
   });

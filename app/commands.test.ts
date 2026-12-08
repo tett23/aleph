@@ -81,7 +81,8 @@ const INITIAL = [
   "file.newTab", "file.closeTab", "view.nextTab", "view.prevTab", "view.split",
 ];
 
-test("every command ADR 0023 lists is registered somewhere in the app", async () => {
+// ADR 0023
+test("every command the ADR lists is registered somewhere in the app", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
   const files = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {
@@ -96,7 +97,8 @@ test("every command ADR 0023 lists is registered somewhere in the app", async ()
   assert.deepEqual(INITIAL.filter((id) => !ids.has(id)), []);
 });
 
-test("several commands at once go through the same checks (docs/adr/0023)", () => {
+// ADR 0023
+test("several commands at once go through the same checks", () => {
   const list: Command[] = [];
   addCommands(list, cmd("a.one"), cmd("a.two"));
   assert.deepEqual(list.map((c) => c.id), ["a.one", "a.two"]);
@@ -104,7 +106,8 @@ test("several commands at once go through the same checks (docs/adr/0023)", () =
   assert.throws(() => addCommands(list, cmd("Bad id")));
 });
 
-test("every part of the app registers its commands through addCommand(s) (docs/adr/0023)", async () => {
+// ADR 0023
+test("every part of the app registers its commands through addCommand(s)", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
   const files = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {

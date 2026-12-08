@@ -719,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn adr_0070_2_a_registered_nested_workspace_and_its_ancestors_cannot_be_renamed() {
+    fn adr0070_i2_a_registered_nested_workspace_and_its_ancestors_cannot_be_renamed() {
         let (d, _) = setup("rename-workspaces");
         std::fs::create_dir_all(d.join("ws/a/b")).unwrap();
         let config = json!({ "workspaces": [d.join("ws").to_str().unwrap(), d.join("ws/a/b").to_str().unwrap()] });
@@ -1059,8 +1059,9 @@ mod tests {
         assert_eq!(merge(&cur, json!("x")), cur);
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_saving_keeps_the_chosen_model_rust_wrote() {
+    fn saving_keeps_the_chosen_model_rust_wrote() {
         // the model is chosen through Rust, which checks it against the list
         let cur = json!({ "assistantModel": "qwen3.5-2b", "theme": "light" });
         let out = merge(
@@ -1183,8 +1184,9 @@ mod tests {
         assert_eq!(out["assistantApproved"], json!([]));
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_saving_cannot_set_the_paths_of_claude_and_codex() {
+    fn saving_cannot_set_the_paths_of_claude_and_codex() {
         let cur = json!({ "claudePath": "/usr/local/bin/claude" });
         let out = merge(
             &cur,

@@ -81,7 +81,7 @@ export const api = {
   trashDir: () => invoke<string>("trash_dir"),
   movePath: (from: string, to: string) => invoke<void>("move_path", { from, to }),
   removePath: (path: string) => invoke<void>("remove_path", { path }),
-  /** Puts a shared library asset back from the trash (Aleph ADR 0173). */
+  /** Puts a shared library asset back from the trash (ADR 0173). */
   libraryTrashRestore: (id: string) => invoke<unknown>("library_trash_restore", { id }),
   /** Writes bytes as they are (a pasted image, docs/adr/0031); the path goes in a header. */
   writeBytes: (path: string, bytes: Uint8Array) => invoke<void>("write_bytes", bytes, { headers: { path: encodeURIComponent(path) } }),

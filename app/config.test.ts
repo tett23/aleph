@@ -25,7 +25,8 @@ test("wrong types fall back to the defaults", () => {
   assert.deepEqual(c.workspaces, []);
 });
 
-test("ADR 0197: the screen reader setting is off unless turned on", () => {
+// ADR 0197
+test("the screen reader setting is off unless turned on", () => {
   assert.equal(defaults().screenReader, false);
   assert.equal(normalize({ screenReader: true }).screenReader, true);
   assert.equal(normalize({ screenReader: "yes" }).screenReader, false);
@@ -64,7 +65,8 @@ test("the kept screen state: an object is kept as it is, anything else is empty"
   assert.deepEqual(normalize({}).ui, {});
 });
 
-test("the key settings: bindings kept as string lists, the leader key checked, the wait clamped (docs/adr/0034)", () => {
+// ADR 0034
+test("the key settings: bindings kept as string lists, the leader key checked, the wait clamped", () => {
   const c = normalize({ keyBindings: { "git.commit": ["Leader g c", 3], bad: "Mod-s" }, leaderKey: "j", keySequenceTimeout: 50 });
   assert.deepEqual(c.keyBindings, { "git.commit": ["Leader g c"] });
   assert.equal(c.leaderKey, "Mod-;");
@@ -74,7 +76,8 @@ test("the key settings: bindings kept as string lists, the leader key checked, t
   assert.deepEqual([defaults().keyBindings, defaults().leaderKey, defaults().keySequenceTimeout], [{}, "Mod-;", 1000]);
 });
 
-test("the writing checks: an old config without them gets the defaults; values are read rule by rule (docs/adr/0030)", () => {
+// ADR 0030
+test("the writing checks: an old config without them gets the defaults; values are read rule by rule", () => {
   const d = normalize({});
   assert.equal(d.proofread.enabled, true);
   assert.equal(Object.values(d.proofread.rules).every(Boolean), true);
@@ -85,13 +88,15 @@ test("the writing checks: an old config without them gets the defaults; values a
   assert.deepEqual(c.proofread.ignoreWords, ["Aleph"]);
 });
 
-test("Markdown line breaks: newline by default and for unknown values (docs/adr/0035)", () => {
+// ADR 0035
+test("Markdown line breaks: newline by default and for unknown values", () => {
   assert.equal(normalize({}).markdownBreaks, "newline");
   assert.equal(normalize({ markdownBreaks: "blank-line" }).markdownBreaks, "blank-line");
   assert.equal(normalize({ markdownBreaks: "x" }).markdownBreaks, "newline");
 });
 
-test("the settings Rust wrote replace only the paths it keeps (docs/adr/0050)", () => {
+// ADR 0050
+test("the settings Rust wrote replace only the paths it keeps", () => {
   const c = defaults();
   c.theme = "dark";
   c.workspaces = ["/w/a"];
@@ -107,13 +112,13 @@ test("the settings Rust wrote replace only the paths it keeps (docs/adr/0050)", 
   assert.equal(c.theme, "dark", "the rest is the webview's");
 });
 
-test("ADR 0067 invariant 2: visibility defaults and invalid types", () => {
+test("ADR 0067 I2: visibility defaults and invalid types", () => {
   assert.deepEqual([normalize({}).showHiddenFiles, normalize({}).showGitignoredFiles], [false, true]);
   assert.deepEqual([normalize({ showHiddenFiles: "yes", showGitignoredFiles: 0 }).showHiddenFiles, normalize({ showHiddenFiles: "yes", showGitignoredFiles: 0 }).showGitignoredFiles], [false, true]);
   assert.deepEqual([normalize({ showHiddenFiles: true, showGitignoredFiles: false }).showHiddenFiles, normalize({ showHiddenFiles: true, showGitignoredFiles: false }).showGitignoredFiles], [true, false]);
 });
 
-test("ADR 0073 invariant 2: configuration keeps contextual entries and discards malformed entries", () => {
+test("ADR 0073 I2: configuration keeps contextual entries and discards malformed entries", () => {
   const settings = normalize({ keyBindings: {
     "editor.moveToLineEnd": [
       { key: "Ctrl-e", context: "completionHidden" },
@@ -123,7 +128,7 @@ test("ADR 0073 invariant 2: configuration keeps contextual entries and discards 
   assert.deepEqual(settings.keyBindings["editor.moveToLineEnd"], [{ key: "Ctrl-e", context: "completionHidden" }]);
 });
 
-test("ADR 0073 invariant 2: normalization discards unsupported binding contexts before commands register", () => {
+test("ADR 0073 I2: normalization discards unsupported binding contexts before commands register", () => {
   const settings = normalize({ keyBindings: {
     "editor.moveToLineEnd": [
       { key: "Ctrl-e", context: "completionHidden" },
@@ -135,7 +140,8 @@ test("ADR 0073 invariant 2: normalization discards unsupported binding contexts 
   assert.deepEqual(settings.keyBindings["editor.moveToLineEnd"], [{ key: "Ctrl-e", context: "completionHidden" }]);
 });
 
-test("ADR 0191: the formatting toolbar is shown by default and can be turned off", () => {
+// ADR 0191
+test("the formatting toolbar is shown by default and can be turned off", () => {
   assert.equal(normalize({}).formatToolbar, true);
   assert.equal(normalize({ formatToolbar: false }).formatToolbar, false);
   assert.equal(normalize({ formatToolbar: "no" }).formatToolbar, true);

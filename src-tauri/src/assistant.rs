@@ -80,8 +80,9 @@ mod tests {
     use super::*;
     use crate::fsops::testdir;
 
+    // ADR 0081
     #[test]
-    fn adr0081_the_material_reads_the_three_bundled_chapters_alone() {
+    fn the_material_reads_the_three_bundled_chapters_alone() {
         assert_eq!(manual_file("03-markup"), Some("03-markup.gm"));
         assert_eq!(manual_file("04-manifest"), Some("04-manifest.gm"));
         assert_eq!(manual_file("05-style"), Some("05-style.gm"));
@@ -90,8 +91,9 @@ mod tests {
         assert_eq!(manual_file(""), None);
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_the_checked_file_is_a_plain_path_inside_the_project() {
+    fn the_checked_file_is_a_plain_path_inside_the_project() {
         let p = Path::new("/w/p");
         assert_eq!(
             relative(p, Path::new("/w/p/chapters/01.gm")),
@@ -107,8 +109,9 @@ mod tests {
         assert_eq!(relative(p, Path::new("/w/pp/style.toml")), None);
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_the_copy_has_the_project_without_git_and_links() {
+    fn the_copy_has_the_project_without_git_and_links() {
         let root = testdir::fresh("assistant-copy");
         let from = root.join("p");
         std::fs::create_dir_all(from.join("chapters")).unwrap();
@@ -136,7 +139,7 @@ mod tests {
     }
 
     #[test]
-    fn adr0081_each_text_is_checked_in_the_copy_and_the_project_is_untouched() {
+    fn adr0081_i4_each_text_is_checked_in_the_copy_and_the_project_is_untouched() {
         let root = testdir::fresh("assistant-check");
         let project = root.join("p");
         std::fs::create_dir_all(&project).unwrap();
@@ -172,8 +175,9 @@ mod tests {
         );
     }
 
+    // ADR 0081
     #[test]
-    fn adr0081_a_file_outside_the_project_is_not_checked() {
+    fn a_file_outside_the_project_is_not_checked() {
         let root = testdir::fresh("assistant-check-outside");
         let project = root.join("p");
         std::fs::create_dir_all(&project).unwrap();

@@ -105,7 +105,7 @@ test("ADR 0171 A1: the header shows the size, deletes, and counts again; a stale
   assert.deepEqual(disabled, [true, false]);
 });
 
-test("ADR 0169 I5: Bold and Italic come only from real faces of the same family and edition", () => {
+test("ADR 0198 I5: Bold and Italic come only from real faces of the same family and edition", () => {
   const face = (id: string, style: string, extra: Partial<KtavFontEntry> = {}): KtavFontEntry =>
     ({id, family: "Fam", style, origin: "catalog", version: "1", ...extra});
   const regular = face("r", "Regular");

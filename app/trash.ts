@@ -14,7 +14,7 @@ export type Entry = {
   kind: "sheet" | "folder" | "project" | "asset";
   chapters: { project: string; removed: RemovedChapter[] } | null;
   notes: { root: string; removed: Meta } | null;
-  /** A shared library asset (Aleph ADR 0173): Rust moves it back into `library`. */
+  /** A shared library asset (ADR 0173): Rust moves it back into `library`. */
   asset?: { library: string; relative: string; name: string };
 };
 

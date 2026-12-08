@@ -1,4 +1,4 @@
-// Aleph ADR 0159 prototype. Each rendered line arrives as a binary PGM.
+// ADR 0159 prototype. Each rendered line arrives as a binary PGM.
 import { invoke } from "@tauri-apps/api/core";
 
 type SpecimenLine = { width: number; height: number; gray: Uint8Array };

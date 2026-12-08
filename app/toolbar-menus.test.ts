@@ -215,12 +215,14 @@ test("ADR 0199 I9: the toolbar's title row has no remove", () => {
   assert.equal(rows.find((r) => r.id === "toolbar.sidebar")?.label, "サイドバー");
 });
 
-test("ADR 0199: the settings' rows name a command, a separator and a command that is not registered", () => {
+// ADR 0199
+test("the settings' rows name a command, a separator and a command that is not registered", () => {
   const rows = settingsRows(["file.save", "-", "plugin.gone.x"], [cmd("file.save", { label: "保存" })], "editor");
   assert.deepEqual(rows.map((r) => [r.id, r.label, r.registered]), [["file.save", "保存", true], ["-", "区切り", true], ["plugin.gone.x", "plugin.gone.x", false]]);
 });
 
-test("ADR 0199: adding offers every command, available or not, and removed built-in items, but not what the list has", () => {
+// ADR 0199
+test("adding offers every command, available or not, and removed built-in items, but not what the list has", () => {
   const cs = [cmd("file.save", { label: "保存", when: () => false }), cmd("bookmark.toggle", { label: "ブックマーク" })];
   const toolbar = addCandidates(["toolbar.title", "toolbar.sidebar", "bookmark.toggle"], cs, "toolbar", "");
   assert.ok(toolbar.some((c) => c.id === "file.save"));
@@ -233,7 +235,8 @@ test("ADR 0199: adding offers every command, available or not, and removed built
   assert.deepEqual(addCandidates([], cs, "tree", "ブクマ").map((c) => c.id), ["bookmark.toggle"]);
 });
 
-test("ADR 0199: a separator goes after the focused item, or at the end", () => {
+// ADR 0199
+test("a separator goes after the focused item, or at the end", () => {
   assert.deepEqual(insertSeparator(["a", "b"], 0), ["a", "-", "b"]);
   assert.deepEqual(insertSeparator(["a", "b"], null), ["a", "b", "-"]);
 });
