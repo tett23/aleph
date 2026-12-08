@@ -168,6 +168,7 @@ Canvas を使える環境では、設定 → エディタに、VoiceOver など�
 Aleph は libgit2 を同梱しています。
 Git のパネルでは、Git の実行ファイルがなくても、リポジトリの初期化、変更と履歴の表示、コミット、push、pull ができます。
 アプリの設定の「Git」で、グローバルの著者名とメールアドレスを編集します。
+この変更はすべてのリポジトリに及ぶため、Aleph は保存の前にネイティブのダイアログで確認を求めます。[ADR 0204](docs/adr/0204-keep-git-metadata-and-global-identity-out-of-webview-writes.md)
 リポジトリごとの著者情報は、プロジェクト行の歯車か Git のパネルから編集します。
 
 push と pull には、SSH または HTTPS のリモートに追跡ブランチを設定します。

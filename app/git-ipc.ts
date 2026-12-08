@@ -46,7 +46,8 @@ export const gitOperation = <K extends keyof Operations>(cwd: string, kind: K, i
   invoke<Operations[K][1]>("git_operation", { cwd, operation: { kind, ...input } });
 
 export const globalIdentity = () => invoke<GitIdentity>("git_global_identity");
-export const saveGlobalIdentity = (input: IdentityInput) => invoke<GitIdentity>("git_save_global_identity", input);
+// null when the writer stopped the native confirmation (docs/adr/0204).
+export const saveGlobalIdentity = (input: IdentityInput) => invoke<GitIdentity | null>("git_save_global_identity", input);
 
 export type GitFailure = { kind: string; message: string; repository?: string; identityTarget?: string; missing?: IdentityKey[]; authTarget?: string };
 export const gitFailure = (failure: unknown): GitFailure =>
