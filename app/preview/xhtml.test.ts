@@ -1,37 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sanitize, xhtmlPath, type XNode } from "./xhtml.ts";
+import { hrefOk, resanitize, sanitize, xhtmlPath } from "./xhtml.ts";
+import { elementsOf, parseTags as parse } from "./test-tags.ts";
+import { plainHtml } from "./plain.ts";
 
 test("ADR 0113 A1: the chapter path follows the HTML build's output extension", () => {
   assert.equal(xhtmlPath("/w/p", "/w/p/chapters/01.gm", "html"), "/w/p/build/html/chapters/01.html");
   assert.equal(xhtmlPath("/w/p", "/w/p/chapters/01.gm", "xhtml"), "/w/p/build/html/chapters/01.xhtml");
 });
-
-// A small reader of tags for the tests (the app reads with DOMParser): enough
-// to give the sanitizer the trees a browser would give it.
-const decode = (s: string) =>
-  s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e: string) =>
-    e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" } as Record<string, string>)[e.toLowerCase()],
-  );
-const VOID = new Set(["br", "hr", "img", "meta", "link", "base", "embed"]);
-const parse = (src: string): XNode[] => {
-  const root: XNode & { kind: "el" } = { kind: "el", tag: "#root", attrs: [], children: [] };
-  const stack = [root];
-  const re = /<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:\s*\/?\s*[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+|<)/g;
-  for (const m of src.matchAll(re)) {
-    const top = stack[stack.length - 1];
-    if (m[1]) {
-      const i = stack.map((n) => n.tag).lastIndexOf(m[1].toLowerCase());
-      if (i > 0) stack.length = i;
-    } else if (m[2]) {
-      const attrs: [string, string][] = [...m[3].matchAll(/([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)].map((a) => [a[1].toLowerCase(), decode(a[2] ?? a[3] ?? a[4] ?? "")]);
-      const el: XNode & { kind: "el" } = { kind: "el", tag: m[2].toLowerCase(), attrs, children: [] };
-      top.children.push(el);
-      if (!m[4] && !VOID.has(el.tag)) stack.push(el);
-    } else top.children.push({ kind: "text", text: decode(m[5]) });
-  }
-  return root.children;
-};
 
 const place = { dir: "/w/p/build/html/chapters", root: "/w/p/build/html" };
 const clean = (src: string) => sanitize(parse(src), place);
@@ -118,4 +94,86 @@ test("no body, nothing", () => {
 
 test("where golem build puts a chapter's XHTML", () => {
   assert.equal(xhtmlPath("/w/p", "/w/p/chapters/01.gm"), "/w/p/build/html/chapters/01.xhtml");
+});
+
+// The separate preview window checks the HTML it receives again (docs/adr/0208).
+const again = (html: string, workspace = "/w") => resanitize(parse(html), workspace);
+const KEPT_TAGS = new Set([
+  "section", "div", "p", "span", "h1", "h2", "h3", "h4", "h5", "h6", "a", "em", "strong", "i", "b",
+  "ruby", "rt", "rp", "br", "hr", "ul", "ol", "li", "blockquote", "pre", "code",
+  "table", "thead", "tbody", "tr", "th", "td", "figure", "figcaption", "img", "sup", "sub", "small",
+  "details", "summary",
+]);
+const ALLOWED = new Set(["class", "id", "lang", "dir", "title", "alt", "colspan", "rowspan", "data-epub-type", "href", "open", "data-src"]);
+/** I4: only kept tags and allowed attributes, no src, data-src under the workspace, href by hrefOk. */
+const checkI4 = (html: string, workspace = "/w") => {
+  for (const el of elementsOf(parse(html))) {
+    assert.ok(KEPT_TAGS.has(el.tag), `tag ${el.tag} in ${html}`);
+    for (const [k, v] of el.attrs) {
+      assert.ok(ALLOWED.has(k), `attribute ${k} in ${html}`);
+      if (k === "href") assert.ok(el.tag === "a" && hrefOk(v), `href ${v}`);
+      if (k === "open") assert.equal(el.tag, "details");
+      if (k === "data-src") assert.ok(el.tag === "img" && v.startsWith(`${workspace}/`) && !v.split("/").includes(".."), `data-src ${v}`);
+    }
+  }
+};
+
+test("ADR 0208 I4: script, onclick and javascript: links are removed", () => {
+  const out = again(`<p onclick="x()">a<script>alert(1)</script><a href="javascript:x" class="k">b</a></p>`);
+  assert.equal(out, `<p>a<a class="k">b</a></p>`);
+  checkI4(out);
+});
+
+test("ADR 0208 I4: an img with src loses it and shows its alt text", () => {
+  assert.equal(again(`<img src="https://e/a.png" alt="図">`), `<span class="img-alt">図</span>`);
+  assert.equal(again(`<img src="https://e/a.png" data-src="/w/p/build/html/a.png" alt="図">`), `<img alt="図" data-src="/w/p/build/html/a.png">`);
+});
+
+test("ADR 0208 I4: data-src outside the workspace becomes img-alt", () => {
+  assert.equal(again(`<img alt="a" data-src="/etc/passwd">`), `<span class="img-alt">a</span>`);
+  assert.equal(again(`<img alt="a" data-src="/w/../x.png">`), `<span class="img-alt">a</span>`);
+  assert.equal(again(`<img alt="a" data-src="/wx/a.png">`), `<span class="img-alt">a</span>`);
+  assert.equal(again(`<img alt="a" data-src="p/a.png">`), `<span class="img-alt">a</span>`);
+  assert.equal(again(`<img alt="a" data-src="/w/p/a.png">`, ""), `<span class="img-alt">a</span>`);
+  assert.equal(again(`<img alt="a" data-src="/w/p/build/html/a.png">`), `<img alt="a" data-src="/w/p/build/html/a.png">`);
+  assert.equal(again(`<img alt="a" data-src="/w/p/build/html/a.png">`, "/w/"), `<img alt="a" data-src="/w/p/build/html/a.png">`);
+});
+
+test("ADR 0208 I4: the audit's payloads leave only kept tags and allowed attributes", () => {
+  const payloads = [
+    `<img src=x onerror=alert(1)>`, `<svg/onload=alert(1)>`, `<a href='javascript:alert(1)'>x</a>`,
+    `<a href="java&#x09;script:alert(1)">x</a>`, `<a href="data:text/html,x">x</a>`, `<iframe srcdoc="<script>alert(1)</script>"></iframe>`,
+    `<object data="javascript:alert(1)"></object>`, `<p style="color:red" data-x="1" src="a">x</p>`, `<details open="open" onToggle="x()"><summary>s</summary></details>`,
+    `<a href="#a" open="">x</a>`, `<span data-src="/w/a.png">x</span>`, `<math><mtext><script>alert(1)</script></mtext></math>`,
+  ];
+  for (const p of payloads) checkI4(again(p));
+  assert.equal(again(`<details open="open"><summary>s</summary></details>`), `<details open=""><summary>s</summary></details>`);
+  assert.equal(again(`<span data-src="/w/a.png">x</span>`), `<span>x</span>`);
+});
+
+test("ADR 0208 I5: what sanitize gives comes back the same", () => {
+  const inputs = [
+    doc,
+    `<p title="a&quot;b">&lt;script&gt;x</p>`,
+    `<p><font color="red">赤</font><u>下</u></p>`,
+    `<a href="#a">x</a><a href="02.xhtml#a">x</a><a href="https://example.com/">x</a><a href="mailto:a@example.com">x</a>`,
+    `<img src="../../../secret.png" alt="図"><img src="./a.png">`,
+    `<h2 epub:type="chapter">見出し</h2><details open=""><summary>注</summary><p>中身</p></details>`,
+  ];
+  for (const src of inputs) {
+    const { html } = clean(src);
+    assert.equal(again(html), html, src);
+    checkI4(html);
+  }
+});
+
+test("ADR 0208 I5: what plainHtml gives comes back the same", () => {
+  const html = plainHtml("@import a.emet as a\n\n# 霧笛 <b>\n\n一行目 \"'&\n二行目\n\n@page-break\n\n- 項目\n");
+  assert.match(html, /plain-break/);
+  assert.equal(again(html), html);
+});
+
+test("ADR 0208 I8: hrefOk takes #, relative and http(s) only", () => {
+  assert.ok(hrefOk("#a") && hrefOk("a/b.html") && hrefOk("https://e/") && hrefOk("http://e/"));
+  for (const v of ["java\tscript:alert(1)", "\x01javascript:1", "mailto:a@e", "//e/", "/etc/passwd", "data:text/html,x", "vbscript:x"]) assert.equal(hrefOk(v), false, v);
 });

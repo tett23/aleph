@@ -9,3 +9,20 @@ test("remote images leave a drawn diagram; local ones stay (docs/adr/0047)", () 
   assert.match(out, /<image href="#local"\/>/);
   assert.match(out, /<img src="x.png">/);
 });
+
+test("ADR 0208 I6: unquoted values and every href, xlink:href and src are read", () => {
+  assert.equal(stripRemoteImages(`<svg><image href=https://e/b.png /></svg>`), `<svg></svg>`);
+  assert.equal(stripRemoteImages(`<div><img src=//e/c.png></div>`), `<div></div>`);
+  assert.equal(stripRemoteImages(`<svg><image href="data:image/png;base64,AA" xlink:href="https://e/"></image></svg>`), `<svg></svg>`);
+  assert.equal(stripRemoteImages(`<svg><image xlink:href='https://e/' href="data:image/png;base64,AA"/></svg>`), `<svg></svg>`);
+  assert.equal(stripRemoteImages(`<img alt="a" src="x.png" data-x=1 src=https://e/d.png>`), ``);
+  assert.equal(stripRemoteImages(`<img SRC = 'HTTPS://e/'>`), ``);
+  assert.equal(stripRemoteImages(`<p><img alt=">" src=https://e/></p>`), `<p></p>`);
+  assert.equal(stripRemoteImages(`<svg><image width="1"><image href="https://e/"/></image></svg>`), `<svg><image width="1"></image></svg>`);
+  assert.equal(stripRemoteImages(`<svg><image href=https://e/></svg>`), `<svg></svg>`);
+});
+
+test("ADR 0208 I6: local and data images stay", () => {
+  const keep = [`<image href="data:image/png;base64,AA"/>`, `<image href=#local width=1 />`, `<img src=x.png alt=a>`, `<image href="a.png" xlink:href='b.png'></image>`];
+  for (const k of keep) assert.equal(stripRemoteImages(`<svg>${k}</svg>`), `<svg>${k}</svg>`, k);
+});

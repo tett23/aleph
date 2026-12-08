@@ -3,6 +3,7 @@
 import { api } from "./api.ts";
 import { esc } from "./esc.ts";
 import { within } from "./path.ts";
+import { hrefOk } from "./preview/xhtml.ts";
 
 export type Inline =
   | { t: "text"; v: string }
@@ -37,7 +38,10 @@ export type Block =
 
 // ---- HTML, for the preview ----
 
-const safeUrl = (u: string) => (/^\s*(javascript|vbscript|data):/i.test(u) ? "#" : u);
+/** A link by the rule of Golem's HTML (docs/adr/0208); others go nowhere. */
+const safeUrl = (u: string) => (hrefOk(u) ? u : "#");
+/** An image's source before imageHtml rebuilds it: only the schemes that run go (its output stays as it was, docs/adr/0208). */
+const safeSrc = (u: string) => (/^\s*(javascript|vbscript|data):/i.test(u) ? "#" : u);
 
 /** What a wikilink shows: its label, or the target (with " > heading"). */
 export const wikiText = (x: { target: string; heading: string | null; text: string | null }) =>
@@ -60,7 +64,7 @@ export const inlineHtml = (xs: Inline[]): string =>
         case "link":
           return `<a href="${esc(safeUrl(x.href))}">${inlineHtml(x.c)}</a>`;
         case "image":
-          return `<img src="${esc(safeUrl(x.src))}" alt="${esc(x.alt)}">`;
+          return `<img src="${esc(safeSrc(x.src))}" alt="${esc(x.alt)}">`;
         case "wikilink":
           return `<a class="wikilink" data-wikilink="${esc(x.target)}"${x.heading ? ` data-heading="${esc(x.heading)}"` : ""} href="#">${esc(wikiText(x))}</a>`;
       }
@@ -153,7 +157,7 @@ export const markdownHtmlBlocks = async (blocks: Block[], { embed = embedLink, b
         parts.push("<hr>");
         break;
       case "image":
-        parts.push(`<p><img src="${esc(safeUrl(b.src))}" alt="${esc(b.alt)}"></p>`);
+        parts.push(`<p><img src="${esc(safeSrc(b.src))}" alt="${esc(b.alt)}"></p>`);
         break;
       case "embed":
         parts.push(await embed(b.target, b.heading));

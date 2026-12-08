@@ -15,11 +15,50 @@ export type Diagnostic = {
 /** The items, or the output itself (raw) when it is not a JSON array. */
 export type Result = { items: Diagnostic[]; raw: string | null };
 
+const SEVERITIES: readonly Severity[] = ["error", "warning", "notice", "info"];
+type Span = NonNullable<Diagnostic["span"]>;
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
+
+/** A span with a string file and non-negative integer line and column, or nothing (docs/adr/0208). */
+const spanOf = (v: unknown): Span | undefined => {
+  if (!isObject(v) || typeof v.file !== "string" || !count(v.line) || !count(v.column)) return undefined;
+  return {
+    file: v.file, line: v.line, column: v.column,
+    ...(count(v.start) ? { start: v.start } : {}),
+    ...(count(v.end) ? { end: v.end } : {}),
+  };
+};
+
+/** A diagnostic in the shape of its type, from whatever golem wrote; null when it is not an object (docs/adr/0208). */
+const diagnosticOf = (v: unknown): Diagnostic | null => {
+  if (!isObject(v)) return null;
+  const span = spanOf(v.span);
+  const related = Array.isArray(v.related)
+    ? v.related.filter(isObject).map((r) => {
+        const s = spanOf(r.span);
+        return { ...(typeof r.message === "string" ? { message: r.message } : {}), ...(s ? { span: s } : {}) };
+      })
+    : undefined;
+  const facts = isObject(v.facts)
+    ? Object.fromEntries(Object.entries(v.facts).filter((e): e is [string, string] => typeof e[1] === "string"))
+    : undefined;
+  return {
+    code: typeof v.code === "string" ? v.code : String(v.code),
+    severity: SEVERITIES.includes(v.severity as Severity) ? (v.severity as Severity) : "info",
+    message: typeof v.message === "string" ? v.message : String(v.message),
+    ...(span ? { span } : {}),
+    ...(related ? { related } : {}),
+    ...(facts ? { facts } : {}),
+  };
+};
+
 export const parseDiagnostics = (stderr: string): Result => {
   const t = stderr.trim();
   try {
     const v = JSON.parse(t);
-    if (Array.isArray(v)) return { items: v as Diagnostic[], raw: null };
+    if (Array.isArray(v)) return { items: v.map(diagnosticOf).filter((d): d is Diagnostic => d !== null), raw: null };
   } catch {
     /* not JSON: shown as it is */
   }

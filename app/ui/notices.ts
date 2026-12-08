@@ -73,7 +73,7 @@ const noteHtml = (n: Note, f: Fold) =>
 const elOf = (n: Note) => {
   let el = els.get(n.id);
   if (!el) {
-    el = h(`<div class="nt lv-${n.level}" data-id="${n.id}"></div>`);
+    el = h(`<div class="nt lv-${esc(n.level)}" data-id="${n.id}"></div>`);
     el.addEventListener("mouseenter", () => notifications().hover(n.id, true));
     el.addEventListener("mouseleave", () => notifications().hover(n.id, false));
     els.set(n.id, el);

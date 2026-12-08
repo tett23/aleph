@@ -9,6 +9,7 @@ import { autoDpi } from "./pages.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { loadZoom, onWheelZoom, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
 import { createPreviewFeed } from "./update.ts";
+import { recheckedHtml } from "./xhtmldom.ts";
 import { joinTabWindow } from "../tab-window.ts";
 import type { PagesNotice, PlainNotice } from "./mount.ts";
 
@@ -66,7 +67,8 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
       if (!ready) updates.select(target, generation);
       else void updates.request(target, generation, async () => {
         if (problem !== undefined) throw new Error(problem);
-        return preparePlain(body, sections!, target.vertical);
+        // Another window sent the HTML: checked again before it is drawn (docs/adr/0208).
+        return preparePlain(body, sections!.map((s) => ({ title: String(s.title), html: recheckedHtml(String(s.html), workspace) })), target.vertical);
       });
     }));
     if (!closed) await emit("aleph:plain-want", { project, workspace });

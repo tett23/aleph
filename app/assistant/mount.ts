@@ -7,6 +7,7 @@
 import { api, type Answered, type AssistantReference, type ConnectorId, type ConnectorInfo } from "../api.ts";
 import { addCommands } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
+import { addedErrorHtml } from "../diag/item.ts";
 import { prepareApply } from "../difftab/mount.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
@@ -100,7 +101,7 @@ const checkHtml = (o: Outcome<Answered>) => {
   if ("failed" in c) return `<div class="as-note muted" data-response-text>${esc(c.failed)}</div>`;
   if (c.after > c.before)
     return `<div class="as-note as-warn" data-response-text>${icon("triangle-alert", 12)}golem check のエラーが ${c.before} から ${c.after} に増えます${c.retried ? "（一度頼み直した後）" : ""}。<ul>${c.added
-      .map((d) => `<li>${d.span ? `${d.span.line} 行：` : ""}${esc(d.message)}<small>${esc(d.code)}</small></li>`)
+      .map(addedErrorHtml)
       .join("")}</ul></div>`;
   return c.retried ? `<div class="as-note muted" data-response-text>golem check のエラーが増えたので、一度頼み直しました。</div>` : "";
 };
