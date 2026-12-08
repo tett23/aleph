@@ -1,6 +1,6 @@
 # ADR 0042: IPC の信頼の境界と CSP
 
-Status: superseded [{"part":"実行ファイルの Git サブコマンド許可","by":["docs/adr/0105-use-libgit2-without-git-executable.md"],"kind":"replace"}]
+Status: superseded [{"part":"実行ファイルの Git サブコマンド許可","by":["docs/adr/0105-use-libgit2-without-git-executable.md"],"kind":"replace"},{"part":"実装しないこと (サブコマンド以外の引数の検査)","by":["docs/adr/0203-check-every-argument-of-golem-and-shem.md"],"kind":"replace"},{"part":"実装すること の CSP の frame-src","by":["docs/adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md"],"kind":"replace"}]
 
 ## 文脈
 

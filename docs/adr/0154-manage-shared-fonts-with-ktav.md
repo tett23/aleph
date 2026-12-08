@@ -1,6 +1,6 @@
 # ADR 0154: 共有ライブラリのフォントを ktav で扱う
 
-Status: accepted
+Status: superseded [{"part":"実装すること","by":["docs/adr/0206-pin-bundled-tools-by-sha256.md"],"kind":"supplement"},{"part":"テスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
 
 ## 文脈
 
