@@ -167,8 +167,8 @@ permissions = [
 ]
 
 [[set]]
-identifier = "window-sheet"
-description = "The sheet windows (sheet-*)."
+identifier = "window-tab"
+description = "The sheet windows (sheet-*) and the tab windows (tab-*), which hold diff, font, plot and preview tabs; they share one set (docs/adr/0214)."
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",
@@ -180,22 +180,10 @@ permissions = [
   "allow-tool",
   "allow-list-dir",
   "allow-open-pdf",
-]
-
-[[set]]
-identifier = "window-tab"
-description = "The tab windows (tab-*), which hold diff, font, plot and preview tabs."
-permissions = [
-  "allow-open-url",
-  "allow-webview-crashed",
-  "allow-paste-text",
-  "allow-copy-text",
-  "allow-config-load",
   "allow-project-font-specimens",
   "allow-render-font-specimen",
   "allow-read-text",
   "allow-write-text",
-  "allow-read-bytes",
 ]
 
 [[set]]

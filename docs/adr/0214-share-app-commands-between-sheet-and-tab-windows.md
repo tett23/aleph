@@ -1,6 +1,6 @@
 # ADR 0214: シートとタブのウィンドウで、アプリのコマンドの組を共有する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

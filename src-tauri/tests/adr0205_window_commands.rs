@@ -197,30 +197,39 @@ fn table() -> Vec<(&'static str, BTreeSet<String>)> {
         ("plain-1", preview.clone()),
         ("pages-1", preview),
         ("imelog-1", with_common(&["write_text"])),
-        (
-            "sheet-1",
-            with_common(&[
-                "config_load",
-                "read_bytes",
-                "temp_dir",
-                "tool",
-                "list_dir",
-                "open_pdf",
-            ]),
-        ),
-        (
-            "tab-plot-1",
-            with_common(&[
-                "config_load",
-                "project_font_specimens",
-                "render_font_specimen",
-                "read_text",
-                "write_text",
-                "read_bytes",
-            ]),
-        ),
         ("library", library_expected()),
     ]
+}
+
+/// The sheet-* and tab-* windows share one set (docs/adr/0214): the union of
+/// the sheet-* and tab-* rows of the table of docs/adr/0205 and the common four.
+fn sheet_and_tab_expected() -> BTreeSet<String> {
+    with_common(&[
+        "config_load",
+        "read_bytes",
+        "temp_dir",
+        "tool",
+        "list_dir",
+        "open_pdf",
+        "project_font_specimens",
+        "render_font_specimen",
+        "read_text",
+        "write_text",
+    ])
+}
+
+fn assert_allowed(label: &str, expected: &BTreeSet<String>) {
+    let allowed = allowed_for(label);
+    assert_eq!(
+        allowed.difference(expected).collect::<Vec<_>>(),
+        Vec::<&String>::new(),
+        "{label} is allowed more than its row"
+    );
+    assert_eq!(
+        expected.difference(&allowed).collect::<Vec<_>>(),
+        Vec::<&String>::new(),
+        "{label} is allowed less than its row"
+    );
 }
 
 #[test]
@@ -247,17 +256,16 @@ fn adr0205_i1_manifest_commands_equal_the_registered_commands() {
 #[test]
 fn adr0205_i2_each_window_is_allowed_its_row_of_the_table() {
     for (label, expected) in table() {
-        let allowed = allowed_for(label);
-        assert_eq!(
-            allowed.difference(&expected).collect::<Vec<_>>(),
-            Vec::<&String>::new(),
-            "{label} is allowed more than its row"
-        );
-        assert_eq!(
-            expected.difference(&allowed).collect::<Vec<_>>(),
-            Vec::<&String>::new(),
-            "{label} is allowed less than its row"
-        );
+        assert_allowed(label, &expected);
+    }
+}
+
+#[test]
+fn adr0214_i2_sheet_and_tab_windows_are_allowed_the_union_of_their_rows() {
+    let expected = sheet_and_tab_expected();
+    assert_eq!(expected.len(), 14);
+    for label in ["sheet-1", "tab-plot-1", "tab-diff-1"] {
+        assert_allowed(label, &expected);
     }
 }
 
@@ -310,7 +318,7 @@ fn adr0205_i4_each_window_name_falls_in_exactly_one_window_set() {
         ("plain-1", "window-preview"),
         ("pages-1", "window-preview"),
         ("imelog-1", "window-imelog"),
-        ("sheet-1", "window-sheet"),
+        ("sheet-1", "window-tab"),
         ("tab-plot-1", "window-tab"),
         ("library", "window-library"),
     ];
@@ -324,7 +332,7 @@ fn adr0205_i4_each_window_name_falls_in_exactly_one_window_set() {
 }
 
 #[test]
-fn adr0205_glob_matches_like_tauri() {
+fn glob_matches_like_tauri() {
     assert!(glob("tab-*", "tab-plot-1"));
     assert!(!glob("plot-*", "tab-plot-1"));
     assert!(glob("main", "main"));
