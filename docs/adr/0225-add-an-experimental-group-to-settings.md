@@ -1,6 +1,6 @@
 # ADR 0225: 設定の画面に「実験的な機能」の群を置く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
