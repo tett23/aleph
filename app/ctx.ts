@@ -152,6 +152,8 @@ export type Ctx = {
   editorPlugins: ((doc: Doc, ctx: Ctx) => EditorPlugin | null)[];
   /** The checks of a sheet that the regular editor and the Canvas editor both run (docs/adr/0227). */
   sheetChecks: SheetCheckRegistration[];
+  /** The Canvas editor's ⌘-press of the left button, asked in order before the selection; the first that returns true takes it (docs/adr/0231). */
+  canvasMetaPointer: ((at: { path: string; kind: string; text: string; pos: number }) => boolean)[];
   /** Views that replace the editor for a kind (pdf, images, tables), drawing one sheet. */
   kindViews: Record<string, (el: HTMLElement, doc: Doc, ctx: Ctx) => Editor>;
   /** Saves the open sheets (those given, or all with changes). */

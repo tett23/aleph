@@ -9,6 +9,7 @@ import {
 import { HOVER_LABEL, labelHover } from "../../ed/hover-focus.ts";
 import { descriptionChanged } from "../../ed/a11y.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
+import { createMetaPointer } from "./meta-pointer.ts";
 import { editingAction, writeSelection } from "./editing-keys.ts";
 import type { SearchMarks } from "./search.ts";
 import type { DocMove, Modify } from "../../ed/vmove.ts";
@@ -90,6 +91,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     glyphStyle(offset: number, theme: CSSStyleDeclaration): { font?: string; color?: string };
     /** ⌘F (docs/adr/0182). */
     onFind?(): void;
+    /** A ⌘-press of the left button at a position, before the selection; true when it was handled (docs/adr/0231). */
+    onMetaPointerDown?(pos: number): boolean;
     /** The search panel's matches to mark, or null when it is closed (docs/adr/0182). */
     searchMarks?(): SearchMarks | null;
     /** Whether the screen reader setting is on (docs/adr/0197). */
@@ -737,10 +740,13 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }, { signal, capture: true });
   canvas.addEventListener("pointerleave", hideHover, { signal });
   signal.addEventListener("abort", hideHover, { once: true });
+  // a ⌘-press taken by the hook starts no selection, nor does the click after it (docs/adr/0231 I3)
+  const metaPointer = createMetaPointer(() => callbacks.onMetaPointerDown ?? null);
   canvas.addEventListener("pointerdown", event => {
     hideHover();
     if (state.composing || event.button !== 0 || event.ctrlKey) return;
     event.preventDefault();
+    if (metaPointer.down(event, () => screenPosition(event).offset)) return;
     const at = screenPosition(event);
     dragAnchor = event.shiftKey ? state.selection.anchor : at.offset;
     select(dragAnchor, at.offset, at);
@@ -757,6 +763,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   window.addEventListener("pointercancel", stopDrag, { signal });
   const words = new Intl.Segmenter(document.documentElement.lang || "ja", { granularity: "word" });
   canvas.addEventListener("click", event => {
+    if (metaPointer.click()) return;
     if (state.composing || event.button !== 0 || event.ctrlKey || (event.detail !== 2 && event.detail !== 3)) return;
     const point = screenPosition(event);
     const axis = frame.vertical ? "y" : "x";
