@@ -8,16 +8,29 @@ export type PluginFile = { name: string; open: () => Promise<{ channel: string; 
 export type LoadResult = { name: string; state: "ok" | "disabled" | "failed"; error?: string };
 export type PluginFrame = { port: MessagePort; close: () => void };
 export type Spawn = (source: string, receive: (message: unknown) => void) => Promise<PluginFrame>;
+/** A panel frame: the plugin's code drawing in `place`, and the other end of its port, for the plugin's frame. */
+export type PanelFrame = { bridge: MessagePort; close: () => void };
+export type SpawnPanel = (source: string, id: string, place: unknown, fail: (error: string) => void) => PanelFrame;
 export type Item = Contribution & { plugin: string };
 /** Rust judges the permission ID; every path the host passes today needs sheet.read (docs/adr/0222). */
 export type SheetPermission = "sheet.read";
-type Access = { authorize: (channel: string, path: string, permission: SheetPermission) => Promise<boolean>; close: (channel: string) => Promise<void> };
+type Access = {
+  authorize: (channel: string, path: string, permission: SheetPermission) => Promise<boolean>;
+  close: (channel: string) => Promise<void>;
+  /** A reference Rust issues to the one file the writer chose, for file.open-external (docs/adr/0119). */
+  target?: (channel: string, path: string) => Promise<string>;
+  /** Opens a referenced file with the app set for it; Rust judges the reference and the app. */
+  openExternal?: (channel: string, reference: string) => Promise<void>;
+};
 
 type Reply = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
 type Plugin = {
   name: string;
   channel: string;
+  source: string;
   frame: PluginFrame | null;
+  panels: Map<string, PanelFrame>;
+  panelError: string | null;
   commandEntries: { id: number; label: string }[];
   statusKey: string | null;
   statusRevision: number;
@@ -38,7 +51,9 @@ type Plugin = {
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const alwaysCurrent = () => true;
 
-export const createHost = (toast: (text: string) => void, fail: (text: string) => void, spawn: Spawn, access: Access, changed: () => void = () => {}) => {
+export const createHost = (
+  toast: (text: string) => void, fail: (text: string) => void, spawn: Spawn, access: Access, changed: () => void = () => {}, spawnPanel?: SpawnPanel,
+) => {
   let plugins: Plugin[] = [];
 
   const closeChannel = (channel: string) => void access.close(channel).catch(() => {});
@@ -51,6 +66,8 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
       reply.reject(new Error("プラグインを閉じました"));
     }
     plugin.replies.clear();
+    for (const panel of plugin.panels.values()) panel.close();
+    plugin.panels.clear();
     plugin.frame?.close();
     plugin.frame = null;
     closeChannel(plugin.channel);
@@ -101,6 +118,14 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
     if (plugin.ready) changed();
   };
 
+  // Only the plugin's own channel goes with its reference; Rust refuses one of another channel (docs/adr/0119 I4).
+  const openExternal = (plugin: Plugin, reference: string) => {
+    if (!plugin.ready || !access.openExternal) return;
+    void access.openExternal(plugin.channel, reference).catch((error) => {
+      if (!plugin.closed) fail(`プラグイン ${plugin.name} の対象を別のアプリで開けません：${message(error)}`);
+    });
+  };
+
   const request = (plugin: Plugin, frame: PluginFrame, type: "command" | "status", values: Record<string, unknown>): Promise<unknown> =>
     new Promise((resolve, reject) => {
       const id = ++plugin.nextId;
@@ -121,6 +146,7 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
     }
     if (data.type === "register-contribution") return register(plugin, data.item);
     if (data.type === "toast" && typeof data.text === "string") return toast(data.text);
+    if (data.type === "open-external" && typeof data.reference === "string") return openExternal(plugin, data.reference);
     if (data.type === "error" && typeof data.error === "string") return fail(`プラグイン ${plugin.name} で誤りがありました：${data.error}`);
     if (data.type === "ready" && !plugin.ready) {
       plugin.ready = true;
@@ -158,7 +184,7 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
           let settleStart!: Plugin["settleStart"];
           const ready = new Promise<string | undefined>((resolve) => { settleStart = resolve; });
           const loading: Plugin = {
-            name, channel, frame: null, commandEntries: [], statusKey: null, statusRevision: 0, status: [],
+            name, channel, source, frame: null, panels: new Map(), panelError: null, commandEntries: [], statusKey: null, statusRevision: 0, status: [],
             hasStatus: false, hasSaves: false, approvalRevision: 0, items: [], itemStatusKey: null, itemStatusRevision: 0, closed: false, ready: false,
             settleStart, replies: new Map(), nextId: 0,
           };
@@ -216,9 +242,10 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
           changed();
         }).catch(() => {});
       }
-      // status items that declare sheet.read hear of the shown sheet once Rust approves it (docs/adr/0119)
+      // status items and open panels that declare sheet.read hear of the shown sheet once Rust approves it (docs/adr/0119)
       for (const plugin of live()) {
-        const reading = plugin.items.filter((item) => item.kind === "status" && item.permissions.includes("sheet.read"));
+        const reading = plugin.items.filter((item) => item.permissions.includes("sheet.read")
+          && (item.kind === "status" || (item.kind === "panel" && plugin.panels.has(item.id))));
         if (!reading.length || plugin.itemStatusKey === key) continue;
         plugin.itemStatusKey = key;
         const revision = ++plugin.itemStatusRevision;
@@ -239,17 +266,61 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
       const found = itemOf(name, id, "status");
       if (found?.item.button) await deliver(found.plugin, null, alwaysCurrent, { type: "contribution", id, event: { type: "press" } });
     },
-    /** A menu item chosen on a sheet or file. The path goes only to an item that declares sheet.read, after approval. */
+    /**
+     * A menu item chosen on a sheet or file. The path goes only to an item that declares sheet.read, after approval;
+     * an item that declares file.open-external gets a reference Rust issues to that one file (docs/adr/0119).
+     */
     choose: async (name: string, id: string, path: string, stillCurrent: () => boolean) => {
       const found = itemOf(name, id, "context-menu");
       if (!found || !matchesExtension(path, found.item.extensions)) return;
       const reads = found.item.permissions.includes("sheet.read");
+      const opens = found.item.permissions.includes("file.open-external");
       try {
-        await deliver(found.plugin, reads ? path : null, stillCurrent, { type: "contribution", id, event: { type: "menu", target: reads ? { path } : null } });
+        if (opens && (!access.target || !stillCurrent())) return;
+        const frame = found.plugin.frame;
+        const reference = opens ? await access.target!(found.plugin.channel, path) : null;
+        if (found.plugin.frame !== frame) return;
+        const target = reads || opens ? { ...(reads ? { path } : {}), ...(reference !== null ? { reference } : {}) } : null;
+        await deliver(found.plugin, reads ? path : null, stillCurrent, { type: "contribution", id, event: { type: "menu", target } });
       } catch (error) {
         fail(`プラグイン ${name} の「${found.item.label}」で誤りがありました：${message(error)}`);
       }
     },
+    /**
+     * Opens a panel item's frame in `place`: the plugin's code draws there, and only the plugin that registered
+     * the item hears of the opening, with the port to that frame. The function returned closes it.
+     */
+    openPanel: (name: string, id: string, place: unknown): (() => void) | null => {
+      const found = itemOf(name, id, "panel");
+      if (!found || !spawnPanel) return null;
+      const { plugin } = found;
+      const frame = plugin.frame!;
+      plugin.panels.get(id)?.close();
+      const refuse = (error: string) => {
+        plugin.panelError = error;
+        if (!plugin.closed) fail(`プラグイン ${plugin.name} の下部パネル「${found.item.label}」を起動できません：${error}`);
+        changed();
+      };
+      let panel: PanelFrame;
+      try {
+        panel = spawnPanel(plugin.source, id, place, refuse);
+      } catch (error) {
+        refuse(message(error));
+        return null;
+      }
+      plugin.panels.set(id, panel);
+      plugin.itemStatusKey = null;
+      frame.port.postMessage({ type: "contribution", id, event: { type: "open" } }, [panel.bridge]);
+      changed();
+      return () => {
+        if (plugin.panels.get(id) !== panel) return;
+        plugin.panels.delete(id);
+        panel.close();
+        if (plugin.frame === frame && !plugin.closed) frame.port.postMessage({ type: "contribution", id, event: { type: "close" } });
+      };
+    },
+    /** Why a plugin's panel frame could not start, for its row in the settings. */
+    panelError: (name: string) => plugins.find((plugin) => plugin.name === name)?.panelError ?? null,
     saved: (current: Current, stillCurrent = alwaysCurrent) => {
       for (const plugin of plugins) {
         if (!plugin.hasSaves) continue;

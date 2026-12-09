@@ -7,6 +7,8 @@ import type { Diag } from "./ed/diag.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
 
 export type Entry = { path: string; name: string; dir: boolean; children: Entry[] };
+/** An app the writer set to open a plugin's files of one extension (docs/adr/0119). */
+export type PluginOpenApp = { plugin: string; extension: string; app: string };
 export type TreeMoveInventory = { entries: Entry[]; projects: string[] };
 export type TreeMoveDiskPlan = {
   workspace: string; from: string; to: string;
@@ -116,6 +118,13 @@ export const api = {
   pluginApprovalReply: (id: string, allow: boolean) => invoke<void>("plugin_approval_reply", { id, allow }),
   pluginApprovalList: () => invoke<PluginApprovalDecision[]>("plugin_approval_list"),
   pluginApprovalForget: (id: string) => invoke<void>("plugin_approval_forget", { id }),
+  /** file.open-external (docs/adr/0119): a reference to the one file the writer chose, and opening it with the app set for it. */
+  pluginOpenTarget: (channel: string, path: string) => invoke<string>("plugin_open_target", { channel, path }),
+  pluginOpenExternal: (channel: string, reference: string) => invoke<void>("plugin_open_external", { channel, reference }),
+  /** The apps the writer set per plugin and extension, chosen in a native dialog; null when the writer stopped. */
+  pluginOpenApps: () => invoke<PluginOpenApp[]>("plugin_open_apps"),
+  pluginOpenAppChoose: (plugin: string, extension: string) => invoke<PluginOpenApp | null>("plugin_open_app_choose", { plugin, extension }),
+  pluginOpenAppForget: (plugin: string, extension: string) => invoke<void>("plugin_open_app_forget", { plugin, extension }),
   /** Shows a file or folder in Finder, selected (docs/adr/0053). */
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   /** Handing the tree's files outside (docs/adr/0077): a folder's zip entries as on disk, the zip written where the writer picks (null when stopped), the pasteboard, a drag out of the window. */
