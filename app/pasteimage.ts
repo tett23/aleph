@@ -1,6 +1,7 @@
 // Pasting an image from the clipboard (docs/adr/0031): what a paste is, the
 // file's name, where it goes, and the reference put after the caret's line.
 // Pure, so that node --test can run it.
+import { figureInsert } from "./library.ts";
 import { projectOf } from "./workspace.ts";
 
 /** Text wins over images (a web page copied with its pictures pastes as text). */
@@ -43,4 +44,31 @@ export const mdImageInsert = (text: string, line: number, refs: string[]): { at:
   const next = text.slice(at, nextEnd < 0 ? text.length : nextEnd);
   const post = at < text.length && next.trim() !== "" ? "\n" : "";
   return { at, insert: pre + body + post };
+};
+
+export type PasteDecision = { action: "default" } | { action: "toast"; message: string } | { action: "paste"; place: { dir: string; ref: string } };
+
+/**
+ * What a paste into an editor does (docs/adr/0232 I1): an image without text stops the default paste on any kind
+ * of sheet, and is pasted where it can go or told about where it cannot; the rest is the default paste.
+ */
+export const pasteDecision = (text: string, types: string[], path: string, kind: string, projects: string[]): PasteDecision => {
+  if (pasteKind(text, types) !== "image") return { action: "default" };
+  const place = pastePlace(path, kind, projects);
+  if (place) return { action: "paste", place };
+  return { action: "toast", message: kind === "gm" ? "Golem のプロジェクトの章に貼り付けられます" : "画像を貼り付けられるのは .gm と .md のシートです" };
+};
+
+/** Where and what to insert in `text` after 1-based `line`: @figure for .gm, image lines for .md. */
+export type Placed = (text: string) => { at: number; insert: string };
+
+/**
+ * The part of a paste that does not depend on the editor (docs/adr/0232): writes the images, then has the editor
+ * insert their references after the line remembered when the paste began, placed in the text at that time.
+ * Resolves to whether the editor inserted them.
+ */
+export const pasteAtLine = async (kind: string, line: number, write: () => Promise<string[]>,
+  insert: (placed: Placed) => boolean | Promise<boolean>): Promise<boolean> => {
+  const refs = await write();
+  return insert((text) => (kind === "gm" ? figureInsert(text, line, refs) : mdImageInsert(text, line, refs)));
 };
