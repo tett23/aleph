@@ -1,6 +1,6 @@
 // Wikilinks in the app (docs/adr/0027): the index of the workspace's Markdown
 // links, the right sidebar's 「リンク」, the editor's colours, marks, ⌘-click and
-// completion, the preview's links, and rewriting links when a file is renamed.
+// completion (the diagnostics as a sheet check, docs/adr/0231), the preview's links, and rewriting links when a file is renamed.
 // The rules are in wikilink.ts.
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
@@ -12,10 +12,11 @@ import { sheetsOf } from "./quickopen.ts";
 import { editingWorkspaces, allDocs, shownDoc } from "./store.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { reloadTree, treeEntries, treeReloaded } from "./ui/tree.ts";
-import { backlinks, buildIndex, completeAt, findHeading, groupBacklinks, markMissing, outlinks, parseWikilinks, renameEdits, resolveLink, type Index, type Sheet, type Wikilink } from "./wikilink.ts";
+import { backlinks, buildIndex, completeAt, findHeading, followLinkAt, groupBacklinks, markMissing, outlinks, parseWikilinks, renameEdits, resolveLink, type Index, type Sheet, type Wikilink } from "./wikilink.ts";
 import { IMAGE_KINDS, kindOf, TEXT_KINDS, workspaceOf } from "./workspace.ts";
 import { expandEmbeds } from "./embed.ts";
 import { markdownHook, plainHtml } from "./preview/render.ts";
+import { createWikilinkChecks } from "./wikilink-check.ts";
 
 let index: Index = { links: [] };
 /** The Markdown sheets' texts: the editor's for open ones, the disk's for the rest. */
@@ -23,7 +24,10 @@ const texts = new Map<string, string>();
 /** Texts of other sheets read for headings (cleared when the tree is read again). */
 const others = new Map<string, string>();
 let sheets: Sheet[] = [];
-const editors = new Map<string, TextEditor>();
+/** The regular editors of Markdown sheets, with their paths now: their dotted layers. */
+const editors = new Map<TextEditor, () => string>();
+/** The checks of the Markdown sheets, in the regular and the Canvas editor (docs/adr/0231); made in mountWikilinks. */
+let checks: ReturnType<typeof createWikilinkChecks> | null = null;
 
 const wsOf = (ctx: Ctx) => ctx.store.get().workspace ?? "";
 
@@ -40,7 +44,8 @@ const readText = async (ctx: Ctx, path: string) => {
 
 const reindex = (ctx: Ctx) => {
   index = buildIndex(texts, sheets, wsOf(ctx));
-  editors.forEach((t, path) => mark(ctx, path, t));
+  editors.forEach((path, t) => t.setLayer("link", analyse(ctx, path(), t.core.text()).missing));
+  checks?.markAll();
   const s = ctx.store.get();
   if (s.showRightSidebar && s.rightSidebarPanel === "links") ctx.refresh(["rightSidebar"]);
 };
@@ -56,10 +61,9 @@ const rebuild = async (ctx: Ctx) => {
   reindex(ctx);
 };
 
-/** The marks of a Markdown editor: the missing targets dotted, the diagnostics of missing, ambiguous or headings not found. */
-const mark = (ctx: Ctx, path: string, t: TextEditor) => {
+/** One reading of a Markdown sheet's links: the missing targets to dot, the diagnostics of missing, ambiguous or headings not found. */
+const analyse = (ctx: Ctx, path: string, text: string) => {
   const ws = wsOf(ctx);
-  const text = t.core.text();
   const missing: { from: number; to: number; cls: string }[] = [];
   const diags: Diag[] = [];
   for (const l of parseWikilinks(text)) {
@@ -76,8 +80,7 @@ const mark = (ctx: Ctx, path: string, t: TextEditor) => {
         diags.push({ from: l.from, to: l.to, severity: "warning", message: `見出し「${l.heading}」が ${basename(r.path)} にありません`, source: "wikilink" });
     }
   }
-  t.setLayer("link", missing);
-  t.setDiagnostics(diags, "wikilink");
+  return { missing, diags };
 };
 
 /** Opens a link's target (at its heading), or offers to make a missing one beside the linking sheet. */
@@ -176,7 +179,19 @@ export const mountWikilinks = (ctx: Ctx) => {
     };
   } };
 
-  // the editor of a Markdown sheet: marks, ⌘-click, completion
+  // the diagnostics, in the regular and the Canvas editor (docs/adr/0231)
+  checks = createWikilinkChecks({
+    diagnose: (path, text) => analyse(ctx, path, text).diags,
+    changed: (path, text) => {
+      texts.set(path, text);
+      reindex(ctx);
+    },
+  });
+  ctx.sheetChecks.push(checks.register);
+  // ⌘-click in the Canvas editor opens the link's target (docs/adr/0231)
+  ctx.canvasMetaPointer.push(({ path, kind, text, pos }) => kind === "md" && followLinkAt(text, pos, (l) => void follow(ctx, path, l)));
+
+  // the regular editor of a Markdown sheet: the dotted missing targets, ⌘-click, completion
   ctx.editorPlugins.push((doc, c) => {
     if (doc.kind !== "md") return null;
     let te: TextEditor | null = null;
@@ -184,36 +199,21 @@ export const mountWikilinks = (ctx: Ctx) => {
     return {
       attach: (t) => {
         te = t;
-        const path = pathNow();
-        editors.set(path, t);
-        let timer = 0;
-        const changed = () => {
-          clearTimeout(timer);
-          timer = window.setTimeout(() => {
-            const p = pathNow();
-            texts.set(p, t.core.text());
-            reindex(c);
-          }, 500);
-        };
-        const off = t.core.listen(changed);
+        editors.set(t, pathNow);
         // ⌘-click on a link opens its target
         const onDown = (e: MouseEvent) => {
           if (!e.metaKey || e.button !== 0) return;
           const pos = t.view.posAtCoords(e.clientX, e.clientY);
           if (pos === null) return;
-          const l = parseWikilinks(t.core.text()).find((x) => x.from <= pos && pos <= x.to);
-          if (!l) return;
+          if (!followLinkAt(t.core.text(), pos, (l) => void follow(c, pathNow(), l))) return;
           e.preventDefault();
           e.stopPropagation();
-          void follow(c, pathNow(), l);
         };
         t.view.content.addEventListener("mousedown", onDown, true);
-        queueMicrotask(() => mark(c, path, t));
+        queueMicrotask(() => editors.has(t) && t.setLayer("link", analyse(c, pathNow(), t.core.text()).missing));
         return () => {
-          clearTimeout(timer);
-          off();
           t.view.content.removeEventListener("mousedown", onDown, true);
-          for (const [p, e] of editors) if (e === t) editors.delete(p);
+          editors.delete(t);
         };
       },
       complete: async (pos) => {
