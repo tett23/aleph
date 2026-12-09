@@ -36,7 +36,7 @@ const SEV: Record<Problem["severity"], string> = { error: "circle-x", warning: "
 /** The open sheets' editor diagnostics. */
 const editorProblems = (ctx: Ctx): Problem[] =>
   allDocs(ctx.store.get()).flatMap((d) =>
-    (ctx.editors.get(d.path)?.edit?.diagnostics() ?? []).map((x) => ({
+    (ctx.editors.get(d.path)?.diagnostics?.() ?? []).map((x) => ({
       file: d.path,
       line: x.line,
       col: x.col,
@@ -283,8 +283,8 @@ export const mountBottomPanel = (ctx: Ctx) => {
   // the focused sheet's counts, every source's, also for kinds without a server
   ctx.status.push((s) => {
     const d = shownDoc(s);
-    const t = d && ctx.editors.get(d.path)?.edit;
-    if (!t) return "";
+    // the regular editor's and the Canvas editor's (docs/adr/0227)
+    if (!d || !ctx.editors.get(d.path)?.diagnostics) return "";
     const c = countProblems(editorProblems(ctx).filter((x) => x.file === d.path));
     return `<span class="problems" data-status="problems" title="下部パネル（⇧⌘M）">エラー ${c.errors}　警告 ${c.warnings}</span>`;
   });

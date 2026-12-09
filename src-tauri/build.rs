@@ -71,6 +71,7 @@ const COMMANDS: &[&str] = &[
     "spell_check",
     "proofread_number_ranges",
     "panini_lint",
+    "panini_find",
     "write_bytes",
     "read_text",
     "tree_title",

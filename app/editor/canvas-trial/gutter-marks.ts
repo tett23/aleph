@@ -1,6 +1,6 @@
 // Aleph's side of the Canvas gutter (docs/adr/0195): Git change marks and
-// Golem diagnostics become plain gutter marks, and their keys lead back.
-import type { Diagnostic } from "../../diag/parse.ts";
+// Golem diagnostics and the sheet checks' (docs/adr/0227) become plain gutter marks, and their keys lead back.
+import type { LineDiagnostic } from "./check-diagnostics.ts";
 import { markAtLine, type LineComparison, type LineMark } from "../../diff.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import type { GutterMark, GutterRow } from "../canvas-gutter/gutter.ts";
@@ -14,13 +14,13 @@ export const readKey = (key: string) => {
   return match ? { kind: match[1] as "change" | "diagnostic", line: Number(match[2]) } : null;
 };
 
-export const severityOf = (diags: readonly Diagnostic[]) =>
+export const severityOf = (diags: readonly Pick<LineDiagnostic, "severity">[]) =>
   diags.some(diag => diag.severity === "error") ? "error" :
     diags.some(diag => diag.severity === "warning") ? "warning" : "info";
 
 const severityColor = { error: "--del", warning: "--mod", info: "--faint" } as const;
 
-export const gutterMarks = (line: number, change: LineMark | undefined, diags: readonly Diagnostic[], color: (name: string) => string): GutterMark[] => [
+export const gutterMarks = (line: number, change: LineMark | undefined, diags: readonly Pick<LineDiagnostic, "severity">[], color: (name: string) => string): GutterMark[] => [
   ...change ? [{ line, column: "before" as const, shape: change === "del" ? "triangle" as const : "bar" as const,
     color: color("--" + change), key: changeKey(line) }] : [],
   ...diags.length ? [{ line, column: "after" as const, shape: "dot" as const,
@@ -48,7 +48,7 @@ export const gutterOf = (
   lineAt: (offset: number) => { number: number; from: number },
   step: number,
   marks: ReadonlyMap<number, LineMark>,
-  lint: ReadonlyMap<number, readonly Diagnostic[]>,
+  lint: ReadonlyMap<number, readonly Pick<LineDiagnostic, "severity">[]>,
   color: (name: string) => string,
 ): { rows: GutterRow[]; marks: GutterMark[] } => {
   const firsts = visuals.flatMap(visual => {

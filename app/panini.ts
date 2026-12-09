@@ -26,7 +26,7 @@ export type PaniniDeps = {
 };
 
 export const createPanini = (deps: PaniniDeps) => {
-  const sheets = new Set<{ run: () => void; clear: () => void }>();
+  const sheets = new Set<{ kind: string; run: () => void; clear: () => void }>();
 
   const attach = (sheet: PaniniSheet, kind: string) => {
     let running = false;
@@ -66,7 +66,7 @@ export const createPanini = (deps: PaniniDeps) => {
         },
       );
     };
-    const entry = { run, clear };
+    const entry = { kind, run, clear };
     sheets.add(entry);
     return {
       run,
@@ -80,5 +80,57 @@ export const createPanini = (deps: PaniniDeps) => {
   /** The toggle changed: off clears every open sheet's panini diagnostics, on checks them at once. */
   const toggled = () => sheets.forEach((s) => (deps.enabled() ? s.run() : s.clear()));
 
-  return { attach, toggled };
+  /** The attached sheets with their kinds, for the reload (docs/adr/0227). */
+  const attached = () => [...sheets].map(({ kind, run }) => ({ kind, run }));
+
+  return { attach, toggled, sheets: attached };
+};
+
+/** What the reload of panini (docs/adr/0227) needs of the app. */
+export type ReloadDeps = {
+  /** Rust's panini_find: the path found, or the text of panini_lint's failure. */
+  find: () => Promise<string>;
+  /** The toggle. */
+  enabled: () => boolean;
+  /** The open sheets that are checked, with their kinds. */
+  sheets: () => { kind: string; run: () => void }[];
+  /** The section's error: a text, or null to clear it. */
+  failed: (message: string | null) => void;
+  notify: (note: { message: string; level: "info" | "error" }) => void;
+};
+
+/**
+ * The reload of panini: found, the section's error is cleared and, with the toggle on, each open
+ * gm, md and txt sheet is checked once (I5); not found, nothing is checked, the error is shown with
+ * the toggle on, and an error notification says so (I6).
+ */
+export const reloadPanini = async (deps: ReloadDeps): Promise<void> => {
+  const found = await deps.find().then(
+    (path) => ({ path }),
+    (error: unknown) => ({ error: String(error) }),
+  );
+  if ("error" in found) {
+    deps.failed(deps.enabled() ? found.error : null);
+    deps.notify({
+      message: `panini を読み込みなおせませんでした。設定の「実験的な機能」の「panini」で、panini の場所を確かめてください（${found.error}）`,
+      level: "error",
+    });
+    return;
+  }
+  deps.failed(null);
+  if (deps.enabled()) deps.sheets().filter((s) => PANINI_KINDS.includes(s.kind)).forEach((s) => s.run());
+  deps.notify({ message: `panini を読み込みなおしました：${found.path}`, level: "info" });
+};
+
+/** A change of panini's path: when Rust wrote it, it is saved and panini reloaded once; otherwise nothing (I7). */
+export const changePaniniPath = async <T>(
+  write: () => Promise<T | null>,
+  save: (written: T) => Promise<void>,
+  reload: () => Promise<void>,
+): Promise<boolean> => {
+  const written = await write();
+  if (!written) return false;
+  await save(written);
+  await reload();
+  return true;
 };

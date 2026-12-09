@@ -1,12 +1,12 @@
-import type { Diagnostic } from "../../diag/parse.ts";
 import type { LineMark } from "../../diff.ts";
 import type { Text } from "../../ed/text.ts";
 import type { GutterMark, GutterRow } from "../canvas-gutter/gutter.ts";
+import type { LineDiagnostic } from "./check-diagnostics.ts";
 import { gutterOf, type VisualStart } from "./gutter-marks.ts";
 import type { Frame, Typography, View } from "./view.ts";
 
 type Marks = ReadonlyMap<number, LineMark>;
-type Lint = ReadonlyMap<number, readonly Diagnostic[]>;
+type Lint = ReadonlyMap<number, readonly LineDiagnostic[]>;
 type Gutter = {
   draw(ctx: CanvasRenderingContext2D, rows: readonly GutterRow[], marks: readonly GutterMark[], vertical: boolean,
     style: { numberColor: string; numberFamily: string }): void;

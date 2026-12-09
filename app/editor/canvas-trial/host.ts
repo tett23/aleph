@@ -1,7 +1,7 @@
 import type { At, Ctx } from "../../ctx.ts";
 import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
-import { ORDER, type Diagnostic } from "../../diag/parse.ts";
-import { announce, byWeight, deletedAtEnd, describeLine, isA11yCommand, NO_HOVER_HERE, runA11yCommand, type A11yEnv, type Problem } from "../../ed/a11y.ts";
+import type { Diagnostic } from "../../diag/parse.ts";
+import { announce, deletedAtEnd, describeLine, isA11yCommand, NO_HOVER_HERE, runA11yCommand, type A11yEnv, type Problem } from "../../ed/a11y.ts";
 import { combinedHoverLabel, keyboardHover, returnTo } from "../../ed/hover-focus.ts";
 import { esc } from "../../esc.ts";
 import { carryLineKeys, carryRanges } from "../../carry.ts";
@@ -9,6 +9,8 @@ import { compareLines, type LineMark } from "../../diff.ts";
 import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
+import { CANVAS_ORDER, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
+import { startSheetChecks } from "../../sheet-checks.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
 import type { Editor } from "../../ed/editor.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
@@ -121,6 +123,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (path === doc.path) updateSemantic();
   });
   let lint = new Map<number, Diagnostic[]>();
+  // the sheet checks' diagnostics by source, and every line's diagnostics with lint's (docs/adr/0227)
+  const textListeners = new Set<() => void>();
+  let lines = new Map<number, LineDiagnostic[]>();
+  function remerge() { lines = lineDiagnostics(documentText, lint, checks.all()); }
+  const checks = createCheckDiagnostics(() => {
+    remerge();
+    mounted?.repaint();
+    ctx.refresh(["bottomPanel", "status"]);
+  });
   let comparison: { base: string | null; text: string; result: ReturnType<typeof compareLines> } | undefined;
   // The gutter marks drawn, shifted along with edits until a new comparison replaces them (docs/adr/0183).
   let marks = new Map<number, LineMark>();
@@ -133,7 +144,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   const scroller = root.querySelector<HTMLElement>(".scroller")!;
   // The gutter is drawn in the canvas and tells which mark it hit (docs/adr/0195).
-  const diagnosticPopup = attachDiagnosticHover(scroller, line => lint.get(line) ?? [],
+  const diagnosticPopup = attachDiagnosticHover(scroller, line => lines.get(line) ?? [],
     line => gutter.find(diagnosticKey(line))?.visual ?? null,
     (x, y) => { const hit = readKey(gutter.keyAt(x, y) ?? ""); return hit?.kind === "diagnostic" ? hit.line : null; },
     () => vertical);
@@ -251,6 +262,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       group.push(diag);
       lint.set(diag.span.line, group);
     }
+    remerge();
     mounted?.repaint();
   }
 
@@ -260,15 +272,22 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   // ---- the gutter's marks and the hovers from the keyboard (docs/adr/0197) ----
 
-  /** The lint results on the text's lines, only while the diagnostics are shown. */
+  /** The lint results on the text's lines, only while the diagnostics are shown, then the sheet checks' (docs/adr/0227). */
   function problems(): Problem[] {
+    return [...lintProblems(), ...editorDiagnostics(documentText, checks.all()).map(diag => ({
+      from: documentText.line(diag.line).from + diag.col - 1, line: diag.line, column: diag.col,
+      severity: diag.severity, message: diag.message, rank: CANVAS_ORDER[diag.severity],
+    }))];
+  }
+
+  function lintProblems(): Problem[] {
     if (!doc.project || !savedIsShown()) return [];
     return [...lint].flatMap(([line, list]) => {
       if (line < 1 || line > documentText.lines) return [];
       const row = documentText.line(line);
       return list.map(diag => {
         const column = Math.min(row.to - row.from, Math.max(0, (diag.span?.column ?? 1) - 1));
-        return { from: row.from + column, line, column: column + 1, severity: diag.severity, message: diag.message, rank: ORDER[diag.severity] ?? 9 };
+        return { from: row.from + column, line, column: column + 1, severity: diag.severity, message: diag.message, rank: CANVAS_ORDER[diag.severity] ?? 9 };
       });
     });
   }
@@ -304,7 +323,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const at = view.selection().head;
     const revision = view.revision();
     const line = documentText.lineAt(at);
-    const here = problems().filter(problem => problem.line === line.number).sort(byWeight);
+    // heaviest first, lint's before the checks' among equals (docs/adr/0227)
+    const here = problems().filter(problem => problem.line === line.number).sort((a, b) => a.rank - b.rank);
     const description = root.closest("[hidden]") ? null
       : await symbolHoverAt(ctx, doc.path, view.text(), { line: line.number - 1, character: at - line.from }).catch(() => null);
     if (mounted !== view || view.revision() !== revision || view.selection().head !== at || view.composing()) return;
@@ -421,6 +441,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (search && mounted) search.marks = searchMarks(next, search.ui.query(), mounted.selection());
     marks = carryLineKeys(marks, previous, next);
     lint = carryLineKeys(lint, previous, next, 1);
+    // the checks' diagnostics were of the old text; the checks run again (docs/adr/0227 I3)
+    checks.textChanged();
+    remerge();
+    textListeners.forEach(f => f());
     clearTimeout(timer);
     timer = window.setTimeout(() => { void editor.refreshMarks(); updateLint(); }, 400);
   }
@@ -451,6 +475,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       focus: () => editor.focus(),
     },
     revision: () => mounted?.revision(),
+    diagnostics: () => editorDiagnostics(documentText, checks.all()),
     selection() {
       if (!mounted) return null;
       const { anchor, head } = mounted.selection();
@@ -500,6 +525,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setScreenReader: () => void mounted?.refreshScreenReader(),
     setVertical(on) { diagnosticPopup.close(); diffPopup.close(); closeKeyHover(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
+      stopChecks();
       lifetime.abort();
       closeKeyHover();
       search?.ui.close();
@@ -516,6 +542,18 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       root.remove();
     },
   };
+
+  // the sheet checks (docs/adr/0227 I1): started once now, stopped once in destroy()
+  const stopChecks = startSheetChecks(ctx.sheetChecks, doc, {
+    text: () => editor.text(),
+    listen: f => {
+      textListeners.add(f);
+      return () => void textListeners.delete(f);
+    },
+    setDiagnostics: (list, source) => {
+      if (!signal.aborted) checks.set(list, source);
+    },
+  });
 
   function styleGlyph(offset: number, theme: CSSStyleDeclaration) {
     const line = documentText.lineAt(offset);
@@ -566,7 +604,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          marks, lint, gutter);
+          marks, lines, gutter);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);

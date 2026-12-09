@@ -106,6 +106,8 @@ export type Editor = {
   /** After the screen reader setting changed (the Canvas editor's textarea, docs/adr/0197). */
   setScreenReader?: (on: boolean) => void;
   setVertical: (on: boolean) => void;
+  /** Every source's diagnostics, with 1-based lines and columns, for the bottom panel and the status bar (docs/adr/0227). */
+  diagnostics?: () => { line: number; col: number; severity: Severity; message: string; source?: string }[];
   destroy: () => void;
 };
 
@@ -674,6 +676,7 @@ export const createEditor = (o: EditorOptions): Editor => {
   const editor: Editor = {
     edit: text,
     commands: { hasCommand: text.hasCommand, command: text.command },
+    diagnostics: () => text.diagnostics(),
     text: () => core.text(),
     setText: (t) => view.whenIdle(() => t !== core.text() && core.setText(t)),
     fromOutside: (t) =>

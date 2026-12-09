@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { normalize } from "./config.ts";
 import { allSources, type Diag, withSource } from "./ed/diag.ts";
-import { createPanini, PANINI_LIMIT, PANINI_SOURCE } from "./panini.ts";
+import { changePaniniPath, createPanini, PANINI_LIMIT, PANINI_SOURCE, reloadPanini, type ReloadDeps } from "./panini.ts";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -151,4 +151,94 @@ test("turning the toggle on checks the open sheets at once; a detached sheet is 
   p.toggled();
   assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].text, "a");
+});
+
+/** The app's side of a reload, recorded. */
+const reloadDeps = (opts: { found: boolean; enabled: boolean; kinds: string[] }) => {
+  const seen = { error: "前の誤り" as string | null, runs: [] as string[], notes: [] as { message: string; level: string }[] };
+  const deps: ReloadDeps = {
+    find: () => (opts.found ? Promise.resolve("/usr/local/bin/panini") : Promise.reject("panini が見つかりません。パスを選んでください。")),
+    enabled: () => opts.enabled,
+    sheets: () => opts.kinds.map((kind) => ({ kind, run: () => void seen.runs.push(kind) })),
+    failed: (message) => {
+      seen.error = message;
+    },
+    notify: (note) => void seen.notes.push(note),
+  };
+  return { seen, deps };
+};
+
+test("ADR 0227 I5: found with the toggle on, the error is cleared and each open gm and md sheet is checked once", async () => {
+  const { seen, deps } = reloadDeps({ found: true, enabled: true, kinds: ["gm", "md", "toml"] });
+  await reloadPanini(deps);
+  assert.equal(seen.error, null);
+  assert.deepEqual(seen.runs, ["gm", "md"]);
+  assert.deepEqual(seen.notes, [{ message: "panini を読み込みなおしました：/usr/local/bin/panini", level: "info" }]);
+});
+
+test("ADR 0227 I5: found with the toggle off, the error is cleared and no sheet is checked", async () => {
+  const { seen, deps } = reloadDeps({ found: true, enabled: false, kinds: ["gm", "md"] });
+  await reloadPanini(deps);
+  assert.equal(seen.error, null);
+  assert.deepEqual(seen.runs, []);
+});
+
+test("ADR 0227 I6: not found with the toggle on, the error is shown, one error notification, no check", async () => {
+  const { seen, deps } = reloadDeps({ found: false, enabled: true, kinds: ["gm"] });
+  await reloadPanini(deps);
+  assert.equal(seen.error, "panini が見つかりません。パスを選んでください。");
+  assert.deepEqual(seen.runs, []);
+  assert.deepEqual(seen.notes, [
+    {
+      message: "panini を読み込みなおせませんでした。設定の「実験的な機能」の「panini」で、panini の場所を確かめてください（panini が見つかりません。パスを選んでください。）",
+      level: "error",
+    },
+  ]);
+});
+
+test("ADR 0227 I6: not found with the toggle off, no error is shown, one error notification, no check", async () => {
+  const { seen, deps } = reloadDeps({ found: false, enabled: false, kinds: ["gm"] });
+  await reloadPanini(deps);
+  assert.equal(seen.error, null);
+  assert.deepEqual(seen.runs, []);
+  assert.equal(seen.notes.length, 1);
+  assert.equal(seen.notes[0].level, "error");
+});
+
+/** A change of the path whose write is `written`, counting the saves and the reloads. */
+const pathChange = async (written: string | null) => {
+  const n = { saves: 0, reloads: 0 };
+  const changed = await changePaniniPath(
+    () => Promise.resolve(written),
+    async () => void n.saves++,
+    async () => void n.reloads++,
+  );
+  return { n, changed };
+};
+
+test("ADR 0227 I7: 「選択」 that Rust writes, even the same path, reloads once", async () => {
+  const { n, changed } = await pathChange('{"paniniPath":"/usr/local/bin/panini"}');
+  assert.equal(changed, true);
+  assert.deepEqual(n, { saves: 1, reloads: 1 });
+});
+
+test("ADR 0227 I7: a typed path refused at the confirmation does not reload", async () => {
+  const { n, changed } = await pathChange(null);
+  assert.equal(changed, false);
+  assert.deepEqual(n, { saves: 0, reloads: 0 });
+});
+
+test("ADR 0227 I7: 「デフォルトに戻す」 that Rust empties reloads once", async () => {
+  const { n } = await pathChange('{"paniniPath":""}');
+  assert.equal(n.reloads, 1);
+});
+
+test("ADR 0227 I5: an attached sheet is listed with its kind until it is detached", () => {
+  const { lint } = fakeLint();
+  const panini = createPanini({ lint, enabled: () => true, failed: () => {} });
+  const a = panini.attach(sheet("x").editor, "gm");
+  panini.attach(sheet("y").editor, "toml");
+  assert.deepEqual(panini.sheets().map((s) => s.kind), ["gm", "toml"]);
+  a.detach();
+  assert.deepEqual(panini.sheets().map((s) => s.kind), ["toml"]);
 });

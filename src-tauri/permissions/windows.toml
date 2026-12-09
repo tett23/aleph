@@ -73,6 +73,7 @@ permissions = [
   "allow-spell-check",
   "allow-proofread-number-ranges",
   "allow-panini-lint",
+  "allow-panini-find",
   "allow-write-bytes",
   "allow-read-text",
   "allow-tree-title",

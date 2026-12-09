@@ -1239,6 +1239,24 @@ async fn panini_lint(app: AppHandle, text: String, kind: String) -> R<Vec<panini
     .await
 }
 
+/// The path of panini found now with the settings and the search order, or
+/// panini_lint's text when it is not found: the reload of panini (docs/adr/0227).
+/// Off the main thread: it may run the login shell.
+#[tauri::command]
+async fn panini_find(app: AppHandle) -> R<String> {
+    blocking(move || {
+        panini::located(|| {
+            panini::find(
+                configured(&app, panini::NAME).as_deref(),
+                &roots(&app),
+                Some(&login_shell()),
+            )
+        })
+        .map(|p| p.to_string_lossy().into_owned())
+    })
+    .await
+}
+
 /// Writes the raw body of the request to the path in its `path` header (percent-encoded):
 /// a pasted image's bytes, without turning them into JSON (docs/adr/0031).
 #[tauri::command]
@@ -3074,6 +3092,7 @@ pub fn run_app() {
             spell_check,
             proofread_number_ranges,
             panini_lint,
+            panini_find,
             write_bytes,
             read_text,
             tree_title,

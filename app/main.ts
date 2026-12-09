@@ -142,6 +142,7 @@ const start = async () => {
     onNewProject: [],
     editors: new Map(),
     editorPlugins: [],
+    sheetChecks: [],
     kindViews: {},
     save: (paths, opts) => saveSheets(ctx, paths, opts, async (doc, text) => {
       if (ctx.moveLocked?.(doc.path) || !(await mayWrite(ctx, doc, !!opts?.explicit)) || ctx.moveLocked?.(doc.path)) return false;

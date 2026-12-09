@@ -68,6 +68,8 @@ export const api = {
   proofreadNumberRanges: (text: string) => invoke<{ from: number; to: number }[]>("proofread_number_ranges", { text }),
   /** panini's diagnostics of a gm, md or txt sheet (docs/adr/0223). */
   paniniLint: (text: string, kind: string) => invoke<Diag[]>("panini_lint", { text, kind }),
+  /** The path of panini found now, or panini_lint's text when it is not found (docs/adr/0227). */
+  paniniFind: () => invoke<string>("panini_find"),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),
