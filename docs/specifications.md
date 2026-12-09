@@ -941,7 +941,7 @@ WebView からは読み上げが動いているかを知る方法が無いので
 説明は、キャレットが別の論理行に移ったときと、その論理行の印が変わったときだけ書き換え、印の無い行では空にする。
 
 **問題**は、エディタが行の印に出す診断である。
-Canvas のエディタでは Golem の lint の結果と、シートの検査（panini、文章の検査、Wiki リンク）の診断である（[ADR 0227](adr/0227-run-panini-in-the-canvas-editor-and-reload-it.md)、[ADR 0228](adr/0228-proofread-in-the-canvas-editor.md)、[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。lint の結果は、保存した内容と本文が等しく、診断を出しているときだけある。
+Canvas のエディタでは Golem の lint の結果と、シートの検査（panini、文章の検査、Wiki リンク）の診断と、LSP の診断である（[ADR 0227](adr/0227-run-panini-in-the-canvas-editor-and-reload-it.md)、[ADR 0228](adr/0228-proofread-in-the-canvas-editor.md)、[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)、[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。lint の結果は、保存した内容と本文が等しく、診断を出しているときだけある。
 通常のエディタでは、LSP や文章の検査などの診断（`Diag`）である。
 問題の重さの順は、それぞれのエディタの並べ方（Canvas は `error`、`warning`、`notice`、`info`、`hint`、通常のエディタは `error`、`warning`、`info`、`hint`）に従い、同じ重さなら始まりの位置が前の問題を重いとみる。
 ただし、Canvas のエディタのキーボードのホバーでは、同じ重さなら lint の結果を先に、検査の診断をその後に並べる。
@@ -1032,6 +1032,12 @@ CI の `app` ジョブは、feature `prototype` のテストを動かし、試�
 - `style.toml` と `manifest.toml` の補完は、Ctrl+Space を押すか、カーソルの前にキーや値の一部を入力すると始まる。補完を要求する前に未保存の編集を Golem に送る。候補の確定時は、カーソルまでの入力片を Golem が指定した文字列で置き換える。カーソルが引用符の中にあれば、外側の引用符は残る。合成フォントの表示名を返す Golem では、役割名の横に表示名が出る。候補を選ぶと役割名が入る。Golem が表示名を返さない候補には役割名だけを表示する。
 - 整形は、⌥⇧F とほかの操作（ツールバーの「…」）の「整形（⌥⇧F）」で、`textDocument/formatting` の結果を一回の変更として当てる。⌘Z で一度に戻せる。変わったときは「整形しました」、変わらなかったときは「変更はありません」と知らせる。サーバーが応えるのを待つあいだに書き足したときは、当てない。
 - 通常エディタの ⌘S は、設定の「⌘S で整形する」（既定はオン）がオンなら、整形してから保存する（JSON の仲間も同じ設定に従う）。⌥⇧F と同じく、変わったときは「整形しました」、変わらなかったときは「変更はありません」と知らせる。自動保存では整形しない。縦書きでも整形する。
+- Canvas のエディタも、LSP の診断を、検査の口から出どころ `default` で受ける（[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)）。各診断の `source` は、LSP が付けた値のままである。
+  受けるのは、最後に `didOpen` か `didChange` で送った本文と Canvas のエディタの今の本文が等しく、その送信の後に LSP から届いた診断だけである。
+  Canvas のエディタは本文が変わると診断を捨てるので、古い本文の診断を新しい本文の上に出さないためである。本文を変えた後は、変えた本文を送った後に LSP が診断を送るまで、LSP の診断は出ない。
+  シートが LSP から離れたとき（閉じたとき、プロジェクトから外れたとき、接続を作りなおすとき）は、LSP の診断を消す。
+- Canvas のエディタの ⌘S は、キーの処理がコマンドの「保存」に渡す道でも、Canvas のエディタが自分で受ける道でも、プロジェクト内の `.gm` と `.emet` では通常のエディタの ⌘S と同じ処理（`formatAndSave`）を通る（[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)）。
+  整形の有無、整形の失敗、整形の前の保存が書かなかったときの扱いは、通常のエディタと同じである。ほかのシートは、整形せずに保存する。
 - Canvas でも、プロジェクト内の `.gm` と `.emet` をツールバーの「…」、コマンドパレットの「整形」、⌥⇧F で整形する。
   LSP の整形結果は一回の変更として当てる。
   応答を待つ間に本文の版やエディタが変わった場合と、IME 変換中は結果を当てない（[ADR 0145](adr/0145-format-sheets-from-canvas.md)）。
@@ -1138,7 +1144,7 @@ Canvas のエディタは、lint の結果も同じく行についてずらし�
 
 シートの保存と Git は [ADR 0011](adr/0011-saving-and-git.md) に従う。
 
-- 変更のあるシートを、設定の「自動保存の間隔」（既定 10 秒）ごとに保存する。⌘S ですぐに保存する（`.gm` と `.emet` の横書きでは、設定に従って整形してから保存する、[ADR 0009](adr/0009-lsp-and-formatting.md)）。
+- 変更のあるシートを、設定の「自動保存の間隔」（既定 10 秒）ごとに保存する。⌘S ですぐに保存する（プロジェクト内の `.gm` と `.emet` では、設定に従って整形してから保存する、[ADR 0009](adr/0009-lsp-and-formatting.md)、[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)）。
 - シートを閉じたときと、ほかのシートを開いて入れ替わったときに、変更があれば保存する。ウィンドウを閉じるときと、メニューの「Aleph を終了」（⌘Q）では、画面の側が保存してから終える。画面の側が 5 秒のうちに応えなければ、そのまま終える。ほかのアプリから終了を求められたとき（Apple イベント）は、保存を待たずに終わる。
 - 保存していない変更があるあいだは、ツールバーの題名の横に「●」を出す。
 - 外部で変わったファイルに追従する（[ADR 0063](adr/0063-watch-files-changed-outside.md)）。

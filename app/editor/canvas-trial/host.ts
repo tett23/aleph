@@ -17,7 +17,7 @@ import { createDiffSource } from "../../ed/diff-source.ts";
 import type { Editor } from "../../ed/editor.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
-import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
+import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac } from "../../ed/keys.ts";
@@ -528,6 +528,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setVertical(on) { diagnosticPopup.close(); diffPopup.close(); closeKeyHover(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
       stopChecks();
+      stopLspDiagnostics();
       stopComposition();
       lifetime.abort();
       closeKeyHover();
@@ -554,6 +555,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       textListeners.add(f);
       return () => void textListeners.delete(f);
     },
+    setDiagnostics: (list, source) => {
+      if (!signal.aborted) checks.set(list, source);
+    },
+  });
+  // the LSP's diagnostics through a port like the checks', in the Canvas editor only (docs/adr/0230 I1)
+  const stopLspDiagnostics = attachCanvasLspDiagnostics({
+    path: () => editorPath(ctx.editors, editor, doc.path),
+    text: () => editor.text(),
     setDiagnostics: (list, source) => {
       if (!signal.aborted) checks.set(list, source);
     },

@@ -21,6 +21,8 @@ import { IMAGE_KINDS, kindOf, projectOf, TEXT_KINDS, workspaceOf } from "../work
 import { chooseSymbolLocation } from "./symbol-locations.ts";
 import { lspLocations, preparedRenameName, renameEdits, symbolMenuItems, type SymbolLocation } from "./symbol-menu-model.ts";
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
+import { passToCanvas, type Exchange } from "./canvas-diagnostics.ts";
+import type { CheckPort } from "../sheet-checks.ts";
 import { applyFileRenamePlans, openRenameWikiBuffers, pathOfFileUri, planFileRename, validPosition, type Snapshot, type WorkspaceEdit } from "./file-rename.ts";
 import { completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, tomlCompletionStart, uriOf, type Position, type TextEdit, type TokenRange } from "./protocol.ts";
 import { withCause } from "../messages.ts";
@@ -43,6 +45,47 @@ const tokens = new Map<string, { version: number; ranges: TokenRange[] }>();
 const views = new Map<string, TextEditor>();
 
 const canvasTokens = new Set<(path: string) => void>();
+
+// ---- the diagnostics in the Canvas editor (docs/adr/0230) ----
+
+// what was last sent of each sheet and when its diagnostics came back, by one clock
+let tick = 0;
+const exchanges = new Map<string, Exchange>();
+const canvasDiagnostics = new Set<(path: string) => void>();
+
+const sent = (path: string, text: string) => {
+  exchanges.set(path, { ...exchanges.get(path), sent: { text, at: ++tick } });
+};
+const received = (path: string) => {
+  exchanges.set(path, { ...exchanges.get(path), receivedAt: ++tick });
+  canvasDiagnostics.forEach((listener) => listener(path));
+};
+const forgotten = (path: string) => {
+  exchanges.delete(path);
+  canvasDiagnostics.forEach((listener) => listener(path));
+};
+
+/**
+ * Gives the Canvas editor of the port's sheet the server's diagnostics through its check
+ * port, with the source `default` as in the text editor (docs/adr/0230 I1): only those that
+ * arrived after the last didOpen or didChange, whose text is the one the editor shows.
+ * Returns what stops it.
+ */
+export const attachCanvasLspDiagnostics = (port: Pick<CheckPort, "path" | "text" | "setDiagnostics">) => {
+  const update = (changed: string) => {
+    // the sheet's path now, after a rename too (docs/adr/0231)
+    const path = port.path();
+    if (changed !== path) return;
+    const exchange = exchanges.get(path);
+    // the sheet left the server: its diagnostics go
+    if (!exchange) return port.setDiagnostics([], "default");
+    const text = port.text();
+    if (passToCanvas(exchange, text)) port.setDiagnostics(toDiagnostics(text, diagnostics.get(path) ?? []), "default");
+  };
+  canvasDiagnostics.add(update);
+  queueMicrotask(() => canvasDiagnostics.has(update) && update(port.path()));
+  return () => void canvasDiagnostics.delete(update);
+};
 
 export const subscribeSemanticTokens = (listener: (path: string) => void) => {
   canvasTokens.add(listener);
@@ -106,6 +149,7 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
       if (!path) return;
       diagnostics.set(path, list);
       paint(path);
+      received(path);
       // a sheet moved to a sheet window gets them there (docs/adr/0196 LSP)
       ctx.view?.diagnosticsChanged?.(path);
       ctx.refresh(["status"]);
@@ -131,6 +175,7 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
 
 const openOn = (c: Client, path: string, s: Synced) => {
   c.notify("textDocument/didOpen", { textDocument: { uri: uriOf(path), languageId: languageId(path), version: s.version, text: s.text } });
+  sent(path, s.text);
   if (LSP_KINDS.some((kind) => path.endsWith(`.${kind}`))) void requestTokens(c, path);
 };
 
@@ -154,6 +199,7 @@ const flush = (path: string) => {
   clearTimeout(s.timer);
   s.timer = 0;
   c.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: s.version }, contentChanges: [{ text: s.text }] });
+  sent(path, s.text);
 };
 
 /** Capture the editor's current text even when its store update has not run. */
@@ -164,7 +210,9 @@ const flushLatest = (ctx: Ctx, path: string, current = ctx.editors.get(path)?.te
     state.timer = 0;
     state.text = current;
     state.version++;
-    clients.get(state.project)?.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: state.version }, contentChanges: [{ text: current }] });
+    const c = clients.get(state.project);
+    c?.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: state.version }, contentChanges: [{ text: current }] });
+    if (c) sent(path, current);
   } else flush(path);
 };
 
@@ -176,6 +224,7 @@ const sync = (ctx: Ctx, s: State, prev: State | null) => {
     clearTimeout(st.timer);
     synced.delete(path);
     diagnostics.delete(path);
+    forgotten(path);
     tokens.delete(path);
     canvasTokens.forEach(listener => listener(path));
     const view = views.get(path);
@@ -207,6 +256,7 @@ const sync = (ctx: Ctx, s: State, prev: State | null) => {
         const c = clientFor(ctx, project);
         if (c?.state() !== "ready") return;
         c.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: st.version }, contentChanges: [{ text: st.text }] });
+        sent(path, st.text);
         if (lspDoc(d)) void requestTokens(c, path);
       }, CHANGE_DELAY);
     }
@@ -630,6 +680,8 @@ export const mountLsp = (ctx: Ctx) => {
   // the Golem reload (docs/adr/0112): every connection stopped, then the open documents synced without waiting for the store
   ctx.stopAllLsp = () => ctx.resetLspAfterMove?.([...clients.keys()]);
   ctx.syncLsp = () => sync(ctx, ctx.store.get(), null);
+  // ⌘S in the Canvas editor (docs/adr/0230 I2)
+  ctx.formatAndSave = (doc) => formatAndSave(ctx, doc);
   ctx.resetLspAfterMove = (projects) => {
     const affected = new Set(projects);
     const closing = new Map<string, Promise<void>[]>();
@@ -644,6 +696,7 @@ export const mountLsp = (ctx: Ctx) => {
       clearTimeout(doc.timer);
       synced.delete(path);
       diagnostics.delete(path);
+      forgotten(path);
       tokens.delete(path);
       views.get(path)?.setLayer("st", []);
       views.get(path)?.setDiagnostics([]);

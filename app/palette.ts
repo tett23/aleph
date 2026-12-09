@@ -8,6 +8,7 @@ import { fuzzy } from "./fuzzy.ts";
 import { icon } from "./icons.ts";
 import { hintOf } from "./keybind.ts";
 import { formatNow } from "./lsp/mount.ts";
+import { saveFromCanvas } from "./editor/canvas-trial/save-handlers.ts";
 import { openWindow } from "./preview/mount.ts";
 import { plotReason } from "./plot/availability.ts";
 import { focused, pagesAvailable, previewAvailable, shownDoc, type SidebarPanelId, type RightSidebarPanelId, type PreviewMode, type State } from "./store.ts";
@@ -200,7 +201,11 @@ export const mountCommands = (ctx: Ctx) => {
       const t = focusedCommands(c);
       const d = focused(c.store.get());
       if (t?.commands.command("file.save")) return;
-      if (d) void c.save([d.path], { explicit: true });
+      if (!d) return;
+      // the Canvas editor has no ⌘S of its own: a project's gm and emet are formatted as in the text editor (docs/adr/0230)
+      const editor = c.editors.get(d.path);
+      if (editor && !editor.edit) saveFromCanvas(c, d.path);
+      else void c.save([d.path], { explicit: true });
     },
   });
 
