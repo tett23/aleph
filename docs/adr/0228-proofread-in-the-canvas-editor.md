@@ -1,6 +1,6 @@
 # ADR 0228: Canvas エディタでも文章の検査をする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

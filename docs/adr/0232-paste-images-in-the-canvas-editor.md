@@ -1,6 +1,6 @@
 # ADR 0232: Canvas エディタで画像を貼り付ける
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

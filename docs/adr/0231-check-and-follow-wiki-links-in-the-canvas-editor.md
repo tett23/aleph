@@ -1,6 +1,6 @@
 # ADR 0231: Canvas エディタで Wiki リンクを検査し、⌘-クリックで開く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

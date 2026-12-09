@@ -1,6 +1,6 @@
 # ADR 0230: Canvas エディタで LSP の診断を出し、⌘S で整形する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
