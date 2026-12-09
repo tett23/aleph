@@ -1,6 +1,6 @@
 # ADR 0218: 変換中と打鍵の直後も、Canvas の行の文字のフォントと色を保つ
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
