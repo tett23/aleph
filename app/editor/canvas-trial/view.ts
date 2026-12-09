@@ -2,7 +2,10 @@ import { popup } from "../../ed/panels.ts";
 import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
 import { isPostCompositionInput, nativeLineEdit } from "./composition-context.ts";
-import { baselineShift, clipPathOf, compositionBox, mirrorFor, rowPlacement, selectionFromMirror, type Mirror, type MirrorState } from "./mirror.ts";
+import {
+  baselineShift, clipPathOf, compositionBox, compositionLook, inlineComposition, markedText, mirrorFor, rowPlacement, selectionFromMirror,
+  type GlyphLook, type Mirror, type MirrorState,
+} from "./mirror.ts";
 import { HOVER_LABEL, labelHover } from "../../ed/hover-focus.ts";
 import { descriptionChanged } from "../../ed/a11y.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
@@ -135,6 +138,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let glyphLayer: { canvas: HTMLCanvasElement; key: string } | null = null;
   let mirrored: Mirror<DrawLine> | null = null;
   let composingRow: Mirror<DrawLine> | null = null;
+  // a horizontal composition from a caret, drawn in place with the look of the text around it (docs/adr/0218)
+  let inline: { caretX: number; start: number; length: number; look: GlyphLook; before: number; marked: number } | null = null;
   // the screen reader's range last written, kept while the caret moves inside it (docs/adr/0197)
   let mirrorState: MirrorState | null = null;
   let description: { element: HTMLElement; shown: { line: number; text: string } | null } | null = null;
@@ -292,12 +297,16 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const inputRow = state.composing ? composingRow : mirrored;
     if (inputRow?.line) {
       const { line } = inputRow;
+      const placed = state.composing ? inline : null;
       // The textarea sits in the scrolled content (docs/adr/0183), so it takes content coordinates.
-      input.style.font = font;
+      input.style.font = placed ? placed.look.font : font;
+      const color = placed ? placed.look.color : "";
+      if (input.style.color !== color) input.style.color = color;
       input.style.lineHeight = typography.lineStep + "px";
       input.style.writingMode = frame.vertical ? "vertical-rl" : "horizontal-tb";
       input.classList.toggle("reader", inputRow.screen);
       if (inputRow.screen) placeScreenMirror(inputRow, line, port);
+      else if (placed) placeInline(placed, line, port, scale);
       else {
         if (input.style.clipPath) input.style.clipPath = "";
         input.style.left = (line.x - (frame.vertical ? typography.lineStep / 2 : 0)) + "px";
@@ -307,7 +316,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
         input.style.height = (frame.vertical ? Math.max(typography.fontSize, Math.min(options.inline_limit, port.height - line.y + port.y)) : typography.lineStep) + "px";
       }
       holdComposition();
-      if (state.composing) {
+      if (state.composing && !placed) {
         ctx.fillStyle = style.getPropertyValue("--bg").trim() || "#faf9f5";
         if (frame.vertical) ctx.fillRect(line.x - port.x - typography.lineStep / 2, line.y - port.y, typography.lineStep, options.inline_limit);
         else ctx.fillRect(line.x - port.x, line.y - port.y - typography.lineStep / 2, options.inline_limit, typography.lineStep);
@@ -323,7 +332,13 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
         else ctx.fillRect(x, y - size / 2, 1, size);
       }
     }
-    callbacks.paintDecorations(frame, port);
+    // The marks after the caret on the composing row are not drawn while it is moved along (docs/adr/0218).
+    const composed = state.composing && inline ? composingRow?.line : null;
+    const caretOffset = state.selection.head;
+    callbacks.paintDecorations(composed ? {
+      ...frame, lines: frame.lines.map(line => line.y === composed.y
+        ? { ...line, stops: line.stops.filter(stop => stop.offset <= caretOffset) } : line),
+    } : frame, port);
     return frame;
   }
 
@@ -336,10 +351,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let measuredBaseline: { font: string; lineStep: number; shift: number } | null = null;
 
   /** How far down the horizontal textarea goes to put its text on the row's Canvas baseline (docs/adr/0216). */
-  function rowShift() {
-    if (measuredBaseline?.font === font && measuredBaseline.lineStep === typography.lineStep) return measuredBaseline.shift;
+  function rowShift(of = font) {
+    if (measuredBaseline?.font === of && measuredBaseline.lineStep === typography.lineStep) return measuredBaseline.shift;
     const previous = { font: ctx.font, baseline: ctx.textBaseline };
-    ctx.font = font;
+    ctx.font = of;
     // The font's box is measured from the alphabetic baseline, the baseline from the middle line the row is drawn on.
     ctx.textBaseline = "alphabetic";
     const box = ctx.measureText("あ");
@@ -349,8 +364,44 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     ctx.textBaseline = previous.baseline;
     const shift = baselineShift({ lineStep: typography.lineStep, ascent: box.fontBoundingBoxAscent,
       descent: box.fontBoundingBoxDescent, alphabeticBaseline: middle.alphabeticBaseline });
-    measuredBaseline = { font, lineStep: typography.lineStep, shift };
+    measuredBaseline = { font: of, lineStep: typography.lineStep, shift };
     return shift;
+  }
+
+  function widthIn(of: string, text: string) {
+    if (!text) return 0;
+    const previous = ctx.font;
+    ctx.font = of;
+    const width = ctx.measureText(text).width;
+    ctx.font = previous;
+    return width;
+  }
+
+  /**
+   * Shows only the unconfirmed text of the textarea, at the Canvas caret, and draws the rest of the row
+   * on the Canvas, the part after the caret moved along by the unconfirmed text's width (docs/adr/0218 I3, I4).
+   */
+  function placeInline(placed: NonNullable<typeof inline>, line: DrawLine, port: View, scale: number) {
+    const edge = port.x + port.width;
+    const layout = inlineComposition({ caretX: placed.caretX, before: placed.before, marked: placed.marked, edge, lineStep: typography.lineStep });
+    const top = line.y - typography.lineStep / 2;
+    input.style.left = layout.left + "px";
+    input.style.top = (top + rowShift(placed.look.font)) + "px";
+    inputWidth = Math.max(typography.fontSize, placed.before + edge - placed.caretX);
+    input.style.width = inputWidth + "px";
+    input.style.height = typography.lineStep + "px";
+    input.style.clipPath = clipPathOf(layout.visible);
+    if (!glyphLayer) return;
+    const { from, to, by } = layout.shift;
+    const y = Math.max(0, top - port.y);
+    const height = Math.min(port.height, top - port.y + typography.lineStep) - y;
+    if (height <= 0) return;
+    ctx.fillStyle = getComputedStyle(container).getPropertyValue("--bg").trim() || "#faf9f5";
+    ctx.fillRect(from - port.x, y, edge - from, height);
+    if (to - from >= 1 / scale) {
+      ctx.drawImage(glyphLayer.canvas, (from - port.x) * scale, y * scale, (to - from) * scale, height * scale,
+        from - port.x + by, y, to - from, height);
+    }
   }
 
   /** Puts the caret's logical line of the screen reader's textarea on the caret's row, showing that row alone (docs/adr/0197 I7). */
@@ -736,15 +787,32 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }, { passive: false, signal });
   scroller.addEventListener("scroll", () => { hideHover(); schedulePaint(); }, { signal });
 
+  /** The composition drawn in place (docs/adr/0218): horizontal, without the screen reader setting, from a caret. */
+  function inlineStart(row: Mirror<DrawLine> | null): typeof inline {
+    if (!row?.line || row.screen || state.vertical || row.start !== row.end) return null;
+    const caret = state.selection.head;
+    const caretX = row.line.stops.find(stop => stop.offset === caret)?.x ?? (frame.caret?.offset === caret ? frame.caret.x : null);
+    if (caretX === null) return null;
+    const theme = getComputedStyle(container);
+    const color = theme.getPropertyValue("--text").trim() || "#27272a";
+    const look = compositionLook(row.line.glyphs, caret, offset => {
+      const style = callbacks.glyphStyle(offset, theme);
+      return { font: style.font || font, color: style.color || color };
+    }, { font, color });
+    return { caretX, start: row.start, length: input.value.length, look, before: widthIn(look.font, input.value.slice(0, row.start)), marked: 0 };
+  }
+
   input.addEventListener("compositionstart", () => {
     committedText = null;
     composingRow = mirrored;
+    inline = inlineStart(mirrored);
     apply("start_composition");
     input.classList.add("composing");
   }, { signal });
   input.addEventListener("compositionend", event => {
     input.classList.remove("composing");
     composingRow = null;
+    inline = null;
     committedText = event.data;
     apply("end_composition", { text: event.data }, true);
     if (queuedText !== null) setText(queuedText);
@@ -762,6 +830,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     mirrored = { ...mirrored, start: moved.start, end: moved.end };
   }, { signal });
   input.addEventListener("input", event => {
+    if (state.composing && inline) {
+      inline.marked = widthIn(inline.look.font, markedText(input.value, inline.start, inline.length));
+      paint();
+      return;
+    }
     if (state.composing) { holdComposition(); return; }
     const native = event as InputEvent;
     if (isPostCompositionInput(native, committedText)) {

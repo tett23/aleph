@@ -166,6 +166,49 @@ export function compositionBox(o: {
   };
 }
 
+/** A font and a color resolved for a character, the editor's defaults filled in. */
+export type GlyphLook = { font: string; color: string };
+
+/**
+ * The look of the unconfirmed text (docs/adr/0218 I1): that of the characters on each
+ * side of the caret when both are on the display row and look the same, the editor's
+ * default otherwise.
+ */
+export function compositionLook(glyphs: readonly { offset: number; text: string }[], caret: number,
+  lookAt: (offset: number) => GlyphLook, fallback: GlyphLook): GlyphLook {
+  const before = glyphs.find(glyph => glyph.offset + glyph.text.length === caret);
+  const after = glyphs.find(glyph => glyph.offset === caret);
+  if (!before || !after) return fallback;
+  const a = lookAt(before.offset);
+  const b = lookAt(after.offset);
+  return a.font === b.font && a.color === b.color ? a : fallback;
+}
+
+/** The unconfirmed text: what the textarea's value grew by at the caret where composition started (docs/adr/0218). */
+export function markedText(value: string, start: number, initialLength: number) {
+  return value.slice(start, start + Math.max(0, value.length - initialLength));
+}
+
+/** Where a character drawn at `x` goes while `marked` wide unconfirmed text sits at `caretX` (docs/adr/0218 I3, I4). */
+export function composedX(x: number, caretX: number, marked: number) {
+  return x < caretX ? x : x + marked;
+}
+
+/**
+ * The horizontal composition drawn in place (docs/adr/0218 I4), in content coordinates:
+ * the textarea's left edge, so that its text after `before` CSS px starts at the caret;
+ * its visible part relative to its box, the unconfirmed text and two pixels for the caret
+ * within the editing area's `edge`; and the part of the row from the caret that the Canvas
+ * draws `by` further along (`to` is where the part still inside the edge ends).
+ */
+export function inlineComposition(o: { caretX: number; before: number; marked: number; edge: number; lineStep: number }) {
+  return {
+    left: o.caretX - o.before,
+    visible: { x: o.before, y: 0, width: Math.max(0, Math.min(o.marked + 2, o.edge - o.caretX)), height: o.lineStep },
+    shift: { from: o.caretX, to: Math.max(o.caretX, o.edge - o.marked), by: composedX(o.caretX, o.caretX, o.marked) - o.caretX },
+  };
+}
+
 /** A clip-path showing only `visible`, measured from the box's top left, however the box grows. */
 export function clipPathOf(visible: { x: number; y: number; width: number; height: number }) {
   return `inset(${visible.y}px calc(100% - ${visible.x + visible.width}px) calc(100% - ${visible.y + visible.height}px) ${visible.x}px)`;

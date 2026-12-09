@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  MIRROR_LIMIT, baselineShift, clipPathOf, compositionBox, mirrorFor, mirrorRange, rowPlacement, screenMirror, selectionFromMirror,
+  MIRROR_LIMIT, baselineShift, clipPathOf, compositionBox, compositionLook, composedX, inlineComposition, markedText, mirrorFor, mirrorRange, rowPlacement, screenMirror, selectionFromMirror,
 } from "./mirror.ts";
 
 const row = (from: number, to: number, x: number, y: number) => ({
@@ -164,4 +164,79 @@ test("ADR 0216 I1: the textarea goes down by the Canvas baseline less the textar
   assert.equal(baselineShift({ lineStep: 40, ascent: 14, descent: 3, alphabeticBaseline: -5 }), -0.5);
   // a font whose box the middle line splits where the textarea centres it needs no shift
   assert.equal(baselineShift({ lineStep: 28, ascent: 12, descent: 4, alphabeticBaseline: -4 }), 0);
+});
+
+// docs/adr/0218: the look of the unconfirmed text, and where the row and the textarea go while composing.
+const glyphsOf = (text: string, first = 0) => [...text].map((ch, i) => ({ offset: first + i, text: ch }));
+const bodyLook = { font: "16px serif", color: "black" };
+const commandLook = { font: "13px Menlo", color: "blue" };
+const sample = "本文[ruby あめ: 雨]の段落。";
+const commandEnd = sample.indexOf("]") + 1;
+const lookOf = (offset: number) => offset >= 2 && offset < commandEnd ? commandLook : bodyLook;
+const fallback = { font: "16px default", color: "text" };
+
+test("ADR 0218 I1: composing in the middle of plain text takes the body's look", () => {
+  assert.deepEqual(compositionLook(glyphsOf(sample), 1, lookOf, fallback), bodyLook);
+});
+
+test("ADR 0218 I1: composing inside a command's name takes the command's look", () => {
+  assert.deepEqual(compositionLook(glyphsOf(sample), sample.indexOf("by"), lookOf, fallback), commandLook);
+});
+
+test("ADR 0218 I1: composing right after a command takes the editor's default", () => {
+  assert.deepEqual(compositionLook(glyphsOf(sample), commandEnd, lookOf, fallback), fallback);
+});
+
+test("ADR 0218 I1: composing right before a command takes the editor's default", () => {
+  assert.deepEqual(compositionLook(glyphsOf(sample), 2, lookOf, fallback), fallback);
+});
+
+test("ADR 0218 I1: composing at the start of a display row takes the editor's default", () => {
+  // the row starts at 4: the character before the caret is on the row above
+  assert.deepEqual(compositionLook(glyphsOf(sample.slice(4), 4), 4, () => commandLook, fallback), fallback);
+});
+
+test("ADR 0218 I1: composing on an empty row takes the editor's default", () => {
+  assert.deepEqual(compositionLook([], 0, lookOf, fallback), fallback);
+});
+
+test("ADR 0218 I1: a character of two UTF-16 units before the caret counts as the one before it", () => {
+  const glyphs = [{ offset: 0, text: "𠮷" }, { offset: 2, text: "a" }];
+  assert.deepEqual(compositionLook(glyphs, 2, () => commandLook, fallback), commandLook);
+});
+
+test("ADR 0218 I2: the unconfirmed text is what the value grew by at the caret", () => {
+  assert.equal(markedText("本文[ruby あめk: 雨]", 10, 14), "k");
+  assert.equal(markedText("本文[ruby あめかな: 雨]", 10, 14), "かな");
+  assert.equal(markedText("本文[ruby あめ: 雨]", 10, 14), "");
+  assert.equal(markedText("ab", 1, 2), "");
+});
+
+test("ADR 0218 I4: one unconfirmed character moves the text after the caret by its width and shows that width", () => {
+  const layout = inlineComposition({ caretX: 100, before: 40, marked: 10, edge: 500, lineStep: 28 });
+  assert.equal(layout.left, 60);
+  assert.deepEqual(layout.visible, { x: 40, y: 0, width: 12, height: 28 });
+  assert.equal(composedX(99.5, 100, 10), 99.5);
+  assert.equal(composedX(100, 100, 10), 110);
+  assert.equal(composedX(130, 100, 10), 140);
+  assert.deepEqual(layout.shift, { from: 100, to: 490, by: 10 });
+});
+
+test("ADR 0218 I4: an empty unconfirmed text leaves the text after the caret in place and shows the caret's two pixels", () => {
+  const layout = inlineComposition({ caretX: 100, before: 40, marked: 0, edge: 500, lineStep: 28 });
+  assert.deepEqual(layout.visible, { x: 40, y: 0, width: 2, height: 28 });
+  assert.equal(composedX(130, 100, 0), 130);
+  assert.deepEqual(layout.shift, { from: 100, to: 500, by: 0 });
+});
+
+test("ADR 0218 I4: unconfirmed text past the edge of the editing area is not shown", () => {
+  const layout = inlineComposition({ caretX: 450, before: 300, marked: 120, edge: 500, lineStep: 28 });
+  assert.deepEqual(layout.visible, { x: 300, y: 0, width: 50, height: 28 });
+  assert.deepEqual(layout.shift, { from: 450, to: 450, by: 120 });
+});
+
+test("ADR 0218 I3, I4: at the end of the row there is nothing after the caret to move", () => {
+  const layout = inlineComposition({ caretX: 500, before: 400, marked: 16, edge: 500, lineStep: 28 });
+  assert.deepEqual(layout.visible, { x: 400, y: 0, width: 0, height: 28 });
+  assert.deepEqual(layout.shift, { from: 500, to: 500, by: 16 });
 });
