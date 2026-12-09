@@ -1,6 +1,6 @@
 # ADR 0162: フォントカタログから見本を描画する
 
-Status: superseded [{"part":"受けいれ条件とテスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
+Status: superseded [{"part":"受けいれ条件とテスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"},{"part":"実装すること の、見本を詳細でダウンロードする操作","by":["docs/adr/0220-cache-library-family-names-and-specimens.md"]}]
 
 ## 文脈
 

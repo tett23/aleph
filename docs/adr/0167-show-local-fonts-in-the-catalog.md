@@ -1,6 +1,6 @@
 # ADR 0167: フォントの検索結果に書体の見た目と取得の状態を出す
 
-Status: accepted
+Status: superseded [{"part":"取得の状態のアイコン","by":["docs/adr/0220-cache-library-family-names-and-specimens.md"],"kind":"supplement"}]
 
 ## 文脈
 
