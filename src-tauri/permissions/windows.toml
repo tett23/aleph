@@ -66,6 +66,7 @@ permissions = [
   "allow-library-set-plugin-enabled",
   "allow-spell-check",
   "allow-proofread-number-ranges",
+  "allow-panini-lint",
   "allow-write-bytes",
   "allow-read-text",
   "allow-tree-title",

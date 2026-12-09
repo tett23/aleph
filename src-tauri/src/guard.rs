@@ -417,7 +417,7 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
 
-const PATHS: [&str; 7] = [
+const PATHS: [&str; 8] = [
     "libraryDir",
     "golemPath",
     "shemPath",
@@ -425,6 +425,7 @@ const PATHS: [&str; 7] = [
     "sofelPath",
     "claudePath",
     "codexPath",
+    "paniniPath",
 ];
 
 /// The model of the local connector (docs/adr/0081), chosen through Rust,
@@ -548,6 +549,7 @@ pub fn binary_key(name: &str) -> Option<&'static str> {
         "sofel" => Some("sofelPath"),
         "claude" => Some("claudePath"),
         "codex" => Some("codexPath"),
+        "panini" => Some("paniniPath"),
         _ => None,
     }
 }
@@ -1182,6 +1184,25 @@ mod tests {
         let emptied = revoked(&json!({ "assistantApproved": ["claude"] }), "claude").unwrap();
         let out = merge(&emptied, json!({ "assistantApproved": ["claude"] }));
         assert_eq!(out["assistantApproved"], json!([]));
+    }
+
+    #[test]
+    fn adr0223_i8_saving_cannot_add_or_change_the_panini_path() {
+        let cur = json!({ "paniniPath": "/usr/local/bin/panini" });
+        let out = merge(&cur, json!({ "paniniPath": "/tmp/evil", "theme": "dark" }));
+        assert_eq!(out["paniniPath"], json!("/usr/local/bin/panini"));
+        assert_eq!(out["theme"], json!("dark"));
+        assert_eq!(
+            merge(&json!({}), json!({ "paniniPath": "/tmp/evil" })).get("paniniPath"),
+            None
+        );
+        assert_eq!(
+            merge(&cur, json!({ "paniniPath": "" }))["paniniPath"],
+            json!("")
+        );
+        assert_eq!(binary_key("panini"), Some("paniniPath"));
+        let set = set_path(&cur, binary_key("panini").unwrap(), "/opt/panini");
+        assert_eq!(set["paniniPath"], json!("/opt/panini"));
     }
 
     // ADR 0081

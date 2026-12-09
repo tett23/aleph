@@ -68,6 +68,7 @@ const COMMANDS: &[&str] = &[
     "library_set_plugin_enabled",
     "spell_check",
     "proofread_number_ranges",
+    "panini_lint",
     "write_bytes",
     "read_text",
     "tree_title",

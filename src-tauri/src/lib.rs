@@ -27,6 +27,7 @@ mod mdgm;
 mod messages;
 mod models;
 mod nav;
+mod panini;
 mod plugin_approval;
 #[cfg(test)]
 mod plugin_approval_tests;
@@ -1217,6 +1218,24 @@ fn spell_check(words: Vec<String>) -> Vec<String> {
 #[tauri::command]
 async fn proofread_number_ranges(text: String) -> R<Vec<proofread_numbers::Range>> {
     blocking(move || Ok(proofread_numbers::ranges(&text))).await
+}
+
+/// panini's diagnostics of a gm, md or txt sheet, an experiment (docs/adr/0223).
+/// Off the main thread: it runs panini and may run the login shell.
+#[tauri::command]
+async fn panini_lint(app: AppHandle, text: String, kind: String) -> R<Vec<panini::Diag>> {
+    blocking(move || {
+        let cache = cache_dir(&app)?;
+        let find = || {
+            panini::find(
+                configured(&app, panini::NAME).as_deref(),
+                &roots(&app),
+                Some(&login_shell()),
+            )
+        };
+        panini::lint(&text, &kind, &cache, find, panini::TIMEOUT)
+    })
+    .await
 }
 
 /// Writes the raw body of the request to the path in its `path` header (percent-encoded):
@@ -3050,6 +3069,7 @@ pub fn run_app() {
             library_set_plugin_enabled,
             spell_check,
             proofread_number_ranges,
+            panini_lint,
             write_bytes,
             read_text,
             tree_title,
