@@ -1,6 +1,6 @@
 # ADR 0146: Canvas の IME 変換を本文の中に表示する
 
-Status: superseded [{"part":"トレードオフ","by":["docs/adr/0183-steady-canvas-editor-display.md"]}]
+Status: superseded [{"part":"トレードオフ","by":["docs/adr/0183-steady-canvas-editor-display.md"]},{"part":"実装すること","by":["docs/adr/0218-keep-glyph-styles-while-composing-and-editing-tokens.md"]}]
 
 ## 文脈
 
