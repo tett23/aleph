@@ -34,6 +34,7 @@ When the move crosses a project boundary, Aleph confirms the change and shows an
 You can also move an item with “切り取り” (cut) and “貼り付け” (paste) in the right-click menu. Cut keeps the item where it is, drawn faint, until you paste it into a folder or project; the paste then moves it as a drag does. Cutting another item, choosing “コピー” (copy), switching workspaces, or copying in another application before you paste cancels the cut; the cut ends when you paste. Without a cut, “貼り付け” copies the files on the clipboard, such as files copied with “コピー” or in Finder, into the folder.
 When Golem LSP supports file operations, Aleph updates local references before renaming; if reference updates are unavailable, you can cancel or rename without updating them.
 Right-click a project or folder to add a folder or an empty sheet of a chosen type. Right-click a Markdown sheet to convert that sheet to gm.
+Right-click a folder that is neither a project nor inside one and choose “このフォルダに新しいプロジェクト（golem new）…” (new project in this folder) to create a Golem project inside that folder. The button above the tree still creates projects at the workspace root. [ADR 0217](docs/adr/0217-create-a-project-in-a-folder-from-the-tree-menu.md)
 
 Choose “Golem プロジェクトに初期化” (initialize as a Golem project) from the workspace menu or command palette to make the current workspace folder itself a project. Aleph keeps existing files and stops if generated paths collide or the workspace already contains a project.
 
