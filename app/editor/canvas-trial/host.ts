@@ -10,7 +10,7 @@ import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
 import { CANVAS_ORDER, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
-import { startSheetChecks } from "../../sheet-checks.ts";
+import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
@@ -548,6 +548,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   // the sheet checks (docs/adr/0227 I1): started once now, stopped once in destroy()
   const stopChecks = startSheetChecks(ctx.sheetChecks, doc, {
+    path: () => editorPath(ctx.editors, editor, doc.path),
     text: () => editor.text(),
     listen: f => {
       textListeners.add(f);
@@ -608,6 +609,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         return false;
       },
       onFind: openSearch,
+      // ⌘-press before the selection (docs/adr/0231): the first hook that takes it
+      onMetaPointerDown: pos => ctx.canvasMetaPointer.some(take =>
+        take({ path: editorPath(ctx.editors, editor, doc.path), kind: doc.kind, text: editor.text(), pos })),
       searchMarks: () => search?.marks ?? null,
       screenReader: () => ctx.config.screenReader,
       describeLine: lineMarks,
