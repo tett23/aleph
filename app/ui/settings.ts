@@ -4,6 +4,7 @@ import { versionLabel } from "../build.ts";
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
+import { settingsNav } from "./settings-nav.ts";
 
 export const openSettingsDialog = async (ctx: Ctx, sectionId?: string, focus?: string, opener = document.activeElement as HTMLElement | null) => {
   // the version of the build (tauri.conf.json), not a number written here
@@ -18,12 +19,13 @@ export const openSettingsDialog = async (ctx: Ctx, sectionId?: string, focus?: s
   dim.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); close(); }
   });
-  const groups = [...new Set(ctx.settings.map((s) => s.group))];
+  // the groups and their sections in the fixed order (docs/adr/0225)
+  const nav = settingsNav(ctx.settings);
   const render = async () => {
     const sec = ctx.settings.find((s) => s.id === current);
     dim.innerHTML = `<div class="dialog">
-      <div class="mnav">${groups
-        .map((g) => `<h6>${esc(g)}</h6>${ctx.settings.filter((s) => s.group === g).map((s) => `<div data-sec="${s.id}" class="${s.id === current ? "on" : ""}">${esc(s.label)}</div>`).join("")}`)
+      <div class="mnav">${nav
+        .map((g) => `<h6>${esc(g.group)}</h6>${g.sections.map((s) => `<div data-sec="${s.id}" class="${s.id === current ? "on" : ""}">${esc(s.label)}</div>`).join("")}`)
         .join("")}</div>
       <div class="mbody"><span class="iconbtn close" data-close>${icon("x")}</span>
         <div class="mhead"><img class="app-ico" src="/icon.svg" alt=""><div><h2>Aleph</h2><small class="muted">${esc(versionLabel(version, ctx.debug))}</small></div></div>
@@ -55,3 +57,4 @@ export const openSettingsDialog = async (ctx: Ctx, sectionId?: string, focus?: s
 };
 
 export { item, toggle } from "./item.ts";
+export { EXPERIMENTAL_GROUP, EXPERIMENTAL_NOTE, settingsNav } from "./settings-nav.ts";

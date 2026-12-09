@@ -9,6 +9,7 @@ import { assistantContextLimitOf, assistantContextLimits } from "../config.ts";
 import { esc } from "../esc.ts";
 import { withCause } from "../messages.ts";
 import { item } from "../ui/item.ts";
+import { EXPERIMENTAL_GROUP, EXPERIMENTAL_NOTE } from "../ui/settings-nav.ts";
 
 /** A model of the list as Rust reports it. */
 export type ModelInfo = {
@@ -120,15 +121,16 @@ export const mountAssistantSettings = (ctx: Ctx) => {
   ctx.settings.push({
     id: "assistant",
     label: "アシスタント",
-    group: "オプション",
-    render: async () => {
+    group: EXPERIMENTAL_GROUP,
+    // the note first, whether the list was read or not (docs/adr/0225)
+    render: async () => `<div class="warn-note">${esc(EXPERIMENTAL_NOTE)}</div>` + await (async () => {
       try {
         const [models, connectorList, status] = await Promise.all([api.assistantModels(), readConnectors(), api.assistantLocalContext().catch(() => null)]);
         return modelsHtml(models, lastError, connectorList, ctx.config.assistantContextLimit, status);
       } catch (e) {
         return `<p class="ng">${esc(withCause("アシスタントの設定を読めませんでした。設定を閉じて、開きなおしてください", e))}</p>`;
       }
-    },
+    })(),
     onClick: async (el) => {
       const download = el.closest<HTMLElement>("[data-download]")?.dataset.download;
       const del = el.closest<HTMLElement>("[data-delete]")?.dataset.delete;
