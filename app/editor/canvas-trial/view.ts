@@ -15,6 +15,8 @@ import type { DocMove, Modify } from "../../ed/vmove.ts";
 import { createSelectionMatchCache, visibleMatchRects } from "./selection-matches.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
 import { wrapWidth } from "../sizing.ts";
+import { DEFAULT_COMPOSITION, type Composition } from "../../composition.ts";
+import { compositionOptions, createCompositionSetting } from "./composition-setting.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
@@ -75,7 +77,7 @@ export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnType<typeof loadCore>>, initial: string, typography: Typography,
-  initialView: { vertical: boolean },
+  initialView: { vertical: boolean; composition?: Composition },
   callbacks: {
     onChange(text: string): void;
     onContextMenu(snapshot: ContextSelection): void;
@@ -119,7 +121,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     vertical: initialView.vertical,
     inline_limit: inlineLimit(initialView.vertical),
     horizontal_reference_width: horizontalReferenceWidth,
-    strict: true, hanging: false,
+    ...compositionOptions(initialView.composition ?? DEFAULT_COMPOSITION),
     font_size: typography.fontSize, line_step: typography.lineStep,
     block_tail: initialView.vertical ? innerWidth * .3 : innerHeight * .4,
   };
@@ -818,6 +820,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     committedText = event.data;
     apply("end_composition", { text: event.data }, true);
     if (queuedText !== null) setText(queuedText);
+    compositionSetting.flush();
     if (pendingFontRefresh) refreshStyledFont();
     callbacks.onCompositionEnd?.();
   }, { signal });
@@ -952,6 +955,23 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   const appearance = new MutationObserver(schedulePaint);
   appearance.observe(document.documentElement, { attributes: true });
   appearance.observe(document.body, { attributes: true });
+  // the sheet's kinsoku and hanging (docs/adr/0229): sent again in place, held during a composition
+  const compositionSetting = createCompositionSetting(options, {
+    composing: () => state.composing,
+    resend() {
+      styledAdvances = {};
+      state = { ...state, ...core.request<StateReply>("options", { options }) };
+      glyphLayer = null;
+      paint();
+    },
+    scroll: () => ({ top: scroller.scrollTop, left: scroller.scrollLeft }),
+    scrollTo({ top, left }) {
+      if (scroller.scrollTop === top && scroller.scrollLeft === left) return;
+      scroller.scrollTop = top;
+      scroller.scrollLeft = left;
+      paint();
+    },
+  });
   updateMetrics();
   state = { ...state, ...core.request<StateReply>("options", { options }) };
   const first = paint(true);
@@ -997,6 +1017,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     repaint: paint,
     repaintText() { glyphLayer = null; return paint(); },
     refreshStyledFont,
+    /** Takes the sheet's kinsoku and hanging (docs/adr/0229). */
+    setComposition: compositionSetting.set,
     setTypography(next: Typography) {
       if (state.composing) return;
       const nextFont = next.fontSize + "px " + next.family;

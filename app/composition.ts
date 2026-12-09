@@ -47,3 +47,21 @@ export const styleOf = (c: Composition | null) =>
 
 /** Gives an editor the values; only its view's style changes (ADR 0090 I4). */
 export const applyTo = (t: Pick<TextEditor, "view">, c: Composition | null) => t.view.setComposition(c);
+
+type Sheet = { kind: string; project: string | null };
+
+/**
+ * A sheet's values, whatever its editor (docs/adr/0229 I1): a project's gm
+ * takes what `read` gives (`golem kinsoku`), every other sheet the default,
+ * including the kinds without values of their own (emet).
+ */
+export const sheetComposition = async (doc: Sheet, read: (project: string) => Promise<Composition>): Promise<Composition> =>
+  targetOf(doc.kind, doc.project) === "project" && doc.project ? read(doc.project) : DEFAULT_COMPOSITION;
+
+/** A sheet's values before `golem kinsoku` answers: its project's remembered ones, or the default (docs/adr/0229). */
+export const initialComposition = (doc: Sheet, last: ReadonlyMap<string, Composition>): Composition =>
+  (targetOf(doc.kind, doc.project) === "project" && doc.project ? last.get(doc.project) : undefined) ?? DEFAULT_COMPOSITION;
+
+/** The projects whose values are read again: those of the open sheets that take them, whatever their editor (docs/adr/0229). */
+export const openProjects = (docs: readonly Sheet[]): Set<string> =>
+  new Set(docs.flatMap((d) => (targetOf(d.kind, d.project) === "project" && d.project ? [d.project] : [])));
