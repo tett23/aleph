@@ -11,6 +11,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
     Mutex,
 };
+use std::time::SystemTime;
 
 type Result<T> = std::result::Result<T, String>;
 static STATE_ACCESS: Mutex<()> = Mutex::new(());
@@ -260,12 +261,60 @@ fn covers(has_char: impl Fn(u32) -> bool, family: &str) -> bool {
 /// The family name of a row drawn with its own drawable file as one P5 line, or None
 /// when the row has none or the file lacks a glyph of the name (ADR 0167).
 pub(crate) fn family_name(sofel: &Path, id: &str, ppem: u32) -> Result<Option<String>> {
+    family_name_in(&FAMILY_NAMES, sofel, id, ppem)
+}
+
+/// The file, face, size, modification time, family and ppem of a drawn family name.
+type FamilyKey = (PathBuf, u32, u64, SystemTime, String, u32);
+
+/// Family name images drawn while the app runs (ADR 0220).
+pub(crate) struct FamilyNames(BTreeMap<FamilyKey, Option<String>>);
+
+const FAMILY_NAME_LIMIT: usize = 4096;
+
+static FAMILY_NAMES: Mutex<FamilyNames> = Mutex::new(FamilyNames(BTreeMap::new()));
+
+/// A remembered image for the same file, face, size, time, family and ppem, or a new
+/// drawing that is remembered; a full store is emptied before it remembers (ADR 0220 I1).
+fn family_name_in(
+    names: &Mutex<FamilyNames>,
+    sofel: &Path,
+    id: &str,
+    ppem: u32,
+) -> Result<Option<String>> {
     let Some(file) = drawable(id) else {
         return Ok(None);
     };
     if file.family.contains(['\n', '\r']) {
         return Ok(None);
     }
+    let key = fs::metadata(&file.path)
+        .and_then(|metadata| Ok((metadata.len(), metadata.modified()?)))
+        .ok()
+        .map(|(size, time)| {
+            let (path, family) = (file.path.clone(), file.family.clone());
+            (path, file.face, size, time, family, ppem)
+        });
+    let remembered = key.as_ref().and_then(|key| {
+        names
+            .lock()
+            .ok()
+            .and_then(|known| known.0.get(key).cloned())
+    });
+    if let Some(image) = remembered {
+        return Ok(image);
+    }
+    let image = draw_family_name(sofel, &file, ppem)?;
+    if let (Some(key), Ok(mut known)) = (key, names.lock()) {
+        if known.0.len() >= FAMILY_NAME_LIMIT {
+            known.0.clear();
+        }
+        known.0.insert(key, image.clone());
+    }
+    Ok(image)
+}
+
+fn draw_family_name(sofel: &Path, file: &Drawable, ppem: u32) -> Result<Option<String>> {
     let covered = fs::read(&file.path)
         .ok()
         .and_then(|data| crate::cmap::parse(data).ok())
@@ -426,7 +475,7 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
     Ok(result)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(crate) struct Specimen {
     path: String,
     face: u32,
@@ -494,9 +543,63 @@ pub(crate) fn specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen>
     let found = if id.starts_with("import-") {
         imported_specimen(shared, ktav, id)
     } else {
-        catalog_specimen(shared, ktav, id, cache_epoch(shared)?)
+        checked_catalog_specimen(shared, ktav, id)
     }?;
     remember_specimen(&found)?;
+    Ok(found)
+}
+
+/// The size and modification time of a regular file, not following links.
+fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    fs::symlink_metadata(path)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .and_then(|metadata| Some((metadata.len(), metadata.modified().ok()?)))
+}
+
+/// A catalog specimen Aleph checked: its file, size, modification time and epoch.
+#[derive(Clone)]
+struct CheckedSpecimen {
+    found: Specimen,
+    stamp: (u64, SystemTime),
+    epoch: u64,
+}
+
+/// Catalog specimens checked while the app runs, by shared library and font id (ADR 0220).
+static CHECKED_SPECIMENS: Mutex<BTreeMap<(PathBuf, String), CheckedSpecimen>> =
+    Mutex::new(BTreeMap::new());
+
+/// A remembered specimen whose file keeps its size and time within the same epoch, or
+/// else the specimen `catalog_specimen` checks again (ADR 0220 I3).
+fn checked_catalog_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
+    let key = (shared.to_path_buf(), id.to_owned());
+    let epoch = cache_epoch(shared)?;
+    let remembered = CHECKED_SPECIMENS
+        .lock()
+        .map_err(|err| err.to_string())?
+        .remove(&key)
+        .filter(|checked| {
+            checked.epoch == epoch
+                && file_stamp(Path::new(&checked.found.path)) == Some(checked.stamp)
+        });
+    let checked = match remembered {
+        Some(checked) => checked,
+        None => {
+            let found = catalog_specimen(shared, ktav, id, epoch)?;
+            let stamp = file_stamp(Path::new(&found.path))
+                .ok_or_else(|| failure(Path::new(&found.path), "見本のファイルがありません"))?;
+            CheckedSpecimen {
+                found,
+                stamp,
+                epoch,
+            }
+        }
+    };
+    let found = checked.found.clone();
+    CHECKED_SPECIMENS
+        .lock()
+        .map_err(|err| err.to_string())?
+        .insert(key, checked);
     Ok(found)
 }
 
@@ -803,7 +906,9 @@ printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"
                 r#"#!/bin/sh
 log="{log}"
 case "$4" in
-show) printf '{{"id":"%s","face":1,"path":"fonts/F/Font.ttc","sha256":"{sha}"}}\n' "$6" ;;
+show)
+  echo show >> "{shows}"
+  printf '{{"id":"%s","face":1,"path":"fonts/F/Font.ttc","sha256":"{sha}"}}\n' "$6" ;;
 copy)
   echo copy >> "$log"
   mkdir -p "$2/cache/fonts/bundle-{digest}"
@@ -816,6 +921,7 @@ cache) rm -rf "$2"/cache/fonts/bundle-* ; echo 1 ;;
 esac
 "#,
                 log = sandbox.join("copies.log").display(),
+                shows = sandbox.join("shows.log").display(),
             ),
         )
         .unwrap();
@@ -1059,6 +1165,170 @@ fi
         assert!(!covers(|c| map.has_char(c), " "));
         let sofel = Path::new("/nonexistent/sofel");
         assert_eq!(family_name(sofel, "catalog:never-searched", 24), Ok(None));
+    }
+
+    /// A fake Sofel that counts its runs and draws one black pixel.
+    fn counting_sofel(sandbox: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sofel = sandbox.join("sofel");
+        fs::write(
+            &sofel,
+            format!(
+                "#!/bin/sh\necho render >> \"{}\"\nprintf 'P5\\n1 1\\n255\\n\\000'\n",
+                sandbox.join("renders.log").display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&sofel, fs::Permissions::from_mode(0o755)).unwrap();
+        sofel
+    }
+
+    fn renders(sandbox: &Path) -> usize {
+        fs::read_to_string(sandbox.join("renders.log")).map_or(0, |log| log.lines().count())
+    }
+
+    /// A searched row whose drawable file is the cmap sample font.
+    fn drawable_sample(sandbox: &Path, id: &str) -> PathBuf {
+        let font = sandbox.join("Sample.ttf");
+        fs::write(&font, crate::cmap::tests::sample()).unwrap();
+        DRAWABLE.lock().unwrap().insert(
+            id.to_owned(),
+            Drawable {
+                path: font.clone(),
+                face: 0,
+                family: "葛漢".to_owned(),
+            },
+        );
+        font
+    }
+
+    fn touch_later(path: &Path) {
+        let later = SystemTime::now() + std::time::Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+    }
+
+    fn empty_family_names() -> Mutex<FamilyNames> {
+        Mutex::new(FamilyNames(BTreeMap::new()))
+    }
+
+    #[test]
+    fn adr0220_i1_remembered_family_names_neither_read_the_file_nor_run_sofel() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("ktav-family-name-cache");
+        let sofel = counting_sofel(&sandbox);
+        let id = "catalog:adr0220-i1-cache";
+        let font = drawable_sample(&sandbox, id);
+        let names = empty_family_names();
+
+        let first = family_name_in(&names, &sofel, id, 24).unwrap();
+        assert!(first.is_some());
+        assert_eq!(renders(&sandbox), 1);
+        // An unreadable file keeps its size and time, so only a remembered image comes back.
+        fs::set_permissions(&font, fs::Permissions::from_mode(0o000)).unwrap();
+        let again = family_name_in(&names, &sofel, id, 24);
+        fs::set_permissions(&font, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(again.unwrap(), first);
+        assert_eq!(
+            renders(&sandbox),
+            1,
+            "the second request does not run sofel"
+        );
+        // Another ppem is another key.
+        family_name_in(&names, &sofel, id, 30).unwrap();
+        assert_eq!(renders(&sandbox), 2);
+    }
+
+    #[test]
+    fn adr0220_i1_a_rewritten_file_is_drawn_again() {
+        let sandbox = testdir::fresh("ktav-family-name-rewrite");
+        let sofel = counting_sofel(&sandbox);
+        let id = "catalog:adr0220-i1-rewrite";
+        let font = drawable_sample(&sandbox, id);
+        let names = empty_family_names();
+
+        family_name_in(&names, &sofel, id, 24).unwrap();
+        family_name_in(&names, &sofel, id, 24).unwrap();
+        assert_eq!(renders(&sandbox), 1);
+        // The same bytes and size, with a later modification time.
+        fs::write(&font, crate::cmap::tests::sample()).unwrap();
+        touch_later(&font);
+        assert!(family_name_in(&names, &sofel, id, 24).unwrap().is_some());
+        assert_eq!(renders(&sandbox), 2);
+    }
+
+    #[test]
+    fn adr0220_i1_a_full_cache_is_emptied_and_draws_the_same_image() {
+        let sandbox = testdir::fresh("ktav-family-name-limit");
+        let sofel = counting_sofel(&sandbox);
+        let id = "catalog:adr0220-i1-limit";
+        drawable_sample(&sandbox, id);
+        let names = empty_family_names();
+        let image = family_name_in(&names, &sofel, id, 24).unwrap();
+        {
+            let mut known = names.lock().unwrap();
+            known.0.clear();
+            for n in 0..FAMILY_NAME_LIMIT {
+                let file = PathBuf::from(format!("/x/{n}.ttf"));
+                let key = (file, 0, 1, SystemTime::UNIX_EPOCH, "F".to_owned(), 24);
+                known.0.insert(key, None);
+            }
+        }
+        assert_eq!(family_name_in(&names, &sofel, id, 24).unwrap(), image);
+        assert_eq!(names.lock().unwrap().0.len(), 1);
+        assert_eq!(renders(&sandbox), 2);
+    }
+
+    fn shows(sandbox: &Path) -> usize {
+        fs::read_to_string(sandbox.join("shows.log")).map_or(0, |log| log.lines().count())
+    }
+
+    #[test]
+    fn adr0220_i3_remembered_specimens_skip_show_only_while_size_time_and_epoch_hold() {
+        let sandbox = testdir::fresh("ktav-specimen-remembered");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let digest = "c".repeat(64);
+        let id = format!("catalog:{digest}");
+        let ktav = specimen_ktav(&sandbox, &digest);
+
+        let first = specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!((shows(&sandbox), copies(&sandbox)), (1, 1));
+        assert_eq!(specimen(&shared, &ktav, &id).unwrap().path, first.path);
+        assert_eq!(shows(&sandbox), 1, "a remembered specimen skips ktav show");
+
+        // A changed size goes back to the check, which extracts the edition again.
+        fs::write(&first.path, b"broken").unwrap();
+        specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!((shows(&sandbox), copies(&sandbox)), (2, 2));
+        specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!(shows(&sandbox), 2);
+
+        // A changed modification time goes back to the check, which keeps the file.
+        touch_later(Path::new(&first.path));
+        specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!((shows(&sandbox), copies(&sandbox)), (3, 2));
+
+        // A new epoch goes back to the check, even with the file unchanged.
+        *CACHE_EPOCH
+            .lock()
+            .unwrap()
+            .entry(shared.clone())
+            .or_default() += 1;
+        specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!((shows(&sandbox), copies(&sandbox)), (4, 2));
+
+        // After clearing the cache, the remembered specimen is not returned.
+        clear_specimen_cache(&shared, &ktav).unwrap();
+        let fetched = specimen(&shared, &ktav, &id).unwrap();
+        assert_eq!((shows(&sandbox), copies(&sandbox)), (5, 3));
+        assert_eq!(fs::read(&fetched.path).unwrap(), b"font bytes");
     }
 
     #[test]

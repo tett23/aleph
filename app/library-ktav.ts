@@ -41,10 +41,12 @@ const acquiredIcons: [Acquired, string, string][] = [
   ["specimen", "見本取得済み", svg('<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>')],
 ];
 
+const acquiredMarkup = (font: KtavFontEntry) => acquiredIcons.filter(([state]) => font.acquired?.includes(state))
+  .map(([, label, image]) => `<span class="ktav-acquired" role="img" aria-label="${label}" title="${label}">${image}</span>`).join("");
+
 export function fontRowMarkup(font: KtavFontEntry, index: number, selected: boolean, searchView: boolean) {
   const unavailable = font.available === false;
-  const icons = acquiredIcons.filter(([state]) => font.acquired?.includes(state))
-    .map(([, label, image]) => `<span class="ktav-acquired" role="img" aria-label="${label}" title="${label}">${image}</span>`).join("");
+  const icons = acquiredMarkup(font);
   const origin = searchView ? `<span>${font.origin ? esc(originLabels[font.origin] ?? "不明") : "不明"}</span>` : "";
   return `<button type="button" class="ktav-font-row${unavailable ? " ktav-font-row-unavailable" : ""}" data-ktav-font="${index}"${unavailable ? " disabled" : ""} aria-pressed="${selected}">
         <strong class="ktav-family"${font.drawable && !unavailable ? " data-ktav-drawable" : ""}><span data-ktav-family-text>${esc(font.family)}</span>${icons ? `<span class="ktav-acquired-icons">${icons}</span>` : ""}</strong><span>${esc(font.style)}${unavailable ? '<small class="ktav-unavailable-reason">フォントのファイルを読めません</small>' : ""}</span><span>${esc(ktavLicenseText(font))}</span>${origin}</button>`;
@@ -100,6 +102,27 @@ export function createCatalogSpecimenLoader(fetch: (id: string) => Promise<Speci
       }
     },
   };
+}
+
+// Whether selecting a row reads its specimen without the 見本をダウンロード button: an
+// imported font, or a catalog edition already fetched or added (ADR 0220 I2).
+export const opensSpecimen = (font: KtavFontEntry): boolean => font.origin === "import"
+  || (font.origin === "catalog" && !!font.acquired?.some(state => state === "specimen" || state === "added"));
+
+// What selecting a row does with the specimen: `load` comes from a style switch on a
+// shown specimen, `changed` from another row, and `failed` from the last attempt.
+export function selectionStep(font: KtavFontEntry | undefined, {changed, load, failed}: {changed: boolean; load: boolean; failed: boolean}): "load" | "reset" | "render" {
+  if (font && (opensSpecimen(font) || load) && (changed || failed)) return "load";
+  return changed ? "reset" : "render";
+}
+
+// The acquisition states of a catalog row after a fetched specimen or an addition,
+// without searching again (ADR 0220). A fetch of an added edition uses the added copy,
+// so it does not make the row 見本取得済み.
+export function acquiredAfter(acquired: Acquired[] | undefined, event: "specimen" | "added"): Acquired[] {
+  const states = new Set(acquired ?? []);
+  if (event === "added" || !states.has("added")) states.add(event);
+  return acquiredIcons.map(([state]) => state).filter(state => states.has(state));
 }
 
 // ADR 0169: styles from the real faces of the selected family. ADR 0198: a style
@@ -266,7 +289,23 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   });
   let typesOpen = false;
   const redraw = debounceRedraw(() => renderer?.draw(sampleText, "en", true), catalogSampleDelayMs);
-  const specimen = createCatalogSpecimenLoader(actions.specimen, next => {
+  // ADR 0220: a fetched specimen or an added edition marks its rows and redraws their
+  // icons, without searching again; the drawn family name stays as it is.
+  function markAcquired(id: string, event: "specimen" | "added") {
+    for (const [index, font] of fonts.entries()) {
+      if (font.id !== id || font.origin !== "catalog") continue;
+      font.acquired = acquiredAfter(font.acquired, event);
+      const name = rows.querySelector<HTMLElement>(`[data-ktav-font="${index}"] .ktav-family`);
+      if (!name) continue;
+      name.querySelector(".ktav-acquired-icons")?.remove();
+      name.insertAdjacentHTML("beforeend", `<span class="ktav-acquired-icons">${acquiredMarkup(font)}</span>`);
+    }
+  }
+  const specimen = createCatalogSpecimenLoader(async id => {
+    const result = await actions.specimen(id);
+    if (active) markAcquired(id, "specimen");
+    return result;
+  }, next => {
     if (!active) return;
     if (next.kind === "ready") void types.load(next.path, next.face);
     else types.reset();
@@ -281,9 +320,9 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   function select(font: KtavFontEntry | undefined, load = false) {
     const changed = selected?.id !== font?.id || selected?.origin !== font?.origin;
     selected = font;
-    if (font && (font.origin === "import" || load) && (changed || specimen.state().kind === "failed")) {
-      void specimen.load(font.id);
-    } else if (changed) specimen.reset();
+    const step = selectionStep(font, {changed, load, failed: specimen.state().kind === "failed"});
+    if (step === "load" && font) void specimen.load(font.id);
+    else if (step === "reset") specimen.reset();
     else renderDetail();
   }
 
@@ -302,10 +341,12 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       <div class="resource-library-sample" data-ktav-preview tabindex="0"></div>
     </div>`;
     const busy = frame.kind === "busy";
+    // ADR 0220: the button only for an edition neither fetched nor added, or after a failure.
+    const fetching = catalogFont && !opensSpecimen(font);
     return `<div class="ktav-catalog-specimen">
-      ${catalogFont ? `<button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>` : ""}
+      ${catalogFont && (fetching || frame.kind === "failed") ? `<button type="button" data-ktav-specimen ${busy ? "disabled" : ""}>見本をダウンロード</button>` : ""}
       ${styleMarkup(font)}
-      ${busy ? `<p role="status">${catalogFont ? "見本を取得しています…" : "見本を読み込んでいます…"}</p>` : ""}
+      ${busy ? `<p role="status">${fetching ? "見本を取得しています…" : "見本を読み込んでいます…"}</p>` : ""}
       ${frame.kind === "failed" ? `<p role="status">${esc(frame.message)}</p>` : ""}
     </div>`;
   }
@@ -501,7 +542,10 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
         const result = await actions.add(id);
         if (!active) return;
         installed = {id, path: result.font};
-        if (selected?.id === id) renderDetail();
+        markAcquired(id, "added");
+        // The added row shows no download button, so it reads its specimen (ADR 0220).
+        if (selected?.id === id && specimen.state().kind === "idle") void specimen.load(id);
+        else if (selected?.id === id) renderDetail();
         if (request === lookupSequence) {
           status.textContent = `${family} をライセンス文書と一緒に共有アセットへ追加しました。`;
         }

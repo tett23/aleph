@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
   bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, createSpecimenCacheControl, drawFamilyNames, familyStyles, formatCacheSize, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
-  ktavLicenseText, ktavSearch, type KtavFontEntry,
+  acquiredAfter, ktavLicenseText, ktavSearch, opensSpecimen, selectionStep, type KtavFontEntry,
 } from "./library-ktav.ts";
 
 test("ADR 0154 I3: only font files enter the managed import route, and unknown license stays visible", () => {
@@ -217,4 +217,79 @@ test("ADR 0166 I3, I4: the first specimen and clearing do not wait, and a stale 
   assert.equal(frames.at(-1), "empty", "clearing does not wait");
   t.mock.timers.tick(1000);
   assert.deepEqual([...pending.keys()], ["first"]);
+});
+
+// A row selection driven through the specimen loader, as mountKtavCatalog drives it.
+function specimenSelection() {
+  const fetched: string[] = [];
+  const loader = createCatalogSpecimenLoader(async id => { fetched.push(id); return {path:`/${id}.ttf`, face:0}; }, () => {});
+  let selected: KtavFontEntry | undefined;
+  return {
+    fetched,
+    loader,
+    async select(font: KtavFontEntry, load = false) {
+      const changed = selected?.id !== font.id;
+      selected = font;
+      const step = selectionStep(font, {changed, load, failed: loader.state().kind === "failed"});
+      if (step === "load") await loader.load(font.id);
+      else if (step === "reset") loader.reset();
+    },
+  };
+}
+
+const catalogRow = (id: string, acquired: KtavFontEntry["acquired"]): KtavFontEntry =>
+  ({id, family:"F", style:"Regular", origin:"catalog", acquired});
+
+test("ADR 0220 I2: catalog rows with a specimen or an addition read the specimen on selection", async () => {
+  const cases: [KtavFontEntry["acquired"], boolean][] = [
+    [["specimen"], true], [["added"], true], [["installed", "added"], true],
+    [[], false], [["installed"], false], [undefined, false],
+  ];
+  for (const [acquired, expected] of cases) {
+    const selection = specimenSelection();
+    await selection.select(catalogRow("row", acquired));
+    assert.deepEqual(selection.fetched, expected ? ["row"] : [], JSON.stringify(acquired));
+    assert.equal(opensSpecimen(catalogRow("row", acquired)), expected);
+  }
+  assert.equal(opensSpecimen({id:"import-x", family:"F", style:"Regular", origin:"import"}), true);
+  assert.equal(opensSpecimen({id:"system:x", family:"F", style:"Regular", origin:"system", acquired:["installed"]}), false);
+});
+
+test("ADR 0220 I2: a downloaded or added row reads its specimen when selected again", async () => {
+  const selection = specimenSelection();
+  const first = catalogRow("first", []);
+  const other = catalogRow("other", []);
+  await selection.select(first);
+  assert.deepEqual(selection.fetched, []);
+  // The 見本をダウンロード button.
+  await selection.loader.load(first.id);
+  first.acquired = acquiredAfter(first.acquired, "specimen");
+  assert.deepEqual(first.acquired, ["specimen"]);
+  await selection.select(other);
+  await selection.select(first);
+  assert.deepEqual(selection.fetched, ["first", "first"]);
+
+  other.acquired = acquiredAfter(other.acquired, "added");
+  assert.deepEqual(other.acquired, ["added"]);
+  await selection.select(other);
+  assert.deepEqual(selection.fetched, ["first", "first", "other"]);
+});
+
+test("ADR 0220 I2: states are added once, and a specimen of an added edition stays added", () => {
+  assert.deepEqual(acquiredAfter(["installed"], "specimen"), ["installed", "specimen"]);
+  assert.deepEqual(acquiredAfter(["specimen"], "specimen"), ["specimen"]);
+  assert.deepEqual(acquiredAfter(["added"], "specimen"), ["added"]);
+  assert.deepEqual(acquiredAfter(["specimen"], "added"), ["added", "specimen"]);
+  assert.deepEqual(acquiredAfter(["added"], "added"), ["added"]);
+  assert.deepEqual(acquiredAfter(undefined, "added"), ["added"]);
+});
+
+test("ADR 0220 I2: a style switch on a shown specimen still fetches an unacquired face", async () => {
+  const selection = specimenSelection();
+  await selection.select(catalogRow("shown", ["specimen"]));
+  await selection.select(catalogRow("bold", []), true);
+  assert.deepEqual(selection.fetched, ["shown", "bold"]);
+  // Selecting the unacquired face again without a style switch keeps what is shown.
+  await selection.select(catalogRow("bold", []));
+  assert.deepEqual(selection.fetched, ["shown", "bold"]);
 });
