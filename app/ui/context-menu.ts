@@ -103,7 +103,8 @@ export const installContextMenus = () => {
     const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
     const selected = range && !selection?.isCollapsed && range.intersectsNode(target) ? selection?.toString() ?? "" : "";
     const scope = target.closest(".as-ans, .preview-tab, .bottom-panel");
-    const whole = scope?.querySelector<HTMLButtonElement>("button[data-copy-answer],button[data-copy-preview],button[data-copy-problems]");
+    // 「応答をコピー」 is a span so that its text can be selected (docs/adr/0124); it is never disabled
+    const whole = scope?.querySelector<HTMLButtonElement>("[data-copy-answer],button[data-copy-preview],button[data-copy-problems]");
     const actions = textMenu({ selected, current: () => target.isConnected });
     if (whole && !whole.disabled) actions.push({
       label: whole.textContent ?? "表示内容をコピー",
