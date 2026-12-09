@@ -1,6 +1,6 @@
 # ADR 0183: 変換中、スクロールの始まり、打鍵の後に、エディタの表示を揺らさない
 
-Status: accepted
+Status: superseded [{"part":"打鍵の後の印","by":["docs/adr/0218-keep-glyph-styles-while-composing-and-editing-tokens.md"],"kind":"supplement"}]
 
 ## 文脈
 
