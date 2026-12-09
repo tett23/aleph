@@ -1,5 +1,6 @@
 // The experiment of checking with panini (docs/adr/0223): the settings' section
-// 「実験的な機能」 (the toggle, panini's path, a note) and the editors' runs of
+// 「panini」 of the group 「実験的な機能」 (the toggle, panini's path, a note;
+// docs/adr/0225) and the editors' runs of
 // panini_lint at the times of the writing checks. The rules are in panini.ts.
 import { api } from "./api.ts";
 import { adopt } from "./config.ts";
@@ -7,9 +8,8 @@ import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { resetEnabled } from "./golem-reload.ts";
 import { createPanini } from "./panini.ts";
-import { item, toggle } from "./ui/settings.ts";
-
-const NOTE = "実験的な機能で、将来のリリースで変えるか廃止する場合があります。";
+import { item, toggle } from "./ui/item.ts";
+import { EXPERIMENTAL_GROUP, EXPERIMENTAL_NOTE } from "./ui/settings-nav.ts";
 
 export const mountPanini = (ctx: Ctx) => {
   // the last failure's text, shown in the section until a run succeeds
@@ -48,8 +48,8 @@ export const mountPanini = (ctx: Ctx) => {
 
   ctx.settings.push({
     id: "experimental",
-    label: "実験的な機能",
-    group: "オプション",
+    label: "panini",
+    group: EXPERIMENTAL_GROUP,
     render: (c) =>
       item(
         "panini で文章を検査する",
@@ -57,7 +57,7 @@ export const mountPanini = (ctx: Ctx) => {
         toggle("experimentalPanini", c.config.experimentalPanini),
       ) +
       item("panini のバイナリ", "空なら、~/.local/bin、Homebrew、ログインシェルの PATH の順に探す", pathRow(c.config.paniniPath)) +
-      `<div class="warn-note">${esc(NOTE)}</div>`,
+      `<div class="warn-note">${esc(EXPERIMENTAL_NOTE)}</div>`,
     mount: (el) => {
       section = el;
     },

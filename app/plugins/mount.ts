@@ -16,6 +16,7 @@ import { item, toggle } from "../ui/settings.ts";
 import { createApprovalPrompts, showApprovalDialog } from "./approval-dialog.ts";
 import { API_VERSION, createHost, type Current, type LoadResult } from "./host.ts";
 import { spawnPanel, spawnPlugin } from "./sandbox.ts";
+import { pluginsSection } from "./section.ts";
 
 const KIND_NAMES: Record<Contribution["kind"], string> = { status: "ステータスバー", "context-menu": "右クリックのメニュー", "file-tree": "ファイルツリー", panel: "下部パネル" };
 const plain = (name: string) => name.replace(/\.js$/, "");
@@ -174,10 +175,7 @@ export const mountPlugins = async (ctx: Ctx) => {
       set ? `<button type="button" class="btn" data-plg-app-forget="${esc(name)}" data-plg-ext="${esc(extension)}">外す</button>` : ""}`;
   }).join("");
 
-  ctx.settings.push({
-    id: "plugins",
-    label: "Aleph プラグイン",
-    group: "オプション",
+  ctx.settings.push(pluginsSection({
     // added and removed through native dialogs Rust opens (docs/adr/0042)
     render: () =>
       item(
@@ -248,7 +246,7 @@ export const mountPlugins = async (ctx: Ctx) => {
       await load().catch(fail);
       return true;
     },
-  });
+  }));
 
   void listen("aleph:library-plugin-status-request", publishLibraryStatus).catch(fail);
   void listen<string>("plugin-approval-revoked", ({ payload }) => host.clearStatus(payload)).catch(fail);
