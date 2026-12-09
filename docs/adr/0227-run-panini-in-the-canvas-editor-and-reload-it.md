@@ -1,6 +1,6 @@
 # ADR 0227: Canvas エディタでも panini で検査し、panini の行に「再読み込み」を置く
 
-Status: superseded-pending [{"part":"実装すること の シートの検査","by":["docs/adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md"],"kind":"supplement"}]
+Status: superseded [{"part":"実装すること の シートの検査","by":["docs/adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md"],"kind":"supplement"}]
 
 ## 文脈
 
