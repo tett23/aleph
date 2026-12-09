@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createNotifications, HISTORY_MAX, MAX_SHOWN, TIMEOUT } from "./notify.ts";
+import { createNotifications, HISTORY_MAX, MAX_SHOWN, TIMEOUT, type NotificationEvent } from "./notify.ts";
 
 // a clock the tests move by hand
 const fakeClock = () => {
@@ -293,7 +293,8 @@ test("ADR 0106 I4: dismissal acknowledges only a user-closed sticky notice", () 
 test("ADR 0106 I4: history eviction and clearing preserve unseen counts and error levels", () => {
   const n = createNotifications(fakeClock().clock);
   n.notify({ message: "evicted error", level: "error" });
-  for (let i = 0; i < HISTORY_MAX; i++) n.notify({ message: "timed" });
+  // distinct texts, so they do not stack (docs/adr/0224)
+  for (let i = 0; i < HISTORY_MAX; i++) n.notify({ message: `timed ${i}` });
   assert.equal(n.history().some((note) => note.message === "evicted error"), false);
   n.clearHistory();
   const h = n.notify({ message: "sticky", sticky: true });
@@ -380,4 +381,159 @@ test("ADR 0208 I3: events with a level not one of the three, or an id not a non-
   n.receive(event);
   assert.deepEqual(n.history().map((x) => [x.message, x.level]), [["m", "error"]]);
   assert.deepEqual(n.unseen(), { count: 1, error: true });
+});
+
+// ADR 0224: the same notification stacks, and the notifications on the screen close together
+type Model = ReturnType<typeof createNotifications>;
+const forwarded = (c = fakeClock()) => {
+  const sent: NotificationEvent[] = [];
+  const n = createNotifications(c.clock, { origin: "page:1", send: (e) => void sent.push(e) });
+  return { n, sent, c };
+};
+const rows = (n: Model) => n.history().map((x) => [x.message, x.level, x.repeats, x.live, x.actions.length]);
+
+test("ADR 0224 I1, I2: with nothing on the screen, dismissing all changes nothing", () => {
+  const { n, sent, c } = forwarded();
+  n.notify({ message: "timed" });
+  n.notify({ message: "sticky", sticky: true }).dismiss();
+  c.advance(TIMEOUT);
+  const before = { rows: rows(n), unseen: n.unseen(), sent: sent.length };
+  n.dismissAllByUser();
+  assert.deepEqual({ rows: rows(n), unseen: n.unseen(), sent: sent.length }, before);
+  assert.deepEqual(n.shown(), { notes: [], more: 0 });
+});
+
+test("ADR 0224 I1, I2: dismissing all equals dismissing each one on the screen, oldest first", () => {
+  const build = () => {
+    const f = forwarded();
+    const { n } = f;
+    n.notify({ message: "closed before", sticky: true }).dismiss();
+    n.notify({ message: "timed info" });
+    n.notify({ message: "sticky error", level: "error", sticky: true });
+    n.notify({ message: "bar", sticky: true, key: "bar", progress: { value: 0.5, text: "1/2" } });
+    for (let i = 0; i < 3; i++) n.notify({ message: `group ${i}`, level: "warning", sticky: true, key: "group" });
+    return f;
+  };
+  const all = build();
+  const each = build();
+  const ids = each.n.shown().notes.map((x) => x.id);
+  assert.equal(ids.length, 4);
+  all.n.dismissAllByUser();
+  for (const id of ids) each.n.dismissByUser(id);
+  assert.deepEqual(all.n.shown(), { notes: [], more: 0 });
+  assert.deepEqual(rows(all.n), rows(each.n));
+  assert.deepEqual(all.n.unseen(), each.n.unseen());
+  assert.deepEqual(all.sent, each.sent);
+  // only the sticky ones are acknowledged: the timed info and the one closed before stay unseen
+  assert.deepEqual(all.n.unseen(), { count: 2, error: false });
+});
+
+test("ADR 0224 I3: dismissing all runs no button", () => {
+  const n = createNotifications(fakeClock().clock);
+  let ran = 0;
+  n.notify({ message: "a", sticky: true, actions: [{ label: "retry", run: () => ran++ }] });
+  n.notify({ message: "b", sticky: true, actions: [{ label: "keep", run: () => ran++, keep: true }] });
+  n.dismissAllByUser();
+  assert.equal(ran, 0);
+  assert.deepEqual(n.shown().notes, []);
+  assert.ok(n.history().every((x) => x.actions.length === 0));
+});
+
+test("ADR 0224 I1, I5: dismissing all closes those hidden behind the count, and later ones show four at most", () => {
+  const n = createNotifications(fakeClock().clock);
+  for (let i = 0; i < MAX_SHOWN + 1; i++) n.notify({ message: `s${i}`, sticky: true });
+  assert.equal(n.shown().more, 1);
+  n.dismissAllByUser();
+  assert.deepEqual(n.shown(), { notes: [], more: 0 });
+  for (let i = 0; i < MAX_SHOWN + 1; i++) n.notify({ message: `t${i}`, sticky: true });
+  n.expand(true);
+  assert.equal(n.shown().notes.length, MAX_SHOWN + 1);
+  n.dismissAllByUser();
+  for (let i = 0; i < MAX_SHOWN + 1; i++) n.notify({ message: `u${i}`, sticky: true });
+  assert.deepEqual([n.shown().notes.length, n.shown().more], [MAX_SHOWN, 1]);
+});
+
+test("ADR 0224 I2: dismissing all in a window not the main one sends the acknowledgments to the main one", () => {
+  const { n, sent } = forwarded();
+  const a = n.notify({ message: "a", level: "error", sticky: true });
+  n.notify({ message: "b" });
+  const main = createNotifications(fakeClock().clock);
+  for (const e of sent) main.receive(e);
+  assert.equal(main.unseen().count, 2);
+  sent.length = 0;
+  n.dismissAllByUser();
+  assert.deepEqual(sent, [{ type: "acknowledged", origin: "page:1", ids: [a.id] }]);
+  for (const e of sent) main.receive(e);
+  assert.deepEqual(main.unseen(), { count: 1, error: false });
+});
+
+test("ADR 0224 I6: the same sticky error given three times is one notification of three, all acknowledged by ×", () => {
+  const n = createNotifications(fakeClock().clock);
+  const message = "移動後の参照の更新を計画できませんでした";
+  for (let i = 0; i < 3; i++) n.notify({ message, level: "error", sticky: true });
+  assert.deepEqual(n.shown().notes.map((x) => [x.message, x.repeats]), [[message, 3]]);
+  assert.deepEqual(n.history().map((x) => x.repeats), [3]);
+  assert.deepEqual(n.unseen(), { count: 3, error: true });
+  n.dismissByUser(n.shown().notes[0].id);
+  assert.deepEqual(n.unseen(), { count: 0, error: false });
+});
+
+test("ADR 0224 I6: the same timed notification given twice four seconds apart is one, gone five seconds after the second", () => {
+  const c = fakeClock();
+  const n = createNotifications(c.clock);
+  n.notify({ message: "saved" });
+  c.advance(4000);
+  n.notify({ message: "saved" });
+  assert.deepEqual(n.shown().notes.map((x) => x.repeats), [2]);
+  c.advance(TIMEOUT - 1);
+  assert.equal(n.shown().notes.length, 1);
+  c.advance(1);
+  assert.equal(n.shown().notes.length, 0);
+});
+
+test("ADR 0224 I6: the same notification given twice in a window not the main one is one row of two in the main one", () => {
+  const { n, sent } = forwarded();
+  n.notify({ message: "page failed", level: "error", sticky: true });
+  n.notify({ message: "page failed", level: "error", sticky: true });
+  assert.equal(n.shown().notes.length, 1);
+  const main = createNotifications(fakeClock().clock);
+  main.notify({ message: "page failed", level: "error", sticky: true });
+  for (const e of sent) main.receive(e);
+  assert.deepEqual(main.history().map((x) => [x.message, x.repeats]), [["page failed", 2], ["page failed", 1]]);
+  assert.equal(main.shown().notes.length, 1);
+});
+
+test("ADR 0224 I7: notifications that differ, or carry buttons, a key, silent or record, do not stack", () => {
+  const actions = [{ label: "retry", run() {} }];
+  const cases: [string, (n: Model) => void, number][] = [
+    ["levels", (n) => (n.notify({ message: "x", sticky: true }), n.notify({ message: "x", level: "error", sticky: true })), 2],
+    ["one character", (n) => (n.notify({ message: "abc", sticky: true }), n.notify({ message: "abd", sticky: true })), 2],
+    ["buttons", (n) => (n.notify({ message: "x", sticky: true, actions }), n.notify({ message: "x", sticky: true, actions })), 2],
+    ["a key", (n) => (n.notify({ message: "x", sticky: true, key: "a" }), n.notify({ message: "x", sticky: true })), 2],
+    ["sticky and timed", (n) => (n.notify({ message: "x", sticky: true }), n.notify({ message: "x" })), 2],
+    ["silent", (n) => (n.notify({ message: "x", sticky: true }), n.notify({ message: "x", sticky: true, silent: true })), 1],
+    ["record", (n) => (n.notify({ message: "x", sticky: true }), n.record({ message: "x" })), 1],
+  ];
+  for (const [name, give, shown] of cases) {
+    const n = createNotifications(fakeClock().clock);
+    give(n);
+    assert.equal(n.shown().notes.length, shown, name);
+    assert.equal(n.history().length, 2, name);
+    assert.ok(n.history().every((x) => x.repeats === 1), name);
+  }
+});
+
+test("ADR 0224 I9: after the stacked notification is closed or timed out, the same one starts again at one", () => {
+  const c = fakeClock();
+  const n = createNotifications(c.clock);
+  for (let i = 0; i < 3; i++) n.notify({ message: "e", level: "error", sticky: true });
+  n.dismissByUser(n.shown().notes[0].id);
+  n.notify({ message: "e", level: "error", sticky: true });
+  assert.deepEqual(n.shown().notes.map((x) => x.repeats), [1]);
+  assert.deepEqual(n.history().map((x) => x.repeats), [1, 3]);
+  n.notify({ message: "t" });
+  n.notify({ message: "t" });
+  c.advance(TIMEOUT);
+  n.notify({ message: "t" });
+  assert.deepEqual(n.history().filter((x) => x.message === "t").map((x) => [x.repeats, x.live]), [[1, true], [2, false]]);
 });

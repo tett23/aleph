@@ -424,7 +424,7 @@ table.grid td:has(.chips) .cell { height: auto; font-size: 11px; color: var(--fa
 .toasts.scroll { pointer-events: auto; }
 .toasts > * { flex-shrink: 0; }
 .toasts > * { pointer-events: auto; }
-.toasts .nt { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); padding: 10px 10px 10px 12px; display: grid; grid-template-columns: 18px 1fr 16px; gap: 4px 8px; font-size: 12.5px; color: var(--text); }
+.toasts .nt { position: relative; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); padding: 10px 10px 10px 12px; display: grid; grid-template-columns: 18px 1fr 16px; gap: 4px 8px; font-size: 12.5px; color: var(--text); }
 .toasts .nt .ic { padding-top: 1px; display: flex; }
 .toasts .nt .msg { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; line-height: 1.5; }
 /* a long text: six lines folded, or open and scrolled inside so the notification stays within the stack (docs/adr/0111) */
@@ -440,6 +440,13 @@ table.grid td:has(.chips) .cell { height: auto; font-size: 11px; color: var(--fa
 .toasts .nt .btns { grid-column: 2 / 4; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .toasts .nt .btns .btn { font-size: 12px; padding: 2px 10px; }
 .toasts .more { align-self: flex-end; font-size: 12px; color: var(--text-2); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 10px; cursor: default; }
+/* the row at the top of the stack, kept there while the stack scrolls (docs/adr/0224) */
+.toasts > .toasts-head { position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end; gap: 6px; pointer-events: none; }
+.toasts > .toasts-head > * { pointer-events: auto; }
+/* a notification given more than once: edges under it and its count (docs/adr/0224) */
+.toasts .nt .edge { position: absolute; z-index: -1; left: 6px; right: 6px; bottom: -4px; height: 12px; background: var(--bg); border: 1px solid var(--border); border-top: none; border-radius: 0 0 8px 8px; }
+.toasts .nt .edge + .edge { left: 12px; right: 12px; bottom: -8px; }
+.toasts .nt .count { position: absolute; top: -8px; right: 30px; font-size: 11px; line-height: 16px; padding: 0 6px; color: var(--text-2); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-variant-numeric: tabular-nums; }
 .lv-info > .ic, .nr.lv-info > svg { color: #3d7fd6; }
 .lv-warning > .ic, .nr.lv-warning > svg { color: var(--mod); }
 .lv-error > .ic, .nr.lv-error > svg { color: var(--del); }
