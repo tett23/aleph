@@ -80,6 +80,12 @@ input.field:focus, textarea.field:focus { border-color: var(--text-2); }
 /* ribbon */
 .ribbon { width: 44px; background: var(--bg-2); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; padding: calc(var(--window-buttons-bottom) + 8px) 0 10px; gap: 4px; }
 .ribbon .grow { flex: 1; }
+/* the window buttons' band (docs/adr/0221): from the top to --window-buttons-bottom + 4px, the ribbon takes the
+   background of what is right of it and draws no right border; right: -1px covers the border, and the clicks and
+   the drag region stay with the ribbon */
+.ribbon { position: relative; }
+.ribbon::after { content: ""; position: absolute; top: 0; left: 0; right: -1px; height: calc(var(--window-buttons-bottom) + 4px); background: var(--bg); pointer-events: none; }
+.ribbon:has(~ .sidebar:not(.hidden))::after { background: var(--lib); }
 /* the ribbon's three states (docs/adr/0098): enabled items in the text's color whether selected or not; the
    selected one adds a colorless background and a bar at the ribbon's edge; only a disabled one is faint, without the hover */
 .ribbon .iconbtn { border: 0; padding: 0; background: transparent; color: var(--text); }
@@ -156,6 +162,7 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .sidebar.hidden + .center .toolbar { padding-left: calc(var(--window-buttons-end) + 8px - 45px); }
 /* in fullscreen there are no window buttons (docs/adr/0188) */
 :root.fullscreen .ribbon { padding-top: 10px; }
+:root.fullscreen .ribbon::after { display: none; }
 :root.fullscreen .sidebar.hidden + .center .toolbar { padding-left: 10px; }
 .toolbar .title { flex: 1; text-align: center; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar .title small { color: var(--faint); margin-left: 6px; }
