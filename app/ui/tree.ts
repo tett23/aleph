@@ -415,6 +415,49 @@ const initializeProject = async (ctx: Ctx, root: string) => {
   }
 };
 
+/**
+ * A Golem project made by golem new in a folder: the root from the button, a folder from its menu
+ * (docs/adr/0004, docs/adr/0217). A failing exit and a refused call give the same sticky error.
+ */
+const newProjectIn = async (ctx: Ctx, dir: string) => {
+  const s = ctx.store.get();
+  const ws = s.workspace;
+  const name = ws && (await ask("新しいプロジェクトの名前（golem new）"));
+  if (!ws || !name || ctx.store.get().workspace !== ws) return;
+  if (dir === s.templateWorkspace && (!createdPath(dir, name, null) || name.startsWith(".aleph-template-"))) {
+    return toast("プロジェクトのフォルダ名を一つ指定してください");
+  }
+  // a name like an option is not passed to golem (docs/adr/0048)
+  if (name.startsWith("-")) return toast("「-」で始まる名前のプロジェクトは作れません");
+  const failed = (cause: unknown) => void ctx.notify({
+    message: withCause(`golem new でプロジェクト ${name} を作れませんでした。golem の出力を確かめてから、もう一度作ってください`, cause),
+    level: "error",
+    sticky: true,
+  });
+  let out: Awaited<ReturnType<typeof golem>>;
+  try {
+    // fonts come from the shared library, never from golem's download (docs/adr/0004, docs/adr/0014)
+    out = await golem(ctx, dir, ["new", name, "--no-fonts"]);
+  } catch (error) {
+    // Rust refuses a name that is not one folder name (docs/adr/0048)
+    return failed(error);
+  }
+  if (out.code !== 0) return failed(out.stderr || out.stdout);
+  const project = `${dir}/${name}`;
+  await prepareProjectFonts(ctx, project);
+  await reloadTree(ctx);
+  if (dir !== ws) ctx.store.dispatch({ type: "expand", path: dir, on: true });
+  ctx.store.dispatch({ type: "expand", path: project, on: true });
+  return ctx.open([`${project}/chapters/01.gm`]);
+};
+
+/** A folder of the open workspace, below its root, that is neither a project nor inside one (docs/adr/0217 I1). */
+const takesNewProject = (ctx: Ctx, dir: string) => {
+  const { workspace, templateWorkspace } = ctx.store.get();
+  return !!workspace && workspace !== templateWorkspace && dir.startsWith(workspace + "/")
+    && !ctx.projects.includes(dir) && projectOf(dir, ctx.projects) === null;
+};
+
 /** The workspace menu is also available when the root has no tree row. */
 export const workspaceProjectItem = (ctx: Ctx, root: string | null): MenuItem | null =>
   root && root === ctx.store.get().workspace && root !== ctx.store.get().templateWorkspace
@@ -448,23 +491,9 @@ export const runTreeAct = async (ctx: Ctx, act: string) => {
       await reloadTree(ctx);
       return ctx.store.dispatch({ type: "expand", path: dir, on: true });
     }
-    case "new-project": {
-      const ws = s.workspace;
-      const name = ws && (await ask("新しいプロジェクトの名前（golem new）"));
-      if (!ws || !name || ctx.store.get().workspace !== ws) return;
-      if (ws === s.templateWorkspace && (!createdPath(ws, name, null) || name.startsWith(".aleph-template-"))) {
-        return toast("プロジェクトのフォルダ名を一つ指定してください");
-      }
-      // a name like an option is not passed to golem (docs/adr/0048)
-      if (name.startsWith("-")) return toast("「-」で始まる名前のプロジェクトは作れません");
-      // fonts come from the shared library, never from golem's download (docs/adr/0004, docs/adr/0014)
-      const out = await golem(ctx, ws, ["new", name, "--no-fonts"]);
-      if (out.code !== 0) return void notifyError(withCause(`golem new でプロジェクト ${name} を作れませんでした。golem の出力を確かめてから、もう一度作ってください`, out.stderr || out.stdout));
-      await prepareProjectFonts(ctx, `${ws}/${name}`);
-      await reloadTree(ctx);
-      ctx.store.dispatch({ type: "expand", path: `${ws}/${name}`, on: true });
-      return ctx.open([`${ws}/${name}/chapters/01.gm`]);
-    }
+    case "new-project":
+      // the button makes it at the root (docs/adr/0217)
+      return s.workspace ? newProjectIn(ctx, s.workspace) : undefined;
     case "new-file": {
       const project = focused(s)?.project ?? null;
       const dir = project ?? targetDir(ctx);
@@ -717,6 +746,10 @@ export const mountTree = (ctx: Ctx) => {
     ? [
         { label: "フォルダを追加", icon: icon("folder-plus", 14), run: () => void createAt(ctx, p, true) },
         { label: "シートを追加", icon: icon("square-pen", 14), run: () => void createAt(ctx, p, false) },
+        // a project in this folder (docs/adr/0217)
+        ...(takesNewProject(ctx, p)
+          ? [{ label: "このフォルダに新しいプロジェクト（golem new）…", icon: icon("book-plus", 14), run: () => newProjectIn(ctx, p) }]
+          : []),
       ]
     : []);
 
