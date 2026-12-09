@@ -99,6 +99,7 @@ Select text and press ⌘C to copy individual passages from Problems, the text p
 
 The writing checks for `.gm`, `.md`, and `.txt` skip absolute HTTP and HTTPS URLs with a host, including URLs enclosed in angle brackets.
 In `.gm`, the writing checks skip Golem number shorthand such as `##1##` and `##3:tcy##`. Prose slots are still checked.
+As an experiment, Settings → Options → “実験的な機能” (Experimental features) can also check `.gm`, `.md`, and `.txt` sheets with [panini](https://github.com/tett23/panini-lint). It is off by default and needs a `panini` executable in `~/.local/bin`, Homebrew, or your login shell’s `PATH`, or one chosen in the same section. It may change or be removed in a future release.
 
 After a manual build, click the build status to read its command and output. The success notification can reveal the project’s output folder in Finder.
 The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
@@ -188,7 +189,7 @@ Under Settings → “ツールバーとメニュー” (Toolbar and menus), you
 
 The first version is implemented: one editor for horizontal and vertical writing, golem lsp, previews of the text and the pages, saving and Git, goals and notes, the plot and its Gantt chart, the shared library, diagnostics and search, building the project, and the conversion from Markdown.
 
-Aleph plugins are **experimental** and may be removed in a future release. Each Aleph plugin runs in a sandboxed frame and uses messages to register commands, a status display, and save notifications. With API 2, a plugin can also add items to the status bar and to the right-click menus of sheets and files, and show more file extensions in the file tree. Aleph draws these items as plain text. Aleph asks before sharing sheet information with a plugin and remembers the decision until Aleph quits.
+Aleph plugins are **experimental** and may be removed in a future release. Each Aleph plugin runs in a sandboxed frame and uses messages to register commands, a status display, and save notifications. With API 2, a plugin can also add items to the status bar and to the right-click menus of sheets and files, and show more file extensions in the file tree. Aleph draws these items as plain text. A plugin can also add a tab to the bottom panel, which the plugin draws in a sandboxed frame of its own. A right-click menu item can open the chosen file in another app; you choose that app in the settings, for each plugin and extension. Aleph asks before sharing sheet information with a plugin and remembers the decision until Aleph quits.
 
 Each decision is an ADR (Architecture Decision Record) under [docs/adr/](docs/adr/), and the current behaviour is in [docs/specifications.md](docs/specifications.md). The names of the elements of the screen, such as the sidebar, the right sidebar and the bottom panel, are in [docs/glossary.md](docs/glossary.md).
 It targets macOS on Apple Silicon first.

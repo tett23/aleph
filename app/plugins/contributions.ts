@@ -4,7 +4,7 @@ import { basename } from "../path.ts";
 /** The permission IDs of docs/adr/0118; Rust's list is the source, a test keeps this and the specification equal. */
 export const PERMISSION_IDS = [
   "sheet.read", "sheet.write", "document.process", "lsp.use", "preview.render",
-  "git.read", "plot.read", "plot.write", "clipboard.write-text",
+  "git.read", "plot.read", "plot.write", "clipboard.write-text", "file.open-external",
 ] as const;
 
 export const PLACES = ["tree", "editor", "tabs"] as const;
@@ -14,7 +14,8 @@ type Common = { id: string; label: string; permissions: string[] };
 export type Contribution =
   | Common & { kind: "status"; text: string; button: boolean }
   | Common & { kind: "context-menu"; places: Place[]; extensions: string[] }
-  | Common & { kind: "file-tree"; extensions: string[] };
+  | Common & { kind: "file-tree"; extensions: string[] }
+  | Common & { kind: "panel" };
 
 const EXTENSION = /^\.[A-Za-z0-9_-]+$/;
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
@@ -28,7 +29,6 @@ const extensions = (value: unknown): string[] | string =>
 export const parseContribution = (value: unknown): { item: Contribution } | { error: string } => {
   if (!value || typeof value !== "object") return { error: "項目の登録が不正です" };
   const v = value as Record<string, unknown>;
-  if (v.kind === "panel") return { error: "下部パネルの拡張点はまだありません" };
   if (typeof v.id !== "string" || !v.id) return { error: "項目 ID が空です" };
   if (typeof v.label !== "string" || !v.label) return { error: "見出しが空です" };
   if (!strings(v.permissions)) return { error: "権限 ID の配列がありません" };
@@ -54,6 +54,8 @@ export const parseContribution = (value: unknown): { item: Contribution } | { er
     if (typeof exts === "string") return { error: exts };
     return { item: { kind: "file-tree", ...common, extensions: exts } };
   }
+  // the bottom panel: the plugin draws its own frame there, so nothing more is passed
+  if (v.kind === "panel") return { item: { kind: "panel", ...common } };
   return { error: "拡張点の種類が不正です" };
 };
 

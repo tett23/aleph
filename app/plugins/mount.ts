@@ -3,20 +3,22 @@
 // called after saves; turned on and off in the settings.
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { addCommands } from "../commands.ts";
-import { api } from "../api.ts";
+import { api, type PluginOpenApp } from "../api.ts";
 import type { Command, Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { basename } from "../path.ts";
 import { allDocs, focused, type State, shownDoc } from "../store.ts";
+import { panelTabs } from "../ui/panel-tabs.ts";
 import { placeMenus } from "../ui/place-menus.ts";
 import { setPluginTreeKinds } from "../workspace.ts";
 import { type Contribution, matchesExtension } from "./contributions.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { createApprovalPrompts, showApprovalDialog } from "./approval-dialog.ts";
 import { API_VERSION, createHost, type Current, type LoadResult } from "./host.ts";
-import { spawnPlugin } from "./sandbox.ts";
+import { spawnPanel, spawnPlugin } from "./sandbox.ts";
 
-const KIND_NAMES: Record<Contribution["kind"], string> = { status: "ステータスバー", "context-menu": "右クリックのメニュー", "file-tree": "ファイルツリー" };
+const KIND_NAMES: Record<Contribution["kind"], string> = { status: "ステータスバー", "context-menu": "右クリックのメニュー", "file-tree": "ファイルツリー", panel: "下部パネル" };
+const plain = (name: string) => name.replace(/\.js$/, "");
 
 const current = (s: State, d = focused(s)): Current => (d ? { path: d.path, kind: d.kind, text: d.text, project: d.project } : null);
 
@@ -27,26 +29,45 @@ export const mountPlugins = async (ctx: Ctx) => {
   const fail = (error: unknown) => void ctx.notify({ message: String(error), level: "error", sticky: true });
   const requesting = new Map<string, Promise<string | null>>();
   const host = createHost(ctx.toast, fail, spawnPlugin, {
-    authorize: async (channel, path) => {
-      const key = JSON.stringify([channel, path]);
+    authorize: async (channel, path, permission) => {
+      const key = JSON.stringify([channel, path, permission]);
       let request = requesting.get(key);
       if (!request) {
-        request = api.pluginSheetAccess(channel, path).finally(() => requesting.delete(key));
+        request = api.pluginSheetAccess(channel, path, permission).finally(() => requesting.delete(key));
         requesting.set(key, request);
       }
       const grant = await request;
-      return grant !== null && await api.pluginSheetUse(channel, path, grant);
+      return grant !== null && await api.pluginSheetUse(channel, path, grant, permission);
     },
     close: api.pluginSessionClose,
+    target: api.pluginOpenTarget,
+    openExternal: api.pluginOpenExternal,
   }, () => {
-    // the tree follows the extensions plugins register now (docs/adr/0119)
+    // the tree and the bottom panel follow the extensions and panels plugins register now (docs/adr/0119)
     const kinds = host.treeKinds();
     const before = [...treeKinds].join("\n");
     treeKinds = kinds;
     setPluginTreeKinds(kinds);
-    ctx.refresh(before === [...kinds].join("\n") ? ["status"] : ["status", "sidebar"]);
-  });
+    const panels = tabs().map((tab) => `${tab.key}\t${tab.label}`).join("\n");
+    const panelsChanged = panels !== panelKeys;
+    panelKeys = panels;
+    ctx.refresh([...(before === [...kinds].join("\n") ? ["status"] as const : ["status", "sidebar"] as const), ...(panelsChanged ? ["bottomPanel"] as const : [])]);
+  }, spawnPanel);
   let treeKinds = new Map<string, string>();
+  let panelKeys = "";
+  let apps: PluginOpenApp[] = [];
+  const readApps = async () => {
+    apps = await api.pluginOpenApps();
+  };
+  // the bottom panel's tabs of API 2: each draws the plugin's panel in a frame of its own (docs/adr/0119)
+  const tabs = () => host.contributions().flatMap((item) => item.kind === "panel"
+    ? [{
+      key: `plugin:${item.plugin}:${item.id}`,
+      label: `${item.label}（${plain(item.plugin)}）`,
+      open: (body: HTMLElement) => host.openPanel(item.plugin, item.id, body) ?? (() => {}),
+    }]
+    : []);
+  panelTabs.push(tabs);
   const syncPrompt = createApprovalPrompts(api.pluginApprovalPrompt, api.pluginApprovalReply,
     (prompt, answer) => showApprovalDialog(prompt, answer, fail));
   let dir = "";
@@ -87,6 +108,7 @@ export const mountPlugins = async (ctx: Ctx) => {
     if (generation !== loadGeneration) return;
     dir = folder;
     results = loaded;
+    await readApps().catch(fail);
     publishLibraryStatus();
     // the menu's items follow what is loaded now
     for (const c of mine) ctx.commands.splice(ctx.commands.indexOf(c), 1);
@@ -121,7 +143,7 @@ export const mountPlugins = async (ctx: Ctx) => {
   // right-click items of API 2, named "<label>（<plugin>）" as the commands are (docs/adr/0119)
   placeMenus.push((place, path, stillCurrent) => host.contributions().flatMap((item) =>
     item.kind === "context-menu" && item.places.includes(place) && matchesExtension(path, item.extensions)
-      ? [{ label: `${item.label}（${item.plugin.replace(/\.js$/, "")}）`, run: () => void host.choose(item.plugin, item.id, path, stillCurrent) }]
+      ? [{ label: `${item.label}（${plain(item.plugin)}）`, run: () => void host.choose(item.plugin, item.id, path, stillCurrent) }]
       : []));
   ctx.store.subscribe((s, prev) => {
     const shown = shownDoc(s);
@@ -137,8 +159,20 @@ export const mountPlugins = async (ctx: Ctx) => {
   });
 
   // the items a loaded plugin registered and the permission IDs each declares (docs/adr/0119 A2)
-  const itemsOf = (name: string) => host.contributions().filter((item) => item.plugin === name).map((item) =>
-    `<br>${esc(KIND_NAMES[item.kind])}「${esc(item.label)}」${item.kind === "status" ? "" : `（${esc(item.extensions.join(" "))}）`} · 権限 ${item.permissions.length ? item.permissions.map((p) => `<code>${esc(p)}</code>`).join(" ") : "なし"}`).join("");
+  const itemsOf = (name: string) => {
+    const mine = host.contributions().filter((item) => item.plugin === name);
+    const listed = mine.map((item) =>
+      `<br>${esc(KIND_NAMES[item.kind])}「${esc(item.label)}」${"extensions" in item ? `（${esc(item.extensions.join(" "))}）` : ""} · 権限 ${item.permissions.length ? item.permissions.map((p) => `<code>${esc(p)}</code>`).join(" ") : "なし"}`).join("");
+    const panelError = host.panelError(name);
+    return listed + (panelError ? `<br><span class="ng">下部パネルを起動できません：${esc(panelError)}</span>` : "") + appsOf(name, mine);
+  };
+  // the app each extension of a file.open-external item opens with, chosen in a native dialog (docs/adr/0119)
+  const appsOf = (name: string, mine: Contribution[]) => [...new Set(mine.flatMap((item) =>
+    item.kind === "context-menu" && item.permissions.includes("file.open-external") ? item.extensions : []))].map((extension) => {
+    const set = apps.find((a) => a.plugin === name && a.extension === extension);
+    return `<br>${esc(extension)} を開くアプリ：${set ? esc(set.app) : "未設定"} <button type="button" class="btn" data-plg-app="${esc(name)}" data-plg-ext="${esc(extension)}">アプリを選ぶ…</button>${
+      set ? `<button type="button" class="btn" data-plg-app-forget="${esc(name)}" data-plg-ext="${esc(extension)}">外す</button>` : ""}`;
+  }).join("");
 
   ctx.settings.push({
     id: "plugins",
@@ -152,7 +186,7 @@ export const mountPlugins = async (ctx: Ctx) => {
         `<span class="btn" data-plg="install">追加…</span><span class="btn" data-plg="open">フォルダを開く</span><span class="btn" data-plg="reload">読みなおす</span> <button type="button" class="btn" data-plg="library">ライブラリで開く</button>`,
       ) +
       `<div class="warn-note">Aleph プラグインは実験的な機能で、将来のリリースで廃止する場合があります。</div>` +
-      `<div class="warn-note">プラグインは隔離した画面で動き、登録したコマンド、ステータス、保存通知と、ステータスバー、右クリックのメニュー、ファイルツリーの項目だけを使います。シートの情報を渡す前に権限を確認します。</div>` +
+      `<div class="warn-note">プラグインは隔離した画面で動き、登録したコマンド、ステータス、保存通知と、ステータスバー、下部パネル、右クリックのメニュー、ファイルツリーの項目だけを使います。シートの情報を渡す前に権限を確認します。別のアプリで開くのは、ここで選んだアプリと、右クリックのメニューで選んだファイルだけです。</div>` +
       (results.length
         ? results
             .map((r) =>
@@ -170,8 +204,18 @@ export const mountPlugins = async (ctx: Ctx) => {
       void refreshApprovals().catch(fail);
     },
     onClick: async (el, c) => {
-      const t = el.closest<HTMLElement>("[data-plg],[data-plg-rm],[data-plg-forget],[data-toggle]");
+      const t = el.closest<HTMLElement>("[data-plg],[data-plg-rm],[data-plg-forget],[data-plg-app],[data-plg-app-forget],[data-toggle]");
       if (!t) return false;
+      if (t.dataset.plgApp !== undefined || t.dataset.plgAppForget !== undefined) {
+        try {
+          if (t.dataset.plgApp !== undefined) await api.pluginOpenAppChoose(t.dataset.plgApp, t.dataset.plgExt ?? "");
+          else await api.pluginOpenAppForget(t.dataset.plgAppForget!, t.dataset.plgExt ?? "");
+          await readApps();
+        } catch (error) {
+          fail(error);
+        }
+        return true;
+      }
       if (t.dataset.plg === "library") {
         el.closest(".dialog")?.querySelector<HTMLElement>("[data-close]")?.click();
         c.view.openLibrary?.("common", "plugin");

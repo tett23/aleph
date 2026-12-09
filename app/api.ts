@@ -3,9 +3,12 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Outcome } from "./dropin.ts";
 import type { ModelInfo } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
+import type { Diag } from "./ed/diag.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
 
 export type Entry = { path: string; name: string; dir: boolean; children: Entry[] };
+/** An app the writer set to open a plugin's files of one extension (docs/adr/0119). */
+export type PluginOpenApp = { plugin: string; extension: string; app: string };
 export type TreeMoveInventory = { entries: Entry[]; projects: string[] };
 export type TreeMoveDiskPlan = {
   workspace: string; from: string; to: string;
@@ -62,6 +65,8 @@ export const api = {
   libraryNeedsSharedFolder: () => invoke<boolean>("library_needs_shared_folder"),
   prepareTemplateWorkspace: () => invoke<string>("library_prepare_template_workspace"),
   proofreadNumberRanges: (text: string) => invoke<{ from: number; to: number }[]>("proofread_number_ranges", { text }),
+  /** panini's diagnostics of a gm, md or txt sheet (docs/adr/0223). */
+  paniniLint: (text: string, kind: string) => invoke<Diag[]>("panini_lint", { text, kind }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),
@@ -106,12 +111,20 @@ export const api = {
   openPluginsFolder: () => invoke<void>("open_plugins_folder"),
   pluginSessionOpen: (name: string) => invoke<{ channel: string; source: string }>("plugin_session_open", { name }),
   pluginSessionClose: (channel: string) => invoke<void>("plugin_session_close", { channel }),
-  pluginSheetAccess: (channel: string, path: string) => invoke<string | null>("plugin_sheet_access", { channel, path }),
-  pluginSheetUse: (channel: string, path: string, grant: string) => invoke<boolean>("plugin_sheet_use", { channel, path, grant }),
+  /** A grant for one permission ID on one sheet; Rust issues it only for sheet.read (docs/adr/0222). */
+  pluginSheetAccess: (channel: string, path: string, permission: string) => invoke<string | null>("plugin_sheet_access", { channel, path, permission }),
+  pluginSheetUse: (channel: string, path: string, grant: string, permission: string) => invoke<boolean>("plugin_sheet_use", { channel, path, grant, permission }),
   pluginApprovalPrompt: () => invoke<PluginApprovalPrompt | null>("plugin_approval_prompt"),
   pluginApprovalReply: (id: string, allow: boolean) => invoke<void>("plugin_approval_reply", { id, allow }),
   pluginApprovalList: () => invoke<PluginApprovalDecision[]>("plugin_approval_list"),
   pluginApprovalForget: (id: string) => invoke<void>("plugin_approval_forget", { id }),
+  /** file.open-external (docs/adr/0119): a reference to the one file the writer chose, and opening it with the app set for it. */
+  pluginOpenTarget: (channel: string, path: string) => invoke<string>("plugin_open_target", { channel, path }),
+  pluginOpenExternal: (channel: string, reference: string) => invoke<void>("plugin_open_external", { channel, reference }),
+  /** The apps the writer set per plugin and extension, chosen in a native dialog; null when the writer stopped. */
+  pluginOpenApps: () => invoke<PluginOpenApp[]>("plugin_open_apps"),
+  pluginOpenAppChoose: (plugin: string, extension: string) => invoke<PluginOpenApp | null>("plugin_open_app_choose", { plugin, extension }),
+  pluginOpenAppForget: (plugin: string, extension: string) => invoke<void>("plugin_open_app_forget", { plugin, extension }),
   /** Shows a file or folder in Finder, selected (docs/adr/0053). */
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   /** Handing the tree's files outside (docs/adr/0077): a folder's zip entries as on disk, the zip written where the writer picks (null when stopped), the pasteboard, a drag out of the window. */
@@ -128,8 +141,8 @@ export const api = {
   /** Paths the writer picks in native dialogs (docs/adr/0050): the settings written, or null. */
   addWorkspace: () => invoke<string | null>("add_workspace"),
   chooseLibrary: (make: boolean) => invoke<string | null>("choose_library", { make }),
-  chooseBinary: (name: ConfigurableTool) => invoke<string | null>("choose_binary", { name }),
-  setBinary: (name: ConfigurableTool, path: string) => invoke<string | null>("set_binary", { name, path }),
+  chooseBinary: (name: ConfigurableTool | "panini") => invoke<string | null>("choose_binary", { name }),
+  setBinary: (name: ConfigurableTool | "panini", path: string) => invoke<string | null>("set_binary", { name, path }),
   search: (args: SearchArgs) => invoke<Found>("search_files", { args }),
   /** Replacing across files (docs/adr/0032); the open sheets in `leave` are replaced in their editors. */
   replaceFiles: (args: Omit<SearchArgs, "limit"> & { with: string; only: Record<string, Spot[]> | null; leave: string[] }) =>

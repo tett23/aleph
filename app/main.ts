@@ -41,6 +41,7 @@ import { mountQuickOpen } from "./quickopenmount.ts";
 import { mountWikilinks } from "./wikilinkmount.ts";
 import { mountKeywords } from "./keywordpanel.ts";
 import { mountProofread } from "./proofreadmount.ts";
+import { mountPanini } from "./paninimount.ts";
 import { mountComposition } from "./compositionmount.ts";
 import { mountPasteImage } from "./pasteimagemount.ts";
 import { mountTrash } from "./trashpanel.ts";
@@ -270,6 +271,7 @@ const start = async () => {
   mountWikilinks(ctx);
   mountKeywords(ctx);
   mountProofread(ctx);
+  mountPanini(ctx);
   mountComposition(ctx);
   mountPasteImage(ctx);
   mountTrash(ctx);

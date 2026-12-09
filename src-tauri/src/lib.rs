@@ -27,6 +27,7 @@ mod mdgm;
 mod messages;
 mod models;
 mod nav;
+mod panini;
 mod plugin_approval;
 #[cfg(test)]
 mod plugin_approval_tests;
@@ -40,12 +41,12 @@ mod search;
 mod sha256;
 mod sofel_specimen;
 mod spell;
-mod tab_ipc;
 mod tree_move;
 mod tree_title;
 mod variants;
 mod watchfs;
 mod window;
+mod window_guard;
 mod zipout;
 
 use std::path::{Path, PathBuf};
@@ -1219,6 +1220,24 @@ async fn proofread_number_ranges(text: String) -> R<Vec<proofread_numbers::Range
     blocking(move || Ok(proofread_numbers::ranges(&text))).await
 }
 
+/// panini's diagnostics of a gm, md or txt sheet, an experiment (docs/adr/0223).
+/// Off the main thread: it runs panini and may run the login shell.
+#[tauri::command]
+async fn panini_lint(app: AppHandle, text: String, kind: String) -> R<Vec<panini::Diag>> {
+    blocking(move || {
+        let cache = cache_dir(&app)?;
+        let find = || {
+            panini::find(
+                configured(&app, panini::NAME).as_deref(),
+                &roots(&app),
+                Some(&login_shell()),
+            )
+        };
+        panini::lint(&text, &kind, &cache, find, panini::TIMEOUT)
+    })
+    .await
+}
+
 /// Writes the raw body of the request to the path in its `path` header (percent-encoded):
 /// a pasted image's bytes, without turning them into JSON (docs/adr/0031).
 #[tauri::command]
@@ -1974,7 +1993,7 @@ async fn assistant_project_source(
     name: String,
     snapshots: Vec<assistant_project::Snapshot>,
 ) -> R<String> {
-    tab_ipc::host(&webview)?;
+    window_guard::host(&webview)?;
     blocking(move || {
         assistant_project_for(&app, &target, snapshots)?
             .ok_or("対象シートに Golem プロジェクトがありません")?
@@ -2138,9 +2157,7 @@ async fn assistant_ask(
         source_file,
         reference,
     } = request;
-    if reference.is_some() {
-        tab_ipc::host(&webview)?;
-    }
+    window_guard::ask(reference.is_some(), &webview)?;
     blocking(move || {
         let bin = connector_path(&app, connector);
         if connector != connectors::Connector::Local && bin.is_none() {
@@ -2902,7 +2919,6 @@ pub fn run_app() {
         .manage(Kept::default())
         .manage(Watching::default())
         .manage(llama::Local::default())
-        .manage(tab_ipc::Registry::default())
         .manage(plugin_approval::Registry::default())
         .manage(Downloading::default())
         .manage(crash::Crashed::default());
@@ -3005,10 +3021,6 @@ pub fn run_app() {
             paste_files,
             drag_out,
             crash::webview_crashed,
-            tab_ipc::tab_ipc_open,
-            tab_ipc::tab_ipc_grant,
-            tab_ipc::tab_ipc_read_text,
-            tab_ipc::tab_ipc_close,
             plugin_approval::plugin_session_open,
             plugin_approval::plugin_session_close,
             plugin_approval::plugin_sheet_access,
@@ -3017,6 +3029,11 @@ pub fn run_app() {
             plugin_approval::plugin_approval_reply,
             plugin_approval::plugin_approval_list,
             plugin_approval::plugin_approval_forget,
+            plugin_approval::plugin_open_target,
+            plugin_approval::plugin_open_external,
+            plugin_approval::plugin_open_apps,
+            plugin_approval::plugin_open_app_choose,
+            plugin_approval::plugin_open_app_forget,
             debug_build,
             config_load,
             config_save,
@@ -3050,6 +3067,7 @@ pub fn run_app() {
             library_set_plugin_enabled,
             spell_check,
             proofread_number_ranges,
+            panini_lint,
             write_bytes,
             read_text,
             tree_title,

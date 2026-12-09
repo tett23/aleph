@@ -906,6 +906,8 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .bottom-panel .pc.sev-warning { color: var(--mod); }
 .bottom-panel .pc.sev-info { color: #3d7fd6; }
 .bottom-panel .pbody2 { flex: 1; overflow: auto; padding: 4px 0 8px; outline: none; }
+.bottom-panel .pbody2.plugin-body { padding: 0; overflow: hidden; display: flex; }
+.bottom-panel .plugin-panel-frame { flex: 1; border: 0; width: 100%; min-height: 0; display: block; background: var(--bg); }
 .bottom-panel .pf { display: flex; align-items: baseline; gap: 8px; padding: 6px 12px 2px; font-size: 12px; font-weight: 600; color: var(--text); }
 .bottom-panel .pf small { font-weight: 400; color: var(--faint); }
 .bottom-panel .pr { display: flex; align-items: baseline; gap: 8px; padding: 3px 12px 3px 26px; font-size: 12.5px; cursor: default; }

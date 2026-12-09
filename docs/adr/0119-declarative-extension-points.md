@@ -1,6 +1,6 @@
 # ADR 0119: タブのほかの画面にもプラグインの拡張点を設ける
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
