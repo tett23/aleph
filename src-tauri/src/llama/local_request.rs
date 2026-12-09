@@ -435,6 +435,7 @@ impl Local {
                 let full = full.as_ref().map(|m| template_count(socket, m)).transpose();
                 Ok((bare, full, trained(socket)?))
             })?;
+        self.record_limit(cap, trained);
         let cap = cap.min(trained);
         let bare_context = select_reusable_context(bare_tokens, cap, running).ok_or_else(|| {
             format!("コンテキスト上限を超えました（入力 {bare_tokens}、上限 {cap} トークン）")

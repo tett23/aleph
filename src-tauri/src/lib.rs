@@ -1915,8 +1915,8 @@ async fn assistant_local_template_count(app: AppHandle, messages: Vec<llama::Mes
 }
 
 #[tauri::command]
-fn assistant_local_context(app: AppHandle) -> Option<u32> {
-    app.state::<llama::Local>().active_context()
+fn assistant_local_context(app: AppHandle) -> llama::ContextStatus {
+    app.state::<llama::Local>().context_status()
 }
 
 // ---- the assistant's tab: the manual's chapters and golem check (docs/adr/0081) ----

@@ -6,6 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+pub mod fake_server;
 mod local_request;
 
 /// The context length of the local connector (docs/adr/0086).
@@ -399,6 +401,9 @@ struct State {
     requests: usize,
     /// when the last request ended
     last: Option<Instant>,
+    /// the model's length and why, when the last request's limit was shorter
+    /// than the setting (docs/adr/0117)
+    limited: Option<(u32, String)>,
 }
 
 /// The local llama-server: none until a request is sent to the local
@@ -643,13 +648,34 @@ impl Local {
         }
     }
 
-    pub fn active_context(&self) -> Option<u32> {
-        self.0
-            .try_lock()
-            .ok()?
-            .running
-            .as_ref()
-            .map(|running| running.context)
+    /// What the settings show (docs/adr/0117): the length the server runs at,
+    /// and the limit shorter than the setting with its reason, from the last
+    /// local request.
+    pub fn context_status(&self) -> ContextStatus {
+        let Ok(state) = self.0.try_lock() else {
+            return ContextStatus::default();
+        };
+        let (limit, reason) = state
+            .limited
+            .clone()
+            .map_or((None, None), |(n, why)| (Some(n), Some(why)));
+        ContextStatus {
+            active: state.running.as_ref().map(|running| running.context),
+            limit,
+            reason,
+        }
+    }
+
+    /// Records the limit of a request: the model's length when it is shorter
+    /// than the setting's (docs/adr/0117).
+    fn record_limit(&self, setting: u32, trained: u32) {
+        self.state().limited = (trained < setting).then(|| {
+            (
+                trained,
+                // ADR 0189: not an error text
+                format!("モデルが扱える長さが {} トークンのため", grouped(trained)),
+            )
+        });
     }
 
     /// Stops llama-server when it serves `model` and no request runs.
@@ -668,6 +694,26 @@ impl Local {
             halt(r);
         }
     }
+}
+
+#[derive(serde::Serialize, Clone, Debug, Default, PartialEq)]
+pub struct ContextStatus {
+    pub active: Option<u32>,
+    pub limit: Option<u32>,
+    pub reason: Option<String>,
+}
+
+/// A count with a comma every three digits, as the settings show it.
+fn grouped(n: u32) -> String {
+    let digits = n.to_string();
+    digits
+        .chars()
+        .enumerate()
+        .flat_map(|(i, c)| {
+            let comma = i > 0 && (digits.len() - i).is_multiple_of(3);
+            comma.then_some(',').into_iter().chain(std::iter::once(c))
+        })
+        .collect()
 }
 
 pub struct SizedRequest<'a> {
@@ -1094,7 +1140,170 @@ mod smoke {
 
 #[cfg(test)]
 mod manuscript_context_tests {
+    use super::fake_server::{fake, gate, tokens_of};
     use super::*;
+
+    /// The messages of a request whose template counts `n` tokens in the stand-in.
+    fn sized(n: usize) -> Vec<Message> {
+        vec![
+            Message {
+                role: Role::System,
+                content: "指示".into(),
+            },
+            Message {
+                role: Role::User,
+                content: "あ".repeat(n - 2),
+            },
+        ]
+    }
+
+    fn ask(
+        local: &Local,
+        f: &fake_server::Fake,
+        cap: u32,
+        messages: &[Message],
+        sections: &[String],
+    ) -> Result<String, String> {
+        local
+            .ask_local(
+                &f.bin,
+                &f.model,
+                &f.tmp,
+                cap,
+                SizedRequest {
+                    messages,
+                    sections,
+                    manuscript: false,
+                },
+                LocalMaterial {
+                    fixed: "",
+                    supplemental: &[],
+                },
+                None,
+            )
+            .map(|answer| answer.answer)
+    }
+
+    /// I1 and I2 for every answer the stand-in gave: the server that answered
+    /// ran at the length the messages were fitted to, and the messages and the
+    /// answer's limit fit in it.
+    fn assert_fitted(f: &fake_server::Fake) {
+        let starts = f.starts();
+        for (context, max_tokens, tokens, _) in f.chats() {
+            assert!(starts.contains(&context), "{context} {starts:?}");
+            assert_eq!(max_tokens, (context / 4).min(4096));
+            assert!(tokens + max_tokens as usize <= context as usize);
+        }
+    }
+
+    #[test]
+    fn adr0117_i1_i2_the_answering_server_runs_at_the_length_the_messages_fit() {
+        let f = fake(262_144, None);
+        let local = Local::default();
+        let material = ["x".to_string()];
+        // just before the limit: the material fits beside the request
+        ask(&local, &f, 262_144, &sized(6_144 - 11), &material).unwrap();
+        // exactly at the limit: sent without the material
+        ask(&local, &f, 262_144, &sized(6_144), &material).unwrap();
+        // one over: the next length
+        ask(&local, &f, 262_144, &sized(6_145), &material).unwrap();
+        let chats = f.chats();
+        assert_eq!(
+            chats.iter().map(|c| (c.0, c.1, c.2)).collect::<Vec<_>>(),
+            [
+                (8_192, 2_048, 6_144),
+                (8_192, 2_048, 6_144),
+                (16_384, 4_096, 6_156)
+            ]
+        );
+        assert!(chats[0].3[0].content.ends_with("# 資料\n\nx\n\n"));
+        assert_eq!(chats[1].3, sized(6_144));
+        assert_eq!(f.starts(), [8_192, 16_384]);
+        assert_fitted(&f);
+        local.stop();
+    }
+
+    #[test]
+    fn adr0117_i2_i3_an_input_over_the_set_limit_is_not_sent_and_says_why() {
+        let f = fake(262_144, None);
+        let local = Local::default();
+        let e = ask(&local, &f, 8_192, &sized(6_145), &[]).unwrap_err();
+        // the reason the manuscript splits on (app/assistant/manuscript.ts)
+        assert!(e.contains("コンテキスト上限を超えました"), "{e}");
+        assert!(e.contains("6145") && e.contains("8192"), "{e}");
+        assert!(f.chats().is_empty());
+        local.stop();
+    }
+
+    #[test]
+    fn adr0117_i1_the_model_limit_caps_the_setting_and_the_settings_show_why() {
+        let f = fake(16_384, None);
+        let local = Local::default();
+        let e = ask(&local, &f, 262_144, &sized(12_289), &[]).unwrap_err();
+        assert!(e.contains("16384"), "{e}");
+        let shown = local.context_status();
+        assert_eq!(shown.limit, Some(16_384));
+        assert!(
+            shown.reason.as_deref().unwrap().contains("モデル"),
+            "{shown:?}"
+        );
+        ask(&local, &f, 262_144, &sized(12_288), &[]).unwrap();
+        assert_eq!(local.context_status().active, Some(16_384));
+        assert_fitted(&f);
+        local.stop();
+    }
+
+    #[test]
+    fn adr0117_i1_a_new_length_restarts_the_server_after_the_request_in_progress() {
+        let (open, wait) = gate();
+        let f = std::sync::Arc::new(fake(262_144, Some(wait)));
+        let local = std::sync::Arc::new(Local::default());
+        let first = {
+            let (f, local) = (f.clone(), local.clone());
+            std::thread::spawn(move || ask(&local, &f, 262_144, &sized(6_000), &[]))
+        };
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while f.starts().is_empty() {
+            assert!(Instant::now() < deadline, "the stand-in never started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // the next request needs 32,768 while the first one waits for its answer
+        let second = {
+            let (f, local) = (f.clone(), local.clone());
+            std::thread::spawn(move || ask(&local, &f, 262_144, &sized(20_000), &[]))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(f.starts(), [8_192]);
+        open.send(()).unwrap();
+        first.join().unwrap().unwrap();
+        open.send(()).unwrap();
+        second.join().unwrap().unwrap();
+        // the setting changes to 8,192 while the server runs at 32,768
+        open.send(()).unwrap();
+        ask(&local, &f, 8_192, &sized(100), &[]).unwrap();
+        let order: Vec<String> = f
+            .events()
+            .into_iter()
+            .map(|e| match e {
+                fake_server::Event::Start(n) => format!("start {n}"),
+                fake_server::Event::Chat { context, .. } => format!("answer {context}"),
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                "start 8192",
+                "answer 8192",
+                "start 32768",
+                "answer 32768",
+                "start 8192",
+                "answer 8192"
+            ]
+        );
+        assert_fitted(&f);
+        assert_eq!(tokens_of(&sized(100)), 100);
+        local.stop();
+    }
 
     #[test]
     fn adr0117_i2_context_includes_the_answer_and_respects_the_cap() {

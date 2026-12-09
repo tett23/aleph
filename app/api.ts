@@ -29,6 +29,7 @@ export type ToolInfo = { path: string; version: string; bundled: string };
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 /** The local model's answer: its JSON as written, the model's name, and the time it took. */
 export type LocalAnswer = { content: string; model: string; ms: number };
+export type LocalContextStatus = { active: number | null; limit: number | null; reason: string | null };
 /** The assistant's connectors (docs/adr/0081). */
 export type ConnectorId = "local" | "claude" | "codex";
 /** Whether a connector is found and approved; the local connector always is. */
@@ -146,7 +147,8 @@ export const api = {
   assistantLocalAsk: (messages: ChatMessage[]) => invoke<LocalAnswer>("assistant_local_ask", { messages }),
   assistantLocalCount: (texts: string[]) => invoke<number[]>("assistant_local_count", { texts }),
   assistantLocalTemplateCount: (messages: ChatMessage[]) => invoke<number>("assistant_local_template_count", { messages }),
-  assistantLocalContext: () => invoke<number | null>("assistant_local_context"),
+  /** The length the local server runs at, and the limit shorter than the setting with its reason (docs/adr/0117). */
+  assistantLocalContext: () => invoke<LocalContextStatus>("assistant_local_context"),
   /** The connectors, found and approved; Rust finds the CLIs and keeps the approvals. */
   assistantConnectors: () => invoke<ConnectorInfo[]>("assistant_connectors"),
   /** Revokes the approval of Claude Code or Codex (docs/adr/0089); the next request asks again. */
