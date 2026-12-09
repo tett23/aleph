@@ -4,7 +4,7 @@ export type ManuscriptChapter = { file: string; text: string };
 export type ManuscriptRange = ManuscriptChapter & { from: number; to: number };
 type ChapterEdit = Edit & { file: string };
 export type ManuscriptAnswer = { explanation: string; edits: ChapterEdit[] };
-type Finding = { ranges: ManuscriptRange[]; explanation: string; edits: ChapterEdit[] };
+export type Finding = { ranges: ManuscriptRange[]; explanation: string; edits: ChapterEdit[] };
 type Failure = { range: ManuscriptRange; reason: string };
 export type ManuscriptRun = {
   chapters: (ManuscriptChapter & { edits: Edit[] })[];
@@ -25,7 +25,7 @@ export const parseManuscriptAnswer = (raw: string): ManuscriptAnswer => {
 };
 
 export const rangeLabel = ({ file, from, to }: ManuscriptRange) => from === to ? file : `${file}（本文の範囲 ${from + 1}〜${to}）`;
-const overContext = (reason: string) => /コンテキスト上限を超えました|長いコンテキストで起動できません|finish_reason: length/.test(reason);
+export const overContext = (reason: string) => /コンテキスト上限を超えました|長いコンテキストで起動できません|finish_reason: length/.test(reason);
 
 const split = (ranges: ManuscriptRange[]): [ManuscriptRange[], ManuscriptRange[]] | null => {
   if (ranges.length > 1) {
@@ -118,4 +118,28 @@ export const runManuscript = async (
       return { ...chapter, edits: unique };
     }),
   };
+};
+
+/** The explanation of a run: why it split, the reconciliation, each range's result, the ranges not processed and the edits not kept (docs/adr/0117). */
+export const explainRun = (run: ManuscriptRun, unavailable: readonly string[] = []) => [
+  ...run.splitReasons.map((reason) => `分割した理由 ${reason}`),
+  run.reconciliation,
+  ...run.findings.map(({ ranges, explanation }) => `${ranges.map(rangeLabel).join("、")}\n${explanation}`),
+  ...run.failed.map(({ range, reason }) => `未処理 ${rangeLabel(range)}。 ${reason}`),
+  ...unavailable,
+  ...run.rejected,
+].filter(Boolean).join("\n\n");
+
+/**
+ * The target of one sheet that does not fit one request, asked in parts as the whole manuscript is
+ * (docs/adr/0117, 頼みと資料を収める): the answer of the target, its edits without the file.
+ */
+export const askInParts = async (
+  file: string,
+  text: string,
+  ask: (ranges: ManuscriptRange[], reconciliation?: Finding[]) => Promise<ManuscriptAnswer>,
+  progress: (note: string) => void,
+): Promise<{ explanation: string; edits: Edit[] }> => {
+  const run = await runManuscript([{ file, text }], ask, progress);
+  return { explanation: explainRun(run), edits: (run.chapters[0]?.edits ?? []).map(({ find, replace }) => ({ find, replace })) };
 };

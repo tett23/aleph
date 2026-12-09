@@ -112,3 +112,11 @@ test("the section shows the rows of Claude Code and Codex after the models, with
   assert.match(html, /data-revoke="claude"/);
   assert.doesNotMatch(html, /data-revoke="codex"/);
 });
+
+test("ADR 0117 I1: the settings show the length in use and why a shorter limit applies", () => {
+  const html = modelsHtml(list, "", [], null, { active: 16_384, limit: 16_384, reason: "モデルが扱える長さが 16,384 トークンのため" });
+  assert.match(html, /起動中は 16,384 トークン/);
+  assert.match(html, /使える上限は 16,384 トークン（モデルが扱える長さが 16,384 トークンのため）/);
+  const plain = modelsHtml(list, "", [], 32_768, { active: null, limit: null, reason: null });
+  assert.doesNotMatch(plain, /起動中|使える上限/);
+});

@@ -3,7 +3,7 @@
 // then the rows of Claude Code and Codex, whose approvals can be revoked
 // (docs/adr/0089). Rust keeps the list, the files, the choice and the approvals
 // (docs/adr/0042); this side only shows them and asks.
-import { api, type ConnectorId, type ConnectorInfo } from "../api.ts";
+import { api, type ConnectorId, type ConnectorInfo, type LocalContextStatus } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { assistantContextLimitOf, assistantContextLimits } from "../config.ts";
 import { esc } from "../esc.ts";
@@ -54,8 +54,15 @@ export const connectorRowHtml = (c: ConnectorInfo) => {
   return item(c.name, esc(r.state), r.revocable ? `<span class="btn" data-revoke="${esc(c.id)}">承認を取り消す</span>` : "");
 };
 
+const tokens = (n: number) => `${n.toLocaleString("ja-JP")} トークン`;
+
+/** The length the local server runs at, and a limit shorter than the setting with its reason (docs/adr/0117). */
+const contextNote = (status: LocalContextStatus | null) =>
+  (status?.active == null ? "" : `。起動中は ${tokens(status.active)}`) +
+  (status?.limit == null ? "" : `。使える上限は ${tokens(status.limit)}${status.reason ? `（${esc(status.reason)}）` : ""}`);
+
 /** The section's body: the model to use, chosen from the installed ones, each model of the list, then the rows of Claude Code and Codex. */
-export const modelsHtml = (models: readonly ModelInfo[], error = "", connectors: readonly ConnectorInfo[] = [], context: number | null = null, activeContext: number | null = null) => {
+export const modelsHtml = (models: readonly ModelInfo[], error = "", connectors: readonly ConnectorInfo[] = [], context: number | null = null, status: LocalContextStatus | null = null) => {
   const busy = models.some((m) => m.downloading);
   const options = models
     .filter((m) => m.installed)
@@ -64,7 +71,7 @@ export const modelsHtml = (models: readonly ModelInfo[], error = "", connectors:
   return (
     (error ? `<p class="ng">${esc(error)}</p>` : "") +
     item("使うモデル", "ローカルのコネクタが使うモデル。選んだモデルが無いときは、既定のモデルを使う", `<select class="field" data-model>${options}</select>`) +
-    item("ローカルのコンテキスト長の上限", `入力と答えが収まる長さを、モデルと設定の上限の範囲で選ぶ${activeContext === null ? "" : `。起動中は ${activeContext.toLocaleString("ja-JP")} トークン`}`, `<select class="field" data-assistant-context><option value="">自動</option>${assistantContextLimits.map((limit) => `<option value="${limit}"${context === limit ? " selected" : ""}>${limit.toLocaleString("ja-JP")}</option>`).join("")}</select>`) +
+    item("ローカルのコンテキスト長の上限", `入力と答えが収まる長さを、モデルと設定の上限の範囲で選ぶ${contextNote(status)}`,`<select class="field" data-assistant-context><option value="">自動</option>${assistantContextLimits.map((limit) => `<option value="${limit}"${context === limit ? " selected" : ""}>${limit.toLocaleString("ja-JP")}</option>`).join("")}</select>`) +
     models.map((m) => item(m.name, `${esc(sizeLabel(m.size))}・${esc(m.license)}・${esc(state(m))}`, control(m, busy))).join("") +
     connectors
       .filter((c) => c.id !== "local")
@@ -116,8 +123,8 @@ export const mountAssistantSettings = (ctx: Ctx) => {
     group: "オプション",
     render: async () => {
       try {
-        const [models, connectorList, activeContext] = await Promise.all([api.assistantModels(), readConnectors(), api.assistantLocalContext().catch(() => null)]);
-        return modelsHtml(models, lastError, connectorList, ctx.config.assistantContextLimit, activeContext);
+        const [models, connectorList, status] = await Promise.all([api.assistantModels(), readConnectors(), api.assistantLocalContext().catch(() => null)]);
+        return modelsHtml(models, lastError, connectorList, ctx.config.assistantContextLimit, status);
       } catch (e) {
         return `<p class="ng">${esc(withCause("アシスタントの設定を読めませんでした。設定を閉じて、開きなおしてください", e))}</p>`;
       }

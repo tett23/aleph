@@ -36,14 +36,17 @@ test("ADR 0176 I1: only sending a request calls the IPC that can start the local
   const callers = sources(app).filter((path) => !path.endsWith("/api.ts") && [...readFileSync(path, "utf8").matchAll(starting)].length > 0);
   assert.deepEqual(callers.map((path) => path.slice(app.length)), ["assistant/mount.ts"]);
   const mount = read("./mount.ts");
-  // the bodies of send and of the whole manuscript's request, which only send calls
+  // the bodies of send, of the whole manuscript's request and of the requests for ranges
+  // (docs/adr/0117), which only send calls
   const body = (name: string) => {
-    const from = mount.indexOf(`\nconst ${name} = async`);
+    const from = mount.indexOf(`\nconst ${name} = `);
     assert.ok(from >= 0, name);
     const to = mount.indexOf("\nconst ", from + 1);
     return [from, to < 0 ? mount.length : to] as const;
   };
-  const allowed = [body("send"), body("answerForManuscript")];
+  const allowed = [body("send"), body("answerForManuscript"), body("askRanges")];
+  const ranges = [...mount.matchAll(/\baskRanges\(/g)].map((m) => m.index!);
+  for (const at of ranges) assert.ok([body("send"), body("answerForManuscript")].some(([from, to]) => at > from && at < to), `askRanges at ${at}`);
   for (const m of mount.matchAll(starting)) assert.ok(allowed.some(([from, to]) => m.index! > from && m.index! < to), `${m[0]} at ${m.index}`);
   // send stops before any request when the field holds only white space
   const [from, to] = body("send");
