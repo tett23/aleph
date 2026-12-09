@@ -563,7 +563,7 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 
 ### panini による検査（実験的な機能）
 
-設定の「実験的な機能」の群の「panini」の節のトグル「panini で文章を検査する」を入れたときだけ、外部のツール panini（https://github.com/tett23/panini-lint ）で `.gm`、`.md`、`.txt` の本文を検査し、出どころ `panini` の診断として出す（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)）。
+設定の「実験的な機能」の群の「panini」の節のトグル「panini で文章を検査する」を入れたときだけ、外部のツール panini（https://github.com/tett23/panini-lint ）で `.gm`、`.md`、`.txt` の本文を検査し、出どころ `panini` の診断として出す（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)、[ADR 0225](adr/0225-add-an-experimental-group-to-settings.md)）。
 上の文章の検査を置き換えるものではなく、その入り切りとは別に動く。
 panini はまだ PoC の段階にあり、出力の形が変わると失敗を出すので、既定では切ってある。
 
