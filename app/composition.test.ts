@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyTo, DEFAULT_COMPOSITION, parseKinsoku, resolveComposition, styleOf, targetOf } from "./composition.ts";
+import { applyTo, DEFAULT_COMPOSITION, initialComposition, openProjects, parseKinsoku, resolveComposition, sheetComposition, styleOf, targetOf } from "./composition.ts";
 
 const ok = (kinsoku: string, hanging: boolean) => ({
   code: 0,
@@ -56,4 +56,36 @@ test("ADR 0090 I4: applying the values touches the view's style only, not the te
   const view = { setComposition: (c: unknown) => calls.push(c) };
   applyTo({ core, view } as never, { kinsoku: "strict", hanging: true });
   assert.deepEqual(calls, [{ kinsoku: "strict", hanging: true }]);
+});
+
+test("ADR 0229 I1: a sheet's values do not depend on its editor: a project's gm takes golem kinsoku's", async () => {
+  const loose = { kinsoku: "loose", hanging: true } as const;
+  const asked: string[] = [];
+  const read = async (project: string) => (asked.push(project), loose);
+  assert.deepEqual(await sheetComposition({ kind: "gm", project: "/p" }, read), loose);
+  assert.deepEqual(asked, ["/p"]);
+});
+
+test("ADR 0229 I1: other sheets take the default, emet included", async () => {
+  const read = async () => assert.fail("golem kinsoku is read only for a project's gm");
+  assert.deepEqual(await sheetComposition({ kind: "md", project: null }, read), DEFAULT_COMPOSITION);
+  assert.deepEqual(await sheetComposition({ kind: "gm", project: null }, read), DEFAULT_COMPOSITION);
+  assert.deepEqual(await sheetComposition({ kind: "emet", project: "/p" }, read), DEFAULT_COMPOSITION);
+  assert.deepEqual(await sheetComposition({ kind: "md", project: "/p" }, read), DEFAULT_COMPOSITION);
+});
+
+test("ADR 0229 I1: the value before golem kinsoku answers is the remembered one, or the default", () => {
+  const loose = { kinsoku: "loose", hanging: true } as const;
+  const last = new Map([["/p", loose]]);
+  assert.deepEqual(initialComposition({ kind: "gm", project: "/p" }, last), loose);
+  assert.deepEqual(initialComposition({ kind: "gm", project: "/q" }, last), DEFAULT_COMPOSITION);
+  assert.deepEqual(initialComposition({ kind: "emet", project: "/p" }, last), DEFAULT_COMPOSITION);
+});
+
+test("the projects read again are those of the open gm sheets, whatever their editor", () => {
+  const docs = [
+    { kind: "gm", project: "/a" }, { kind: "gm", project: "/a" }, { kind: "md", project: "/b" },
+    { kind: "gm", project: null }, { kind: "gm", project: "/c" },
+  ];
+  assert.deepEqual([...openProjects(docs)].sort(), ["/a", "/c"]);
 });
