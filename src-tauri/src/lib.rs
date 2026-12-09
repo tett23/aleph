@@ -216,6 +216,18 @@ fn reach(app: &AppHandle) -> R<guard::Reach> {
     ))
 }
 
+/// The workspaces the writer chose in the settings, canonical.
+fn workspaces(app: &AppHandle) -> Vec<PathBuf> {
+    kept_config(app)
+        .get("workspaces")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .filter_map(|p| Path::new(p).canonicalize().ok())
+        .collect()
+}
+
 fn may(app: &AppHandle, path: &str, access: guard::Access) -> R<()> {
     reach(app)?.check(Path::new(path), access)
 }
@@ -3008,6 +3020,10 @@ pub fn run_app() {
             tab_ipc::tab_ipc_open,
             tab_ipc::tab_ipc_grant,
             tab_ipc::tab_ipc_read_text,
+            tab_ipc::tab_ipc_write_text,
+            tab_ipc::tab_ipc_read_plot,
+            tab_ipc::tab_ipc_write_plot,
+            tab_ipc::tab_ipc_git,
             tab_ipc::tab_ipc_close,
             plugin_approval::plugin_session_open,
             plugin_approval::plugin_session_close,

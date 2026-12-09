@@ -144,12 +144,14 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 - 画面から渡すパスは、Rust の側で正規化してから、読み取りと書き込みの許可範囲と照らす。
 - 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath` は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`tab-*`、`sheet-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で、タブを移した独立ウィンドウの `tab-*` は [ADR 0175](adr/0175-open-any-tab-in-a-separate-window.md) で、シートのタブを移したウィンドウの `sheet-*` は [ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md) で決めた。`sheet-*` には `tab-*` と同じ権限を与える（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。
-- アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`paste_text`、`copy_text` を許す。メインのウィンドウは、`tab_ipc_*` の四つと `assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この七つは登録したまま、どのウィンドウにも許さない。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（タブの仲介、プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
+- アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`paste_text`、`copy_text` を許す。メインのウィンドウは、`tab_ipc_open`、`tab_ipc_grant`、`tab_ipc_read_text`、`tab_ipc_close` の四つと `assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この七つは登録したまま、どのウィンドウにも許さない。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（タブの仲介、プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
 - ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。`blob:` の URL へは移らない（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。プレビューのリンクを押しても、ウィンドウは移らない。SVG の `<a>` が `xlink:href` だけを持つときも、同じリンクとして扱う（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
 
-Rust のタブ用 IPC は、メイン画面が仲介するテキストのシートの読み取りを受け付ける。通信路、対象、許可は Rust が別々に発行し、読み取り時に照合する。通信路を閉じると許可も失効する。 [ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md)
+Rust のタブ用 IPC は、メイン画面が仲介する、シートの読み書き、プロットの読み書き、Git の読み取りを受け付ける。通信路、対象、許可は Rust が別々に発行し、コマンドを呼ぶたびに照合する。通信路を閉じると許可も失効する。 [ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md)
 
-現在の仲介コマンドは、シートをひもづける `tab_ipc_open(sheet)`、通信路と対象に読取を許す `tab_ipc_grant(channel, scope, permission)`、`tab_ipc_read_text(channel, scope, grant)`、`tab_ipc_close(channel)` である。読み取りは保存済みのテキストを対象にし、書き込みの許可は発行しない。
+仲介コマンドは、対象をひもづける `tab_ipc_open(sheet)`、通信路と対象に権限の許可を出す `tab_ipc_grant(channel, scope, permission)`、許可を使う `tab_ipc_read_text`、`tab_ipc_write_text`、`tab_ipc_read_plot`、`tab_ipc_write_plot`、`tab_ipc_git`、通信路を閉じる `tab_ipc_close(channel)` である。`tab_ipc_open` の `sheet` に渡せるのは、画面から読める範囲にあるテキストの拡張子のファイルか、利用者が設定で選んだワークスペースのフォルダである。ほかのパスは、通信路を作る前に拒む。一つの通信路は一つの対象を持ち、権限ごとに別の許可を持てる。許可は、ほかの権限のコマンドには使えない。
+
+コマンドは、どれもメインのウィンドウのメイン画面からだけ受け付ける。ただし、[ADR 0205](adr/0205-limit-app-commands-per-window.md) により、`tab_ipc_open`、`tab_ipc_grant`、`tab_ipc_read_text`、`tab_ipc_close` はどのウィンドウにも許していない。そのため、今は画面から通信路を作れず、許可を使うコマンドも働かない。
 
 ### 権限 ID
 
@@ -160,16 +162,16 @@ Rust のタブ用 IPC は、メイン画面が仲介するテキストのシー�
 | 権限 ID | 許す操作 | 許す対象 | コマンドと引数 | 許可を出す条件 | 許可を失う条件 |
 | --- | --- | --- | --- | --- | --- |
 | `sheet.read` | シートのテキストを読む | 利用者が開いたか、表示を認めたシート | `tab_ipc_grant(channel, scope, "sheet.read")` で許可を得て、`tab_ipc_read_text(channel, scope, grant)` で読む | 通信路と対象が生きていて、対象のシートが、画面から読める範囲（この節の初めの箇条書き）にある、テキストの拡張子のファイルである | 通信路を閉じる（`tab_ipc_close(channel)`） |
-| `sheet.write` | シートのテキストを保存する | 利用者が編集できる状態で開いたシート | 未実装 | 許可を発行しない | — |
+| `sheet.write` | シートのテキストを保存する | 利用者が編集できる状態で開いたシート | `tab_ipc_grant(channel, scope, "sheet.write")` で許可を得て、`tab_ipc_write_text(channel, scope, grant, text)` で保存する | `sheet.read` の条件に加えて、対象のシートが画面から書ける範囲にある（Finder から落としたファイルや設定のディレクトリのように、読めるだけのファイルには出さない）。保存の直前にも同じ条件を確かめ、シンボリックリンクに置き換わったパスには書かない | 通信路を閉じる |
 | `document.process` | 編集と取り消し、Markdown の解析、検査、整形、字数の集計 | 許した文書の内容と版 | 未実装 | 許可を発行しない | — |
 | `lsp.use` | 文書の同期、診断の受信、補完、ホバー | 許したシートと、それが属するプロジェクトの LSP の接続 | 未実装 | 許可を発行しない | — |
 | `preview.render` | 組版をし、表示に要る本文と画像を得る | 許したシートかプロジェクトの成果物 | 未実装 | 許可を発行しない | — |
-| `git.read` | Git の状態と差分を読む | 許したワークスペース | 未実装 | 許可を発行しない | — |
-| `plot.read` | プロットと予定日のファイルを読む | 許したプロジェクトの `plot.csv` と `plot-calendar.txt` | 未実装 | 許可を発行しない | — |
-| `plot.write` | プロットと予定日のファイルを保存する | 編集を許したプロジェクトの同じ二つのファイル | 未実装 | 許可を発行しない | — |
+| `git.read` | Git の状態と差分を読む | 許したワークスペース | `tab_ipc_grant(channel, scope, "git.read")` で許可を得て、`tab_ipc_git(channel, scope, grant, operation)` で読む。`operation` は `git_operation` と同じ形で、`repository`、`status`、`head`、`diff` だけを受け付ける。ほかの操作（`history`、`identity`、書き込む操作）は拒む | 通信路の対象が、利用者が設定で選んだワークスペースのフォルダそのものである。ファイルのパスは、そのワークスペースの中に限る | 通信路を閉じる |
+| `plot.read` | プロットと予定日のファイルを読む | 許したプロジェクトの `plot.csv` と `plot-calendar.txt` | `tab_ipc_grant(channel, scope, "plot.read")` で許可を得て、`tab_ipc_read_plot(channel, scope, grant, file)` で読む。`file` は `plot`（`plot.csv`）か `calendar`（`plot-calendar.txt`）で、ファイルが無いときは `null` を返す | 通信路の対象が、画面から読める範囲にあるプロジェクトの `plot.csv`（シンボリックリンクでない、そのままの名前のファイル）である。その親のフォルダをプロジェクトとする | 通信路を閉じる |
+| `plot.write` | プロットと予定日のファイルを保存する | 編集を許したプロジェクトの同じ二つのファイル | `tab_ipc_grant(channel, scope, "plot.write")` で許可を得て、`tab_ipc_write_plot(channel, scope, grant, file, text)` で保存する | `plot.read` の条件に加えて、プロジェクトの二つのファイルが画面から書ける範囲にある | 通信路を閉じる |
 | `clipboard.write-text` | プレーンテキストをコピーする | 利用者が押したコピーのボタンの対象 | 未実装 | 許可を発行しない | — |
 
-表で「未実装」の権限は、ID としては受け付けるが、`tab_ipc_grant` が許可を発行しない。それぞれの判定は、[ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md) の実装で入れる。
+表で「未実装」の権限は、ID としては受け付けるが、`tab_ipc_grant` が許可を発行しない。[ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md) は、これらの権限の許す対象を、Rust がどう確かめるかを決めていない。文書の内容と版、LSP の接続、表示に要る成果物、利用者が押したコピーのボタンは、どれも今の通信路の対象（ファイルかワークスペースのパス）では表せない。判定を入れるには、確かめ方を新しい ADR で決める。
 
 一覧に無い ID の要求は、操作をする前に拒む。大文字、空白、ほかの記号を含む ID も、知らない ID として拒む。拒んだときのエラーは、求めた ID をそのまま示す（例：「知らない権限 ID です：「Sheet.read」」）。権限が足りずに拒んだときのエラーは、求めた権限の ID と対象のパスを示す（例：「この通信路には操作の許可がありません（権限 ID：sheet.write、対象：/workspace/a.gm）」）。
 
