@@ -1,6 +1,6 @@
 # ADR 0223: panini による文章の検査を実験的な機能として足す
 
-Status: accepted
+Status: superseded [{"part":"実装すること の 設定","by":["docs/adr/0225-add-an-experimental-group-to-settings.md"]},{"part":"実装すること の 文書","by":["docs/adr/0225-add-an-experimental-group-to-settings.md"]},{"part":"テスト設計 の A1 の手順","by":["docs/adr/0225-add-an-experimental-group-to-settings.md"]}]
 
 ## 文脈
 
