@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "paste_files",
     "drag_out",
     "webview_crashed",
+    "webview_heartbeat",
     "plugin_session_open",
     "plugin_session_close",
     "plugin_sheet_access",

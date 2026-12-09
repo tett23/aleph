@@ -142,7 +142,13 @@ fn allowed_for(label: &str) -> BTreeSet<String> {
         .collect()
 }
 
-const COMMON: [&str; 4] = ["open_url", "webview_crashed", "paste_text", "copy_text"];
+const COMMON: [&str; 5] = [
+    "open_url",
+    "webview_crashed",
+    "webview_heartbeat",
+    "paste_text",
+    "copy_text",
+];
 
 const NEVER: [&str; 3] = [
     "assistant_local_ask",
@@ -259,7 +265,7 @@ fn adr0205_i2_each_window_is_allowed_its_row_of_the_table() {
 #[test]
 fn adr0214_i2_sheet_and_tab_windows_are_allowed_the_union_of_their_rows() {
     let expected = sheet_and_tab_expected();
-    assert_eq!(expected.len(), 14);
+    assert_eq!(expected.len(), 15);
     for label in ["sheet-1", "tab-plot-1", "tab-diff-1"] {
         assert_allowed(label, &expected);
     }
