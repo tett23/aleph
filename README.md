@@ -99,6 +99,7 @@ Select text and press ⌘C to copy individual passages from Problems, the text p
 
 The writing checks for `.gm`, `.md`, and `.txt` skip absolute HTTP and HTTPS URLs with a host, including URLs enclosed in angle brackets.
 In `.gm`, the writing checks skip Golem number shorthand such as `##1##` and `##3:tcy##`. Prose slots are still checked.
+As an experiment, Settings → Options → “実験的な機能” (Experimental features) can also check `.gm`, `.md`, and `.txt` sheets with [panini](https://github.com/tett23/panini-lint). It is off by default and needs a `panini` executable in `~/.local/bin`, Homebrew, or your login shell’s `PATH`, or one chosen in the same section. It may change or be removed in a future release.
 
 After a manual build, click the build status to read its command and output. The success notification can reveal the project’s output folder in Finder.
 The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.

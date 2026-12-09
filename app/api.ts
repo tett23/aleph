@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Outcome } from "./dropin.ts";
 import type { ModelInfo } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
+import type { Diag } from "./ed/diag.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
 
 export type Entry = { path: string; name: string; dir: boolean; children: Entry[] };
@@ -62,6 +63,8 @@ export const api = {
   libraryNeedsSharedFolder: () => invoke<boolean>("library_needs_shared_folder"),
   prepareTemplateWorkspace: () => invoke<string>("library_prepare_template_workspace"),
   proofreadNumberRanges: (text: string) => invoke<{ from: number; to: number }[]>("proofread_number_ranges", { text }),
+  /** panini's diagnostics of a gm, md or txt sheet (docs/adr/0223). */
+  paniniLint: (text: string, kind: string) => invoke<Diag[]>("panini_lint", { text, kind }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),
@@ -129,8 +132,8 @@ export const api = {
   /** Paths the writer picks in native dialogs (docs/adr/0050): the settings written, or null. */
   addWorkspace: () => invoke<string | null>("add_workspace"),
   chooseLibrary: (make: boolean) => invoke<string | null>("choose_library", { make }),
-  chooseBinary: (name: ConfigurableTool) => invoke<string | null>("choose_binary", { name }),
-  setBinary: (name: ConfigurableTool, path: string) => invoke<string | null>("set_binary", { name, path }),
+  chooseBinary: (name: ConfigurableTool | "panini") => invoke<string | null>("choose_binary", { name }),
+  setBinary: (name: ConfigurableTool | "panini", path: string) => invoke<string | null>("set_binary", { name, path }),
   search: (args: SearchArgs) => invoke<Found>("search_files", { args }),
   /** Replacing across files (docs/adr/0032); the open sheets in `leave` are replaced in their editors. */
   replaceFiles: (args: Omit<SearchArgs, "limit"> & { with: string; only: Record<string, Spot[]> | null; leave: string[] }) =>

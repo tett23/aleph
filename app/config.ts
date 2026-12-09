@@ -2,6 +2,7 @@
 // The pure part (defaults and clamping) is tested with node --test.
 import { clampTimeout, DEFAULT_LEADER, DEFAULT_TIMEOUT, leaderOf, isBinding, type Binding } from "./keymap.ts";
 import { defaultProofread, readProofread, type ProofreadConfig } from "./proofread.ts";
+import { readExperimentalPanini } from "./panini.ts";
 import type { ProjectOrder } from "./project-order.ts";
 import { readKeyBindings, readUi } from "./legacy-names.ts";
 import { readContextMenus, readToolbar, type ContextMenus } from "./toolbar-menus.ts";
@@ -19,6 +20,8 @@ export type Config = {
   shemPath: string;
   ktavPath: string;
   sofelPath: string;
+  /** panini's path, kept by Rust alone (docs/adr/0223). */
+  paniniPath: string;
   libraryDir: string;
   charsOverride: number | null;
   manuscript: { cols: number; rows: number };
@@ -53,6 +56,8 @@ export type Config = {
   contextMenus: ContextMenus;
   /** The writing checks (docs/adr/0030). */
   proofread: ProofreadConfig;
+  /** The experiment of checking with panini (docs/adr/0223). */
+  experimentalPanini: boolean;
   /** How the Markdown preview draws a paragraph's newlines (docs/adr/0035). */
   markdownBreaks: "newline" | "blank-line";
   /** The screen's state kept between launches (panels, preview, zooms), written by the main window. */
@@ -66,6 +71,7 @@ export const defaults = (): Config => ({
   shemPath: "",
   ktavPath: "",
   sofelPath: "",
+  paniniPath: "",
   libraryDir: "",
   charsOverride: null,
   manuscript: { cols: 20, rows: 20 },
@@ -92,6 +98,7 @@ export const defaults = (): Config => ({
   keySequenceTimeout: DEFAULT_TIMEOUT,
   contextMenus: {},
   proofread: defaultProofread(),
+  experimentalPanini: false,
   markdownBreaks: "newline",
   ui: {},
 });
@@ -126,6 +133,7 @@ export const normalize = (raw: unknown): Config => {
     shemPath: str(r.shemPath, d.shemPath),
     ktavPath: str(r.ktavPath, d.ktavPath),
     sofelPath: str(r.sofelPath, d.sofelPath),
+    paniniPath: str(r.paniniPath, d.paniniPath),
     libraryDir: str(r.libraryDir, d.libraryDir),
     charsOverride: r.charsOverride === null || r.charsOverride === undefined ? null : clamp(r.charsOverride, 5, 200, 40),
     manuscript: { cols: clamp(ms.cols, 5, 100, 20), rows: clamp(ms.rows, 5, 100, 20) },
@@ -163,6 +171,7 @@ export const normalize = (raw: unknown): Config => {
     ...(readToolbar(r.toolbar) ? { toolbar: readToolbar(r.toolbar) } : {}),
     contextMenus: readContextMenus(r.contextMenus),
     proofread: readProofread(r.proofread),
+    experimentalPanini: readExperimentalPanini(r.experimentalPanini),
     markdownBreaks: r.markdownBreaks === "blank-line" ? "blank-line" : "newline",
     // the old names of the screen's state and of the command ids are read as the new ones (docs/adr/0082)
     ui: r.ui && typeof r.ui === "object" && !Array.isArray(r.ui) ? readUi(r.ui as Record<string, unknown>) : d.ui,
@@ -173,7 +182,7 @@ export const normalize = (raw: unknown): Config => {
 export const isDark = (theme: Theme, systemDark: boolean) => theme === "dark" || (theme === "auto" && systemDark);
 
 /** The settings only Rust changes (docs/adr/0050): adding a workspace, the library, the programs. */
-const OWNED = ["workspaces", "libraryDir", "golemPath", "shemPath", "ktavPath", "sofelPath"] as const;
+const OWNED = ["workspaces", "libraryDir", "golemPath", "shemPath", "ktavPath", "sofelPath", "paniniPath"] as const;
 
 /** Takes the paths Rust kept from the settings it wrote, leaving the rest as it is. */
 export const adopt = (config: Config, written: string) => {

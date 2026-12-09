@@ -243,10 +243,10 @@ fn fail(kind: FailKind, message: impl Into<String>) -> Failure {
     }
 }
 
-struct Ran {
-    code: i32,
-    stdout: String,
-    stderr: String,
+pub(crate) struct Ran {
+    pub(crate) code: i32,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
 }
 
 extern "C" {
@@ -265,7 +265,7 @@ fn reader(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> 
 
 /// Runs a program in a process group of its own, `input` on its standard
 /// input, killing the whole group when `timeout` passes.
-fn run_timed(
+pub(crate) fn run_timed(
     program: &Path,
     args: &[String],
     cwd: &Path,

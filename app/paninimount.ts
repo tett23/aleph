@@ -1,0 +1,100 @@
+// The experiment of checking with panini (docs/adr/0223): the settings' section
+// 「実験的な機能」 (the toggle, panini's path, a note) and the editors' runs of
+// panini_lint at the times of the writing checks. The rules are in panini.ts.
+import { api } from "./api.ts";
+import { adopt } from "./config.ts";
+import type { Ctx } from "./ctx.ts";
+import { esc } from "./esc.ts";
+import { resetEnabled } from "./golem-reload.ts";
+import { createPanini } from "./panini.ts";
+import { item, toggle } from "./ui/settings.ts";
+
+const NOTE = "実験的な機能で、将来のリリースで変えるか廃止する場合があります。";
+
+export const mountPanini = (ctx: Ctx) => {
+  // the last failure's text, shown in the section until a run succeeds
+  let error: string | null = null;
+  let section: HTMLElement | null = null;
+  const errorHtml = () => (error ? `<span class="ng">${esc(error)}</span>` : "");
+  const panini = createPanini({
+    lint: (text, kind) => api.paniniLint(text, kind),
+    enabled: () => ctx.config.experimentalPanini,
+    failed: (message) => {
+      error = message;
+      const slot = section?.isConnected ? section.querySelector<HTMLElement>("[data-panini-error]") : null;
+      if (slot) slot.innerHTML = errorHtml();
+    },
+  });
+
+  ctx.editorPlugins.push((doc) => ({
+    attach: (t) => {
+      const sheet = panini.attach({ text: () => t.core.text(), setDiagnostics: (list, source) => t.setDiagnostics(list, source) }, doc.kind);
+      let timer = 0;
+      const off = t.core.listen(() => {
+        clearTimeout(timer);
+        timer = window.setTimeout(sheet.run, 700);
+      });
+      queueMicrotask(sheet.run);
+      return () => {
+        clearTimeout(timer);
+        off();
+        sheet.detach();
+      };
+    },
+  }));
+
+  const pathRow = (saved: string) =>
+    `<div class="binctl"><input class="field" data-panini-path value="${esc(saved)}" placeholder="既定の検索順"><span class="btn" data-panini-pick>選択</span><span class="btn${resetEnabled(saved) ? "" : " disabled"}" data-panini-reset${resetEnabled(saved) ? "" : ` aria-disabled="true"`}>デフォルトに戻す</span></div>`;
+
+  ctx.settings.push({
+    id: "experimental",
+    label: "実験的な機能",
+    group: "オプション",
+    render: (c) =>
+      item(
+        "panini で文章を検査する",
+        `.gm、.md、.txt の本文を panini で検査し、診断として出す<br><span data-panini-error>${errorHtml()}</span>`,
+        toggle("experimentalPanini", c.config.experimentalPanini),
+      ) +
+      item("panini のバイナリ", "空なら、~/.local/bin、Homebrew、ログインシェルの PATH の順に探す", pathRow(c.config.paniniPath)) +
+      `<div class="warn-note">${esc(NOTE)}</div>`,
+    mount: (el) => {
+      section = el;
+    },
+    onClick: async (el, c) => {
+      if (el.closest<HTMLElement>("[data-toggle]")?.dataset.toggle === "experimentalPanini") {
+        c.config.experimentalPanini = !c.config.experimentalPanini;
+        if (!c.config.experimentalPanini) error = null;
+        await c.saveConfig();
+        panini.toggled();
+        return true;
+      }
+      if (el.closest("[data-panini-reset]")) {
+        if (!resetEnabled(c.config.paniniPath)) return false;
+        const written = await api.setBinary("panini", "");
+        if (written) adopt(c.config, written);
+        await c.saveConfig();
+        panini.toggled();
+        return true;
+      }
+      if (!el.closest("[data-panini-pick]")) return false;
+      const written = await api.chooseBinary("panini");
+      if (!written) return false;
+      adopt(c.config, written);
+      await c.saveConfig();
+      panini.toggled();
+      return true;
+    },
+    onChange: async (el, c) => {
+      if (el.dataset.paniniPath === undefined) return false;
+      // a typed path is used after a native confirmation; stopped, the field goes back
+      const written = await api.setBinary("panini", el.value);
+      if (written) {
+        adopt(c.config, written);
+        await c.saveConfig();
+        panini.toggled();
+      }
+      return true;
+    },
+  });
+};

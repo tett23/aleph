@@ -142,7 +142,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 
   位置引数のパスは、絶対のパスならそのまま、相対のパスなら作業ディレクトリとつないで解き、画面から読み書きできる範囲（ワークスペース、共有ライブラリ、アプリの一時のディレクトリなど）と照らす。`golem new` の名前は、`/` を含まず、空でも `.` でも `..` でもない一つの名前に限り、作業ディレクトリとつないだ先に書けることを求める。`golem explain` の診断のコードは、Golem のコード（`^G[0-9]{5}$`）かプラグインのコード（`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$`）に限る。画面は、`shem render` に渡す dpi を四捨五入して整数にしてから渡す。
 - 画面から渡すパスは、Rust の側で正規化してから、読み取りと書き込みの許可範囲と照らす。
-- 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath` は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
+- 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath`、`paniniPath`（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)）は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`tab-*`、`sheet-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で、タブを移した独立ウィンドウの `tab-*` は [ADR 0175](adr/0175-open-any-tab-in-a-separate-window.md) で、シートのタブを移したウィンドウの `sheet-*` は [ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md) で決めた。`sheet-*` には `tab-*` と同じ権限を与える（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。
 - アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`paste_text`、`copy_text` を許す。メインのウィンドウは、`assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この三つは登録したまま、どのウィンドウにも許さない（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
 - ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。`blob:` の URL へは移らない（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。プレビューのリンクを押しても、ウィンドウは移らない。SVG の `<a>` が `xlink:href` だけを持つときも、同じリンクとして扱う（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
@@ -366,6 +366,12 @@ shem で描けない PDF は、既定の PDF アプリで開ける。 [ADR 0129]
 アプリの設定は、アプリの設定のディレクトリ（macOS では `~/Library/Application Support/dev.tett23.aleph/`）の `config.json` に置く。
 読み込むとき、形の違う値は既定に戻し、範囲のある値（文字サイズ、行間、自動保存の間隔など）は上限と下限に丸める。
 
+設定の画面の「オプション」の群にある「実験的な機能」の節は、将来のリリースで変えるか廃止する場合がある機能を入れ切りする（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)）。
+節には、トグル「panini で文章を検査する」、panini の実行ファイルのパスの行、注記「実験的な機能で、将来のリリースで変えるか廃止する場合があります。」を置く。
+トグルの値は `config.json` の `experimentalPanini`（真偽値、既定は偽）に置き、欠けた値と真偽値でない値は偽として読む。
+パスの行は、ほかの外部のツールと同じく、欄への手入力（Rust の側がネイティブの確認のダイアログを出す）、「選択」（Rust の側がネイティブのダイアログを開く）、「デフォルトに戻す」を持ち、値は Rust の側だけが変える `paniniPath` に置く。
+検査の振る舞いは「文章の検査」の「panini による検査（実験的な機能）」に書いた。
+
 メインのウィンドウの位置と大きさは、動かしたとき、大きさを変えたとき、閉じるとき、アプリを終えるときに `window.json` に記録する。
 起動したとき、記録した矩形がどれかのディスプレイに収まり、幅 400、高さ 300 の画素より大きければ戻し、そうでなければ既定の大きさで中央に置く。
 
@@ -544,6 +550,24 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 - 診断は出どころを分けて重ねる（`setDiagnostics(一覧, 出どころ)`）。LSP、ウィキリンク、検査の診断は互いに置き換えない。どれもステータスバーの「エラー n　警告 m」に数え、下部パネルに出す（[ADR 0055](adr/0055-problems-panel.md)）。
 - シートを開いたときと、入力が 700 ミリ秒止まったときに、文書の全体を検査する。30 万字を超えるシートは検査せず、ステータスバーに「長いため文章の検査をしていません」と出す。
 - 設定の「文章の検査」で、全体と規則ごとのオンとオフ（既定はすべてオン）、英語の綴りで無視する語（1 行に 1 語、大文字と小文字は区別しない）を変える。値は `config.json` の `proofread` に置き、変えたら開いているエディタの検査をやり直す。形態素の解析が要る検査は [ロードマップ](roadmap.md) に載せた。
+
+### panini による検査（実験的な機能）
+
+設定の「実験的な機能」のトグル「panini で文章を検査する」を入れたときだけ、外部のツール panini（https://github.com/tett23/panini-lint ）で `.gm`、`.md`、`.txt` の本文を検査し、出どころ `panini` の診断として出す（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)）。
+上の文章の検査を置き換えるものではなく、その入り切りとは別に動く。
+panini はまだ PoC の段階にあり、出力の形が変わると失敗を出すので、既定では切ってある。
+
+- 検査の時機は上の文章の検査と同じで、シートを開いたときと、入力が 700 ミリ秒止まったときである。30 万字を超えるシートでは検査せず、`panini` の診断を消す。
+- 一つのシートで同時に動かす panini は一つまでとする。動いている間に次の時機が来たら、返った後に一度だけ検査し直す。
+- 返った時点でトグルが切れているか、本文が検査した時点と違うときは、結果を描かない。
+- 失敗したときは、そのシートの `panini` の診断を消し、誤りの文を設定の「実験的な機能」の節に出す。トーストは出さない。
+- トグルを切ると、開いているすべてのシートの `panini` の診断を消し、ほかの出どころの診断は残す。入れると、開いているシートをすぐ検査する。
+- 画面は Rust の `panini_lint(text, kind)` を呼ぶ。`kind` は `gm`、`md`、`txt` のどれかに限り、ほかはプロセスを起こさずに拒む。コマンドはメインのウィンドウの組だけに許す。
+- `panini_lint` は、アプリのキャッシュのディレクトリの下に呼び出しごとの新しいディレクトリを作り、本文を `sheet.<kind>` に書き、そのディレクトリを作業ディレクトリにして `panini lint <そのファイル> --lang ja --json` を動かす。引数はこの五つに決まっていて、画面からは変えられない。作業ディレクトリを空にするのは、作業ディレクトリの `.panini/cache` で結果が変わらないようにするためである。終わったら、成否によらずそのディレクトリを消す。
+- 10 秒で終わらなければ、プロセスを止めて失敗とする。終了コードが 0 か 1 で、標準出力の空でないどの行も panini の診断の JSON（`path`、`line`、`col`、`range`、`severity`、`code`、`message`）に読めれば成功とする。それ以外は失敗とし、標準エラー出力の空でない初めの一行を誤りの文に添える。
+- 各行の `range`（本文の UTF-8 のバイトの位置）を、本文の UTF-16 の位置に変える。範囲が本文の外にあるか、文字の境目に無い行は捨てる。`severity` は `error` と `warning` をそのまま使い、`notice`、`info` とほかの値は `info` とする。文は `<message> (<code>)` とする。下部パネルの「問題」の行の `code` の欄は空のままで、コードは文の末尾に出る。
+- panini の実行ファイルは、設定の `paniniPath` があればそれだけを使い、無ければ Claude Code と Codex のコネクタと同じく、`~/.local/bin`、Homebrew、ログインシェルの PATH の順に `panini` を探す。同梱はしない。見つからないときは、プロセスを起こさずに「panini が見つかりません。パスを選んでください。」を返し、画面はこれを設定の節に出す。
+- 直しの候補（`suggestion`）の適用、panini の LSP のサーバー、日本語のほかの言語は扱わない。
 
 ## 画像の貼り付け
 
