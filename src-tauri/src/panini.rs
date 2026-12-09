@@ -160,6 +160,12 @@ fn run_in(
     parse(text, ran.code, &ran.stdout, &ran.stderr)
 }
 
+/// The program `find` gives, or the same text as `lint` when it gives
+/// none: what the reload of panini says (docs/adr/0227 I8).
+pub fn located(find: impl FnOnce() -> Option<PathBuf>) -> Result<PathBuf, String> {
+    find().ok_or_else(|| NOT_FOUND.to_string())
+}
+
 /// Checks `text` as a sheet of `kind`: the kind first, then the program,
 /// then a run in a new folder under `cache` that is removed whatever the
 /// outcome (I2, I4, I7).
@@ -171,7 +177,7 @@ pub fn lint(
     timeout: Duration,
 ) -> Result<Vec<Diag>, String> {
     let kind = checked_kind(kind)?;
-    let program = program().ok_or_else(|| NOT_FOUND.to_string())?;
+    let program = located(program)?;
     let dir = fresh_dir(cache)?;
     let result = run_in(&dir, &program, text, kind, timeout);
     let _ = std::fs::remove_dir_all(&dir);
@@ -373,5 +379,15 @@ mod tests {
             Err(NOT_FOUND.to_string())
         );
         assert!(!cache.exists());
+    }
+
+    #[test]
+    fn adr0227_i8_panini_find_says_what_panini_lint_says_when_panini_is_missing() {
+        let d = testdir::fresh("panini-find-none");
+        let cache = d.join("cache");
+        let lint_error = lint(TEXT, "md", &cache, || None, TIMEOUT).unwrap_err();
+        assert_eq!(located(|| None), Err(lint_error));
+        let found = PathBuf::from("/usr/local/bin/panini");
+        assert_eq!(located(|| Some(found.clone())), Ok(found));
     }
 }

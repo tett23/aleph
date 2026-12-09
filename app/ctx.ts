@@ -3,6 +3,7 @@
 import type { Config } from "./config.ts";
 import type { Handle, NotifyOpts } from "./notify.ts";
 import type { Diag, Editor, EditorPlugin } from "./ed/editor.ts";
+import type { SheetCheckRegistration } from "./sheet-checks.ts";
 import type { SpecimenSample } from "./font-specimens.ts";
 import type { LspAnswer, LspQuery } from "./sheet-messages.ts";
 import type { Doc, FontSpecimen, SidebarPanelId, RightSidebarPanelId, State, Store } from "./store.ts";
@@ -149,6 +150,8 @@ export type Ctx = {
   editors: Map<string, Editor>;
   /** What each text editor gets for a sheet (the LSP adds its own). */
   editorPlugins: ((doc: Doc, ctx: Ctx) => EditorPlugin | null)[];
+  /** The checks of a sheet that the regular editor and the Canvas editor both run (docs/adr/0227). */
+  sheetChecks: SheetCheckRegistration[];
   /** Views that replace the editor for a kind (pdf, images, tables), drawing one sheet. */
   kindViews: Record<string, (el: HTMLElement, doc: Doc, ctx: Ctx) => Editor>;
   /** Saves the open sheets (those given, or all with changes). */

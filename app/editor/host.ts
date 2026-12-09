@@ -14,6 +14,7 @@ import { mountPanes, refreshFormatToolbars } from "./panes.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { charsOf } from "./sizing.ts";
+import { startSheetChecks } from "../sheet-checks.ts";
 import { variantsMenuItem } from "../variants-panel.ts";
 import { placeItems } from "../ui/place-menus.ts";
 import { withUserSection } from "../ui/user-menus.ts";
@@ -81,8 +82,21 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     plugins: ctx.editorPlugins.flatMap((f) => f(doc, ctx) ?? []),
     keys: (e) => dispatchKey(ctx, e, true),
   });
-  self = made;
-  return made;
+  // the sheet checks (docs/adr/0227 I1): started once now, stopped once in destroy()
+  const t = made.edit!;
+  const stopChecks = startSheetChecks(ctx.sheetChecks, doc, {
+    text: () => t.core.text(),
+    listen: (f) => t.core.listen(f),
+    setDiagnostics: (list, source) => t.setDiagnostics(list, source),
+  });
+  self = {
+    ...made,
+    destroy: () => {
+      stopChecks();
+      made.destroy();
+    },
+  };
+  return self;
 };
 
 export const mountEditors = (ctx: Ctx) => {
