@@ -10,7 +10,7 @@ import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
 import { CANVAS_ORDER, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
-import { startSheetChecks, type CheckPort } from "../../sheet-checks.ts";
+import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
@@ -548,7 +548,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   };
 
   // the sheet checks (docs/adr/0227 I1): started once now, stopped once in destroy()
-  const checkPort: CheckPort = {
+  const stopChecks = startSheetChecks(ctx.sheetChecks, doc, {
+    path: () => editorPath(ctx.editors, editor, doc.path),
     text: () => editor.text(),
     listen: f => {
       textListeners.add(f);
@@ -557,10 +558,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setDiagnostics: (list, source) => {
       if (!signal.aborted) checks.set(list, source);
     },
-  };
-  const stopChecks = startSheetChecks(ctx.sheetChecks, doc, checkPort);
-  // the LSP's diagnostics through the same port, in the Canvas editor only (docs/adr/0230 I1)
-  const stopLspDiagnostics = attachCanvasLspDiagnostics(doc.path, checkPort);
+  });
+  // the LSP's diagnostics through a port like the checks', in the Canvas editor only (docs/adr/0230 I1)
+  const stopLspDiagnostics = attachCanvasLspDiagnostics({
+    path: () => editorPath(ctx.editors, editor, doc.path),
+    text: () => editor.text(),
+    setDiagnostics: (list, source) => {
+      if (!signal.aborted) checks.set(list, source);
+    },
+  });
 
   // the sheet's kinsoku and hanging (docs/adr/0229): the values received before the engine exists are used to create it
   let composition: Composition | undefined;
@@ -612,6 +618,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         return false;
       },
       onFind: openSearch,
+      // ⌘-press before the selection (docs/adr/0231): the first hook that takes it
+      onMetaPointerDown: pos => ctx.canvasMetaPointer.some(take =>
+        take({ path: editorPath(ctx.editors, editor, doc.path), kind: doc.kind, text: editor.text(), pos })),
       searchMarks: () => search?.marks ?? null,
       screenReader: () => ctx.config.screenReader,
       describeLine: lineMarks,

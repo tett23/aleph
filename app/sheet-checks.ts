@@ -5,8 +5,10 @@
 import type { Diag } from "./ed/diag.ts";
 import type { Doc } from "./store.ts";
 
-/** What a check gets of an editor: the text, its changes, and its own diagnostics. */
+/** What a check gets of an editor: the path, the text, its changes, and its own diagnostics. */
 export type CheckPort = {
+  /** The sheet's path now: the new one after a rename (docs/adr/0231). */
+  path: () => string;
   /** The text now. */
   text: () => string;
   /** Calls `f` after each change of the text; returns what stops it. */
@@ -34,3 +36,7 @@ export const startSheetChecks = (registrations: readonly SheetCheckRegistration[
     cleanups.forEach((f) => f());
   };
 };
+
+/** The key of `editors` that holds `self` (an editor keeps its place under the new path after a rename); `fallback` before it is put there (docs/adr/0231). */
+export const editorPath = <E>(editors: ReadonlyMap<string, E>, self: E | null, fallback: string): string =>
+  [...editors.entries()].find(([, e]) => e === self)?.[0] ?? fallback;

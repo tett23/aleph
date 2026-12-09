@@ -38,6 +38,7 @@ const fakeClock = () => {
 const fakePort = () => {
   const listeners = new Set<() => void>();
   const port: CheckPort = {
+    path: () => "/p/a.md",
     text: () => "本文",
     listen: (f) => (listeners.add(f), () => void listeners.delete(f)),
     setDiagnostics: () => {},

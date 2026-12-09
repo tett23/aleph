@@ -59,7 +59,7 @@ test("ADR 0230 I1: the LSP mount passes the Canvas editor only the diagnostics o
     mountLsp(ctx);
     let text = "一行目";
     const given: { messages: string[]; source: string }[] = [];
-    const stop = attachCanvasLspDiagnostics(path, { text: () => text, setDiagnostics: (list: { message: string }[], source: string) => given.push({ messages: list.map(d => d.message), source }) });
+    const stop = attachCanvasLspDiagnostics({ path: () => path, text: () => text, setDiagnostics: (list: { message: string }[], source: string) => given.push({ messages: list.map(d => d.message), source }) });
     await Promise.resolve();
     assert.deepEqual(given, [], "nothing arrived yet");
     const publish = (message: string) => fixture.__canvasLsp!.handlers.at(-1)!.onDiagnostics(uriOf(path), [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, severity: 1, message, source: "golem" }]);

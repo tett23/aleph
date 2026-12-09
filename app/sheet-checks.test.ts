@@ -8,6 +8,7 @@ import type { Doc } from "./store.ts";
 const doc = { path: "/p/a.gm", kind: "gm", text: "本文" } as Doc;
 
 const port = (): CheckPort => ({
+  path: () => doc.path,
   text: () => "本文",
   listen: () => () => {},
   setDiagnostics: (_list: Diag[], _source: string) => {},

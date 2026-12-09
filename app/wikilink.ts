@@ -282,3 +282,10 @@ export const groupBacklinks = (links: Link[]): { groups: BacklinkGroup[]; sheets
   const groups = [...by.values()].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)).map((g) => ({ ...g, lines: g.lines.sort((a, b) => a.line - b.line) }));
   return { groups, sheets: groups.length, links: links.length };
 };
+
+/** ⌘-click (docs/adr/0027, docs/adr/0231): follows the link that holds `pos`, both ends included; true when there was one. */
+export const followLinkAt = (text: string, pos: number, follow: (l: Wikilink) => void): boolean => {
+  const l = parseWikilinks(text).find((x) => x.from <= pos && pos <= x.to);
+  if (l) follow(l);
+  return !!l;
+};

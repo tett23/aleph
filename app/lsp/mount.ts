@@ -66,13 +66,15 @@ const forgotten = (path: string) => {
 };
 
 /**
- * Gives the Canvas editor of the sheet at `path` the server's diagnostics through its check
+ * Gives the Canvas editor of the port's sheet the server's diagnostics through its check
  * port, with the source `default` as in the text editor (docs/adr/0230 I1): only those that
  * arrived after the last didOpen or didChange, whose text is the one the editor shows.
  * Returns what stops it.
  */
-export const attachCanvasLspDiagnostics = (path: string, port: Pick<CheckPort, "text" | "setDiagnostics">) => {
+export const attachCanvasLspDiagnostics = (port: Pick<CheckPort, "path" | "text" | "setDiagnostics">) => {
   const update = (changed: string) => {
+    // the sheet's path now, after a rename too (docs/adr/0231)
+    const path = port.path();
     if (changed !== path) return;
     const exchange = exchanges.get(path);
     // the sheet left the server: its diagnostics go
@@ -81,7 +83,7 @@ export const attachCanvasLspDiagnostics = (path: string, port: Pick<CheckPort, "
     if (passToCanvas(exchange, text)) port.setDiagnostics(toDiagnostics(text, diagnostics.get(path) ?? []), "default");
   };
   canvasDiagnostics.add(update);
-  queueMicrotask(() => canvasDiagnostics.has(update) && update(path));
+  queueMicrotask(() => canvasDiagnostics.has(update) && update(port.path()));
   return () => void canvasDiagnostics.delete(update);
 };
 
