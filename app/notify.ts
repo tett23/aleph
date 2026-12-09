@@ -63,6 +63,15 @@ export const validEvent = (v: unknown): NotificationEvent | null => {
   };
 };
 
+/**
+ * The key that stacks the same notification (docs/adr/0224): one given by `notify` without a key,
+ * buttons, a bar or `silent`, by its level, whether it stays, and its text. Keys given by callers
+ * never begin with `same:`.
+ */
+const sameKey = (o: NotifyOpts): string | undefined =>
+  o.key || o.actions?.length || o.progress || o.silent ? undefined : `same:${o.level ?? "info"}:${o.sticky ? "sticky" : "timed"}:${o.message}`;
+const stacks = (key: string) => key.startsWith("same:");
+
 export const TIMEOUT = 5000;
 export const MAX_SHOWN = 4;
 export const HISTORY_MAX = 500;
@@ -136,7 +145,9 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
     let repeats = 1;
     let grouped: number[] | undefined;
     if (key) {
-      const before = findGroup(key, remote?.origin);
+      const found = findGroup(key, remote?.origin);
+      // the same notification stacks only on the one still on the screen (docs/adr/0224)
+      const before = found && stacks(key) && !remote && !found.live ? undefined : found;
       // a new value of a bar: the same toast, shown again only if it still is (docs/adr/0078)
       if (before?.progress && o.progress) {
         before.message = o.message;
@@ -178,7 +189,7 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
       }
       if (show) forwarding?.send({
         type: "added", origin: forwarding.origin, id: n.id, message: n.message,
-        level: n.level, sticky: n.sticky, key: o.key, at: n.at,
+        level: n.level, sticky: n.sticky, key: key ?? undefined, at: n.at,
       });
     }
     if (show) {
@@ -240,12 +251,16 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
   });
 
   return {
-    notify: (o: NotifyOpts): Handle => handle(add(o, !o.silent)),
+    notify: (o: NotifyOpts): Handle => handle(add({ ...o, key: o.key ?? sameKey(o) }, !o.silent)),
     /** Into the history only (a notification another window showed). */
     record: (o: NotifyOpts): void => void add({ ...o, sticky: true, actions: [] }, false),
     receive,
     dismiss: (id: number) => close(id),
     dismissByUser: (id: number) => close(id, true),
+    /** Closes every one on the screen, oldest first, as × does, running no button (docs/adr/0224). */
+    dismissAllByUser: () => {
+      for (const n of live()) close(n.id, true);
+    },
     dismissKey: (key: string) => {
       const n = notes.find((x) => x.key === key && x.live);
       if (n) close(n.id);

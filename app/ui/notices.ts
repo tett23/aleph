@@ -6,12 +6,13 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
+import { headHtml, noteHtml, showsDismissAll } from "../notice-html.ts";
 import { swallowLatePress } from "./press.ts";
 import { copyDisplayedText } from "./copy-displayed-text.ts";
-import { createFolds, foldKey, type Fold } from "../notice-fold.ts";
-import { createNotifications, type Handle, type Level, type Note, type NotificationEvent, type Notifications, type NotifyOpts } from "../notify.ts";
+import { createFolds, foldKey } from "../notice-fold.ts";
+import { createNotifications, type Handle, type Note, type NotificationEvent, type Notifications, type NotifyOpts } from "../notify.ts";
 
-export const LEVEL_ICON: Record<Level, string> = { info: "info", warning: "triangle-alert", error: "circle-x" };
+export { LEVEL_ICON } from "../notice-html.ts";
 
 let model: Notifications | null = null;
 let host: HTMLElement | null = null;
@@ -56,20 +57,6 @@ export const copyText = (text: string) => copyDisplayedText(text, api.copyText, 
 /** A failure: an error that stays until closed. */
 export const notifyError = (message: string, actions?: NotifyOpts["actions"]) => notify({ message, level: "error", sticky: true, actions });
 
-/** The bar of a progress notification (docs/adr/0078). */
-const barHtml = (n: Note) =>
-  n.progress
-    ? `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(n.progress.value * 100)}"><i style="width:${(n.progress.value * 100).toFixed(1)}%"></i></div><div class="cnt">${esc(n.progress.text)}</div>`
-    : "";
-
-/** A long text folds to six lines; the underlined text below it opens and folds it (docs/adr/0111). */
-const foldHtml = (f: Fold) => (f.long ? `<span class="fold-btn" data-fold>${f.open ? "折りたたむ" : "すべて表示"}</span>` : "");
-
-const noteHtml = (n: Note, f: Fold) =>
-  `<span class="ic">${icon(LEVEL_ICON[n.level], 16)}</span><div class="msg${f.long ? (f.open ? " open" : " fold") : ""}">${esc(n.message)}</div><span class="x" data-x title="閉じる">${icon("x", 13)}</span>${foldHtml(f)}${barHtml(n)}${
-    n.actions.length ? `<div class="btns">${n.actions.map((a, i) => `<span class="btn${a.primary ? " pri" : ""}" data-a="${i}">${esc(a.label)}</span>`).join("")}</div>` : ""
-  }`;
-
 const elOf = (n: Note) => {
   let el = els.get(n.id);
   if (!el) {
@@ -78,7 +65,7 @@ const elOf = (n: Note) => {
     el.addEventListener("mouseleave", () => notifications().hover(n.id, false));
     els.set(n.id, el);
   }
-  const html = noteHtml(n, folds.of(foldKey(n)));
+  const html = noteHtml(n, folds.of(foldKey(n)), icon);
   if (el.dataset.html !== html) {
     el.innerHTML = html;
     el.dataset.html = html;
@@ -96,6 +83,7 @@ function draw() {
       if (e.button !== 0) return;
       const t = e.target as HTMLElement;
       if (t.closest("[data-more]")) return notifications().expand(true);
+      if (t.closest("[data-dismiss-all]")) return (swallowLatePress(), notifications().dismissAllByUser());
       const id = Number(t.closest<HTMLElement>("[data-id]")?.dataset.id);
       if (!id) return;
       if (t.closest("[data-x]")) return (swallowLatePress(), notifications().dismissByUser(id));
@@ -111,7 +99,8 @@ function draw() {
       }
     });
   }
-  const { notes, more } = notifications().shown();
+  const shown = notifications().shown();
+  const { notes, more } = shown;
   const keep = new Set(notes.map((n) => n.id));
   for (const [id, el] of els)
     if (!keep.has(id)) {
@@ -119,9 +108,11 @@ function draw() {
       els.delete(id);
     }
   const nodes: HTMLElement[] = [];
-  if (more) nodes.push(h(`<div class="more" data-more>ほか ${more} 件の通知</div>`));
+  // the row at the top: the count of the others and the button that closes all (docs/adr/0224)
+  const head = headHtml(more, showsDismissAll(shown));
+  if (head) nodes.push(h(head));
   nodes.push(...notes.map(elOf));
-  host.querySelector(":scope > .more")?.remove();
+  host.querySelector(":scope > .toasts-head")?.remove();
   nodes.forEach((n, i) => {
     if (host!.children[i] !== n) host!.insertBefore(n, host!.children[i] ?? null);
   });

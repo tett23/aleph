@@ -110,6 +110,8 @@ A problem row that has a Golem diagnostic code starts with ▸; press it to show
 Closing a notification that stays on screen marks it as seen and updates the unread count on the “通知” (Notifications) tab in the bottom panel.
 This also works in separate page preview and plot windows.
 Closed notifications stay in the main window’s history.
+When two or more notifications are on screen, “すべて閉じる” (close all) above them closes them all at once, as their close buttons would.
+The same notification given again while it is on screen stacks onto it and shows how many times it was given, such as “3 件” (3 times).
 
 A notification with a long message shows its first six lines with “すべて表示” (show all) below them. When opened, a message too tall for the window scrolls inside the notification, and the notifications scroll together when they do not fit the window, so the close button stays on screen.
 
