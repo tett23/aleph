@@ -149,11 +149,24 @@ const md: Language<{ fence: boolean }> = {
 
 // ---- TOML ----
 
-const toml: Language<{ multi: string | null }> = {
-  start: () => ({ multi: null }),
+/**
+ * `multi` is the close mark of an open multi-line string; `open` is the open
+ * brackets, innermost last: `[` an array, `{` an inline table (docs/adr/0219).
+ */
+type TomlState = { multi: string | null; open: string };
+
+/** An unindented line in the form of a table heading, read as one whatever is open. */
+const TOML_HEADING = /^\[\[?[^\],]+\]\]?\s*(#.*)?$/;
+
+const toml: Language<TomlState> = {
+  start: () => ({ multi: null, open: "" }),
   line: (text, state) => {
     const s = scan(text);
     let multi = state.multi;
+    let open = state.open;
+    const inArray = () => open.endsWith("[");
+    // Whether the scanner is at a value (true) or at a key (false).
+    let afterEq = inArray();
     if (multi) {
       const end = text.indexOf(multi);
       if (end < 0) {
@@ -163,12 +176,12 @@ const toml: Language<{ multi: string | null }> = {
       s.push(0, end + 3, "t-string");
       s.skip(end + 3);
       multi = null;
-    }
-    if (s.sol() && s.match(/\s*\[\[?[^\]]*\]\]?/, "t-heading")) {
+      afterEq = true;
+    } else if (TOML_HEADING.test(text)) {
+      s.match(/\[\[?[^\],]+\]\]?/, "t-heading");
       s.match(/\s*#.*/, "t-comment");
-      return { tokens: s.tokens(), state: { multi } };
+      return { tokens: s.tokens(), state: { multi, open: "" } };
     }
-    let afterEq = false;
     while (!s.eol()) {
       if (s.match(/\s+/)) continue;
       if (s.match(/#.*/, "t-comment")) continue;
@@ -177,7 +190,7 @@ const toml: Language<{ multi: string | null }> = {
         const close = text.indexOf(m[0], s.pos);
         if (close < 0) {
           s.push(s.pos - 3, text.length, "t-string");
-          return { tokens: s.tokens(), state: { multi: m[0] } };
+          return { tokens: s.tokens(), state: { multi: m[0], open } };
         }
         s.push(s.pos - 3, close + 3, "t-string");
         s.skip(close + 3 - s.pos);
@@ -191,13 +204,25 @@ const toml: Language<{ multi: string | null }> = {
       if (afterEq && s.match(/(true|false)\b/, "t-keyword")) continue;
       if (afterEq && s.match(/[+-]?\d[\d_:.eE+-]*(T[\d:.]+)?Z?/, "t-number")) continue;
       if (!afterEq && s.match(/[\w.-]+/, "t-attr")) continue;
-      if (s.match(/[,{}[\]]/)) {
-        if (/[{,]/.test(text[s.pos - 1])) afterEq = false;
+      const p = s.match(/[,{}[\]]/);
+      if (p) {
+        const c = p[0];
+        if (c === ",") afterEq = inArray();
+        else if (c === "[" || c === "{") {
+          // Only a bracket at a value opens; an array reads values, a table keys.
+          if (afterEq) {
+            open += c;
+            afterEq = c === "[";
+          }
+        } else if (open.endsWith(c === "]" ? "[" : "{")) {
+          open = open.slice(0, -1);
+          afterEq = true; // the rest of the closed value, up to the next comma
+        }
         continue;
       }
       s.skip();
     }
-    return { tokens: s.tokens(), state: { multi } };
+    return { tokens: s.tokens(), state: { multi, open } };
   },
 };
 

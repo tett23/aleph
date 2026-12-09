@@ -66,6 +66,48 @@ test(".toml: tables, keys, strings, numbers, booleans, comments, multi-line stri
 function toml(src: string, n = 1) {
   return toks("toml", src, n);
 }
+/** The texts of one line's tokens of class `cls`. */
+const tomlOf = (cls: string, src: string, n = 1) => toml(src, n).filter(([, c]) => c === cls).map(([t]) => t);
+
+test("ADR 0219 I1: every string in an array after = is a value, nested too", () => {
+  assert.deepEqual(toml('chapters = ["resume.gm", "data.gm"]'), [["chapters", "t-attr"], ["=", "t-operator"], ['"resume.gm"', "t-string"], ['"data.gm"', "t-string"]]);
+  assert.deepEqual(toml("a = []"), [["a", "t-attr"], ["=", "t-operator"]]);
+  assert.deepEqual(tomlOf("t-string", 'a = ["x"]'), ['"x"']);
+  assert.deepEqual(tomlOf("t-string", 'a = [["x", "y"], ["z"]]'), ['"x"', '"y"', '"z"']);
+  assert.deepEqual(tomlOf("t-attr", 'a = [["x", "y"], ["z"]]'), ["a"]);
+});
+
+test("ADR 0219 I2: names after a comma in an inline table are keys, strings after = are values", () => {
+  assert.deepEqual(tomlOf("t-attr", 't = { a = "x", b = "y" }'), ["t", "a", "b"]);
+  assert.deepEqual(tomlOf("t-string", 't = { a = "x", b = "y" }'), ['"x"', '"y"']);
+  assert.deepEqual(tomlOf("t-string", 't = { a = ["x", "y"], b = 1 }'), ['"x"', '"y"']);
+  assert.deepEqual(tomlOf("t-attr", 't = { a = ["x", "y"], b = 1 }'), ["t", "a", "b"]);
+  assert.deepEqual(tomlOf("t-attr", 't = { a = { b = "x" }, c = "y" }'), ["t", "a", "b", "c"]);
+  assert.deepEqual(tomlOf("t-string", 't = { a = { b = "x" }, c = "y" }'), ['"x"', '"y"']);
+});
+
+test("ADR 0219 I3: indented lines of a multi-line array are values, never headings", () => {
+  const src = 'chapters = [\n  "a.gm",\n  [1, 2],\n  true,\n]';
+  assert.deepEqual(toml(src, 2), [['"a.gm"', "t-string"]]);
+  assert.deepEqual(toml(src, 3), [["1", "t-number"], ["2", "t-number"]]);
+  assert.deepEqual(toml(src, 4), [["true", "t-keyword"]]);
+});
+
+test("ADR 0219 I4: an unindented table heading is a heading, open brackets or not, and the next line reads keys", () => {
+  assert.deepEqual(toml("[page.grid]"), [["[page.grid]", "t-heading"]]);
+  const src = 'chapters = [\n[page.grid]\ntitle = "x"';
+  assert.deepEqual(toml(src, 2), [["[page.grid]", "t-heading"]]);
+  assert.deepEqual(toml(src, 3), [["title", "t-attr"], ["=", "t-operator"], ['"x"', "t-string"]]);
+});
+
+test("ADR 0219 I5: the line after a closed array reads keys", () => {
+  assert.deepEqual(toml('a = [\n  "x",\n]\ntitle = "x"', 4), [["title", "t-attr"], ["=", "t-operator"], ['"x"', "t-string"]]);
+});
+
+test("ADR 0219 I6: an unpaired closing bracket leaves the next line alone", () => {
+  assert.deepEqual(toml('a = "x"]\nb = 1', 2), [["b", "t-attr"], ["=", "t-operator"], ["1", "t-number"]]);
+  assert.deepEqual(toml("t = { [x] = 1 }\nb = 1", 2), [["b", "t-attr"], ["=", "t-operator"], ["1", "t-number"]]);
+});
 
 test("XML (svg): tags, attributes, strings, comments over lines", () => {
   assert.deepEqual(toks("svg", '<rect x="1"/>'), [["<rect", "t-tag"], ["x", "t-attr"], ["=", "t-operator"], ['"1"', "t-string"], ["/>", "t-tag"]]);
