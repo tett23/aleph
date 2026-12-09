@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createHost, type Spawn } from "./host.ts";
+import { createHost, type Spawn, type SpawnPanel } from "./host.ts";
 import { matchesExtension, parseContribution, PERMISSION_IDS } from "./contributions.ts";
 import { setPluginTreeKinds, shownFile } from "../workspace.ts";
 
@@ -12,19 +12,31 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 5));
 const frames = () => {
   const sides = new Map<string, MessagePort>();
   const received = new Map<string, unknown[]>();
+  const bridges = new Map<string, MessagePort[]>();
   const spawn: Spawn = async (source, receive) => {
     const { name, items } = JSON.parse(source) as { name: string; items: unknown[] };
     const channel = new MessageChannel();
     channel.port1.onmessage = ({ data }) => receive(data);
     const log: unknown[] = [];
     received.set(name, log);
-    channel.port2.onmessage = ({ data }) => log.push(data);
+    channel.port2.onmessage = ({ data, ports }) => {
+      log.push(data);
+      if (ports.length) bridges.set(name, [...bridges.get(name) ?? [], ...ports]);
+    };
     sides.set(name, channel.port2);
     for (const item of items) channel.port2.postMessage({ type: "register-contribution", item });
     channel.port2.postMessage({ type: "ready" });
     return { port: channel.port1, close: () => { channel.port1.close(); channel.port2.close(); } };
   };
-  return { spawn, sides, received };
+  // panel frames: the plugin and item each was started for, and whether it is closed
+  const panels: { plugin: string; id: string; place: unknown; closed: boolean; side: MessagePort }[] = [];
+  const spawnPanel: SpawnPanel = (source, id, place) => {
+    const bridge = new MessageChannel();
+    const panel = { plugin: (JSON.parse(source) as { name: string }).name, id, place, closed: false, side: bridge.port1 };
+    panels.push(panel);
+    return { bridge: bridge.port2, close: () => { panel.closed = true; bridge.port1.close(); } };
+  };
+  return { spawn, spawnPanel, sides, received, bridges, panels };
 };
 
 const plugin = (name: string, items: unknown[]) => ({
@@ -35,17 +47,22 @@ const setup = (t: { after: (f: () => void) => void }, authorize = async () => tr
   const f = frames();
   const failures: string[] = [];
   const asked: string[] = [];
+  const targets: [string, string][] = [];
+  const opened: [string, string][] = [];
   const host = createHost(() => {}, (text) => failures.push(text), f.spawn, {
     authorize: async (_channel, path) => { asked.push(path); return authorize(); },
     close: async () => {},
-  });
+    target: async (channel, path) => { targets.push([channel, path]); return `ref-${targets.length}`; },
+    openExternal: async (channel, reference) => { opened.push([channel, reference]); },
+  }, () => {}, f.spawnPanel);
   t.after(() => host.close());
-  return { ...f, host, failures, asked };
+  return { ...f, host, failures, asked, targets, opened };
 };
 
 const menu = { kind: "context-menu", id: "open", label: "Obsidian で開く", permissions: [], places: ["tree"], extensions: [".gm"] };
 const status = { kind: "status", id: "count", label: "字数", permissions: ["sheet.read"], text: "0 字", button: true };
 const tree = { kind: "file-tree", id: "canvas", label: "キャンバス", permissions: [], extensions: [".canvas"] };
+const panel = { kind: "panel", id: "notes", label: "メモ", permissions: [] };
 
 test("ADR 0119 I1: an operation reaches only the plugin whose item the writer chose", async (t) => {
   const s = setup(t);
@@ -167,6 +184,7 @@ test("ADR 0119 I1: a registration is checked before Aleph shows it", () => {
   assert.ok(ok(menu));
   assert.ok(ok(status));
   assert.ok(ok(tree));
+  assert.ok(ok(panel));
   assert.deepEqual(parseContribution({ ...tree, extensions: [".CANVAS"] }), { item: { ...tree, extensions: [".canvas"] } });
   for (const bad of [
     null,
@@ -185,9 +203,103 @@ test("ADR 0119 I1: a registration is checked before Aleph shows it", () => {
     { ...tree, extensions: ["."] },
     { ...status, text: 1 },
     { ...status, button: "yes" },
+    { ...panel, label: "" },
+    { ...panel, permissions: ["file.delete"] },
   ]) assert.ok("error" in parseContribution(bad), JSON.stringify(bad));
-  const panel = parseContribution({ kind: "panel", id: "p", label: "パネル", permissions: [] });
-  assert.ok("error" in panel && panel.error.includes("下部パネル"));
+  assert.deepEqual(parseContribution({ ...panel, extra: 1 }), { item: panel });
+  assert.deepEqual(parseContribution({ ...menu, permissions: ["file.open-external"] }), { item: { ...menu, permissions: ["file.open-external"] } });
+});
+
+test("ADR 0119 I1: a panel's opening and closing reach only the plugin whose tab the writer chose", async (t) => {
+  const s = setup(t);
+  await s.host.load([plugin("a.js", [panel]), plugin("b.js", [panel])], []);
+  await tick();
+  assert.deepEqual(s.host.contributions().filter((item) => item.kind === "panel").map((item) => item.plugin), ["a.js", "b.js"]);
+  const place = {};
+  const close = s.host.openPanel("b.js", "notes", place);
+  await tick();
+  // the panel frame runs b's source in its own frame, and only b hears of it with the other end of its port
+  assert.deepEqual(s.panels.map((p) => [p.plugin, p.id, p.place === place, p.closed]), [["b.js", "notes", true, false]]);
+  assert.deepEqual(s.received.get("a.js"), []);
+  assert.deepEqual(s.received.get("b.js"), [{ type: "contribution", id: "notes", event: { type: "open" } }]);
+  assert.equal(s.bridges.get("b.js")?.length, 1);
+  close?.();
+  await tick();
+  assert.equal(s.panels[0].closed, true);
+  assert.deepEqual(s.received.get("b.js")?.at(-1), { type: "contribution", id: "notes", event: { type: "close" } });
+  assert.deepEqual(s.received.get("a.js"), []);
+  // an item of another kind, or of no plugin, opens nothing
+  assert.equal(s.host.openPanel("a.js", "missing", place), null);
+  assert.equal(s.host.openPanel("c.js", "notes", place), null);
+  assert.equal(s.panels.length, 1);
+});
+
+test("ADR 0119 I2: a panel hears the shown sheet only while open, and only with sheet.read granted", async (t) => {
+  let allowed = false;
+  const s = setup(t, async () => allowed);
+  const reading = { ...panel, id: "reading", permissions: ["sheet.read"] };
+  await s.host.load([plugin("a.js", [panel, reading])], []);
+  await tick();
+  const sheet = { path: "/w/p/01.gm", kind: "gm", text: SECRET, project: "/w/p" };
+  s.host.status(sheet);
+  await tick();
+  assert.deepEqual(s.received.get("a.js"), []);
+  s.host.openPanel("a.js", "notes", {});
+  s.host.openPanel("a.js", "reading", {});
+  s.host.status(sheet);
+  await tick();
+  assert.ok(!JSON.stringify(s.received.get("a.js")).includes(SECRET));
+  allowed = true;
+  s.host.status({ ...sheet, text: `${SECRET}二` });
+  await tick();
+  const events = s.received.get("a.js")!.filter((m) => (m as { event: { type: string } }).event.type === "current");
+  assert.deepEqual(events, [{ type: "contribution", id: "reading", event: { type: "current", current: { ...sheet, text: `${SECRET}二` } } }]);
+});
+
+test("ADR 0119 I3: disabling a plugin closes its panel, and its old channel opens no file", async (t) => {
+  const s = setup(t);
+  const opening = { ...menu, permissions: ["file.open-external"] };
+  const files = [plugin("a.js", [panel, opening])];
+  await s.host.load(files, []);
+  await tick();
+  s.host.openPanel("a.js", "notes", {});
+  await s.host.choose("a.js", "open", "/w/p/01.gm", () => true);
+  await tick();
+  const old = s.sides.get("a.js")!;
+  await s.host.load(files, ["a.js"]);
+  assert.equal(s.panels[0].closed, true);
+  assert.deepEqual(s.host.contributions(), []);
+  old.postMessage({ type: "open-external", reference: "ref-1" });
+  old.postMessage({ type: "register-contribution", item: { ...panel, id: "late" } });
+  await tick();
+  assert.deepEqual(s.opened, []);
+  assert.equal(s.host.openPanel("a.js", "notes", {}), null);
+  assert.equal(s.panels.length, 1);
+});
+
+test("ADR 0119 I4: a menu item with file.open-external gets a reference to the chosen file, never its path or contents", async (t) => {
+  const s = setup(t);
+  const opening = { ...menu, permissions: ["file.open-external"] };
+  const plain = { ...menu, id: "plain" };
+  await s.host.load([plugin("a.js", [opening, plain]), plugin("b.js", [opening])], []);
+  await tick();
+  await s.host.choose("a.js", "open", "/w/p/01.gm", () => true);
+  await s.host.choose("a.js", "plain", "/w/p/01.gm", () => true);
+  // a target that changed before the choice gets no reference
+  await s.host.choose("a.js", "open", "/w/p/02.gm", () => false);
+  await tick();
+  assert.deepEqual(s.targets, [["a.js", "/w/p/01.gm"]]);
+  assert.deepEqual(s.received.get("a.js"), [
+    { type: "contribution", id: "open", event: { type: "menu", target: { reference: "ref-1" } } },
+    { type: "contribution", id: "plain", event: { type: "menu", target: null } },
+  ]);
+  assert.deepEqual(s.asked, []);
+  // the plugin asks to open through the reference; Rust checks it against the plugin's own channel
+  s.sides.get("a.js")!.postMessage({ type: "open-external", reference: "ref-1" });
+  s.sides.get("b.js")!.postMessage({ type: "open-external", reference: "ref-1" });
+  s.sides.get("a.js")!.postMessage({ type: "open-external", path: "/w/p/01.gm" });
+  await tick();
+  assert.deepEqual(s.opened, [["a.js", "ref-1"], ["b.js", "ref-1"]]);
 });
 
 test("ADR 0118 A1: the permission IDs a plugin may declare are the specification's", () => {

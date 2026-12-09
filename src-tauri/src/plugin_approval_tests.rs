@@ -1,5 +1,6 @@
 use crate::plugin_approval::{
-    requested, well_formed, Access, Permission, Session, PERMISSIONS, RETIRED,
+    app_for, open_extension, requested, well_formed, Access, OpenApp, Permission, Session,
+    PERMISSIONS, RETIRED,
 };
 use std::path::{Path, PathBuf};
 
@@ -320,7 +321,87 @@ fn adr0222_i4_rust_the_specification_and_the_frontend_list_the_same_ids() {
     let spec = include_str!("../../docs/specifications.md");
     let rust: std::collections::BTreeSet<String> =
         PERMISSIONS.iter().map(|p| p.id().to_string()).collect();
-    assert_eq!(rust.len(), 9);
+    assert_eq!(rust.len(), 10);
     assert_eq!(table_ids(spec, "権限 ID"), rust);
     assert_eq!(frontend_ids(), rust);
+}
+
+/// A session with one channel of `opener.js` and a `.gm` file in a fresh folder.
+fn opener() -> (Session, String, tempfile::TempDir, PathBuf) {
+    let mut session = Session::default();
+    let channel = session.open("opener.js", "source").unwrap().channel;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("chapter.gm");
+    std::fs::write(&file, "本文").unwrap();
+    (session, channel, dir, file)
+}
+
+fn obsidian() -> Vec<OpenApp> {
+    vec![OpenApp {
+        plugin: "opener.js".into(),
+        extension: ".gm".into(),
+        app: PathBuf::from("/Applications/Obsidian.app"),
+    }]
+}
+
+#[test]
+fn adr0119_i4_a_reference_opens_the_chosen_file_with_the_set_app_once() {
+    let (mut session, channel, _dir, file) = opener();
+    let reference = session.target(&channel, &file).unwrap();
+    let (plugin, path) = session.take(&channel, &reference).unwrap();
+    assert_eq!(
+        (plugin.as_str(), path.as_path()),
+        ("opener.js", file.as_path())
+    );
+    assert_eq!(
+        app_for(&obsidian(), &plugin, &path).unwrap(),
+        Path::new("/Applications/Obsidian.app")
+    );
+    // a reference works once
+    assert!(session.take(&channel, &reference).is_err());
+}
+
+#[test]
+fn adr0119_i4_a_reference_is_refused_after_the_chosen_file_is_renamed() {
+    let (mut session, channel, dir, file) = opener();
+    let reference = session.target(&channel, &file).unwrap();
+    std::fs::rename(&file, dir.path().join("renamed.gm")).unwrap();
+    assert!(session.take(&channel, &reference).is_err());
+
+    // another file put under the old name is not the chosen one
+    let renamed = dir.path().join("renamed.gm");
+    let reference = session.target(&channel, &renamed).unwrap();
+    std::fs::rename(&renamed, dir.path().join("moved.gm")).unwrap();
+    std::fs::write(&renamed, "別の本文").unwrap();
+    assert!(session.take(&channel, &reference).is_err());
+}
+
+#[test]
+fn adr0119_i4_a_reference_works_only_on_its_own_live_channel() {
+    let (mut session, channel, _dir, file) = opener();
+    let other = session.open("other.js", "source").unwrap().channel;
+    let reference = session.target(&channel, &file).unwrap();
+    assert!(session.take(&other, &reference).is_err());
+    session.close(&channel);
+    assert!(session.take(&channel, &reference).is_err());
+    assert!(session.target(&channel, &file).is_err());
+}
+
+#[test]
+fn adr0119_i4_only_the_app_set_for_the_plugin_and_extension_is_used() {
+    let apps = obsidian();
+    assert!(app_for(&apps, "opener.js", Path::new("/w/p/a.GM")).is_ok());
+    let error = app_for(&apps, "opener.js", Path::new("/w/p/a.md")).unwrap_err();
+    assert!(error.contains(".md"), "{error}");
+    assert!(app_for(&apps, "other.js", Path::new("/w/p/a.gm")).is_err());
+    assert!(app_for(&apps, "opener.js", Path::new("/w/p/gm")).is_err());
+}
+
+#[test]
+fn adr0119_i5_open_extensions_match_without_regard_to_case() {
+    assert_eq!(open_extension(".GM").as_deref(), Some(".gm"));
+    assert_eq!(open_extension(".g_m-2").as_deref(), Some(".g_m-2"));
+    for bad in ["gm", ".", ".g m", ".gm/", ""] {
+        assert_eq!(open_extension(bad), None, "{bad}");
+    }
 }

@@ -3,7 +3,8 @@
 // check, lint and preflight, grouped by file; the notifications tab with their history
 // (docs/adr/0064); the build log tab after a build (docs/adr/0069); and the assistant's tab
 // (docs/adr/0081), whose element is kept across redraws so its field keeps what is typed.
-// A problem with a code opens to its `golem explain` (docs/adr/0190).
+// A problem with a code opens to its `golem explain` (docs/adr/0190). Plugins add
+// tabs whose frames are kept while their tab is shown (docs/adr/0119).
 import { api } from "./api.ts";
 import { assistantTab, assistantView } from "./assistant/mount.ts";
 import { addCommands } from "./commands.ts";
@@ -19,12 +20,15 @@ import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromGolem, grou
 import { allDocs, focused, shownDoc } from "./store.ts";
 import { uiState } from "./uistate.ts";
 import { copyText, LEVEL_ICON, notifications } from "./ui/notices.ts";
+import { extraPanelTabs } from "./ui/panel-tabs.ts";
 import { badgeText, type Note } from "./notify.ts";
 
 const SHOW = "showBottomPanel";
 const HEIGHT = "bottomPanelHeight";
 const TAB = "bottomPanelTab";
-type Tab = "problems" | "notifications" | "build-log" | "assistant";
+type BuiltIn = "problems" | "notifications" | "build-log" | "assistant";
+/** A built-in tab, or the key of a tab another part adds. */
+type Tab = BuiltIn | (string & {});
 const KEPT: Tab[] = ["problems", "notifications", "assistant"];
 
 const SEV: Record<Problem["severity"], string> = { error: "circle-x", warning: "triangle-alert", info: "info" };
@@ -94,6 +98,13 @@ export const mountBottomPanel = (ctx: Ctx) => {
   // the open rows by problemKey, and what is drawn under each: null while golem explains
   let opened = new Set<string>();
   const drawn = new Map<string, { html: string | null }>();
+  // the added tab whose body is open now, and how to close it
+  let mounted: { key: string; close: () => void } | null = null;
+  const unmount = () => {
+    const was = mounted;
+    mounted = null;
+    was?.close();
+  };
   const golem = explainer({
     info: () => api.toolInfo("golem"),
     run: (code) => {
@@ -127,7 +138,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
   const tab = (): Tab => {
     if (buildSelected) return "build-log";
     const kept = uiState().get<string>(TAB, "problems");
-    return KEPT.find((t) => t === kept) ?? "problems";
+    return KEPT.find((t) => t === kept) ?? (extraPanelTabs().some((x) => x.key === kept) ? kept : "problems");
   };
   const setTab = (t: Tab) => {
     buildSelected = t === "build-log";
@@ -144,7 +155,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
   const draw = (host: HTMLElement) => {
     el = host;
     host.hidden = !shown();
-    if (host.hidden) return;
+    if (host.hidden) return unmount();
     host.style.height = `${panelHeight(uiState().get(HEIGHT, DEFAULT_HEIGHT), column())}px`;
     const s = ctx.store.get();
     const list = allProblems(ctx);
@@ -163,19 +174,25 @@ export const mountBottomPanel = (ctx: Ctx) => {
     const un = ns.unseen();
     const badge = un.count ? `<span class="nbadge${un.error ? " err" : ""}">${badgeText(un.count)}</span>` : "";
     const history = ns.history();
-    const head = `<div class="phead2"><span class="bottom-panel-tab${t === "problems" ? " on" : ""}" data-tab="problems">問題</span>${countsHtml(countProblems(groups.flatMap((g) => g.items)), filter)}<span class="bottom-panel-tab${t === "notifications" ? " on" : ""}" data-tab="notifications">通知${badge}</span>${log ? `<span class="bottom-panel-tab${t === "build-log" ? " on" : ""}" data-tab="build-log">ビルドログ</span>` : ""}<span class="bottom-panel-tab${t === "assistant" ? " on" : ""}" data-tab="assistant">アシスタント</span><span class="grow"></span>${
+    const extras = extraPanelTabs();
+    const extra = extras.find((x) => x.key === t);
+    const head = `<div class="phead2"><span class="bottom-panel-tab${t === "problems" ? " on" : ""}" data-tab="problems">問題</span>${countsHtml(countProblems(groups.flatMap((g) => g.items)), filter)}<span class="bottom-panel-tab${t === "notifications" ? " on" : ""}" data-tab="notifications">通知${badge}</span>${log ? `<span class="bottom-panel-tab${t === "build-log" ? " on" : ""}" data-tab="build-log">ビルドログ</span>` : ""}<span class="bottom-panel-tab${t === "assistant" ? " on" : ""}" data-tab="assistant">アシスタント</span>${
+        extras.map((x) => `<span class="bottom-panel-tab${t === x.key ? " on" : ""}" data-tab="${esc(x.key)}">${esc(x.label)}</span>`).join("")
+      }<span class="grow"></span>${
         t === "problems" ? `<button type="button" class="btn small copy-text" data-copy-problems${shownGroups.length ? "" : " disabled"}>問題をコピー</button>`
           : t === "notifications" && history.length ? `<span class="btn small" data-clear>履歴を消す</span>` : ""
       }<span class="iconbtn" data-close title="閉じる（⇧⌘M）">${icon("x", 13)}</span></div>`;
     // the assistant's element stays in place: only the head is drawn again
     const body = host.querySelector<HTMLElement>(".pbody2");
     const scrolled = t === "problems" && body?.dataset.tab === "problems" ? body.scrollTop : 0;
-    if (t === "assistant" && body?.firstElementChild === assistantView(ctx)) {
+    if ((t === "assistant" && body?.firstElementChild === assistantView(ctx)) || (extra && mounted?.key === t && body?.dataset.tab === t)) {
       host.querySelector(".phead2")!.outerHTML = head;
-    } else host.innerHTML = `<div class="pgrip" data-grip></div>
+    } else {
+      unmount();
+      host.innerHTML = `<div class="pgrip" data-grip></div>
       ${head}
-      <div class="pbody2${t === "assistant" ? " as-body" : ""}" data-tab="${t}" tabindex="-1">${
-        t === "assistant" ? "" : t === "build-log" && log ? renderBuildLog(log) : t === "notifications"
+      <div class="pbody2${t === "assistant" ? " as-body" : extra ? " plugin-body" : ""}" data-tab="${esc(t)}" tabindex="-1">${
+        t === "assistant" || extra ? "" : t === "build-log" && log ? renderBuildLog(log) : t === "notifications"
           ? history.length
             ? history.map(noteRow).join("")
             : `<div class="empty">通知はありません</div>`
@@ -183,7 +200,9 @@ export const mountBottomPanel = (ctx: Ctx) => {
             ? shownGroups.map((g, gi) => `<div class="pg"><div class="pf">${esc(g.label)}<small>${g.items.length}</small></div>${problemRows(g.items, opened).map((r, i) => rowHtml(r, gi, i, explanation(r))).join("")}</div>`).join("")
             : `<div class="empty">${emptyText(filter)}</div>`
       }</div>`;
+    }
     if (t === "assistant") host.querySelector(".pbody2")!.append(assistantView(ctx));
+    else if (extra && mounted?.key !== t) mounted = { key: t, close: extra.open(host.querySelector<HTMLElement>(".pbody2")!) };
     else if (scrolled) host.querySelector<HTMLElement>(".pbody2")!.scrollTop = scrolled;
 
     host.onmousedown = (e) => {
@@ -200,7 +219,9 @@ export const mountBottomPanel = (ctx: Ctx) => {
         return setTab("problems");
       }
       const tb = t.closest<HTMLElement>("[data-tab]")?.dataset.tab;
-      if (tb === "problems" || tb === "notifications" || tb === "build-log" || tb === "assistant") return void (e.preventDefault(), setTab(tb));
+      if (tb === "problems" || tb === "notifications" || tb === "build-log" || tb === "assistant" || extraPanelTabs().some((x) => x.key === tb)) {
+        return void (e.preventDefault(), setTab(tb!));
+      }
       if (t.closest("[data-clear]")) return void (e.preventDefault(), notifications().clearHistory());
       const na = t.closest<HTMLElement>("[data-na]");
       if (na) return void (e.preventDefault(), notifications().press(Number(na.dataset.nid), Number(na.dataset.na)));

@@ -1,7 +1,8 @@
 //! Process-local approval of plugin permissions (ADR 0120). Only this module
-//! judges permission IDs (docs/adr/0222).
+//! judges permission IDs (docs/adr/0222), `file.open-external` included
+//! (docs/adr/0119).
 use crate::{guard, sha256, window_guard, R};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -12,6 +13,9 @@ const SHEET_READ: &str = "シートの本文やパスを読む";
 const CHANGED: &str = "plugin-approval-changed";
 const INACTIVE: &str = "プラグインの通信路は無効です";
 const DENIED: &str = "この通信路には操作の許可がありません";
+const STALE: &str = "選んだファイルが動いたか名前が変わったため、別のアプリで開きません";
+/// The references a channel keeps at most; the oldest is dropped first.
+const TARGETS: usize = 32;
 
 /// A runtime permission, named by its stable ID (ADR 0118). This list is the
 /// only source of IDs and of the decision whether a grant is issued.
@@ -26,6 +30,7 @@ pub enum Permission {
     PlotRead,
     PlotWrite,
     ClipboardWriteText,
+    FileOpenExternal,
 }
 
 pub const PERMISSIONS: &[Permission] = &[
@@ -38,6 +43,7 @@ pub const PERMISSIONS: &[Permission] = &[
     Permission::PlotRead,
     Permission::PlotWrite,
     Permission::ClipboardWriteText,
+    Permission::FileOpenExternal,
 ];
 
 /// IDs no longer in use. They are refused like any unknown ID and are never
@@ -56,11 +62,14 @@ impl Permission {
             Permission::PlotRead => "plot.read",
             Permission::PlotWrite => "plot.write",
             Permission::ClipboardWriteText => "clipboard.write-text",
+            Permission::FileOpenExternal => "file.open-external",
         }
     }
 
     /// Whether an approval may issue a grant for this permission. The others
     /// wait for the ADR that adds an operation using them (docs/adr/0222).
+    /// `file.open-external` is judged by a reference to the chosen file and
+    /// the app the writer set, not by an approval (docs/adr/0119).
     const fn issued(self) -> bool {
         matches!(self, Permission::SheetRead)
     }
@@ -123,9 +132,68 @@ pub struct Opened {
     pub source: String,
 }
 
+/// The file a reference names, and which file it was when the writer chose it.
+struct Target {
+    path: PathBuf,
+    file: (u64, u64),
+}
+
 struct Binding {
     plugin: Identity,
     grants: HashMap<(Permission, PathBuf), String>,
+    targets: VecDeque<(String, Target)>,
+}
+
+/// The device and inode of a file: a file renamed, moved or replaced under
+/// the same name is not the same.
+fn file_id(path: &Path) -> R<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path).map_err(crate::err)?;
+    if !meta.is_file() {
+        return Err(format!("{STALE}（対象：{}）", path.display()));
+    }
+    Ok((meta.dev(), meta.ino()))
+}
+
+/// An app the writer set to open one plugin's files of one extension.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenApp {
+    pub plugin: String,
+    pub extension: String,
+    pub app: PathBuf,
+}
+
+/// An extension as a plugin registers it: a period, then ASCII letters,
+/// digits, hyphens and underscores; lowercased.
+pub fn open_extension(extension: &str) -> Option<String> {
+    let rest = extension.strip_prefix('.')?;
+    (!rest.is_empty()
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+    .then(|| extension.to_ascii_lowercase())
+}
+
+/// The app the writer set for this plugin and the file's extension, matched
+/// without regard to case.
+pub fn app_for<'a>(apps: &'a [OpenApp], plugin: &str, path: &Path) -> R<&'a Path> {
+    let extension = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.rfind('.').filter(|at| *at > 0).map(|at| &name[at..]))
+        .and_then(open_extension)
+        .ok_or_else(|| {
+            format!(
+                "拡張子の無いファイルは別のアプリで開けません（対象：{}）",
+                path.display()
+            )
+        })?;
+    apps.iter()
+        .find(|a| a.plugin == plugin && a.extension == extension)
+        .map(|a| a.app.as_path())
+        .ok_or_else(|| {
+            format!("プラグイン {plugin} の {extension} を開くアプリを、設定の「Aleph プラグイン」で選んでください")
+        })
 }
 
 #[derive(Clone, Serialize)]
@@ -183,6 +251,7 @@ impl Session {
                     digest: sha256::hex(source.as_bytes()),
                 },
                 grants: HashMap::new(),
+                targets: VecDeque::new(),
             },
         );
         Ok(Opened {
@@ -292,6 +361,43 @@ impl Session {
                 .get(channel)
                 .and_then(|b| b.grants.get(&(permission, path.to_path_buf())))
                 .is_some_and(|issued| issued == grant)
+    }
+
+    /// A reference to the one file the writer chose for an item that
+    /// declares `file.open-external` (docs/adr/0119). It names the file as it
+    /// is now.
+    pub(super) fn target(&mut self, channel: &str, path: &Path) -> R<String> {
+        let binding = self.bindings.get_mut(channel).ok_or(INACTIVE)?;
+        let file = file_id(path)?;
+        let reference = window_guard::id()?;
+        if binding.targets.len() >= TARGETS {
+            binding.targets.pop_front();
+        }
+        binding.targets.push_back((
+            reference.clone(),
+            Target {
+                path: path.to_path_buf(),
+                file,
+            },
+        ));
+        Ok(reference)
+    }
+
+    /// The plugin and the file a reference names, used once. A reference of
+    /// another channel, or to a file renamed, moved or replaced since, is
+    /// refused (docs/adr/0119 I4).
+    pub(super) fn take(&mut self, channel: &str, reference: &str) -> R<(String, PathBuf)> {
+        let binding = self.bindings.get_mut(channel).ok_or(INACTIVE)?;
+        let at = binding
+            .targets
+            .iter()
+            .position(|(issued, _)| issued == reference)
+            .ok_or_else(|| denied(Permission::FileOpenExternal, Path::new(reference)))?;
+        let (_, target) = binding.targets.remove(at).expect("found above");
+        if file_id(&target.path).ok() != Some(target.file) {
+            return Err(format!("{STALE}（対象：{}）", target.path.display()));
+        }
+        Ok((binding.plugin.name.clone(), target.path))
     }
 
     pub(super) fn decisions(&self) -> Vec<Decision> {
@@ -491,4 +597,147 @@ pub fn plugin_approval_forget(app: AppHandle, webview: Webview, id: String) -> R
     }
     refresh(&app);
     Ok(())
+}
+
+// ---- opening the chosen file with the app the writer set (docs/adr/0119) ----
+
+fn apps_path(app: &AppHandle) -> R<PathBuf> {
+    Ok(crate::config_dir(app)?.join("plugin-apps.json"))
+}
+
+fn read_apps(app: &AppHandle) -> R<Vec<OpenApp>> {
+    match std::fs::read_to_string(apps_path(app)?) {
+        Ok(text) => serde_json::from_str(&text).map_err(crate::err),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(crate::err(e)),
+    }
+}
+
+fn write_apps(app: &AppHandle, apps: &[OpenApp]) -> R<()> {
+    let text = serde_json::to_string_pretty(apps).map_err(crate::err)?;
+    std::fs::write(apps_path(app)?, text).map_err(crate::err)
+}
+
+/// The plugin name and extension of a setting, checked before they are kept.
+fn setting(app: &AppHandle, plugin: &str, extension: &str) -> R<String> {
+    guard::plugin_file(&crate::plugins_path(app)?, plugin)?;
+    open_extension(extension).ok_or_else(|| format!("拡張子の形が不正です：「{extension}」"))
+}
+
+#[tauri::command]
+pub async fn plugin_open_target(
+    app: AppHandle,
+    webview: Webview,
+    channel: String,
+    path: PathBuf,
+) -> R<String> {
+    window_guard::host(&webview)?;
+    crate::blocking(move || {
+        let scope = sheet(&app, &path)?;
+        app.state::<Registry>().lock()?.target(&channel, &scope)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn plugin_open_external(
+    app: AppHandle,
+    webview: Webview,
+    channel: String,
+    reference: String,
+) -> R<()> {
+    window_guard::host(&webview)?;
+    crate::blocking(move || {
+        let (plugin, path) = app.state::<Registry>().lock()?.take(&channel, &reference)?;
+        crate::reach(&app)?.check(&path, guard::Access::Read)?;
+        let apps = read_apps(&app)?;
+        let opener = app_for(&apps, &plugin, &path)?;
+        if !opener.is_dir() {
+            return Err(format!(
+                "設定したアプリが見つかりません：{}",
+                opener.display()
+            ));
+        }
+        let status = std::process::Command::new("/usr/bin/open")
+            .arg("-a")
+            .arg(opener)
+            .arg(&path)
+            .status()
+            .map_err(crate::err)?;
+        if !status.success() {
+            return Err(format!(
+                "{} で開けませんでした：{}",
+                opener.display(),
+                path.display()
+            ));
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn plugin_open_apps(app: AppHandle, webview: Webview) -> R<Vec<OpenApp>> {
+    window_guard::host(&webview)?;
+    crate::blocking(move || read_apps(&app)).await
+}
+
+/// Asks for an app in a native dialog and keeps it for the plugin and
+/// extension; none when the writer stopped.
+#[tauri::command]
+pub async fn plugin_open_app_choose(
+    app: AppHandle,
+    webview: Webview,
+    plugin: String,
+    extension: String,
+) -> R<Option<OpenApp>> {
+    use tauri_plugin_dialog::DialogExt;
+    window_guard::host(&webview)?;
+    let extension = setting(&app, &plugin, &extension)?;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title(format!("{extension} を開くアプリ（{plugin}）"))
+        .set_directory("/Applications")
+        .add_filter("アプリケーション", &["app"])
+        .blocking_pick_file()
+        .and_then(|f| f.into_path().ok());
+    let Some(chosen) = picked else {
+        return Ok(None);
+    };
+    let chosen = chosen.canonicalize().map_err(crate::err)?;
+    if chosen.extension().and_then(|e| e.to_str()) != Some("app") || !chosen.is_dir() {
+        return Err(format!(
+            "アプリケーション（.app）を選んでください：{}",
+            chosen.display()
+        ));
+    }
+    let set = OpenApp {
+        plugin,
+        extension,
+        app: chosen,
+    };
+    let apps: Vec<OpenApp> = read_apps(&app)?
+        .into_iter()
+        .filter(|a| (&a.plugin, &a.extension) != (&set.plugin, &set.extension))
+        .chain(std::iter::once(set.clone()))
+        .collect();
+    write_apps(&app, &apps)?;
+    Ok(Some(set))
+}
+
+#[tauri::command]
+pub fn plugin_open_app_forget(
+    app: AppHandle,
+    webview: Webview,
+    plugin: String,
+    extension: String,
+) -> R<()> {
+    window_guard::host(&webview)?;
+    let extension = open_extension(&extension).unwrap_or(extension);
+    let apps: Vec<OpenApp> = read_apps(&app)?
+        .into_iter()
+        .filter(|a| (&a.plugin, &a.extension) != (&plugin, &extension))
+        .collect();
+    write_apps(&app, &apps)
 }

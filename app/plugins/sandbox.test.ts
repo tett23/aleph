@@ -60,6 +60,71 @@ test("ADR 0119 I1: API 2 sends an item as plain data and runs its handler on tha
   assert.deepEqual(heard, [["count", { type: "press" }]]);
 });
 
+/** Runs frame.js on `source` with `ports`; the init message carries `extra`. */
+const run = (source: string, extra: Record<string, unknown>, ports: unknown[], globals: Record<string, unknown> = {}) => {
+  const parent = { get document(): never { throw new Error("cross-origin"); } };
+  let start: (event: unknown) => void = () => {};
+  const window = { parent, addEventListener: (_name: string, handler: (event: unknown) => void) => { start = handler; }, removeEventListener: () => {} };
+  const url = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+  const context = { window, URL: { createObjectURL: () => url, revokeObjectURL: () => {} }, Blob: class {}, ...globals };
+  runInNewContext(runtime, context, { importModuleDynamically: vmConstants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
+  start({ source: parent, data: { type: "init", source, ...extra }, ports });
+};
+const until = async (done: () => boolean) => {
+  for (let i = 0; i < 100 && !done(); i++) await new Promise<void>((resolve) => setTimeout(resolve, 5));
+};
+
+test("ADR 0119 I1: a panel's open event hands only that item's handler the port to its panel frame", async () => {
+  const heard: unknown[] = [];
+  Object.assign(globalThis, { heard });
+  const source = `export function activate(aleph) {
+    aleph.registerContribution({ kind: "panel", id: "notes", label: "メモ", permissions: [] }, (event) => globalThis.heard.push(["notes", event.type, event.port]));
+    aleph.registerContribution({ kind: "panel", id: "other", label: "他", permissions: [] }, (event) => globalThis.heard.push(["other", event.type]));
+    aleph.openExternal("ref-1");
+  }`;
+  const messages: unknown[] = [];
+  const port: { postMessage: (m: unknown) => void; start: () => void; onmessage?: (e: { data: unknown; ports: unknown[] }) => Promise<void> } = {
+    postMessage: (message) => messages.push(JSON.parse(JSON.stringify(message))),
+    start: () => {},
+  };
+  run(source, {}, [port]);
+  await until(() => !!port.onmessage);
+  assert.deepEqual(messages.filter((m) => (m as { type: string }).type === "open-external"), [{ type: "open-external", reference: "ref-1" }]);
+  const bridge = {};
+  await port.onmessage!({ data: { type: "contribution", id: "notes", event: { type: "open" } }, ports: [bridge] });
+  await port.onmessage!({ data: { type: "contribution", id: "notes", event: { type: "close" } }, ports: [] });
+  assert.equal(heard.length, 2);
+  assert.deepEqual(heard[0], ["notes", "open", bridge]);
+  assert.deepEqual(heard[1], ["notes", "close", undefined]);
+});
+
+test("ADR 0119 I1: a panel frame draws the plugin's panel with its port and never activates the plugin", async () => {
+  const drawn: unknown[] = [];
+  Object.assign(globalThis, { drawn });
+  const source = `export function activate() { globalThis.drawn.push("activate"); }
+  export function panel({ id, root, port }) { globalThis.drawn.push([id, root, port]); }`;
+  const messages: unknown[] = [];
+  const aleph = { postMessage: (message: unknown) => messages.push(JSON.parse(JSON.stringify(message))) };
+  const bridge = { postMessage: () => {} };
+  const body = {};
+  run(source, { panel: "notes" }, [aleph, bridge], { document: { body } });
+  await until(() => messages.length > 0);
+  assert.deepEqual(messages, [{ type: "ready" }]);
+  assert.equal(drawn.length, 1);
+  const [id, root, port] = drawn[0] as unknown[];
+  assert.equal(id, "notes");
+  assert.equal(root, body);
+  assert.equal(port, bridge);
+});
+
+test("a panel frame whose plugin exports no panel reports why", async () => {
+  const messages: { type: string; error?: string }[] = [];
+  run("export function activate() {}", { panel: "notes" }, [{ postMessage: (m: { type: string }) => messages.push(m) }, {}], { document: { body: {} } });
+  await until(() => messages.length > 0);
+  assert.equal(messages[0].type, "failed");
+  assert.match(messages[0].error ?? "", /panel/);
+});
+
 test("ADR 0115 I3: the plugin frame rejects inherited Tauri IPC", () => {
   assert.deepEqual(boot({}, true), [{ type: "failed", error: "隔離したフレームから Tauri IPC に届きます" }]);
 });

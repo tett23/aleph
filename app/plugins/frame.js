@@ -1,6 +1,29 @@
-// Runs in one sandboxed, opaque-origin frame per Aleph plugin (ADR 0115).
+// Runs in one sandboxed, opaque-origin frame per Aleph plugin (ADR 0115), and in
+// one more such frame per open bottom panel item, which draws the plugin's panel (docs/adr/0119).
+const load = async (source) => {
+  const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+  try {
+    return await import(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+
+// A panel frame calls the module's panel export, never activate; `bridge` reaches the plugin's own frame.
+const showPanel = async (source, id, port, bridge) => {
+  try {
+    const module = await load(source);
+    if (typeof module.panel !== "function") throw new Error("panel を書き出していません");
+    await module.panel({ id, root: document.body, port: bridge });
+    port.postMessage({ type: "ready" });
+  } catch (error) {
+    port.postMessage({ type: "failed", error: String(error) });
+  }
+};
+
 const init = async (event) => {
-  if (event.source !== window.parent || event.data?.type !== "init" || event.ports.length !== 1) return;
+  const panel = event.data?.panel;
+  if (event.source !== window.parent || event.data?.type !== "init" || event.ports.length !== (typeof panel === "string" ? 2 : 1)) return;
   window.removeEventListener("message", init);
   const port = event.ports[0];
   const source = event.data.source;
@@ -17,6 +40,7 @@ const init = async (event) => {
   } catch {
     // The sandbox gives this frame an opaque origin.
   }
+  if (typeof panel === "string") return showPanel(source, panel, port, event.ports[1]);
 
   const commands = new Map();
   const statuses = [];
@@ -54,30 +78,32 @@ const init = async (event) => {
     toast(text) {
       if (typeof text === "string") port.postMessage({ type: "toast", text });
     },
+    // Opens the file a menu event's reference names with the app the writer set; Rust judges it (docs/adr/0119).
+    openExternal(reference) {
+      if (typeof reference !== "string") throw new Error("別のアプリで開く対象の参照が不正です");
+      port.postMessage({ type: "open-external", reference });
+    },
   });
 
   try {
-    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-    try {
-      const module = await import(url);
-      if (typeof module.activate !== "function") throw new Error("activate を書き出していません");
-      await module.activate(api);
-      registering = false;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    const module = await load(source);
+    if (typeof module.activate !== "function") throw new Error("activate を書き出していません");
+    await module.activate(api);
+    registering = false;
     port.postMessage({ type: "ready", hasStatus: statuses.length > 0, hasSaves: saves.length > 0 });
   } catch (error) {
     port.postMessage({ type: "failed", error: String(error) });
     return;
   }
 
-  port.onmessage = async ({ data }) => {
+  port.onmessage = async ({ data, ports }) => {
     if (!data || typeof data !== "object") return;
     if (data.type === "contribution") {
       const handler = items.get(data.id);
+      // a panel's open event carries the port to its panel frame
+      const event = ports?.length === 1 && data.event?.type === "open" ? { ...data.event, port: ports[0] } : data.event;
       try {
-        await handler?.(data.event);
+        await handler?.(event);
       } catch (error) {
         report(error);
       }
