@@ -1,6 +1,6 @@
 # ADR 0233: 貼り付けた画像の参照を差し込めなかったときに知らせる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mdImageInsert, pasteAtLine, pasteDecision } from "../../pasteimage.ts";
-import { insertOnce, type PasteTarget } from "./paste-image.ts";
+import { compositionWaits, insertOnce, type PasteTarget } from "./paste-image.ts";
 
 const projects = ["/w/p"];
 const ONLY_GM_MD = "画像を貼り付けられるのは .gm と .md のシートです";
@@ -52,7 +52,7 @@ const deferred = <T>() => {
 
 test("ADR 0232 I2: unchanged while the image is written, the reference goes after the remembered line in one edit", async () => {
   const canvas = fakeCanvas("一\n二\n三");
-  const ok = await pasteAtLine("md", 2, async () => ["images/a.png"], (placed) => insertOnce(canvas.target, placed));
+  const { inserted: ok } = await pasteAtLine("md", 2, async () => ["images/a.png"], (placed) => insertOnce(canvas.target, placed));
   assert.equal(ok, true);
   assert.equal(canvas.edits.length, 1);
   assert.deepEqual(canvas.edits[0], { from: 4, to: 4, insert: "\n![a.png](images/a.png)\n\n", revision: 0 });
@@ -66,7 +66,7 @@ test("ADR 0232 I2: a line added before while the image is written, the place is 
   canvas.type(0, "零\n");
   const now = canvas.state.text;
   written.resolve(["images/a.png"]);
-  assert.equal(await pasting, true);
+  assert.equal((await pasting).inserted, true);
   const expected = mdImageInsert(now, 2, ["images/a.png"]);
   assert.equal(canvas.edits.length, 1);
   assert.deepEqual(canvas.edits[0], { from: expected.at, to: expected.at, insert: expected.insert, revision: 1 });
@@ -77,7 +77,7 @@ test("ADR 0232 I3: refused during a composition, it is inserted once after the c
   const canvas = fakeCanvas("一\n二");
   canvas.state.composing = true;
   let settled: boolean | undefined;
-  const pasting = pasteAtLine("gm", 1, async () => ["images/a.png"], (placed) => insertOnce(canvas.target, placed)).then((ok) => { settled = ok; return ok; });
+  const pasting = pasteAtLine("gm", 1, async () => ["images/a.png"], (placed) => insertOnce(canvas.target, placed)).then(({ inserted }) => { settled = inserted; return inserted; });
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(canvas.edits.length, 1, "tried once during the composition");
   assert.equal(canvas.state.revision, 0, "the engine refused it");
@@ -106,4 +106,32 @@ test("ADR 0232 I3: refused outside a composition, it is not retried", async () =
   const target: PasteTarget = { ...canvas.target, applyEdit: () => {} };
   assert.equal(await insertOnce(target, () => ({ at: 0, insert: "x" })), false);
   canvas.endComposition();
+});
+
+test("ADR 0233 I3: a paste waiting when the editor closes ends false without inserting, and the composition's end does not run it", async () => {
+  const canvas = fakeCanvas("一");
+  const waiting = compositionWaits();
+  const target: PasteTarget = { ...canvas.target, afterComposition: waiting.register };
+  canvas.state.composing = true;
+  const pasting = insertOnce(target, (text) => ({ at: text.length, insert: "\n参照\n" }));
+  waiting.destroy();
+  canvas.state.composing = false;
+  waiting.compositionEnd();
+  assert.equal(await pasting, false);
+  assert.equal(canvas.edits.length, 1, "only the refused try");
+  assert.equal(canvas.state.text, "一");
+});
+
+test("ADR 0233 I3: a paste waiting for the composition runs once when it ends", async () => {
+  const canvas = fakeCanvas("一");
+  const waiting = compositionWaits();
+  const target: PasteTarget = { ...canvas.target, afterComposition: waiting.register };
+  canvas.state.composing = true;
+  const pasting = insertOnce(target, (text) => ({ at: text.length, insert: "\n参照\n" }));
+  canvas.state.composing = false;
+  waiting.compositionEnd();
+  waiting.compositionEnd();
+  waiting.destroy();
+  assert.equal(await pasting, true);
+  assert.equal(canvas.edits.length, 2);
 });
