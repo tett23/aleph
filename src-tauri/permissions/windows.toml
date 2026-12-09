@@ -1,8 +1,9 @@
 # The application commands each kind of window may call (docs/adr/0205).
 #
-# Every set allows open_url, webview_crashed, paste_text and copy_text, which
-# app/main.ts calls in every window before it reads `?view=`. Each capability
-# in ../capabilities/ gives one of these sets to one kind of window.
+# Every set allows open_url, webview_crashed, webview_heartbeat, paste_text and
+# copy_text, which app/main.ts calls in every window before it reads `?view=`
+# (webview_heartbeat: docs/adr/0226). Each capability in ../capabilities/ gives
+# one of these sets to one kind of window.
 # assistant_local_ask, assistant_local_count and assistant_local_template_count
 # are in no set, because nothing in app/ calls them (docs/adr/0222).
 
@@ -12,6 +13,7 @@ description = "The main window (main): every application command but the three t
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",
+  "allow-webview-heartbeat",
   "allow-paste-text",
   "allow-copy-text",
   "allow-watch-roots",
@@ -141,6 +143,7 @@ description = "The plot windows (plot-*)."
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",
+  "allow-webview-heartbeat",
   "allow-paste-text",
   "allow-copy-text",
   "allow-config-load",
@@ -154,6 +157,7 @@ description = "The preview windows (plain-* and pages-*)."
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",
+  "allow-webview-heartbeat",
   "allow-paste-text",
   "allow-copy-text",
   "allow-config-load",
@@ -166,6 +170,7 @@ description = "The IME log windows (imelog-*)."
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",
+  "allow-webview-heartbeat",
   "allow-paste-text",
   "allow-copy-text",
   "allow-write-text",
@@ -177,6 +182,7 @@ description = "The sheet windows (sheet-*) and the tab windows (tab-*), which ho
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",
+  "allow-webview-heartbeat",
   "allow-paste-text",
   "allow-copy-text",
   "allow-config-load",
@@ -197,6 +203,7 @@ description = "The library window (library)."
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",
+  "allow-webview-heartbeat",
   "allow-paste-text",
   "allow-copy-text",
   "allow-config-load",

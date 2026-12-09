@@ -67,6 +67,7 @@ import { currentBranch, mountGit } from "./gitpanel.ts";
 import { mountDiffTab } from "./difftab/mount.ts";
 import { rel } from "./path.ts";
 import { announceCrashRecovery } from "./crash-notice.ts";
+import { startHeartbeat } from "./heartbeat.ts";
 import { reloadMain } from "./reload-main.ts";
 import { modalDialog } from "./difftab/modal.ts";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -318,6 +319,12 @@ installContextMenus();
 guardLinks(api.openUrl, confirmDialog);
 // every window: one notice when it was reloaded after its webview crashed (docs/adr/0187)
 void announceCrashRecovery(api.webviewCrashed, (message) => notifyError(message));
+// every window: a heartbeat at once, every five seconds, and when it becomes visible (docs/adr/0226)
+startHeartbeat(api.webviewHeartbeat, {
+  every: (beat, ms) => void setInterval(beat, ms),
+  onVisibilityChange: (changed) => document.addEventListener("visibilitychange", changed),
+  visibility: () => document.visibilityState,
+});
 const view = new URLSearchParams(location.search).get("view");
 const session = new URLSearchParams(location.search).get("session") ?? "";
 if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "", session);

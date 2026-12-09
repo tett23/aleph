@@ -95,6 +95,8 @@ export const api = {
   tempDir: (name: string) => invoke<string>("temp_dir", { name }),
   /** Whether this window's webview was reloaded after its content process ended; asked once at start (docs/adr/0187). */
   webviewCrashed: () => invoke<boolean>("webview_crashed"),
+  /** The page's heartbeat; a watchdog finds a visible webview whose heartbeat stopped (docs/adr/0226). */
+  webviewHeartbeat: () => invoke<void>("webview_heartbeat"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),
