@@ -11,6 +11,8 @@ import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
 import { CANVAS_ORDER, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
 import { startSheetChecks, type CheckPort } from "../../sheet-checks.ts";
+import { watchComposition } from "../../compositionmount.ts";
+import type { Composition } from "../../composition.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
 import type { Editor } from "../../ed/editor.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
@@ -527,6 +529,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     destroy() {
       stopChecks();
       stopLspDiagnostics();
+      stopComposition();
       lifetime.abort();
       closeKeyHover();
       search?.ui.close();
@@ -559,6 +562,13 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   // the LSP's diagnostics through the same port, in the Canvas editor only (docs/adr/0230 I1)
   const stopLspDiagnostics = attachCanvasLspDiagnostics(doc.path, checkPort);
 
+  // the sheet's kinsoku and hanging (docs/adr/0229): the values received before the engine exists are used to create it
+  let composition: Composition | undefined;
+  const stopComposition = watchComposition(ctx, doc, c => {
+    composition = c;
+    mounted?.setComposition(c);
+  });
+
   function styleGlyph(offset: number, theme: CSSStyleDeclaration) {
     const line = documentText.lineAt(offset);
     const lexical = highlighter.tokens(documentText, line.number)
@@ -583,7 +593,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   void wasmBytes.then(binary => loadCore(new Uint8Array(binary))).then(core => {
     if (signal.aborted) return;
     root.classList.toggle("vertical", vertical);
-    mounted = mountCanvasEditor(root, core, text, typography(), { vertical }, {
+    mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition }, {
       onContextMenu: showMenu,
       onHover: (text, at) => {
         if (root.closest("[hidden]")) return Promise.resolve(null);
