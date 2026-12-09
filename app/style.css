@@ -972,6 +972,8 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .assistant .as-diff .d-del { color: var(--del); }
 .assistant .as-diff .d-gap { color: var(--faint); }
 .assistant .as-btns { display: flex; gap: 8px; margin: 6px 0 4px; }
+/* every text of an answer can be selected and copied, the buttons' too (docs/adr/0124) */
+.assistant .as-ans, .assistant .as-ans * { user-select: text; -webkit-user-select: text; }
 .assistant .btn.off { opacity: 0.5; pointer-events: none; }
 .assistant .as-form { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--bg-2); }
 .assistant .as-form .row { display: flex; align-items: center; gap: 8px; font-size: 12px; }

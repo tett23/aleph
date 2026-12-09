@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Assistant selection tests</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  .assistant { position: absolute; left: 12px; top: 12px; width: 420px; height: 600px; }
+  #result { position: absolute; left: 460px; top: 12px; width: 420px; white-space: pre-wrap; font: 12px monospace; }
+</style>
+<div class="assistant"><div class="as-history"></div></div>
+<pre id="result"></pre>
+<script>
+  window.addEventListener("error", (event) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: event.message, line: event.lineno, column: event.colno }));
+  });
+</script>
+<script type="module" src="./assistant-select.ts"></script>

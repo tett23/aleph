@@ -7,16 +7,14 @@
 import { api, type Answered, type AssistantReference, type ConnectorId, type ConnectorInfo } from "../api.ts";
 import { addCommands } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
-import { addedErrorHtml } from "../diag/item.ts";
 import { prepareApply } from "../difftab/mount.ts";
 import { esc } from "../esc.ts";
-import { icon } from "../icons.ts";
 import { allDocs, focused, type Doc } from "../store.ts";
 import { gitOperation } from "../git-ipc.ts";
 import { displayedSections } from "../ui/copy-displayed-text.ts";
 import { copyText } from "../ui/notices.ts";
 import { applyAnswer, assistantChange } from "./applyflow.ts";
-import { applyEdits, type Scope } from "./edits.ts";
+import { applyEdits } from "./edits.ts";
 import { manifestChapters } from "../manifest.ts";
 import { withCause } from "../messages.ts";
 import { rel, within } from "../path.ts";
@@ -25,26 +23,9 @@ import { chapterFor, rankSections, splitSections, terms, type Section } from "./
 import { connectorsRevoked } from "./models.ts";
 import { commandList, messages } from "./prompt.ts";
 import { askChecked, checkDiagnostics, checkedFile, type Outcome } from "./request.ts";
-import { connectorChoices, isSendKey, lineDiff, promptFile, requestToSend, seconds, targetLabel, targetOf, targetText, type DiffLine } from "./tab.ts";
+import { connectorChoices, isSendKey, promptFile, requestToSend, targetLabel, targetOf, targetText } from "./tab.ts";
+import { entryHtml, listenActions, manualNoteOf, type Entry } from "./view.ts";
 
-type Entry = {
-  id: number;
-  request: string;
-  path: string;
-  file: string;
-  target: string;
-  scope: Scope;
-  /** The sheet's text at the request: the diff is shown against it. */
-  sheet: string;
-  connector: ConnectorId;
-  state: "asking" | "failed" | "answered" | "applying" | "applied" | "discarded";
-  error: string;
-  outcome: Outcome<Answered> | null;
-  /** Why 「適用」 did not apply, shown under the buttons. */
-  note: string;
-  preparing?: boolean;
-  requireVersion?: boolean;
-};
 
 /** The history of this run of Aleph; not written to files. */
 const history: Entry[] = [];
@@ -88,60 +69,11 @@ const current = (ctx: Ctx) => {
   return { doc, sheet, target: targetOf(doc.path, sheet, ed.edit.core.range()) };
 };
 
-const diffHtml = (lines: DiffLine[]) =>
-  `<pre class="as-diff" data-response-text>${lines.map((l) => (l.op === "…" ? `<span class="d-gap">…</span>` : `<span class="${l.op === "+" ? "d-add" : l.op === "-" ? "d-del" : ""}">${esc(l.op + l.text)}</span>`)).join("\n")}</pre>`;
-
-const copyAnswerButton = '<button type="button" class="btn small copy-text" data-copy-answer>応答をコピー</button>';
-const manualNoteOf = (answer: Answered) =>
-  answer.manualNote ?? (answer.manualFull === false ? "コンテキストに収まるマニュアルの節を使いました。" : "");
-
-const checkHtml = (o: Outcome<Answered>) => {
-  const c = o.check;
-  if (!c) return "";
-  if ("failed" in c) return `<div class="as-note muted" data-response-text>${esc(c.failed)}</div>`;
-  if (c.after > c.before)
-    return `<div class="as-note as-warn" data-response-text>${icon("triangle-alert", 12)}golem check のエラーが ${c.before} から ${c.after} に増えます${c.retried ? "（一度頼み直した後）" : ""}。<ul>${c.added
-      .map(addedErrorHtml)
-      .join("")}</ul></div>`;
-  return c.retried ? `<div class="as-note muted" data-response-text>golem check のエラーが増えたので、一度頼み直しました。</div>` : "";
-};
-
-const answerHtml = (e: Entry) => {
-  const o = e.outcome!;
-  const a = o.answered;
-  const fallback = a.fallbackReason ? `<div class="as-note muted" data-response-text>${esc(connectorName(a.fallbackReason.from))} で答えられなかったので、ローカルで頼み直しました（${esc(a.fallbackReason.message)}）。</div>` : "";
-  const explanation = o.answer?.explanation.trim() ? `<div class="as-expl" data-response-text>${esc(o.answer.explanation)}</div>` : "";
-  const reason = o.reason ? `<div class="as-note as-warn" data-response-text>${icon("triangle-alert", 12)}この案は当てられません：${esc(o.reason)}</div>` : "";
-  const diff = o.after !== null && e.state !== "discarded" ? diffHtml(lineDiff(e.sheet, o.after)) : "";
-  const buttons =
-    o.after !== null && (e.state === "answered" || e.state === "applying")
-      ? `<div class="row as-btns"><span class="btn pri${e.state === "applying" ? " off" : ""}" data-apply="${e.id}">適用</span><span class="btn" data-discard="${e.id}">捨てる</span></div>`
-      : "";
-  const done = e.state === "applied" ? `<div class="as-note muted">適用しました。</div>` : e.state === "discarded" ? `<div class="as-note muted">捨てました。</div>` : "";
-  const note = e.note ? `<div class="as-note as-warn" data-response-text>${esc(e.note)}</div>` : "";
-  const meta = `<small class="as-meta">${esc(connectorName(a.connector))}${a.model ? ` · ${esc(a.model)}` : ""} · ${seconds(a.ms)}</small>`;
-  const manualNote = manualNoteOf(a);
-  const manual = manualNote ? `<div class="as-note muted" data-response-text>${esc(manualNote)}</div>` : "";
-  const references = a.references?.length ? `<div class="as-note muted" data-response-text>参照したファイル ${a.references.map(esc).join("、")}</div>` : "";
-  const referenceNotes = a.referenceNotes?.map((note) => `<div class="as-note muted" data-response-text>${esc(note)}</div>`).join("") ?? "";
-  const content = explanation + fallback + manual + references + referenceNotes + reason + checkHtml(o) + diff;
-  return content + buttons + done + note + meta + (content || note ? `<div class="as-btns">${copyAnswerButton}</div>` : "");
-};
-
-const entryHtml = (e: Entry) =>
-  `<div class="as-entry" data-e="${e.id}"><div class="as-req"><div class="as-text">${esc(e.request)}</div><small>${esc(e.file)} · ${esc(e.target)} · ${esc(connectorName(e.connector))}</small></div><div class="as-ans">${
-    e.state === "asking"
-      ? `<div class="muted" role="status">${esc(e.preparing ? "Golem の資料を読み込み中…" : e.note || "答えを待っています…")}</div>`
-      : e.state === "failed"
-        ? `<div class="as-note as-warn" data-response-text>${icon("circle-x", 12)}${esc(e.error)}</div>${e.error.trim() ? `<div class="as-btns">${copyAnswerButton}</div>` : ""}`
-        : answerHtml(e)
-  }</div></div>`;
-
 const drawHistory = () => {
   const el = root?.querySelector<HTMLElement>(".as-history");
   if (!el) return;
   const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
-  el.innerHTML = history.length ? history.map(entryHtml).join("") : `<div class="empty">頼みを書いて送ると、書き換えの案と説明が出ます。</div>`;
+  el.innerHTML = history.length ? history.map((e) => entryHtml(e, connectorName)).join("") : `<div class="empty">頼みを書いて送ると、書き換えの案と説明が出ます。</div>`;
   if (stick) el.scrollTop = el.scrollHeight;
 };
 
@@ -356,21 +288,22 @@ const build = (ctx: Ctx) => {
       drawTarget();
     }
   });
-  el.addEventListener("click", (k) => {
-    const response = (k.target as Element).closest("[data-copy-answer]")?.closest(".as-ans");
-    if (response) {
+  listenActions(el, {
+    copy: (response) => {
       const blocks = [...response.querySelectorAll<HTMLElement>("[data-response-text]")];
       void copyText(displayedSections(blocks.map((block) => block.innerText)));
-      return;
-    }
-    const t = (k.target as HTMLElement).closest<HTMLElement>("[data-send],[data-apply],[data-discard]");
-    if (!t) return;
-    if (t.dataset.send !== undefined) return void send(ctx);
-    const e = history.find((x) => x.id === Number(t.dataset.apply ?? t.dataset.discard));
-    if (!e || e.state !== "answered") return;
-    if (t.dataset.apply !== undefined) return void apply(ctx, e);
-    e.state = "discarded";
-    drawHistory();
+    },
+    send: () => void send(ctx),
+    apply: (id) => {
+      const e = history.find((x) => x.id === id);
+      if (e?.state === "answered") void apply(ctx, e);
+    },
+    discard: (id) => {
+      const e = history.find((x) => x.id === id);
+      if (e?.state !== "answered") return;
+      e.state = "discarded";
+      drawHistory();
+    },
   });
   return el;
 };
