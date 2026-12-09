@@ -144,11 +144,7 @@ fn allowed_for(label: &str) -> BTreeSet<String> {
 
 const COMMON: [&str; 4] = ["open_url", "webview_crashed", "paste_text", "copy_text"];
 
-const NEVER: [&str; 7] = [
-    "tab_ipc_open",
-    "tab_ipc_grant",
-    "tab_ipc_read_text",
-    "tab_ipc_close",
+const NEVER: [&str; 3] = [
     "assistant_local_ask",
     "assistant_local_count",
     "assistant_local_template_count",
@@ -329,6 +325,16 @@ fn adr0205_i4_each_window_name_falls_in_exactly_one_window_set() {
     assert!(caps
         .iter()
         .all(|c| !c.windows.iter().any(|w| glob(w, "other"))));
+}
+
+#[test]
+fn adr0222_i1_no_registered_or_manifest_command_starts_with_tab_ipc() {
+    let found: Vec<String> = registered()
+        .into_iter()
+        .chain(manifest_commands())
+        .filter(|c| c.starts_with("tab_ipc_"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
 }
 
 #[test]

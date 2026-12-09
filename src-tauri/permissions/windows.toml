@@ -3,13 +3,12 @@
 # Every set allows open_url, webview_crashed, paste_text and copy_text, which
 # app/main.ts calls in every window before it reads `?view=`. Each capability
 # in ../capabilities/ gives one of these sets to one kind of window.
-# tab_ipc_open, tab_ipc_grant, tab_ipc_read_text, tab_ipc_close,
 # assistant_local_ask, assistant_local_count and assistant_local_template_count
-# are in no set, because nothing in app/ calls them.
+# are in no set, because nothing in app/ calls them (docs/adr/0222).
 
 [[set]]
 identifier = "window-main"
-description = "The main window (main): every application command but the seven that nothing calls."
+description = "The main window (main): every application command but the three that nothing calls."
 permissions = [
   "allow-open-url",
   "allow-webview-crashed",

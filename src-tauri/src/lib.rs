@@ -40,12 +40,12 @@ mod search;
 mod sha256;
 mod sofel_specimen;
 mod spell;
-mod tab_ipc;
 mod tree_move;
 mod tree_title;
 mod variants;
 mod watchfs;
 mod window;
+mod window_guard;
 mod zipout;
 
 use std::path::{Path, PathBuf};
@@ -1974,7 +1974,7 @@ async fn assistant_project_source(
     name: String,
     snapshots: Vec<assistant_project::Snapshot>,
 ) -> R<String> {
-    tab_ipc::host(&webview)?;
+    window_guard::host(&webview)?;
     blocking(move || {
         assistant_project_for(&app, &target, snapshots)?
             .ok_or("対象シートに Golem プロジェクトがありません")?
@@ -2138,9 +2138,7 @@ async fn assistant_ask(
         source_file,
         reference,
     } = request;
-    if reference.is_some() {
-        tab_ipc::host(&webview)?;
-    }
+    window_guard::ask(reference.is_some(), &webview)?;
     blocking(move || {
         let bin = connector_path(&app, connector);
         if connector != connectors::Connector::Local && bin.is_none() {
@@ -2902,7 +2900,6 @@ pub fn run_app() {
         .manage(Kept::default())
         .manage(Watching::default())
         .manage(llama::Local::default())
-        .manage(tab_ipc::Registry::default())
         .manage(plugin_approval::Registry::default())
         .manage(Downloading::default())
         .manage(crash::Crashed::default());
@@ -3005,10 +3002,6 @@ pub fn run_app() {
             paste_files,
             drag_out,
             crash::webview_crashed,
-            tab_ipc::tab_ipc_open,
-            tab_ipc::tab_ipc_grant,
-            tab_ipc::tab_ipc_read_text,
-            tab_ipc::tab_ipc_close,
             plugin_approval::plugin_session_open,
             plugin_approval::plugin_session_close,
             plugin_approval::plugin_sheet_access,

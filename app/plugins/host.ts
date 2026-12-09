@@ -9,7 +9,9 @@ export type LoadResult = { name: string; state: "ok" | "disabled" | "failed"; er
 export type PluginFrame = { port: MessagePort; close: () => void };
 export type Spawn = (source: string, receive: (message: unknown) => void) => Promise<PluginFrame>;
 export type Item = Contribution & { plugin: string };
-type Access = { authorize: (channel: string, path: string) => Promise<boolean>; close: (channel: string) => Promise<void> };
+/** Rust judges the permission ID; every path the host passes today needs sheet.read (docs/adr/0222). */
+export type SheetPermission = "sheet.read";
+type Access = { authorize: (channel: string, path: string, permission: SheetPermission) => Promise<boolean>; close: (channel: string) => Promise<void> };
 
 type Reply = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> };
 type Plugin = {
@@ -66,7 +68,7 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
     const frame = plugin.frame;
     if (!frame || !stillCurrent()) return;
     const approvalRevision = plugin.approvalRevision;
-    if (current && !await access.authorize(plugin.channel, current.path)) return;
+    if (current && !await access.authorize(plugin.channel, current.path, "sheet.read")) return;
     if (plugin.frame === frame && plugin.approvalRevision === approvalRevision && stillCurrent()) return send(frame);
   };
 
@@ -75,7 +77,7 @@ export const createHost = (toast: (text: string) => void, fail: (text: string) =
     const frame = plugin.frame;
     if (!frame || plugin.closed || !stillCurrent()) return;
     const approvalRevision = plugin.approvalRevision;
-    if (path !== null && !await access.authorize(plugin.channel, path)) return;
+    if (path !== null && !await access.authorize(plugin.channel, path, "sheet.read")) return;
     if (plugin.frame === frame && plugin.approvalRevision === approvalRevision && stillCurrent()) frame.port.postMessage(value);
   };
 
