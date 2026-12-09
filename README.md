@@ -95,6 +95,8 @@ The page preview loads only the pages in view and the two pages before and after
 
 On macOS, if a window's web view stops (for example, under the memory load of a very long page preview), Aleph reloads that window and shows one error notification in it. Unsaved changes may go back to the last autosave.
 
+On macOS, a window can also stay blank when the system's graphics process for web views stops answering under heavy load. If a visible window's page has not answered for 30 seconds, Aleph ends the stuck graphics process, which often brings the window back without reloading it. If that does not help, Aleph ends the window's web view process, so the window reloads and shows the notification above; after a few tries it gives up and only writes to the log. [ADR 0226](docs/adr/0226-recover-webviews-stuck-on-a-lost-gpu-process.md)
+
 Select text and press ⌘C to copy individual passages from Problems, the text preview, or an assistant response. The copy buttons copy the filtered Problems list, the displayed preview text, or a single assistant response as plain text.
 
 The writing checks for `.gm`, `.md`, and `.txt` skip absolute HTTP and HTTPS URLs with a host, including URLs enclosed in angle brackets.

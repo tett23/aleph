@@ -41,6 +41,7 @@ mod search;
 mod sha256;
 mod sofel_specimen;
 mod spell;
+mod stall;
 mod tree_move;
 mod tree_title;
 mod variants;
@@ -2921,7 +2922,8 @@ pub fn run_app() {
         .manage(llama::Local::default())
         .manage(plugin_approval::Registry::default())
         .manage(Downloading::default())
-        .manage(crash::Crashed::default());
+        .manage(crash::Crashed::default())
+        .manage(stall::Stall::default());
     // a webview whose content process ended is logged and reloaded, and is told so (docs/adr/0187)
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let builder = builder.on_web_content_process_terminate(crash::on_terminate);
@@ -2964,6 +2966,9 @@ pub fn run_app() {
                 std::thread::sleep(std::time::Duration::from_secs(10));
                 h.state::<llama::Local>().reap(std::time::Instant::now());
             });
+            // a visible webview whose page stopped beating is brought back (docs/adr/0226)
+            #[cfg(target_os = "macos")]
+            stall::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|win, ev| {
@@ -3021,6 +3026,7 @@ pub fn run_app() {
             paste_files,
             drag_out,
             crash::webview_crashed,
+            stall::webview_heartbeat,
             plugin_approval::plugin_session_open,
             plugin_approval::plugin_session_close,
             plugin_approval::plugin_sheet_access,
