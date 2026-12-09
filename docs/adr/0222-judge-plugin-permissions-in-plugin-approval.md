@@ -1,6 +1,6 @@
 # ADR 0222: 権限の判定をプラグインの承認に寄せ、タブの仲介を消す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
