@@ -1,6 +1,6 @@
 # ADR 0221: リボンの境界線をウインドウのボタンにかけない
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
