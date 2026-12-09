@@ -1,6 +1,6 @@
 # ADR 0220: ライブラリのファミリー名と見本をキャッシュする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

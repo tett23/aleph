@@ -1,6 +1,6 @@
 # ADR 0171: カタログのフォント見本を使い回し、キャッシュの容量を出して消せるようにする
 
-Status: accepted
+Status: superseded [{"part":"見本を使い回す","by":["docs/adr/0220-cache-library-family-names-and-specimens.md"]}]
 
 ## 文脈
 
