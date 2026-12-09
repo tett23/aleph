@@ -83,7 +83,7 @@ fn measure_local_assistant_trial() {
                 )
                 .map(|answer| (answer, Vec::new(), false)),
         };
-        let context = model_state.active_context();
+        let context = model_state.context_status().active;
         let elapsed = start.elapsed().as_millis();
         let row = match answer {
             Ok((answer, references, manual_full)) => {

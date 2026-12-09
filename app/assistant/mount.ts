@@ -18,7 +18,7 @@ import { applyEdits } from "./edits.ts";
 import { manifestChapters } from "../manifest.ts";
 import { withCause } from "../messages.ts";
 import { rel, within } from "../path.ts";
-import { parseManuscriptAnswer, rangeLabel, runManuscript } from "./manuscript.ts";
+import { askInParts, explainRun, overContext, parseManuscriptAnswer, runManuscript, type Finding, type ManuscriptRange } from "./manuscript.ts";
 import { chapterFor, rankSections, splitSections, terms, type Section } from "./material.ts";
 import { connectorsRevoked } from "./models.ts";
 import { commandList, messages } from "./prompt.ts";
@@ -108,6 +108,39 @@ const preparationOf = (entry: Entry) => (preparing: boolean) => {
   drawHistory();
 };
 
+const progressOf = (entry: Entry) => (note: string) => { entry.note = note; drawHistory(); };
+
+/**
+ * Asks for ranges of chapters, one request each, with the chapters' paths in the prompt (docs/adr/0117);
+ * `fallbackFile` names the reconciliation, which has no range; `answered` is the last answer with the references and notes of all of them, and the time from the first.
+ */
+const askRanges = (ctx: Ctx, entry: Entry, reference: AssistantReference | undefined, fallbackFile: string) => {
+  const started = performance.now();
+  let last: Answered | undefined;
+  const references = new Set<string>();
+  const referenceNotes = new Set<string>();
+  const manualNotes = new Set<string>();
+  const ask = async (ranges: ManuscriptRange[], reconciliation?: Finding[]) => {
+    const file = ranges[0]?.file ?? fallbackFile;
+    const body = reconciliation
+      ? JSON.stringify(reconciliation.map((finding) => ({ ranges: finding.ranges.map(({ file, from, to }) => ({ file, from, to })), explanation: finding.explanation, edits: finding.edits })))
+      : ranges.map((chapter) => `章 ${JSON.stringify(chapter.file)}\n${chapter.text}`).join("\n\n");
+    const request = reconciliation ? `${entry.request}\n章ごとの結果を照合し、章をまたぐ違いと比較できた範囲を説明してください。元の原稿にあったと確かめられない文字の編集案は出さないでください。` : entry.request;
+    const prompt = messages("", request, file, body);
+    prompt[0].content += "\n\n原稿の各章は、章のパスと本文で示す。編集案では file、find、replace を返し、file には対象の章のパスをそのまま書く。";
+    const answer = await api.assistantAsk(entry.connector, prompt, await materialOf(ctx, request, file, body), true, file, reference, preparationOf(entry));
+    answer.references?.forEach((path) => references.add(path));
+    answer.referenceNotes?.forEach((note) => referenceNotes.add(note));
+    const manualNote = manualNoteOf(answer);
+    if (manualNote) manualNotes.add(manualNote);
+    const parsed = parseManuscriptAnswer(answer.answer);
+    last = answer;
+    return parsed;
+  };
+  const answered = (): Answered | undefined => last && { ...last, references: [...references], referenceNotes: [...referenceNotes], manualNote: [...manualNotes].join(" "), ms: Math.round(performance.now() - started) };
+  return { ask, answered };
+};
+
 const answerForManuscript = async (ctx: Ctx, entry: Entry, doc: Doc) => {
   const loaded = new Map(allDocs(ctx.store.get()).map((sheet) => [sheet.path, ctx.editors.get(sheet.path)?.text() ?? sheet.text]));
   const reference = projectReference(ctx, doc, entry.connector);
@@ -137,38 +170,11 @@ const answerForManuscript = async (ctx: Ctx, entry: Entry, doc: Doc) => {
     return [];
   });
   if (!chapters.length) throw new Error(unavailable.join("\n"));
-  const started = performance.now();
-  let answered: Answered | undefined;
-  const references = new Set<string>();
-  const referenceNotes = new Set<string>();
-  const manualNotes = new Set<string>();
-  const result = await runManuscript(chapters, async (ranges, reconciliation) => {
-    const file = ranges[0]?.file ?? chapters[0].file;
-    const body = reconciliation
-      ? JSON.stringify(reconciliation.map((finding) => ({ ranges: finding.ranges.map(({ file, from, to }) => ({ file, from, to })), explanation: finding.explanation, edits: finding.edits })))
-      : ranges.map((chapter) => `章 ${JSON.stringify(chapter.file)}\n${chapter.text}`).join("\n\n");
-    const request = reconciliation ? `${entry.request}\n章ごとの結果を照合し、章をまたぐ違いと比較できた範囲を説明してください。元の原稿にあったと確かめられない文字の編集案は出さないでください。` : entry.request;
-    const prompt = messages("", request, file, body);
-    prompt[0].content += "\n\n原稿の各章は、章のパスと本文で示す。編集案では file、find、replace を返し、file には対象の章のパスをそのまま書く。";
-    const answer = await api.assistantAsk(entry.connector, prompt, await materialOf(ctx, request, file, body), true, file, reference, preparationOf(entry));
-    answer.references?.forEach((path) => references.add(path));
-    answer.referenceNotes?.forEach((note) => referenceNotes.add(note));
-    const manualNote = manualNoteOf(answer);
-    if (manualNote) manualNotes.add(manualNote);
-    const parsed = parseManuscriptAnswer(answer.answer);
-    answered = answer;
-    return parsed;
-  }, (note) => { entry.note = note; drawHistory(); });
-  const explanation = [
-    ...result.splitReasons.map((reason) => `分割した理由 ${reason}`),
-    result.reconciliation,
-    ...result.findings.map(({ ranges, explanation }) => `${ranges.map(rangeLabel).join("、")}\n${explanation}`),
-    ...result.failed.map(({ range, reason }) => `未処理 ${rangeLabel(range)}。 ${reason}`),
-    ...unavailable,
-    ...result.rejected,
-  ].filter(Boolean).join("\n\n");
-  if (!answered) throw new Error(explanation);
-  const base = { ...answered, references: [...references], referenceNotes: [...referenceNotes], manualNote: [...manualNotes].join(" "), ms: Math.round(performance.now() - started) };
+  const parts = askRanges(ctx, entry, reference, chapters[0].file);
+  const result = await runManuscript(chapters, parts.ask, progressOf(entry));
+  const explanation = explainRun(result, unavailable);
+  const base = parts.answered();
+  if (!base) throw new Error(explanation);
   entry.outcome = { answered: base, answer: { explanation, edits: [] }, after: null, reason: null, check: null };
   entry.note = "";
   const childEntries = result.chapters.flatMap((chapter): Entry[] => {
@@ -205,7 +211,18 @@ const send = async (ctx: Ctx) => {
       e.outcome = await askChecked({
         ask: async (r) => {
           const body = targetText(target, sheet);
-          return api.assistantAsk(connector, messages("", r, file, body), await materialOf(ctx, r, file, body), false, file, reference, preparationOf(e));
+          try {
+            return await api.assistantAsk(connector, messages("", r, file, body), await materialOf(ctx, r, file, body), false, file, reference, preparationOf(e));
+          } catch (error) {
+            // a target that does not fit one request even without the material (docs/adr/0117)
+            if (!overContext(String(error))) throw error;
+            const parts = askRanges(ctx, { ...e, request: r }, reference, file);
+            const answer = await askInParts(file, body, parts.ask, progressOf(e));
+            const answered = parts.answered();
+            if (!answered) throw new Error(answer.explanation);
+            e.note = "";
+            return { ...answered, answer: JSON.stringify(answer) };
+          }
         },
         request,
         sheet,

@@ -688,6 +688,72 @@ esac
     }
 
     #[test]
+    fn adr0117_i2_i5_a_failed_external_request_is_rebuilt_to_the_local_limit() {
+        let dir = testdir::fresh("assistant-external-to-local");
+        let binary = dir.join("claude");
+        let seen = dir.join("seen");
+        script(
+            &binary,
+            &format!("cat > '{}'\necho 'boom' >&2\nexit 1\n", seen.display()),
+        );
+        let f = crate::llama::fake_server::fake(262_144, None);
+        let local = crate::llama::Local::default();
+        let mut messages = messages();
+        messages[1].content = "本".repeat(5_000);
+        // the external connector takes both; the local limit (8,192 here) only the small one
+        let sections = ["大".repeat(4_000), "小さい節".to_string()];
+        let answer = ask_with_material(
+            Connector::Claude,
+            true,
+            Some(&binary),
+            &dir,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages,
+                sections: &sections,
+                manuscript: false,
+            },
+            |sent| {
+                // the same request and target, without the external material
+                assert_eq!(sent, messages.as_slice());
+                local
+                    .ask_local(
+                        &f.bin,
+                        &f.model,
+                        &f.tmp,
+                        8_192,
+                        crate::llama::SizedRequest {
+                            messages: sent,
+                            sections: &sections,
+                            manuscript: false,
+                        },
+                        crate::llama::LocalMaterial {
+                            fixed: "",
+                            supplemental: &[],
+                        },
+                        None,
+                    )
+                    .map(|a| (a.answer, "model".into()))
+            },
+        )
+        .unwrap();
+        assert_eq!(answer.connector, Connector::Local);
+        assert!(answer.fallback_reason.is_some());
+        let external = std::fs::read_to_string(&seen).unwrap();
+        assert!(external.contains(&sections[0]) && external.contains(&sections[1]));
+        let chats = f.chats();
+        assert_eq!(chats.len(), 1);
+        let (context, max_tokens, tokens, sent) = &chats[0];
+        assert_eq!(*context, 8_192);
+        assert!(tokens + *max_tokens as usize <= *context as usize);
+        assert_eq!(sent[1], messages[1]);
+        assert!(sent[0].content.contains("小さい節"));
+        assert!(!sent[0].content.contains(&sections[0]));
+        local.stop();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn adr0176_i1_a_request_to_an_external_connector_does_not_start_the_local_model() {
         let dir = testdir::fresh("assistant-external-no-local");
         let binary = dir.join("claude");
