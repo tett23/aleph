@@ -1,6 +1,6 @@
 # ADR 0217: ツリーのフォルダの右クリックから、そのフォルダに新しいプロジェクトを作る
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
