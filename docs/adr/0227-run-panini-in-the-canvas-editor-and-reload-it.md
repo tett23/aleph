@@ -1,6 +1,6 @@
 # ADR 0227: Canvas エディタでも panini で検査し、panini の行に「再読み込み」を置く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
