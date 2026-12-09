@@ -1,6 +1,6 @@
 # ADR 0226: GPU のプロセスを失って止まった WebView を戻す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
