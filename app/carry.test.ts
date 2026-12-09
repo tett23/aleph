@@ -38,15 +38,48 @@ test("ADR 0183 I5: a newline typed at the end of the text keeps the marks", () =
   assert.deepEqual(carried({ 0: "add", 1: "add" }, "a\nb", "a\nb\n"), { 0: "add", 1: "add" });
 });
 
-test("ADR 0183 I5: ranges before an edit stay, ranges after it shift, ranges across it go", () => {
+test("ADR 0218 I5, I6: ranges before an edit stay, ranges after it shift, a range holding it grows, ranges touching it go", () => {
   const tokens = [
     { from: 0, to: 2, cls: "a" }, { from: 3, to: 5, cls: "b" }, { from: 6, to: 8, cls: "c" },
   ];
   assert.deepEqual(carryRanges(tokens, "ab cd ef", "ab cXd ef"), [
-    { from: 0, to: 2, cls: "a" }, { from: 7, to: 9, cls: "c" },
+    { from: 0, to: 2, cls: "a" }, { from: 3, to: 6, cls: "b" }, { from: 7, to: 9, cls: "c" },
   ]);
   assert.deepEqual(carryRanges(tokens, "ab cd ef", "ab cd ef"), tokens);
   assert.deepEqual(carryRanges(tokens, "ab cd ef", "ab cd e"), [
+    { from: 0, to: 2, cls: "a" }, { from: 3, to: 5, cls: "b" }, { from: 6, to: 7, cls: "c" },
+  ]);
+  assert.deepEqual(carryRanges(tokens, "ab cd ef", "ab cd "), [
     { from: 0, to: 2, cls: "a" }, { from: 3, to: 5, cls: "b" },
   ]);
+});
+
+const word = [{ from: 3, to: 5 }];
+
+test("ADR 0218 I5: a character typed inside a range keeps it and moves its end", () => {
+  assert.deepEqual(carryRanges(word, "ab cd ef", "ab cXd ef"), [{ from: 3, to: 6 }]);
+});
+
+test("ADR 0218 I5: deleting the last character inside a range keeps it and moves its end back", () => {
+  assert.deepEqual(carryRanges(word, "ab cd ef", "ab c ef"), [{ from: 3, to: 4 }]);
+});
+
+test("ADR 0218 I5: a character equal to the one before it is typed inside the range", () => {
+  assert.deepEqual(carryRanges(word, "ab cd ef", "ab ccd ef"), [{ from: 3, to: 6 }]);
+});
+
+test("ADR 0218 I6: deleting the only character of a range drops it", () => {
+  assert.deepEqual(carryRanges([{ from: 3, to: 4 }], "ab cd ef", "ab d ef"), []);
+});
+
+test("ADR 0218 I6: a character typed at the start of a range shifts it as a range after the edit", () => {
+  assert.deepEqual(carryRanges(word, "ab cd ef", "ab Xcd ef"), [{ from: 4, to: 6 }]);
+});
+
+test("ADR 0218 I6: a character typed at the end of a range keeps it as a range before the edit", () => {
+  assert.deepEqual(carryRanges(word, "ab cd ef", "ab cdX ef"), [{ from: 3, to: 5 }]);
+});
+
+test("ADR 0218 I6: an edit across the start of a range drops it", () => {
+  assert.deepEqual(carryRanges(word, "ab cd ef", "abYd ef"), []);
 });

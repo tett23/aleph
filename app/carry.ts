@@ -27,7 +27,8 @@ export const carryLineKeys = <T>(values: ReadonlyMap<number, T>, before: string,
 
 /**
  * Moves offset ranges from `before` to `after`.
- * Ranges before the changed span stay, ranges after it shift by the change in length, and ranges that touch it go.
+ * Ranges before the changed span stay, ranges after it shift by the change in length, a range that holds it
+ * inside keeps its start and moves its end by the change in length (docs/adr/0218), and other ranges that touch it go.
  */
 export const carryRanges = <R extends { from: number; to: number }>(ranges: readonly R[], before: string, after: string): R[] => {
   if (before === after) return [...ranges];
@@ -40,5 +41,6 @@ export const carryRanges = <R extends { from: number; to: number }>(ranges: read
   const changedEnd = before.length - suffix;
   const delta = after.length - before.length;
   return ranges.flatMap(range => range.to <= prefix ? [range]
-    : range.from >= changedEnd ? [{ ...range, from: range.from + delta, to: range.to + delta }] : []);
+    : range.from >= changedEnd ? [{ ...range, from: range.from + delta, to: range.to + delta }]
+    : range.from < prefix && changedEnd <= range.to ? [{ ...range, to: range.to + delta }] : []);
 };

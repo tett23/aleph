@@ -145,7 +145,7 @@ In Settings, drop-down selectors and numeric fields use the same control height.
 
 In Canvas, horizontal text and line numbers use the same left margin as the standard editor.
 Selecting text outlines its other exact matches in the same sheet, up to 10,000.
-Japanese conversion appears inline with the editor font and uses the system candidate controls.
+Japanese conversion appears inline and uses the system candidate controls. In horizontal writing, the rest of the line keeps its own fonts and colors while you convert, and the unconverted text takes the font and color of the characters on both sides of the caret when they match, or the editor font otherwise. [ADR 0218](docs/adr/0218-keep-glyph-styles-while-composing-and-editing-tokens.md)
 Canvas accepts the standard macOS editing keys: Command-A, Control-A and Control-E, Control-F, Control-B, Control-N and Control-P, Control-D, Control-H and Control-K, Option-Delete, and Command-Delete. Add Shift to a movement key to extend the selection.
 Command-F opens the same find-and-replace panel as the standard editor, and Command-C copies the whole selection, even across lines.
 Click outside a context menu to close it and continue at the clicked position.
