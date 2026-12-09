@@ -1,6 +1,6 @@
 # ADR 0223: panini による文章の検査を実験的な機能として足す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0219: toml の配列の中の値を、値の色で塗る
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
