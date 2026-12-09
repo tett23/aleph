@@ -1,6 +1,6 @@
 # ADR 0115: タブを隔離し、Rust のコマンドを権限で制限する
 
-Status: superseded-pending [{"part":"Rust のコマンドと権限","by":["docs/adr/0205-limit-app-commands-per-window.md"],"kind":"supplement"}]
+Status: superseded-pending [{"part":"Rust のコマンドと権限","by":["docs/adr/0205-limit-app-commands-per-window.md"],"kind":"supplement"},{"part":"Rust のコマンドと権限","by":["docs/adr/0222-judge-plugin-permissions-in-plugin-approval.md"]},{"part":"不変条件 I6","by":["docs/adr/0222-judge-plugin-permissions-in-plugin-approval.md"]},{"part":"不変条件 I7","by":["docs/adr/0222-judge-plugin-permissions-in-plugin-approval.md"]},{"part":"受けいれ条件 A5","by":["docs/adr/0222-judge-plugin-permissions-in-plugin-approval.md"]}]
 
 ## 文脈
 

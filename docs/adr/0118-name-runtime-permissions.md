@@ -1,6 +1,6 @@
 # ADR 0118: Aleph の実行時の権限に ID を付ける
 
-Status: accepted
+Status: superseded [{"part":"ID と許可の関係","by":["docs/adr/0222-judge-plugin-permissions-in-plugin-approval.md"],"kind":"supplement"}]
 
 ## 文脈
 

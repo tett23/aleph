@@ -1,6 +1,6 @@
 # ADR 0205: ウィンドウごとに呼べるアプリのコマンドを限る
 
-Status: superseded-pending [{"part":"ウィンドウごとの permission の組を作る","by":["docs/adr/0214-share-app-commands-between-sheet-and-tab-windows.md"],"kind":"replace"},{"part":"不変条件","by":["docs/adr/0214-share-app-commands-between-sheet-and-tab-windows.md"],"kind":"replace"}]
+Status: superseded-pending [{"part":"ウィンドウごとの permission の組を作る","by":["docs/adr/0214-share-app-commands-between-sheet-and-tab-windows.md"],"kind":"replace"},{"part":"不変条件","by":["docs/adr/0214-share-app-commands-between-sheet-and-tab-windows.md"],"kind":"replace"},{"part":"実装すること の `tab_ipc_*` の扱い","by":["docs/adr/0222-judge-plugin-permissions-in-plugin-approval.md"]}]
 
 ## 文脈
 
