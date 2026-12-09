@@ -10,12 +10,12 @@ import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
 import { CANVAS_ORDER, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
-import { startSheetChecks } from "../../sheet-checks.ts";
+import { startSheetChecks, type CheckPort } from "../../sheet-checks.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
 import type { Editor } from "../../ed/editor.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
-import { contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
+import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac } from "../../ed/keys.ts";
@@ -526,6 +526,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setVertical(on) { diagnosticPopup.close(); diffPopup.close(); closeKeyHover(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
       stopChecks();
+      stopLspDiagnostics();
       lifetime.abort();
       closeKeyHover();
       search?.ui.close();
@@ -544,7 +545,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   };
 
   // the sheet checks (docs/adr/0227 I1): started once now, stopped once in destroy()
-  const stopChecks = startSheetChecks(ctx.sheetChecks, doc, {
+  const checkPort: CheckPort = {
     text: () => editor.text(),
     listen: f => {
       textListeners.add(f);
@@ -553,7 +554,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setDiagnostics: (list, source) => {
       if (!signal.aborted) checks.set(list, source);
     },
-  });
+  };
+  const stopChecks = startSheetChecks(ctx.sheetChecks, doc, checkPort);
+  // the LSP's diagnostics through the same port, in the Canvas editor only (docs/adr/0230 I1)
+  const stopLspDiagnostics = attachCanvasLspDiagnostics(doc.path, checkPort);
 
   function styleGlyph(offset: number, theme: CSSStyleDeclaration) {
     const line = documentText.lineAt(offset);
