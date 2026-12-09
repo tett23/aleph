@@ -144,32 +144,28 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 - 画面から渡すパスは、Rust の側で正規化してから、読み取りと書き込みの許可範囲と照らす。
 - 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath` は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`tab-*`、`sheet-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で、タブを移した独立ウィンドウの `tab-*` は [ADR 0175](adr/0175-open-any-tab-in-a-separate-window.md) で、シートのタブを移したウィンドウの `sheet-*` は [ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md) で決めた。`sheet-*` には `tab-*` と同じ権限を与える（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。
-- アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`paste_text`、`copy_text` を許す。メインのウィンドウは、`tab_ipc_*` の四つと `assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この七つは登録したまま、どのウィンドウにも許さない。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（タブの仲介、プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
+- アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`paste_text`、`copy_text` を許す。メインのウィンドウは、`assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この三つは登録したまま、どのウィンドウにも許さない（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
 - ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。`blob:` の URL へは移らない（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。プレビューのリンクを押しても、ウィンドウは移らない。SVG の `<a>` が `xlink:href` だけを持つときも、同じリンクとして扱う（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
-
-Rust のタブ用 IPC は、メイン画面が仲介するテキストのシートの読み取りを受け付ける。通信路、対象、許可は Rust が別々に発行し、読み取り時に照合する。通信路を閉じると許可も失効する。 [ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md)
-
-現在の仲介コマンドは、シートをひもづける `tab_ipc_open(sheet)`、通信路と対象に読取を許す `tab_ipc_grant(channel, scope, permission)`、`tab_ipc_read_text(channel, scope, grant)`、`tab_ipc_close(channel)` である。読み取りは保存済みのテキストを対象にし、書き込みの許可は発行しない。
 
 ### 権限 ID
 
 権限は、`<対象>.<操作>` の形の権限 ID で呼ぶ（[ADR 0118](adr/0118-name-runtime-permissions.md)）。対象と操作は、どちらも小文字の ASCII 英字で始め、小文字の ASCII 英数字とハイフンだけを使う。設定、エラーの表示、この仕様書は、ID を同じ綴りで書く。利用者に見せる説明の文は翻訳してよいが、ID の綴りは変えない。
 
-権限 ID とその許可の判定の出どころは、Rust の権限の一覧（`src-tauri/src/tab_ipc.rs` の `PERMISSIONS`）である。ID は名前にすぎず、ID を知っていても許可は得られない。Rust は、要求の ID を一覧と照らし、確かめた対象と、生きている通信路に対してだけ許可を出す。読み取りと書き込みは、別の ID として別々に判定する。次の表の ID の集まりは、Rust の一覧と同じであり、テストが照らし合わせる。
+権限 ID とその許可の判定の出どころは、プラグインの承認のモジュールにある Rust の権限の一覧（`src-tauri/src/plugin_approval.rs` の `PERMISSIONS`）である（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。ID は名前にすぎず、ID を知っていても許可は得られない。Rust は、要求の ID を一覧と照らし、確かめた対象と、生きているプラグインの通信路に対してだけ許可を出す。読み取りと書き込みは、別の ID として別々に判定する。次の表の ID の集まりは、Rust の一覧と同じであり、テストが照らし合わせる。
 
 | 権限 ID | 許す操作 | 許す対象 | コマンドと引数 | 許可を出す条件 | 許可を失う条件 |
 | --- | --- | --- | --- | --- | --- |
-| `sheet.read` | シートのテキストを読む | 利用者が開いたか、表示を認めたシート | `tab_ipc_grant(channel, scope, "sheet.read")` で許可を得て、`tab_ipc_read_text(channel, scope, grant)` で読む | 通信路と対象が生きていて、対象のシートが、画面から読める範囲（この節の初めの箇条書き）にある、テキストの拡張子のファイルである | 通信路を閉じる（`tab_ipc_close(channel)`） |
-| `sheet.write` | シートのテキストを保存する | 利用者が編集できる状態で開いたシート | 未実装 | 許可を発行しない | — |
-| `document.process` | 編集と取り消し、Markdown の解析、検査、整形、字数の集計 | 許した文書の内容と版 | 未実装 | 許可を発行しない | — |
-| `lsp.use` | 文書の同期、診断の受信、補完、ホバー | 許したシートと、それが属するプロジェクトの LSP の接続 | 未実装 | 許可を発行しない | — |
-| `preview.render` | 組版をし、表示に要る本文と画像を得る | 許したシートかプロジェクトの成果物 | 未実装 | 許可を発行しない | — |
-| `git.read` | Git の状態と差分を読む | 許したワークスペース | 未実装 | 許可を発行しない | — |
-| `plot.read` | プロットと予定日のファイルを読む | 許したプロジェクトの `plot.csv` と `plot-calendar.txt` | 未実装 | 許可を発行しない | — |
-| `plot.write` | プロットと予定日のファイルを保存する | 編集を許したプロジェクトの同じ二つのファイル | 未実装 | 許可を発行しない | — |
-| `clipboard.write-text` | プレーンテキストをコピーする | 利用者が押したコピーのボタンの対象 | 未実装 | 許可を発行しない | — |
+| `sheet.read` | シートのテキストを読む | 利用者が開いたか、表示を認めたシート | `plugin_sheet_access(channel, path, "sheet.read")` で許可を得て、`plugin_sheet_use(channel, path, grant, "sheet.read")` で確かめる | 通信路が生きていて、利用者がそのプラグインと対象に `sheet.read` を承認しており、対象が、画面から読める範囲（この節の初めの箇条書き）にあるファイルである | プラグインの通信路を閉じるか、承認を取り消す |
+| `sheet.write` | シートのテキストを保存する | 利用者が編集できる状態で開いたシート | 使う操作なし | 許可を発行しない | — |
+| `document.process` | 編集と取り消し、Markdown の解析、検査、整形、字数の集計 | 許した文書の内容と版 | 使う操作なし | 許可を発行しない | — |
+| `lsp.use` | 文書の同期、診断の受信、補完、ホバー | 許したシートと、それが属するプロジェクトの LSP の接続 | 使う操作なし | 許可を発行しない | — |
+| `preview.render` | 組版をし、表示に要る本文と画像を得る | 許したシートかプロジェクトの成果物 | 使う操作なし | 許可を発行しない | — |
+| `git.read` | Git の状態と差分を読む | 許したワークスペース | 使う操作なし | 許可を発行しない | — |
+| `plot.read` | プロットと予定日のファイルを読む | 許したプロジェクトの `plot.csv` と `plot-calendar.txt` | 使う操作なし | 許可を発行しない | — |
+| `plot.write` | プロットと予定日のファイルを保存する | 編集を許したプロジェクトの同じ二つのファイル | 使う操作なし | 許可を発行しない | — |
+| `clipboard.write-text` | プレーンテキストをコピーする | 利用者が押したコピーのボタンの対象 | 使う操作なし | 許可を発行しない | — |
 
-表で「未実装」の権限は、ID としては受け付けるが、`tab_ipc_grant` が許可を発行しない。それぞれの判定は、[ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md) の実装で入れる。
+表で「使う操作なし」の権限は、プラグインの項目の宣言としては受け付けるが、プラグインの承認は、承認の有無を問わずに許可を出さない。ある権限 ID と対象について記録した承認と拒否は、別の権限 ID の要求には使わない。それぞれの判定は、その権限を使うプラグインの操作を足す ADR が、許す対象と、Rust がそれを確かめる方法とともに決める（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。
 
 一覧に無い ID の要求は、操作をする前に拒む。大文字、空白、ほかの記号を含む ID も、知らない ID として拒む。拒んだときのエラーは、求めた ID をそのまま示す（例：「知らない権限 ID です：「Sheet.read」」）。権限が足りずに拒んだときのエラーは、求めた権限の ID と対象のパスを示す（例：「この通信路には操作の許可がありません（権限 ID：sheet.write、対象：/workspace/a.gm）」）。
 
@@ -1400,7 +1396,7 @@ Aleph は、項目の文字を HTML ではなくテキストとして描く。�
 
 コマンド、ステータス表示、保存通知、拡張点の項目を通してプラグインにシートの情報を初めて渡す前に、Aleph のメイン画面に承認ダイアログを出す。利用者はプラグイン名、操作、対象のパスを確認し、「許可する」か「許可しない」を選ぶ。承認が得られてから、Rust が発行した許可で対象の情報を渡す。 [ADR 0120](adr/0120-confirm-plugin-permissions.md)
 
-Rust は承認と拒否をプロセスのメモリに保持する。判断は、プラグイン名、読み込んだソースの SHA-256、権限、対象のパスの組に結びつく。Aleph の終了と起動を挟むと、改めて承認を求める。「ライブラリ」の 「Aleph プラグイン」で、この起動中の承認と拒否を確認し、取り消せる。承認を取り消すと発行済みの許可も失効する。
+Rust は承認と拒否をプロセスのメモリに保持する。判断は、プラグイン名、読み込んだソースの SHA-256、権限 ID、対象のパスの組に結びつく。画面は、許可の要求と確かめに権限 ID（今は `sheet.read` だけ）を渡し、ある権限 ID の判断は、別の権限 ID の要求に使わない（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。Aleph の終了と起動を挟むと、改めて承認を求める。「ライブラリ」の 「Aleph プラグイン」で、この起動中の承認と拒否を確認し、取り消せる。承認を取り消すと発行済みの許可も失効する。
 
 ## エラーと警告の文
 

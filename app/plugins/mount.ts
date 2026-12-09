@@ -27,15 +27,15 @@ export const mountPlugins = async (ctx: Ctx) => {
   const fail = (error: unknown) => void ctx.notify({ message: String(error), level: "error", sticky: true });
   const requesting = new Map<string, Promise<string | null>>();
   const host = createHost(ctx.toast, fail, spawnPlugin, {
-    authorize: async (channel, path) => {
-      const key = JSON.stringify([channel, path]);
+    authorize: async (channel, path, permission) => {
+      const key = JSON.stringify([channel, path, permission]);
       let request = requesting.get(key);
       if (!request) {
-        request = api.pluginSheetAccess(channel, path).finally(() => requesting.delete(key));
+        request = api.pluginSheetAccess(channel, path, permission).finally(() => requesting.delete(key));
         requesting.set(key, request);
       }
       const grant = await request;
-      return grant !== null && await api.pluginSheetUse(channel, path, grant);
+      return grant !== null && await api.pluginSheetUse(channel, path, grant, permission);
     },
     close: api.pluginSessionClose,
   }, () => {

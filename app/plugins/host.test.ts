@@ -162,6 +162,21 @@ test("ADR 0120 I1, ADR 0120 I2: plugin callbacks receive a sheet only after host
   assert.equal(recorded.recorded.command, current.path);
 });
 
+test("ADR 0222 I2: the command, the status and the save notice ask Rust for sheet.read", async (t) => {
+  const permissions: unknown[] = [];
+  const host = createHost(() => {}, () => {}, spawn, {
+    ...allow,
+    authorize: async (_channel: string, _path: string, permission?: unknown) => { permissions.push(permission); return true; },
+  });
+  t.after(() => host.close());
+  await host.load([src("records.js")], []);
+  await host.commands()[0].run(current);
+  host.status(current);
+  host.saved(current);
+  await eventually(() => permissions.length === 3);
+  assert.deepEqual(permissions, ["sheet.read", "sheet.read", "sheet.read"]);
+});
+
 test("ADR 0120 I1: denial skips callbacks and a changed sheet discards a pending command", async (t) => {
   let decide!: (allowed: boolean) => void;
   const decision = new Promise<boolean>((resolve) => { decide = resolve; });

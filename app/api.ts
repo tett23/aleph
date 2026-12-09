@@ -106,8 +106,9 @@ export const api = {
   openPluginsFolder: () => invoke<void>("open_plugins_folder"),
   pluginSessionOpen: (name: string) => invoke<{ channel: string; source: string }>("plugin_session_open", { name }),
   pluginSessionClose: (channel: string) => invoke<void>("plugin_session_close", { channel }),
-  pluginSheetAccess: (channel: string, path: string) => invoke<string | null>("plugin_sheet_access", { channel, path }),
-  pluginSheetUse: (channel: string, path: string, grant: string) => invoke<boolean>("plugin_sheet_use", { channel, path, grant }),
+  /** A grant for one permission ID on one sheet; Rust issues it only for sheet.read (docs/adr/0222). */
+  pluginSheetAccess: (channel: string, path: string, permission: string) => invoke<string | null>("plugin_sheet_access", { channel, path, permission }),
+  pluginSheetUse: (channel: string, path: string, grant: string, permission: string) => invoke<boolean>("plugin_sheet_use", { channel, path, grant, permission }),
   pluginApprovalPrompt: () => invoke<PluginApprovalPrompt | null>("plugin_approval_prompt"),
   pluginApprovalReply: (id: string, allow: boolean) => invoke<void>("plugin_approval_reply", { id, allow }),
   pluginApprovalList: () => invoke<PluginApprovalDecision[]>("plugin_approval_list"),
