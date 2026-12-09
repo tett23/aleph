@@ -94,6 +94,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     screenReader?(): boolean;
     /** The description of the marks of the caret's logical line, for a screen reader (docs/adr/0197). */
     describeLine?(offset: number): { line: number; text: string };
+    /** After a composition ended and its text went in (docs/adr/0232 I3). */
+    onCompositionEnd?(): void;
   }) {
   const canvas = container.querySelector("canvas")!;
   const input = container.querySelector("textarea")!;
@@ -817,6 +819,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     apply("end_composition", { text: event.data }, true);
     if (queuedText !== null) setText(queuedText);
     if (pendingFontRefresh) refreshStyledFont();
+    callbacks.onCompositionEnd?.();
   }, { signal });
   // The screen reader moves the textarea's caret itself; the editor follows (docs/adr/0197 I6).
   document.addEventListener("selectionchange", () => {
