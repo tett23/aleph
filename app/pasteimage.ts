@@ -65,10 +65,28 @@ export type Placed = (text: string) => { at: number; insert: string };
 /**
  * The part of a paste that does not depend on the editor (docs/adr/0232): writes the images, then has the editor
  * insert their references after the line remembered when the paste began, placed in the text at that time.
- * Resolves to whether the editor inserted them.
+ * Resolves to the references written and whether the editor inserted them (docs/adr/0233).
  */
 export const pasteAtLine = async (kind: string, line: number, write: () => Promise<string[]>,
-  insert: (placed: Placed) => boolean | Promise<boolean>): Promise<boolean> => {
+  insert: (placed: Placed) => boolean | Promise<boolean>): Promise<{ refs: string[]; inserted: boolean }> => {
   const refs = await write();
-  return insert((text) => (kind === "gm" ? figureInsert(text, line, refs) : mdImageInsert(text, line, refs)));
+  const inserted = await insert((text) => (kind === "gm" ? figureInsert(text, line, refs) : mdImageInsert(text, line, refs)));
+  return { refs, inserted };
+};
+
+/** How a paste is told: a toast, and a notification. */
+export type PasteTell = {
+  toast: (message: string) => void;
+  notify: (o: { message: string; level: "error"; sticky: boolean }) => void;
+};
+
+/**
+ * Pastes at the line and tells how it went (docs/adr/0233 I1, I2): the toast when the references were inserted,
+ * otherwise one sticky error naming the references to write by hand. A failure to write the images is thrown.
+ */
+export const pasteAndTell = async (tell: PasteTell, kind: string, line: number, write: () => Promise<string[]>,
+  insert: (placed: Placed) => boolean | Promise<boolean>): Promise<void> => {
+  const { refs, inserted } = await pasteAtLine(kind, line, write, insert);
+  if (inserted) return tell.toast(kind === "gm" ? "images/ に保存し、@figure を差し込みました" : "画像を差し込みました");
+  tell.notify({ message: `貼り付けた画像を保存しましたが、シートに参照を差し込めませんでした。シートを開き、次の画像への参照を書いてください：${refs.join("、")}`, level: "error", sticky: true });
 };

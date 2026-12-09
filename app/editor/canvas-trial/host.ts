@@ -41,7 +41,7 @@ import { changeKey, changeSnapshot, diagnosticKey, readKey } from "./gutter-mark
 import { glyphFont } from "./glyph-font.ts";
 import { canvasSaveHandlers } from "./save-handlers.ts";
 import { pasteImage } from "../../pasteimagemount.ts";
-import { insertOnce, type PasteTarget } from "./paste-image.ts";
+import { compositionWaits, insertOnce, type PasteTarget } from "./paste-image.ts";
 import { canvasEditorMarkup, loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
 const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
 import "./trial.css";
@@ -195,14 +195,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   // ---- pasting an image (docs/adr/0232) ----
 
-  // what waits for the composition to end: a paste the engine refused during it (I3)
-  let afterComposition: (() => void)[] = [];
+  // what waits for the composition to end: a paste the engine refused during it (I3); ended as not inserted in destroy() (docs/adr/0233 I3)
+  const afterComposition = compositionWaits();
   const pasteTarget = (view: NonNullable<typeof mounted>): PasteTarget => ({
     text: () => view.text(),
     revision: () => view.revision(),
     composing: () => view.composing(),
     applyEdit: (edit, revision) => view.applyEdit(edit, revision),
-    afterComposition: f => void afterComposition.push(f),
+    afterComposition: afterComposition.register,
   });
   root.querySelector("textarea")!.addEventListener("paste", event => {
     const view = mounted;
@@ -550,6 +550,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       stopChecks();
       stopLspDiagnostics();
       stopComposition();
+      afterComposition.destroy();
       lifetime.abort();
       closeKeyHover();
       search?.ui.close();
@@ -644,11 +645,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       searchMarks: () => search?.marks ?? null,
       screenReader: () => ctx.config.screenReader,
       describeLine: lineMarks,
-      onCompositionEnd() {
-        const waiting = afterComposition;
-        afterComposition = [];
-        waiting.forEach(f => f());
-      },
+      onCompositionEnd: afterComposition.compositionEnd,
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),

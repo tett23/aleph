@@ -1,6 +1,6 @@
 # ADR 0232: Canvas エディタで画像を貼り付ける
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"実装すること","by":["docs/adr/0233-tell-when-a-pasted-image-cannot-be-inserted.md"],"kind":"supplement"}]
 
 ## 文脈
 

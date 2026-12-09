@@ -5,7 +5,7 @@
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { freeName } from "./library.ts";
-import { pasteAtLine, pasteDecision, pastedName, toPng, type Placed } from "./pasteimage.ts";
+import { pasteAndTell, pasteDecision, pastedName, toPng, type Placed } from "./pasteimage.ts";
 import { reloadTree } from "./ui/tree.ts";
 import { withCause } from "./messages.ts";
 
@@ -38,7 +38,7 @@ const writeImages = async (place: { dir: string; ref: string }, files: File[]): 
 /**
  * A paste into either editor (docs/adr/0031, 0232): an image without text stops the default paste, is written,
  * and `insert` puts its references after the caret's line (`line()`, read when the paste begins) in the text of
- * the time. Sheets that take no images get a toast. Anything else is left to the default paste.
+ * the time, and tells whether they were inserted (docs/adr/0233). Sheets that take no images get a toast. Anything else is left to the default paste.
  */
 export const pasteImage = (ctx: Ctx, e: ClipboardEvent, path: string, kind: string, line: () => number,
   insert: (placed: Placed) => boolean | Promise<boolean>) => {
@@ -51,9 +51,8 @@ export const pasteImage = (ctx: Ctx, e: ClipboardEvent, path: string, kind: stri
   e.preventDefault();
   if (decision.action === "toast") return ctx.toast(decision.message);
   const images = files.filter((f) => f.type.startsWith("image/"));
-  void pasteAtLine(kind, line(), () => writeImages(decision.place, images), insert)
-    .then(async (inserted) => {
-      if (inserted) ctx.toast(kind === "gm" ? "images/ に保存し、@figure を差し込みました" : "画像を差し込みました");
+  void pasteAndTell(ctx, kind, line(), () => writeImages(decision.place, images), insert)
+    .then(async () => {
       await reloadTree(ctx);
       ctx.refresh(["sidebar"]);
     })
