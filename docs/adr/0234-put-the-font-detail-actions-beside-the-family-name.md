@@ -1,6 +1,6 @@
 # ADR 0234: フォントの詳細で操作をファミリー名の横に置き、見本文字列の入力欄を内容に合わせて伸び縮みさせる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
