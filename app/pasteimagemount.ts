@@ -4,7 +4,6 @@
 // pastes with pasteImage too (docs/adr/0232).
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
-import type { TextEditor } from "./ed/editor.ts";
 import { freeName } from "./library.ts";
 import { pasteAndTell, pasteDecision, pastedName, toPng, type Placed } from "./pasteimage.ts";
 import { reloadTree } from "./ui/tree.ts";
@@ -37,7 +36,7 @@ const writeImages = async (place: { dir: string; ref: string }, files: File[]): 
 };
 
 /**
- * A paste into either editor (docs/adr/0031, 0232): an image without text stops the default paste, is written,
+ * A paste into the Canvas editor (docs/adr/0031, 0232): an image without text stops the default paste, is written,
  * and `insert` puts its references after the caret's line (`line()`, read when the paste begins) in the text of
  * the time, and tells whether they were inserted (docs/adr/0233). Sheets that take no images get a toast. Anything else is left to the default paste.
  */
@@ -58,17 +57,4 @@ export const pasteImage = (ctx: Ctx, e: ClipboardEvent, path: string, kind: stri
       ctx.refresh(["sidebar"]);
     })
     .catch((err) => ctx.notify({ message: withCause("貼り付けた画像をファイルに書けませんでした。書く権限と空き容量を確かめてから、もう一度貼り付けてください", err), level: "error", sticky: true }));
-};
-
-/** Pasting an image into the regular editor (docs/adr/0232); the Canvas editor takes the paste itself. Returns what stops it. */
-export const attachPasteImage = (ctx: Ctx, kind: string, t: TextEditor, path: () => string) => {
-  const onPaste = (e: ClipboardEvent) => {
-    pasteImage(ctx, e, path(), kind, () => t.core.doc().lineAt(t.core.sel().head).number, (placed) => {
-      const { at, insert } = placed(t.core.text());
-      t.apply([{ from: at, insert }], "input.paste-image");
-      return true;
-    });
-  };
-  t.view.content.addEventListener("paste", onPaste, true);
-  return () => t.view.content.removeEventListener("paste", onPaste, true);
 };

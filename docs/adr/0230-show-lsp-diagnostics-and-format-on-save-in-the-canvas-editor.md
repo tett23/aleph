@@ -1,6 +1,6 @@
 # ADR 0230: Canvas エディタで LSP の診断を出し、⌘S で整形する
 
-Status: accepted
+Status: superseded [{"part":"実装しないことの「Canvas エディタの補完」","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"}]
 
 ## 文脈
 

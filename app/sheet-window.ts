@@ -7,7 +7,7 @@ import { api } from "./api.ts";
 import { normalize } from "./config.ts";
 import type { At, Ctx } from "./ctx.ts";
 import { loadDoc } from "./docs.ts";
-import { createEditor, type Editor, type EditorPlugin } from "./ed/editor.ts";
+import type { Editor, EditorPlugin } from "./editor/types.ts";
 import { charsOf } from "./editor/sizing.ts";
 import { esc } from "./esc.ts";
 import { withCause } from "./messages.ts";
@@ -20,7 +20,7 @@ import { MAIN_STARTED, sheetEvent, sheetLabel, validToken, type ToMain, type ToW
 import type { Change } from "./sheet-sync.ts";
 import { windowOfPath, type Doc } from "./store.ts";
 import { applyTheme, mountAppearance } from "./theme.ts";
-import { canVertical, PROSE } from "./toolbar.ts";
+import { canVertical } from "./toolbar.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { IMAGE_KINDS } from "./workspace.ts";
 import { sheetOpenWith } from "./editor/open-with.ts";
@@ -168,7 +168,7 @@ export const startSheetWindow = async (token: string) => {
   let shown: Shown[] = [];
   let vertical = false;
   const sheetCtx = sheetWindowCtx(config, () => vertical);
-  const { canvasEngineAvailable, createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
+  const { canvasEngineAvailable, createCanvasTrial, ENGINE_MISSING } = await import("./editor/canvas-trial/host.ts");
   const canvas = { available: canvasEngineAvailable, create: createCanvasTrial };
   let frontPath = "";
   /** Asked to give the tab back, waiting for the main window. */
@@ -232,33 +232,18 @@ export const startSheetWindow = async (token: string) => {
           entry.editor = createTableView(at, d.kind, d.text, onChange);
           return entry;
         }
-        if (canvas.available) {
-          entry.editor = canvas.create(at, doc, sheetCtx, charsOf(doc, config.charsOverride), {
-            plugins: LSP_ASSISTED.includes(d.kind) ? [lspPlugin(entry)] : [],
-            outer: many ? host : undefined,
-            sheet: { onChange, onSave: () => client.save(entry.path), onFocus, vertical: vertical && canVertical(d.kind) },
-          });
+        if (!canvas.available) {
+          // the build has no engine: the note in place of the text (docs/adr/0236)
+          const note = document.createElement("div");
+          note.className = "canvas-engine-missing";
+          note.textContent = ENGINE_MISSING;
+          at.append(note);
           return entry;
         }
-        entry.editor = createEditor({
-          parent: at,
-          kind: d.kind,
-          text: d.text,
-          grid: d.grid,
-          chars: charsOf(doc, config.charsOverride),
-          invisibles: config.showInvisibles,
-          vertical: vertical && canVertical(d.kind),
-          style: PROSE.includes(d.kind) ? "prose" : "code",
-          scroller: many ? host : undefined,
-          base: () => Promise.resolve(false),
+        entry.editor = canvas.create(at, doc, sheetCtx, charsOf(doc, config.charsOverride), {
           plugins: LSP_ASSISTED.includes(d.kind) ? [lspPlugin(entry)] : [],
-          // the change made by a change from the main window is no input: the client already has its text
-          onChange: (text) => client.input(entry.path, text),
-          onSave: () => client.save(entry.path),
-          onFocus: () => {
-            frontPath = entry.path;
-            client.focus(entry.path);
-          },
+          outer: many ? host : undefined,
+          sheet: { onChange, onSave: () => client.save(entry.path), onFocus, vertical: vertical && canVertical(d.kind) },
         });
         return entry;
       });

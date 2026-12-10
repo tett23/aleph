@@ -191,7 +191,7 @@ export const mountWikilinks = (ctx: Ctx) => {
   // ⌘-click in the Canvas editor opens the link's target (docs/adr/0231)
   ctx.canvasMetaPointer.push(({ path, kind, text, pos }) => kind === "md" && followLinkAt(text, pos, (l) => void follow(ctx, path, l)));
 
-  // the editor of a Markdown sheet: the dotted missing targets, ⌘-click, completion
+  // the editor of a Markdown sheet: the dotted missing targets and completion (⌘-click goes through ctx.canvasMetaPointer)
   ctx.editorPlugins.push((doc, c) => {
     if (doc.kind !== "md") return null;
     let te: Editor | null = null;
@@ -200,21 +200,8 @@ export const mountWikilinks = (ctx: Ctx) => {
       attach: (t) => {
         te = t;
         editors.set(t, pathNow);
-        // ⌘-click on a link opens its target; the Canvas editor takes it through ctx.canvasMetaPointer
-        const onDown = (e: MouseEvent) => {
-          if (!e.metaKey || e.button !== 0 || !t.contains(e.target as Node) || (e.target as Element).closest?.(".canvas-trial")) return;
-          const pos = t.at(e.clientX, e.clientY);
-          if (pos === null) return;
-          if (!followLinkAt(t.text(), pos, (l) => void follow(c, pathNow(), l))) return;
-          e.preventDefault();
-          e.stopPropagation();
-        };
-        document.addEventListener("mousedown", onDown, true);
         queueMicrotask(() => editors.has(t) && t.setLayer("link", analyse(c, pathNow(), t.text()).missing));
-        return () => {
-          document.removeEventListener("mousedown", onDown, true);
-          editors.delete(t);
-        };
+        return () => { editors.delete(t); };
       },
       complete: async (pos) => {
         if (!te) return null;

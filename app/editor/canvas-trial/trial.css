@@ -23,3 +23,4 @@
 .canvas-trial.embedded .spacer { position: relative; }
 .canvas-trial.embedded canvas { position: absolute; }
 .multi { overflow-anchor: none; }
+.canvas-engine-missing { padding: 16px; color: var(--faint); }

@@ -67,8 +67,9 @@ test("ADR 0231 I2: a change after a rename is read with the new path", async () 
   assert.deepEqual(seen, ["diagnose /w/a.md", "changed /w/b.md", "diagnose /w/b.md"]);
 });
 
-test("ADR 0231 I2: the regular editor and the Canvas editor give the check port the path of editorPath", () => {
-  for (const file of ["app/editor/host.ts", "app/editor/canvas-trial/host.ts"]) {
+test("ADR 0231 I2: the Canvas editor gives the check port the path of editorPath", () => {
+  // the Canvas editor is the only editor (docs/adr/0236)
+  for (const file of ["app/editor/canvas-trial/host.ts"]) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     const start = source.indexOf("startSheetChecks(ctx.sheetChecks, doc,");
     assert.ok(start >= 0, `${file} starts the sheet checks`);

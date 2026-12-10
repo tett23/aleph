@@ -27,7 +27,7 @@ import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac, matchKey } from "../../ed/keys.ts";
 import { EDITOR_COMMANDS } from "../editor-commands.ts";
 import { createCompletionList, createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
-import { createCompletion } from "./completion.ts";
+import { completionCommand, createCompletion } from "./completion.ts";
 import { nearest } from "../../ed/search.ts";
 import { strokeOf } from "../../keymap.ts";
 import { CANVAS_COMMANDS, extendingMotion } from "./editing-keys.ts";
@@ -39,8 +39,6 @@ import { textMenu } from "../../ui/context-menu.ts";
 import { variantsMenuItem } from "../../variants-panel.ts";
 import { menu } from "../../ui/dom.ts";
 import { withUserSection } from "../../ui/user-menus.ts";
-import { checkArrowKeys, checkGutter } from "./interaction-probe.ts";
-import { checkTypography } from "./typography-probe.ts";
 import { drawDecorations } from "./decorations.ts";
 import { attachGutter } from "../canvas-gutter/gutter.ts";
 import { changeKey, changeSnapshot, diagnosticKey, readKey } from "./gutter-marks.ts";
@@ -55,10 +53,11 @@ import "./trial.css";
 /** The completion's commands, which the Canvas editor runs itself (docs/adr/0236). */
 const COMPLETION_COMMANDS = ["editor.complete", "editor.dismissCompletion"];
 
-const probeTrial = import.meta.env.DEV && import.meta.env.VITE_ALEPH_CANVAS_TRIAL === "1";
 let codeBlockFontLoad: Promise<boolean> | null = null;
 
 export const canvasEngineAvailable = Boolean(engineUrl);
+/** The note in place of a text sheet when the build has no Canvas engine (docs/adr/0236). */
+export const ENGINE_MISSING = "Canvas エディタのエンジンがビルドに入っていません";
 
 const bytes = () => {
   if (!engineUrl) return Promise.reject(new Error("Run sh scripts/build-canvas.sh to build the Wasm engine"));
@@ -597,8 +596,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     commands: canvasCommands(plugins, {
       has: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id) || COMPLETION_COMMANDS.includes(id),
       run: (id) => {
-        if (id === "editor.complete") return !!mounted && !mounted.composing() && (completion.request(true), true);
-        if (id === "editor.dismissCompletion") return completion.visible() && !mounted?.composing() && (completion.close(), true);
+        const own = mounted ? completionCommand(id, completion, mounted.composing()) : null;
+        if (own !== null) return own;
         return isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id);
       },
     }),
@@ -802,78 +801,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     void editor.refreshMarks();
     updateLint();
     updateSemantic();
-    if (probeTrial) void verifyFixture(mounted);
   }).catch(error => {
     if (!signal.aborted) root.textContent = "Canvas エディタの起動に失敗しました。 " + String(error);
-    if (probeTrial) void fetch("/__canvas_trial_error?" + new URLSearchParams({ error: String(error) }), { method: "POST" });
   });
 
-  async function verifyFixture(view: ReturnType<typeof mountCanvasEditor>) {
-    if (!doc.path.includes("/canvas-fixture/")) return;
-    const stop = performance.now() + 5000;
-    while (!signal.aborted && performance.now() < stop) {
-      const drawn = gutter.layout();
-      const marks = drawn.marks.filter(({ mark }) => mark.key.startsWith("change:"));
-      const diagnostics = drawn.marks.filter(({ mark }) => mark.key.startsWith("diagnostic:"));
-      if (marks.length && (code || diagnostics.length) && canvas.clientWidth && semantic?.length) {
-        const priorFocus = document.activeElement;
-        const bounds = canvas.getBoundingClientRect();
-        const frame = view.ready();
-        const first = frame.lines[0]?.stops[0];
-        if (!first) return;
-        canvas.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true,
-          clientX: bounds.left + first.x, clientY: bounds.top + first.y }));
-        const generic = document.querySelector('[role="menu"]')?.textContent?.includes("すべて選択") ?? false;
-        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        if (priorFocus instanceof HTMLElement) priorFocus.focus({ preventScroll: true });
-        try {
-          const proof = checkTypography(root, view, styleGlyph, code ? "count" : "import");
-          void fetch("/__canvas_trial_typography?" + new URLSearchParams({
-            ...proof, kind: doc.kind, vertical: String(frame.vertical), doubleClick: "ok", tripleClick: "ok",
-          }), { method: "POST" });
-        } catch (error) {
-          void fetch("/__canvas_trial_typography_error?" + new URLSearchParams({
-            kind: doc.kind, error: String(error),
-          }), { method: "POST" });
-        }
-        if (!code) {
-          try {
-            checkArrowKeys(root, view);
-            const savedOrientation = vertical;
-            try {
-              for (const direction of [false, true]) {
-                editor.setVertical(direction);
-                const result = await checkGutter(ctx, root, view, doc.path, gutter);
-                void fetch("/__canvas_trial_interaction?" + new URLSearchParams({
-                  arrowsHorizontal: "ok", arrowsVertical: "ok", shift: "ok", gutterVertical: String(direction),
-                  diagnosticHover: String(result.diagnosticHover), diagnosticClick: String(result.diagnosticClick),
-                  gitHover: String(result.gitHover), gitClick: String(result.gitClick),
-                }), { method: "POST" });
-              }
-            } finally {
-              editor.setVertical(savedOrientation);
-            }
-          } catch (error) {
-            void fetch("/__canvas_trial_interaction_error?" + new URLSearchParams({ error: String(error) }), { method: "POST" });
-          }
-        }
-        const lineNumbers = drawn.rows.length;
-        const color = getComputedStyle(root).getPropertyValue("--cmd").trim();
-        const ink = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data;
-        const colors = new Set<number>();
-        for (let i = 0; i < ink.length; i += 4) {
-          if (ink[i + 3] === 255) colors.add((ink[i] << 16) | (ink[i + 1] << 8) | ink[i + 2]);
-        }
-        void fetch("/__canvas_trial_visual?" + new URLSearchParams({
-          kind: doc.kind, font: String(typography().fontSize), lines: String(lineNumbers),
-          git: String(marks.length), lint: String(diagnostics.length),
-          genericMenu: String(generic), semantic: String(semantic.length),
-          commandThemeColor: color, pixelColors: String(colors.size),
-        }), { method: "POST" });
-        return;
-      }
-      await new Promise(resolve => setTimeout(resolve, 75));
-    }
-  }
   return editor;
 }

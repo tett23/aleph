@@ -36,6 +36,8 @@ export const createCompletion = (port: CompletionPort) => {
   let list: { from: number; key: (e: KeyboardEvent) => boolean; close: () => void } | null = null;
   let cancel: (() => void) | null = null;
   let seq = 0;
+  // the selection's moves, so that a move and back also drops an answer asked before it
+  let moves = 0;
 
   const close = () => {
     cancel?.();
@@ -54,12 +56,12 @@ export const createCompletion = (port: CompletionPort) => {
     const mine = ++seq;
     cancel = port.wait(explicit ? 0 : COMPLETE_DELAY, () => {
       cancel = null;
-      const asked = { revision: port.revision(), selection: port.selection() };
+      const asked = { revision: port.revision(), selection: port.selection(), moves };
       const pos = asked.selection.head;
       void complete(pos, explicit).catch(() => null).then((answer) => {
         const now = port.selection();
         // a later call, a changed text or selection, or a composition: this answer is dropped (I6)
-        if (mine !== seq || port.composing() || port.revision() !== asked.revision
+        if (mine !== seq || port.composing() || port.revision() !== asked.revision || moves !== asked.moves
           || now.anchor !== asked.selection.anchor || now.head !== asked.selection.head) return;
         const wasShown = !!list;
         list?.close();
@@ -94,9 +96,17 @@ export const createCompletion = (port: CompletionPort) => {
     },
     /** After the selection moved: a caret before `from` or a range closes the list. */
     afterSelection: () => {
+      moves++;
       if (!list) return;
       const { anchor, head } = port.selection();
       if (anchor !== head || head < list.from) close();
     },
   };
+};
+
+/** The completion's commands, which the Canvas editor runs itself; null for another command (docs/adr/0073, docs/adr/0236). */
+export const completionCommand = (id: string, completion: Pick<ReturnType<typeof createCompletion>, "request" | "close" | "visible">, composing: boolean): boolean | null => {
+  if (id === "editor.complete") return !composing && (completion.request(true), true);
+  if (id === "editor.dismissCompletion") return completion.visible() && !composing && (completion.close(), true);
+  return null;
 };

@@ -33,7 +33,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0016](adr/0016-markdown-to-gm.md) | md から gm への変換（実装済み） |
 | [ADR 0017](adr/0017-aleph-plugins.md) | Aleph のプラグイン（実装済み） |
 | [ADR 0018](adr/0018-drag-image-from-tree.md) | ツリーの画像をエディタにドラッグして図版を差し込む（実装済み） |
-| [ADR 0019](adr/0019-one-editor-for-both-writing-modes.md) | 縦書きと横書きを一つのエディタで書く（一から作る、仮想化、IME、縦書きでも LSP と整形、複数ファイルでも縦書き）（実装済み） |
+| [ADR 0019](adr/0019-one-editor-for-both-writing-modes.md) | 縦書きと横書きを一つのエディタで書く（一から作る、仮想化、IME、縦書きでも LSP と整形、複数ファイルでも縦書き）（実装済み。contenteditable のエディタは [ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md) で Canvas のエディタに置き換えた） |
 | [ADR 0020](adr/0020-project-rows-in-the-tree.md) | ツリーのプロジェクトの行を高くし、太字と区切りの線で目立たせる（実装済み） |
 | [ADR 0021](adr/0021-json-files.md) | JSON、JSONC、JSON5、JSON Lines を開き、色付け、文法の検査、整形（⌥⇧F と ⌘S）を行う（実装済み） |
 | [ADR 0022](adr/0022-quick-open.md) | ⌘P でシートを名前から開く（実装済み） |
@@ -110,10 +110,10 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
 - 手で確かめる受けいれ条件を持つ ADR は、実装を終えても、その確かめの結果をすべてプルリクエストか `docs/audits/` に記録するまで `accepted-pending` のままにし、記録する変更で `accepted` にする。手の確かめの結果は `docs/audits/<日付>-adr-<NNNN>-…-manual-checks.md` に、ADR と番号ごとに書く。テスト設計に番号の付いた手順が無い [ADR 0154](adr/0154-manage-shared-fonts-with-ktav.md)、[0155](adr/0155-compose-fonts-from-the-library.md)、[0161](adr/0161-refine-shared-library-layout.md)、[0162](adr/0162-preview-fonts-from-the-catalog.md)、[0172](adr/0172-report-library-import-failures-in-a-toast.md) の手の確かめの手順と、[ADR 0125](adr/0125-preview-project-fonts.md) の不変条件の境界の表は、[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md) が補う（[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md)）。
 - Rust の版は、リポジトリのルートの `rust-toolchain.toml` が `1.100.1` に固定し、rustfmt、clippy、`wasm32-unknown-unknown` のターゲットとともに入れる。CI の `app` のジョブは、`rustup self update` の後に版を渡さない `rustup toolchain install` でこの版を入れ、手元のビルドも同じ版を使う。CI の action は、adr-guard を含め、どれもコミットの SHA で参照する。Node は最新の LTS のままとする（[ADR 0207](adr/0207-pin-ci-actions-toolchain-and-check-scripts.md)）。
 - ADR の番号を持つ確かめは、どれも CI で動く。`node --test` と `cargo test` の外にある確かめは、CI の `checks-macos` のジョブが `app` のジョブと並べて `macos-15` で動かし、文書だけの変更では省く（[ADR 0211](adr/0211-run-every-numbered-check-in-ci.md)）。
-  - `scripts/check-fixtures-webkit.sh` は、`app/fixtures/` と `app/ed/fixtures/` のページのうち、`.ts` か `.mjs` に `ADR` と四桁の数で始まる文字列のリテラルを持つものを、WKWebView の probe で一つずつ動かす。ページは、probe の `report` のメッセージで結果を渡す。`scripts/check-<名前>-webkit.sh` があるページ（`catalog-specimen`、`diff-hover`、`git-project-settings`、`tree-drag`）はそのスクリプトで、ほかは `scripts/check-diff-hover-webkit.sh` にページを渡して動かす。Canvas のエンジンを読むページの前には、`scripts/build-canvas.sh` を一度だけ動かす。どれかのページが失敗するか、時間切れになるか、`.html` を持たないとき、または対象のページが一つも無いときは、0 でない終了コードで終わる。`catalog-specimen` の Andika と Sofel を使う検査は、引数を渡したときだけ動き、CI では動かない。
+  - `scripts/check-fixtures-webkit.sh` は、`app/fixtures/` のページのうち、`.ts` か `.mjs` に `ADR` と四桁の数で始まる文字列のリテラルを持つものを、WKWebView の probe で一つずつ動かす。ページは、probe の `report` のメッセージで結果を渡す。`scripts/check-<名前>-webkit.sh` があるページ（`catalog-specimen`、`diff-hover`、`git-project-settings`、`tree-drag`）はそのスクリプトで、ほかは `scripts/check-diff-hover-webkit.sh` にページを渡して動かす。Canvas のエンジンを読むページの前には、`scripts/build-canvas.sh` を一度だけ動かす。どれかのページが失敗するか、時間切れになるか、`.html` を持たないとき、または対象のページが一つも無いときは、0 でない終了コードで終わる。`catalog-specimen` の Andika と Sofel を使う検査は、引数を渡したときだけ動き、CI では動かない。
   - `scripts/run-ignored-adr-tests.sh` は、Rust のテストの実行ファイルを作り、`scripts/git-transport-fixtures/` の SSH と HTTPS のサーバーで [ADR 0105](adr/0105-use-libgit2-without-git-executable.md) の `#[ignore]` のテストを、`scripts/bundle-tools.sh` で入れた Golem を `ALEPH_TEST_GOLEM` にして [ADR 0101](adr/0101-initialize-workspace-root-as-golem-project.md) の `#[ignore]` のテストを動かす。どの段も、出力の `test result:` の行を読み、行が無いとき、または動いたテストが 0 の行があるときは失敗する。ADR の番号を持たない llama.cpp とモデルの二つの `#[ignore]` のテストは動かさない。
   - `scripts/check-ci-coverage.test.ts` は、ADR の番号の文字列のリテラルを持つ確かめのページがすべて `check-fixtures-webkit.sh` の対象になり、ADR の番号を名前に持つ `#[ignore]` のテストがすべて `run-ignored-adr-tests.sh` で動くことを、`app` のジョブの `node --test` で確かめる。
-- 2026-12-08 の ADR 違反の監査がテストの無いものとして挙げた不変条件のうち、[ADR 0210](adr/0210-test-every-remaining-invariant.md) の表の 29 の不変条件は、どれもその番号を名前に持つテストか確かめのページの検査を持つ。`scripts/remaining-invariant-tests.test.ts` が、`app`、`src-tauri/src`、`canvas-engine/src`、`scripts` の中で CI が動かすファイルに、それぞれの番号の名前があることを確かめる。確かめのページ `app/fixtures/library-layout.ts`（[ADR 0161](adr/0161-refine-shared-library-layout.md) I2、I3）と `app/fixtures/settings-fields.ts`（[ADR 0141](adr/0141-size-settings-selects.md) I1、I2）は `checks-macos` のジョブで動く。`app` のジョブは、sh のテスト `scripts/test-ci-changes.sh` と `scripts/test-dev-canvas.sh` を動かし、`npm run build` の後に `scripts/check-production-build.sh` で、`dist/` に Canvas のエンジンの `.wasm` とそれを読むスクリプト、設定のエディタの描画方式の切り替えがあることを確かめる（[ADR 0139](adr/0139-offer-canvas-editor-in-production.md) I1、[ADR 0210](adr/0210-test-every-remaining-invariant.md)）。
+- 2026-12-08 の ADR 違反の監査がテストの無いものとして挙げた不変条件のうち、[ADR 0210](adr/0210-test-every-remaining-invariant.md) の表の 27 の不変条件は、どれもその番号を名前に持つテストか確かめのページの検査を持つ。`scripts/remaining-invariant-tests.test.ts` が、`app`、`src-tauri/src`、`canvas-engine/src`、`scripts` の中で CI が動かすファイルに、それぞれの番号の名前があることを確かめる。確かめのページ `app/fixtures/library-layout.ts`（[ADR 0161](adr/0161-refine-shared-library-layout.md) I2、I3）と `app/fixtures/settings-fields.ts`（[ADR 0141](adr/0141-size-settings-selects.md) I1、I2）は `checks-macos` のジョブで動く。`app` のジョブは、sh のテスト `scripts/test-ci-changes.sh` を動かし、`npm run build` の後に `scripts/check-production-build.sh` で、`dist/` に Canvas のエンジンの `.wasm` とそれを読むスクリプトがあることを確かめる（[ADR 0139](adr/0139-offer-canvas-editor-in-production.md) I1、[ADR 0210](adr/0210-test-every-remaining-invariant.md)）。表のうち [ADR 0126](adr/0126-canvas-editor-dev-trial.md) I2 と [ADR 0133](adr/0133-switch-editor-renderers-in-development-settings.md) I2 は、消した通常エディタと描画方式の切り替えの不変条件なので、表から外した（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 - 変更したファイルがすべて文書（`README.md`、`README.ja.md`、`CONTRIBUTING.md`、`CONTRIBUTING.ja.md`、`docs/adr/`、`docs/specifications.md`、`docs/roadmap.md`、`docs/glossary.md`、`docs/research/`、`docs/audits/`、`docs/audit/`、`docs/benchmarks/`、`docs/benchmark/` の下）のときは、CI の `changes` のジョブが `scripts/docs-only.sh` でそれを見分け、`app` のジョブを省く（[ADR 0080](adr/0080-skip-app-checks-for-docs-only-changes.md)）。`changes` のジョブは、変更したファイルの一覧を作って `scripts/docs-only.sh` に渡す `scripts/ci-changes.sh` と `scripts/docs-only.sh` の両方を、プルリクエストの側でなくベースのコミットから読んで動かし、ベースのコミットにどちらかのファイルが無いとき、または読めないときは docs-only でないとする（[ADR 0210](adr/0210-test-every-remaining-invariant.md)）。`translations` のジョブも、コミットの訳の検査の `scripts/check-translations.sh` をベースのコミットから読み、読めないときはジョブを失敗させる。二つのスクリプト自身のテストは、プルリクエストの側で動かす（[ADR 0207](adr/0207-pin-ci-actions-toolchain-and-check-scripts.md)）。ただし、テストが読む文書（`docs/glossary.md`、`docs/specifications.md`、`docs/adr/0082-ui-names-and-glossary.md`）は文書とみなさず、変えると `app` のジョブを走らせる。テストのファイルが引用符で名指す文書を `scripts/docs-only.sh` が文書とみなすと、テストが落ちる（[ADR 0084](adr/0084-docs-read-by-tests-are-not-docs-only.md)）。変更したファイルの一覧を作れないとき、変更したファイルが無いとき、ほかのファイル（ワークフローを含む）を変えたときは、`app` を走らせる。`adr` と `translations` のジョブと `audit` のワークフローは、どの変更でも走る。
 - CI の `audit` のジョブ（`.github/workflows/audit.yml`）が、プルリクエスト、main、週に一度の定期の実行で、`npm audit --omit=dev --audit-level=high` と、版を固定した `cargo audit` を走らせる（[ADR 0049](adr/0049-dependency-audit-in-ci.md)）。既知の脆弱性を一時的に許すときは、advisory の ID、理由、見直す日を書く（cargo は `src-tauri/.cargo/audit.toml`）。理由のない許可は置かない。
 - アシスタントのローカルのモデルの計測（`.github/workflows/assistant-bench.yml`、`bench/assistant/run`）は、標準の macOS のランナーで、毎晩一度、日本時間の午前 3 時 17 分（cron は UTC の `17 18 * * *`）と、手で動かしたときに走る（[ADR 0085](adr/0085-run-assistant-benchmark-nightly.md)）。main への push とプルリクエストでは走らず、マージを止めない。毎晩の実行は、main の先頭のコミットが、最も新しい計測を終えた実行のコミットと同じなら、計測と予算の確かめを省く。計測を終えた実行とは、計測のジョブのすべてと、`analyze`、`budget-measure`、`budget-report` が成功した main の実行である。どれかが止まるか失敗した実行は数えないので、次の夜にもう一度計測する。手で動かした実行は、いつも計測する。計測のジョブは、モデルとコンテキストの組ごとに一つで、時間の上限は 360 分である。前の計測との比べ（回帰）は、計測を終えた前の 4 回の実行と比べる。予算（[`docs/budgets.md`](budgets.md)）は、同じ実行の中で、一度の計測の値を三つの指標に使って確かめる。予算を測るのは、アシスタントの仮の既定のモデル Qwen3.5-4B の、コンテキスト 4,096 である（[ADR 0086](adr/0086-qwen3-5-4b-as-provisional-default-model.md)）。Qwen3.5-4B は、[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md) の選び方の決まり（欠かせない課題がすべて通る、全体 70% 以上、種類ごとに 50% 以上、決まりの予算 30,000 ms、15,000 ms、2,048 MB）を満たさないまま選んだ仮の既定である。各計測の記録の `selection` は、その組が決まりを満たすかを記録し、満たす組が出たら、既定のモデルを変える ADR を書く。予算の値は、標準のランナーで測った値に 20% を足したもので、書き手の Mac での速さの約束ではなく、ランナーでの回帰を見つけるためのものである。計測の道具の既定の渡し方（`--variant app`）は、アプリのプロンプト（`app/assistant/prompt.ts`）で、指示、対象と同じ種類の作業例とコマンドの作業例の会話、書き手の頼みの順にメッセージを組む。
@@ -260,8 +260,12 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 
 [ADR 0082](adr/0082-ui-names-and-glossary.md) より前の版が書いた `config.json` は、読むときに古い名前を新しい名前に読みかえる。`ui` の鍵 `left`、`showLeft`、`right`、`showRight`、`side`、`showProblems`、`problemsHeight`、`problemsTab` は、順に `sidebarPanel`、`showSidebar`、`rightSidebarPanel`、`showRightSidebar`、`previewMode`、`showBottomPanel`、`bottomPanelHeight`、`bottomPanelTab` として読む。`bottomPanelTab` の値 `notes` と `build` は、`notifications` と `build-log` として読む。`keyBindings` と `ui` の `recentCommands` のコマンドの ID `view.toggleLeft`、`view.toggleRight`、`view.left.<パネル>`、`view.right.<パネル>`、`view.problems` は、順に `view.toggleSidebar`、`view.toggleRightSidebar`、`view.sidebar.<パネル>`、`view.rightSidebar.<パネル>`、`view.bottomPanel` として読む（`view.left.<パネル>` は [ADR 0083](adr/0083-rename-sidebar-panel-command-ids.md)）。読みかえて同じ ID が二つになる最近使ったコマンドは、最初の一つだけを残す。古い名前と新しい名前の両方があるときは、新しい名前の値を使う。書くときは新しい名前だけを書くので、古い名前は次に書くときに消える。読みかえの表は `app/legacy-names.ts` だけに置く。
 
-本番版と Wasm を含む開発版では「設定」→「エディタ」で「通常」と「Canvas」を切り替える。単独の本文・Emet タブの未保存の本文とカーソルの位置を引き継ぎ、取り消し履歴を区切る（[ADR 0133](adr/0133-switch-editor-renderers-in-development-settings.md)）。
-本番版は Canvas の Wasm を同梱する。描画方式をまだ選んでいない本番版では通常を使い、一度選ぶと次の起動にも引き継ぐ。[ADR 0139](adr/0139-offer-canvas-editor-in-production.md)
+エディタは Canvas のエディタだけである（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
+テキストとして開く十三の種類（`TEXT_KINDS`。gm、md、txt、emet、toml、csv、tsv、svg、mmd、json、jsonc、json5、jsonl）のうち、csv と tsv は表で開き、ほかの十一の種類は Canvas のエディタで開く。一つのシートのタブでも、複数のシートを連ねたタブでも、別ウィンドウのシートでも同じである。
+表は、一行目を含む本文のすべての行を表の行として出し、セルの数が足りない行は空のセルで埋めて出す。セルを書き換えると、表の行とセルを `writeDelimited` で書いた本文にする。「行を足す」は末尾に空の行を足す。行と列を消す、途中に足す、動かす操作は無い。
+設定に描画方式の項目は無い。`config.json` の `editorRenderer` は、どの値でも読むときに捨て、書くときには書かない。
+本番版も開発版も Canvas のエンジンの Wasm を同梱し、`npm run dev` と `npm run build` は先に `scripts/build-canvas.sh` で Wasm を作る（[ADR 0139](adr/0139-offer-canvas-editor-in-production.md)、[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
+エンジンがビルドに入っていないときは、エディタの場所に「Canvas エディタのエンジンがビルドに入っていません」と出す。
 
 設定のセレクトと数値入力は、枠の高さを 24 CSS px にそろえる。セレクトの最小幅は 120 CSS px とする。[ADR 0141](adr/0141-size-settings-selects.md)
 
@@ -511,7 +515,7 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 - 差分とフォント見本のタブは、プレビューと同じ手順で独立ウィンドウに移す（[ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md)）。独立ウィンドウは、移したときの状態をメインウィンドウに求めて描いてから、準備できたと知らせる。
   - 差分のタブは、ワークスペースのパス（スナップショットの差分ではスナップショット）を受け取り、独立ウィンドウで差分を読んで描く。差分の中のファイルのリンクは、メインウィンドウにファイルを開くことを求める。スナップショットの「再読み込み」は、メインウィンドウのストアにあるシートの内容と比較元を受け取り、独立ウィンドウの中でスナップショットを差し替える。「ワークスペース全体の差分」は、独立ウィンドウの中でワークスペースの差分に切り替える。戻すときは、差し替えた後のスナップショット（またはワークスペースの差分）をタブに戻す。差分のタブが開き直されていれば、増やさずにそのタブに入れる。
   - フォント見本のタブは、プロジェクトとフォントのパスを受け取り、独立ウィンドウで見本を描く。見本文と言語はメインウィンドウのフォントのパネルにあるので、メインウィンドウは、そのプロジェクトの見本文が変わるたびに、新しい見本文と言語を独立ウィンドウに送る。戻すときは、同じプロジェクトとフォントの見本をタブに戻す。同じ見本のタブが開き直されていれば、増やさずにそのタブを選ぶ。
-- テキストのシート（原稿、Markdown、Emet、CSV などエディタで開くもの）、PDF、画像のタブも、「別ウィンドウで開く」でシートのウィンドウに移せる（[ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md)）。一つのタブに複数のシートがあれば、その並びと前に出ているシートごと移す。
+- テキストのシート（原稿、Markdown、Emet などエディタで開くものと、表で開く CSV と TSV）、PDF、画像のタブも、「別ウィンドウで開く」でシートのウィンドウに移せる（[ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md)）。一つのタブに複数のシートがあれば、その並びと前に出ているシートごと移す。
   - 移したタブはメインウィンドウのストアに残り、シートのウィンドウが準備できたと知らせた後は、ウィンドウの印を付けてタブの列とエディタ領域に出さない。そのシートは、ほかのタブのシートと同じく、編集、保存、自動保存、名前の変更、外での変更の検知、LSP の同期の対象になる。シートのウィンドウは、ストアと LSP を持たず、ファイルに直接書き込まない。
   - 同じシートは、すべてのウィンドウを通して一度だけ開く。移したシートを開こうとしたとき（まとめて開いた章の一つ、差分のリンクを含む）は、そのシートのウィンドウを前に出し、そのシートを前に出す。
   - 二つのウィンドウで同時に変わった内容は、位置をずらして合わせ、入力を捨てない。メインウィンドウがシートの内容の正で、変更を受け付けた順に当て、一つ当てるたびにそのシートの版を一つ増やす。シートのウィンドウは入力をすぐに手元に当て、確かめた版を添えて送る。版が古ければメインウィンドウは断り、シートのウィンドウは先に受け付けられた変更に合わせて自分の変更の位置をずらしてから送り直す。同じ位置に入れた文字は先に受け付けたものを前に置き、消す範囲の中に相手が入れた文字は残す。外での変更の食い違いの画面のように、内容を読んでから答えを待つ処理は、待つあいだに受け付けた変更に合わせて答えをずらしてから当てる。
@@ -534,8 +538,8 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 - 行き先は、ワークスペースのテキストの形式のファイルから、パス（`/` か拡張子を含むとき。書いたシートのディレクトリから、次にワークスペースのルートから。拡張子がなければ `.md`）、拡張子を除いたファイル名（`.md`、`.gm`、ほかの順）、シートの名前（最初の見出し）の順に探す。NFC にそろえ、大文字と小文字は区別する。候補が複数あれば、同じディレクトリ、次にパスの近いもの、それでも決まらなければパスの順の最初を選び、情報の診断を出す。
 - `#見出し` は、行き先の見出しの行を上から探す。見つからなければ先頭を開き、警告の診断を出す。見つからない行き先は、点線の下線を引き、警告の診断を出す。プレビューでは、見つからない行き先へのリンクを薄い色で出す。
 - エディタでは、`[[`、`]]`、`#`、`|` を記号の色、行き先を別の色にする。⌘ を押しながらリンクを押すと行き先を開き、見つからない行き先では、書いたシートと同じディレクトリに `# 行き先` だけのシートを作るかを確かめる。押した位置がリンクの両端の上でも、そのリンクとして扱う。`[[` の後ではシートのファイル名と名前を、`#` の後では行き先の見出しを補完する。
-- 診断（出どころ `wikilink`）は、シートの検査（`.md` のシートにだけ検査を返す）として、通常のエディタと Canvas のエディタの両方で出す（[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。検査は、シートを開いたときと、入力が 500 ミリ秒止まって索引を作り直したときに、検査の口の `path()` が返す今のパスで行き先を引く。点線の下線は、通常のエディタの拡張だけが引き、診断と同じリンクの解析を使う。
-- Canvas のエディタでは、リンクの字に色を付け、行き先の無いリンクは点線を引かずに、行の溝の印とそのホバーで知らせる。⌘ を押しながらリンクを左のボタンで押すと、通常のエディタと同じく行き先を開くか、作るかを確かめる。このとき、選択は始めず、続く `click`（ダブルクリックを含む）でも選択を変えない。リンクの外を押したときは、今のとおり選択を始める。補完は持たない（[ADR 0197](adr/0197-canvas-editor-accessibility.md)、[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。
+- 診断（出どころ `wikilink`）は、シートの検査（`.md` のシートにだけ検査を返す）として、Canvas のエディタで出す（[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。検査は、シートを開いたときと、入力が 500 ミリ秒止まって索引を作り直したときに、検査の口の `path()` が返す今のパスで行き先を引く。行き先の無いリンクの点線の下線は、`.md` のシートに付くエディタの拡張（`ctx.editorPlugins`）が引き、診断と同じリンクの解析を使う（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
+- Canvas のエディタでは、リンクの字に色を付け、行き先の無いリンクは、点線の下線に加えて、行の溝の印とそのホバーで知らせる。⌘ を押しながらリンクを左のボタンで押すと、行き先を開くか、作るかを確かめる。このとき、選択は始めず、続く `click`（ダブルクリックを含む）でも選択を変えない。リンクの外を押したときは、今のとおり選択を始める。リンクの補完は、`.md` のシートに付くエディタの拡張の補完として動く（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)、[ADR 0197](adr/0197-canvas-editor-accessibility.md)、[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。
 - 右サイドバーの「リンク」に、開いているシートを指すリンクを、リンクを持つシートごとの見出し（名前とリンクの数、押すとそのシートを開く）の下に、行の番号と行の文字でまとめて出し（一つの行は一度だけ。シートはパスの順、行は番号の順。節の見出しにシートの数とリンクの数を出す、[ADR 0038](adr/0038-backlinks-by-sheet.md)）、`.md` ではそのシートから出るリンクも出す。押すとその行か行き先を開く。リンクの索引は、ツリーを読み直すときに作り、編集が 500 ミリ秒止まったときと保存したときに直す。
 - プレビューでは、表示する文字（なければ行き先、見出しがあれば `行き先 > 見出し`）のリンクとして出し、押すと行き先を開く。gm への変換と字数では、表示する文字だけを残す。
 - Aleph でファイルの名前を変えると、そのファイルをパスかファイル名で指していたリンクの件数を示して、書き換えるかを確かめる。開いているシートはエディタの一回の変更として書き換える。
@@ -571,7 +575,7 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 - 除外した範囲をまたいで規則を当てず、英語の綴り検査にも渡さない。診断位置には、元の文書の UTF-16 コード単位を使う。
 - 規則と重さ：ら抜き言葉（決まった一覧の動詞、情報）、表記ゆれ（「出来る」と「できる」などの組と、片仮名の末尾の長音の有無。少ないほうの書き方に、多いほうの数を添える。情報）、句読点の連続（警告）、全角の英数字（情報。縦組みのシート、つまりプロジェクトの `style.toml` が `writing-mode = "vertical"` のシートでは検査しない。`style.toml` を保存したら、そのプロジェクトの開いているシートを検査し直す。[ADR 0057](adr/0057-no-fullwidth-check-in-vertical.md)）、半角の片仮名（警告）、英語の綴り（macOS の `NSSpellChecker` に語の一覧を渡し、誤った語を返す。語ごとに覚える。情報）。
 - 診断は出どころを分けて重ねる（`setDiagnostics(一覧, 出どころ)`）。LSP、ウィキリンク、検査の診断は互いに置き換えない。どれもステータスバーの「エラー n　警告 m」に数え、下部パネルに出す（[ADR 0055](adr/0055-problems-panel.md)）。
-- 文章の検査は、シートの検査（`ctx.sheetChecks`、下の「panini による検査」を参照）として、通常のエディタと Canvas のエディタの両方で動く（[ADR 0228](adr/0228-proofread-in-the-canvas-editor.md)）。登録は、`.gm`、`.md`、`.txt` のシートにだけ検査を返し、ほかの種類のシートには `null` を返す。Canvas のエディタでは、診断を範囲の下線ではなく行の印として、余白の印、印に重ねたときの吹き出し、キーボードのホバー、読み上げ、下部パネルの「問題」に出し、本文を変えると検査が動くまで消える。
+- 文章の検査は、シートの検査（`ctx.sheetChecks`、下の「panini による検査」を参照）として、Canvas のエディタで動く（[ADR 0228](adr/0228-proofread-in-the-canvas-editor.md)）。登録は、`.gm`、`.md`、`.txt` のシートにだけ検査を返し、ほかの種類のシートには `null` を返す。Canvas のエディタでは、診断を範囲の下線ではなく行の印として、余白の印、印に重ねたときの吹き出し、キーボードのホバー、読み上げ、下部パネルの「問題」に出し、本文を変えると検査が動くまで消える。
 - エディタを作った直後に一度と、本文が最後に変わってから 700 ミリ秒の後に一度、文書の全体を検査する。30 万字を超えるシートは検査しない。
 - ステータスバーは、表示しているシートの今の本文が 30 万字を超え、設定の文章の検査が入っているときだけ、「長いため文章の検査をしていません」と出す。エディタの種類によらず同じ判定で、検査の結果は記録しない（[ADR 0228](adr/0228-proofread-in-the-canvas-editor.md)）。
 - 設定の「文章の検査」で、全体と規則ごとのオンとオフ（既定はすべてオン）、英語の綴りで無視する語（1 行に 1 語、大文字と小文字は区別しない）を変える。値は `config.json` の `proofread` に置き、変えたら開いているエディタの検査をやり直す。形態素の解析が要る検査は [ロードマップ](roadmap.md) に載せた。
@@ -582,11 +586,11 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 上の文章の検査を置き換えるものではなく、その入り切りとは別に動く。
 panini はまだ PoC の段階にあり、出力の形が変わると失敗を出すので、既定では切ってある。
 
-- panini の検査は、シートの検査として、通常のエディタと Canvas のエディタの両方で動く（[ADR 0227](adr/0227-run-panini-in-the-canvas-editor-and-reload-it.md)）。
+- panini の検査は、シートの検査として、Canvas のエディタで動く（[ADR 0227](adr/0227-run-panini-in-the-canvas-editor-and-reload-it.md)）。
   シートの検査は、`ctx.sheetChecks` に登録する。登録は、シートを受けて、そのシートで動かす検査か、動かさないときは `null` を返す。panini の登録は、`.gm`、`.md`、`.txt` のシートにだけ検査を返す。
   検査は、検査の口（シートの今のパスを返す `path()`（名前を変えた後は新しいパス、[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）、今の本文を返す `text()`、本文が変わるたびに呼ぶ関数を足して止める関数を返す `listen(f)`、出どころごとに診断を置き換える `setDiagnostics(一覧, 出どころ)`）を受けて、後始末の関数を返す。
   エディタは、作ったときにそれぞれの検査を一度だけ動かし、閉じたとき（`destroy()`）に後始末を一度だけ呼ぶ。
-  エディタの拡張（`ctx.editorPlugins`）は通常のエディタでだけ動く。LSP、和文の組みの検査、Wiki リンクの点線と補完などは、Canvas のエディタでは動かない。画像の貼り付けは、下の「画像の貼り付け」の節のとおり、Canvas のエディタでも動く。Wiki リンクの診断はシートの検査として動く（[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。
+  エディタの拡張（`ctx.editorPlugins`）は Canvas のエディタで動く。LSP、JSON の検査と整形、Wiki リンクの点線と補完が拡張である（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。画像の貼り付けは、下の「画像の貼り付け」の節のとおりに動く。Wiki リンクの診断はシートの検査として動く（[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。
   Canvas のエディタは、⌘ を押した左のボタンの `pointerdown` を、選択より先に `ctx.canvasMetaPointer` の登録に順に渡す。登録は、シートのパス、種類、本文と、座標から引いた本文の位置を受け、処理したかを返す。処理した登録があれば、それより後の登録には渡さず、選択を始めず、続く `click` でも選択を変えない（[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。
 - 検査の時機は上の文章の検査と同じで、シートを開いたときと、入力が 700 ミリ秒止まったときである。30 万字を超えるシートでは検査せず、`panini` の診断を消す。
 - 一つのシートで同時に動かす panini は一つまでとする。動いている間に次の時機が来たら、返った後に一度だけ検査し直す。下の `panini_deps` は、この数に数えない。ホバーから一度だけ動き、検査の時機を遅らせないためである（[ADR 0235](adr/0235-show-the-dependency-structure-of-panini-p02005-in-the-hover.md)）。
@@ -607,12 +611,11 @@ panini はまだ PoC の段階にあり、出力の形が変わると失敗を�
   一つの行に lint の結果と検査の診断の両方があるときは、印を一つにまとめる。
   ホバーでは、重さを `error`、`warning`、`notice`、`info`、`hint` の順に並べ、同じ重さでは lint の結果を先に、検査の診断をその後に、それぞれ受けた順に並べる。
   本文が変わったら、検査の口で受けた診断を、すべての出どころについて捨てる。panini は本文が変わると検査し直すので、古い位置の診断を出し続けないためである。panini の結果が届くまで、Canvas のエディタでは panini の診断が消える。
-- エディタの `diagnostics()` は、すべての出どころの診断を、1 から数える行と列と出どころを付けて返す。通常のエディタはその診断を、Canvas のエディタは検査の口で受けた診断を返す。下部パネルの「問題」とステータスバーの「エラー n　警告 m」は、これを読む。Canvas のエディタは、検査の口の診断が変わったとき（受けたときと、本文が変わって捨てたとき）に、下部パネルとステータスバーを描きなおす。
-- **係り受けの欄**：ホバーに出す panini の診断の `rule` が `P02005`（修飾する語と係る語のあいだが長い）のとき、その診断の行の下に「係り受け」の欄を足す（[ADR 0235](adr/0235-show-the-dependency-structure-of-panini-p02005-in-the-hover.md)）。通常のエディタの本文に重ねたホバー、余白の印に重ねたホバー、キーボードのホバーと、Canvas のエディタの余白の印の吹き出し、キーボードのホバーの五つで、同じ欄を出す。同じホバーに P02005 の診断が二つ以上あれば、診断ごとに欄を出す。ほかの規則の診断と、ほかの出どころの診断には欄を出さない。
+- エディタの `diagnostics()` は、すべての出どころの診断を、1 から数える行と列と出どころを付けて返す。Canvas のエディタは、検査の口で受けた診断を返す。下部パネルの「問題」とステータスバーの「エラー n　警告 m」は、これを読む。Canvas のエディタは、検査の口の診断が変わったとき（受けたときと、本文が変わって捨てたとき）に、下部パネルとステータスバーを描きなおす。
+- **係り受けの欄**：ホバーに出す panini の診断の `rule` が `P02005`（修飾する語と係る語のあいだが長い）のとき、その診断の行の下に「係り受け」の欄を足す（[ADR 0235](adr/0235-show-the-dependency-structure-of-panini-p02005-in-the-hover.md)）。Canvas のエディタの余白の印の吹き出しと、キーボードのホバーの二つで、同じ欄を出す。同じホバーに P02005 の診断が二つ以上あれば、診断ごとに欄を出す。ほかの規則の診断と、ほかの出どころの診断には欄を出さない。
   欄には、要約の一行、その文の本文、その文の係り受けの木を、この順に置く。要約は「「私」が 15 トークン先の「読む」に係っています (主語、上限 12 トークン)」の形で、係る語、距離、係られる語、関係、上限を書く。距離は木の係る節の `distance` を使い、上限は文の「上限 N」から読み、読めないときは書かない。関係は、`nsubj` を「主語」、`obj` を「目的語」、`amod` を「修飾」と書き、ほかはタグをそのまま書く。本文では、係る語と係られる語に印を付け、そのあいだに薄い地の色を付ける。印は、語の範囲の頭の空白と改行を含まない。木は、根ごとに子を字下げして並べ、節ごとに表層の形、品詞の大分類、関係、距離を書き、係る節とその親を結ぶ辺だけを強調する。
   欄は、ホバーを開いたときに Rust の `panini_deps(text, kind, from, to)` を呼んで埋める。`text` はそのときの本文、`from` と `to` は診断の UTF-16 の位置である。返るまでは「係り受けを読んでいます…」を出し、失敗したときと見つからないときは理由を一行で出す。ほかの診断の行はそのまま出す。ホバーを閉じた後、別のホバーを開いた後、または呼んだ時点から本文が変わった後に返った結果は捨てる。欄を埋めた後は、ホバーを置き直し、画面からはみ出さないようにする。欄はホバーの幅で折り返し、欄そのものに高さの上限は無く、長いときはホバーの全体をスクロールして読む。
   `panini_deps` は、`panini_lint` と同じく、`kind` が `gm`、`md`、`txt` のほかのときはプロセスを起こさずに拒み、呼び出しごとの新しいディレクトリに本文を `sheet.<kind>` として書き、そこを作業ディレクトリにして動かし、成否によらずそのディレクトリを消す。引数は `deps <そのファイル> --lang ja --format json --line <最初>-<最後>` の八つに決まっている。行の範囲は、`from` の行から `to` の行まで（1 から数える）である。panini の範囲は直前の改行を含みうるので、範囲の頭の行は語の前の行になることがある。時間の上限と panini の探し方は `panini_lint` と同じで、終了コードが 0 でないとき、時間切れのとき、JSON を読めないときは失敗とする。出力の木から、`range` を UTF-16 に変えた値が `from` と `to` に等しい節を探し、見つかれば、その節を含む文の本文と範囲、その文のすべての根からの木（JSON の順）、その節、その親を、本文の UTF-16 の位置で返す。見つからなければ `null` を返す。コマンドは `panini_lint` と同じく、メインのウィンドウの組だけに許す。
-  通常のエディタでは、編集に合わせて診断の位置が動くので、動いた位置が木の節と合わないときは、次の検査が終わるまで「見つからない」の一行が出る。
 - 直しの候補（`suggestion`）の適用、panini の LSP のサーバー、日本語のほかの言語は扱わない。
 
 ## 画像の貼り付け
@@ -624,10 +627,10 @@ panini はまだ PoC の段階にあり、出力の形が変わると失敗を�
 - `.gm` は、プロジェクトの章なら、プロジェクトの `images/` に書き、カーソルの行の後に `@figure` とキャプションの行を差し込む。プロジェクトの外の `.gm` には差し込まず、そのことを知らせる。`.md` は、シートのディレクトリの `images/` に書き、カーソルの行の後に `![名前](images/名前)` を、前後を空行で区切って差し込む。ほかの形式では何もせず、知らせる。
 - 差し込みは一回の変更として当て、⌘Z で一度に戻せる。書いた画像は消さない。書いたあとはツリーを読み直す。
 - 画像のバイト列は、生の本文として Rust に送って書く（JSON にしない）。
-- 描画方式を Canvas にしたエディタでも、同じく貼り付けられる（[ADR 0232](adr/0232-paste-images-in-the-canvas-editor.md)）。
-  入力を受ける `textarea` の `paste` を捕捉の段で受け、クリップボードに文字が無く画像があるときだけ、シートの種類によらず既定の貼り付けを止める。貼り付けられないシートでは、通常のエディタと同じトーストで知らせる。それ以外は既定の貼り付けに任せる。
-  貼り付けを始めたときのキャレットの行の番号を覚え、画像を書いた後、その時点の本文で差し込む位置を求め、その時点の版で一つの編集として差し込む。差し込む前後で本文の版が変わらなければ、差し込めなかったとみなす。変換の途中で差し込めなかったときは、変換が終わったときに、同じ手順で一度だけ差し込み直す。差し込めたときだけ、通常のエディタと同じトーストを出す。差し込めなかったときは、トーストを出さず、画像は保存したが参照を差し込めなかったことと、差し込むはずだった参照（`.md` はシートのフォルダから、`.gm` はプロジェクトからのパス）を、消えないエラーの通知で知らせる（[ADR 0233](adr/0233-tell-when-a-pasted-image-cannot-be-inserted.md)）。変換の終わりを待っているあいだにエディタを閉じたときは、差し込まず、差し込めなかったとみなす。
-  画像を書くあいだに覚えた行より前が変わると、利用者の思った行とずれることがある。これは通常のエディタと同じである。
+- Canvas のエディタで貼り付けられる（[ADR 0232](adr/0232-paste-images-in-the-canvas-editor.md)）。
+  入力を受ける `textarea` の `paste` を捕捉の段で受け、クリップボードに文字が無く画像があるときだけ、シートの種類によらず既定の貼り付けを止める。貼り付けられないシートでは、上のトーストで知らせる。それ以外は既定の貼り付けに任せる。
+  貼り付けを始めたときのキャレットの行の番号を覚え、画像を書いた後、その時点の本文で差し込む位置を求め、その時点の版で一つの編集として差し込む。差し込む前後で本文の版が変わらなければ、差し込めなかったとみなす。変換の途中で差し込めなかったときは、変換が終わったときに、同じ手順で一度だけ差し込み直す。差し込めたときだけ、上のトーストを出す。差し込めなかったときは、トーストを出さず、画像は保存したが参照を差し込めなかったことと、差し込むはずだった参照（`.md` はシートのフォルダから、`.gm` はプロジェクトからのパス）を、消えないエラーの通知で知らせる（[ADR 0233](adr/0233-tell-when-a-pasted-image-cannot-be-inserted.md)）。変換の終わりを待っているあいだにエディタを閉じたときは、差し込まず、差し込めなかったとみなす。
+  画像を書くあいだに覚えた行より前が変わると、利用者の思った行とずれることがある。
 
 ## ワークスペース全体の置換
 
@@ -777,12 +780,11 @@ Unihan の欄は、字形が似ているだけの `kSpoofingVariant` を除い�
 シートは、縦書きと横書きの両方を書ける一つのエディタで書く（[ADR 0019](adr/0019-one-editor-for-both-writing-modes.md)）。
 エディタは CodeMirror などの部品を使わずに作り、`@codemirror/*` と `@lezer/*` には依存しない。
 
-- 編集する部分は `contenteditable` の一つの要素で、原稿の 1 行を一つのブロックに描く。ツールバーの「縦」「横」で、本文（`.gm`、`.md`、`.txt`）の `writing-mode` を `vertical-rl` と `horizontal-tb` で切り替える。切り替えてもエディタは作り直さず、内容、カーソル、取り消しの履歴を保つ。
-- 表示は仮想化する。見えている行と前後の余白の行だけを描き、ほかの行は大きさの合計を持つ空きの要素にする。行の大きさ（横書きでは高さ、縦書きでは幅）は描いたときに測り、まだ測っていない行は字数と 1 行の字数から見積もる。選択の両端と変換中の行は、見えていなくても描く。縦書きではスクロールが横の向きになり、開いたときは冒頭（右端）を出す。
+- 編集する部分は Canvas に描き、入力は見えない `textarea` で受ける（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。ツールバーの「縦」「横」で、本文（`.gm`、`.md`、`.txt`）の `writing-mode` を `vertical-rl` と `horizontal-tb` で切り替える。切り替えてもエディタは作り直さず、内容、カーソル、取り消しの履歴を保つ。
+- 表示は、Wasm のエンジンが表示範囲とその前後だけを組んで描く。縦書きではスクロールが横の向きになり、開いたときは冒頭（右端）を出す。
 - 本文（`.gm`、`.md`、`.txt`）の字詰めには、Aleph の「1 行の字数」、`style.toml` の `[page.grid].characters`、40 字の順に、指定のある最初の値を使う。横書きでは幅、縦書きでは列の高さの上限とする。Emet は等幅フォントの半角 100 字分を上限にし、狭いタブでは表示幅で折り返す。ほかのコード形式は 110 字まで広げる。[ADR 0165](adr/0165-size-the-editor-by-document-kind.md)
 - 本文（`.gm`、`.md`、`.txt`）の折り返しは、禁則とぶら下げ組の設定に従う（[ADR 0090](adr/0090-editor-composition-settings.md)）。プロジェクトの `.gm` は、`golem kinsoku` がプロジェクトの `style.toml` から解決した値を使い、`style.toml` を保存すると読み直して、開いているそのプロジェクトのシートに当てる。プロジェクトの外の `.gm` と、`.md`、`.txt` は Golem の既定値（`strict`、ぶら下げない）を使う。コードと設定のファイルには当てない。
-  - Canvas のエディタも、同じ値で折り返す（[ADR 0229](adr/0229-apply-composition-settings-in-the-canvas-editor.md)）。値は、エディタの種類によらずシートごとに決め、値の無い種類（`.emet` など）は既定値で組む。エンジンの組みの設定では、`kinsoku = "strict"` を `strict: true` で、`hanging-punctuation = true` を `hanging: true` で表す。作ったときは覚えている値か既定値で組み、`golem kinsoku` が答えたとき、`style.toml` を保存したとき、Golem を読み込みなおしたときに、受けた値で組み直す。エンジンができる前に受けた値は、エンジンを作るときに使う。組み直してもスクロールの位置は変えず、値が変わらなければ組み直さない。変換の途中に受けた値は、変換が終わってから当てる。エンジンの禁則の字の表は WebKit の `line-break` と揃えていないので、通常のエディタと違う所で折り返すことがある。
-  - 画面は `lang="ja"` なので、WebKit は `line-break` の日本語の規則を使う。`kinsoku = "strict"` は `line-break: strict` で、`kinsoku = "loose"` は `line-break: auto` で、`hanging-punctuation = true` は `hanging-punctuation: allow-end` で表す。`auto` は、長音記号と小書きの仮名だけを行頭に許し、Golem の `loose` と同じに折り返す（[調査](research/2026-11-23-editor-kinsoku-probe.md)）。WebKit の `normal` と `loose` は、ほかの字も行頭に許すので使わない。ぶら下げるときは、行の外に 1.5 字分（24px より小さければ 24px）の余白を取る。1.5 字分は、ぶら下げた 1 字が余白に収まるように選んだ値である。
+  - エディタは、この値で折り返す（[ADR 0229](adr/0229-apply-composition-settings-in-the-canvas-editor.md)）。値はシートごとに決め、値の無い種類（`.emet` など）は既定値で組む。エンジンの組みの設定では、`kinsoku = "strict"` を `strict: true` で、`hanging-punctuation = true` を `hanging: true` で表す。作ったときは覚えている値か既定値で組み、`golem kinsoku` が答えたとき、`style.toml` を保存したとき、Golem を読み込みなおしたときに、受けた値で組み直す。エンジンができる前に受けた値は、エンジンを作るときに使う。組み直してもスクロールの位置は変えず、値が変わらなければ組み直さない。変換の途中に受けた値は、変換が終わってから当てる。エンジンの禁則の字の表は WebKit の `line-break` と揃えていない。
   - `golem kinsoku` が値を返さないときは、最後に読めた値を保ち、読めた値が無ければ既定値を使う。
   - `golem kinsoku` が終了コード 1 で終わったとき（`style.toml` の誤り）は、標準エラー出力を通知に出す。ほかの失敗（`kinsoku` を持たない Golem の終了コード 2、出力を読めない、起動できない）では、通知を出さない。同梱の Golem 0.1.0-rc4 は `kinsoku` を持たないので、設定で `kinsoku` を持つ Golem を選ぶまで既定値を使う。
 - 本文は明朝、それ以外（`.emet`、`.toml` など）は等幅で書く。`.gm` の中の命令の頭と引数、式は等幅にし、散文スロットは本文のフォントのままにする。文字サイズは本文とコードで別に、行間は本文に設定する。
@@ -790,32 +792,29 @@ Unihan の欄は、字形が似ているだけの `kSpoofingVariant` を除い�
 - 設定で、半角スペース（·）、全角スペース（□）、タブ（→）、改行（↵）を出せる。ゼロ幅の文字と制御文字は、設定によらず出す。
 - `.gm`、`.emet`、`.md`、`.toml`、`.svg`、Mermaid に色付けを持つ。字句の読み方は形式ごとに行の状態を引き継ぎ、変わった行から状態が元と同じになる行まで読み直す。サーバー（[ADR 0009](adr/0009-lsp-and-formatting.md)）が応えるまでのあいだの `.gm` の色付けは、角括弧の入れ子を追う簡単な字句の読み方で行う。
   `.toml` の字句の読み方は、閉じていない配列とインラインの表の並びを行をまたいで引き継ぐ。配列の中の文字列、数、真偽値は、何番目でも、入れ子の配列の中でも、複数行に書いた配列の字下げした行でも、値の色で塗る。インラインの表の `,` の後はキーとして読む。字下げの無い行で表の見出しの形に合う行は、閉じていない括弧があっても表の見出しとして読み、次の行はキーから読む（[ADR 0219](adr/0219-color-toml-array-values-as-values.md)）。
-- 文字の入力、削除、改行、貼り付け、⌘Z、⇧⌘Z は `beforeinput` などで受け、ブラウザに DOM を変えさせずに文書へ当てる。続けて打った文字は、入力が 500 ミリ秒止まるまで一つの取り消しにまとめる。整形、置換、`@figure` の差し込みは、それぞれ一つの取り消しとする。
-- カーソルの移動と範囲の選択は、ブラウザに任せる。ただし縦書きの矢印キーは、エディタが受け持ち、見た目の向きに合わせる（[ADR 0059](adr/0059-arrow-keys-in-vertical-writing.md)）。↓↑ で行の中を次の字と前の字へ、←→ で次の行と前の行へ動く。⌥ を足すと ↓↑ は語、←→ は段落の端へ、⌘ を足すと ↓↑ は行の端、← は文書の末尾、→ は文書の頭へ動く。⇧ を足すと選択を伸ばす。変換中のキーと、補完のウィンドウが開いているあいだの ↑↓、⌃ を含むキーは、これまでどおりに扱う。
-- 日本語の入力（IME）では、変換のあいだはブラウザに DOM を変えさせ、その行を描き直さない。ほかの描き直しは変換が終わるまで待たせ、選択も書き直さない（WebKit では、変換中に選択を書き直すと変換が終わる）。確定のとき、変換を始めたときの行の文字と、確定のあとの DOM の行の文字の差を一つの変更にする。選択した範囲の変換、取り消し、Enter での確定、変換中のフォーカスの移動も扱う。変換中に届いた本文の更新要求は、変換結果を取り込んだ後に適用する。
+- 文字の入力、削除、改行、貼り付けは、エンジンが一つの編集として文書へ当て、編集ごとに一つの取り消しとする。整形、置換、`@figure` の差し込みも、それぞれ一つの取り消しとする。⌘Z と ⇧⌘Z は、コマンドの「取り消す」と「やり直す」として動く（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
+- 縦書きの矢印キーは、エディタが受け持ち、見た目の向きに合わせる（[ADR 0059](adr/0059-arrow-keys-in-vertical-writing.md)）。↓↑ で行の中を次の字と前の字へ、←→ で次の行と前の行へ動く。⌥ を足すと ↓↑ は語、←→ は段落の端へ、⌘ を足すと ↓↑ は行の端、← は文書の末尾、→ は文書の頭へ動く。⇧ を足すと選択を伸ばす。変換中のキーと、補完のウィンドウが開いているあいだの ↑↓、⌃ を含むキーは、これまでどおりに扱う。
+- 日本語の入力（IME）は、下の「Canvas エディタ」の節のとおり、ネイティブの入力欄で変換する。
 - メインウィンドウでは、IME が変換の取り消しに使う Esc を、ダイアログやサジェストを閉じる操作、背面のショートカットに渡さない。
   シート名のダイアログ、検索欄、アシスタント入力、縦書きと横書きのエディタで同じように扱う。
   キーの `isComposing`、互換用の `keyCode === 229`、または入力先の `compositionstart` から `compositionend` までの状態で判定し、ブラウザの既定動作は許す。
   変換状態は入力先ごとに持ち、フォーカスを失ったときと取り直したときに消す。
   変換終了後に改めて押した Esc は通常の操作に渡す（[ADR 0092](adr/0092-ime-escape-isolation.md)）。
-- カーソルの移動と範囲の選択はブラウザに任せ、選択を文書の位置に直して持つ。列の外（字詰めの幅の右や、最後の行の後）を押したときは、エディタがいちばん近い行にカーソルを置く。描いていない行をまたぐ選択のコピー、切り取り、削除は、文書から行う。
 - 空でない選択と完全に一致する箇所を、同じシート内でハイライトする。大小文字を区別し、語の途中も一致の対象にする。選択の長さに制限はなく、空白だけの選択や改行を含む選択でも一致を探す。シートの先頭から重ならない一致を求め、選択範囲そのものを除いて最大 10,000 件を表示する。選択、本文、文書が変われば、現在の範囲と本文で更新する。スクロールで画面に入った行にも一致を表示する。検索や選択の背景、校正の波線とは別に一致を枠で示し、IME の変換中は描き直しを待つ（[ADR 0091](adr/0091-selection-occurrence-highlights.md)）。
-- 選択文字列と一致する箇所の枠は、本文と別の描画面に出す。枠だけの更新では、本文の DOM、行の寸法、スクロール領域と位置、選択、フォーカスを保つ。本文の編集、フォント、字詰め、書字方向、ウィンドウサイズの変更で配置が変わった後や、スクロールで新しい行が表示された後は、現在の一致位置に枠を描き直す（[ADR 0102](adr/0102-stable-editor-geometry-for-selection-highlights.md)）。
 - キーの割り当て（⌘S、⌥⇧F、⌘Z、⇧⌘Z、⌘A、⌘F、Tab、⇧Tab）は、文字に加えてキーの位置（`KeyboardEvent.code`）でも引く。Tab と ⇧Tab は、選択した行を 2 字の空白で字下げし、また戻す。
 - ⌘F で検索と置換のパネルを出す。大文字と小文字の区別と正規表現を選べ、一致に印を付け、Enter で次へ、⇧Enter で前へ移る。「置換」は今の一致を、「すべて置換」はすべての一致を一回の変更で置き換える。
 - ツリーで `.gm` を選び、shift を押して別の `.gm` を押すとその間の章を、⌘ を押して押すと 1 章ずつ足し引きして、まとめて開く。横書きでは章を上から下へ並べ、見出しを上に貼り付ける。縦書きでは縦書きのまま、章を右から左へ並べ、見出しを各章の右端に貼り付ける。「縦」「横」は、開いているシートがすべて本文のときに出す。
 - 選択の背景と、入力欄、表のセル、検索の一致などの印は無彩色にし、アクセントの色は目標の円とオンのトグルにだけ使い（ADR の認める選択の文字には今は使っていない）、命令の色とも分ける（[ADR 0005](adr/0005-layout-and-appearance.md)）。
 - ステータスバーに、字詰め（「38 字 × 16 行」）とカーソルの位置を出す。
-- ほかの操作（ツールバーの「…」）の「IME のイベントを記録（開発用）」で、入力のイベント（`keydown`、`beforeinput`、`input`、変換のイベント、選択）を記録する画面を開く。「JSON を書き出す」で `/tmp/aleph-ime-log.json` に書き、その JSON を `app/ed/fixtures/` に置くと、エディタのテストがその列を再生して確かめる。
 
-改ページの位置はページプレビューで確認する。エディタでは、通常と Canvas の両方で `@page-break` と `@column-break` を原稿の文字列として表示する。[ADR 0165](adr/0165-size-the-editor-by-document-kind.md)
+改ページの位置はページプレビューで確認する。エディタでは、`@page-break` と `@column-break` を原稿の文字列として表示する。[ADR 0165](adr/0165-size-the-editor-by-document-kind.md)
 
 ### 書式のツールバー
 
 Golem のシート (`.gm`) を映すペインには、タブの並びとエディタのあいだに、書式のツールバーを一列置く（[ADR 0191](adr/0191-editor-formatting-toolbar.md)）。
 ペインが二つあれば、それぞれに置く。Markdown など、ほかの形式のシートのペインには置かない。
 設定の「エディタ」の「書式のツールバー」で、出すか出さないかを選べ、既定は出す。
-通常のエディタでも Canvas のエディタでも、縦書きでも横書きでも、同じ項目を同じ順に出す。
+Canvas のエディタは、縦書きでも横書きでも、同じ項目を同じ順に出す。
 
 項目は、ルビ、圏点、強調、太字、縦中横、揃え、文字スタイルの順に並ぶ。
 ボタンを押してもエディタのフォーカスと選択は動かず、押したペインの、フォーカスのあるシートに記法を差し込む。
@@ -835,25 +834,22 @@ Golem のシート (`.gm`) を映すペインには、タブの並びとエデ�
 項目にはコマンドの id（`format.ruby`、`format.kenten`、`format.strong`、`format.bold`、`format.tcy`、`format.alignLeft`、`format.alignCenter`、`format.alignRight`、`format.alignRemove`、`format.characterStyle`）があり、コマンドのパレットから呼べ、キーの割り当ての設定でキーを割り当てられる（[ADR 0034](adr/0034-key-bindings.md)）。
 コマンドは、フォーカスのあるシートが `.gm` のときに使える。既定のキーは無い。
 
-通常エディタでは、`.gm` と Markdown のコードブロックの中身に、本文と同じ文字サイズで同梱の IBM Plex Mono Regular を使う。
-Canvas の `.gm` にも同じフォントを適用する。
+Canvas のエディタでは、`.gm` のコードブロックの中身に、本文と同じ文字サイズで同梱の IBM Plex Mono Regular を使う。
 収録されていない日本語の字はヒラギノ角ゴシックなどにフォールバックする。
 Canvas はフォントの読み込み後に字幅を測り直し、表示を更新する（[ADR 0148](adr/0148-lighten-editor-code-blocks.md)）。
 
-### 開発版の Canvas エディタ
+### Canvas エディタ
 
-`scripts/dev-canvas.sh` で起動する試験版は、専用プロファイルの本文シートと Emet を Canvas で描画する。
 大型の原稿では、WebView 上の Wasm エンジンが表示範囲とその前後を組む。
-複数章をまとめて開く場合は通常エディタを使う（[ADR 0126](adr/0126-canvas-editor-dev-trial.md)）。
-試験版の設定、データ、キャッシュ、ログのフォルダは、どれも試験用のプロファイルの中に置く。
-`sh scripts/dev-canvas.sh --print-config` は、ビルドも起動もせずに、空のプロファイルを作って、試験版が使う Tauri の設定を出す（[ADR 0210](adr/0210-test-every-remaining-invariant.md)）。
+複数のシートを連ねたタブでは、シートごとに Canvas のエディタを置き、タブのスクロールのうちそのシートに重なる範囲を組む（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
+別ウィンドウのシートの Canvas のエディタは、メインのウィンドウのキーの割り当てを読まず、編集のコマンドの既定のキーと ⌘S を使う。メニューは文字の操作だけを出す（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 
 横書きの Canvas の行頭は、タブの表示幅が 760 CSS px を超える分の半分に、ガターの 64 CSS px を足した位置に置く。
 折り返し幅は左余白と右端のパディングを引いて求める。
 本文、キャレット、選択、クリック位置は同じ行頭を使う（[ADR 0142](adr/0142-align-horizontal-canvas-editor.md)）。
 
 Canvas の溝（変更の印、行番号、診断の印）は、DOM の要素を重ねずに、本文と同じ Canvas に描く。
-大きさと位置は通常のエディタの溝と同じで、横書きでは行の左に幅 64 CSS px、縦書きでは行の上に高さ 64 CSS px を取り、折り返した行では最初の表示行にだけ描く。
+大きさと位置は、横書きでは行の左に幅 64 CSS px、縦書きでは行の上に高さ 64 CSS px を取り、折り返した行では最初の表示行にだけ描く。
 印の色は描くたびにテーマの CSS 変数から読み、テーマを替えると描き直す。
 溝を描いて判定する部分は、Git、Golem、LSP を知らない部品で、Aleph はその部品に行ごとの印（列、形、色、キー）を渡し、印へのポインターの出入り、押下、右クリックの通知を受けて、変更のホバーと診断のホバーを開く。
 印の判定の領域は、見た目の矩形を行の向きの両側に 6 CSS px ずつ広げ、送りの向きには印を描いた表示行の送りの全体とした矩形である。診断の印の判定は溝の本文の側の端で止める。
@@ -893,7 +889,7 @@ Canvas のエディタで、文字の入力、改行、消す、貼り付け、�
 Canvas のエディタは、macOS の標準の編集キーを自分で受け、本文の選択とカーソルを動かす（[ADR 0182](adr/0182-macos-text-editing-keys-in-the-canvas-editor.md)）。
 ここでの行は改行から改行までの本文であり、表示行は折り返した後の一行である。
 ⌘A（`editor.selectAll`）は本文のすべてを選び、⌘F（`editor.find`）は検索と置換のパネルを出す。
-⌃A（`editor.moveToLineStart`）は行頭へ、⌃E（`editor.moveToLineEnd`）は通常エディタの「行末に移動」と同じ改行の手前へ移す。Canvas には補完が無いので、⌃E はいつも行末へ移す。
+⌃A（`editor.moveToLineStart`）は行頭へ、⌃E（`editor.moveToLineEnd`）は改行の手前へ移す。補完を出しているあいだの ⌃E は、行末へ移さずに補完を閉じる（[ADR 0073](adr/0073-contextual-editor-shortcuts.md)、[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 ⌃F と ⌃B（`editor.moveForward`、`editor.moveBackward`）は次と前の文字へ、⌃N と ⌃P（`editor.moveDown`、`editor.moveUp`）は表示行の中の位置をできるだけ保って次と前の表示行へ移す。縦書きでも向きは本文の順とし、画面の向きに回さない。
 移動のキーに ⇧ を加えると、選択の起点を保って選択を伸ばす。⇧ の組は、割り当てのキーに ⇧ を足したものとする。
 ⌃D（`editor.deleteForward`）と ⌃H（`editor.deleteBackward`）はカーソルの後と前の一文字を、⌃K（`editor.deleteToLineEnd`）はカーソルから行末までを消す。行末での ⌃K は改行を一つ消し、本文の末尾では何もしない。
@@ -901,17 +897,17 @@ Canvas のエディタは、macOS の標準の編集キーを自分で受け、�
 消すキーは、選択があるときは選択だけを消す。
 本文を変えたキーの一回は取り消しの履歴の一回になり、⌘Z で変える前の本文と選択に戻る。
 日本語の変換中は、これらのキーを Canvas で受けず、入力の方式に渡す。
-これらのコマンドはキーの割り当ての設定に出て、書き手が変えられる。通常エディタにはこれらのコマンドが無く、通常エディタのキーの動きは変わらない。
+これらのコマンドはキーの割り当ての設定に出て、書き手が変えられる。
 エディタは、編集のコマンドを id で呼ぶ窓口（`commands`）を持つ。コマンドパレットとキーの割り当ては、この窓口でコマンドが動くかを決めて呼ぶ。
 
-Canvas の検索と置換のパネルは、通常エディタと同じ部品と振る舞い（大文字と小文字の区別、正規表現、Enter と ⇧Enter、置換とすべて置換）を持つ。
-一致は通常エディタと同じ `findAll` で求め、Canvas に塗りで描き、今の一致を濃く塗る。
+Canvas の検索と置換のパネルは、振る舞い（大文字と小文字の区別、正規表現、Enter と ⇧Enter、置換とすべて置換）を持つ。
+一致は `findAll` で求め、Canvas に塗りで描き、今の一致を濃く塗る。
 一致へ移ると、その一致を見える範囲に入れる。「置換」と「すべて置換」は、それぞれ一回の変更として取り消しの履歴に積む。
 ⌘C と ⌘X は、入力欄に写した一行ではなく、Canvas の選択の全体をクリップボードに書く。⌘X は選択を消し、取り消しの履歴に積む。
 
 ### 読み上げとキーボード
 
-Canvas のエディタと通常のエディタの二つは、溝の印とホバーを、ポインターを使わずにキーボードと読み上げ（macOS の VoiceOver など）でも使えるようにする（[ADR 0197](adr/0197-canvas-editor-accessibility.md)）。
+Canvas のエディタは、溝の印とホバーを、ポインターを使わずにキーボードと読み上げ（macOS の VoiceOver など）でも使えるようにする（[ADR 0197](adr/0197-canvas-editor-accessibility.md)）。
 この節の論理行は改行から改行までの本文であり、表示行は折り返した後の一行である。
 **行の印**は、溝に描く変更の印と診断の印である。
 **入力欄**は、Canvas のエディタが読み上げのために本文の一部を写す、画面に見えない textarea であり、**写す範囲**は入力欄に写す本文の範囲である。
@@ -919,10 +915,9 @@ Canvas のエディタと通常のエディタの二つは、溝の印とホバ�
 
 設定の「エディタ」の「読み上げに合わせる」（`config.json` の `screenReader`）は、既定でオフである。
 WebView からは読み上げが動いているかを知る方法が無いので、自動では切り替えない。
-この項目は、Canvas のエディタを使えるとき（「エディタの描画方式」を出すとき）だけ出る。
 オンにした状態を**読み上げの形**と呼ぶ。
 読み上げの形で変わるのは、Canvas のエディタの入力欄に写す範囲、変換中の入力欄の置き方、行の印の説明だけである。
-コマンドとホバーの振る舞いは、設定によらず二つのエディタで同じである。
+コマンドとホバーの振る舞いは、設定によらず同じである。
 
 読み上げの形でないときは、写す範囲はキャレットのある表示行だけである。
 読み上げの形では、写す範囲をキャレットのある論理行と、その前後のそれぞれ 10 論理行までに広げる。
@@ -951,12 +946,11 @@ WebView からは読み上げが動いているかを知る方法が無いので
 
 **問題**は、エディタが行の印に出す診断である。
 Canvas のエディタでは Golem の lint の結果と、シートの検査（panini、文章の検査、Wiki リンク）の診断と、LSP の診断である（[ADR 0227](adr/0227-run-panini-in-the-canvas-editor-and-reload-it.md)、[ADR 0228](adr/0228-proofread-in-the-canvas-editor.md)、[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)、[ADR 0231](adr/0231-check-and-follow-wiki-links-in-the-canvas-editor.md)）。lint の結果は、保存した内容と本文が等しく、診断を出しているときだけある。
-通常のエディタでは、LSP や文章の検査などの診断（`Diag`）である。
-問題の重さの順は、それぞれのエディタの並べ方（Canvas は `error`、`warning`、`notice`、`info`、`hint`、通常のエディタは `error`、`warning`、`info`、`hint`）に従い、同じ重さなら始まりの位置が前の問題を重いとみる。
+問題の重さの順は、`error`、`warning`、`notice`、`info`、`hint` の順に従い、同じ重さなら始まりの位置が前の問題を重いとみる。
 ただし、Canvas のエディタのキーボードのホバーでは、同じ重さなら lint の結果を先に、検査の診断をその後に並べる。
 重さは「エラー」「警告」「注意」「情報」「ヒント」と読む。
 
-二つのエディタは、次のコマンドを持つ。
+Canvas のエディタは、次のコマンドを持つ。
 どれもキャレットのある位置か行を対象にし、キーの割り当ての設定で変えられる。
 
 | コマンド | 既定のキー | 働き |
@@ -978,9 +972,8 @@ Canvas のエディタでは Golem の lint の結果と、シートの検査（
 問題は「2 行 5 列、エラー、<問題の文>」、変更は「12 行、変更した行」の形である。
 文を入れるときは、要素の中身を一度空にし、次のアニメーションフレームで文を入れるので、同じ文を続けて知らせても読み上げに届く。
 
-二つのエディタの LSP のホバー、診断のホバー、変更のホバー、「ホバーを表示」のホバーは、`role="dialog"` と、内容を表す `aria-label` を持つ。
+Canvas のエディタの LSP のホバー、診断のホバー、変更のホバー、「ホバーを表示」のホバーは、`role="dialog"` と、内容を表す `aria-label` を持つ。
 `aria-label` は、変更のホバーでは「変更内容」、診断のホバーでは「問題」、LSP のホバーでは「説明」、「ホバーを表示」のホバーでは問題があれば「問題と説明」、無ければ「説明」である。
-通常のエディタでポインターを止めて開くホバーは、LSP の説明と問題を一緒に出すことがあり、両方あれば「問題と説明」、問題だけなら「問題」とする。
 キーボードのコマンドで開いたホバーには焦点が移り、Tab で中のボタン（変更のホバーの「詳細」など）とスクロールする欄に移れる。
 Esc でホバーを閉じると、焦点はエディタに戻り、キャレットと選択はホバーを開く前のままである。
 キーボードで開いた変更のホバーは、ポインターを動かしても閉じない。「ホバーを表示」のホバーは、その外を押したときと本文が変わったときにも閉じる。
@@ -989,7 +982,7 @@ Canvas のエディタの LSP のホバーは、Esc でも閉じる。
 
 ### 試作のエディタのエンジン
 
-Rust と Wasm のエディタのエンジンを、今の二つのエディタと比べるために試作している（[ADR 0194](adr/0194-evaluate-a-rust-wasm-editor-engine.md)）。
+Rust と Wasm のエディタのエンジンを、当時の二つのエディタ（通常のエディタと Canvas のエディタ）と比べるために試作した（[ADR 0194](adr/0194-evaluate-a-rust-wasm-editor-engine.md)）。
 試作は本番版のアプリにも開発版のアプリにも入っておらず、見本のページでだけ動く。
 エンジンは `canvas-engine` の cargo の feature `prototype` にあり、`scripts/build-canvas-prototype.sh` が `app/editor/prototype-engine/engine-prototype.wasm` としてビルドする。
 feature を有効にしない `engine.wasm` は、試作の前と変わらない。
@@ -1040,13 +1033,13 @@ CI の `app` ジョブは、feature `prototype` のテストを動かし、試�
 - ホバーはサーバーの文言を出す。`.gm` と `.emet` の補完は `[` と空白の後で始め、↑↓で選び、Enter か Tab で入れ、Esc で閉じる。Ctrl-Space で、どこでも始める。ホバーと補完のウィンドウは、縦書きでも横書きで出す。
 - `style.toml` と `manifest.toml` の補完は、Ctrl+Space を押すか、カーソルの前にキーや値の一部を入力すると始まる。補完を要求する前に未保存の編集を Golem に送る。候補の確定時は、カーソルまでの入力片を Golem が指定した文字列で置き換える。カーソルが引用符の中にあれば、外側の引用符は残る。合成フォントの表示名を返す Golem では、役割名の横に表示名が出る。候補を選ぶと役割名が入る。Golem が表示名を返さない候補には役割名だけを表示する。
 - 整形は、⌥⇧F とほかの操作（ツールバーの「…」）の「整形（⌥⇧F）」で、`textDocument/formatting` の結果を一回の変更として当てる。⌘Z で一度に戻せる。変わったときは「整形しました」、変わらなかったときは「変更はありません」と知らせる。サーバーが応えるのを待つあいだに書き足したときは、当てない。
-- 通常エディタの ⌘S は、設定の「⌘S で整形する」（既定はオン）がオンなら、整形してから保存する（JSON の仲間も同じ設定に従う）。⌥⇧F と同じく、変わったときは「整形しました」、変わらなかったときは「変更はありません」と知らせる。自動保存では整形しない。縦書きでも整形する。
+- エディタの ⌘S は、設定の「⌘S で整形する」（既定はオン）がオンなら、整形してから保存する（JSON の仲間は、JSON の拡張の ⌘S が同じ設定に従って整形する）。⌥⇧F と同じく、変わったときは「整形しました」、変わらなかったときは「変更はありません」と知らせる。自動保存では整形しない。縦書きでも整形する。
 - Canvas のエディタも、LSP の診断を、検査の口から出どころ `default` で受ける（[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)）。各診断の `source` は、LSP が付けた値のままである。
   受けるのは、最後に `didOpen` か `didChange` で送った本文と Canvas のエディタの今の本文が等しく、その送信の後に LSP から届いた診断だけである。
   Canvas のエディタは本文が変わると診断を捨てるので、古い本文の診断を新しい本文の上に出さないためである。本文を変えた後は、変えた本文を送った後に LSP が診断を送るまで、LSP の診断は出ない。
   シートが LSP から離れたとき（閉じたとき、プロジェクトから外れたとき、接続を作りなおすとき）は、LSP の診断を消す。
-- Canvas のエディタの ⌘S は、キーの処理がコマンドの「保存」に渡す道でも、Canvas のエディタが自分で受ける道でも、プロジェクト内の `.gm` と `.emet` では通常のエディタの ⌘S と同じ処理（`formatAndSave`）を通る（[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)）。
-  整形の有無、整形の失敗、整形の前の保存が書かなかったときの扱いは、通常のエディタと同じである。ほかのシートは、整形せずに保存する。
+- Canvas のエディタの ⌘S は、キーの処理がコマンドの「保存」に渡す道でも、Canvas のエディタが自分で受ける道でも、プロジェクト内の `.gm` と `.emet` では上の ⌘S の処理（`formatAndSave`）を通る（[ADR 0230](adr/0230-show-lsp-diagnostics-and-format-on-save-in-the-canvas-editor.md)）。
+  整形の有無、整形の失敗、整形の前の保存が書かなかったときの扱いは、上のとおりである。JSON の仲間は上のとおり拡張の ⌘S で整形し、ほかのシートは整形せずに保存する。
 - Canvas でも、プロジェクト内の `.gm` と `.emet` をツールバーの「…」、コマンドパレットの「整形」、⌥⇧F で整形する。
   LSP の整形結果は一回の変更として当てる。
   応答を待つ間に本文の版やエディタが変わった場合と、IME 変換中は結果を当てない（[ADR 0145](adr/0145-format-sheets-from-canvas.md)）。

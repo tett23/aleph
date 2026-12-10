@@ -25,7 +25,7 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
   const globals = globalThis as typeof globalThis & { moveFlowConfirmed?: boolean; moveFlowClient?: unknown };
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
-    const { createCore } = await server.ssrLoadModule("/app/ed/core.ts");
+    const { createUndoText: createCore } = await server.ssrLoadModule("/app/editor/undo-text.ts");
     const { moveTreeItem } = await server.ssrLoadModule("/app/tree-move-flow.ts");
     const { createStore, initialState } = await server.ssrLoadModule("/app/store.ts");
     const { uriOf } = await server.ssrLoadModule("/app/lsp/protocol.ts");

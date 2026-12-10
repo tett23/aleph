@@ -1,6 +1,6 @@
 # ADR 0211: 番号の付いた確かめをすべて CI で動かす
 
-Status: superseded-pending [{"part":"app/ed/fixtures/ を確かめの対象にすること","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"]}]
+Status: superseded [{"part":"app/ed/fixtures/ を確かめの対象にすること","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"]}]
 
 ## 文脈
 

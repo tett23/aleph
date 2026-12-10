@@ -1,6 +1,6 @@
 # ADR 0139: 本番版で通常エディタと Canvas を切り替える
 
-Status: accepted
+Status: superseded [{"part":"「エディタの描画方式」の切り替えと、選ぶまで通常エディタを使うこと (I1 の切り替え、I2、I3)","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"}]
 
 ## 文脈
 

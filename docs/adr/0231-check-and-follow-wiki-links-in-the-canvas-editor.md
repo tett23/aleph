@@ -1,6 +1,6 @@
 # ADR 0231: Canvas エディタで Wiki リンクを検査し、⌘-クリックで開く
 
-Status: accepted
+Status: superseded [{"part":"実装しないことの、点線と Wiki リンクの補完","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"}]
 
 ## 文脈
 

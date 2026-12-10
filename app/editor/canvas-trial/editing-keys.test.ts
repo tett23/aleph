@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createCore } from "../../ed/core.ts";
+import { textOf } from "../../ed/text.ts";
 import { findAll } from "../../ed/search.ts";
 import type { Binding } from "../../keymap.ts";
 import { CANVAS_COMMANDS, CANVAS_MOTIONS, editingAction, extendingMotion, writeSelection } from "./editing-keys.ts";
@@ -13,7 +13,7 @@ const cases: Case[] = JSON.parse(readFileSync(new URL("../../../canvas-engine/sr
 test("ADR 0182 I2: the engine's line start and end cases are the regular editor's line", () => {
   // canvas-engine's adr0182_i2_line_start_and_end_match_the_shared_cases runs the same cases on the engine.
   for (const { text, at, start, end } of cases) {
-    const line = createCore(text).doc().lineAt(at);
+    const line = textOf(text).lineAt(at);
     assert.equal(line.from, start, `${JSON.stringify(text)} at ${at}`);
     assert.equal(line.to, end, `${JSON.stringify(text)} at ${at}`);
   }

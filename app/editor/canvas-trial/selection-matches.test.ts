@@ -37,3 +37,24 @@ test("ADR 0144 I2: a vertical match inside a grapheme uses the outer stops", () 
   assert.deepEqual(visibleMatchRects(matches, lines, port, true, 18), [{ x: 81, y: 84, width: 18, height: 20 }]);
   assert.deepEqual(visibleMatchRects(matches, lines, { ...port, y: 110 }, true, 18), []);
 });
+
+test("ADR 0091 I2: in the Canvas editor, an empty selection shows no match", () => {
+  const matches = createSelectionMatchCache();
+  assert.deepEqual(matches("ab ab ab", 3, 3), []);
+  assert.deepEqual(matches("", 0, 0), []);
+});
+
+test("ADR 0091 I3, I4: in the Canvas editor, a changed text or selection shows the matches of the current ones, and finding them changes neither", () => {
+  const matches = createSelectionMatchCache();
+  const text = "ab ab ab";
+  assert.deepEqual(matches(text, 0, 2), [{ from: 3, to: 5 }, { from: 6, to: 8 }]);
+  // an edit: the same selection over the new text
+  const edited = "ab xx ab";
+  assert.deepEqual(matches(edited, 0, 2), [{ from: 6, to: 8 }]);
+  // a new selection over the same text, and an undo back to the first text
+  assert.deepEqual(matches(edited, 3, 5), []);
+  assert.deepEqual(matches(text, 3, 5), [{ from: 0, to: 2 }, { from: 6, to: 8 }]);
+  assert.equal(text, "ab ab ab");
+  // a reversed selection is the same range
+  assert.deepEqual(matches(text, 5, 3), [{ from: 0, to: 2 }, { from: 6, to: 8 }]);
+});

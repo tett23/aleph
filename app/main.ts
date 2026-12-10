@@ -29,9 +29,7 @@ import { readTitleOnSave } from "./savedtitles.ts";
 import { mountTools } from "./tools.ts";
 import { gitFailure, gitOperation } from "./git-ipc.ts";
 import { mountAssistantSettings } from "./assistant/models.ts";
-import { startRecorder } from "./ed/recorder.ts";
-import { enableCanvasTrial, mountEditors } from "./editor/host.ts";
-import { canvasTrialLaunch } from "./editor/canvas-trial/availability.ts";
+import { mountEditors } from "./editor/host.ts";
 import { mountJson } from "./jsonfeature.ts";
 import { kindViewsOf } from "./editor/table-view.ts";
 import { mountCommands } from "./palette.ts";
@@ -224,9 +222,6 @@ const start = async () => {
   mountTree(ctx);
   mountTools(ctx);
   mountAssistantSettings(ctx);
-  const canvasTrial = canvasTrialLaunch(import.meta.env.DEV, import.meta.env.VITE_ALEPH_CANVAS_TRIAL);
-  const { canvasEngineAvailable, createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
-  if (canvasEngineAvailable) enableCanvasTrial(createCanvasTrial, canvasTrial);
   mountEditors(ctx);
   mountBottomPanel(ctx); // before the LSP: the counts sit left of its state in the status bar
   mountAssistant(ctx);
@@ -308,7 +303,6 @@ const start = async () => {
   // the tabs of the last launch, or else the newest recent sheet
   // the sheet windows still open (the main window was reloaded) are heard and register again (docs/adr/0196)
   void restoreTabs(ctx).then((done) => (done ? undefined : reopenLast(ctx))).then(() => sheetWindowsStarted()).then(() => {
-    if (import.meta.env.DEV && canvasTrial) void import("./editor/canvas-trial/benchmark.ts").then(module => module.maybeBenchmark(ctx));
   });
   keepTabs(ctx);
   // plugins load last: a slow or failing one does not hold up the window
@@ -333,5 +327,4 @@ else if (view === "pages" || view === "plain") void startPreviewWindow(view, new
 else if (view === "library") void startLibraryWindow(session);
 else if (view === "sheet") void startSheetWindow(session);
 else if (view === "diff" || view === "font") void startTabStateWindow(view, session);
-else if (view === "imelog") startRecorder(document.getElementById("app")!);
 else void start();

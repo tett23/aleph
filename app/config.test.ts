@@ -146,3 +146,11 @@ test("the formatting toolbar is shown by default and can be turned off", () => {
   assert.equal(normalize({ formatToolbar: false }).formatToolbar, false);
   assert.equal(normalize({ formatToolbar: "no" }).formatToolbar, true);
 });
+
+test("ADR 0236 I11: a config with editorRenderer of any value reads, and the saved config has no editorRenderer", () => {
+  for (const value of ["legacy", "canvas", 3, null, { a: 1 }]) {
+    const read = normalize({ editorRenderer: value, fontSize: 18 });
+    assert.equal(read.fontSize, 18);
+    assert.equal("editorRenderer" in JSON.parse(JSON.stringify(read)), false, String(value));
+  }
+});

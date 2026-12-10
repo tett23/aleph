@@ -164,3 +164,24 @@ test("the list closes when the caret goes before `from`, on a range, on blur and
   // a deletion with no list asks nothing
   { const w = world("ab"); const completion = createCompletion(w.port); completion.afterEdit("delete"); assert.equal(w.timers.length, 0); }
 });
+
+test("ADR 0236 I6: a move of the selection and back drops the answer asked before it", async () => {
+  let selection = { anchor: 3, head: 3 };
+  let answer!: (value: { from: number; items: { label: string; apply: string }[] }) => void;
+  let shown = 0;
+  const completion = createCompletion({
+    text: () => "abc", selection: () => selection, revision: () => 0, composing: () => false,
+    complete: () => new Promise((resolve) => { answer = resolve; }),
+    wait: (_ms, run) => { run(); return () => {}; },
+    show: () => { shown++; return { key: () => false, close: () => {} }; },
+    replace: () => {}, visibilityChanged: () => {},
+  });
+  completion.request(true);
+  selection = { anchor: 2, head: 2 };
+  completion.afterSelection();
+  selection = { anchor: 3, head: 3 };
+  completion.afterSelection();
+  answer({ from: 0, items: [{ label: "abc", apply: "abc" }] });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(shown, 0);
+});

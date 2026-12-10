@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { countsStatus, countText, fileChars, goalProgress, paragraphsOf, sheetCounts, stats } from "./count.ts";
 import { api } from "./api.ts";
-import { createCore } from "./ed/core.ts";
+import { createUndoText } from "./editor/undo-text.ts";
 
 api.countMarkdown = async (text) => {
   const samples: Record<string, string[]> = {
@@ -90,7 +90,7 @@ test("ADR 0075 I1: the file characters are the code points of the buffer (the bo
 });
 
 test("ADR 0075 I1: an unsaved LF and its undo move the file characters 3 → 4 → 3, and redo back to 4", async () => {
-  const core = createCore("# 猫");
+  const core = createUndoText("# 猫");
   const counted = async () => (await sheetCounts("md", core.text(), m20))!.fileChars;
   assert.equal(await counted(), 3);
   core.apply([{ from: 3, insert: "\n" }], "input.type");

@@ -76,7 +76,7 @@ const INITIAL = [
   "preview.plain", "preview.pages", "preview.window",
   "editor.undo", "editor.redo", "editor.selectAll", "editor.find", "editor.indent", "editor.outdent", "editor.complete", "editor.format",
   "git.commit", "git.push", "git.pull",
-  "palette.open", "settings.open", "md.convertToGm", "library.copyFonts", "dev.recordIme",
+  "palette.open", "settings.open", "md.convertToGm", "library.copyFonts",
   "view.sidebar.bookmarks", "view.sidebar.keywords", "view.sidebar.trash", "file.trash", "bookmark.toggle", "file.quickOpen",
   "file.newTab", "file.closeTab", "view.nextTab", "view.prevTab", "view.split",
 ];

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
 import type { EditorPlugin } from "../editor/types.ts";
-import { createCore } from "../ed/core.ts";
+import { createUndoText } from "../editor/undo-text.ts";
 import { createStore, initialState, type Doc } from "../store.ts";
 import { uriOf } from "./protocol.ts";
 
@@ -52,7 +52,7 @@ test("ADR 0101 I5: an attached standalone editor gains LSP features when its wor
     const store = createStore({ ...initialState(), workspace: root, workspaces: [root] });
     const grid = { chars: 40, lines: 20, vertical: false };
     const doc: Doc = { path, workspace: root, project: null, kind: "gm", text: original, saved: original, grid };
-    const core = createCore(original);
+    const core = createUndoText(original);
     const painted: string[] = [];
     const ctx = {
       store, editors: new Map([[path, { text: () => core.text() }]]), editorPlugins: [] as ((doc: Doc, ctx: unknown) => EditorPlugin | null)[],
@@ -64,7 +64,7 @@ test("ADR 0101 I5: an attached standalone editor gains LSP features when its wor
     assert.ok(plugin, "the standalone sheet has a dormant LSP plugin");
     const detach = plugin.attach?.({
       text: () => core.text(),
-      revision: () => core.doc(),
+      revision: () => core.revision(),
       setLayer: (source: string) => painted.push(source),
       setDiagnostics: (diags: { message: string }[]) => painted.push(...diags.map((d) => d.message)),
     } as unknown as Parameters<NonNullable<EditorPlugin["attach"]>>[0]);

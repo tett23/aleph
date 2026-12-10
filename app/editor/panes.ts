@@ -22,7 +22,6 @@ import { revealItems, tabTarget } from "../reveal.ts";
 import { placeItems } from "../ui/place-menus.ts";
 import { withUserSection } from "../ui/user-menus.ts";
 
-import { switchRenderer } from "./renderer-switch.ts";
 import { bindEditorDoc } from "./binding.ts";
 import { dragScroll, edges, reveal, wheelAmount } from "./tabscroll.ts";
 import { formatToolbarHtml, mountFormatToolbar, showsFormatToolbar } from "./format-toolbar.ts";
@@ -64,7 +63,6 @@ export const closeTab = async (ctx: Ctx, pane: number, index: number) => {
 };
 
 export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, index: number, scroller: HTMLElement | undefined) => Editor) => {
-  let updateEditorRenderer: (() => void) | undefined;
   const formatToolbar = mountFormatToolbar(ctx);
   ctx.view.editorArea = (el) => {
     const root = h(`<div class="panes"></div>`);
@@ -439,13 +437,6 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       document.addEventListener("mouseup", up, true);
     };
 
-    updateEditorRenderer = () => switchRenderer(
-      ctx.store,
-      (tab, path) => views.get(tabKey(tab))?.editors.get(path),
-      tab => destroy(tabKey(tab)),
-      state => draw(state, state),
-      path => ctx.editors.get(path),
-    );
     draw(ctx.store.get(), null);
     redrawToolbars = () => {
       const state = ctx.store.get();
@@ -456,7 +447,6 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
     });
     return () => {
       off();
-      updateEditorRenderer = undefined;
       redrawToolbars = undefined;
       for (const key of [...views.keys()]) destroy(key);
       root.remove();
@@ -502,5 +492,4 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       run: (c) => c.store.dispatch({ type: "split" }),
     },
   );
-  return () => updateEditorRenderer?.();
 };

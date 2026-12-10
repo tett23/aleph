@@ -3,7 +3,7 @@
 #
 #   check-fixtures-webkit.sh [--list] [directory...]
 #
-# The directories default to app/fixtures and app/ed/fixtures. A page is a target when its .ts or
+# The directory defaults to app/fixtures. A page is a target when its .ts or
 # .mjs has a string literal that starts with "ADR" and a four-digit number. The target x.ts (or
 # x.mjs) runs as x.html of the same directory: through scripts/check-x-webkit.sh when that
 # script exists (the pages with a probe of their own), otherwise through
@@ -20,7 +20,7 @@ if [ "${1:-}" = --list ]; then
   list=true
   shift
 fi
-[ "$#" -gt 0 ] || set -- "$root/app/fixtures" "$root/app/ed/fixtures"
+[ "$#" -gt 0 ] || set -- "$root/app/fixtures"
 
 # The .ts and .mjs files of <directory> with a string literal that starts with ADR NNNN.
 targets() {
@@ -57,7 +57,7 @@ for dir in "$@"; do
     fi
     runner="$root/scripts/check-$name-webkit.sh"
     case "$(cd "$dir" && pwd)" in
-      "$root/app/fixtures"|"$root/app/ed/fixtures") ;;
+      "$root/app/fixtures") ;;
       *) runner= ;;
     esac
     if [ -n "$runner" ] && [ -f "$runner" ]; then
