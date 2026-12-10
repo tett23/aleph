@@ -33,6 +33,7 @@ import { startRecorder } from "./ed/recorder.ts";
 import { enableCanvasTrial, mountEditors } from "./editor/host.ts";
 import { canvasTrialLaunch } from "./editor/canvas-trial/availability.ts";
 import { mountJson } from "./jsonfeature.ts";
+import { kindViewsOf } from "./editor/table-view.ts";
 import { mountCommands } from "./palette.ts";
 import { cleanKeyBindings, mountKeybind } from "./keybind.ts";
 import { mountToolbarSettings } from "./toolbar-settings.ts";
@@ -143,7 +144,7 @@ const start = async () => {
     editorPlugins: [],
     sheetChecks: [],
     canvasMetaPointer: [],
-    kindViews: {},
+    kindViews: kindViewsOf(),
     save: (paths, opts) => saveSheets(ctx, paths, opts, async (doc, text) => {
       if (ctx.moveLocked?.(doc.path) || !(await mayWrite(ctx, doc, !!opts?.explicit)) || ctx.moveLocked?.(doc.path)) return false;
       await api.writeText(doc.path, text);

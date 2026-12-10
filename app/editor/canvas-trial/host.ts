@@ -33,7 +33,7 @@ import { CANVAS_COMMANDS, extendingMotion } from "./editing-keys.ts";
 import { replaceAllEdit, searchMarks, type SearchMarks } from "./search.ts";
 import { resolve } from "../../path.ts";
 import type { Doc } from "../../store.ts";
-import { canVertical } from "../../toolbar.ts";
+import { canVertical, PROSE } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
 import { variantsMenuItem } from "../../variants-panel.ts";
 import { menu } from "../../ui/dom.ts";
@@ -94,8 +94,9 @@ const colorFor: Record<string, string> = Object.fromEntries([
 export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initialWidth: number,
   plugins: readonly EditorPlugin[] = ctx.editorPlugins.flatMap(make => make(doc, ctx) ?? [])): Editor {
   const root = document.createElement("div");
-  const code = doc.kind === "emet";
-  root.className = "ed canvas-trial" + (code ? " code emet" : "");
+  // every kind but the prose ones is set in the code font and size (docs/adr/0236)
+  const code = !PROSE.includes(doc.kind);
+  root.className = "ed canvas-trial" + (code ? " code" : "") + (doc.kind === "emet" ? " emet" : "");
   root.innerHTML = canvasEditorMarkup;
   parent.append(root);
   const layer = root.querySelector<HTMLElement>(".canvas-decorations")!;

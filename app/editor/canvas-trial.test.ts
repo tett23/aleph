@@ -7,7 +7,19 @@ test("ADR 0126 A1: the trial is opt-in and limited to single-sheet prose and Eme
   assert.equal(useCanvasTrial(true, "gm", true), false);
   assert.equal(useCanvasTrial(true, "gm", false), true);
   assert.equal(useCanvasTrial(true, "emet", false), true);
-  assert.equal(useCanvasTrial(true, "json", false), false);
+});
+
+test("ADR 0236 I1: every text kind but csv and tsv opens in the Canvas editor; csv and tsv open in the table", async () => {
+  const { TEXT_KINDS } = await import("../workspace.ts");
+  for (const kind of TEXT_KINDS) assert.equal(useCanvasTrial(true, kind, false), kind !== "csv" && kind !== "tsv", kind);
+  const { kindViewsOf } = await import("./table-view.ts");
+  assert.deepEqual(Object.keys(kindViewsOf()).sort(), ["csv", "tsv"]);
+});
+
+test("ADR 0236 I14: panini runs on gm, md and txt only", async () => {
+  const { PANINI_KINDS } = await import("../panini.ts");
+  const { TEXT_KINDS } = await import("../workspace.ts");
+  assert.deepEqual(TEXT_KINDS.filter((kind) => PANINI_KINDS.includes(kind)).sort(), ["gm", "md", "txt"]);
 });
 
 test("ADR 0133 I1: a saved choice takes precedence over the dev launcher only when Wasm is available", async () => {
