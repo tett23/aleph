@@ -1,6 +1,6 @@
 # ADR 0182: Canvas のエディタで macOS の標準の編集キーと ⌘F を使えるようにする
 
-Status: accepted
+Status: superseded [{"part":"「Canvas のエディタには補完が無いので、⌃E はいつも行末へ移す」","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"}]
 
 ## 文脈
 

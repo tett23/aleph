@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "vite";
-import type { Editor, EditorPlugin } from "../ed/editor.ts";
+import type { Editor, EditorPlugin, TextChange } from "../editor/types.ts";
 import { createStore, initialState, type Doc } from "../store.ts";
 import { uriOf } from "./protocol.ts";
 
@@ -51,7 +51,6 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       resolveId(source, importer) {
         if (source === "./client.ts" && importer?.endsWith("/lsp/mount.ts")) return "virtual:style-completion-client";
         if (source === "../ui/dom.ts" && importer?.endsWith("/lsp/mount.ts")) return "virtual:style-completion-rename-dialog";
-        if (source === "./view.ts" && importer?.endsWith("/ed/editor.ts")) return "virtual:style-completion-view";
       },
       load(id) {
         if (id === "virtual:style-completion-rename-dialog") return "export const ask = (...args) => globalThis.__styleCompletion.ask(...args);";
@@ -73,21 +72,70 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
               },
             };
           }; `;
-        if (id === "virtual:style-completion-view") return `
-          export const createView = (o) => {
-            globalThis.__styleCompletion.key = o.onKey;
-            const destroy = o.core.listen(o.onUpdate);
-            return { content: { addEventListener() {} }, root: {}, composing: () => false,
-              coordsAt: () => ({ left: 0, right: 0, top: 0, bottom: 0 }), isVertical: () => false,
-              whenIdle(f) { f(); }, setMarks() {}, revealCaret() {}, setDiagLines() {}, layersChanged() {},
-              selectionMatchesChanged() {}, destroy };
-          }; `;
       },
     }],
   });
+  type TestEditor = Editor & {
+    core: { text: () => string; sel: () => { anchor: number; head: number }; select: (s: { anchor: number; head: number }) => void; apply: (changes: TextChange[], kind: string) => void };
+    completionVisible: () => boolean;
+  };
   const editors = new Map<string, Editor>();
   try {
-    const { createEditor } = await server.ssrLoadModule("/app/ed/editor.ts");
+    const { createCompletion, completionCommand } = await server.ssrLoadModule("/app/editor/canvas-trial/completion.ts");
+    const { canvasCommands } = await server.ssrLoadModule("/app/editor/canvas-trial/plugins.ts");
+    const { oneEdit, mapThrough } = await server.ssrLoadModule("/app/editor/canvas-trial/apply-changes.ts");
+    const { createCompletionList } = await server.ssrLoadModule("/app/ed/panels.ts");
+    const { stubEditor } = await server.ssrLoadModule("/app/editor/stub.ts");
+    // the Canvas editor's completion as its host wires it (docs/adr/0236), over a text and a selection
+    const canvasEditor = (initial: string, plugins: EditorPlugin[], onChange: (text: string) => void): TestEditor => {
+      let text = initial;
+      let selection = { anchor: text.length, head: text.length };
+      let revision = 0;
+      const changed = (next: string) => { text = next; revision++; };
+      const completion = createCompletion({
+        text: () => text, selection: () => selection, revision: () => revision, composing: () => false,
+        complete: plugins.find((p) => p.complete)?.complete ?? null,
+        wait: (ms: number, run: () => void) => { const id = setTimeout(run, ms); return () => clearTimeout(id); },
+        show: (_at: number, items: unknown[], pick: (item: unknown) => void) =>
+          createCompletionList({ left: 0, right: 0, top: 0, bottom: 0, x: 0, y: 0, width: 0, height: 0 } as DOMRect, false, items, pick),
+        replace: (from: number, to: number, insert: string) => {
+          changed(text.slice(0, from) + insert + text.slice(to));
+          onChange(text);
+          selection = { anchor: from + insert.length, head: from + insert.length };
+        },
+        visibilityChanged: () => {},
+      });
+      const apply = (changes: TextChange[], kind = "other") => {
+        const edit = oneEdit(text, changes);
+        if (!edit) return;
+        const sorted = [...changes].map((c) => ({ ...c, to: c.to ?? c.from })).sort((a, b) => a.from - b.from);
+        selection = { anchor: mapThrough(sorted, selection.anchor), head: mapThrough(sorted, selection.head) };
+        changed(text.slice(0, edit.from) + edit.insert + text.slice(edit.to));
+        onChange(text);
+        completion.afterEdit(kind === "input.type" ? "type" : kind.startsWith("input.delete") ? "delete" : "other");
+      };
+      const commands = canvasCommands(plugins, {
+        has: (id: string) => id === "editor.complete" || id === "editor.dismissCompletion",
+        run: (id: string) => completionCommand(id, completion, false) ?? false,
+      });
+      const self: TestEditor = {
+        ...stubEditor(() => completion.close(), () => text),
+        commands,
+        setText: (next: string) => { changed(next); onChange(next); completion.close(); },
+        apply,
+        revision: () => revision,
+        completionVisible: () => completion.visible(),
+        core: {
+          text: () => text,
+          sel: () => selection,
+          select: (next) => { selection = next; completion.afterSelection(); },
+          apply,
+        },
+      };
+      fixtures.key = (e: KeyboardEvent) => completion.key(e) || (e.ctrlKey && e.code === "Space" && commands.command("editor.complete"));
+      for (const plugin of plugins) plugin.attach?.(self);
+      return self;
+    };
     const { contextActionsAt, contextSymbolsAt, mountLsp } = await server.ssrLoadModule("/app/lsp/mount.ts");
     const project = "/workspace/本の企画";
     const stylePath = project + "/style.toml";
@@ -103,12 +151,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       const doc: Doc = { path, workspace: "/workspace", project: root, kind, text, saved: text, grid };
       store.dispatch({ type: "open", docs: [doc], newTab: true });
       const plugin = ctx.editorPlugins[0](doc, ctx);
-      const editor: Editor = createEditor({
-        parent: {}, kind: doc.kind, text, grid, chars: 40, invisibles: false, vertical: false, style: "code",
-        base: async () => false, onSave() {},
-        onChange: (text: string) => { if (sendEditsToStore) store.dispatch({ type: "edit", path, text }); },
-        plugins: plugin ? [plugin] : [],
-      });
+      const editor = canvasEditor(text, plugin ? [plugin] : [], (text: string) => { if (sendEditsToStore) store.dispatch({ type: "edit", path, text }); });
       editors.set(path, editor);
       return { editor, plugin };
     };
@@ -116,8 +159,8 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
     const press = (key: string, code = key, ctrlKey = false) => fixtures.key({ key, code, ctrlKey, metaKey: false, altKey: false, shiftKey: false, isComposing: false } as KeyboardEvent);
     const manual = () => assert.equal(press(" ", "Space", true), true);
     const { editor } = open(stylePath, "[fonts.body]\nunicode-f");
-    assert.equal(editor.edit?.hasCommand("editor.format"), false);
-    const core = editor.edit!.core;
+    assert.equal(editor.commands.hasCommand("editor.format"), false);
+    const core = editor.core;
     const select = (pos: number) => core.select({ anchor: pos, head: pos });
     const setAt = (source: string, pos = source.length) => { editor.setText(source); select(pos); };
     const respond = (...items: Item[]) => { fixtures.respond = async () => ({ items }); };
@@ -130,7 +173,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       sendEditsToStore = false;
       respond({ label: "unicode-fonts" });
       core.apply([{ from: start.length, insert: "o" }], "input.type");
-      await until(() => editor.edit!.completionVisible());
+      await until(() => editor.completionVisible());
       assert.deepEqual(sent.slice(-2), [
         { project, method: "textDocument/didChange", params: {
           textDocument: { uri: uriOf(stylePath), version: 3 }, contentChanges: [{ text: source }],
@@ -156,7 +199,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
         respond({ label });
         setAt(line.replace("▮", ""), line.includes("▮") ? line.indexOf("▮") : line.length);
         manual();
-        await until(() => editor.edit!.completionVisible());
+        await until(() => editor.completionVisible());
         assert.equal(popup?.innerHTML.includes("<small>"), false);
         assert.equal(press("Enter"), true);
         assert.equal(editor.text(), expected);
@@ -165,7 +208,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       setAt(line, line.length - 1);
       respond({ label: "body", detail: "本文 & 約物" }, { label: "heading", detail: "本文 & 約物", insertText: "heading-a" });
       manual();
-      await until(() => editor.edit!.completionVisible());
+      await until(() => editor.completionVisible());
       assert.match(popup!.innerHTML, /body<\/span><small>本文 &amp; 約物<\/small>/);
       assert.match(popup!.innerHTML, /heading<\/span><small>本文 &amp; 約物<\/small>/);
       assert.equal(press("ArrowDown"), true);
@@ -187,27 +230,27 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
         change();
         resolve([{ label: '"body"' }]);
         await delay(0);
-        assert.equal(editor.edit!.completionVisible(), false);
+        assert.equal(editor.completionVisible(), false);
       }
       for (const response of [async () => [], async () => { throw new Error("LSP timed out"); }]) {
         setAt("font = ");
         respond({ label: '"body"' });
         manual();
-        await until(() => editor.edit!.completionVisible());
+        await until(() => editor.completionVisible());
         fixtures.respond = response;
         manual();
-        await until(() => !editor.edit!.completionVisible());
+        await until(() => !editor.completionVisible());
       }
     });
 
     await t.test("ADR 0134 I4: other TOML files cannot request completion, hover, or symbol operations", async () => {
       for (const [path, root] of [[project + "/nested/manifest.toml", project], [project + "/nested/style.toml", project], ["/workspace/style.toml", null]]) {
         const { editor: other, plugin } = open(path!, "unicode-fo", root);
-        other.edit!.core.select({ anchor: 10, head: 10 });
+        other.core.select({ anchor: 10, head: 10 });
         const count = requests().length;
         manual();
         await delay(20);
-        assert.equal(other.edit!.completionVisible(), false);
+        assert.equal(other.completionVisible(), false);
         assert.equal(requests().length, count);
         assert.equal(await plugin?.hover?.(4) ?? null, null);
         assert.deepEqual(await contextSymbolsAt(ctx, path!, other.text(), 4, () => true), []);
@@ -218,7 +261,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
     await t.test("ADR 0134 I4: the project manifest requests completion and hover using current unsaved text", async () => {
       const manifest = project + "/manifest.toml";
       const { editor: manifestEditor, plugin } = open(manifest, "[vars]\nprice = 7");
-      const manifestCore = manifestEditor.edit!.core;
+      const manifestCore = manifestEditor.core;
       sendEditsToStore = false;
       manifestEditor.setText("[vars]\nprice = 8");
       respond({ label: "price" });
@@ -239,10 +282,10 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       const source = "[= vars.book.pr]";
       const { editor: chapter } = open(path, source, project, "gm");
       const at = source.indexOf("]");
-      chapter.edit!.core.select({ anchor: at, head: at });
+      chapter.core.select({ anchor: at, head: at });
       respond({ label: "price" });
       manual();
-      await until(() => chapter.edit!.completionVisible());
+      await until(() => chapter.completionVisible());
       assert.equal(press("Enter"), true);
       assert.equal(chapter.text(), "[= vars.book.price]");
     });
@@ -263,7 +306,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       assert.deepEqual(edits, [{ label: "Rename unused parameter", changes: [{ from: 2, to: 3, insert: "_x" }] }]);
       assert.deepEqual(sent.at(-1), { project, method: "textDocument/codeAction",
         params: { textDocument: { uri }, range, context: { triggerKind: 1, diagnostics: [] } } });
-      emet.edit!.apply(edits[0].changes, "input.codeAction");
+      emet.apply(edits[0].changes, "input.codeAction");
       assert.equal(emet.text(), "😀_x");
     });
 

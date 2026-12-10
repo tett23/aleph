@@ -50,8 +50,9 @@ test("ADR 0227 I1: a registration that returns null runs nothing and has no clea
   assert.deepEqual(n, { runs: 1, cleanups: 1 });
 });
 
-test("ADR 0227 I1: the regular editor and the Canvas editor start ctx.sheetChecks when made and stop them in destroy()", () => {
-  for (const file of ["app/editor/host.ts", "app/editor/canvas-trial/host.ts"]) {
+test("ADR 0227 I1: the Canvas editor starts ctx.sheetChecks when made and stops them in destroy()", () => {
+  // the Canvas editor is the only editor (docs/adr/0236)
+  for (const file of ["app/editor/canvas-trial/host.ts"]) {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     const started = /const (\w+) = startSheetChecks\(ctx\.sheetChecks, doc,/.exec(source);
     assert.ok(started, `${file} starts ctx.sheetChecks`);

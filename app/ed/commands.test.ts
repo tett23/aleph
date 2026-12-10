@@ -32,3 +32,17 @@ test("completion items are those starting with the typed word, case ignored, in 
   assert.deepEqual(filterItems(items, "").map((i) => i.label), ["figure", "Footnote", "ruby"]);
   assert.deepEqual(filterItems(items, "x"), []);
 });
+
+test("ADR 0236 I7: editor.outdent on an empty line changes nothing", () => {
+  assert.deepEqual(indent(textOf("a\n\nb"), { from: 2, to: 2 }, -1), []);
+});
+
+test("ADR 0236 I7: with two lines selected up to the head of the third, only the two are indented", () => {
+  const text = textOf("one\ntwo\nthree");
+  assert.deepEqual(indent(text, { from: 0, to: 8 }, 1), [{ from: 0, to: 0, insert: "  " }, { from: 4, to: 4, insert: "  " }]);
+});
+
+test("ADR 0236 I7: editor.outdent removes a tab, or one or two spaces, from the head of each line", () => {
+  assert.deepEqual(indent(textOf("\tx\n y\n   z"), { from: 0, to: 9 }, -1),
+    [{ from: 0, to: 1, insert: "" }, { from: 3, to: 4, insert: "" }, { from: 6, to: 8, insert: "" }]);
+});

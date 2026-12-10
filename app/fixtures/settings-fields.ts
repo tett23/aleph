@@ -1,7 +1,6 @@
 // The selects and number fields of the settings dialog (docs/adr/0141 I1, I2), in a WKWebView: the
 // items as the dialog shows them, in its .dialog > .mbody > .msec.
 import { modelsHtml, type ModelInfo } from "../assistant/models.ts";
-import { rendererItem } from "../editor/canvas-trial/availability.ts";
 import { item } from "../ui/item.ts";
 
 const output = document.querySelector<HTMLOutputElement>("output")!;
@@ -23,7 +22,7 @@ const number = (key: string, value: number) =>
   `<input class="field num" type="number" min="5" max="200" data-num="${key}" value="${value}">`;
 
 document.querySelector("#settings")!.innerHTML = `<div class="dim"><div class="dialog"><div class="mbody"><div class="msec">
-  ${rendererItem(false)}
+  ${item("配色", "アプリの明るさ", '<select class="field" data-theme><option>自動</option><option>明るい</option><option>暗い</option></select>')}
   ${item("1 行の字数", "空なら style.toml の [page.grid] characters", number("charsOverride", 40))}
   ${item("本文の文字サイズ", "gm、md、txt のエディタ", number("fontSize", 16) + " px")}
   ${item("短い選択肢", "一字の選択肢だけのセレクト", '<select class="field" data-short><option>A</option><option>B</option></select>')}
@@ -40,8 +39,6 @@ const numbers = fields.filter(el => el instanceof HTMLInputElement);
 const box = (el: HTMLElement) => el.getBoundingClientRect();
 
 check("the page has the settings' selects and number fields", selects.length >= 4 && numbers.length >= 2, [selects.length, numbers.length]);
-check("the renderer switch offers 通常 and Canvas",
-  [...document.querySelector<HTMLSelectElement>("[data-editor-renderer]")!.options].map(o => o.text).join() === "通常,Canvas");
 for (const el of fields) {
   const name = el.dataset.num ?? Object.keys(el.dataset)[0] ?? el.tagName;
   check(`ADR 0141 I1: the outer height of ${el.tagName.toLowerCase()} ${name} is 24 CSS px`, Math.abs(box(el).height - 24) < 0.01, box(el).height);

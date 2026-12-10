@@ -144,7 +144,7 @@ export const followChange = async (ctx: Ctx, path: string) => {
     put(ctx, d, resolve(m.chunks, []), disk!);
     ctx.notify({
       message: `ほかのアプリでの変更を取り込みました：${name}。Aleph での変更も残っています`,
-      actions: [{ label: "元に戻す", run: () => void ctx.editors.get(path)?.edit?.command("editor.undo") }],
+      actions: [{ label: "元に戻す", run: () => void ctx.editors.get(path)?.commands.command("editor.undo") }],
     });
     return;
   }

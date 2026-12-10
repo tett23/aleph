@@ -145,13 +145,12 @@ jobs:
         working-directory: ${{ steps.app.outputs.dir }}
         run: sh scripts/check-test-names.sh
       # The sh tests of invariants (docs/adr/0210): the changes job's check of
-      # docs-only changes, and the profile of the Canvas trial
+      # docs-only changes
       - name: Tests of the shell scripts
         if: steps.app.outputs.dir != ''
         working-directory: ${{ steps.app.outputs.dir }}
         run: |
           sh scripts/test-ci-changes.sh
-          sh scripts/test-dev-canvas.sh
       # rust-toolchain.toml gives the version, components and target
       # (docs/adr/0207). rustup reads the file in `toolchain install` from 1.28.
       # The rustup of the macOS runner may refuse to update itself; the step

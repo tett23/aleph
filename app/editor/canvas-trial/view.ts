@@ -18,6 +18,12 @@ import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-r
 import { wrapWidth } from "../sizing.ts";
 import { DEFAULT_COMPOSITION, type Composition } from "../../composition.ts";
 import { compositionOptions, createCompositionSetting } from "./composition-setting.ts";
+import type { EditKind } from "./completion.ts";
+import { indent } from "../../ed/commands.ts";
+import { textOf } from "../../ed/text.ts";
+import { mapThrough, oneEdit } from "./apply-changes.ts";
+import { invisibleMarks, type InvisibleMark } from "./invisibles.ts";
+import { embeddedScrollPort, ownScrollPort, type ScrollPort } from "./scroll-port.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
@@ -78,7 +84,7 @@ export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnType<typeof loadCore>>, initial: string, typography: Typography,
-  initialView: { vertical: boolean; composition?: Composition },
+  initialView: { vertical: boolean; composition?: Composition; invisibles?: boolean; outer?: HTMLElement },
   callbacks: {
     onChange(text: string): void;
     onContextMenu(snapshot: ContextSelection): void;
@@ -101,11 +107,19 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     describeLine?(offset: number): { line: number; text: string };
     /** After a composition ended and its text went in (docs/adr/0232 I3). */
     onCompositionEnd?(): void;
+    /** After the text changed, with how: typed, deleted, or another change (the completion, docs/adr/0236). */
+    onEdit?(kind: EditKind): void;
+    /** After the textarea lost the focus. */
+    onBlur?(): void;
   }) {
   const canvas = container.querySelector("canvas")!;
   const input = container.querySelector("textarea")!;
   const scroller = container.querySelector<HTMLElement>(".scroller")!;
   const spacer = container.querySelector<HTMLElement>(".spacer")!;
+  // in a tab of many chapters, the tab's frame scrolls the editor (docs/adr/0236 8)
+  const scrolled: ScrollPort = initialView.outer ? embeddedScrollPort(spacer, initialView.outer) : ownScrollPort(scroller);
+  container.classList.toggle("embedded", scrolled.embedded);
+  const blockTail = (vertical: boolean) => scrolled.embedded ? 0 : vertical ? innerWidth * .3 : innerHeight * .4;
   const ctx = canvas.getContext("2d")!;
   const makeRuns = createTextRuns(ctx);
   const findSelectionMatches = createSelectionMatchCache();
@@ -126,7 +140,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     horizontal_reference_width: horizontalReferenceWidth,
     ...compositionOptions(initialView.composition ?? DEFAULT_COMPOSITION),
     font_size: typography.fontSize, line_step: typography.lineStep,
-    block_tail: initialView.vertical ? innerWidth * .3 : innerHeight * .4,
+    block_tail: blockTail(initialView.vertical),
   };
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -152,11 +166,42 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let description: { element: HTMLElement; shown: { line: number; text: string } | null } | null = null;
   const screenReader = () => !!callbacks.screenReader?.();
   let committedText: string | null = null;
+  // the marks of the invisible characters, drawn over the text without laying it out again (docs/adr/0236 I8)
+  let invisibles = initialView.invisibles ?? false;
+
+  function drawInvisibles(port: View, style: CSSStyleDeclaration) {
+    const marks = invisibles ? invisibleMarks(state.text, frame.lines) : [];
+    container.dataset.invisibles = String(marks.length);
+    if (!marks.length) return;
+    ctx.save();
+    const faint = style.getPropertyValue("--faint").trim() || "#a1a1aa";
+    ctx.fillStyle = faint;
+    ctx.strokeStyle = faint;
+    ctx.lineWidth = 1;
+    ctx.textBaseline = "middle";
+    ctx.font = `${Math.round(options.font_size * .8)}px ${style.getPropertyValue("--ui").trim() || "sans-serif"}`;
+    const along = (mark: InvisibleMark, by: number) => frame.vertical
+      ? { x: mark.x - port.x, y: mark.y - port.y + by } : { x: mark.x - port.x + by, y: mark.y - port.y };
+    for (const mark of marks) {
+      const middle = along(mark, mark.width / 2);
+      if (mark.kind === "space") {
+        ctx.beginPath();
+        ctx.arc(middle.x, middle.y, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (mark.kind === "wide") {
+        const side = Math.max(2, mark.width - 6);
+        ctx.strokeRect(middle.x - side / 2 + .5, middle.y - side / 2 + .5, side - 1, side - 1);
+      } else {
+        const at = along(mark, mark.kind === "newline" ? 2 : 0);
+        ctx.textAlign = frame.vertical ? "center" : "left";
+        ctx.fillText(mark.kind === "tab" ? "→" : "↵", at.x, at.y + (frame.vertical ? options.font_size / 2 : 0));
+      }
+    }
+    ctx.restore();
+  }
 
   function view(): View {
-    return {
-      x: scroller.scrollLeft, y: scroller.scrollTop, width: scroller.clientWidth, height: scroller.clientHeight, affinity,
-    };
+    return { x: scrolled.left(), y: scrolled.top(), width: scrolled.width(), height: scrolled.height(), affinity };
   }
 
   function readFrame(port: View, overlayOnly: boolean): Frame {
@@ -195,7 +240,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
 
   function paint(atStart = false) {
     let port = view();
-    if (state.vertical) port.from_right = atStart ? 0 : Math.max(0, scroller.scrollWidth - port.width - port.x);
+    if (state.vertical) port.from_right = atStart ? 0 : Math.max(0, scrolled.scrollWidth() - port.width - port.x);
     const scale = devicePixelRatio;
     const w = Math.round(port.width * scale);
     const h = Math.round(port.height * scale);
@@ -236,8 +281,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     spacer.style.width = frame.width + "px";
     spacer.style.height = frame.height + "px";
     if (frame.scrollX !== null || frame.scrollY !== null) {
-      if (frame.scrollX !== null && Math.abs(scroller.scrollLeft - frame.scrollX) > 0.5) scroller.scrollLeft = frame.scrollX;
-      if (frame.scrollY !== null && Math.abs(scroller.scrollTop - frame.scrollY) > 0.5) scroller.scrollTop = frame.scrollY;
+      scrolled.scrollTo(frame.scrollX, frame.scrollY);
       port = view();
     }
     const key = glyphKey(port);
@@ -250,6 +294,13 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     }
     container.dataset.measuredSegments = String(frame.measuredSegments ?? 0);
     if (w <= 0 || h <= 0) return frame;
+    if (scrolled.embedded) {
+      // the canvas covers the part in the frame; the editor itself does not scroll
+      canvas.style.left = port.x + "px";
+      canvas.style.top = port.y + "px";
+      canvas.style.width = port.width + "px";
+      canvas.style.height = port.height + "px";
+    }
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -287,6 +338,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       if (found.current >= 0) marks([found.matches[found.current]], .55);
     }
     ctx.drawImage(glyphLayer.canvas, 0, 0, port.width, port.height);
+    drawInvisibles(port, style);
     const matches = findSelectionMatches(state.text, state.selection.anchor, state.selection.head);
     const outlines = visibleMatchRects(matches, frame.lines, port, frame.vertical, options.font_size + 2);
     if (outlines.length) {
@@ -478,7 +530,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }
 
   /** Runs an operation of the core; `reveal` brings the caret into view when the writer changed the text (docs/adr/0183). */
-  function apply(op: string, fields: Record<string, unknown> = {}, reveal = false) {
+  function apply(op: string, fields: Record<string, unknown> = {}, reveal = false, kind: EditKind = "other") {
     const oldRevision = state.revision;
     state = { ...state, ...core.request<StateReply>(op, fields) };
     if (state.revision !== oldRevision) {
@@ -487,6 +539,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       preferredInline = null;
       updateMetrics();
       callbacks.onChange(state.text);
+      callbacks.onEdit?.(kind);
     }
     const drawn = paint();
     if (!reveal || state.revision === oldRevision) return drawn;
@@ -501,7 +554,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
 
   function screenPosition(event: MouseEvent) {
     const bounds = canvas.getBoundingClientRect();
-    return hitTest(event.clientX - bounds.left + scroller.scrollLeft, event.clientY - bounds.top + scroller.scrollTop);
+    const port = view();
+    return hitTest(event.clientX - bounds.left + port.x, event.clientY - bounds.top + port.y);
   }
 
   function select(anchor: number, head: number, at?: Position, retainInline = false) {
@@ -513,7 +567,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }
 
   function revealPoint(point: Position, center = false) {
-    const port = view();
+    const port = scrolled.box();
     const block = state.vertical ? "x" : "y";
     const size = state.vertical ? port.width : port.height;
     const start = port[block];
@@ -521,8 +575,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const p = point[block];
     const next = center ? p - size / 2 : p < start + pad ? p - pad : p > start + size - pad ? p - size + pad : start;
     if (Math.abs(next - start) <= .5) return;
-    if (state.vertical) scroller.scrollLeft = next;
-    else scroller.scrollTop = next;
+    if (state.vertical) scrolled.scrollTo(next, null);
+    else scrolled.scrollTo(null, next);
     paint();
   }
 
@@ -625,11 +679,22 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       return true;
     }
     if (action.kind === "move") return moveCaret(action.move);
+    if (action.kind === "indent") {
+      // one undoable edit; the selection keeps covering the same lines (docs/adr/0236 I7)
+      const { anchor, head: moving } = state.selection;
+      const changes = indent(textOf(state.text), { from: Math.min(anchor, moving), to: Math.max(anchor, moving) }, action.dir);
+      const edit = oneEdit(state.text, changes);
+      if (!edit) return true;
+      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision });
+      select(mapThrough(changes, anchor), mapThrough(changes, moving));
+      return true;
+    }
     const head = state.selection.head;
-    if (action.kind === "engine") apply(action.op, action.fields);
+    const deleting = ["backspace", "delete_forward", "delete_to_line_end"].includes(action.kind === "engine" ? action.op : "");
+    if (action.kind === "engine") apply(action.op, action.fields, action.op === "undo" || action.op === "redo", deleting ? "delete" : "other");
     else {
       const at = action.to === "word" ? wordMove(state.text, head, false, words) : displayLineStart(head);
-      apply("delete_back_to", { at });
+      apply("delete_back_to", { at }, false, "delete");
     }
     affinity = null;
     preferredInline = null;
@@ -682,17 +747,19 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   function setVertical(on: boolean) {
     if (!state.composing) {
       options.vertical = on;
-      options.block_tail = on ? innerWidth * .3 : innerHeight * .4;
+      options.block_tail = blockTail(on);
       options.inline_limit = inlineLimit(on);
       affinity = null;
       preferredInline = null;
       styledAdvances = {};
       state = { ...state, ...core.request<StateReply>("options", { options }) };
       glyphLayer = null;
-      scroller.scrollTop = 0;
-      scroller.scrollLeft = 0;
+      if (!scrolled.embedded) {
+        scroller.scrollTop = 0;
+        scroller.scrollLeft = 0;
+      }
       const first = paint(true);
-      if (on && first.scrollX === null) scroller.scrollLeft = first.width;
+      if (on && first.scrollX === null && !scrolled.embedded) scroller.scrollLeft = first.width;
     }
     return paint();
   }
@@ -701,7 +768,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     callbacks.onFocus();
     schedulePaint();
   }, { signal });
-  input.addEventListener("blur", schedulePaint, { signal });
+  input.addEventListener("blur", () => { callbacks.onBlur?.(); schedulePaint(); }, { signal });
 
   let hover: HTMLElement | undefined;
   let hoverTimer = 0;
@@ -793,10 +860,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   canvas.addEventListener("wheel", event => {
     if (state.vertical && event.deltaX === 0 && !event.ctrlKey) {
       event.preventDefault();
-      scroller.scrollLeft -= event.deltaY;
+      scrolled.target.scrollLeft -= event.deltaY;
     }
   }, { passive: false, signal });
-  scroller.addEventListener("scroll", () => { hideHover(); schedulePaint(); }, { signal });
+  scrolled.target.addEventListener("scroll", () => { hideHover(); schedulePaint(); }, { signal });
 
   /** The composition drawn in place (docs/adr/0218): horizontal, without the screen reader setting, from a caret. */
   function inlineStart(row: Mirror<DrawLine> | null): typeof inline {
@@ -825,7 +892,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     composingRow = null;
     inline = null;
     committedText = event.data;
-    apply("end_composition", { text: event.data }, true);
+    apply("end_composition", { text: event.data }, true, "type");
     if (queuedText !== null) setText(queuedText);
     compositionSetting.flush();
     if (pendingFontRefresh) refreshStyledFont();
@@ -857,15 +924,18 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     }
     committedText = null;
     if (native.isComposing) return;
+    // typing and deleting ask the completion again; a paste or a drop does not (docs/adr/0236)
+    const kind: EditKind = native.inputType.startsWith("delete") ? "delete"
+      : native.inputType === "insertText" || native.inputType === "insertCompositionText" ? "type" : "other";
     if (!mirrored) {
       const text = native.data ?? input.value;
-      if (text) apply("insert", { text }, true);
-      else if (native.inputType === "deleteContentBackward") apply("backspace", {}, true);
+      if (text) apply("insert", { text }, true, kind);
+      else if (native.inputType === "deleteContentBackward") apply("backspace", {}, true, "delete");
       else if (native.inputType === "deleteContentForward") {
         const { anchor, head } = state.selection;
         const from = Math.min(anchor, head);
         const to = anchor === head ? core.request<number>("step_character", { at: head, forward: true }) : Math.max(anchor, head);
-        apply("external_edit", { from, to, text: "", revision: state.revision }, true);
+        apply("external_edit", { from, to, text: "", revision: state.revision }, true, "delete");
       } else paint();
       return;
     }
@@ -873,12 +943,12 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     if (!edit) return;
     const selected = state.selection;
     if (Math.min(selected.anchor, selected.head) < mirrored.from || Math.max(selected.anchor, selected.head) > mirrored.to) {
-      apply("insert", { text: edit.insert }, true);
+      apply("insert", { text: edit.insert }, true, kind);
     } else if (state.text.slice(edit.from, edit.to) === edit.insert) {
       const offset = edit.from + edit.insert.length;
       select(offset, offset);
     } else {
-      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision }, true);
+      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision }, true, kind);
     }
   }, { signal });
   // ⌘C and ⌘X: the whole selection, not the one line the textarea holds (docs/adr/0182)
@@ -923,10 +993,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       callbacks.onSave();
     } else if (event.key === "Backspace") {
       event.preventDefault();
-      apply("backspace", {}, true);
-    } else if (event.metaKey && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      apply(event.shiftKey ? "redo" : "undo", {}, true);
+      apply("backspace", {}, true, "delete");
     }
   }, { signal });
 
@@ -948,7 +1015,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
 
   const resize = new ResizeObserver(() => {
     const next = inlineLimit(state.vertical);
-    const tail = state.vertical ? innerWidth * .3 : innerHeight * .4;
+    const tail = blockTail(state.vertical);
     if ((options.inline_limit !== next || options.block_tail !== tail) && !state.composing) {
       options.inline_limit = next;
       options.block_tail = tail;
@@ -959,6 +1026,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     schedulePaint();
   });
   resize.observe(scroller);
+  if (scrolled.embedded) resize.observe(scrolled.target);
   const appearance = new MutationObserver(schedulePaint);
   appearance.observe(document.documentElement, { attributes: true });
   appearance.observe(document.body, { attributes: true });
@@ -971,24 +1039,24 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       glyphLayer = null;
       paint();
     },
-    scroll: () => ({ top: scroller.scrollTop, left: scroller.scrollLeft }),
+    scroll: () => ({ top: scrolled.target.scrollTop, left: scrolled.target.scrollLeft }),
     scrollTo({ top, left }) {
-      if (scroller.scrollTop === top && scroller.scrollLeft === left) return;
-      scroller.scrollTop = top;
-      scroller.scrollLeft = left;
+      if (scrolled.target.scrollTop === top && scrolled.target.scrollLeft === left) return;
+      scrolled.target.scrollTop = top;
+      scrolled.target.scrollLeft = left;
       paint();
     },
   });
   updateMetrics();
   state = { ...state, ...core.request<StateReply>("options", { options }) };
   const first = paint(true);
-  if (state.vertical && first.scrollX === null && scroller.scrollWidth > scroller.clientWidth) {
+  if (state.vertical && !scrolled.embedded && first.scrollX === null && scroller.scrollWidth > scroller.clientWidth) {
     scroller.scrollLeft = first.width;
     paint();
   }
   return {
     ready: () => frame, text: () => state.text, revision: () => state.revision,
-    selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, setVertical, command,
+    selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, pointAt, setVertical, command,
     /** Selects a range and scrolls it into view (a match of the search panel). */
     reveal(anchor: number, head: number) {
       select(anchor, head);
@@ -1024,6 +1092,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     repaint: paint,
     repaintText() { glyphLayer = null; return paint(); },
     refreshStyledFont,
+    /** Shows or hides the marks of the invisible characters (docs/adr/0236 I8). */
+    setInvisibles(on: boolean) {
+      invisibles = on;
+      return paint();
+    },
     /** Takes the sheet's kinsoku and hanging (docs/adr/0229). */
     setComposition: compositionSetting.set,
     setTypography(next: Typography) {

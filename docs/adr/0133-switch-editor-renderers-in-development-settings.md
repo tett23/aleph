@@ -1,6 +1,6 @@
 # ADR 0133: 開発版の設定でエディタを切り替える
 
-Status: superseded [{"part":"実装すること","by":["docs/adr/0139-offer-canvas-editor-in-production.md"],"kind":"replace","note":"製品版で描画方式の切り替えを表示するかどうか"}]
+Status: superseded [{"part":"実装すること","by":["docs/adr/0139-offer-canvas-editor-in-production.md"],"kind":"replace","note":"製品版で描画方式の切り替えを表示するかどうか"},{"part":"複数のシートを連ねたタブで通常エディタを使うこと","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"},{"part":"不変条件 I1、I2 (描画方式の切り替え)","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"}]
 
 ## 文脈
 

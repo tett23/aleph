@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createCore } from "./ed/core.ts";
+import { createUndoText } from "./editor/undo-text.ts";
 import {
   addCharacterStyle,
   alignEdit,
@@ -80,7 +80,7 @@ test("ADR 0191 I2: every inline item inserts its frame with the caret after ': '
 // ---- I3: one press is one undo step back to the text and the selection before it
 
 test("ADR 0191 I3: ⌘Z once after bold gives back the text and the selection before the press", () => {
-  const core = createCore("一二三四");
+  const core = createUndoText("一二三四");
   core.select({ anchor: 1, head: 3 });
   const e = wrapInline(core.text(), core.range(), "bold");
   core.apply([{ from: e.from, to: e.to, insert: e.insert }], "format", e.select);
@@ -93,7 +93,7 @@ test("ADR 0191 I3: ⌘Z once after bold gives back the text and the selection be
 test("ADR 0191 I3: every item is one edit", () => {
   const text = "段落\n";
   for (const e of [wrapInline(text, sel(0, 2), "kenten"), rubyEdit(text, sel(0, 2), "だんらく"), alignEdit(text, sel(0), "right")!]) {
-    const core = createCore(text);
+    const core = createUndoText(text);
     core.apply([{ from: e.from, to: e.to, insert: e.insert }], "format", e.select);
     assert.notEqual(core.text(), text);
     core.undo();

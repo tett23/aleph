@@ -29,10 +29,9 @@ import { readTitleOnSave } from "./savedtitles.ts";
 import { mountTools } from "./tools.ts";
 import { gitFailure, gitOperation } from "./git-ipc.ts";
 import { mountAssistantSettings } from "./assistant/models.ts";
-import { startRecorder } from "./ed/recorder.ts";
-import { enableCanvasTrial, mountEditors } from "./editor/host.ts";
-import { canvasTrialLaunch } from "./editor/canvas-trial/availability.ts";
+import { mountEditors } from "./editor/host.ts";
 import { mountJson } from "./jsonfeature.ts";
+import { kindViewsOf } from "./editor/table-view.ts";
 import { mountCommands } from "./palette.ts";
 import { cleanKeyBindings, mountKeybind } from "./keybind.ts";
 import { mountToolbarSettings } from "./toolbar-settings.ts";
@@ -43,7 +42,6 @@ import { mountKeywords } from "./keywordpanel.ts";
 import { mountProofread } from "./proofreadmount.ts";
 import { mountPanini } from "./paninimount.ts";
 import { mountComposition } from "./compositionmount.ts";
-import { mountPasteImage } from "./pasteimagemount.ts";
 import { mountTrash } from "./trashpanel.ts";
 import { mountRecent, reopenLast } from "./recentpanel.ts";
 import { keepTabs, restoreTabs } from "./tabsui.ts";
@@ -144,7 +142,7 @@ const start = async () => {
     editorPlugins: [],
     sheetChecks: [],
     canvasMetaPointer: [],
-    kindViews: {},
+    kindViews: kindViewsOf(),
     save: (paths, opts) => saveSheets(ctx, paths, opts, async (doc, text) => {
       if (ctx.moveLocked?.(doc.path) || !(await mayWrite(ctx, doc, !!opts?.explicit)) || ctx.moveLocked?.(doc.path)) return false;
       await api.writeText(doc.path, text);
@@ -224,9 +222,6 @@ const start = async () => {
   mountTree(ctx);
   mountTools(ctx);
   mountAssistantSettings(ctx);
-  const canvasTrial = canvasTrialLaunch(import.meta.env.DEV, import.meta.env.VITE_ALEPH_CANVAS_TRIAL);
-  const { canvasEngineAvailable, createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
-  if (canvasEngineAvailable) enableCanvasTrial(createCanvasTrial, canvasTrial);
   mountEditors(ctx);
   mountBottomPanel(ctx); // before the LSP: the counts sit left of its state in the status bar
   mountAssistant(ctx);
@@ -276,7 +271,6 @@ const start = async () => {
   mountProofread(ctx);
   mountPanini(ctx);
   mountComposition(ctx);
-  mountPasteImage(ctx);
   mountTrash(ctx);
   // last: the built-in commands, the settings sections as commands, and the window's keys (docs/adr/0023)
   mountKeybind(ctx);
@@ -309,7 +303,6 @@ const start = async () => {
   // the tabs of the last launch, or else the newest recent sheet
   // the sheet windows still open (the main window was reloaded) are heard and register again (docs/adr/0196)
   void restoreTabs(ctx).then((done) => (done ? undefined : reopenLast(ctx))).then(() => sheetWindowsStarted()).then(() => {
-    if (import.meta.env.DEV && canvasTrial) void import("./editor/canvas-trial/benchmark.ts").then(module => module.maybeBenchmark(ctx));
   });
   keepTabs(ctx);
   // plugins load last: a slow or failing one does not hold up the window
@@ -334,5 +327,4 @@ else if (view === "pages" || view === "plain") void startPreviewWindow(view, new
 else if (view === "library") void startLibraryWindow(session);
 else if (view === "sheet") void startSheetWindow(session);
 else if (view === "diff" || view === "font") void startTabStateWindow(view, session);
-else if (view === "imelog") startRecorder(document.getElementById("app")!);
 else void start();

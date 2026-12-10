@@ -1,6 +1,6 @@
 # ADR 0197: Canvas のエディタを、読み上げとキーボードで使えるようにする
 
-Status: accepted
+Status: superseded [{"part":"実装しないことの「Canvas のエディタに補完を足すこと」","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"}]
 
 ## 文脈
 

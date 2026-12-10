@@ -2,7 +2,7 @@
 // the search panel and the list of diagnostics. They are written horizontally
 // in both writing modes, placed by the client rectangles of the text.
 import { esc } from "../esc.ts";
-import type { CompletionItem } from "./editor.ts";
+import type { CompletionItem } from "../editor/types.ts";
 
 /** The element floating panels go into: the editor area, so they stay put while the text scrolls. */
 export const panelHost = (root: HTMLElement): HTMLElement => root.closest<HTMLElement>(".editor-area") ?? document.body;

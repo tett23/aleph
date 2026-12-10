@@ -1,6 +1,6 @@
 # ADR 0126: 開発版で独立した Canvas エディタを試す
 
-Status: superseded [{"part":"改ページの見積もり","by":["docs/adr/0165-size-the-editor-by-document-kind.md"]}]
+Status: superseded [{"part":"改ページの見積もり","by":["docs/adr/0165-size-the-editor-by-document-kind.md"]},{"part":"開発版の試験の起動と専用のプロファイル (I2)","by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"],"kind":"replace"}]
 
 ## 文脈
 

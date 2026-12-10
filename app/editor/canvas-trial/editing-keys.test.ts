@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createCore } from "../../ed/core.ts";
+import { textOf } from "../../ed/text.ts";
 import { findAll } from "../../ed/search.ts";
 import type { Binding } from "../../keymap.ts";
 import { CANVAS_COMMANDS, CANVAS_MOTIONS, editingAction, extendingMotion, writeSelection } from "./editing-keys.ts";
@@ -13,7 +13,7 @@ const cases: Case[] = JSON.parse(readFileSync(new URL("../../../canvas-engine/sr
 test("ADR 0182 I2: the engine's line start and end cases are the regular editor's line", () => {
   // canvas-engine's adr0182_i2_line_start_and_end_match_the_shared_cases runs the same cases on the engine.
   for (const { text, at, start, end } of cases) {
-    const line = createCore(text).doc().lineAt(at);
+    const line = textOf(text).lineAt(at);
     assert.equal(line.from, start, `${JSON.stringify(text)} at ${at}`);
     assert.equal(line.to, end, `${JSON.stringify(text)} at ${at}`);
   }
@@ -41,7 +41,7 @@ test("⌃F ⌃B ⌃N ⌃P move in the order of the text", () => {
 // ADR 0182
 test("every command of the table has an action, and no other id does", () => {
   for (const id of CANVAS_COMMANDS) assert.ok(editingAction(id, { extend: false, composing: false }), id);
-  assert.equal(editingAction("editor.indent", { extend: false, composing: false }), null);
+  assert.equal(editingAction("editor.complete", { extend: false, composing: false }), null);
 });
 
 test("ADR 0182 I5: while composing, no key of the table changes the text or the selection", () => {
@@ -105,4 +105,26 @@ test("ADR 0182 I4: すべて置換 is one edit over the matches", () => {
   assert.deepEqual(edit, { from: 0, to: 7, insert: "<1> b <2>" });
   assert.equal(text.slice(0, edit!.from) + edit!.insert + text.slice(edit!.to), "<1> b <2>");
   assert.equal(replaceAllEdit(text, [], query), null);
+});
+
+test("ADR 0236 I2: editor.undo and editor.redo are the engine's undo and redo, and do nothing while composing", () => {
+  assert.ok(CANVAS_COMMANDS.includes("editor.undo"));
+  assert.ok(CANVAS_COMMANDS.includes("editor.redo"));
+  assert.deepEqual(editingAction("editor.undo", { extend: false, composing: false }), { kind: "engine", op: "undo" });
+  assert.deepEqual(editingAction("editor.redo", { extend: false, composing: false }), { kind: "engine", op: "redo" });
+  assert.equal(editingAction("editor.undo", { extend: false, composing: true }), null);
+});
+
+test("ADR 0236 I2: the view takes ⌘Z and ⇧⌘Z through the commands, not in its key handler", () => {
+  const view = readFileSync(new URL("./view.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(view, /apply\(event\.shiftKey \? "redo" : "undo"/);
+});
+
+test("ADR 0236 I7: editor.indent and editor.outdent run indent with Tab and ⇧Tab, and not while composing", () => {
+  assert.ok(CANVAS_COMMANDS.includes("editor.indent") && CANVAS_COMMANDS.includes("editor.outdent"));
+  assert.deepEqual(editingAction("editor.indent", { extend: false, composing: false }), { kind: "indent", dir: 1 });
+  assert.deepEqual(editingAction("editor.outdent", { extend: false, composing: false }), { kind: "indent", dir: -1 });
+  assert.equal(editingAction("editor.indent", { extend: false, composing: true }), null);
+  const view = readFileSync(new URL("./view.ts", import.meta.url), "utf8");
+  assert.match(view, /indent\(textOf\(state\.text\)/);
 });

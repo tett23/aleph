@@ -10,9 +10,10 @@
   #result { position: absolute; top: 340px; }
 </style>
 <div class="file-tree"></div>
-<div class="ed" id="chapter"><span contenteditable>Chapter</span></div>
-<div class="ed" id="markdown"><span contenteditable>Markdown</span></div>
-<div class="ed" id="loose-gm"><span contenteditable>Unregistered chapter</span></div>
+<!-- the Canvas editors' boxes: a canvas and the textarea that takes the input (docs/adr/0236) -->
+<div class="ed canvas-trial" id="chapter"><canvas width="170" height="90"></canvas><textarea aria-label="Chapter"></textarea></div>
+<div class="ed canvas-trial" id="markdown"><canvas width="170" height="90"></canvas><textarea aria-label="Markdown"></textarea></div>
+<div class="ed canvas-trial" id="loose-gm"><canvas width="170" height="90"></canvas><textarea aria-label="Unregistered chapter"></textarea></div>
 <pre id="result"></pre>
 <script>
   window.addEventListener("error", (event) => {

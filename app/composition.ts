@@ -3,7 +3,6 @@
 // the CSS that wraps the text with them. Golem keeps the rules; Aleph only
 // maps its values to WebKit's line-break and hanging-punctuation.
 import type { Out } from "./api.ts";
-import type { TextEditor } from "./ed/editor.ts";
 
 export type Composition = { kinsoku: "strict" | "loose"; hanging: boolean };
 export type Read = { ok: Composition } | { error: string };
@@ -46,7 +45,7 @@ export const styleOf = (c: Composition | null) =>
   c ? { lineBreak: c.kinsoku === "loose" ? "auto" : "strict", hangingPunctuation: c.hanging ? "allow-end" : "none" } : { lineBreak: "", hangingPunctuation: "" };
 
 /** Gives an editor the values; only its view's style changes (ADR 0090 I4). */
-export const applyTo = (t: Pick<TextEditor, "view">, c: Composition | null) => t.view.setComposition(c);
+export const applyTo = (t: { view: { setComposition: (c: Composition | null) => void } }, c: Composition | null) => t.view.setComposition(c);
 
 type Sheet = { kind: string; project: string | null };
 

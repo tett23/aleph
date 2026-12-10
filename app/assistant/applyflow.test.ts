@@ -3,7 +3,7 @@
 // then the diff tab when Git can show it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createCore } from "../ed/core.ts";
+import { createUndoText } from "../editor/undo-text.ts";
 import { applyAnswer, assistantChange, type ApplyDeps } from "./applyflow.ts";
 import type { Scope } from "./edits.ts";
 
@@ -99,7 +99,7 @@ test("when the save fails, the diff tab is not shown", async () => {
 });
 
 test("ADR 0081 I3: the assistant's change is one step, and one undo puts back the text before", () => {
-  const c = createCore("a = 1\nb = 2\n");
+  const c = createUndoText("a = 1\nb = 2\n");
   c.apply([{ from: 12, to: 12, insert: "c" }], "input.type");
   const before = c.text();
   const after = "a = 9\nb = 2\nc";
@@ -112,7 +112,7 @@ test("ADR 0081 I3: the assistant's change is one step, and one undo puts back th
 test("ADR 0081 I3: two edits far apart are still one step", () => {
   const before = "a\nb\nc\nd\n";
   const after = "A\nb\nc\nD\n";
-  const c = createCore(before);
+  const c = createUndoText(before);
   c.apply(assistantChange(before, after), "assistant");
   assert.equal(c.text(), after);
   c.undo();

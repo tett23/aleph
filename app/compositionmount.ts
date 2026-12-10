@@ -7,7 +7,7 @@
 // editor takes the same values through watchComposition (docs/adr/0229).
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
-import { applyTo, initialComposition, openProjects, parseKinsoku, resolveComposition, sheetComposition, targetOf, type Composition } from "./composition.ts";
+import { initialComposition, openProjects, parseKinsoku, resolveComposition, sheetComposition, targetOf, type Composition } from "./composition.ts";
 import { allDocs, type Doc } from "./store.ts";
 
 const last = new Map<string, Composition>();
@@ -40,11 +40,6 @@ export const watchComposition = (ctx: Ctx, doc: Doc, apply: (c: Composition) => 
 };
 
 export const mountComposition = (ctx: Ctx) => {
-  ctx.editorPlugins.push((doc, c) => {
-    if (!targetOf(doc.kind, doc.project)) return null;
-    return { attach: (t) => watchComposition(c, doc, (v) => applyTo(t, v)) };
-  });
-
   // style.toml saved: its project's editors take the values Golem resolves now
   ctx.store.subscribe((s, prev) => {
     for (const d of allDocs(s)) {

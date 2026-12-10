@@ -10,7 +10,7 @@ const root = join(import.meta.dirname, "..");
 
 /** "ADR", kept apart so that the numbers below are not read as names of tests (docs/adr/0209). */
 const ADR = "ADR";
-/** The 29 invariants of the table of ADR 0210. ADR 0125 I2 and I4 are replaced by ADR 0127, so they are not here. */
+/** The 27 invariants of the table of ADR 0210. ADR 0125 I2 and I4 are replaced by ADR 0127, and ADR 0126 I2 and ADR 0133 I2 by ADR 0236, so they are not here. */
 export const remaining = [
   "0137 I3",
   "0148 I1", "0148 I2", "0148 I3",
@@ -20,9 +20,8 @@ export const remaining = [
   "0096 I2", "0096 I3",
   "0136 I2", "0136 I5", "0136 I7",
   "0121 I4",
-  "0126 I1", "0126 I2", "0126 I3",
+  "0126 I1", "0126 I3",
   "0125 I3",
-  "0133 I2",
   "0080 I3", "0080 I4",
   "0135 I4",
   "0139 I1",
@@ -96,8 +95,8 @@ test("ADR 0210 I1: names give their numbers, with the ADR carried to the numbers
   ]);
 });
 
-test("ADR 0210 I1: the table has 29 numbers, without ADR 0125 I2", () => {
-  assert.equal(new Set(remaining).size, 29);
+test("ADR 0210 I1: the table has 27 numbers, without ADR 0125 I2, ADR 0126 I2 and ADR 0133 I2", () => {
+  assert.equal(new Set(remaining).size, 27);
   assert.equal(remaining.includes(`${ADR} 0125 I2`), false);
 });
 

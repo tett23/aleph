@@ -25,7 +25,7 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
   const globals = globalThis as typeof globalThis & { moveFlowConfirmed?: boolean; moveFlowClient?: unknown };
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
-    const { createCore } = await server.ssrLoadModule("/app/ed/core.ts");
+    const { createUndoText: createCore } = await server.ssrLoadModule("/app/editor/undo-text.ts");
     const { moveTreeItem } = await server.ssrLoadModule("/app/tree-move-flow.ts");
     const { createStore, initialState } = await server.ssrLoadModule("/app/store.ts");
     const { uriOf } = await server.ssrLoadModule("/app/lsp/protocol.ts");
@@ -106,17 +106,18 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
       store.dispatch({ type: "open", docs: [chapter, wiki] });
       const editors = new Map([chapter, wiki].map((doc) => {
         const core = createCore(doc.text);
-        return [doc.path, { edit: { core, view: { composing: () => false },
+        let revision = 0;
+        return [doc.path, { composing: () => false, revision: () => revision,
           apply: (edits: { from: number; to: number; insert: string }[]) => {
-            if (core.apply(edits, "move")) store.dispatch({ type: "edit", path: doc.path, text: core.text() });
+            if (core.apply(edits, "move")) { revision++; store.dispatch({ type: "edit", path: doc.path, text: core.text() }); }
           },
-        }, text: core.text }] as const;
+          text: core.text }] as const;
       }));
       let inventories = 0;
       beforeInventory = () => {
         if (++inventories !== 2 || scenario !== "late") return;
         const ed = editors.get(source)!;
-        ed.edit.apply([{ from: 0, to: ed.text().length, insert: "late chapter edit" }]);
+        ed.apply([{ from: 0, to: ed.text().length, insert: "late chapter edit" }]);
         chapterText = ed.text();
       };
       const original = store.get().panes[0].tabs[0].id;

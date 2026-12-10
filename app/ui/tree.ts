@@ -528,7 +528,7 @@ const updateChapter = async (ctx: Ctx, path: string, project: string, mode: "add
     const current = currentManifest();
     if (before && current && current.text === before.text && current.saved === before.saved) {
       const editor = ctx.editors.get(manifestPath);
-      if (editor?.edit && editor.text() !== updated) editor.edit.apply([{ from: 0, to: editor.text().length, insert: updated }], "manifest");
+      if (editor && editor.text() !== updated) editor.apply([{ from: 0, to: editor.text().length, insert: updated }], "manifest");
       else ctx.store.dispatch({ type: "edit", path: manifestPath, text: updated });
       ctx.store.dispatch({ type: "saved", path: manifestPath, text: updated });
     }

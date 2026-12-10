@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import type { At } from "./ctx.ts";
 import { createSheetClient, type SheetClient } from "./sheet-client.ts";
 import { createSheetHost, type SheetHost } from "./sheet-host.ts";
-import type { Diag } from "./ed/editor.ts";
+import type { Diag } from "./editor/types.ts";
 import type { LspQuery, ToMain, ToWindow } from "./sheet-messages.ts";
 import { WAIT_MS } from "./sheet-messages.ts";
 import { detachKind } from "./tab-window-model.ts";

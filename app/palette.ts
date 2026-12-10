@@ -1,6 +1,7 @@
 // The ⌘P box and the commands (docs/adr/0022, docs/adr/0023): one input with a
 // list; a leading ">" lists commands, anything else the sheets (when a sheet
 // finder is plugged in). Also the built-in commands and the window's keys.
+import { EDITOR_COMMANDS } from "./editor/editor-commands.ts";
 import { addCommand, pushRecent, rankCommands, splitQuery, type Command } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
@@ -132,14 +133,14 @@ export const openCommandPalette = (ctx: Ctx, initial = "", opts: { alt?: boolean
 
 const focusedEdit = (ctx: Ctx) => {
   const d = focused(ctx.store.get());
-  return (d && ctx.editors.get(d.path)?.edit) || null;
+  return (d && ctx.editors.get(d.path)) || null;
 };
 
 /** The focused sheet's editor with its editing commands: the text editor's or the Canvas editor's (docs/adr/0182). */
 const focusedCommands = (ctx: Ctx) => {
   const d = focused(ctx.store.get());
   const editor = d && ctx.editors.get(d.path);
-  return editor && editor.commands ? { editor, commands: editor.commands } : null;
+  return editor ? { editor, commands: editor.commands } : null;
 };
 
 /** An editor command: run in the focused sheet's editor, which takes the focus back first. */
@@ -202,10 +203,8 @@ export const mountCommands = (ctx: Ctx) => {
       const d = focused(c.store.get());
       if (t?.commands.command("file.save")) return;
       if (!d) return;
-      // the Canvas editor has no ⌘S of its own: a project's gm and emet are formatted as in the text editor (docs/adr/0230)
-      const editor = c.editors.get(d.path);
-      if (editor && !editor.edit) saveFromCanvas(c, d.path);
-      else void c.save([d.path], { explicit: true });
+      // a project's gm and emet are formatted as the setting says, then saved (docs/adr/0230, docs/adr/0236)
+      saveFromCanvas(c, d.path);
     },
   });
 
@@ -267,35 +266,7 @@ export const mountCommands = (ctx: Ctx) => {
     },
   });
 
-  const editorCommands: [string, string, string, string[]?, boolean?][] = [
-    ["editor.undo", "取り消す", "refresh-cw", ["Mod-z"]],
-    ["editor.redo", "やり直す", "refresh-cw", ["Mod-Shift-z", "Mod-y"]],
-    ["editor.selectAll", "すべて選ぶ", "list", ["Mod-a"]],
-    ["editor.find", "シートの中を検索と置換", "search", ["Mod-f"]],
-    ["editor.indent", "字下げ", "chevron-right", ["Tab"]],
-    ["editor.outdent", "字下げを戻す", "chevron-down", ["Shift-Tab"]],
-    ["editor.complete", "補完", "sparkles", ["Ctrl-Space"]],
-    // the macOS editing keys, which only the Canvas editor has (docs/adr/0182)
-    ["editor.moveToLineStart", "行頭に移動", "arrow-right-left", ["Ctrl-a"]],
-    ["editor.moveForward", "次の文字へ移動", "arrow-right-left", ["Ctrl-f"]],
-    ["editor.moveBackward", "前の文字へ移動", "arrow-right-left", ["Ctrl-b"]],
-    ["editor.moveDown", "次の表示行へ移動", "arrow-up-down", ["Ctrl-n"]],
-    ["editor.moveUp", "前の表示行へ移動", "arrow-up-down", ["Ctrl-p"]],
-    ["editor.deleteForward", "後の一文字を削除", "x", ["Ctrl-d"]],
-    ["editor.deleteBackward", "前の一文字を削除", "x", ["Ctrl-h"]],
-    ["editor.deleteToLineEnd", "行末まで削除", "x", ["Ctrl-k"]],
-    ["editor.deleteWordBackward", "前の一語を削除", "x", ["Alt-Backspace"]],
-    ["editor.deleteToDisplayLineStart", "表示行の先頭まで削除", "x", ["Mod-Backspace"]],
-    // the gutter's marks and the hovers from the keyboard, in both editors (docs/adr/0197)
-    ["editor.nextProblem", "次の問題", "chevron-down", ["Mod-Alt-."]],
-    ["editor.previousProblem", "前の問題", "chevron-down", ["Mod-Alt-,"]],
-    ["editor.nextChange", "次の変更", "chevron-down", ["Mod-Alt-]"]],
-    ["editor.previousChange", "前の変更", "chevron-down", ["Mod-Alt-["]],
-    ["editor.showHover", "ホバーを表示", "eye", ["Mod-Shift-i"]],
-    ["editor.showChange", "変更内容を表示", "eye"],
-    ["editor.openChangeInDiffTab", "差分タブで開く", "external-link"],
-  ];
-  for (const [id, label, ic, keys, menu] of editorCommands) add(withEdit(id, editorCommand(id, label, ic, keys, menu)));
+  for (const [id, label, ic, keys, menu] of EDITOR_COMMANDS) add(withEdit(id, editorCommand(id, label, ic, keys, menu)));
   add({
     id: "editor.format", label: "整形", icon: "wand-sparkles", keys: ["Shift-Alt-f"], menu: true,
     scope: "editor",
@@ -303,16 +274,16 @@ export const mountCommands = (ctx: Ctx) => {
       const doc = focused(s);
       if (!doc) return false;
       const editor = ctx.editors.get(doc.path);
-      return !!editor?.edit?.hasCommand("editor.format") || (!!doc.project && ["gm", "emet"].includes(doc.kind) && !!editor && !editor.edit);
+      return !!editor?.commands.hasCommand("editor.format") || (!!doc.project && ["gm", "emet"].includes(doc.kind) && !!editor);
     },
     run: (c) => {
       const doc = focused(c.store.get());
       if (!doc) return;
       const editor = c.editors.get(doc.path);
-      if (editor?.edit?.hasCommand("editor.format")) {
-        editor.edit.view.focus();
-        editor.edit.command("editor.format");
-      } else if (editor && !editor.edit && doc.project && ["gm", "emet"].includes(doc.kind)) void formatNow(c, doc);
+      if (editor?.commands.hasCommand("editor.format")) {
+        editor.focus();
+        editor.commands.command("editor.format");
+      } else if (editor && doc.project && ["gm", "emet"].includes(doc.kind)) void formatNow(c, doc);
     },
   });
   add({

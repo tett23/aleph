@@ -6,6 +6,7 @@
 // nothing touches the sheet or its file before it (I4).
 import { api, type Answered, type AssistantReference, type ConnectorId, type ConnectorInfo } from "../api.ts";
 import { addCommands } from "../commands.ts";
+import { TEXT_KINDS } from "../workspace.ts";
 import type { Ctx } from "../ctx.ts";
 import { prepareApply } from "../difftab/mount.ts";
 import { esc } from "../esc.ts";
@@ -64,9 +65,9 @@ const loadConnectors = async () => {
 const current = (ctx: Ctx) => {
   const doc = focused(ctx.store.get());
   const ed = doc && ctx.editors.get(doc.path);
-  if (!doc || !ed?.edit) return null;
+  if (!doc || !ed || !TEXT_KINDS.includes(doc.kind)) return null;
   const sheet = ed.text();
-  return { doc, sheet, target: targetOf(doc.path, sheet, ed.edit.core.range()) };
+  return { doc, sheet, target: targetOf(doc.path, sheet, ed.range()) };
 };
 
 const drawHistory = () => {
@@ -251,11 +252,11 @@ const apply = async (ctx: Ctx, e: Entry) => {
   const edits = e.outcome?.answer?.edits ?? [];
   const doc = (): Doc | undefined => allDocs(ctx.store.get()).find((d) => d.path === e.path);
   const editor = () => ctx.editors.get(e.path);
-  if (e.requireVersion && !editor()?.edit) {
+  if (e.requireVersion && !editor()) {
     try { await ctx.open([e.path]); }
     catch (error) { e.note = withCause("このシートを開けませんでした。ツリーからシートを開いてから、もう一度「適用」を押してください", error); return drawHistory(); }
   }
-  if (!doc() || !editor()?.edit) {
+  if (!doc() || !editor()) {
     e.note = "このシートは開いていません。開いてから「適用」を押してください。";
     return drawHistory();
   }
@@ -267,7 +268,7 @@ const apply = async (ctx: Ctx, e: Entry) => {
       text: () => editor()?.text() ?? "",
       matchesVersion: e.requireVersion ? (text) => text === e.sheet : undefined,
       prepare: (applicable) => prepareApply(ctx, doc()!, applicable),
-      change: (before, after) => editor()?.edit?.apply(assistantChange(before, after), "assistant"),
+      change: (before, after) => editor()?.apply(assistantChange(before, after), "assistant"),
       save: async () => (await ctx.save([e.path])).has(e.path),
       diffAvailable: () => repoNow(ctx),
       showDiff: () => ctx.store.dispatch({ type: "showDiffAfterApply" }),
@@ -364,7 +365,7 @@ export const mountAssistant = (ctx: Ctx) => {
       icon: "sparkles",
       when: (s) => {
         const d = focused(s);
-        const r = d && ctx.editors.get(d.path)?.edit?.core.range();
+        const r = d && ctx.editors.get(d.path)?.range();
         return !!r && r.from < r.to;
       },
       run: (c) => {

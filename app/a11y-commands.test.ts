@@ -24,7 +24,7 @@ test("the keyboard commands have their default keys and reach both editors", asy
     assert.deepEqual([...A11Y_COMMANDS], TABLE.map(([id]) => id));
     const ran: string[] = [];
     const editor = {
-      edit: null,
+      completionVisible: () => false,
       commands: { hasCommand: (id: string) => A11Y_COMMANDS.includes(id), command: (id: string) => (ran.push(id), true) },
       focus: () => {},
     };

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks that a production build of the frontend carries the Canvas editor
-# (docs/adr/0139 I1): the Canvas engine's Wasm, a script that loads it, and the
-# setting that switches the editor.
+# (docs/adr/0139 I1): the Canvas engine's Wasm and a script that loads it. The
+# setting that switched the editor is gone with the regular editor (docs/adr/0236).
 #
 #   sh scripts/check-production-build.sh [DIST]
 #
@@ -32,8 +32,6 @@ holds() { scripts | while IFS= read -r f; do if grep -F -q -- "$1" "$f"; then ec
 
 check "ADR 0139 I1: the build has the Canvas engine's Wasm" test -n "$wasm" -a -s "$wasm"
 check "ADR 0139 I1: a script of the build loads the Wasm" holds "$(basename "${wasm:-none.wasm}")"
-check "ADR 0139 I1: the settings have the editor's renderer switch" holds "data-editor-renderer"
-check "ADR 0139 I1: the switch offers the Canvas editor" holds '<option value="canvas"'
 
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]

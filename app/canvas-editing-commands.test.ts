@@ -29,14 +29,14 @@ test("the palette and the keys reach the Canvas editor's commands, not the regul
     const ran: string[] = [];
     let focused = 0;
     const canvas = {
-      edit: null,
+      completionVisible: () => false,
       commands: { hasCommand: (id: string) => CANVAS_COMMANDS.includes(id), command: (id: string) => (ran.push(id), true) },
       focus: () => { focused++; },
     };
     const regularIds = ["editor.selectAll", "editor.find", "editor.moveToLineEnd", "file.save"];
     const regularRan: string[] = [];
     const regular = {
-      edit: { hasCommand: (id: string) => regularIds.includes(id), command: (id: string) => (regularRan.push(id), true), completionVisible: () => false, view: { focus: () => {} } },
+      completionVisible: () => false,
       commands: { hasCommand: (id: string) => regularIds.includes(id), command: (id: string) => (regularRan.push(id), true) },
       focus: () => {},
     };

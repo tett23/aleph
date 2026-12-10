@@ -3,7 +3,7 @@
 // and takes those changes in. Completion, hover and diagnostics come from the main window's LSP client.
 // No DOM and no Tauri here: the sending and the editors are given.
 import type { At } from "./ctx.ts";
-import type { Diag } from "./ed/editor.ts";
+import type { Diag } from "./editor/types.ts";
 import type { Gen, LspAnswer, LspOp, ToMain, ToWindow, WindowDoc } from "./sheet-messages.ts";
 import { makeChange, mapPosition, settled, sheetInput, sheetReceive, sheetRegister, sheetRegistered, sheetSync, type Batch, type Change, type SheetSync } from "./sheet-sync.ts";
 

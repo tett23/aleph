@@ -147,21 +147,21 @@ In a Golem manuscript or an Emet file, right-click a command or selection to sho
 
 Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.
 
-In a production build or a development build with the Canvas engine, switch between the standard editor and Canvas under Settings → Editor. The switch preserves unsaved text and starts a new undo history.
+Text sheets open in the Canvas editor, whether a tab holds one sheet or several chapters, and in a separate sheet window too. CSV and TSV sheets open as an editable table, where “行を足す” (Add row) appends an empty row. [ADR 0236](docs/adr/0236-make-the-canvas-editor-the-only-editor.md)
 In Settings, drop-down selectors and numeric fields use the same control height.
 
-In Canvas, horizontal text and line numbers use the same left margin as the standard editor.
+In Canvas, horizontal text and line numbers share one left margin.
 Selecting text outlines its other exact matches in the same sheet, up to 10,000.
 Japanese conversion appears inline and uses the system candidate controls. In horizontal writing, the rest of the line keeps its own fonts and colors while you convert, and the unconverted text takes the font and color of the characters on both sides of the caret when they match, or the editor font otherwise. [ADR 0218](docs/adr/0218-keep-glyph-styles-while-composing-and-editing-tokens.md)
 Canvas accepts the standard macOS editing keys: Command-A, Control-A and Control-E, Control-F, Control-B, Control-N and Control-P, Control-D, Control-H and Control-K, Option-Delete, and Command-Delete. Add Shift to a movement key to extend the selection.
-Command-F opens the same find-and-replace panel as the standard editor, and Command-C copies the whole selection, even across lines.
+Command-F opens the find-and-replace panel, and Command-C copies the whole selection, even across lines.
 Click outside a context menu to close it and continue at the clicked position.
 Fenced code blocks use the bundled IBM Plex Mono Regular and keep the text editor’s font size.
 
 To format the open Golem or Emet sheet in Canvas, choose “整形” (Format) from the toolbar’s “…” menu or the command palette, or press Option-Shift-F.
 If the status bar shows “LSP 停止” (LSP stopped), hover over it for the steps to reload Golem.
 
-Where Canvas is available, Settings → Editor has “読み上げに合わせる” (Follow the screen reader) for screen readers such as VoiceOver. When it is on, the screen reader can read up to ten lines before and after the caret in Canvas, and it describes the caret’s line: whether lines were added, changed, or deleted there, and how many problems it has. In both editors, Command-Option-Period and Command-Option-Comma move to the next and previous problem, Command-Option-] and Command-Option-[ move to the next and previous changed line, and Command-Shift-I opens the hover at the caret. The screen reader announces where each command moved, or that there is nothing to move to. A hover opened from the keyboard takes the focus, so Tab reaches its buttons, and Escape returns to the text with the caret where it was. “変更内容を表示” (Show changes) and “差分タブで開く” (Open in diff tab) in the command palette act on the caret’s line. [ADR 0197](docs/adr/0197-canvas-editor-accessibility.md)
+Settings → Editor has “読み上げに合わせる” (Follow the screen reader) for screen readers such as VoiceOver. When it is on, the screen reader can read up to ten lines before and after the caret in Canvas, and it describes the caret’s line: whether lines were added, changed, or deleted there, and how many problems it has. Command-Option-Period and Command-Option-Comma move to the next and previous problem, Command-Option-] and Command-Option-[ move to the next and previous changed line, and Command-Shift-I opens the hover at the caret. The screen reader announces where each command moved, or that there is nothing to move to. A hover opened from the keyboard takes the focus, so Tab reaches its buttons, and Escape returns to the text with the caret where it was. “変更内容を表示” (Show changes) and “差分タブで開く” (Open in diff tab) in the command palette act on the caret’s line. [ADR 0197](docs/adr/0197-canvas-editor-accessibility.md)
 
 When the Japanese input method uses Escape to cancel conversion, that press cancels only the conversion.
 For example, you can continue typing the name of a new sheet in the same dialog.
@@ -248,12 +248,8 @@ git config core.hooksPath .githooks
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made.
 
-To try the Canvas editor in a disposable development profile, put `golem` on
-PATH, then run
-`sh scripts/dev-canvas.sh`. Set `ALEPH_CANVAS_BENCHMARK=1` to compare first-edit
-latency with the current editor in both writing directions.
-`sh scripts/dev-canvas.sh --print-config` prints the Tauri settings of the
-profile without building or starting the app.
+`npm run dev` and `npm run build` build the Canvas engine's Wasm first with
+`sh scripts/build-canvas.sh`, so every build carries the editor.
 
 ## License
 

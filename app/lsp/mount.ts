@@ -6,7 +6,7 @@ import { withBuildDir } from "../buildlock.ts";
 import { withPreviewInputFormatting } from "../preview/project-inputs.ts";
 import type { Ctx } from "../ctx.ts";
 import { textOf, type Text } from "../ed/text.ts";
-import type { Diag, EditorPlugin, TextEditor } from "../ed/editor.ts";
+import type { Diag, Editor, EditorPlugin } from "../editor/types.ts";
 import { argPath, basename, dirname, rel } from "../path.ts";
 import { editingWorkspaces, allDocs, type Doc, type State, shownDoc } from "../store.ts";
 import { golem, TOOL_SETTINGS_LABEL } from "../tools.ts";
@@ -42,7 +42,7 @@ const idle = new Map<string, number>();
 const synced = new Map<string, Synced>();
 const diagnostics = new Map<string, LspDiagnostic[]>();
 const tokens = new Map<string, { version: number; ranges: TokenRange[] }>();
-const views = new Map<string, TextEditor>();
+const views = new Map<string, Editor>();
 
 const canvasTokens = new Set<(path: string) => void>();
 
@@ -119,12 +119,12 @@ const toDiagnostics = (text: string, list: LspDiagnostic[]): Diag[] =>
 const paint = (path: string) => {
   const v = views.get(path);
   if (!v) return;
-  const text = v.core.text();
+  const text = v.text();
   const tk = tokens.get(path);
   // tokens of an older text would be misplaced; a newer request follows
   if (tk && tk.version === synced.get(path)?.version && text === synced.get(path)?.text) {
+    // the regular editor turns its tokenizer's colours off while the layer has tokens
     v.setLayer("st", tk.ranges.filter((r) => r.to <= text.length).map((r) => ({ from: r.from, to: r.to, cls: `st st-${r.cls}` })));
-    v.setFallbackColors(false);
   }
   // diagnostics of an older text are moved along with the edits by the editor
   if (text === synced.get(path)?.text) v.setDiagnostics(toDiagnostics(text, diagnostics.get(path) ?? []));
@@ -229,7 +229,6 @@ const sync = (ctx: Ctx, s: State, prev: State | null) => {
     canvasTokens.forEach(listener => listener(path));
     const view = views.get(path);
     view?.setLayer("st", []);
-    view?.setFallbackColors(true);
     view?.setDiagnostics([]);
     clients.get(st.project)?.notify("textDocument/didClose", { textDocument: { uri: uriOf(path) } });
     if (![...synced.values()].some((x) => x.project === st.project))
@@ -279,9 +278,8 @@ const readyClient = (path: string) => {
 /** Formats a sheet in its editor as one change (undone by one ⌘Z); returns whether anything changed. */
 export const format = async (ctx: Ctx, doc: Doc, duringSave = false): Promise<boolean | null | "skipped"> => {
   const editor = ctx.editors.get(doc.path);
-  const view = editor?.edit;
   const c = readyClient(doc.path);
-  if (editor && c && (view || editor.applySymbolChanges)) {
+  if (editor && c) {
     if (editor.composing?.()) return false;
     flushLatest(ctx, doc.path);
     const before = editor.text();
@@ -294,8 +292,7 @@ export const format = async (ctx: Ctx, doc: Doc, duringSave = false): Promise<bo
       || editor.revision?.() !== revision || synced.get(doc.path) !== state || state?.version !== version
       || readyClient(doc.path) !== c) return false;
     const changes = editsToChanges(before, edits);
-    if (changes.length && view) view.apply(changes, "format");
-    else if (changes.length && !editor.applySymbolChanges?.(changes)) return false;
+    if (changes.length) editor.apply(changes, "format");
     return changes.length > 0;
   }
   // without the server: golem fmt on the saved file, read back into the editor
@@ -431,9 +428,8 @@ const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: o
           return api.writeText(path, text);
         }
         const changes = text === plan.after ? plan.changes : [{ from: 0, to: plan.after.length, insert: plan.before }];
-        if (editor.applySymbolChanges?.(changes)) return;
-        if (!editor.edit || editor.edit.view.composing()) throw new Error(`開いているファイルを編集できません: ${rel(project, path)}`);
-        editor.edit.apply(changes, "input.renameSymbol");
+        if (editor.composing()) throw new Error(`開いているファイルを編集できません: ${rel(project, path)}`);
+        editor.apply(changes, "input.renameSymbol");
       },
     });
     for (const plan of plans) flushLatest(ctx, plan.path);
@@ -492,8 +488,8 @@ export const contextSymbolsAt = async (ctx: Ctx, path: string, text: string, at:
   });
 };
 
-const positionAt = (t: TextEditor, pos: number) => {
-  const line = t.core.doc().lineAt(pos);
+const positionAt = (t: Editor, pos: number) => {
+  const line = textOf(t.text()).lineAt(pos);
   return { line: line.number - 1, character: pos - line.from };
 };
 
@@ -544,15 +540,17 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
   // standalone sheet a project while its editor is still open (ADR 0101).
   const sheet = LSP_KINDS.includes(doc.kind);
   if (!sheet && (doc.kind !== "toml" || !settingsFile(doc.path))) return null;
-  let editor: TextEditor | null = null;
+  let editor: Editor | null = null;
   const current = () => allDocs(ctx.store.get()).find((d) => d.path === doc.path) ?? doc;
   const complete: NonNullable<EditorPlugin["complete"]> = async (pos, explicit) => {
     const path = doc.path;
     if (!assisted(path, doc.kind, current().project) || !editor) return null;
-    const source = editor.core.doc();
-    return completeAt(ctx, path, doc.kind, source, pos, explicit, () => editor?.core.doc() === source);
+    const source = textOf(editor.text());
+    const revision = editor.revision();
+    const asked = editor;
+    return completeAt(ctx, path, doc.kind, source, pos, explicit, () => editor === asked && asked.revision() === revision);
   };
-  const hover = (pos: number) => editor ? symbolHoverAt(ctx, doc.path, editor.core.text(), positionAt(editor, pos)) : Promise.resolve(null);
+  const hover = (pos: number) => editor ? symbolHoverAt(ctx, doc.path, editor.text(), positionAt(editor, pos)) : Promise.resolve(null);
   if (!sheet) return { attach: (t) => { editor = t; }, complete, hover };
   const forProject = (run: (doc: Doc) => Promise<unknown>) => () => {
     const d = current();
@@ -633,8 +631,8 @@ export const mountLsp = (ctx: Ctx) => {
       write: async (path, text, plan) => {
         const editor = c.editors.get(path);
         if (!editor) return api.writeText(path, text);
-        if (!editor.edit) throw new Error(`参照元をテキストとして編集できません: ${path}`);
-        editor.edit.apply(text === plan.after ? plan.changes : [{ from: 0, to: plan.after.length, insert: plan.before }], "rename-links");
+        if (editor.composing()) throw new Error(`参照元をテキストとして編集できません: ${path}`);
+        editor.apply(text === plan.after ? plan.changes : [{ from: 0, to: plan.after.length, insert: plan.before }], "rename-links");
       },
     } satisfies Parameters<typeof applyFileRenamePlans>[1];
     try {
@@ -700,7 +698,6 @@ export const mountLsp = (ctx: Ctx) => {
       tokens.delete(path);
       views.get(path)?.setLayer("st", []);
       views.get(path)?.setDiagnostics([]);
-      views.get(path)?.setFallbackColors(true);
     }
     for (const project of affected) {
       const client = clients.get(project);
