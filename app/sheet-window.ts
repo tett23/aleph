@@ -23,6 +23,9 @@ import { applyTheme, mountAppearance } from "./theme.ts";
 import { canVertical, PROSE } from "./toolbar.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { IMAGE_KINDS } from "./workspace.ts";
+import { sheetOpenWith } from "./editor/open-with.ts";
+import { sheetWindowCtx } from "./editor/sheet-ctx.ts";
+import { createTableView } from "./editor/table-view.ts";
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const newToken = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, "0")).join("");
@@ -164,6 +167,9 @@ export const startSheetWindow = async (token: string) => {
   const send = (m: ToMain) => emitTo({ kind: "WebviewWindow", label: "main" }, sheetEvent(token, "main"), m).catch(() => {});
   let shown: Shown[] = [];
   let vertical = false;
+  const sheetCtx = sheetWindowCtx(config, () => vertical);
+  const { canvasEngineAvailable, createCanvasTrial } = await import("./editor/canvas-trial/host.ts");
+  const canvas = { available: canvasEngineAvailable, create: createCanvasTrial };
   let frontPath = "";
   /** Asked to give the tab back, waiting for the main window. */
   let giving = false;
@@ -216,6 +222,24 @@ export const startSheetWindow = async (token: string) => {
         }
         const doc = docOf(d);
         const entry: Shown = { path: d.path, kind: d.kind, section, editor: null };
+        const onChange = (text: string) => client.input(entry.path, text);
+        const onFocus = () => {
+          frontPath = entry.path;
+          client.focus(entry.path);
+        };
+        // csv and tsv in the table, every other text kind in the Canvas editor (docs/adr/0236 9)
+        if (sheetOpenWith(d.kind) === "table") {
+          entry.editor = createTableView(at, d.kind, d.text, onChange);
+          return entry;
+        }
+        if (canvas.available) {
+          entry.editor = canvas.create(at, doc, sheetCtx, charsOf(doc, config.charsOverride), {
+            plugins: LSP_ASSISTED.includes(d.kind) ? [lspPlugin(entry)] : [],
+            outer: many ? host : undefined,
+            sheet: { onChange, onSave: () => client.save(entry.path), onFocus, vertical: vertical && canVertical(d.kind) },
+          });
+          return entry;
+        }
         entry.editor = createEditor({
           parent: at,
           kind: d.kind,
