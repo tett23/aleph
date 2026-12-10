@@ -1,6 +1,6 @@
 # ADR 0236: 通常エディタを消し、すべてのテキストを Canvas のエディタで編集する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
