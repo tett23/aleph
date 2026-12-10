@@ -216,6 +216,44 @@ export const catalogSampleDelayMs = 1000;
 
 type SampleView = { draw(text: string): unknown; cancel(): void };
 
+// ADR 0234: the sample field is as tall as its wrapped lines, never under two, and
+// follows every edit and every change of its width. `scroller` keeps its scroll
+// position while the field is briefly collapsed to measure. Returns the stop.
+export function fitSampleField(input: HTMLTextAreaElement, scroller: HTMLElement): () => void {
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  let width = -1;
+  const fit = () => {
+    const style = getComputedStyle(input);
+    const lineHeight = px(style.lineHeight);
+    if (!lineHeight) return;
+    const padding = px(style.paddingTop) + px(style.paddingBottom);
+    const border = px(style.borderTopWidth) + px(style.borderBottomWidth);
+    const top = scroller.scrollTop;
+    input.style.height = "0px";
+    const lines = Math.max(2, Math.round((input.scrollHeight - padding) / lineHeight));
+    input.style.height = `${lines * lineHeight + padding + border}px`;
+    scroller.scrollTop = top;
+    width = input.clientWidth;
+  };
+  input.addEventListener("input", fit);
+  // Fitting inside the observer would change the observed box again in the same
+  // frame, so a new width is fitted in the next frame.
+  let frame = 0;
+  const observer = typeof ResizeObserver === "function"
+    ? new ResizeObserver(() => {
+      if (input.clientWidth === width || frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; fit(); });
+    })
+    : undefined;
+  observer?.observe(input);
+  fit();
+  return () => {
+    input.removeEventListener("input", fit);
+    observer?.disconnect();
+    cancelAnimationFrame(frame);
+  };
+}
+
 export function bindSampleInput(input: HTMLTextAreaElement, view: SampleView, edited: (text: string) => void) {
   let composing = false;
   const changed = () => {
@@ -283,6 +321,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   const familyPpem = Math.min(128, Math.max(1, Math.round(familySize * (root.ownerDocument.defaultView?.devicePixelRatio || 1))));
   let sampleText = defaultSample("en");
   let renderer: ReturnType<typeof mountSofelSpecimen> | undefined;
+  let stopSampleFit = () => {};
   // ADR 0198: the features and axes of the shown specimen, read when its file arrives.
   const types = createTypeControls(actions.inspect, () => {
     if (active) renderTypes();
@@ -334,7 +373,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   function specimenMarkup(frame: SpecimenState, catalogFont: boolean, font: KtavFontEntry) {
     if (frame.kind === "ready") return `<div class="ktav-catalog-specimen">
       <label class="ktav-catalog-specimen-label">見本文字列
-        <textarea spellcheck="false" rows="3" data-ktav-sample></textarea>
+        <textarea spellcheck="false" rows="2" data-ktav-sample></textarea>
       </label>
       ${styleMarkup(font)}
       <p role="status" data-ktav-render-status hidden></p>
@@ -351,18 +390,19 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     </div>`;
   }
 
-  // ADR 0169: the head (family, face, edition, actions), then 見本, then the folded type
-  // controls, then フォント情報 with the source and the license.
+  // ADR 0169: the head, then 見本, then the folded type controls, then フォント情報 with
+  // the source and the license. ADR 0234: the head puts the actions beside the family
+  // name and the face and edition below them.
   function detailMarkup(font: KtavFontEntry, frame: SpecimenState) {
     const catalogFont = font.origin === "catalog";
     const specimenFont = catalogFont || font.origin === "import";
     return `<header class="ktav-detail-head">
         <h3>${esc(font.family)}</h3>
-        <p>${esc(font.style)}${font.version ? " · " + esc(font.version) : ""}</p>
         ${catalogFont || (installed?.id === font.id && actions.reveal) ? `<div class="ktav-detail-actions">
           ${catalogFont ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
           ${installed?.id === font.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
         </div>` : ""}
+        <p>${esc(font.style)}${font.version ? " · " + esc(font.version) : ""}</p>
       </header>
       ${specimenFont ? `<section class="ktav-detail-section" aria-labelledby="ktav-specimen-heading">
         <h4 id="ktav-specimen-heading">見本</h4>
@@ -414,6 +454,8 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   function renderDetail() {
     renderer?.destroy();
     renderer = undefined;
+    stopSampleFit();
+    stopSampleFit = () => {};
     redraw.cancel();
     const frame = specimen.state();
     detail.innerHTML = selected ? detailMarkup(selected, frame) : "<p>フォントを選択してください。</p>";
@@ -444,6 +486,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     const preview = detail.querySelector<HTMLElement>("[data-ktav-preview]")!;
     const status = detail.querySelector<HTMLElement>("[data-ktav-render-status]")!;
     input.value = sampleText;
+    stopSampleFit = fitSampleField(input, detail);
     // ADR 0166 changes only the 検索 detail; 取り込み keeps the shared 120 ms wait.
     const mounted = mountSofelSpecimen(preview, status, frame.path, 24, frame.face,
       {...searchView ? {delayMs: catalogSampleDelayMs, keepPrevious: true} : {}, request: types.request});
@@ -567,6 +610,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       redraw.cancel();
       specimen.reset();
       renderer?.destroy();
+      stopSampleFit();
       root.onclick = null;
       root.replaceChildren();
     },

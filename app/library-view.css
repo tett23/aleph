@@ -139,8 +139,12 @@
 .ktav-catalog-specimen > button { justify-self: start; }
 .ktav-catalog-specimen-label { display: grid; gap: 4px; min-width: 0; }
 /* ADR 0169: head, 見本, folded type controls, and フォント情報. */
-.ktav-detail-head p { margin: 4px 0 8px; color: var(--text-2); }
-.ktav-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+/* ADR 0234: the family name and the actions share a line; the actions wrap below a long name. */
+.ktav-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.ktav-detail-head h3 { flex: 1 1 auto; min-width: 0; }
+.ktav-detail-head p { flex: 1 0 100%; margin: -2px 0 8px; color: var(--text-2); }
+.ktav-detail-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; min-width: 0; max-width: 100%; }
+.ktav-font-detail .ktav-detail-actions button { margin-right: 0; max-width: 100%; }
 .ktav-detail-section { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 8px; min-width: 0; }
 .ktav-detail-section h4 { margin: 0 0 6px; font-size: 1em; }
 .ktav-style-label { display: grid; gap: 4px; min-width: 0; justify-self: start; }
@@ -156,7 +160,7 @@
 .ktav-axis > span, .ktav-axis > small { grid-column: 1 / -1; }
 .ktav-axis > small { color: var(--text-2); }
 .ktav-axis input[type=range] { min-width: 0; }
-.resource-library .ktav-catalog-specimen textarea { box-sizing: border-box; padding: 8px 10px; line-height: 1.55; }
+.resource-library .ktav-catalog-specimen textarea { box-sizing: border-box; padding: 8px 10px; line-height: 1.55; resize: none; overflow: hidden; }
 .ktav-catalog-specimen > p { margin: 0; }
 .ktav-catalog-specimen .resource-library-sample { min-width: 0; margin: 0; padding: 10px; }
 .ktav-catalog-specimen .resource-library-sample:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
