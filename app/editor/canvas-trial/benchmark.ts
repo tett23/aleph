@@ -57,8 +57,7 @@ async function sample(ctx: Ctx, path: string, mode: Mode, orientation: Orientati
     browserInput(input, marker);
     if (ed.text().length !== before.length + marker.length) throw new Error("最初の入力が反映されませんでした");
     const edited = performance.now();
-    if (ed.edit) ed.edit.core.undo();
-    else input.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));
+    if (!ed.commands.command("editor.undo")) input.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, bubbles: true }));
     if (ed.text() !== before) throw new Error("試験入力を取り消せませんでした");
     if (orientation === "vertical") scroller.scrollLeft = (extent - viewport) * (mode === "legacy" ? -0.5 : 0.5);
     else scroller.scrollTop = (extent - viewport) / 2;

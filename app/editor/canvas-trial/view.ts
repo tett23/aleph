@@ -988,7 +988,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }
   return {
     ready: () => frame, text: () => state.text, revision: () => state.revision,
-    selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, setVertical, command,
+    selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, pointAt, setVertical, command,
     /** Selects a range and scrolls it into view (a match of the search panel). */
     reveal(anchor: number, head: number) {
       select(anchor, head);

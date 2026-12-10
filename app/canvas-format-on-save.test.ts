@@ -18,8 +18,8 @@ const cases = [
 /** A Canvas editor's ctx whose formatAndSave and save count their calls. */
 const canvasCtx = (store: unknown, doc: Doc) => {
   const calls = { formats: [] as string[], saves: [] as string[][] };
-  // the Canvas editor: no text editor (edit is null), and no command of its own for ⌘S
-  const editor = { edit: null, text: () => doc.text, focus() {}, commands: { hasCommand: () => false, command: () => false } };
+  // the Canvas editor: no command of its own for ⌘S
+  const editor = { text: () => doc.text, focus() {}, completionVisible: () => false, commands: { hasCommand: () => false, command: () => false } };
   const ctx = {
     store, commands: [] as Command[], settings: [], editors: new Map([[doc.path, editor]]),
     config: { keyBindings: {}, leaderKey: "Mod-;", keySequenceTimeout: 1000 }, refresh() {},

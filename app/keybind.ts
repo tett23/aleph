@@ -45,14 +45,14 @@ const contextFor = (ctx: Ctx, editorFocused: boolean): KeyContext => {
   // a row of the file tree holds the focus (docs/adr/0184)
   if (!editorFocused) return treeHasFocus() ? "tree" : "outside";
   const path = focused(ctx.store.get())?.path;
-  return path && ctx.editors.get(path)?.edit?.completionVisible() ? "completionVisible" : "completionHidden";
+  return path && ctx.editors.get(path)?.completionVisible() ? "completionVisible" : "completionHidden";
 };
 
 const treeHasFocus = () =>
   typeof document !== "undefined" && !!document.activeElement?.matches(".file-tree .r");
 
 const editorHasFocus = (ctx: Ctx) =>
-  typeof document !== "undefined" && [...ctx.editors.values()].some((editor) => editor.edit?.view.content === document.activeElement);
+  typeof document !== "undefined" && [...ctx.editors.values()].some((editor) => editor.contains(document.activeElement));
 
 const candidatesFor = (table: Bound[], strokes: Stroke[], context: KeyContext) =>
   table.filter((binding) => binding.strokes.length >= strokes.length && strokes.every((stroke, i) => stroke === binding.strokes[i]) &&
@@ -245,7 +245,7 @@ export const cleanKeyBindings = (ctx: Ctx) => {
 /** The window's keys, the status bar item and the settings section (before the palette makes `settings.*` commands). */
 export const mountKeybind = (ctx: Ctx) => {
   const focusIsEditor = (target: EventTarget | null) =>
-    [...ctx.editors.values()].some((editor) => editor.edit?.view.content === target);
+    [...ctx.editors.values()].some((editor) => target instanceof Node && editor.contains(target));
   let composing = new WeakSet<EventTarget>();
   window.addEventListener("compositionstart", (e) => {
     if (e.target) composing.add(e.target);

@@ -2,7 +2,7 @@
 // each part (panels, views, status items, settings sections, commands) plugs in.
 import type { Config } from "./config.ts";
 import type { Handle, NotifyOpts } from "./notify.ts";
-import type { Diag, Editor, EditorPlugin } from "./ed/editor.ts";
+import type { Diag, Editor, EditorPlugin } from "./editor/types.ts";
 import type { SheetCheckRegistration } from "./sheet-checks.ts";
 import type { SpecimenSample } from "./font-specimens.ts";
 import type { LspAnswer, LspQuery } from "./sheet-messages.ts";

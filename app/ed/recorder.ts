@@ -60,7 +60,7 @@ export const startRecorder = (root: HTMLElement) => {
     onChange: () => {},
     onSave: () => {},
   });
-  const t = ed.edit!;
+  const t = ed.textEditor;
   const content = t.view.content;
 
   const push = (e: RecordedEvent) => {

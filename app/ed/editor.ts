@@ -1,5 +1,3 @@
-import type { At } from "../ctx.ts";
-import type { Change } from "../lsp/protocol.ts";
 import type { MenuItem } from "../ui/dom.ts";
 import type { ContextEdit } from "../lsp/context-actions.ts";
 import { contextSelection, isContextMenuKey } from "../ui/context-menu-model.ts";
@@ -23,26 +21,16 @@ import { createCompletionList, createSearchPanel, panelHost, placePopup, popup, 
 import { fillHover, withDeps, type DepsCall, type DepsFound } from "../panini-deps.ts";
 import { findAll, nearest, replacementOf, selectionMatches, type Match } from "./search.ts";
 import type { Range } from "./spans.ts";
+import type { EditorPlugin, Editor } from "../editor/types.ts";
 import { allSources, clampDiagnostics, diagLines, lineDiagnostics, RANK, withSource, type Diag, type Severity } from "./diag.ts";
 import { createView, type View } from "./view.ts";
 import { announce, byWeight, deletedAtEnd, isA11yCommand, NO_HOVER_HERE, runA11yCommand, type A11yEnv, type Problem } from "./a11y.ts";
 import { combinedHoverLabel, HOVER_LABEL, keyboardHover, labelHover, returnTo } from "./hover-focus.ts";
 
 export type { Diag };
-export type CompletionItem = { label: string; detail?: string; apply: string; filterText?: string };
+export type { CompletionItem, Editor, EditorCommands, EditorPlugin, EditorSelection, FormatTarget } from "../editor/types.ts";
 
-/** What a plugin (the LSP) adds to an editor. */
-export type EditorPlugin = {
-  /** Keys tried before the editor's own. */
-  keys?: { id?: string; key: string; run: () => boolean }[];
-  hover?: (pos: number) => Promise<string | null>;
-  /** Completion at a position; `explicit` when asked for with Ctrl-Space. */
-  complete?: (pos: number, explicit: boolean) => Promise<{ from: number; items: CompletionItem[] } | null>;
-  /** Called with the editor once made; returns a cleanup. */
-  attach?: (t: TextEditor) => (() => void) | void;
-};
-
-/** The parts of a text editor that features outside it use. */
+/** The parts of the regular editor that it and its maker use. */
 export type TextEditor = {
   core: Core;
   view: View;
@@ -62,55 +50,8 @@ export type TextEditor = {
   completionVisible: () => boolean;
 };
 
-/** The editing commands of an editor, by id, that the palette and the keys run (docs/adr/0182). */
-export type EditorCommands = Pick<TextEditor, "hasCommand" | "command">;
-
-export type EditorSelection = { from: number; to: number; text: string; replace: (insert: string) => boolean };
-
-/** What the formatting toolbar edits (docs/adr/0191): the text, the selection, one undoable replacement. */
-export type FormatTarget = {
-  text: () => string;
-  selection: () => { from: number; to: number };
-  /** Replaces a range as one undoable step and sets the selection; false when nothing changed. */
-  replace: (edit: { from: number; to: number; insert: string }, select: { anchor: number; head: number }) => boolean;
-  undo: () => void;
-  focus: () => void;
-};
-
-export type Editor = {
-  /** The text editor, or null for views that are not text (PDF, images, the plot) and for the Canvas editor. */
-  edit: TextEditor | null;
-  /** The editing commands: the text editor's, or the Canvas editor's own (docs/adr/0182); none for views that are not text. */
-  commands?: EditorCommands;
-  /** For an editor whose `edit` is null but whose text can be formatted (the Canvas editor, docs/adr/0191). */
-  format?: FormatTarget;
-  text: () => string;
-  setText: (text: string) => void;
-  applySymbolChanges?: (changes: Change[]) => boolean;
-  /** Canvas's document revision, for rejecting asynchronous edits after any intervening change. */
-  revision?: () => number | undefined;
-  /** The disk's text put in as one edit (⌘Z undoes it), the caret kept at its line and column (docs/adr/0063). */
-  fromOutside?: (text: string) => void;
-  /** Draws a view of a file again after it changed outside (PDF, images). */
-  reload?: () => void;
-  caret?: () => At;
-  /** The selection, and a replacement of it that applies only while the text and the selection stay as they were (docs/adr/0192). */
-  selection?: () => EditorSelection | null;
-  composing?: () => boolean;
-  goto: (line: number, col?: number, focus?: boolean) => void;
-  focus: () => void;
-  setWidth: (chars: number) => void;
-  setInvisibles: (on: boolean) => void;
-  /** Refreshes the gutter comparison; forget it immediately when the sheet path changes. */
-  refreshMarks: (reset?: boolean, forget?: boolean) => void;
-  closeDiffHover?: () => void;
-  /** After the screen reader setting changed (the Canvas editor's textarea, docs/adr/0197). */
-  setScreenReader?: (on: boolean) => void;
-  setVertical: (on: boolean) => void;
-  /** Every source's diagnostics, with 1-based lines and columns, for the bottom panel and the status bar (docs/adr/0227). */
-  diagnostics?: () => { line: number; col: number; severity: Severity; message: string; source?: string }[];
-  destroy: () => void;
-};
+/** The regular editor and what its maker reads of it: the text's changes and the view. */
+export type RegularEditor = Editor & { textEditor: TextEditor };
 
 export type EditorOptions = {
   parent: HTMLElement;
@@ -152,7 +93,7 @@ export type EditorOptions = {
 
 const HOVER_DELAY = 350;
 
-export const createEditor = (o: EditorOptions): Editor => {
+export const createEditor = (o: EditorOptions): RegularEditor => {
   const core = createCore(o.text);
   const plugins = o.plugins ?? [];
   const diffSource = createDiffSource(o.base);
@@ -684,9 +625,43 @@ export const createEditor = (o: EditorOptions): Editor => {
       }),
   };
 
-  const editor: Editor = {
-    edit: text,
+  // the text's version: a new document object is a new text (docs/adr/0236)
+  let revision = 0;
+  let revisionDoc = core.doc();
+  const editor: RegularEditor = {
+    textEditor: text,
     commands: { hasCommand: text.hasCommand, command: text.command },
+    range: () => core.range(),
+    apply: text.apply,
+    // the formatting toolbar's edits (docs/adr/0191)
+    format: {
+      text: () => core.text(),
+      selection: () => core.range(),
+      replace: (e, select) => {
+        const done = core.apply([{ from: e.from, to: e.to, insert: e.insert }], "format", select);
+        if (done) view.revealCaret();
+        return done;
+      },
+      undo: () => void core.undo(),
+      focus: () => view.focus(),
+    },
+    completionVisible: text.completionVisible,
+    contains: (node) => !!node && (view.root === node || view.root.contains(node)),
+    // the server's semantic tokens ("st") turn the tokenizer's colours off while there are any
+    setLayer: (name, ranges) => {
+      text.setLayer(name, ranges);
+      if (name === "st") text.setFallbackColors(ranges.length === 0);
+    },
+    setDiagnostics: text.setDiagnostics,
+    at: (x, y) => view.posAtCoords(x, y),
+    lineEndBar: (line) => view.lineEndBar(line),
+    revision: () => {
+      if (core.doc() !== revisionDoc) {
+        revisionDoc = core.doc();
+        revision++;
+      }
+      return revision;
+    },
     diagnostics: () => text.diagnostics(),
     text: () => core.text(),
     setText: (t) => view.whenIdle(() => t !== core.text() && core.setText(t)),
@@ -769,7 +744,7 @@ export const createEditor = (o: EditorOptions): Editor => {
     },
   };
   const cleanups = plugins.flatMap((p) => {
-    const c = p.attach?.(text);
+    const c = p.attach?.(editor);
     return c ? [c] : [];
   });
   void editor.refreshMarks();

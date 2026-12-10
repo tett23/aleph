@@ -43,7 +43,6 @@ import { mountKeywords } from "./keywordpanel.ts";
 import { mountProofread } from "./proofreadmount.ts";
 import { mountPanini } from "./paninimount.ts";
 import { mountComposition } from "./compositionmount.ts";
-import { mountPasteImage } from "./pasteimagemount.ts";
 import { mountTrash } from "./trashpanel.ts";
 import { mountRecent, reopenLast } from "./recentpanel.ts";
 import { keepTabs, restoreTabs } from "./tabsui.ts";
@@ -276,7 +275,6 @@ const start = async () => {
   mountProofread(ctx);
   mountPanini(ctx);
   mountComposition(ctx);
-  mountPasteImage(ctx);
   mountTrash(ctx);
   // last: the built-in commands, the settings sections as commands, and the window's keys (docs/adr/0023)
   mountKeybind(ctx);

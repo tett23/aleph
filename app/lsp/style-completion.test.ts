@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createServer } from "vite";
-import type { Editor, EditorPlugin } from "../ed/editor.ts";
+import type { RegularEditor as Editor, EditorPlugin } from "../ed/editor.ts";
 import { createStore, initialState, type Doc } from "../store.ts";
 import { uriOf } from "./protocol.ts";
 
@@ -116,8 +116,8 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
     const press = (key: string, code = key, ctrlKey = false) => fixtures.key({ key, code, ctrlKey, metaKey: false, altKey: false, shiftKey: false, isComposing: false } as KeyboardEvent);
     const manual = () => assert.equal(press(" ", "Space", true), true);
     const { editor } = open(stylePath, "[fonts.body]\nunicode-f");
-    assert.equal(editor.edit?.hasCommand("editor.format"), false);
-    const core = editor.edit!.core;
+    assert.equal(editor.textEditor.hasCommand("editor.format"), false);
+    const core = editor.textEditor.core;
     const select = (pos: number) => core.select({ anchor: pos, head: pos });
     const setAt = (source: string, pos = source.length) => { editor.setText(source); select(pos); };
     const respond = (...items: Item[]) => { fixtures.respond = async () => ({ items }); };
@@ -130,7 +130,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       sendEditsToStore = false;
       respond({ label: "unicode-fonts" });
       core.apply([{ from: start.length, insert: "o" }], "input.type");
-      await until(() => editor.edit!.completionVisible());
+      await until(() => editor.textEditor.completionVisible());
       assert.deepEqual(sent.slice(-2), [
         { project, method: "textDocument/didChange", params: {
           textDocument: { uri: uriOf(stylePath), version: 3 }, contentChanges: [{ text: source }],
@@ -156,7 +156,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
         respond({ label });
         setAt(line.replace("▮", ""), line.includes("▮") ? line.indexOf("▮") : line.length);
         manual();
-        await until(() => editor.edit!.completionVisible());
+        await until(() => editor.textEditor.completionVisible());
         assert.equal(popup?.innerHTML.includes("<small>"), false);
         assert.equal(press("Enter"), true);
         assert.equal(editor.text(), expected);
@@ -165,7 +165,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       setAt(line, line.length - 1);
       respond({ label: "body", detail: "本文 & 約物" }, { label: "heading", detail: "本文 & 約物", insertText: "heading-a" });
       manual();
-      await until(() => editor.edit!.completionVisible());
+      await until(() => editor.textEditor.completionVisible());
       assert.match(popup!.innerHTML, /body<\/span><small>本文 &amp; 約物<\/small>/);
       assert.match(popup!.innerHTML, /heading<\/span><small>本文 &amp; 約物<\/small>/);
       assert.equal(press("ArrowDown"), true);
@@ -187,27 +187,27 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
         change();
         resolve([{ label: '"body"' }]);
         await delay(0);
-        assert.equal(editor.edit!.completionVisible(), false);
+        assert.equal(editor.textEditor.completionVisible(), false);
       }
       for (const response of [async () => [], async () => { throw new Error("LSP timed out"); }]) {
         setAt("font = ");
         respond({ label: '"body"' });
         manual();
-        await until(() => editor.edit!.completionVisible());
+        await until(() => editor.textEditor.completionVisible());
         fixtures.respond = response;
         manual();
-        await until(() => !editor.edit!.completionVisible());
+        await until(() => !editor.textEditor.completionVisible());
       }
     });
 
     await t.test("ADR 0134 I4: other TOML files cannot request completion, hover, or symbol operations", async () => {
       for (const [path, root] of [[project + "/nested/manifest.toml", project], [project + "/nested/style.toml", project], ["/workspace/style.toml", null]]) {
         const { editor: other, plugin } = open(path!, "unicode-fo", root);
-        other.edit!.core.select({ anchor: 10, head: 10 });
+        other.textEditor.core.select({ anchor: 10, head: 10 });
         const count = requests().length;
         manual();
         await delay(20);
-        assert.equal(other.edit!.completionVisible(), false);
+        assert.equal(other.textEditor.completionVisible(), false);
         assert.equal(requests().length, count);
         assert.equal(await plugin?.hover?.(4) ?? null, null);
         assert.deepEqual(await contextSymbolsAt(ctx, path!, other.text(), 4, () => true), []);
@@ -218,7 +218,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
     await t.test("ADR 0134 I4: the project manifest requests completion and hover using current unsaved text", async () => {
       const manifest = project + "/manifest.toml";
       const { editor: manifestEditor, plugin } = open(manifest, "[vars]\nprice = 7");
-      const manifestCore = manifestEditor.edit!.core;
+      const manifestCore = manifestEditor.textEditor.core;
       sendEditsToStore = false;
       manifestEditor.setText("[vars]\nprice = 8");
       respond({ label: "price" });
@@ -239,10 +239,10 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       const source = "[= vars.book.pr]";
       const { editor: chapter } = open(path, source, project, "gm");
       const at = source.indexOf("]");
-      chapter.edit!.core.select({ anchor: at, head: at });
+      chapter.textEditor.core.select({ anchor: at, head: at });
       respond({ label: "price" });
       manual();
-      await until(() => chapter.edit!.completionVisible());
+      await until(() => chapter.textEditor.completionVisible());
       assert.equal(press("Enter"), true);
       assert.equal(chapter.text(), "[= vars.book.price]");
     });
@@ -263,7 +263,7 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       assert.deepEqual(edits, [{ label: "Rename unused parameter", changes: [{ from: 2, to: 3, insert: "_x" }] }]);
       assert.deepEqual(sent.at(-1), { project, method: "textDocument/codeAction",
         params: { textDocument: { uri }, range, context: { triggerKind: 1, diagnostics: [] } } });
-      emet.edit!.apply(edits[0].changes, "input.codeAction");
+      emet.textEditor.apply(edits[0].changes, "input.codeAction");
       assert.equal(emet.text(), "😀_x");
     });
 

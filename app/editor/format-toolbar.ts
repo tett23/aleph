@@ -5,7 +5,7 @@
 import { api } from "../api.ts";
 import { addCommands, type Command } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
-import type { Editor, FormatTarget } from "../ed/editor.ts";
+import type { Editor, FormatTarget } from "./types.ts";
 import { esc } from "../esc.ts";
 import { addCharacterStyle, alignEdit, alignLabels, characterStyles, rubyEdit, unalignEdit, wrapInline, type Align, type FormatEdit } from "../format.ts";
 import type { State, Tab } from "../store.ts";
@@ -31,24 +31,8 @@ export const formatToolbarHtml = (vertical: boolean) => {
     `<span class="format-mode" data-format-vertical="${vertical}"></span>`;
 };
 
-/** The formatting target of an editor: the Canvas editor's, or one made from the text editor's core. */
-const targetOf = (ed: Editor | undefined): FormatTarget | null => {
-  if (!ed) return null;
-  if (ed.format) return ed.format;
-  const t = ed.edit;
-  if (!t) return null;
-  return {
-    text: () => t.core.text(),
-    selection: () => t.core.range(),
-    replace: (e, select) => {
-      const done = t.core.apply([{ from: e.from, to: e.to, insert: e.insert }], "format", select);
-      if (done) t.view.revealCaret();
-      return done;
-    },
-    undo: () => void t.core.undo(),
-    focus: () => ed.focus(),
-  };
-};
+/** The formatting target of an editor (docs/adr/0191); null for views that are not text. */
+const targetOf = (ed: Editor | undefined): FormatTarget | null => ed?.format ?? null;
 
 const focusedDoc = (s: State) => s.open[s.focus];
 const onGm = (s: State) => focusedDoc(s)?.kind === "gm";
@@ -102,8 +86,7 @@ const writeStyle = async (ctx: Ctx, path: string, next: string) => {
   const ed = ctx.editors.get(path);
   if (!ed) return api.writeText(path, next);
   if (ed.fromOutside) ed.fromOutside(next);
-  else if (ed.edit) ed.edit.apply([{ from: 0, to: ed.text().length, insert: next }], "format");
-  else ed.setText(next);
+  else ed.apply([{ from: 0, to: ed.text().length, insert: next }], "format");
   await ctx.save([path]);
 };
 

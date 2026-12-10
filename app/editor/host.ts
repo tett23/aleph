@@ -5,7 +5,11 @@ import { api } from "../api.ts";
 // that hold them are in panes.ts (docs/adr/0024).
 import { addCommands } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
-import { createEditor, type Editor } from "../ed/editor.ts";
+import { createEditor } from "../ed/editor.ts";
+import type { Editor } from "./types.ts";
+import { applyTo, targetOf } from "../composition.ts";
+import { watchComposition } from "../compositionmount.ts";
+import { attachPasteImage } from "../pasteimagemount.ts";
 import { dispatchKey, keyContextChanged } from "../keybind.ts";
 import { markdownHook } from "../preview/render.ts";
 import { allDocs, type Doc, shownDoc } from "../store.ts";
@@ -86,20 +90,26 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     keys: (e) => dispatchKey(ctx, e, true),
   });
   // the sheet checks (docs/adr/0227 I1): started once now, stopped once in destroy()
-  const t = made.edit!;
+  const t = made.textEditor;
   const stopChecks = startSheetChecks(ctx.sheetChecks, doc, {
     path: () => editorPath(ctx.editors, self, doc.path),
     text: () => t.core.text(),
     listen: (f) => t.core.listen(f),
     setDiagnostics: (list, source) => t.setDiagnostics(list, source),
   });
-  self = {
-    ...made,
+  // the sheet's kinsoku and hanging (docs/adr/0090, docs/adr/0229)
+  const stopComposition = targetOf(doc.kind, doc.project) ? watchComposition(ctx, doc, (c) => applyTo(t, c)) : () => {};
+  const stopPaste = attachPasteImage(ctx, doc.kind, t, () => editorPath(ctx.editors, self, doc.path));
+  // the plugins found this same object in ctx.editors (docs/adr/0236)
+  const destroyMade = made.destroy;
+  self = Object.assign(made, {
     destroy: () => {
       stopChecks();
-      made.destroy();
+      stopComposition();
+      stopPaste();
+      destroyMade();
     },
-  };
+  });
   return self;
 };
 

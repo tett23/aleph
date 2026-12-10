@@ -1,4 +1,4 @@
-import type { Editor } from "../ed/editor.ts";
+import type { Editor } from "./types.ts";
 import type { State, Store, Tab } from "../store.ts";
 import { useCanvasTrial } from "./canvas-trial/availability.ts";
 

@@ -1,6 +1,6 @@
 // The messages between the main window and a sheet window (docs/adr/0196 メッセージ). No DOM and no Tauri here.
 import type { At } from "./ctx.ts";
-import type { CompletionItem, Diag } from "./ed/editor.ts";
+import type { CompletionItem, Diag } from "./editor/types.ts";
 import type { Batch, ToSheet } from "./sheet-sync.ts";
 import type { Grid } from "./store.ts";
 

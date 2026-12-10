@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
-import type { EditorPlugin } from "../ed/editor.ts";
+import type { EditorPlugin } from "../editor/types.ts";
 import { createCore } from "../ed/core.ts";
 import { createStore, initialState, type Doc } from "../store.ts";
 import { uriOf } from "./protocol.ts";
@@ -63,9 +63,9 @@ test("ADR 0101 I5: an attached standalone editor gains LSP features when its wor
     const plugin = ctx.editorPlugins[0](doc, ctx);
     assert.ok(plugin, "the standalone sheet has a dormant LSP plugin");
     const detach = plugin.attach?.({
-      core,
+      text: () => core.text(),
+      revision: () => core.doc(),
       setLayer: (source: string) => painted.push(source),
-      setFallbackColors: (enabled: boolean) => painted.push(String(enabled)),
       setDiagnostics: (diags: { message: string }[]) => painted.push(...diags.map((d) => d.message)),
     } as unknown as Parameters<NonNullable<EditorPlugin["attach"]>>[0]);
     assert.deepEqual(starts, []);
@@ -79,7 +79,7 @@ test("ADR 0101 I5: an attached standalone editor gains LSP features when its wor
     assert.deepEqual(starts, [root]);
     assert.ok(sent.some(({ method, params }) => method === "textDocument/didOpen" && JSON.stringify(params).includes(core.text())));
     emitDiagnostics(uriOf(path), [{ message: "diagnostic", range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } } }]);
-    assert.ok(painted.includes("st") && painted.includes("false") && painted.includes("diagnostic"));
+    assert.ok(painted.includes("st") && painted.includes("diagnostic"));
     assert.equal(await plugin.hover?.(2), "hovered");
     assert.equal((await plugin.complete?.(4, true))?.items[0].label, "candidate");
     assert.ok(plugin.keys?.some(({ id }) => id === "editor.format"));

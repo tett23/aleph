@@ -193,7 +193,7 @@ const current = async (ctx: Ctx, workspace: string, p: Planned) => {
 const apply = async (ctx: Ctx, workspace: string, p: Planned): Promise<"done" | "stale"> => {
   const open = p.edits.filter((e) => p.live.has(e.path));
   const closed = p.edits.filter((e) => !p.live.has(e.path));
-  if (open.some((e) => ctx.editors.get(e.path)?.edit?.view.composing())) throw new Error("日本語の変換を確定してから更新してください");
+  if (open.some((e) => ctx.editors.get(e.path)?.composing())) throw new Error("日本語の変換を確定してから更新してください");
   const documents = p.response.snapshot.documents
     .map(({ uri, text }) => ({ path: movePathOf(workspace, uri), text }))
     .filter((d) => !p.live.has(d.path));
@@ -202,10 +202,10 @@ const apply = async (ctx: Ctx, workspace: string, p: Planned): Promise<"done" | 
   ctx.moveLocked = (path) => locked.has(path) || !!was?.(path);
   try {
     const undo = await applyFileRenamePlans(open, {
-      read: async (path) => ctx.editors.get(path)?.edit?.core.text() ?? "",
+      read: async (path) => ctx.editors.get(path)?.text() ?? "",
       write: async (path, text, edit) => {
-        const editor = ctx.editors.get(path)?.edit;
-        if (!editor || editor.view.composing()) throw new Error(`開いている参照元を編集できません：${path}`);
+        const editor = ctx.editors.get(path);
+        if (!editor || editor.composing()) throw new Error(`開いている参照元を編集できません：${path}`);
         if (text === edit.after) editor.apply(edit.changes, "move-links");
         else editor.apply([{ from: 0, to: edit.after.length, insert: text }], "move-links");
       },

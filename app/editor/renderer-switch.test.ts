@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Editor } from "../ed/editor.ts";
+import type { Editor } from "./types.ts";
 import { createStore, type Doc, type State } from "../store.ts";
 import { switchRenderer } from "./renderer-switch.ts";
 

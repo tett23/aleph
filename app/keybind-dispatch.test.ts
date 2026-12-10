@@ -18,7 +18,6 @@ test("ADR 0073 I1, I3, I5: a visible suggestion consumes Ctrl+E once; the next p
         if (id === "editor.dismissCompletion") visible = false;
         return true;
       },
-      view: { focus: () => {} },
     };
     const ctx = {
       commands: [
@@ -27,7 +26,7 @@ test("ADR 0073 I1, I3, I5: a visible suggestion consumes Ctrl+E once; the next p
       ],
       config: { keyBindings: {}, leaderKey: "Mod-;", keySequenceTimeout: 1000 },
       store: { get: () => ({ open: [{ path: "/w/a.md" }], focus: 0 }) },
-      editors: new Map([["/w/a.md", { edit }]]),
+      editors: new Map([["/w/a.md", { completionVisible: edit.completionVisible, commands: edit, focus: () => {} }]]),
       refresh: () => {},
     };
     const ctrlE = () => ({ key: "e", code: "KeyE", ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, isComposing: false, keyCode: 0 });
@@ -75,7 +74,7 @@ test("ADR 0073 I6: a waiting sequence loses old candidates without gaining a new
       commands,
       config: { keyBindings: {}, leaderKey: "Mod-;", keySequenceTimeout: 1000 },
       store: { get: () => ({ open: [{ path: "/w/a.md" }], focus: 0 }) },
-      editors: new Map([["/w/a.md", { edit: { completionVisible: () => visible } }]]),
+      editors: new Map([["/w/a.md", { completionVisible: () => visible }]]),
       refresh: () => {},
     };
     const event = (key: string) => ({ key, code: `Key${key.toUpperCase()}`, ctrlKey: key === "j", metaKey: false, altKey: false, shiftKey: false, isComposing: false, keyCode: 0 });

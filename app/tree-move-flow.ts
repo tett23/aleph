@@ -43,7 +43,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
     }
     if (await api.exists(to)) throw new Error(`同じ名前の項目があります：${to}`);
     const save = allDocs(ctx.store.get()).filter((d) => withinMove(d.path, from));
-    if (save.some((d) => ctx.editors.get(d.path)?.edit?.view.composing()))
+    if (save.some((d) => ctx.editors.get(d.path)?.composing()))
       throw new Error("日本語の変換を確定してから移動してください");
     const dirty = (d: Doc) => (ctx.editors.get(d.path)?.text() ?? d.text) !== d.saved;
     const changed = save.filter(dirty).map((d) => d.path);
@@ -60,7 +60,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
       for (let attempt = 0; attempt < 3; attempt++) {
         const updated = allDocs(ctx.store.get()).filter((d) => withinMove(d.path, from) && dirty(d));
         if (updated.length) {
-          if (updated.some((d) => ctx.editors.get(d.path)?.edit?.view.composing()))
+          if (updated.some((d) => ctx.editors.get(d.path)?.composing()))
             throw new Error("日本語の変換を確定してから移動してください");
           const written = await ctx.save(updated.map((d) => d.path), { explicit: true });
           if (updated.some((d) => !written.has(d.path))) return false;
@@ -135,17 +135,17 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
 
           if (ctx.store.get().workspace !== workspace) return false;
           if (!stable() || !sameInventory(inventory, await collectInventory(workspace, await api.treeMoveInventory(workspace))) || !stable()) continue;
-          if ([...live.values()].some(({ edit }) => edit?.view.composing())) throw new Error("日本語の変換を確定してから移動してください");
+          if ([...live.values()].some(({ editor }) => editor?.composing())) throw new Error("日本語の変換を確定してから移動してください");
 
           const locked = new Set([...edits, ...disk.writes].map((edit) => edit.path));
           ctx.moveLocked = (path) => withinMove(path, from) || withinMove(path, to) || locked.has(path);
           try {
             const editedOpen = edits.filter((edit) => live.has(edit.path));
             const undoText = await applyFileRenamePlans(editedOpen, {
-              read: async (path) => ctx.editors.get(path)?.edit?.core.text() ?? allDocs(ctx.store.get()).find((d) => d.path === path)?.text ?? "",
+              read: async (path) => ctx.editors.get(path)?.text() ?? allDocs(ctx.store.get()).find((d) => d.path === path)?.text ?? "",
               write: async (path, text, edit) => {
-                const editor = ctx.editors.get(path)?.edit;
-                if (!editor || editor.view.composing()) throw new Error(`開いている参照元を編集できません：${path}`);
+                const editor = ctx.editors.get(path);
+                if (!editor || editor.composing()) throw new Error(`開いている参照元を編集できません：${path}`);
                 if (text === edit.after) editor.apply(edit.changes, "move-links");
                 else editor.apply([{ from: 0, to: edit.after.length, insert: text }], "move-links");
               },

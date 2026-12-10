@@ -32,7 +32,7 @@ const stableSelection = async (vertical: boolean, dark: boolean) => {
     grid: { chars: 12, lines: 20, vertical }, base: async () => false, onChange() {}, onSave() {},
   });
   try {
-    const { view, core } = editor.edit!;
+    const { view, core } = editor.textEditor;
     const scroller = view.root.querySelector<HTMLElement>(".ed-scroll")!;
     const lineAt = () => view.content.querySelector<HTMLElement>(".ed-line")!;
     editor.focus();
@@ -97,7 +97,7 @@ const virtualizedMatches = async (vertical: boolean) => {
   };
   const editor = createEditor(options);
   try {
-    const { view, core } = editor.edit!;
+    const { view, core } = editor.textEditor;
     const first = view.content.querySelector<HTMLElement>('.ed-line[data-line="1"]')!;
     editor.focus();
     selectByDOM(first, 0, 1);
@@ -137,7 +137,7 @@ const lineBreaksAndComposition = async () => {
     grid: { chars: 14, lines: 20, vertical: false }, base: async () => false, onChange() {}, onSave() {},
   });
   try {
-    const { view, core } = editor.edit!;
+    const { view, core } = editor.textEditor;
     editor.focus();
     const line = (n: number) => view.content.querySelector<HTMLElement>(`.ed-line[data-line="${n}"]`)!;
     const selection = document.getSelection()!;
@@ -175,8 +175,8 @@ const sharedScroller = async () => {
   const first = createEditor(options);
   const second = createEditor({ ...options, text: "猫 犬" });
   try {
-    const a = first.edit!.view;
-    const b = second.edit!.view;
+    const a = first.textEditor.view;
+    const b = second.textEditor.view;
     first.focus();
     await settle();
     const before = [host.scrollWidth, host.scrollHeight, host.scrollLeft, host.scrollTop, ...snapshot(b.root)];
@@ -196,7 +196,7 @@ const maximumMatches = async () => {
     grid: { chars: 14, lines: 20, vertical: false }, base: async () => false, onChange() {}, onSave() {},
   });
   try {
-    const { view, core } = editor.edit!;
+    const { view, core } = editor.textEditor;
     editor.focus();
     await settle();
     const line = view.content.querySelector<HTMLElement>(".ed-line")!;

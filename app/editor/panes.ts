@@ -9,7 +9,7 @@ import { addCommands } from "../commands.ts";
 import { notifyError } from "../ui/notices.ts";
 import { detachKind } from "../tab-window-model.ts";
 import type { Ctx } from "../ctx.ts";
-import type { Editor } from "../ed/editor.ts";
+import type { Editor } from "./types.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
 import { basename, rel, stem } from "../path.ts";

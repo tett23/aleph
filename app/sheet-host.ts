@@ -3,7 +3,7 @@
 // sends the changes made here, and takes the windows' texts in after a reload and before the main window closes.
 // No DOM and no Tauri here: the store, the sending, the loading, the saving and the clock are given.
 import type { At } from "./ctx.ts";
-import type { Diag } from "./ed/editor.ts";
+import type { Diag } from "./editor/types.ts";
 import type { Gen, LspAnswer, LspQuery, ToMain, ToWindow, WindowText } from "./sheet-messages.ts";
 import { WAIT_MS } from "./sheet-messages.ts";
 import { mainBeginRead, mainFinishRead, mainLocal, mainReceive, mainSync, type MainSync } from "./sheet-sync.ts";

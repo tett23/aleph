@@ -127,10 +127,10 @@ const replaceRun = async (ctx: Ctx, all: boolean, rerun: () => Promise<Found | s
   const touched = new Set<string>();
   // open sheets: in their editors, one change each (⌘Z undoes it at once)
   for (const d of open) {
-    const t = ctx.editors.get(d.path)?.edit;
+    const t = ctx.editors.get(d.path);
     if (!t || (only && !only[d.path])) continue;
-    const r = await api.replaceText({ ...args, text: t.core.text(), only: only ? only[d.path] : null });
-    const change = diffText(t.core.text(), r.text);
+    const r = await api.replaceText({ ...args, text: t.text(), only: only ? only[d.path] : null });
+    const change = diffText(t.text(), r.text);
     if (change) t.apply([change], "replace-all");
     replaced += r.replaced;
     skipped += r.skipped;

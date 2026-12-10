@@ -5,7 +5,7 @@
 import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import type { Diag } from "./ed/diag.ts";
-import type { TextEditor } from "./ed/editor.ts";
+import type { Editor } from "./editor/types.ts";
 import { esc } from "./esc.ts";
 import { basename, rel } from "./path.ts";
 import { sheetsOf } from "./quickopen.ts";
@@ -24,8 +24,8 @@ const texts = new Map<string, string>();
 /** Texts of other sheets read for headings (cleared when the tree is read again). */
 const others = new Map<string, string>();
 let sheets: Sheet[] = [];
-/** The regular editors of Markdown sheets, with their paths now: their dotted layers. */
-const editors = new Map<TextEditor, () => string>();
+/** The editors of Markdown sheets, with their paths now: their dotted layers. */
+const editors = new Map<Editor, () => string>();
 /** The checks of the Markdown sheets, in the regular and the Canvas editor (docs/adr/0231); made in mountWikilinks. */
 let checks: ReturnType<typeof createWikilinkChecks> | null = null;
 
@@ -44,7 +44,7 @@ const readText = async (ctx: Ctx, path: string) => {
 
 const reindex = (ctx: Ctx) => {
   index = buildIndex(texts, sheets, wsOf(ctx));
-  editors.forEach((path, t) => t.setLayer("link", analyse(ctx, path(), t.core.text()).missing));
+  editors.forEach((path, t) => t.setLayer("link", analyse(ctx, path(), t.text()).missing));
   checks?.markAll();
   const s = ctx.store.get();
   if (s.showRightSidebar && s.rightSidebarPanel === "links") ctx.refresh(["rightSidebar"]);
@@ -191,34 +191,34 @@ export const mountWikilinks = (ctx: Ctx) => {
   // ⌘-click in the Canvas editor opens the link's target (docs/adr/0231)
   ctx.canvasMetaPointer.push(({ path, kind, text, pos }) => kind === "md" && followLinkAt(text, pos, (l) => void follow(ctx, path, l)));
 
-  // the regular editor of a Markdown sheet: the dotted missing targets, ⌘-click, completion
+  // the editor of a Markdown sheet: the dotted missing targets, ⌘-click, completion
   ctx.editorPlugins.push((doc, c) => {
     if (doc.kind !== "md") return null;
-    let te: TextEditor | null = null;
-    const pathNow = () => [...c.editors.entries()].find(([, e]) => e.edit === te)?.[0] ?? doc.path;
+    let te: Editor | null = null;
+    const pathNow = () => [...c.editors.entries()].find(([, e]) => e === te)?.[0] ?? doc.path;
     return {
       attach: (t) => {
         te = t;
         editors.set(t, pathNow);
-        // ⌘-click on a link opens its target
+        // ⌘-click on a link opens its target; the Canvas editor takes it through ctx.canvasMetaPointer
         const onDown = (e: MouseEvent) => {
-          if (!e.metaKey || e.button !== 0) return;
-          const pos = t.view.posAtCoords(e.clientX, e.clientY);
+          if (!e.metaKey || e.button !== 0 || !t.contains(e.target as Node) || (e.target as Element).closest?.(".canvas-trial")) return;
+          const pos = t.at(e.clientX, e.clientY);
           if (pos === null) return;
-          if (!followLinkAt(t.core.text(), pos, (l) => void follow(c, pathNow(), l))) return;
+          if (!followLinkAt(t.text(), pos, (l) => void follow(c, pathNow(), l))) return;
           e.preventDefault();
           e.stopPropagation();
         };
-        t.view.content.addEventListener("mousedown", onDown, true);
-        queueMicrotask(() => editors.has(t) && t.setLayer("link", analyse(c, pathNow(), t.core.text()).missing));
+        document.addEventListener("mousedown", onDown, true);
+        queueMicrotask(() => editors.has(t) && t.setLayer("link", analyse(c, pathNow(), t.text()).missing));
         return () => {
-          t.view.content.removeEventListener("mousedown", onDown, true);
+          document.removeEventListener("mousedown", onDown, true);
           editors.delete(t);
         };
       },
       complete: async (pos) => {
         if (!te) return null;
-        const text = te.core.text();
+        const text = te.text();
         const from = pathNow();
         // the target's text, for its headings: read once and asked again on the next keystroke
         const r = completeAt(text, pos, sheets, (p) => textOf(c, p) ?? (void readText(c, p), ""), from, wsOf(c));
@@ -281,8 +281,8 @@ export const mountWikilinks = (ctx: Ctx) => {
     const plans = [...texts]
       .map(([path, text]) => {
         const at = path === from ? to : path;
-        const live = c.editors.get(at)?.edit;
-        const now = live ? live.core.text() : text;
+        const live = c.editors.get(at);
+        const now = live ? live.text() : text;
         return { path: at, live, now, edits: renameEdits(now, path, from, to, sheets, ws) };
       })
       .filter((p) => p.edits.length);

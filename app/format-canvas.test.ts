@@ -17,7 +17,7 @@ test("ADR 0145 I1: menu, palette and assigned key use the same Canvas format com
     const doc: Doc = { path: "/w/book/chapter.gm", workspace: "/w", project: "/w/book", kind: "gm",
       text: "[ruby あめ:雨]", saved: "[ruby あめ:雨]", grid: { chars: 40, lines: 16, vertical: false } };
     store.dispatch({ type: "open", docs: [doc] });
-    const ctx = { store, commands: [] as Command[], settings: [], editors: new Map([[doc.path, { edit: null, text: () => doc.text }]]),
+    const ctx = { store, commands: [] as Command[], settings: [], editors: new Map([[doc.path, { text: () => doc.text, focus() {}, completionVisible: () => false, commands: { hasCommand: () => false, command: () => false } }]]),
       config: { keyBindings: { "editor.format": ["Shift-Alt-g"] }, leaderKey: "Mod-;", keySequenceTimeout: 1000 },
       refresh() {} } as unknown as Ctx;
     mountCommands(ctx);
@@ -38,11 +38,10 @@ test("ADR 0145 I1: menu, palette and assigned key use the same Canvas format com
     const json: Doc = { ...doc, path: "/w/book/data.json", kind: "json", project: null };
     store.dispatch({ type: "open", docs: [json] });
     const legacy: string[] = [];
-    ctx.editors.set(json.path, { edit: {
-      hasCommand: (id: string) => id === "editor.format",
-      command: (id: string) => { legacy.push(id); return true; },
-      view: { focus: () => legacy.push("focus") },
-    } } as never);
+    ctx.editors.set(json.path, {
+      commands: { hasCommand: (id: string) => id === "editor.format", command: (id: string) => { legacy.push(id); return true; } },
+      focus: () => legacy.push("focus"),
+    } as never);
     assert.equal(command.when(store.get()), true);
     command.run(ctx);
     assert.deepEqual(legacy, ["focus", "editor.format"]);
@@ -86,12 +85,11 @@ test("ADR 0145 I2: one Canvas edit applies a current LSP reply; a changed revisi
     let revision = 1;
     let composing = false;
     const applied: unknown[][] = [];
-    const editor = { edit: null, text: () => text, revision: () => revision, composing: () => composing,
-      applySymbolChanges: (changes: unknown[]) => {
+    const editor = { text: () => text, revision: () => revision, composing: () => composing,
+      apply: (changes: unknown[]) => {
         applied.push(changes);
         text = applyChanges(text, changes);
         revision++;
-        return true;
       },
     };
     const ctx = { store, editors: new Map([[doc.path, editor]]), editorPlugins: [], onRename: [], status: [], settings: [],

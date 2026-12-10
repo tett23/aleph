@@ -132,14 +132,14 @@ export const openCommandPalette = (ctx: Ctx, initial = "", opts: { alt?: boolean
 
 const focusedEdit = (ctx: Ctx) => {
   const d = focused(ctx.store.get());
-  return (d && ctx.editors.get(d.path)?.edit) || null;
+  return (d && ctx.editors.get(d.path)) || null;
 };
 
 /** The focused sheet's editor with its editing commands: the text editor's or the Canvas editor's (docs/adr/0182). */
 const focusedCommands = (ctx: Ctx) => {
   const d = focused(ctx.store.get());
   const editor = d && ctx.editors.get(d.path);
-  return editor && editor.commands ? { editor, commands: editor.commands } : null;
+  return editor ? { editor, commands: editor.commands } : null;
 };
 
 /** An editor command: run in the focused sheet's editor, which takes the focus back first. */
@@ -202,10 +202,8 @@ export const mountCommands = (ctx: Ctx) => {
       const d = focused(c.store.get());
       if (t?.commands.command("file.save")) return;
       if (!d) return;
-      // the Canvas editor has no ⌘S of its own: a project's gm and emet are formatted as in the text editor (docs/adr/0230)
-      const editor = c.editors.get(d.path);
-      if (editor && !editor.edit) saveFromCanvas(c, d.path);
-      else void c.save([d.path], { explicit: true });
+      // a project's gm and emet are formatted as the setting says, then saved (docs/adr/0230, docs/adr/0236)
+      saveFromCanvas(c, d.path);
     },
   });
 
@@ -303,16 +301,16 @@ export const mountCommands = (ctx: Ctx) => {
       const doc = focused(s);
       if (!doc) return false;
       const editor = ctx.editors.get(doc.path);
-      return !!editor?.edit?.hasCommand("editor.format") || (!!doc.project && ["gm", "emet"].includes(doc.kind) && !!editor && !editor.edit);
+      return !!editor?.commands.hasCommand("editor.format") || (!!doc.project && ["gm", "emet"].includes(doc.kind) && !!editor);
     },
     run: (c) => {
       const doc = focused(c.store.get());
       if (!doc) return;
       const editor = c.editors.get(doc.path);
-      if (editor?.edit?.hasCommand("editor.format")) {
-        editor.edit.view.focus();
-        editor.edit.command("editor.format");
-      } else if (editor && !editor.edit && doc.project && ["gm", "emet"].includes(doc.kind)) void formatNow(c, doc);
+      if (editor?.commands.hasCommand("editor.format")) {
+        editor.focus();
+        editor.commands.command("editor.format");
+      } else if (editor && doc.project && ["gm", "emet"].includes(doc.kind)) void formatNow(c, doc);
     },
   });
   add({

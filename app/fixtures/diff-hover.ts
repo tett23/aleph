@@ -1,4 +1,4 @@
-import { createEditor, type Editor } from "../ed/editor.ts";
+import { createEditor, type RegularEditor as Editor } from "../ed/editor.ts";
 import type { GutterSnapshot } from "../difftab/snapshot.ts";
 import { activeSnapshot, drawSnapshot } from "../difftab/snapshot-view.ts";
 import { createStore } from "../store.ts";
@@ -149,11 +149,11 @@ const run = async () => {
   let editor: Editor = make(false, async () => before);
   await afterFrames(2);
   editor.focus();
-  editor.edit!.core.select({ anchor: 0, head: 1 }, true);
-  editor.edit!.view.syncSelection();
-  const selection = JSON.stringify(editor.edit!.core.sel());
+  editor.textEditor.core.select({ anchor: 0, head: 1 }, true);
+  editor.textEditor.view.syncSelection();
+  const selection = JSON.stringify(editor.textEditor.core.sel());
   const row = marker().closest(".ed-line")!.getBoundingClientRect().toJSON();
-  editor.edit!.setDiagnostics([{ from: 0, to: 1, severity: "warning", message: "診断の確認" }]);
+  editor.textEditor.setDiagnostics([{ from: 0, to: 1, severity: "warning", message: "診断の確認" }]);
   const diag = host.querySelector(".dg-slot:has(.dg)")!;
   fire(diag, "mousemove");
   tick(300);
@@ -190,17 +190,17 @@ const run = async () => {
   check("ADR 0104 I2, I8: internal scrolling and dwelling retain the hover", popup() === original && scroller.scrollTop === scrollTop);
   check("ADR 0104 I5: fixture text remains text", !original.querySelector("script"));
   check("ADR 0104 I4: layout and selection preserved", JSON.stringify(row) === JSON.stringify(marker().closest(".ed-line")!.getBoundingClientRect().toJSON()) &&
-    JSON.stringify(editor.edit!.core.sel()) === selection);
+    JSON.stringify(editor.textEditor.core.sel()) === selection);
   check("ADR 0104 A3: details is underlined", getComputedStyle(details).textDecorationLine === "underline");
   fire(details, "mousedown");
   fire(details, "click");
   check("ADR 0104 I1, I4, A3: details opens the unsaved comparison without touching selection or save", opened?.base === before && opened?.text === after &&
-    popup() === null && saves === 0 && JSON.stringify(editor.edit!.core.sel()) === selection);
+    popup() === null && saves === 0 && JSON.stringify(editor.textEditor.core.sel()) === selection);
   opened = undefined;
   fire(marker(), "mousedown");
   fire(marker(), "click");
   check("ADR 0104 I1, I4, A3: clicking the marker opens the same unsaved comparison", (opened as GutterSnapshot | undefined)?.text === after && saves === 0 &&
-    JSON.stringify(editor.edit!.core.sel()) === selection);
+    JSON.stringify(editor.textEditor.core.sel()) === selection);
 
   fire(marker(), "mousemove");
   escape();

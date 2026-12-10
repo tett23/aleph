@@ -261,7 +261,7 @@ export const startSheetWindow = async (token: string) => {
       if (x.kind === "pdf") drawPdf(pane, path, x.project ?? dirname(path), x.dpi ?? 0, (error) => say(String(error)));
       else void renderImage(pane, path);
     },
-    diagnostics: (path, list) => shownOf(path)?.editor?.edit?.setDiagnostics(list),
+    diagnostics: (path, list) => shownOf(path)?.editor?.setDiagnostics(list),
     front: (path) => {
       const x = shownOf(path);
       if (!x) return;
@@ -286,12 +286,8 @@ export const startSheetWindow = async (token: string) => {
 
   /** A change from the main window put in an editor as one step of its own, the caret moved along. */
   const applyTo = (editor: Editor | null, change: Change) => {
-    const t = editor?.edit;
-    if (!t || !change.length) return;
-    t.core.select(t.core.sel(), true);
-    t.core.apply(change, "external");
-    t.core.select(t.core.sel(), true);
-    t.view.syncSelection();
+    if (!editor || !change.length) return;
+    editor.apply(change, "external");
   };
 
   // a change from the main window waits while the writer composes text with the IME

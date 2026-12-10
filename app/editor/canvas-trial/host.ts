@@ -16,11 +16,12 @@ import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
-import type { Editor } from "../../ed/editor.ts";
+import type { Editor, TextChange } from "../types.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
 import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
+import { applyOnce, oneEdit } from "./apply-changes.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac } from "../../ed/keys.ts";
 import { createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
@@ -118,6 +119,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let deferredFocus = false;
   let pendingCaret: number | undefined;
   let timer = 0;
+  // the text's version, one more at each change (docs/adr/0236)
+  let revision = 0;
   let semantic: TokenRange[] | undefined;
   const updateSemantic = () => {
     // Keep the carried tokens until the server's tokens for this text arrive (docs/adr/0183).
@@ -456,6 +459,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   function changed(next: string) {
     if (next === text) return;
+    revision++;
     diagnosticPopup.close();
     diffPopup.close();
     closeKeyHover();
@@ -476,8 +480,43 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     timer = window.setTimeout(() => { void editor.refreshMarks(); updateLint(); }, 400);
   }
 
+  /** The changes as one edit of the engine, so that one undo takes back all of them (docs/adr/0236 I2). */
+  function applyChangesOnce(changes: TextChange[]) {
+    if (mounted) return applyOnce(mounted, changes);
+    // before the engine is loaded: the text it will open with
+    const edit = oneEdit(text, changes);
+    if (edit) handlers.onChange(text.slice(0, edit.from) + edit.insert + text.slice(edit.to));
+  }
+
+  const handlers = canvasSaveHandlers(ctx, doc.path, changed);
   const editor: Editor = {
-    edit: null,
+    range: () => {
+      const selection = mounted?.selection() ?? { anchor: pendingCaret ?? 0, head: pendingCaret ?? 0 };
+      return { from: Math.min(selection.anchor, selection.head), to: Math.max(selection.anchor, selection.head) };
+    },
+    apply: (changes) => applyChangesOnce(changes),
+    completionVisible: () => false,
+    contains: (node) => !!node && (root === node || root.contains(node)),
+    setLayer: () => {},
+    setDiagnostics: (list, source = "default") => { if (!signal.aborted) checks.set(list, source); },
+    at(x, y) {
+      if (!mounted) return null;
+      const bounds = canvas.getBoundingClientRect();
+      if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+      return mounted.hitTest(x - bounds.left + scroller.scrollLeft, y - bounds.top + scroller.scrollTop).offset;
+    },
+    lineEndBar(line) {
+      if (!mounted) return null;
+      const row = documentText.line(Math.max(1, Math.min(line, documentText.lines)));
+      const point = mounted.pointAt(row.to);
+      if (!point) return null;
+      const bounds = canvas.getBoundingClientRect();
+      const step = typography().lineStep;
+      const x = bounds.left + point.x - scroller.scrollLeft;
+      const y = bounds.top + point.y - scroller.scrollTop;
+      return vertical ? { left: x - step / 2 - 1, top: bounds.top, width: 2, height: bounds.height }
+        : { left: bounds.left, top: y + step / 2, width: bounds.width, height: 2 };
+    },
     commands: {
       hasCommand: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id),
       command: (id) => (isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id)),
@@ -501,7 +540,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       undo: () => void mounted?.undo(),
       focus: () => editor.focus(),
     },
-    revision: () => mounted?.revision(),
+    revision: () => revision,
     diagnostics: () => editorDiagnostics(documentText, checks.all()),
     selection() {
       if (!mounted) return null;
@@ -632,7 +671,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         const line = documentText.lineAt(at);
         return symbolHoverAt(ctx, doc.path, text, { line: line.number - 1, character: at - line.from });
       },
-      ...canvasSaveHandlers(ctx, doc.path, changed),
+      ...handlers,
       onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); keyContextChanged(ctx, true); },
       onCaret(offset) {
         const line = documentText.lineAt(offset);

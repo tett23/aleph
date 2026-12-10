@@ -51,11 +51,14 @@ const store = createStore({
   panes: [{ active: 0, tabs: [{ id: 1, open: docs, focus: 0, plot: null, preview: false, diff: false }] }],
 });
 const insertions: string[] = [];
-const editors = new Map(docs.map(({ path, text }, i) => [path, { edit: {
-  core: { text: () => text, doc: () => ({ length: text.length, lineAt: () => ({ number: 1 }) }) },
-  view: { root: [chapter, markdown, loose][i], posAtCoords: () => 1, lineEndBar: () => ({ left: 350, top: 54, width: 100, height: 2 }) },
+// the members of the editor that the drop reads and changes (docs/adr/0236)
+const editors = new Map(docs.map(({ path, text }, i) => [path, {
+  text: () => text,
+  contains: (node: Node | null) => !!node && [chapter, markdown, loose][i].contains(node),
+  at: () => 1,
+  lineEndBar: () => ({ left: 350, top: 54, width: 100, height: 2 }),
   apply: ([change]: { insert: string }[]) => insertions.push(change.insert),
-} }]));
+}]));
 const notifications: string[] = [];
 const moves: [string, string][] = [];
 const native: string[][] = [];

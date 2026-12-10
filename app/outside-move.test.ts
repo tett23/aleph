@@ -167,15 +167,12 @@ test("ADR 0108 I5, I7: the references change only after 更新する, and the co
 test("ADR 0108 I6: a failed write puts back the edits of the open sheets and says what is left", async () => {
   const w = world([doc("/w/p/open.gm", "![](img/a.png)")], { "/w/p/sub/a.png": "png", "/w/p/open.gm": "![](img/a.png)", "/w/p/closed.gm": "![](img/a.png)" }, { writeError: "書けません：/w/p/closed.gm" });
   let text = "![](img/a.png)";
-  const identity = {};
   w.ctx.editors.set("/w/p/open.gm", {
     text: () => text,
-    edit: {
-      core: { text: () => text, doc: () => identity },
-      view: { composing: () => false },
-      apply: (changes: { from: number; to: number; insert: string }[]) => {
-        for (const c of [...changes].sort((a, b) => b.from - a.from)) text = text.slice(0, c.from) + c.insert + text.slice(c.to);
-      },
+    revision: () => 0,
+    composing: () => false,
+    apply: (changes: { from: number; to: number; insert: string }[]) => {
+      for (const c of [...changes].sort((a, b) => b.from - a.from)) text = text.slice(0, c.from) + c.insert + text.slice(c.to);
     },
   } as never);
   await (await followBatch(w.ctx, w.deps, [{ from: "/w/p/img/a.png", to: "/w/p/sub/a.png" }])).offers;

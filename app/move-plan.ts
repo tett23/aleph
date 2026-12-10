@@ -34,8 +34,10 @@ export const collectInventory = async (workspace: string, tree: TreeMoveInventor
 export const liveDocuments = (ctx: Ctx, workspace: string) => new Map(allDocs(ctx.store.get())
   .filter((doc) => doc.path.startsWith(workspace + "/") && TEXT_KINDS.includes(doc.kind))
   .map((doc, i) => {
-    const edit = ctx.editors.get(doc.path)?.edit;
-    return [doc.path, { doc, edit, identity: edit?.core.doc(), text: edit?.core.text() ?? doc.text, version: i + 1 }] as const;
+    const editor = ctx.editors.get(doc.path);
+    // the editor and its text's version: the same text object of the regular editor before (docs/adr/0236)
+    const identity = editor ? `${editor.revision()}` : undefined;
+    return [doc.path, { doc, editor, identity, text: editor?.text() ?? doc.text, version: i + 1 }] as const;
   }));
 
 export const allowedEdits = (workspace: string, response: MoveResponse) => {

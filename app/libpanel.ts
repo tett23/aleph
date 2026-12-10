@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { adopt } from "./config.ts";
+import { textOf } from "./ed/text.ts";
 import type { Ctx } from "./ctx.ts";
 import { copyWithProgress, dropClientPoint, dropTarget, type Hit, type Progress } from "./dropin.ts";
 import { esc } from "./esc.ts";
@@ -162,14 +163,14 @@ const copyInto = async (dir: string, paths: string[]) => {
 
 const dropOnEditor = async (ctx: Ctx, path: string, paths: string[], x: number, y: number) => {
   const d = allDocs(ctx.store.get()).find((o) => o.path === path);
-  const t = ctx.editors.get(path)?.edit;
+  const t = ctx.editors.get(path);
   if (!d?.project || !t) return;
   const images = paths.filter((p) => FIGURE_KINDS.test(p));
   if (!images.length) return ctx.toast("落とせるのは PNG、JPEG、SVG、PDF の画像です");
   const copied = await copyInto(`${d.project}/images`, images);
-  const pos = t.view.posAtCoords(x, y) ?? t.core.sel().head;
-  const line = t.core.doc().lineAt(pos).number;
-  const { at, insert } = figureInsert(t.core.text(), line, copied.map((p) => rel(d.project!, p)));
+  const pos = t.at(x, y);
+  const line = pos === null ? (t.caret?.().line ?? 1) : textOf(t.text()).lineAt(pos).number;
+  const { at, insert } = figureInsert(t.text(), line, copied.map((p) => rel(d.project!, p)));
   t.apply([{ from: at, insert }], "input.drop");
   ctx.toast(`images/ にコピーし、@figure を差し込みました`);
   await reloadTree(ctx);
@@ -252,11 +253,8 @@ const mountDrops = (ctx: Ctx) => {
     right?.classList.remove("drop-over");
     if (overLibrary(el)) return dropIntoLibrary(ctx, p.paths);
     // the editor of a .gm: images become figures
-    const editor = el?.closest<HTMLElement>(".ed");
-    if (editor) {
-      const path = [...ctx.editors.entries()].find(([, ed]) => ed.edit?.view.root === editor)?.[0];
-      if (path?.endsWith(".gm")) return dropOnEditor(ctx, path, p.paths, x, y);
-    }
+    const path = el ? [...ctx.editors.entries()].find(([, ed]) => ed.contains(el))?.[0] : undefined;
+    if (path?.endsWith(".gm")) return dropOnEditor(ctx, path, p.paths, x, y);
     // a folder of the tree, the folder of a file, or the workspace (docs/adr/0078)
     const dir = dropTarget(treeHit(el), ctx.store.get().workspace);
     if (dir) await dropIntoTree(ctx, dir, p.paths);
