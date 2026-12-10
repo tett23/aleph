@@ -18,6 +18,7 @@ import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-r
 import { wrapWidth } from "../sizing.ts";
 import { DEFAULT_COMPOSITION, type Composition } from "../../composition.ts";
 import { compositionOptions, createCompositionSetting } from "./composition-setting.ts";
+import type { EditKind } from "./completion.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
@@ -101,6 +102,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     describeLine?(offset: number): { line: number; text: string };
     /** After a composition ended and its text went in (docs/adr/0232 I3). */
     onCompositionEnd?(): void;
+    /** After the text changed, with how: typed, deleted, or another change (the completion, docs/adr/0236). */
+    onEdit?(kind: EditKind): void;
+    /** After the textarea lost the focus. */
+    onBlur?(): void;
   }) {
   const canvas = container.querySelector("canvas")!;
   const input = container.querySelector("textarea")!;
@@ -478,7 +483,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }
 
   /** Runs an operation of the core; `reveal` brings the caret into view when the writer changed the text (docs/adr/0183). */
-  function apply(op: string, fields: Record<string, unknown> = {}, reveal = false) {
+  function apply(op: string, fields: Record<string, unknown> = {}, reveal = false, kind: EditKind = "other") {
     const oldRevision = state.revision;
     state = { ...state, ...core.request<StateReply>(op, fields) };
     if (state.revision !== oldRevision) {
@@ -487,6 +492,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       preferredInline = null;
       updateMetrics();
       callbacks.onChange(state.text);
+      callbacks.onEdit?.(kind);
     }
     const drawn = paint();
     if (!reveal || state.revision === oldRevision) return drawn;
@@ -626,10 +632,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     }
     if (action.kind === "move") return moveCaret(action.move);
     const head = state.selection.head;
-    if (action.kind === "engine") apply(action.op, action.fields, action.op === "undo" || action.op === "redo");
+    const deleting = ["backspace", "delete_forward", "delete_to_line_end"].includes(action.kind === "engine" ? action.op : "");
+    if (action.kind === "engine") apply(action.op, action.fields, action.op === "undo" || action.op === "redo", deleting ? "delete" : "other");
     else {
       const at = action.to === "word" ? wordMove(state.text, head, false, words) : displayLineStart(head);
-      apply("delete_back_to", { at });
+      apply("delete_back_to", { at }, false, "delete");
     }
     affinity = null;
     preferredInline = null;
@@ -701,7 +708,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     callbacks.onFocus();
     schedulePaint();
   }, { signal });
-  input.addEventListener("blur", schedulePaint, { signal });
+  input.addEventListener("blur", () => { callbacks.onBlur?.(); schedulePaint(); }, { signal });
 
   let hover: HTMLElement | undefined;
   let hoverTimer = 0;
@@ -825,7 +832,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     composingRow = null;
     inline = null;
     committedText = event.data;
-    apply("end_composition", { text: event.data }, true);
+    apply("end_composition", { text: event.data }, true, "type");
     if (queuedText !== null) setText(queuedText);
     compositionSetting.flush();
     if (pendingFontRefresh) refreshStyledFont();
@@ -857,15 +864,18 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     }
     committedText = null;
     if (native.isComposing) return;
+    // typing and deleting ask the completion again; a paste or a drop does not (docs/adr/0236)
+    const kind: EditKind = native.inputType.startsWith("delete") ? "delete"
+      : native.inputType === "insertText" || native.inputType === "insertCompositionText" ? "type" : "other";
     if (!mirrored) {
       const text = native.data ?? input.value;
-      if (text) apply("insert", { text }, true);
-      else if (native.inputType === "deleteContentBackward") apply("backspace", {}, true);
+      if (text) apply("insert", { text }, true, kind);
+      else if (native.inputType === "deleteContentBackward") apply("backspace", {}, true, "delete");
       else if (native.inputType === "deleteContentForward") {
         const { anchor, head } = state.selection;
         const from = Math.min(anchor, head);
         const to = anchor === head ? core.request<number>("step_character", { at: head, forward: true }) : Math.max(anchor, head);
-        apply("external_edit", { from, to, text: "", revision: state.revision }, true);
+        apply("external_edit", { from, to, text: "", revision: state.revision }, true, "delete");
       } else paint();
       return;
     }
@@ -873,12 +883,12 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     if (!edit) return;
     const selected = state.selection;
     if (Math.min(selected.anchor, selected.head) < mirrored.from || Math.max(selected.anchor, selected.head) > mirrored.to) {
-      apply("insert", { text: edit.insert }, true);
+      apply("insert", { text: edit.insert }, true, kind);
     } else if (state.text.slice(edit.from, edit.to) === edit.insert) {
       const offset = edit.from + edit.insert.length;
       select(offset, offset);
     } else {
-      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision }, true);
+      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision }, true, kind);
     }
   }, { signal });
   // ⌘C and ⌘X: the whole selection, not the one line the textarea holds (docs/adr/0182)
@@ -923,7 +933,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       callbacks.onSave();
     } else if (event.key === "Backspace") {
       event.preventDefault();
-      apply("backspace", {}, true);
+      apply("backspace", {}, true, "delete");
     }
   }, { signal });
 

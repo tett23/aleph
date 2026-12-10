@@ -25,7 +25,8 @@ import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.t
 import { applyOnce, oneEdit } from "./apply-changes.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac, matchKey } from "../../ed/keys.ts";
-import { createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
+import { createCompletionList, createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
+import { createCompletion } from "./completion.ts";
 import { nearest } from "../../ed/search.ts";
 import { strokeOf } from "../../keymap.ts";
 import { CANVAS_COMMANDS, extendingMotion } from "./editing-keys.ts";
@@ -49,6 +50,9 @@ import { compositionWaits, insertOnce, type PasteTarget } from "./paste-image.ts
 import { canvasEditorMarkup, loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
 const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
 import "./trial.css";
+
+/** The completion's commands, which the Canvas editor runs itself (docs/adr/0236). */
+const COMPLETION_COMMANDS = ["editor.complete", "editor.dismissCompletion"];
 
 const probeTrial = import.meta.env.DEV && import.meta.env.VITE_ALEPH_CANVAS_TRIAL === "1";
 let codeBlockFontLoad: Promise<boolean> | null = null;
@@ -461,6 +465,31 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     return !!id && mounted.command(id, true);
   }
 
+  // ---- the completion of the plugins (docs/adr/0236) ----
+
+  const completing = plugins.find(plugin => plugin.complete);
+  const completion = createCompletion({
+    text: () => mounted?.text() ?? text,
+    selection: () => mounted?.selection() ?? { anchor: 0, head: 0 },
+    revision: () => revision,
+    composing: () => mounted?.composing() ?? false,
+    complete: completing?.complete ? (pos, explicit) => completing.complete!(pos, explicit) : null,
+    wait: (ms, run) => {
+      const id = window.setTimeout(run, ms);
+      return () => clearTimeout(id);
+    },
+    show: (_at, items, pick) => {
+      const rect = mounted?.caretRect() ?? canvas.getBoundingClientRect();
+      return createCompletionList(rect, vertical, items, pick);
+    },
+    replace: (from, to, insert) => {
+      if (!mounted || mounted.composing()) return;
+      mounted.focus();
+      mounted.applyEdit({ from, to, insert }, mounted.revision(), true);
+    },
+    visibilityChanged: () => keyContextChanged(ctx),
+  });
+
   function changed(next: string) {
     if (next === text) return;
     revision++;
@@ -499,7 +528,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       return { from: Math.min(selection.anchor, selection.head), to: Math.max(selection.anchor, selection.head) };
     },
     apply: (changes) => applyChangesOnce(changes),
-    completionVisible: () => false,
+    completionVisible: () => completion.visible(),
     contains: (node) => !!node && (root === node || root.contains(node)),
     setLayer: (name, ranges) => {
       if (name !== "link") return;
@@ -527,8 +556,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     },
     // the plugins' commands first (the LSP's ⌘S formats before saving), then the editor's own (docs/adr/0236)
     commands: canvasCommands(plugins, {
-      has: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id),
-      run: (id) => (isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id)),
+      has: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id) || COMPLETION_COMMANDS.includes(id),
+      run: (id) => {
+        if (id === "editor.complete") return !!mounted && !mounted.composing() && (completion.request(true), true);
+        if (id === "editor.dismissCompletion") return completion.visible() && !mounted?.composing() && (completion.close(), true);
+        return isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id);
+      },
     }),
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
@@ -600,6 +633,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setScreenReader: () => void mounted?.refreshScreenReader(),
     setVertical(on) { diagnosticPopup.close(); diffPopup.close(); closeKeyHover(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
+      completion.close();
       detachPlugins.forEach(detach => detach());
       stopChecks();
       stopLspDiagnostics();
@@ -685,11 +719,16 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       onHover: (_text, at) => root.closest("[hidden]") ? Promise.resolve(null) : joinHovers(plugins, at),
       ...handlers,
       onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); keyContextChanged(ctx, true); },
+      onEdit: kind => completion.afterEdit(kind),
+      onBlur: () => completion.close(),
       onCaret(offset) {
+        completion.afterSelection();
         const line = documentText.lineAt(offset);
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
       },
       onKey: event => {
+        // the completion list takes ↑ ↓ Enter Tab first (docs/adr/0236)
+        if (completion.key(event)) return true;
         if (dispatchKey(ctx, event, true)) return true;
         // a plugin's key without a command id, before the editor's own (docs/adr/0236)
         if (plugins.some(plugin => plugin.keys?.some(key => !key.id && matchKey(key.key, event) && key.run()))) return true;

@@ -4,6 +4,8 @@
 import engine from "../editor/canvas-trial/engine.wasm?url&inline";
 import { canvasEditorMarkup, loadCore, mountCanvasEditor } from "../editor/canvas-trial/view.ts";
 import { applyOnce } from "../editor/canvas-trial/apply-changes.ts";
+import { createCompletion } from "../editor/canvas-trial/completion.ts";
+import { createCompletionList } from "../ed/panels.ts";
 import "../editor/canvas-trial/trial.css";
 
 type Bridge = { report: { postMessage: (message: string) => void } };
@@ -25,14 +27,24 @@ try {
   const core = await loadCore(binary);
   const family = getComputedStyle(root).getPropertyValue("--body").trim() || "serif";
   let changed: string | null = null;
+  // the completion wired as the Canvas editor's host wires it, with a plugin that offers two words
+  const completion = createCompletion({
+    text: () => view.text(), selection: () => view.selection(), revision: () => view.revision(), composing: () => view.composing(),
+    complete: async (pos) => ({ from: Math.max(0, view.text().lastIndexOf(" ", pos - 1) + 1), items: [{ label: "apple", apply: "apple" }, { label: "apricot", apply: "apricot" }] }),
+    wait: (ms, run) => { const id = setTimeout(run, ms); return () => clearTimeout(id); },
+    show: (_at, items, pick) => createCompletionList(view.caretRect()!, false, items, pick),
+    replace: (from, to, insert) => view.applyEdit({ from, to, insert }, view.revision(), true),
+    visibilityChanged: () => {},
+  });
   const view = mountCanvasEditor(root, core, "", { fontSize: 16, lineStep: 28, chars: 40, family }, { vertical: false }, {
     onChange: (text) => { changed = text; },
     onContextMenu: () => {},
     onHover: () => Promise.resolve(null),
     onFocus: () => {},
-    onCaret: () => {},
     onSave: () => {},
-    onKey: () => false,
+    onKey: (event) => completion.key(event),
+    onEdit: (kind) => completion.afterEdit(kind),
+    onCaret: () => completion.afterSelection(),
     paintDecorations: () => {},
     glyphStyle: () => ({}),
   });
@@ -74,6 +86,29 @@ try {
   await frames();
   check("ADR 0236 I3: after the composition, text() has the composed text and is the last text given to onChange",
     !view.composing() && view.text().includes("仮名") && view.text() === changed, { text: view.text(), changed });
+
+  // I4, I5: the list at the caret, the keys to the list first, the pick put in
+  view.setText("");
+  await frames();
+  view.focus();
+  document.execCommand("insertText", false, "a");
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const list = document.querySelector<HTMLElement>(".ed-complete");
+  const caret = view.caretRect()!;
+  const box = list?.getBoundingClientRect();
+  check("ADR 0236 I5: typing shows the list after the delay, below the caret", completion.visible() && !!box && Math.abs(box.left - caret.left) < 40 && box.top >= caret.top,
+    { visible: completion.visible(), box: box?.toJSON(), caret: caret.toJSON() });
+  const press = (key: string, init: KeyboardEventInit = {}) => input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
+  press("ArrowDown");
+  const marked = [...list!.querySelectorAll("li")].findIndex(li => li.hasAttribute("aria-selected"));
+  check("ADR 0236 I5: ↓ moves the list's choice and not the caret", marked === 1 && view.selection().head === 1, { marked, selection: view.selection() });
+  press("Enter");
+  await frames();
+  check("ADR 0236 I4: Enter puts in the chosen candidate from `from` and the caret after it",
+    view.text() === "apricot" && view.selection().head === 7 && !completion.visible() && !document.querySelector(".ed-complete"),
+    { text: view.text(), selection: view.selection() });
+  view.command("editor.undo");
+  check("ADR 0236 I4: one undo takes the pick back", view.text() === "a", view.text());
 
   view.destroy();
   result.textContent = JSON.stringify({ ok: true, cases });
