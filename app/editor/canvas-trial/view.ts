@@ -626,7 +626,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     }
     if (action.kind === "move") return moveCaret(action.move);
     const head = state.selection.head;
-    if (action.kind === "engine") apply(action.op, action.fields);
+    if (action.kind === "engine") apply(action.op, action.fields, action.op === "undo" || action.op === "redo");
     else {
       const at = action.to === "word" ? wordMove(state.text, head, false, words) : displayLineStart(head);
       apply("delete_back_to", { at });
@@ -924,9 +924,6 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     } else if (event.key === "Backspace") {
       event.preventDefault();
       apply("backspace", {}, true);
-    } else if (event.metaKey && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      apply(event.shiftKey ? "redo" : "undo", {}, true);
     }
   }, { signal });
 

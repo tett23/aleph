@@ -106,3 +106,16 @@ test("ADR 0182 I4: すべて置換 is one edit over the matches", () => {
   assert.equal(text.slice(0, edit!.from) + edit!.insert + text.slice(edit!.to), "<1> b <2>");
   assert.equal(replaceAllEdit(text, [], query), null);
 });
+
+test("ADR 0236 I2: editor.undo and editor.redo are the engine's undo and redo, and do nothing while composing", () => {
+  assert.ok(CANVAS_COMMANDS.includes("editor.undo"));
+  assert.ok(CANVAS_COMMANDS.includes("editor.redo"));
+  assert.deepEqual(editingAction("editor.undo", { extend: false, composing: false }), { kind: "engine", op: "undo" });
+  assert.deepEqual(editingAction("editor.redo", { extend: false, composing: false }), { kind: "engine", op: "redo" });
+  assert.equal(editingAction("editor.undo", { extend: false, composing: true }), null);
+});
+
+test("ADR 0236 I2: the view takes ⌘Z and ⇧⌘Z through the commands, not in its key handler", () => {
+  const view = readFileSync(new URL("./view.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(view, /apply\(event\.shiftKey \? "redo" : "undo"/);
+});

@@ -11,6 +11,7 @@ export const CANVAS_COMMANDS = [
   "editor.moveForward", "editor.moveBackward", "editor.moveDown", "editor.moveUp",
   "editor.deleteForward", "editor.deleteBackward", "editor.deleteToLineEnd",
   "editor.deleteWordBackward", "editor.deleteToDisplayLineStart",
+  "editor.undo", "editor.redo",
 ] as const;
 
 /** The moves that ⇧ turns into extending the selection. */
@@ -48,6 +49,9 @@ export function editingAction(id: string, { extend, composing }: { extend: boole
     case "editor.deleteToLineEnd": return { kind: "engine", op: "delete_to_line_end" };
     case "editor.deleteWordBackward": return { kind: "deleteBackTo", to: "word" };
     case "editor.deleteToDisplayLineStart": return { kind: "deleteBackTo", to: "displayLineStart" };
+    // ⌘Z and ⇧⌘Z reach the engine through these, as the palette and the notices do (docs/adr/0236)
+    case "editor.undo": return { kind: "engine", op: "undo" };
+    case "editor.redo": return { kind: "engine", op: "redo" };
     default: return null;
   }
 }
