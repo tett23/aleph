@@ -42,3 +42,11 @@ export const applyOnce = (view: ApplyTarget, changes: readonly TextChange[]) => 
   view.applyEdit(edit, view.revision());
   view.select(movedBy(edit, before.anchor), movedBy(edit, before.head));
 };
+
+/** Where an offset goes after changes that do not overlap: an insert at it goes before it, a removal around it takes it to its start. */
+export const mapThrough = (changes: readonly { from: number; to: number; insert: string }[], at: number) =>
+  changes.reduce((moved, change) => {
+    if (at < change.from) return moved;
+    if (at <= change.to && change.from < change.to) return moved - (at - change.from);
+    return moved + change.insert.length - (change.to - change.from);
+  }, at);

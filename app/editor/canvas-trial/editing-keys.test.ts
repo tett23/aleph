@@ -41,7 +41,7 @@ test("⌃F ⌃B ⌃N ⌃P move in the order of the text", () => {
 // ADR 0182
 test("every command of the table has an action, and no other id does", () => {
   for (const id of CANVAS_COMMANDS) assert.ok(editingAction(id, { extend: false, composing: false }), id);
-  assert.equal(editingAction("editor.indent", { extend: false, composing: false }), null);
+  assert.equal(editingAction("editor.complete", { extend: false, composing: false }), null);
 });
 
 test("ADR 0182 I5: while composing, no key of the table changes the text or the selection", () => {
@@ -118,4 +118,13 @@ test("ADR 0236 I2: editor.undo and editor.redo are the engine's undo and redo, a
 test("ADR 0236 I2: the view takes ⌘Z and ⇧⌘Z through the commands, not in its key handler", () => {
   const view = readFileSync(new URL("./view.ts", import.meta.url), "utf8");
   assert.doesNotMatch(view, /apply\(event\.shiftKey \? "redo" : "undo"/);
+});
+
+test("ADR 0236 I7: editor.indent and editor.outdent run indent with Tab and ⇧Tab, and not while composing", () => {
+  assert.ok(CANVAS_COMMANDS.includes("editor.indent") && CANVAS_COMMANDS.includes("editor.outdent"));
+  assert.deepEqual(editingAction("editor.indent", { extend: false, composing: false }), { kind: "indent", dir: 1 });
+  assert.deepEqual(editingAction("editor.outdent", { extend: false, composing: false }), { kind: "indent", dir: -1 });
+  assert.equal(editingAction("editor.indent", { extend: false, composing: true }), null);
+  const view = readFileSync(new URL("./view.ts", import.meta.url), "utf8");
+  assert.match(view, /indent\(textOf\(state\.text\)/);
 });

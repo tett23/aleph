@@ -11,7 +11,7 @@ export const CANVAS_COMMANDS = [
   "editor.moveForward", "editor.moveBackward", "editor.moveDown", "editor.moveUp",
   "editor.deleteForward", "editor.deleteBackward", "editor.deleteToLineEnd",
   "editor.deleteWordBackward", "editor.deleteToDisplayLineStart",
-  "editor.undo", "editor.redo",
+  "editor.undo", "editor.redo", "editor.indent", "editor.outdent",
 ] as const;
 
 /** The moves that ⇧ turns into extending the selection. */
@@ -27,7 +27,9 @@ export type EditingAction =
   /** A move as the arrow keys make it, in the order of the text. */
   | { kind: "move"; move: Modify }
   /** Deleting back to a place the view finds: the word's start, or the display line's start. */
-  | { kind: "deleteBackTo"; to: "word" | "displayLineStart" };
+  | { kind: "deleteBackTo"; to: "word" | "displayLineStart" }
+  /** Indenting (1) or unindenting (-1) the lines the selection touches (docs/adr/0236). */
+  | { kind: "indent"; dir: 1 | -1 };
 
 /** What a command does, or null when it is not the Canvas editor's or the text is being composed. */
 export function editingAction(id: string, { extend, composing }: { extend: boolean; composing: boolean }): EditingAction | null {
@@ -52,6 +54,8 @@ export function editingAction(id: string, { extend, composing }: { extend: boole
     // ⌘Z and ⇧⌘Z reach the engine through these, as the palette and the notices do (docs/adr/0236)
     case "editor.undo": return { kind: "engine", op: "undo" };
     case "editor.redo": return { kind: "engine", op: "redo" };
+    case "editor.indent": return { kind: "indent", dir: 1 };
+    case "editor.outdent": return { kind: "indent", dir: -1 };
     default: return null;
   }
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyOnce, type ApplyTarget } from "./apply-changes.ts";
+import { applyOnce, mapThrough, type ApplyTarget } from "./apply-changes.ts";
 
 /** An engine that keeps one undo step per edit, as canvas-engine's replace does. */
 const engine = (initial: string, selection = { anchor: 0, head: 0 }) => {
@@ -67,4 +67,13 @@ test("no change and a composition leave the text as it is", () => {
   applyOnce({ ...view, composing: () => true }, [{ from: 0, insert: "x" }]);
   assert.equal(view.text(), "abc");
   assert.equal(view.edits, 0);
+});
+
+test("an offset maps through indents and unindents of the lines before and at it", () => {
+  const indents = [{ from: 0, to: 0, insert: "  " }, { from: 4, to: 4, insert: "  " }];
+  assert.equal(mapThrough(indents, 0), 2);
+  assert.equal(mapThrough(indents, 5), 9);
+  const outdents = [{ from: 0, to: 2, insert: "" }, { from: 6, to: 7, insert: "" }];
+  assert.equal(mapThrough(outdents, 1), 0);
+  assert.equal(mapThrough(outdents, 9), 6);
 });

@@ -19,6 +19,9 @@ import { wrapWidth } from "../sizing.ts";
 import { DEFAULT_COMPOSITION, type Composition } from "../../composition.ts";
 import { compositionOptions, createCompositionSetting } from "./composition-setting.ts";
 import type { EditKind } from "./completion.ts";
+import { indent } from "../../ed/commands.ts";
+import { textOf } from "../../ed/text.ts";
+import { mapThrough, oneEdit } from "./apply-changes.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
@@ -631,6 +634,16 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       return true;
     }
     if (action.kind === "move") return moveCaret(action.move);
+    if (action.kind === "indent") {
+      // one undoable edit; the selection keeps covering the same lines (docs/adr/0236 I7)
+      const { anchor, head: moving } = state.selection;
+      const changes = indent(textOf(state.text), { from: Math.min(anchor, moving), to: Math.max(anchor, moving) }, action.dir);
+      const edit = oneEdit(state.text, changes);
+      if (!edit) return true;
+      apply("external_edit", { from: edit.from, to: edit.to, text: edit.insert, revision: state.revision });
+      select(mapThrough(changes, anchor), mapThrough(changes, moving));
+      return true;
+    }
     const head = state.selection.head;
     const deleting = ["backspace", "delete_forward", "delete_to_line_end"].includes(action.kind === "engine" ? action.op : "");
     if (action.kind === "engine") apply(action.op, action.fields, action.op === "undo" || action.op === "redo", deleting ? "delete" : "other");
