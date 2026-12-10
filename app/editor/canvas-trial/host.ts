@@ -123,6 +123,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let width = initialWidth;
   let vertical = ctx.store.get().vertical && canVertical(doc.kind);
   let deferredFocus = false;
+  let invisibles = ctx.config.showInvisibles;
   let pendingCaret: number | undefined;
   let timer = 0;
   // the text's version, one more at each change (docs/adr/0236)
@@ -620,7 +621,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     },
     focus() { deferredFocus = true; mounted?.focus(); },
     setWidth(chars) { width = chars; mounted?.setTypography(typography()); },
-    setInvisibles: () => {},
+    setInvisibles: (on) => { invisibles = on; mounted?.setInvisibles(on); },
     refreshMarks: async (reset = false, forget = false) => {
       if (forget) { comparison = undefined; marks = new Map(); source.invalidate(); diffPopup.close(); }
       const base = await source.get(reset)();
@@ -714,7 +715,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   void wasmBytes.then(binary => loadCore(new Uint8Array(binary))).then(core => {
     if (signal.aborted) return;
     root.classList.toggle("vertical", vertical);
-    mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition }, {
+    mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition, invisibles }, {
       onContextMenu: showMenu,
       onHover: (_text, at) => root.closest("[hidden]") ? Promise.resolve(null) : joinHovers(plugins, at),
       ...handlers,

@@ -110,6 +110,28 @@ try {
   view.command("editor.undo");
   check("ADR 0236 I4: one undo takes the pick back", view.text() === "a", view.text());
 
+  // I8: the marks of the invisible characters, drawn without laying the text out again
+  view.setText("a b\u3000c\td\n");
+  await frames();
+  view.setInvisibles(true);
+  await frames();
+  const drawn = () => Number(root.dataset.invisibles ?? "-1");
+  check("ADR 0236 I8: with the setting on, a mark is drawn for each space, full-width space, tab and newline", drawn() === 4, drawn());
+  const [, left, right] = view.ready().lines[0].stops;
+  const space = { x: (left.x + right.x) / 2, y: left.y };
+  const ink = root.querySelector("canvas")!.getContext("2d")!;
+  const scale = devicePixelRatio;
+  const pixel = ink.getImageData(Math.round(space.x * scale), Math.round(space.y * scale), 1, 1).data;
+  const bg = ink.getImageData(1, 1, 1, 1).data;
+  check("ADR 0236 I8: the space's dot is drawn on the canvas", pixel.some((v, i) => i < 3 && Math.abs(v - bg[i]) > 20), { pixel: [...pixel], bg: [...bg] });
+  view.setInvisibles(false);
+  await frames();
+  check("ADR 0236 I8: with the setting off, no mark is drawn", drawn() === 0, drawn());
+  view.setText("");
+  view.setInvisibles(true);
+  await frames();
+  check("ADR 0236 I8: an empty text gets no mark", drawn() === 0, drawn());
+
   view.destroy();
   result.textContent = JSON.stringify({ ok: true, cases });
 } catch (error) {

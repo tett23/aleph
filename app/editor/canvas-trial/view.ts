@@ -22,6 +22,7 @@ import type { EditKind } from "./completion.ts";
 import { indent } from "../../ed/commands.ts";
 import { textOf } from "../../ed/text.ts";
 import { mapThrough, oneEdit } from "./apply-changes.ts";
+import { invisibleMarks, type InvisibleMark } from "./invisibles.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
@@ -82,7 +83,7 @@ export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnType<typeof loadCore>>, initial: string, typography: Typography,
-  initialView: { vertical: boolean; composition?: Composition },
+  initialView: { vertical: boolean; composition?: Composition; invisibles?: boolean },
   callbacks: {
     onChange(text: string): void;
     onContextMenu(snapshot: ContextSelection): void;
@@ -160,6 +161,39 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let description: { element: HTMLElement; shown: { line: number; text: string } | null } | null = null;
   const screenReader = () => !!callbacks.screenReader?.();
   let committedText: string | null = null;
+  // the marks of the invisible characters, drawn over the text without laying it out again (docs/adr/0236 I8)
+  let invisibles = initialView.invisibles ?? false;
+
+  function drawInvisibles(port: View, style: CSSStyleDeclaration) {
+    const marks = invisibles ? invisibleMarks(state.text, frame.lines) : [];
+    container.dataset.invisibles = String(marks.length);
+    if (!marks.length) return;
+    ctx.save();
+    const faint = style.getPropertyValue("--faint").trim() || "#a1a1aa";
+    ctx.fillStyle = faint;
+    ctx.strokeStyle = faint;
+    ctx.lineWidth = 1;
+    ctx.textBaseline = "middle";
+    ctx.font = `${Math.round(options.font_size * .8)}px ${style.getPropertyValue("--ui").trim() || "sans-serif"}`;
+    const along = (mark: InvisibleMark, by: number) => frame.vertical
+      ? { x: mark.x - port.x, y: mark.y - port.y + by } : { x: mark.x - port.x + by, y: mark.y - port.y };
+    for (const mark of marks) {
+      const middle = along(mark, mark.width / 2);
+      if (mark.kind === "space") {
+        ctx.beginPath();
+        ctx.arc(middle.x, middle.y, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (mark.kind === "wide") {
+        const side = Math.max(2, mark.width - 6);
+        ctx.strokeRect(middle.x - side / 2 + .5, middle.y - side / 2 + .5, side - 1, side - 1);
+      } else {
+        const at = along(mark, mark.kind === "newline" ? 2 : 0);
+        ctx.textAlign = frame.vertical ? "center" : "left";
+        ctx.fillText(mark.kind === "tab" ? "→" : "↵", at.x, at.y + (frame.vertical ? options.font_size / 2 : 0));
+      }
+    }
+    ctx.restore();
+  }
 
   function view(): View {
     return {
@@ -295,6 +329,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       if (found.current >= 0) marks([found.matches[found.current]], .55);
     }
     ctx.drawImage(glyphLayer.canvas, 0, 0, port.width, port.height);
+    drawInvisibles(port, style);
     const matches = findSelectionMatches(state.text, state.selection.anchor, state.selection.head);
     const outlines = visibleMatchRects(matches, frame.lines, port, frame.vertical, options.font_size + 2);
     if (outlines.length) {
@@ -1044,6 +1079,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     repaint: paint,
     repaintText() { glyphLayer = null; return paint(); },
     refreshStyledFont,
+    /** Shows or hides the marks of the invisible characters (docs/adr/0236 I8). */
+    setInvisibles(on: boolean) {
+      invisibles = on;
+      return paint();
+    },
     /** Takes the sheet's kinsoku and hanging (docs/adr/0229). */
     setComposition: compositionSetting.set,
     setTypography(next: Typography) {
