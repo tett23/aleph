@@ -18,7 +18,11 @@ export const SEVERITY_LABEL: Record<SeverityName, string> = { error: "エラー"
  * A diagnostic the editor marks a line with. `line` and `column` count from 1;
  * `rank` is the editor's own order of weight, smaller being heavier.
  */
-export type Problem = { from: number; line: number; column: number; severity: SeverityName; message: string; rank: number };
+export type Problem = {
+  from: number; line: number; column: number; severity: SeverityName; message: string; rank: number;
+  /** A check's diagnostic: its end and panini's rule, for the 係り受け section (docs/adr/0235). */
+  to?: number; rule?: string;
+};
 
 const CHANGE_LABEL: Record<LineMark, string> = { add: "追加した行", mod: "変更した行", del: "この前で削除" };
 export const changeLabel = (mark: LineMark, atEnd: boolean) => (mark === "del" && atEnd ? "この後ろで削除" : CHANGE_LABEL[mark]);

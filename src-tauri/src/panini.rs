@@ -26,6 +26,8 @@ pub struct Diag {
     pub to: usize,
     pub severity: &'static str,
     pub message: String,
+    /// panini's code, as `P02005`: what decides the hover's 係り受け (docs/adr/0235).
+    pub rule: String,
 }
 
 /// One line of `panini lint --json`; other fields (`suggestion`) are ignored.
@@ -87,6 +89,7 @@ pub fn diag(text: &str, line: &str) -> Result<Option<Diag>, String> {
             to,
             severity: severity(&l.severity),
             message: format!("{} ({})", l.message, l.code),
+            rule: l.code,
         }),
         _ => None,
     })
@@ -184,6 +187,239 @@ pub fn lint(
     result
 }
 
+// ---- the dependency structure of a diagnostic's sentence (docs/adr/0235) ----
+
+/// A node of the tree at UTF-16 positions of the sheet.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Node {
+    pub from: usize,
+    pub to: usize,
+    pub surface: String,
+    pub pos: String,
+    pub relation: Option<String>,
+    pub distance: u64,
+    pub children: Vec<Node>,
+}
+
+/// The sentence: its UTF-16 range and the sheet's text in it.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Sentence {
+    pub from: usize,
+    pub to: usize,
+    pub text: String,
+}
+
+/// What `panini_deps` gives when the diagnostic's node is found.
+#[derive(Serialize, Debug, PartialEq, Eq, Clone)]
+pub struct Deps {
+    pub sentence: Sentence,
+    pub roots: Vec<Node>,
+    pub dependent: Node,
+    pub head: Option<Node>,
+}
+
+/// One node of `panini deps --format json`; other fields (`token_idx`, `id`, `lemma`) are ignored.
+#[derive(Deserialize)]
+struct RawNode {
+    surface: String,
+    pos: String,
+    range: [usize; 2],
+    relation: Option<String>,
+    distance: u64,
+    children: Vec<RawNode>,
+}
+
+#[derive(Deserialize)]
+struct RawSentence {
+    range: [usize; 2],
+    roots: Vec<RawNode>,
+}
+
+#[derive(Deserialize)]
+struct RawDeps {
+    sentences: Vec<RawSentence>,
+}
+
+/// The UTF-8 byte position of a UTF-16 position of `text`, when it is inside
+/// the text and not inside a character.
+pub fn byte_at(text: &str, utf16: usize) -> Option<usize> {
+    std::iter::once((0, 0))
+        .chain(text.char_indices().scan(0usize, |u, (i, c)| {
+            *u += c.len_utf16();
+            Some((*u, i + c.len_utf8()))
+        }))
+        .find(|(u, _)| *u >= utf16)
+        .filter(|(u, _)| *u == utf16)
+        .map(|(_, b)| b)
+}
+
+/// The 1-based lines of two byte positions of `text`.
+pub fn lines_of(text: &str, from: usize, to: usize) -> (usize, usize) {
+    let line = |b: usize| text[..b].matches('\n').count() + 1;
+    (line(from), line(to))
+}
+
+/// The arguments, always these eight (docs/adr/0235 I1).
+pub fn deps_args(file: &Path, (first, last): (usize, usize)) -> Vec<String> {
+    vec![
+        "deps".into(),
+        file.display().to_string(),
+        "--lang".into(),
+        "ja".into(),
+        "--format".into(),
+        "json".into(),
+        "--line".into(),
+        format!("{first}-{last}"),
+    ]
+}
+
+/// A node of the tree at UTF-16 positions, when every range is on the text's characters.
+fn node(text: &str, raw: &RawNode) -> Option<Node> {
+    let children = raw
+        .children
+        .iter()
+        .map(|c| node(text, c))
+        .collect::<Option<Vec<_>>>()?;
+    Some(Node {
+        from: utf16_at(text, raw.range[0])?,
+        to: utf16_at(text, raw.range[1])?,
+        surface: raw.surface.clone(),
+        pos: raw.pos.clone(),
+        relation: raw.relation.clone(),
+        distance: raw.distance,
+        children,
+    })
+}
+
+/// The node with the byte range `range` among `nodes` and their descendants, with its parent.
+fn find_node<'a>(
+    nodes: &'a [RawNode],
+    parent: Option<&'a RawNode>,
+    range: [usize; 2],
+) -> Option<(Option<&'a RawNode>, &'a RawNode)> {
+    nodes.iter().find_map(|n| {
+        if n.range == range {
+            Some((parent, n))
+        } else {
+            find_node(&n.children, Some(n), range)
+        }
+    })
+}
+
+const MISPLACED: &str = "panini の係り受けの位置が本文と合いません";
+
+/// The sentence holding the node at the UTF-16 range `from`..`to` in the
+/// output of deps, with all its roots in order, the node and its parent;
+/// `Ok(None)` when no node has the range (I3, I4, I5).
+pub fn select(text: &str, json: &str, from: usize, to: usize) -> Result<Option<Deps>, String> {
+    let raw: RawDeps = serde_json::from_str(json)
+        .map_err(|e| messages::with_cause("panini の係り受けの出力を読めませんでした", e))?;
+    let Some(range) = byte_at(text, from)
+        .zip(byte_at(text, to))
+        .map(|(a, b)| [a, b])
+    else {
+        return Ok(None);
+    };
+    let Some((sentence, (parent, found))) = raw
+        .sentences
+        .iter()
+        .find_map(|s| find_node(&s.roots, None, range).map(|hit| (s, hit)))
+    else {
+        return Ok(None);
+    };
+    let [start, end] = sentence.range;
+    let sentence_text = text.get(start..end).ok_or_else(|| MISPLACED.to_string())?;
+    let convert = |n: &RawNode| node(text, n).ok_or_else(|| MISPLACED.to_string());
+    let without_children = |n: Node| Node {
+        children: vec![],
+        ..n
+    };
+    Ok(Some(Deps {
+        sentence: Sentence {
+            from: utf16_at(text, start).ok_or_else(|| MISPLACED.to_string())?,
+            to: utf16_at(text, end).ok_or_else(|| MISPLACED.to_string())?,
+            text: sentence_text.to_string(),
+        },
+        roots: sentence
+            .roots
+            .iter()
+            .map(convert)
+            .collect::<Result<_, _>>()?,
+        dependent: convert(found)?,
+        head: parent.map(convert).transpose()?.map(without_children),
+    }))
+}
+
+/// The result of a finished run of deps: exit 0 and JSON, else a failure
+/// with stderr's first line (I6).
+pub fn parse_deps(
+    text: &str,
+    from: usize,
+    to: usize,
+    code: i32,
+    stdout: &str,
+    stderr: &str,
+) -> Result<Option<Deps>, String> {
+    let first = stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    if code != 0 {
+        return Err(messages::with_cause(
+            &format!("panini が終了コード {code} で終わりました"),
+            first,
+        ));
+    }
+    select(text, stdout, from, to).map_err(|e| messages::with_cause(&e, first))
+}
+
+fn run_deps_in(
+    dir: &Path,
+    program: &Path,
+    text: &str,
+    kind: &str,
+    (from, to): (usize, usize),
+    lines: (usize, usize),
+    timeout: Duration,
+) -> Result<Option<Deps>, String> {
+    let file = dir.join(format!("sheet.{kind}"));
+    std::fs::write(&file, text)
+        .map_err(|e| messages::with_cause("panini に渡す一時ファイルを書けませんでした", e))?;
+    let ran = connectors::run_timed(program, &deps_args(&file, lines), dir, "", None, timeout)
+        .map_err(|f| f.message)?;
+    parse_deps(text, from, to, ran.code, &ran.stdout, &ran.stderr)
+}
+
+/// The dependency structure of the sentence of the diagnostic at `from`..`to`
+/// (UTF-16) of `text` as a sheet of `kind`: the kind first, then the
+/// program, then a run in a new folder under `cache` that is removed
+/// whatever the outcome (docs/adr/0235 I1, I2, I6). `Ok(None)` when no node
+/// of the tree has the range.
+pub fn deps(
+    text: &str,
+    kind: &str,
+    from: usize,
+    to: usize,
+    cache: &Path,
+    program: impl FnOnce() -> Option<PathBuf>,
+    timeout: Duration,
+) -> Result<Option<Deps>, String> {
+    let kind = checked_kind(kind)?;
+    let Some(lines) = byte_at(text, from)
+        .zip(byte_at(text, to))
+        .filter(|(a, b)| a <= b)
+        .map(|(a, b)| lines_of(text, a, b))
+    else {
+        return Ok(None);
+    };
+    let program = located(program)?;
+    let dir = fresh_dir(cache)?;
+    let result = run_deps_in(&dir, &program, text, kind, (from, to), lines, timeout);
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +497,7 @@ mod tests {
                 to: from + 1,
                 severity: "error",
                 message: "助詞が連続しています (二重助詞候補) (P02001)".into(),
+                rule: "P02001".into(),
             }]
         );
     }
@@ -389,5 +626,218 @@ mod tests {
         assert_eq!(located(|| None), Err(lint_error));
         let found = PathBuf::from("/usr/local/bin/panini");
         assert_eq!(located(|| Some(found.clone())), Ok(found));
+    }
+
+    // ---- ADR 0235 ----
+
+    /// The ADR's t.txt.
+    const T: &str = "今日は晴れだ。\n私は可愛い小さい大きな漢字と漢字と漢字と漢字と漢字を読む。\n";
+    /// `panini deps t.txt --lang ja --format json --line 1-2` (~/.local/bin/panini), compacted.
+    const DEPS_JSON: &str = r#"{"path":"t.txt","lang":"ja","sentences":[{"sentence_id":0,"span_id":0,"range":[0,21],"text":"今日は晴れだ。","roots":[{"token_idx":3,"id":3,"surface":"だ","lemma":"だ","pos":"助動詞","range":[15,18],"relation":null,"distance":0,"children":[{"token_idx":0,"id":0,"surface":"今日","lemma":"今日","pos":"名詞-普通名詞-副詞可能","range":[0,6],"relation":"nsubj","distance":3,"children":[]}]}]},{"sentence_id":1,"span_id":1,"range":[21,109],"text":"私は可愛い小さい大きな漢字と漢字と漢字と漢字と漢字を読む。","roots":[{"token_idx":10,"id":10,"surface":"漢字","lemma":"漢字","pos":"名詞-普通名詞-一般","range":[55,61],"relation":null,"distance":0,"children":[{"token_idx":7,"id":7,"surface":"可愛い","lemma":"可愛い","pos":"形容詞-一般","range":[28,37],"relation":"amod","distance":3,"children":[]},{"token_idx":8,"id":8,"surface":"小さい","lemma":"小さい","pos":"形容詞-一般","range":[37,46],"relation":"amod","distance":2,"children":[]},{"token_idx":9,"id":9,"surface":"大きな","lemma":"大きな","pos":"連体詞","range":[46,55],"relation":"amod","distance":1,"children":[]}]},{"token_idx":20,"id":20,"surface":"読む","lemma":"読む","pos":"動詞-一般","range":[100,106],"relation":null,"distance":0,"children":[{"token_idx":5,"id":5,"surface":"私","lemma":"私","pos":"代名詞","range":[21,25],"relation":"nsubj","distance":15,"children":[]},{"token_idx":18,"id":18,"surface":"漢字","lemma":"漢字","pos":"名詞-普通名詞-一般","range":[91,97],"relation":"obj","distance":2,"children":[]}]}]}]}"#;
+
+    fn u16(byte: usize) -> usize {
+        T[..byte].encode_utf16().count()
+    }
+
+    /// 私 with the line break before it, as P02005 gives it: bytes 21..25.
+    fn watashi() -> (usize, usize) {
+        (u16(21), u16(25))
+    }
+
+    #[test]
+    fn adr0235_i1_the_arguments_are_deps_the_file_lang_ja_format_json_line_and_the_range() {
+        let file = Path::new("/c/panini/1/sheet.txt");
+        assert_eq!(
+            deps_args(file, (1, 2)),
+            vec![
+                "deps",
+                "/c/panini/1/sheet.txt",
+                "--lang",
+                "ja",
+                "--format",
+                "json",
+                "--line",
+                "1-2"
+            ]
+        );
+    }
+
+    #[test]
+    fn adr0235_i1_watashi_with_its_line_break_spans_lines_1_2_and_kyou_line_1_1() {
+        assert_eq!(lines_of(T, 21, 25), (1, 2));
+        assert_eq!(lines_of(T, 0, 6), (1, 1));
+        assert_eq!(byte_at(T, u16(21)), Some(21));
+        assert_eq!(byte_at(T, u16(25)), Some(25));
+        assert_eq!(byte_at(T, T.encode_utf16().count() + 1), None);
+    }
+
+    #[test]
+    fn adr0235_i1_a_run_has_eight_arguments_in_the_files_folder_and_leaves_nothing() {
+        let d = testdir::fresh("panini-deps-args");
+        let log = d.join("log");
+        let out = d.join("out.json");
+        std::fs::write(&out, DEPS_JSON).unwrap();
+        let p = script(
+            &d,
+            &format!(
+                "{{ echo \"$#\"; for a in \"$@\"; do echo \"$a\"; done; [ \"$(cd \"$(dirname \"$2\")\" && pwd -P)\" = \"$(pwd -P)\" ] && echo same; }} > '{}'\ncat '{}'\nexit 0",
+                log.display(),
+                out.display()
+            ),
+        );
+        let cache = d.join("cache");
+        let (from, to) = watashi();
+        let got = deps(T, "txt", from, to, &cache, || Some(p.clone()), TIMEOUT).unwrap();
+        assert_eq!(got.unwrap().dependent.surface, "私");
+        let logged = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = logged.lines().collect();
+        assert_eq!(lines[0], "8");
+        assert_eq!(lines[1], "deps");
+        assert!(lines[2].ends_with("/sheet.txt"), "{}", lines[2]);
+        assert_eq!(
+            &lines[3..9],
+            &["--lang", "ja", "--format", "json", "--line", "1-2"]
+        );
+        assert_eq!(lines[9], "same");
+        assert!(leftovers(&cache).is_empty(), "{:?}", leftovers(&cache));
+    }
+
+    #[test]
+    fn adr0235_i2_another_kind_is_refused_before_searching_or_writing() {
+        let d = testdir::fresh("panini-deps-kind");
+        let cache = d.join("cache");
+        let mut searched = false;
+        let out = deps(
+            T,
+            "json",
+            0,
+            2,
+            &cache,
+            || {
+                searched = true;
+                None
+            },
+            TIMEOUT,
+        );
+        assert!(out.is_err());
+        assert!(!searched);
+        assert!(!cache.exists());
+    }
+
+    #[test]
+    fn adr0235_i3_i9_watashi_gives_the_second_sentence_and_its_node_at_the_same_range() {
+        let (from, to) = watashi();
+        let got = select(T, DEPS_JSON, from, to).unwrap().unwrap();
+        assert_eq!((got.dependent.from, got.dependent.to), (from, to));
+        assert_eq!(got.dependent.surface, "私");
+        assert_eq!(got.dependent.relation.as_deref(), Some("nsubj"));
+        assert_eq!(got.dependent.distance, 15);
+        assert!(got.sentence.from <= from && to <= got.sentence.to);
+        assert_eq!((got.sentence.from, got.sentence.to), (u16(21), u16(109)));
+        // the sentence's text is the sheet's, with the line break the range holds
+        assert_eq!(
+            got.sentence.text,
+            "\n私は可愛い小さい大きな漢字と漢字と漢字と漢字と漢字を読む。"
+        );
+        let head = got.head.unwrap();
+        assert_eq!(head.surface, "読む");
+        assert_eq!((head.from, head.to), (u16(100), u16(106)));
+    }
+
+    #[test]
+    fn adr0235_i3_kyou_inside_one_line_gives_the_first_sentence() {
+        let got = select(T, DEPS_JSON, 0, 2).unwrap().unwrap();
+        assert_eq!((got.dependent.from, got.dependent.to), (0, 2));
+        assert_eq!(got.dependent.surface, "今日");
+        assert_eq!((got.sentence.from, got.sentence.to), (0, 7));
+        assert_eq!(got.sentence.text, "今日は晴れだ。");
+        assert_eq!(got.head.unwrap().surface, "だ");
+        assert_eq!(got.roots.len(), 1);
+    }
+
+    #[test]
+    fn adr0235_i4_a_range_no_node_has_is_not_found() {
+        assert_eq!(select(T, DEPS_JSON, 1, 2), Ok(None));
+        // 私 without its line break is not 私's range
+        assert_eq!(select(T, DEPS_JSON, u16(22), u16(25)), Ok(None));
+        assert_eq!(select(T, DEPS_JSON, 900, 901), Ok(None));
+    }
+
+    #[test]
+    fn adr0235_i5_the_two_roots_of_the_second_sentence_come_in_the_jsons_order() {
+        let (from, to) = watashi();
+        let got = select(T, DEPS_JSON, from, to).unwrap().unwrap();
+        let roots: Vec<&str> = got.roots.iter().map(|r| r.surface.as_str()).collect();
+        assert_eq!(roots, vec!["漢字", "読む"]);
+        assert_eq!(got.roots[0].children.len(), 3);
+        assert_eq!(got.roots[1].children[0].surface, "私");
+        assert_eq!(got.roots[1].children[1].relation.as_deref(), Some("obj"));
+        assert_eq!(got.roots[0].relation, None);
+    }
+
+    #[test]
+    fn adr0235_i6_exit_2_and_output_that_is_not_json_fail() {
+        let (from, to) = watashi();
+        let err = parse_deps(T, from, to, 2, DEPS_JSON, "\nbad flag\nmore\n").unwrap_err();
+        assert!(err.contains('2') && err.contains("bad flag"), "{err}");
+        assert!(parse_deps(T, from, to, 1, DEPS_JSON, "").is_err());
+        assert!(parse_deps(T, from, to, 0, "not json", "").is_err());
+        assert!(parse_deps(T, from, to, 0, r#"{"sentences":[{"range":[0,1]}]}"#, "").is_err());
+        assert!(parse_deps(T, from, to, 0, DEPS_JSON, "").unwrap().is_some());
+    }
+
+    #[test]
+    fn adr0235_i6_a_run_exiting_2_leaves_nothing() {
+        let d = testdir::fresh("panini-deps-exit2");
+        let p = script(&d, "echo oops >&2\nexit 2");
+        let cache = d.join("cache");
+        let (from, to) = watashi();
+        let out = deps(T, "txt", from, to, &cache, || Some(p.clone()), TIMEOUT);
+        assert!(out.unwrap_err().contains("oops"));
+        assert!(leftovers(&cache).is_empty());
+    }
+
+    #[test]
+    fn adr0235_i6_a_run_printing_what_is_not_json_leaves_nothing() {
+        let d = testdir::fresh("panini-deps-garbage");
+        let p = script(&d, "echo 'not json'\nexit 0");
+        let cache = d.join("cache");
+        let (from, to) = watashi();
+        let out = deps(T, "md", from, to, &cache, || Some(p.clone()), TIMEOUT);
+        assert!(out.is_err());
+        assert!(leftovers(&cache).is_empty());
+    }
+
+    #[test]
+    fn adr0235_i6_a_run_past_the_timeout_is_stopped_and_leaves_nothing() {
+        let d = testdir::fresh("panini-deps-timeout");
+        let p = script(&d, "sleep 30");
+        let cache = d.join("cache");
+        let started = std::time::Instant::now();
+        let (from, to) = watashi();
+        let out = deps(
+            T,
+            "gm",
+            from,
+            to,
+            &cache,
+            || Some(p.clone()),
+            Duration::from_millis(300),
+        );
+        assert!(out.is_err());
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(leftovers(&cache).is_empty(), "{:?}", leftovers(&cache));
+    }
+
+    #[test]
+    fn adr0235_i7_the_rule_is_panini_code_and_the_message_keeps_its_ending() {
+        let line = r#"{"path":"t.txt","line":1,"col":8,"range":[21,25],"severity":"notice","code":"P02005","message":"修飾距離が長い可能性があります (距離 15 トークン > 上限 12)"}"#;
+        let got = parse(T, 0, line, "").unwrap();
+        assert_eq!(got[0].rule, "P02005");
+        assert_eq!(
+            got[0].message,
+            "修飾距離が長い可能性があります (距離 15 トークン > 上限 12) (P02005)"
+        );
+        assert_eq!((got[0].from, got[0].to), watashi());
     }
 }

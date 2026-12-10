@@ -1,7 +1,7 @@
 import { showContextMenu } from "../../ui/context-menu.ts";
-import type { LineDiagnostic } from "./check-diagnostics.ts";
-import { popup } from "../../ed/panels.ts";
-import { esc } from "../../esc.ts";
+import { diagnosticRow, type LineDiagnostic } from "./check-diagnostics.ts";
+import { placePopup, popup } from "../../ed/panels.ts";
+import { withDeps } from "../../panini-deps.ts";
 import { HOVER_LABEL, labelHover } from "../../ed/hover-focus.ts";
 
 // The diagnostic marks of the Canvas gutter (docs/adr/0054, docs/adr/0195).
@@ -15,6 +15,8 @@ export function attachDiagnosticHover(
   locate: (line: number) => DOMRect | null,
   lineAt: (x: number, y: number) => number | null,
   vertical: () => boolean,
+  /** Fills the 係り受け sections of the open hover; `place` puts it again (docs/adr/0235). */
+  fill?: (el: HTMLElement, list: readonly LineDiagnostic[], place: () => void) => void,
 ) {
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
@@ -37,11 +39,12 @@ export function attachDiagnosticHover(
     close();
     activeLine = line;
     const anchor = vertical() ? bounds : new DOMRect(bounds.right, bounds.top, 0, bounds.height);
-    el = popup("ed-hover canvas-diagnostic-hover", anchor, false,
-      messages.map(diagnostic => `<div class="hover-diag sev-${esc(diagnostic.severity)}">${diagnostic.code ? esc(diagnostic.code) + " " : ""}${esc(diagnostic.message)}</div>`).join(""));
+    const shown = popup("ed-hover canvas-diagnostic-hover", anchor, false, withDeps(messages, diagnosticRow));
+    el = shown;
     // a dialog for the screen reader; opened by the pointer, it leaves the focus where it is (docs/adr/0197 I13)
-    labelHover(el, HOVER_LABEL.problem);
-    el.addEventListener("mouseleave", event => {
+    labelHover(shown, HOVER_LABEL.problem);
+    fill?.(shown, messages, () => placePopup(shown, anchor, false));
+    shown.addEventListener("mouseleave", event => {
       if (lineAt(event.clientX, event.clientY) !== activeLine) close();
     });
   }

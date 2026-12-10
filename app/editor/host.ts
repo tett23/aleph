@@ -1,4 +1,5 @@
 import { contextActionsAt, contextSymbolsAt } from "../lsp/mount.ts";
+import { api } from "../api.ts";
 // The editors of the open sheets (docs/adr/0006, docs/adr/0019): how each is made,
 // the status bar's grid and caret, and the editor settings. The panes and tabs
 // that hold them are in panes.ts (docs/adr/0024).
@@ -56,6 +57,8 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
     style: PROSE.includes(doc.kind) ? "prose" : "code",
     scroller,
     base: () => ctx.baseText(doc),
+    // the 係り受け of panini's P02005 in the hovers (docs/adr/0235)
+    paniniDeps: api.paniniDeps,
     onOpenDiff: (snapshot) => {
       const { path, workspace } = doc;
       ctx.store.dispatch({ type: "showDiff", snapshot: { ...snapshot, path, workspace } });

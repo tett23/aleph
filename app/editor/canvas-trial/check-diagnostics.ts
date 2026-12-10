@@ -5,13 +5,17 @@
 import type { Diagnostic } from "../../diag/parse.ts";
 import type { Diag, Severity } from "../../ed/diag.ts";
 import type { Text } from "../../ed/text.ts";
+import { esc } from "../../esc.ts";
 
 export type CanvasSeverity = Diagnostic["severity"] | "hint";
 /** The order of the hovers: error, warning, notice, info, hint. */
 export const CANVAS_ORDER: Record<CanvasSeverity, number> = { error: 0, warning: 1, notice: 2, info: 3, hint: 4 };
 
-/** A diagnostic on a line: a lint result as it is, or a check's with its source and an empty code. */
-export type LineDiagnostic = Omit<Diagnostic, "severity"> & { severity: CanvasSeverity; source?: string };
+/**
+ * A diagnostic on a line: a lint result as it is, or a check's with its source and an empty code,
+ * and its range and panini's rule for the 係り受け section (docs/adr/0235).
+ */
+export type LineDiagnostic = Omit<Diagnostic, "severity"> & { severity: CanvasSeverity; source?: string; rule?: string; from?: number; to?: number };
 
 export type CheckDiagnostics = ReadonlyMap<string, readonly Diag[]>;
 
@@ -58,7 +62,10 @@ export const lineDiagnostics = (
   checks.forEach((list, source) =>
     list.forEach((d) => {
       const at = placeOf(doc, d);
-      add(at.line, { code: "", severity: d.severity, message: d.message, source, span: { file: "", line: at.line, column: at.column } });
+      add(at.line, {
+        code: "", severity: d.severity, message: d.message, source, span: { file: "", line: at.line, column: at.column },
+        ...(d.rule === undefined ? {} : { rule: d.rule }), from: d.from, to: d.to,
+      });
     }),
   );
   return new Map([...lines].map(([line, list]) => [line, [...list].sort(order)]));
@@ -73,5 +80,21 @@ export const editorDiagnostics = (
     list.map((d) => {
       const at = placeOf(doc, d);
       return { line: at.line, col: at.col, severity: d.severity, message: d.message, source };
+    }),
+  );
+
+/** A diagnostic's row in the gutter mark's hover: its code (never a check's) before the text. */
+export const diagnosticRow = (d: LineDiagnostic) =>
+  `<div class="hover-diag sev-${esc(d.severity)}">${d.code ? esc(d.code) + " " : ""}${esc(d.message)}</div>`;
+
+/** The checks' diagnostics as the keyboard hover's problems, with their ranges and rules (docs/adr/0235). */
+export const checkProblems = (doc: Text, checks: CheckDiagnostics) =>
+  [...checks].flatMap(([, list]) =>
+    list.map((d) => {
+      const at = placeOf(doc, d);
+      return {
+        from: doc.line(at.line).from + at.col - 1, to: d.to, line: at.line, column: at.col, severity: d.severity,
+        message: d.message, rank: CANVAS_ORDER[d.severity], ...(d.rule === undefined ? {} : { rule: d.rule }),
+      };
     }),
   );

@@ -1239,6 +1239,33 @@ async fn panini_lint(app: AppHandle, text: String, kind: String) -> R<Vec<panini
     .await
 }
 
+/// The dependency structure of the sentence of a panini diagnostic at
+/// `from`..`to` (UTF-16) of `text`, for the hover of P02005 (docs/adr/0235):
+/// null when no node of the tree has the range. Not counted in the one panini
+/// per sheet of the checks. Off the main thread: it runs panini and may run
+/// the login shell.
+#[tauri::command]
+async fn panini_deps(
+    app: AppHandle,
+    text: String,
+    kind: String,
+    from: usize,
+    to: usize,
+) -> R<Option<panini::Deps>> {
+    blocking(move || {
+        let cache = cache_dir(&app)?;
+        let find = || {
+            panini::find(
+                configured(&app, panini::NAME).as_deref(),
+                &roots(&app),
+                Some(&login_shell()),
+            )
+        };
+        panini::deps(&text, &kind, from, to, &cache, find, panini::TIMEOUT)
+    })
+    .await
+}
+
 /// The path of panini found now with the settings and the search order, or
 /// panini_lint's text when it is not found: the reload of panini (docs/adr/0227).
 /// Off the main thread: it may run the login shell.
@@ -3093,6 +3120,7 @@ pub fn run_app() {
             proofread_number_ranges,
             panini_lint,
             panini_find,
+            panini_deps,
             write_bytes,
             read_text,
             tree_title,
