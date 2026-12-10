@@ -1,6 +1,6 @@
 # ADR 0102: 一致箇所のハイライトで本文の幅と位置を変えない
 
-Status: accepted-pending
+Status: superseded-pending [{"part":null,"by":["docs/adr/0236-make-the-canvas-editor-the-only-editor.md"]}]
 
 ## 文脈
 
