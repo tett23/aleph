@@ -4,6 +4,7 @@ import type { GutterMark, GutterRow } from "../canvas-gutter/gutter.ts";
 import type { LineDiagnostic } from "./check-diagnostics.ts";
 import { gutterOf, type VisualStart } from "./gutter-marks.ts";
 import type { Frame, Typography, View } from "./view.ts";
+import { layerSegments } from "./plugins.ts";
 
 type Marks = ReadonlyMap<number, LineMark>;
 type Lint = ReadonlyMap<number, readonly LineDiagnostic[]>;
@@ -33,6 +34,7 @@ export function drawDecorations(
   marks: Marks,
   lint: Lint,
   gutter: Gutter,
+  links: readonly { from: number; to: number }[] = [],
 ) {
   const ctx = canvas.getContext("2d")!;
   const theme = getComputedStyle(layer);
@@ -72,6 +74,26 @@ export function drawDecorations(
       }
     }
     starts.push({ offset, x, y });
+    // the layer "link": a dotted line under the characters, right of them in vertical writing (docs/adr/0236)
+    for (const link of links) {
+      const segment = layerSegments(visual.stops, link.from, link.to);
+      if (!segment) continue;
+      const band = typography.fontSize / 2 + 1;
+      ctx.save();
+      ctx.strokeStyle = cssVar("--accent") || cssVar("--text");
+      ctx.lineWidth = 1;
+      ctx.setLineDash([1, 2]);
+      ctx.beginPath();
+      if (frame.vertical) {
+        ctx.moveTo(x + band + .5, segment.from.y - port.y);
+        ctx.lineTo(x + band + .5, segment.to.y - port.y);
+      } else {
+        ctx.moveTo(segment.from.x - port.x, y + band + .5);
+        ctx.lineTo(segment.to.x - port.x, y + band + .5);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   // Wrapped lines carry the gutter on their first visual line only.
   const { rows, marks: placed } = gutterOf(starts, offset => doc.lineAt(offset), typography.lineStep, marks, lint, cssVar);

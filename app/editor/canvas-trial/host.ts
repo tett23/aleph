@@ -16,14 +16,15 @@ import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
-import type { Editor, TextChange } from "../types.ts";
+import type { Editor, EditorPlugin, TextChange } from "../types.ts";
+import { canvasCommands, joinHovers } from "./plugins.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
-import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens, symbolHoverAt } from "../../lsp/mount.ts";
+import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens } from "../../lsp/mount.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { applyOnce, oneEdit } from "./apply-changes.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
-import { isMac } from "../../ed/keys.ts";
+import { isMac, matchKey } from "../../ed/keys.ts";
 import { createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
 import { nearest } from "../../ed/search.ts";
 import { strokeOf } from "../../keymap.ts";
@@ -86,7 +87,8 @@ const colorFor: Record<string, string> = Object.fromEntries([
   ["t-quote", "--text-2"], ["t-link", "--text-2"], ["t-wikilink", "--accent"],
 ]);
 
-export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initialWidth: number): Editor {
+export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initialWidth: number,
+  plugins: readonly EditorPlugin[] = ctx.editorPlugins.flatMap(make => make(doc, ctx) ?? [])): Editor {
   const root = document.createElement("div");
   const code = doc.kind === "emet";
   root.className = "ed canvas-trial" + (code ? " code emet" : "");
@@ -132,6 +134,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (path === doc.path) updateSemantic();
   });
   let lint = new Map<number, Diagnostic[]>();
+  // the Wiki links' missing targets, dotted (docs/adr/0236)
+  let links: readonly { from: number; to: number }[] = [];
   // the sheet checks' diagnostics by source, and every line's diagnostics with lint's (docs/adr/0227)
   const textListeners = new Set<() => void>();
   let lines = new Map<number, LineDiagnostic[]>();
@@ -353,8 +357,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const line = documentText.lineAt(at);
     // heaviest first, lint's before the checks' among equals (docs/adr/0227)
     const here = problems().filter(problem => problem.line === line.number).sort((a, b) => a.rank - b.rank);
-    const description = root.closest("[hidden]") ? null
-      : await symbolHoverAt(ctx, doc.path, view.text(), { line: line.number - 1, character: at - line.from }).catch(() => null);
+    // the plugins' hovers, the LSP's among them (docs/adr/0236)
+    const description = root.closest("[hidden]") ? null : await joinHovers(plugins, at);
     if (mounted !== view || view.revision() !== revision || view.selection().head !== at || view.composing()) return;
     if (!description && !here.length) return announce(NO_HOVER_HERE);
     const rect = view.caretRect();
@@ -497,7 +501,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     apply: (changes) => applyChangesOnce(changes),
     completionVisible: () => false,
     contains: (node) => !!node && (root === node || root.contains(node)),
-    setLayer: () => {},
+    setLayer: (name, ranges) => {
+      if (name !== "link") return;
+      links = ranges;
+      mounted?.repaint();
+    },
     setDiagnostics: (list, source = "default") => { if (!signal.aborted) checks.set(list, source); },
     at(x, y) {
       if (!mounted) return null;
@@ -517,10 +525,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       return vertical ? { left: x - step / 2 - 1, top: bounds.top, width: 2, height: bounds.height }
         : { left: bounds.left, top: y + step / 2, width: bounds.width, height: 2 };
     },
-    commands: {
-      hasCommand: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id),
-      command: (id) => (isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id)),
-    },
+    // the plugins' commands first (the LSP's ⌘S formats before saving), then the editor's own (docs/adr/0236)
+    commands: canvasCommands(plugins, {
+      has: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id),
+      run: (id) => (isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id)),
+    }),
     text: () => mounted?.text() ?? text,
     setText(next) { changed(next); mounted?.setText(next); },
     applySymbolChanges,
@@ -591,6 +600,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     setScreenReader: () => void mounted?.refreshScreenReader(),
     setVertical(on) { diagnosticPopup.close(); diffPopup.close(); closeKeyHover(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
+      detachPlugins.forEach(detach => detach());
       stopChecks();
       stopLspDiagnostics();
       stopComposition();
@@ -611,6 +621,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       root.remove();
     },
   };
+
+  // the plugins get the editor once it is made (docs/adr/0236)
+  const detachPlugins = plugins.flatMap(plugin => {
+    const detach = plugin.attach?.(editor);
+    return detach ? [detach] : [];
+  });
 
   // the sheet checks (docs/adr/0227 I1): started once now, stopped once in destroy()
   const stopChecks = startSheetChecks(ctx.sheetChecks, doc, {
@@ -666,11 +682,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     root.classList.toggle("vertical", vertical);
     mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition }, {
       onContextMenu: showMenu,
-      onHover: (text, at) => {
-        if (root.closest("[hidden]")) return Promise.resolve(null);
-        const line = documentText.lineAt(at);
-        return symbolHoverAt(ctx, doc.path, text, { line: line.number - 1, character: at - line.from });
-      },
+      onHover: (_text, at) => root.closest("[hidden]") ? Promise.resolve(null) : joinHovers(plugins, at),
       ...handlers,
       onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); keyContextChanged(ctx, true); },
       onCaret(offset) {
@@ -678,7 +690,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
       },
       onKey: event => {
-        if (dispatchKey(ctx, event, true) || extendMove(event)) return true;
+        if (dispatchKey(ctx, event, true)) return true;
+        // a plugin's key without a command id, before the editor's own (docs/adr/0236)
+        if (plugins.some(plugin => plugin.keys?.some(key => !key.id && matchKey(key.key, event) && key.run()))) return true;
+        if (extendMove(event)) return true;
         if (event.key === "Escape" && search) return closeSearch(), true;
         return false;
       },
@@ -693,7 +708,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          marks, lines, gutter);
+          marks, lines, gutter, links);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);
