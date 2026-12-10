@@ -40,9 +40,10 @@ test("ADR 0133 I2: the editor made after the switch gets the text being edited, 
 test("ADR 0133 I2: a sheet the setting does not cover keeps its editor", () => {
   const store = createStore();
   store.dispatch({ type: "workspace", path: "/w" });
-  store.dispatch({ type: "open", docs: [sheet("/w/p/data.json", "json", "{}")] });
+  // csv opens in the table, which the setting does not cover (docs/adr/0236)
+  store.dispatch({ type: "open", docs: [sheet("/w/p/data.csv", "csv", "a,b\n")] });
   const destroyed: string[] = [];
-  switchRenderer(store, () => editor("{\"a\":1}"), t => destroyed.push(t.open[0].path), () => {}, () => undefined);
+  switchRenderer(store, () => editor("a,c\n"), t => destroyed.push(t.open[0].path), () => {}, () => undefined);
   assert.deepEqual(destroyed, []);
-  assert.equal(store.get().panes[0].tabs[0].open[0].text, "{}");
+  assert.equal(store.get().panes[0].tabs[0].open[0].text, "a,b\n");
 });

@@ -35,7 +35,12 @@ try {
     onFocus: () => {},
     onCaret: () => {},
     onSave: () => {},
-    onKey: () => false,
+    // ⌘Z reaches the engine's undo through the key bindings, as the host routes it (docs/adr/0236)
+    onKey: (event) => {
+      if (event.key !== "z" || !event.metaKey) return false;
+      view.command(event.shiftKey ? "editor.redo" : "editor.undo");
+      return true;
+    },
     paintDecorations: () => {},
     glyphStyle: () => ({}),
   });

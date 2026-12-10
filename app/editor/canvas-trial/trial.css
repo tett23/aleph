@@ -17,3 +17,9 @@
 .canvas-trial-menu button:focus-visible, .canvas-trial-menu button:not(:disabled):hover { background: var(--sel); }
 .canvas-decorations { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .canvas-trial .scroller { overflow-anchor: none; }
+/* a chapter of a tab of many chapters: as long as its text, scrolled by the tab's frame (docs/adr/0236 8) */
+.canvas-trial.embedded { height: auto; overflow: visible; }
+.canvas-trial.embedded .scroller { position: relative; inset: auto; overflow: visible; scrollbar-gutter: auto; }
+.canvas-trial.embedded .spacer { position: relative; }
+.canvas-trial.embedded canvas { position: absolute; }
+.multi { overflow-anchor: none; }

@@ -25,6 +25,7 @@ import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.t
 import { applyOnce, oneEdit } from "./apply-changes.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac, matchKey } from "../../ed/keys.ts";
+import { EDITOR_COMMANDS } from "../editor-commands.ts";
 import { createCompletionList, createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
 import { createCompletion } from "./completion.ts";
 import { nearest } from "../../ed/search.ts";
@@ -91,8 +92,20 @@ const colorFor: Record<string, string> = Object.fromEntries([
   ["t-quote", "--text-2"], ["t-link", "--text-2"], ["t-wikilink", "--accent"],
 ]);
 
-export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initialWidth: number,
-  plugins: readonly EditorPlugin[] = ctx.editorPlugins.flatMap(make => make(doc, ctx) ?? [])): Editor {
+/** What a sheet window gives its editors in place of the main window's store and keys (docs/adr/0236 9). */
+export type SheetHooks = { onChange(text: string): void; onSave(): void; onFocus(): void; vertical: boolean };
+
+export type CanvasOptions = {
+  plugins?: readonly EditorPlugin[];
+  /** The frame of a tab of many chapters, which scrolls this editor (docs/adr/0236 8). */
+  outer?: HTMLElement;
+  /** In a sheet window: no store, no palette, no pasted images, and the plain text menu, as the editor there had. */
+  sheet?: SheetHooks;
+};
+
+export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initialWidth: number, options: CanvasOptions = {}): Editor {
+  const { outer, sheet } = options;
+  const plugins = options.plugins ?? ctx.editorPlugins.flatMap(make => make(doc, ctx) ?? []);
   const root = document.createElement("div");
   // every kind but the prose ones is set in the code font and size (docs/adr/0236)
   const code = !PROSE.includes(doc.kind);
@@ -103,7 +116,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const canvas = root.querySelector("canvas")!;
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  const source = createDiffSource(() => ctx.baseText(doc));
+  const source = createDiffSource(() => sheet ? Promise.resolve(false) : ctx.baseText(doc));
   const highlighter = createHighlighter(languageOf(doc.kind));
   let mounted: ReturnType<typeof mountCanvasEditor> | null = null;
   let codeBlockFontRequested = false;
@@ -122,7 +135,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let text = doc.text;
   let documentText = textOf(text);
   let width = initialWidth;
-  let vertical = ctx.store.get().vertical && canVertical(doc.kind);
+  let vertical = (sheet ? sheet.vertical : ctx.store.get().vertical) && canVertical(doc.kind);
   let deferredFocus = false;
   let invisibles = ctx.config.showInvisibles;
   let pendingCaret: number | undefined;
@@ -162,6 +175,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   };
 
   const scroller = root.querySelector<HTMLElement>(".scroller")!;
+  const spacer = root.querySelector<HTMLElement>(".spacer")!;
   // The gutter is drawn in the canvas and tells which mark it hit (docs/adr/0195).
   // the 係り受け of panini's P02005 in both hovers, read from the text at the time (docs/adr/0235)
   const depsCall: DepsCall = (text, from, to) => api.paniniDeps(text, doc.kind, from, to);
@@ -201,7 +215,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       if (hit?.kind === "diagnostic") diagnosticPopup.menu(event, canvas, hit.line);
     },
   });
-  scroller.addEventListener("scroll", diffPopup.close, { signal });
+  (outer ?? scroller).addEventListener("scroll", diffPopup.close, { signal });
   // The gutter reads its colours from the theme each time it is drawn.
   let dark = document.body.classList.contains("theme-dark");
   const themeWatch = new MutationObserver(() => {
@@ -225,7 +239,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   });
   root.querySelector("textarea")!.addEventListener("paste", event => {
     const view = mounted;
-    if (!view) return;
+    if (!view || sheet) return;
     pasteImage(ctx, event, doc.path, doc.kind, () => documentText.lineAt(view.selection().head).number,
       placed => mounted === view ? insertOnce(pasteTarget(view), placed) : false);
   }, { signal, capture: true });
@@ -259,6 +273,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       },
       selectAll: () => { mounted?.focus(); mounted?.select(0, snapshot.text.length); },
     });
+    // a sheet window has the plain text menu only, as its editor had (docs/adr/0236 9)
+    if (sheet) return void menu(canvas, items, { x: snapshot.x, y: snapshot.y });
     items.push("-", variantsMenuItem(ctx));
     const ruby = doc.kind === "gm" ? rubyExamples.get(picked) : undefined;
     if (ruby) items.push({ label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
@@ -352,7 +368,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   document.addEventListener("mousedown", event => {
     if (keyHover && !(event.target instanceof Node && keyHover.contains(event.target))) closeKeyHover();
   }, { signal, capture: true });
-  scroller.addEventListener("scroll", closeKeyHover, { signal });
+  (outer ?? scroller).addEventListener("scroll", closeKeyHover, { signal });
 
   /** The LSP hover at the caret and the problems of its line in one hover, focused (docs/adr/0197). */
   async function showHoverAtCaret() {
@@ -457,9 +473,18 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     mounted?.focus();
   }
 
+  /** A sheet window's keys: the editor commands' default keys, and ⌘S (docs/adr/0236 9). */
+  function sheetKey(event: KeyboardEvent) {
+    if (event.isComposing || event.keyCode === 229) return false;
+    if (matchKey("Mod-s", event)) return sheet!.onSave(), true;
+    if (completion.visible() && (matchKey("Escape", event) || matchKey("Ctrl-e", event))) return editor.commands.command("editor.dismissCompletion");
+    const found = EDITOR_COMMANDS.find(([, , , keys]) => keys?.some(key => matchKey(key, event)));
+    return !!found && editor.commands.command(found[0]);
+  }
+
   /** ⇧ with a move's key extends the selection (docs/adr/0182). */
   function extendMove(event: KeyboardEvent) {
-    if (!mounted || event.isComposing || event.keyCode === 229 || ctx.store.get().modal) return false;
+    if (!mounted || sheet || event.isComposing || event.keyCode === 229 || ctx.store.get().modal) return false;
     const id = extendingMotion(strokeOf(event, isMac()), (id) => {
       const command = ctx.commands.find((c) => c.id === id);
       return command ? bindingsOf(ctx, command) : [];
@@ -489,7 +514,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       mounted.focus();
       mounted.applyEdit({ from, to, insert }, mounted.revision(), true);
     },
-    visibilityChanged: () => keyContextChanged(ctx),
+    visibilityChanged: () => { if (!sheet) keyContextChanged(ctx); },
   });
 
   function changed(next: string) {
@@ -516,20 +541,29 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   }
 
   /** The changes as one edit of the engine, so that one undo takes back all of them (docs/adr/0236 I2). */
-  function applyChangesOnce(changes: TextChange[]) {
-    if (mounted) return applyOnce(mounted, changes);
-    // before the engine is loaded: the text it will open with
-    const edit = oneEdit(text, changes);
-    if (edit) handlers.onChange(text.slice(0, edit.from) + edit.insert + text.slice(edit.to));
+  // a change from the main window, put in a sheet window's editor: no input of the writer's (docs/adr/0196)
+  let external = false;
+  function applyChangesOnce(changes: TextChange[], kind?: string) {
+    external = kind === "external";
+    try {
+      if (mounted) return applyOnce(mounted, changes);
+      // before the engine is loaded: the text it will open with
+      const edit = oneEdit(text, changes);
+      if (edit) handlers.onChange(text.slice(0, edit.from) + edit.insert + text.slice(edit.to));
+    } finally {
+      external = false;
+    }
   }
 
-  const handlers = canvasSaveHandlers(ctx, doc.path, changed);
+  const handlers = sheet
+    ? { onChange: (next: string) => { changed(next); if (!external) sheet.onChange(next); }, onSave: sheet.onSave }
+    : canvasSaveHandlers(ctx, doc.path, changed);
   const editor: Editor = {
     range: () => {
       const selection = mounted?.selection() ?? { anchor: pendingCaret ?? 0, head: pendingCaret ?? 0 };
       return { from: Math.min(selection.anchor, selection.head), to: Math.max(selection.anchor, selection.head) };
     },
-    apply: (changes) => applyChangesOnce(changes),
+    apply: (changes, kind) => applyChangesOnce(changes, kind),
     completionVisible: () => completion.visible(),
     contains: (node) => !!node && (root === node || root.contains(node)),
     setLayer: (name, ranges) => {
@@ -542,7 +576,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       if (!mounted) return null;
       const bounds = canvas.getBoundingClientRect();
       if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
-      return mounted.hitTest(x - bounds.left + scroller.scrollLeft, y - bounds.top + scroller.scrollTop).offset;
+      // the text's origin is the spacer's corner, whether the editor or the tab's frame scrolls it
+      const origin = spacer.getBoundingClientRect();
+      return mounted.hitTest(x - origin.left, y - origin.top).offset;
     },
     lineEndBar(line) {
       if (!mounted) return null;
@@ -551,8 +587,9 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       if (!point) return null;
       const bounds = canvas.getBoundingClientRect();
       const step = typography().lineStep;
-      const x = bounds.left + point.x - scroller.scrollLeft;
-      const y = bounds.top + point.y - scroller.scrollTop;
+      const origin = spacer.getBoundingClientRect();
+      const x = origin.left + point.x;
+      const y = origin.top + point.y;
       return vertical ? { left: x - step / 2 - 1, top: bounds.top, width: 2, height: bounds.height }
         : { left: bounds.left, top: y + step / 2, width: bounds.width, height: 2 };
     },
@@ -687,7 +724,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   // the sheet's kinsoku and hanging (docs/adr/0229): the values received before the engine exists are used to create it
   let composition: Composition | undefined;
-  const stopComposition = watchComposition(ctx, doc, c => {
+  const stopComposition = sheet ? () => {} : watchComposition(ctx, doc, c => {
     composition = c;
     mounted?.setComposition(c);
   });
@@ -716,11 +753,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   void wasmBytes.then(binary => loadCore(new Uint8Array(binary))).then(core => {
     if (signal.aborted) return;
     root.classList.toggle("vertical", vertical);
-    mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition, invisibles }, {
+    mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition, invisibles, outer }, {
       onContextMenu: showMenu,
       onHover: (_text, at) => root.closest("[hidden]") ? Promise.resolve(null) : joinHovers(plugins, at),
       ...handlers,
-      onFocus() { ctx.store.dispatch({ type: "focusDoc", path: doc.path }); keyContextChanged(ctx, true); },
+      onFocus() {
+        if (sheet) return sheet.onFocus();
+        ctx.store.dispatch({ type: "focusDoc", path: doc.path });
+        keyContextChanged(ctx, true);
+      },
       onEdit: kind => completion.afterEdit(kind),
       onBlur: () => completion.close(),
       onCaret(offset) {
@@ -731,7 +772,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       onKey: event => {
         // the completion list takes ↑ ↓ Enter Tab first (docs/adr/0236)
         if (completion.key(event)) return true;
-        if (dispatchKey(ctx, event, true)) return true;
+        if (sheet ? sheetKey(event) : dispatchKey(ctx, event, true)) return true;
         // a plugin's key without a command id, before the editor's own (docs/adr/0236)
         if (plugins.some(plugin => plugin.keys?.some(key => !key.id && matchKey(key.key, event) && key.run()))) return true;
         if (extendMove(event)) return true;

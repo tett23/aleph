@@ -47,7 +47,7 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, _index: number, scroller
   if (kindView) return kindView(el, doc, ctx);
   const canvas = benchmarkPath === doc.path ? benchmarkMode === "canvas" : canvasEnabled(!!canvasTrial, trialLauncher, ctx.config.editorRenderer);
   if (canvasTrial && useCanvasTrial(canvas, doc.kind, !!scroller)) {
-    return canvasTrial(el, doc, ctx, charsOf(doc, ctx.config.charsOverride));
+    return canvasTrial(el, doc, ctx, charsOf(doc, ctx.config.charsOverride), { outer: scroller });
   }
   let self: Editor | null = null;
   const made = createEditor({
