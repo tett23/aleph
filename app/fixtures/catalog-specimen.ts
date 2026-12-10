@@ -339,12 +339,163 @@ async function typeLayout() {
     calls.at(-1)?.text === "AV" && find("[data-ktav-font='1']")?.getAttribute("aria-pressed") === "true"
     && find<HTMLSelectElement>("[data-ktav-style]")?.selectedOptions[0].textContent === "Bold");
   view.destroy();
+  await detailHead();
   await fontScroll("narrow");
   if (native.webkit?.messageHandlers.resize) {
     native.webkit.messageHandlers.resize.postMessage("1000");
     await until(() => window.innerWidth === 1000);
     await fontScroll("wide");
   }
+}
+
+const px = (value: string) => Number.parseFloat(value) || 0;
+const box = (element: Element) => element.getBoundingClientRect();
+const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+// ADR 0234: the detail column is set to an exact width; the list column gets none.
+const detailWidth = async (width: number) => {
+  find<HTMLElement>(".ktav-font-layout")!.style.gridTemplateColumns = `0px ${width}px`;
+  await frames();
+  await wait(30);
+};
+
+function head() {
+  const header = find(".ktav-detail-head")!;
+  const style = getComputedStyle(header);
+  const outer = box(header);
+  return {
+    left: outer.left + px(style.paddingLeft) + px(style.borderLeftWidth),
+    right: outer.right - px(style.paddingRight) - px(style.borderRightWidth),
+    name: header.querySelector("h3")!,
+    face: header.querySelector("p")!,
+    buttons: [...header.querySelectorAll("button")],
+  };
+}
+const describeHead = () => {
+  const {left, right, name, face, buttons} = head();
+  const edges = (element: Element) => { const r = box(element); return `${r.left}-${r.right}x${r.top}-${r.bottom}`; };
+  return `inner ${left}-${right}, name ${edges(name)}, face ${edges(face)}, buttons ${buttons.map(edges).join(" ")}`;
+};
+// I1: every button overlaps the name vertically, to its right, and the last one ends at the inner right.
+const besideName = () => {
+  const {right, name, buttons} = head();
+  const named = box(name);
+  return buttons.length > 0
+    && buttons.every(button => box(button).top < named.bottom && box(button).bottom > named.top && box(button).left >= named.left)
+    && Math.abs(Math.max(...buttons.map(button => box(button).right)) - right) <= 1;
+};
+// I2: the face row is below the name and the buttons, and none of them leaves the head.
+const faceBelow = () => {
+  const {left, right, name, face, buttons} = head();
+  return name.scrollWidth <= name.clientWidth && [name, ...buttons].map(box).every(part =>
+    box(face).top >= part.bottom - 0.5 && part.left >= left - 0.5 && part.right <= right + 0.5);
+};
+
+function wrappedLines(text: string) {
+  const field = sample();
+  const style = getComputedStyle(field);
+  const mirror = document.createElement("div");
+  for (const property of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight",
+    "whiteSpace", "overflowWrap", "wordBreak", "tabSize"] as const) mirror.style[property] = style[property];
+  mirror.style.width = `${field.clientWidth - px(style.paddingLeft) - px(style.paddingRight)}px`;
+  mirror.style.position = "absolute";
+  mirror.style.visibility = "hidden";
+  mirror.textContent = text;
+  document.body.append(mirror);
+  const lines = Math.round(mirror.getBoundingClientRect().height / px(style.lineHeight));
+  mirror.remove();
+  return lines;
+}
+
+// I3: max(lines, 2) times the line height, with the padding and the border.
+function fitsLines(name: string, lines: number) {
+  const style = getComputedStyle(sample());
+  const expected = Math.max(lines, 2) * px(style.lineHeight) + px(style.paddingTop) + px(style.paddingBottom)
+    + px(style.borderTopWidth) + px(style.borderBottomWidth);
+  const height = box(sample()).height;
+  check(name, Math.abs(height - expected) <= 1, `height ${height}, expected ${expected}`);
+}
+
+async function sampleField(where: string) {
+  const edit = async (text: string, inputType = "insertText") => {
+    sample().value = text;
+    sample().dispatchEvent(new InputEvent("input", {bubbles: true, inputType}));
+    await frames();
+  };
+  await detailWidth(320);
+  fitsLines(`ADR 0234 I3: the default one-line text has the height of two lines (${where})`, 2);
+  await edit("", "deleteContentBackward");
+  fitsLines(`ADR 0234 I3: an empty text has the height of two lines (${where})`, 2);
+  check(`ADR 0234 I4: an empty field cannot be resized (${where})`, getComputedStyle(sample()).resize === "none",
+    getComputedStyle(sample()).resize);
+  await edit("AV");
+  fitsLines(`ADR 0234 I3: a one-line text has the height of two lines (${where})`, 2);
+  await edit("AV\n仮名");
+  fitsLines(`ADR 0234 I3: exactly two lines have the height of two lines (${where})`, 2);
+  await edit("AV\n仮名\nAV", "insertLineBreak");
+  fitsLines(`ADR 0234 I3: a line break to three lines grows to three lines (${where})`, 3);
+  check(`ADR 0234 I4: a three-line field cannot be resized (${where})`, getComputedStyle(sample()).resize === "none",
+    getComputedStyle(sample()).resize);
+  await edit("AV\n仮名", "deleteContentBackward");
+  fitsLines(`ADR 0234 I3: deleting one of three lines returns to two lines (${where})`, 2);
+  let long = "";
+  while (wrappedLines(long) < 3) long += (long ? " " : "") + "specimen";
+  long += " wrap it";
+  check(`ADR 0234 I3: the long line wraps to three lines at 320 px (${where})`, wrappedLines(long) === 3, String(wrappedLines(long)));
+  await edit(long, "insertFromPaste");
+  fitsLines(`ADR 0234 I3: a long line wrapped to three lines at 320 px has three lines (${where})`, 3);
+  await detailWidth(600);
+  check(`ADR 0234 I3: the long line fits two lines at 600 px (${where})`, wrappedLines(long) === 2, String(wrappedLines(long)));
+  fitsLines(`ADR 0234 I3: widening the detail returns the long line to two lines (${where})`, 2);
+}
+
+async function detailHead() {
+  const plain: KtavFontEntry = {id: "head-plain", family: "Fam", style: "Regular", version: "1", origin: "catalog"};
+  const long: KtavFontEntry = {id: "head-long", family: "Extraordinarily Long Family Name For A Narrow Detail",
+    style: "Regular", version: "1", origin: "catalog"};
+  const view = mountKtavCatalog(root, "catalog", {
+    search: async () => ({fonts: [plain, long], catalog_available: true}),
+    update: async () => "1",
+    add: async () => ({font: "/library/Fam.ttf"}),
+    specimen: async id => ({path: `/specimens/${id}.ttf`, face: 0}),
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
+    reveal: () => {},
+  });
+  await until(() => find("[data-ktav-font='1']"));
+  await detailWidth(480);
+  click("[data-ktav-font='0']");
+  await until(() => find(".ktav-detail-head [data-ktav-add]"));
+  check("ADR 0234 I1: one button sits beside the family name in a wide detail", besideName(), describeHead());
+  check("ADR 0234 I2: the face row is under the name and one button in a wide detail", faceBelow(), describeHead());
+  click("[data-ktav-add]");
+  await until(() => find("[data-ktav-reveal]") && sample());
+  check("ADR 0234 I1: two buttons sit beside the family name in a wide detail",
+    head().buttons.length === 2 && besideName(), describeHead());
+  check("ADR 0234 I2: the face row is under the name and two buttons in a wide detail", faceBelow(), describeHead());
+  await sampleField("検索");
+  await detailWidth(210);
+  check("ADR 0234 I2: two buttons wrap inside the head of a 210 px detail", faceBelow(), describeHead());
+  click("[data-ktav-font='1']");
+  await until(() => find("[data-ktav-detail] h3")?.textContent === long.family);
+  check("ADR 0234 I2: a long family name puts the button on the next line inside a 210 px detail",
+    head().buttons.length === 1 && box(head().buttons[0]).top >= box(head().name).bottom - 0.5 && faceBelow(), describeHead());
+  view.destroy();
+
+  const imported: KtavFontEntry = {id: "head-import", family: "Imported", style: "Regular", origin: "import"};
+  const imports = mountKtavCatalog(root, "local", {
+    search: async () => ({fonts: [imported], catalog_available: true}),
+    update: async () => { throw new Error("Unexpected catalog update"); },
+    add: async () => { throw new Error("Unexpected catalog addition"); },
+    specimen: async () => ({path: "/specimens/import.ttf", face: 0}),
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
+  });
+  await until(() => find("[data-ktav-font='0']"));
+  await detailWidth(320);
+  click("[data-ktav-font='0']");
+  await until(() => sample());
+  check("ADR 0234 I2: a font without buttons has the face row under the name",
+    head().buttons.length === 0 && faceBelow(), describeHead());
+  await sampleField("取り込み");
+  imports.destroy();
 }
 
 async function fontScroll(width: string) {
