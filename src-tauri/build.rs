@@ -72,6 +72,7 @@ const COMMANDS: &[&str] = &[
     "proofread_number_ranges",
     "panini_lint",
     "panini_find",
+    "panini_deps",
     "write_bytes",
     "read_text",
     "tree_title",

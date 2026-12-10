@@ -13,6 +13,12 @@ export const popup = (cls: string, at: DOMRect, vertical: boolean, html: string)
   p.className = `ed-popup ${cls}`;
   p.innerHTML = html;
   document.body.append(p);
+  placePopup(p, at, vertical);
+  return p;
+};
+
+/** Puts a popup at its rectangle by its size now: again after its content grew (docs/adr/0235). */
+export const placePopup = (p: HTMLElement, at: DOMRect, vertical: boolean) => {
   const w = p.offsetWidth;
   const h = p.offsetHeight;
   let left = vertical ? at.left - w - 6 : at.left;
@@ -22,7 +28,6 @@ export const popup = (cls: string, at: DOMRect, vertical: boolean, html: string)
   left = Math.max(8, Math.min(left, innerWidth - w - 8));
   top = Math.max(8, Math.min(top, innerHeight - h - 8));
   Object.assign(p.style, { left: `${left}px`, top: `${top}px` });
-  return p;
 };
 
 // ---- completion ----

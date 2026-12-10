@@ -19,7 +19,8 @@ import { filterItems, indent } from "./commands.ts";
 import { createCore, type Core, type Tx } from "./core.ts";
 import { matchKey } from "./keys.ts";
 import { createHighlighter, languageOf } from "./lang.ts";
-import { createCompletionList, createSearchPanel, panelHost, popup, type SearchUi } from "./panels.ts";
+import { createCompletionList, createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "./panels.ts";
+import { fillHover, withDeps, type DepsCall, type DepsFound } from "../panini-deps.ts";
 import { findAll, nearest, replacementOf, selectionMatches, type Match } from "./search.ts";
 import type { Range } from "./spans.ts";
 import { allSources, clampDiagnostics, diagLines, lineDiagnostics, RANK, withSource, type Diag, type Severity } from "./diag.ts";
@@ -145,6 +146,8 @@ export type EditorOptions = {
   onDiagnostics?: () => void;
   /** Items added to the context menu (docs/adr/0192). */
   menuItems?: () => MenuItem[];
+  /** Rust's panini_deps, for the 係り受け section of P02005's hovers (docs/adr/0235). */
+  paniniDeps?: (text: string, kind: string, from: number, to: number) => Promise<DepsFound | null>;
 };
 
 const HOVER_DELAY = 350;
@@ -334,6 +337,9 @@ export const createEditor = (o: EditorOptions): Editor => {
   // ---- hover ----
 
   let hoverEl: HTMLElement | null = null;
+  // the 係り受け of P02005 in the three hovers, read from the text at the time (docs/adr/0235)
+  const depsCall: DepsCall | undefined = o.paniniDeps && ((text, from, to) => o.paniniDeps!(text, o.kind, from, to));
+  const docText = () => core.doc().toString();
   let hoverTimer = 0;
   let hoverSeq = 0;
   // the gutter mark whose line the popup shows (docs/adr/0054)
@@ -365,11 +371,11 @@ export const createEditor = (o: EditorOptions): Editor => {
       const plugin = plugins.find((p) => p.hover);
       const text = plugin ? await plugin.hover!(pos).catch(() => null) : null;
       if (seq !== hoverSeq || (!here.length && !text)) return;
-      const html = [
-        ...here.map((d) => `<div class="hover-diag sev-${d.severity}">${escape(d.message)}</div>`),
-        ...(text ? [`<div class="hover">${escape(text)}</div>`] : []),
-      ].join("");
-      hoverEl = popup("ed-hover", at, view.isVertical(), html);
+      const html = withDeps(here, diagHtml) + (text ? `<div class="hover">${escape(text)}</div>` : "");
+      const vertical = view.isVertical();
+      const el = popup("ed-hover", at, vertical, html);
+      hoverEl = el;
+      fillHover(el, here, depsCall, docText, () => placePopup(el, at, vertical));
       // a dialog for the screen reader, named by what it holds; the focus stays in the text (docs/adr/0197 I13)
       labelHover(hoverEl, here.length && text ? combinedHoverLabel(true) : here.length ? HOVER_LABEL.problem : HOVER_LABEL.lsp);
       hoverEl.addEventListener("mouseleave", hideHover);
@@ -392,7 +398,9 @@ export const createEditor = (o: EditorOptions): Editor => {
     const r = mark.getBoundingClientRect();
     // below the mark in vertical writing (the gutter is above the line), to its lower right in horizontal
     const at = view.isVertical() ? r : new DOMRect(r.right, r.top, 0, r.height);
-    hoverEl = popup("ed-hover", at, false, list.map(diagHtml).join(""));
+    const el = popup("ed-hover", at, false, withDeps(list, diagHtml));
+    hoverEl = el;
+    fillHover(el, list, depsCall, docText, () => placePopup(el, at, false));
     labelHover(hoverEl, HOVER_LABEL.problem);
     hoverMark = n;
     hoverEl.addEventListener("mouseleave", (e) => {
@@ -496,7 +504,10 @@ export const createEditor = (o: EditorOptions): Editor => {
     const doc = core.doc();
     return currentDiags().map((d) => {
       const line = doc.lineAt(d.from);
-      return { from: d.from, line: line.number, column: d.from - line.from + 1, severity: d.severity, message: d.message, rank: -RANK[d.severity] };
+      return {
+        from: d.from, to: d.to, line: line.number, column: d.from - line.from + 1, severity: d.severity, message: d.message, rank: -RANK[d.severity],
+        ...(d.rule === undefined ? {} : { rule: d.rule }),
+      };
     });
   };
   // where a hover opened from the keyboard gives the focus back, with the caret it had
@@ -523,11 +534,11 @@ export const createEditor = (o: EditorOptions): Editor => {
     hideHover();
     closeKeyHover();
     diffHover?.close();
-    const html = [
-      ...here.map((p) => `<div class="hover-diag sev-${p.severity}">${escape(p.message)}</div>`),
-      ...(text ? [`<div class="hover">${escape(text)}</div>`] : []),
-    ].join("");
-    const el = popup("ed-hover", at, view.isVertical(), html);
+    const html = withDeps(here, (p) => `<div class="hover-diag sev-${p.severity}">${escape(p.message)}</div>`)
+      + (text ? `<div class="hover">${escape(text)}</div>` : "");
+    const vertical = view.isVertical();
+    const el = popup("ed-hover", at, vertical, html);
+    fillHover(el, here, depsCall, docText, () => placePopup(el, at, vertical));
     const life = new AbortController();
     keyHover = { el, life };
     // a press outside closes it

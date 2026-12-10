@@ -3,7 +3,8 @@
 import type { Text } from "./text.ts";
 
 export type Severity = "error" | "warning" | "info" | "hint";
-export type Diag = { from: number; to: number; severity: Severity; message: string; source?: string };
+/** `rule` is panini's code, as P02005 (docs/adr/0235); other sources leave it out. */
+export type Diag = { from: number; to: number; severity: Severity; message: string; source?: string; rule?: string };
 
 /** The weight of a severity, heaviest highest (also the order of the problems, docs/adr/0197). */
 export const RANK: Record<Severity, number> = { error: 4, warning: 3, info: 2, hint: 1 };

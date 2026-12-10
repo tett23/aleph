@@ -1,6 +1,6 @@
 # ADR 0235: panini の P02005 のホバーに、その文の係り受けを出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

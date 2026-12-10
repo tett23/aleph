@@ -9,7 +9,9 @@ import { compareLines, type LineMark } from "../../diff.ts";
 import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
-import { CANVAS_ORDER, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
+import { CANVAS_ORDER, checkProblems, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
+import { api } from "../../api.ts";
+import { fillHover, withDeps, type DepsCall } from "../../panini-deps.ts";
 import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
@@ -21,7 +23,7 @@ import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanti
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac } from "../../ed/keys.ts";
-import { createSearchPanel, panelHost, popup, type SearchUi } from "../../ed/panels.ts";
+import { createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
 import { nearest } from "../../ed/search.ts";
 import { strokeOf } from "../../keymap.ts";
 import { CANVAS_COMMANDS, extendingMotion } from "./editing-keys.ts";
@@ -148,10 +150,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   const scroller = root.querySelector<HTMLElement>(".scroller")!;
   // The gutter is drawn in the canvas and tells which mark it hit (docs/adr/0195).
+  // the 係り受け of panini's P02005 in both hovers, read from the text at the time (docs/adr/0235)
+  const depsCall: DepsCall = (text, from, to) => api.paniniDeps(text, doc.kind, from, to);
+  const depsText = () => documentText.toString();
   const diagnosticPopup = attachDiagnosticHover(scroller, line => lines.get(line) ?? [],
     line => gutter.find(diagnosticKey(line))?.visual ?? null,
     (x, y) => { const hit = readKey(gutter.keyAt(x, y) ?? ""); return hit?.kind === "diagnostic" ? hit.line : null; },
-    () => vertical);
+    () => vertical,
+    (el, list, place) => fillHover(el, list, depsCall, depsText, place));
   // The diff hover counts lines from 0 and the gutter from 1.
   const diffPopup = attachGutterDiffHover(line => changeSnapshot(comparison, line), (snapshot: GutterSnapshot) => {
     ctx.store.dispatch({ type: "showDiff", snapshot: { ...snapshot, path: doc.path, workspace: doc.workspace } });
@@ -296,10 +302,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   /** The lint results on the text's lines, only while the diagnostics are shown, then the sheet checks' (docs/adr/0227). */
   function problems(): Problem[] {
-    return [...lintProblems(), ...editorDiagnostics(documentText, checks.all()).map(diag => ({
-      from: documentText.line(diag.line).from + diag.col - 1, line: diag.line, column: diag.col,
-      severity: diag.severity, message: diag.message, rank: CANVAS_ORDER[diag.severity],
-    }))];
+    return [...lintProblems(), ...checkProblems(documentText, checks.all())];
   }
 
   function lintProblems(): Problem[] {
@@ -356,9 +359,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     closeKeyHover();
     diagnosticPopup.close();
     diffPopup.close();
-    const html = here.map(problem => `<div class="hover-diag sev-${esc(problem.severity)}">${esc(problem.message)}</div>`).join("")
+    const html = withDeps(here, problem => `<div class="hover-diag sev-${esc(problem.severity)}">${esc(problem.message)}</div>`)
       + (description ? `<div class="hover">${esc(description)}</div>` : "");
-    const el = popup("ed-hover", rect, vertical, html);
+    const shownVertical = vertical;
+    const el = popup("ed-hover", rect, shownVertical, html);
+    fillHover(el, here, depsCall, depsText, () => placePopup(el, rect, shownVertical));
     keyHover = el;
     keyboardHover(el, combinedHoverLabel(here.length > 0), { close: closeKeyHover, back: textFocus });
   }
