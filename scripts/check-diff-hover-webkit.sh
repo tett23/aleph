@@ -21,6 +21,8 @@ await build({
     outDir,
     emptyOutDir: false,
     modulePreload: false,
+    // a module of the page that asks for the engine's URL gets the bytes in it: the page is one file
+    assetsInlineLimit: (file) => file.endsWith(".wasm") || undefined,
     rollupOptions: { input, output: { codeSplitting: false } },
   },
 });

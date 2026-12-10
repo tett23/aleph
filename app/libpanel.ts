@@ -1,13 +1,13 @@
 // The shared library in the app (docs/adr/0014): the cross-project panel on the
 // left, the open project's on the right, files dropped on them, fonts copied to
 // projects, and images dropped on the editor; files and folders dropped on the tree (docs/adr/0078).
+import { dropLine } from "./imagedrag.ts";
 import { addCommands } from "./commands.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { adopt } from "./config.ts";
-import { textOf } from "./ed/text.ts";
 import type { Ctx } from "./ctx.ts";
 import { copyWithProgress, dropClientPoint, dropTarget, type Hit, type Progress } from "./dropin.ts";
 import { esc } from "./esc.ts";
@@ -168,8 +168,7 @@ const dropOnEditor = async (ctx: Ctx, path: string, paths: string[], x: number, 
   const images = paths.filter((p) => FIGURE_KINDS.test(p));
   if (!images.length) return ctx.toast("落とせるのは PNG、JPEG、SVG、PDF の画像です");
   const copied = await copyInto(`${d.project}/images`, images);
-  const pos = t.at(x, y);
-  const line = pos === null ? (t.caret?.().line ?? 1) : textOf(t.text()).lineAt(pos).number;
+  const line = dropLine(t, x, y, "caret");
   const { at, insert } = figureInsert(t.text(), line, copied.map((p) => rel(d.project!, p)));
   t.apply([{ from: at, insert }], "input.drop");
   ctx.toast(`images/ にコピーし、@figure を差し込みました`);

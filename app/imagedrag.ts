@@ -15,8 +15,19 @@ const fs = {
   listDir: api.listDir,
 };
 
-import type { Bar } from "./editor/types.ts";
+import type { Bar, Editor } from "./editor/types.ts";
 import { textOf } from "./ed/text.ts";
+/**
+ * The line a drop at (x, y) goes after (docs/adr/0236 I10): the line of the place `at` finds; out of the text,
+ * the last line for a drag from the tree and the line of the selection's moving end for a dropped file.
+ */
+export const dropLine = (t: Pick<Editor, "at" | "text" | "caret">, x: number, y: number, outside: "end" | "caret"): number => {
+  const text = textOf(t.text());
+  const pos = t.at(x, y);
+  if (pos !== null) return text.lineAt(pos).number;
+  return outside === "end" ? text.lines : (t.caret?.().line ?? 1);
+};
+
 type ImageTarget = { path: string; line: number; bar: Bar | null } | { refuse: string } | null;
 
 /** What lies under the pointer: a .gm editor of a project and its line (in either writing mode), a reason not to drop, or nothing. */
@@ -28,9 +39,7 @@ export const imageTargetAt = (ctx: Ctx, el: Element | null, x: number, y: number
   if (!path || !doc || !t) return null;
   if (doc.kind !== "gm") return { refuse: "図版を差し込めるのは .gm のシートです" };
   if (!doc.project) return { refuse: "Golem のプロジェクトの章に差し込めます" };
-  const text = textOf(t.text());
-  const pos = t.at(x, y) ?? text.length;
-  const line = text.lineAt(pos).number;
+  const line = dropLine(t, x, y, "end");
   return { path, line, bar: t.lineEndBar(line) };
 };
 
