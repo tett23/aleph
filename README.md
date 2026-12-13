@@ -112,6 +112,8 @@ When panini checks are enabled, click a line number or run “カーソルの行
 After a manual build, click the build status to read its command and output. The success notification can reveal the project’s output folder in Finder.
 The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
 
+Run “見た目の回帰” (Visual regression) from the command palette to open a local Golem `visual-diff` folder or compare two PDFs with shem. Switch between side-by-side, overlay, and difference views. Zoom and scroll together to examine the same point in both pages. [ADR 0253](docs/adr/0253-visual-regression-viewer.md)
+
 Press the error, warning or other count beside the “問題” (Problems) tab in the bottom panel to show only diagnostics of that severity; press the same count again to show them all.
 A problem row that has a Golem diagnostic code starts with ▸; press it to show `golem explain` for that code under the row, and press ▾ to hide it again.
 
