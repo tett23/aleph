@@ -123,6 +123,8 @@ const COMMANDS: &[&str] = &[
     "open_plugins_folder",
     "add_workspace",
     "choose_library",
+    "visual_regression_open",
+    "visual_regression_close",
     "choose_binary",
     "set_binary",
     "open_url",

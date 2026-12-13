@@ -45,6 +45,7 @@ mod stall;
 mod tree_move;
 mod tree_title;
 mod variants;
+mod visual_regression;
 mod watchfs;
 mod window;
 mod window_guard;
@@ -1662,6 +1663,69 @@ async fn add_workspace(app: AppHandle) -> R<Option<String>> {
     write_config(&app, guard::add_workspace(&config, &dir.to_string_lossy())).map(Some)
 }
 
+/// Snapshots only the inputs granted by the native dialogs (docs/adr/0253).
+#[tauri::command]
+async fn visual_regression_open(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    source: visual_regression::Source,
+) -> R<Option<visual_regression::Comparison>> {
+    if window.label() != "main" {
+        return Err("見た目の回帰はメインウィンドウから開いてください".into());
+    }
+    let pick_pdf = |title: &str| {
+        picked(
+            app.dialog()
+                .file()
+                .set_title(title)
+                .add_filter("PDF", &["pdf"])
+                .blocking_pick_file(),
+        )
+    };
+    let chosen = match source {
+        visual_regression::Source::Report => picked(
+            app.dialog()
+                .file()
+                .set_title("visual-diff フォルダ")
+                .blocking_pick_folder(),
+        )
+        .map(visual_regression::Selection::Report),
+        visual_regression::Source::Pdf => pick_pdf("基準の PDF").and_then(|before| {
+            pick_pdf("比較先の PDF").map(|after| visual_regression::Selection::Pdf(before, after))
+        }),
+    };
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let id = app.state::<visual_regression::Sessions>().begin();
+    blocking(move || {
+        let dir = tempfile::Builder::new()
+            .prefix("visual-regression-")
+            .tempdir_in(cache_dir(&app)?)
+            .map_err(err)?;
+        let mut result = match chosen {
+            visual_regression::Selection::Report(path) => {
+                visual_regression::import(&path, dir.path())?
+            }
+            visual_regression::Selection::Pdf(before, after) => {
+                visual_regression::compare(&tool_path(&app, "shem")?, dir.path(), &before, &after)?
+            }
+        };
+        result.id = id;
+        app.state::<visual_regression::Sessions>()
+            .install(id, dir)?;
+        Ok(Some(result))
+    })
+    .await
+}
+
+#[tauri::command]
+fn visual_regression_close(app: AppHandle, window: tauri::WebviewWindow, id: u64) {
+    if window.label() == "main" {
+        app.state::<visual_regression::Sessions>().close(id);
+    }
+}
+
 /// Picks (or, with `make`, makes) the shared library's folder.
 #[tauri::command]
 async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
@@ -2986,6 +3050,7 @@ pub fn run_app() {
         .manage(lsp::Servers::default())
         .manage(Kept::default())
         .manage(Watching::default())
+        .manage(visual_regression::Sessions::default())
         .manage(llama::Local::default())
         .manage(plugin_approval::Registry::default())
         .manage(Downloading::default())
@@ -3193,6 +3258,8 @@ pub fn run_app() {
             open_plugins_folder,
             add_workspace,
             choose_library,
+            visual_regression_open,
+            visual_regression_close,
             choose_binary,
             set_binary,
             open_url,
