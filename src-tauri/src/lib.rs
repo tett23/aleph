@@ -3056,6 +3056,12 @@ pub fn run_app() {
         .manage(Downloading::default())
         .manage(crash::Crashed::default())
         .manage(stall::Stall::default());
+    // The Problems panel waits for the macOS multiple-click interval (docs/adr/0239).
+    #[cfg(target_os = "macos")]
+    let builder = builder.append_invoke_initialization_script(format!(
+        "\nObject.defineProperty(window, '__alephDoubleClickMs', {{ value: {} }});\n",
+        (objc2_app_kit::NSEvent::doubleClickInterval() * 1000.0).ceil() as u32
+    ));
     // a webview whose content process ended is logged and reloaded, and is told so (docs/adr/0187)
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let builder = builder.on_web_content_process_terminate(crash::on_terminate);

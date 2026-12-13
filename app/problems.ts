@@ -8,6 +8,7 @@ export type Problem = {
   file: string | null;
   line: number | null;
   col: number | null;
+  columnUnits?: "codePoint";
   severity: "error" | "warning" | "info";
   message: string;
   source: string;
@@ -20,15 +21,19 @@ export const NOWHERE = "（位置のない診断）";
 
 /** golem's results for a project: notices and infos are "info". */
 export const fromGolem = (project: string, source: string, items: Diagnostic[]): Problem[] =>
-  items.map((d) => ({
-    file: d.span ? `${project}/${d.span.file}` : null,
-    line: d.span?.line ?? null,
-    col: d.span?.column ?? null,
-    severity: d.severity === "error" ? "error" : d.severity === "warning" ? "warning" : "info",
-    message: d.message,
-    source,
-    code: d.code,
-  }));
+  items.map(d => {
+    const location = d.span ?? d.fileLocation;
+    return {
+      file: location?.file ? `${project}/${location.file}` : null,
+      line: location?.line || null,
+      col: d.span?.column || null,
+      ...(d.span?.column ? { columnUnits: "codePoint" as const } : {}),
+      severity: d.severity === "error" ? "error" : d.severity === "warning" ? "warning" : "info",
+      message: d.message,
+      source,
+      code: d.code,
+    };
+  });
 
 const place = (x: Problem) => `${x.file}\n${x.line}\n${x.col}\n${x.message}`;
 
