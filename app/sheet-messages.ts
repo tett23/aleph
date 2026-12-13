@@ -24,7 +24,7 @@ export type ToWindow =
   | { kind: "renamed"; from: string; to: string }
   /** The file of a PDF or an image changed: drawn again. */
   | { kind: "redraw"; path: string }
-  | { kind: "front"; path: string }
+  | { kind: "front"; path: string; at?: At }
   /** The sheet was closed in the main window (its file went away). */
   | { kind: "closed"; path: string }
   | { kind: "saved"; path: string; ok: boolean }

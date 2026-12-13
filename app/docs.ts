@@ -56,7 +56,7 @@ export const loadDoc = async (path: string, ctx: Ctx): Promise<Doc> => {
 
 export const openPaths = async (ctx: Ctx, paths: string[], at?: At, opts?: OpenOpts) => {
   // a sheet shown in a sheet window is brought forward there, not opened here (docs/adr/0196)
-  if (paths.some((p) => ctx.view?.showSheetWindow?.(p))) return;
+  if (paths.some((p, i) => ctx.view?.showSheetWindow?.(p, i === 0 ? at : undefined))) return;
   if (paths.length === 1) for (const o of ctx.openers) if (await o(paths[0], ctx, opts)) return;
   const workspace = ctx.store.get().workspace;
   const docs = await Promise.all(paths.map((p) => loadDoc(p, ctx)));

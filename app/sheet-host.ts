@@ -265,8 +265,8 @@ export const createSheetHost = (d: HostDeps) => {
       for (const [token, w] of wins) if (w.mounted && w.syncs.has(path)) sendDiagnostics(token, w, path);
     },
     /** Brings a sheet to the front of its window. */
-    front(token: string, path: string) {
-      d.send(token, { kind: "front", path });
+    front(token: string, path: string, at?: At) {
+      d.send(token, { kind: "front", path, at });
     },
     /**
      * A step that reads a moved sheet's text and puts in an answer later (the dialog of a change outside):

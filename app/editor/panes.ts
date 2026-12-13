@@ -10,6 +10,7 @@ import { notifyError } from "../ui/notices.ts";
 import { detachKind } from "../tab-window-model.ts";
 import type { Ctx } from "../ctx.ts";
 import type { Editor } from "./types.ts";
+import { gotoLocation } from "./location.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
 import { basename, rel, stem } from "../path.ts";
@@ -296,7 +297,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const switched = !prev || activeId(prev) !== activeId(s);
       const sheetSwitched = prev?.open[prev.focus]?.path !== d?.path;
       if (switched || sheetSwitched) ctx.editors.forEach((editor) => editor.closeHovers?.());
-      if (at) ed?.goto(at.line, at.col);
+      if (at) gotoLocation(ed, at);
       else if (switched) ed?.focus();
     };
 

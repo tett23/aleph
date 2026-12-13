@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import type { At } from "./ctx.ts";
+import type { At, Ctx } from "./ctx.ts";
 import { createSheetClient, type SheetClient } from "./sheet-client.ts";
 import { createSheetHost, type SheetHost } from "./sheet-host.ts";
 import type { Diag } from "./editor/types.ts";
@@ -59,6 +59,7 @@ type Harness = {
   /** The diagnostics the window put in its editors. */
   diags: { path: string; list: Diag[] }[];
   /** The settings the window was shown with: each PDF's project and the dpi. */
+  fronts: { path: string; at?: At }[];
   shownWith: { projects: (string | null)[]; dpi: number }[];
   /** What the main window's LSP was asked. */
   asked: LspQuery[];
@@ -78,6 +79,7 @@ const harness = (s: State, token = TOKEN, lsp: Lsp = {}): Harness => {
   const closedPaths: string[] = [];
   const frozen: boolean[] = [];
   const diags: { path: string; list: Diag[] }[] = [];
+  const fronts: { path: string; at?: At }[] = [];
   const shownWith: { projects: (string | null)[]; dpi: number }[] = [];
   const asked: LspQuery[] = [];
   const c = clock();
@@ -99,7 +101,7 @@ const harness = (s: State, token = TOKEN, lsp: Lsp = {}): Harness => {
     diagnostics: (path, text) => lsp.diagnostics?.(path, text) ?? null,
   });
   const client = createSheetClient((m) => void toMain.push(m), {
-    show: (docs, _focus, _caret, _vertical, dpi) => void shownWith.push({ projects: docs.map((x) => x.project), dpi }), apply: () => {}, renamed: () => {}, redraw: () => {}, front: () => {},
+    show: (docs, _focus, _caret, _vertical, dpi) => void shownWith.push({ projects: docs.map((x) => x.project), dpi }), apply: () => {}, renamed: () => {}, redraw: () => {}, front: (path, at) => void fronts.push({ path, at }),
     closed: (path) => void closedPaths.push(path), saved: () => {}, frozen: (on) => void frozen.push(on), empty: () => {},
     diagnostics: (path, list) => void diags.push({ path, list }),
   });
@@ -109,7 +111,7 @@ const harness = (s: State, token = TOKEN, lsp: Lsp = {}): Harness => {
       while (toMain.length) await host.receive(token, toMain.shift()!);
     }
   };
-  return { store, host, client, toMain, toWindow, writes, carets, released, closedPaths, frozen, diags, shownWith, asked, deliver, clock: c };
+  return { store, host, client, toMain, toWindow, writes, carets, released, closedPaths, frozen, diags, shownWith, fronts, asked, deliver, clock: c };
 };
 
 /** A sheet tab moved to its window: the move begun, the window started, ready. */
@@ -168,6 +170,19 @@ test("ADR 0196 I2: the opening paths ask the sheet window first", () => {
   const docs = readFileSync(new URL("./docs.ts", import.meta.url), "utf8");
   assert.match(docs.slice(docs.indexOf("export const openPaths")), /showSheetWindow/);
   assert.match(docs.slice(docs.indexOf("export const openFromDiff")), /showSheetWindow/);
+});
+
+test("ADR 0239 I1: a diagnosed chapter in a sheet window receives the requested source coordinates", async () => {
+  const { openPaths } = await import("./docs.ts");
+  const first = "/w/p/one.gm", second = "/w/p/two.gm";
+  const h = harness(state([[tab(1, { open: [doc(first), doc(second)] })]]));
+  await moved(h, 1);
+  const ctx = {
+    view: { showSheetWindow: (path: string, at?: At) => { h.host.front(TOKEN, path, at); return true; } },
+  } as Ctx;
+  await openPaths(ctx, [second], { line: 12, col: 4 });
+  await h.deliver();
+  assert.deepEqual(h.fronts, [{ path: second, at: { line: 12, col: 4 } }]);
 });
 
 test("ADR 0196 I2: a moved tab is written with its window's mark, and without it when Aleph quits", () => {
