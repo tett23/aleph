@@ -23,7 +23,7 @@ The toolchains of the application (Rust, Node.js and Tauri) are decided in ADRs.
 2. When the review accepts it, commit the ADR as `Status: proposed`. In the next commit, set its status to `accepted-pending` if it needs an implementation, or to `accepted` if it does not.
 3. Write the tests of the ADR's test design, and see them fail.
 4. Implement the change, and make the tests pass. The implementation changes the ADR's status from `accepted-pending` to `accepted`, unless the ADR has acceptance conditions checked by hand whose results are not yet recorded (see [ADRs](#adrs)).
-5. Update docs/specifications.md and the README in the same pull request.
+5. Update docs/specifications.md in the same pull request. The README does not repeat what the specification covers; update it only when its own content changes: the short description, the stage of development, how to run Aleph, or the development procedures ([ADR 0272](docs/adr/0272-keep-the-specification-out-of-the-readme.md)).
 6. Push a branch and open a pull request.
 7. When CI passes, merge it into `main` with a merge commit (`--no-ff`).
 
