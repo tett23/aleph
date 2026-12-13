@@ -239,10 +239,10 @@ sh scripts/run-ignored-adr-tests.sh
 
 CI skips these checks when a change touches only documentation (README, CONTRIBUTING, the ADRs, the specification and the other files under `docs/` that `scripts/docs-only.sh` lists). The ADR and translation checks run on every change.
 
-Install [adr-guard](https://github.com/tett23/adr-guard) v0.13.1 or later, and enable the git hooks in each clone.
+Install [adr-guard](https://github.com/tett23/adr-guard) v0.14.0 or later, and enable the git hooks in each clone.
 
 ```sh
-cargo install --git https://github.com/tett23/adr-guard --tag v0.13.1
+cargo install --git https://github.com/tett23/adr-guard --tag v0.14.0
 git config core.hooksPath .githooks
 ```
 
