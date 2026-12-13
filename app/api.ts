@@ -5,6 +5,7 @@ import type { ModelInfo } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
 import type { Diag } from "./ed/diag.ts";
 import type { DepsFound, DepsTree } from "./panini-deps.ts";
+import type { PlotNumber, PlotTimeline, TargetRow, TimelineRow } from "./plot/data.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
 
 export type EpubContents = { label: string; index: number | null; children: EpubContents[] };
@@ -77,6 +78,9 @@ export const api = {
   /** The heading a row of the tree shows, read from the head of a gm or md sheet (docs/adr/0186). */
   treeTitle: (path: string) => invoke<string | null>("tree_title", { path }),
   parseMarkdown: (text: string) => invoke<Block[]>("parse_markdown", { text }),
+  plotTargets: (rows: TargetRow[]) => invoke<Record<string, PlotNumber>>("plot_targets", { rows }),
+  plotTimeline: (rows: TimelineRow[], calendar: string[], visible: number[], subplots: string[]) =>
+    invoke<PlotTimeline>("plot_timeline", { rows, calendar, visible, subplots }),
   parseMarkdownTable: (rows: string[]) => invoke<{ head: Inline[][]; body: Inline[][][]; aligns: ("left" | "center" | "right" | null)[] }>("parse_markdown_table", { rows }),
   countMarkdown: (text: string) => invoke<string[]>("count_markdown", { text }),
   planMarkdownConversion: (source: string, project: string | null) => invoke<{ destination: string; overwrite: boolean; revision: string }>("plan_markdown_conversion", { source, project }),

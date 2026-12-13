@@ -11,8 +11,6 @@ import { uiState } from "../uistate.ts";
 import { confirmDialog, ask, toast } from "../ui/dom.ts";
 import {
   PLOT_COLUMNS,
-  barsOf,
-  calendarOf,
   columnWidths,
   freeColumnName,
   insertRow,
@@ -20,10 +18,10 @@ import {
   namesCell,
   newRow,
   parsePlot,
-  stackLanes,
   writePlot,
   type PlotKey,
   type PlotRow,
+  type PlotTimeline,
 } from "./data.ts";
 
 const ICONS: Record<PlotKey, string> = {
@@ -47,38 +45,34 @@ const colorOf = (names: string[], s: string) => PALETTE[Math.max(0, names.indexO
 
 const ellipsis = (s: string, fit: number) => ([...s].length > fit ? [...s].slice(0, Math.max(1, fit - 1)).join("") + "…" : s);
 
-const ganttSvg = (rows: PlotRow[], indices: number[], subplots: string[], calendar: string[], zoom: number) => {
-  const items = barsOf(rows, indices, calendar).map((b) => ({ ...b, r: rows[b.i] }));
-  if (!items.length)
-    return `<div class="hint">「開始」と「終了」に物語の中の時を書くと、ガントチャートになります。「帝国暦 302 年の春」のような任意の文字列でかまいません。並びは「暦」で決めます。</div>`;
+const GANTT_HINT = `<div class="hint">「開始」と「終了」に物語の中の時を書くと、ガントチャートになります。「帝国暦 302 年の春」のような任意の文字列でかまいません。並びは「暦」で決めます。</div>`;
+const ganttSvg = (rows: PlotRow[], timeline: PlotTimeline, zoom: number) => {
+  const { calendar, lanes, hasBars } = timeline;
+  if (!hasBars) return GANTT_HINT;
   const col = Math.max(70, Math.min(140, Math.floor(1000 / calendar.length)));
   const W = col * calendar.length;
-  const lanes = subplots.length ? subplots : ["（なし）"];
   const rowH = 30;
   const gap = 10;
-  const packed = lanes.map((lane) => {
-    const its = items.filter((it) => !subplots.length || namesCell(it.r.subplots).includes(lane));
-    const { rows: at, count } = stackLanes(its);
-    return { lane, placed: its.map((it, k) => ({ it, row: at[k] })), count };
-  });
+  const subplots = lanes.map(lane => lane.name);
   const tops: number[] = [];
-  const H = packed.reduce((y, p, i) => ((tops[i] = y), y + p.count * rowH + gap), 0);
+  const H = lanes.reduce((y, p, i) => ((tops[i] = y), y + p.height * rowH + gap), 0);
   let svg = `<svg class="gantt-svg" width="${(W + 150) * zoom}" height="${(H + 30) * zoom}" viewBox="-130 -26 ${W + 150} ${H + 30}">`;
   calendar.forEach((label, k) => {
     svg += `<line x1="${k * col}" x2="${k * col}" y1="-6" y2="${H}" class="tick"/><text x="${k * col + 4}" y="-10" class="tl"><title>${esc(label)}</title>${esc(ellipsis(label, 12))}</text>`;
   });
-  packed.forEach(({ lane, placed, count }, li) => {
+  lanes.forEach(({ name, bars, height }, li) => {
     const top = tops[li];
-    const c = colorOf(subplots, lane);
+    const c = colorOf(subplots, name);
     if (li > 0) svg += `<line x1="-130" x2="${W}" y1="${top - gap / 2}" y2="${top - gap / 2}" class="lanesep"/>`;
-    svg += `<text x="-120" y="${top + (count * rowH) / 2 + 4}" class="lane" fill="${c}">${esc(ellipsis(lane, 9))}</text>`;
-    for (const { it, row } of placed) {
-      const x = it.s * col + 2;
-      const w = (it.e - it.s) * col - 4;
+    svg += `<text x="-120" y="${top + (height * rowH) / 2 + 4}" class="lane" fill="${c}">${esc(ellipsis(name, 9))}</text>`;
+    for (const { index, start, end, row } of bars) {
+      const item = rows[index];
+      const x = start * col + 2;
+      const w = (end - start) * col - 4;
       const y = top + row * rowH + 4;
-      const label = it.r.scene || basename(it.r.file) || "（無題）";
-      const when = `${it.r.start}${it.r.end && it.r.end !== it.r.start ? `〜${it.r.end}` : ""}`;
-      svg += `<g class="bar" data-row="${it.i}"><title>${esc(label)}（${esc(when)}）</title><rect x="${x}" y="${y}" width="${w}" height="${rowH - 8}" rx="3" fill="${c}" fill-opacity=".18" stroke="${c}"/><text x="${x + 6}" y="${y + 15}" fill="${c}">${esc(
+      const label = item.scene || basename(item.file) || "（無題）";
+      const when = `${item.start}${item.end && item.end !== item.start ? `〜${item.end}` : ""}`;
+      svg += `<g class="bar" data-row="${index}"><title>${esc(label)}（${esc(when)}）</title><rect x="${x}" y="${y}" width="${w}" height="${rowH - 8}" rx="3" fill="${c}" fill-opacity=".18" stroke="${c}"/><text x="${x + 6}" y="${y + 15}" fill="${c}">${esc(
         ellipsis(label, Math.max(1, Math.floor((w - 10) / 12))),
       )}</text></g>`;
     }
@@ -133,6 +127,43 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
   const el = h(`<div class="plot"></div>`);
   parent.replaceChildren(el);
 
+  type TimelineRequest = {
+    key: string;
+    result: Promise<PlotTimeline | undefined>;
+    value?: PlotTimeline;
+    failed?: boolean;
+  };
+  let timeline: TimelineRequest | undefined;
+  let loadVersion = 0;
+  let destroyed = false;
+
+  const chart = () => timeline?.value ? ganttSvg(rows, timeline.value, gz)
+    : timeline?.failed ? '<div class="hint">ガントチャートを計算できませんでした</div>'
+    : '<div class="hint">ガントチャートを計算しています…</div>';
+
+  const refreshTimeline = (visible: number[], subplots: string[]) => {
+    const input = rows.map(row => ({ start: row.start.trim(), end: row.end.trim(), subplots: namesCell(row.subplots) }));
+    const key = JSON.stringify([input, calendarFile, visible, subplots]);
+    if (timeline?.key === key && !timeline.failed) return;
+    const request: TimelineRequest = {
+      key,
+      result: api.plotTimeline(input, calendarFile, visible, subplots).then(value => {
+        if (timeline !== request) return;
+        request.value = value;
+        const gantt = el.querySelector(".gantt");
+        if (gantt) gantt.innerHTML = chart();
+        return value;
+      }).catch(() => {
+        if (timeline !== request) return;
+        request.failed = true;
+        const gantt = el.querySelector(".gantt");
+        if (gantt) gantt.innerHTML = chart();
+        return undefined;
+      }),
+    };
+    timeline = request;
+  };
+
   const subplots = () => [...new Set(rows.flatMap((r) => namesCell(r.subplots)))];
   const writeRows = () => {
     writing = writing.catch(() => {}).then(async () => {
@@ -142,6 +173,7 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
     return writing;
   };
   const save = () => {
+    loadVersion++;
     clearTimeout(timer);
     timer = window.setTimeout(() => {
       timer = 0;
@@ -170,6 +202,7 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
   const render = () => {
     const subs = subplots();
     const visible = rows.map((_, i) => i).filter((i) => !filter || namesCell(rows[i].subplots).includes(filter));
+    if (showGantt) refreshTimeline(visible, filter ? [filter] : subs);
     const total = rows.reduce((a, r) => a + (Number(r.target) || 0), 0);
     el.innerHTML = `
       <div class="bar2">
@@ -210,7 +243,7 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
           ? `<div class="gantt-box"><div class="gtools"><span class="iconbtn" data-gz="out" title="縮小">${icon("zoom-out", 14)}</span><span class="gzv" data-gz="fit" title="100% に戻す">${Math.round(gz * 100)}%</span><span class="iconbtn" data-gz="in" title="拡大">${icon(
               "zoom-in",
               14,
-            )}</span></div><div class="gantt">${ganttSvg(rows, visible, filter ? [filter] : subs, calendarOf(rows, calendarFile), gz)}</div></div>`
+            )}</span></div><div class="gantt">${chart()}</div></div>`
           : ""
       }`;
   };
@@ -273,8 +306,11 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
       rows = rows.filter((_, k) => k !== i);
       save();
     } else if (d.act === "calendar") {
-      const next = await editCalendar(calendarOf(rows, calendarFile));
-      if (next === null) return;
+      const request = timeline;
+      const current = await request?.result;
+      if (!current || request !== timeline) return;
+      const next = await editCalendar(current.calendar);
+      if (next === null || request !== timeline) return;
       calendarFile = next;
       await api.writeText(calPath(), next.join("\n") + "\n");
     } else if (d.act === "window") return void openPlotWindow(project);
@@ -365,11 +401,14 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
   );
 
   const reload = async () => {
-    ({ rows, extras } = parsePlot(await api.readText(csvPath()).catch(() => "")));
-    calendarFile = (await api.readText(calPath()).catch(() => ""))
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
+    const version = ++loadVersion;
+    const [csv, calendar] = await Promise.all([
+      api.readText(csvPath()).catch(() => ""),
+      api.readText(calPath()).catch(() => ""),
+    ]);
+    if (destroyed || loadVersion !== version) return;
+    ({ rows, extras } = parsePlot(csv));
+    calendarFile = calendar.split("\n").map(line => line.trim()).filter(Boolean);
     render();
   };
   void reload();
@@ -383,8 +422,14 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
       }
       await writing;
     },
-    setProject: (to) => { project = to; },
+    setProject: (to) => {
+      if (to === project) return;
+      project = to;
+      loadVersion++;
+    },
     destroy: () => {
+      destroyed = true;
+      timeline = undefined;
       clearTimeout(timer);
       if (timer) void writeRows();
       el.remove();

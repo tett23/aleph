@@ -29,6 +29,8 @@ mod messages;
 mod models;
 mod nav;
 mod panini;
+mod plot_data;
+mod plot_timeline;
 mod plugin_approval;
 #[cfg(test)]
 mod plugin_approval_tests;
@@ -3338,6 +3340,8 @@ pub fn run_app() {
             tree_title,
             mdgm::parse_markdown,
             mdgm::parse_markdown_table,
+            plot_data::plot_targets,
+            plot_timeline::plot_timeline,
             mdgm::count_markdown,
             mdconvert::plan_markdown_conversion,
             mdconvert::finish_markdown_conversion,

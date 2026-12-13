@@ -194,7 +194,7 @@ fn table() -> Vec<(&'static str, BTreeSet<String>)> {
         ("main", main),
         (
             "plot-1",
-            with_common(&["config_load", "read_text", "write_text"]),
+            with_common(&["config_load", "read_text", "write_text", "plot_timeline"]),
         ),
         ("plain-1", preview.clone()),
         ("pages-1", preview),
@@ -266,9 +266,21 @@ fn adr0205_i2_each_window_is_allowed_its_row_of_the_table() {
 fn adr0214_i2_sheet_and_tab_windows_are_allowed_the_union_of_their_rows() {
     let expected = sheet_and_tab_expected();
     assert_eq!(expected.len(), 15);
-    for label in ["sheet-1", "tab-plot-1", "tab-diff-1"] {
+    for label in ["sheet-1", "tab-diff-1", "tab-font-1"] {
         assert_allowed(label, &expected);
     }
+}
+
+#[test]
+fn adr0266_i1_the_plot_tab_adds_only_the_timeline_command() {
+    let mut expected = sheet_and_tab_expected();
+    expected.insert("plot_timeline".into());
+    assert_allowed("tab-plot-1", &expected);
+    let tab_plot = capabilities()
+        .into_iter()
+        .find(|cap| cap.windows == ["tab-plot-*"])
+        .expect("dedicated plot-tab capability");
+    assert_eq!(tab_plot.permissions, ["allow-plot-timeline"]);
 }
 
 #[test]
@@ -295,7 +307,15 @@ fn adr0205_i3_no_capability_allows_the_uncalled_commands() {
 #[test]
 fn adr0205_i4_each_window_name_falls_in_exactly_one_window_set() {
     let known = [
-        "main", "plain-*", "pages-*", "plot-*", "tab-*", "sheet-*", "imelog-*", "library",
+        "main",
+        "plain-*",
+        "pages-*",
+        "plot-*",
+        "tab-*",
+        "tab-plot-*",
+        "sheet-*",
+        "imelog-*",
+        "library",
     ];
     let caps = capabilities();
     for c in &caps {
