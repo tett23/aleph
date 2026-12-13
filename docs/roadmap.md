@@ -30,6 +30,10 @@
 
 メンテナーが求めた (2026-11-18)。
 
+## 開発と CI
+
+- **Windows ビルドと CI での検証**：Windows 上で Aleph の Tauri アプリをビルドできるようにする。GitHub Actions に Windows のジョブを追加し、プルリクエストごとにアプリのビルドと Windows で実行できる自動テストを通して、Windows 固有のビルドエラーや回帰を検出する。
+
 ## 手で確かめる項目
 
 - **アシスタントの手の確かめ（[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md) A2、A4、A5）**：[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md) の、ネットワークを切った Mac でダウンロードなしに答えが返ること（A2、A4）と、ログアウトした Claude Code でローカルに頼み直すこと（A5）を、`scripts/bundle-tools.sh` で同梱したデバッグ版で確かめる。同じ ADR の A3 と A6、[ADR 0088](adr/0088-diff-tab-and-commit-before-applying.md) の A1〜A4 は、2026-11-18 にデバッグ版で確かめ、結果をこの項目を短くしたプルリクエストに書いた。
