@@ -13,7 +13,8 @@ export const DEPS_UNAVAILABLE = "このウィンドウでは係り受けを読�
 export type DepsNode = { from: number; to: number; surface: string; pos: string; relation: string | null; distance: number; children: DepsNode[] };
 export type DepsSentence = { from: number; to: number; text: string };
 /** What panini_deps gives when the diagnostic's node is found. */
-export type DepsFound = { sentence: DepsSentence; roots: DepsNode[]; dependent: DepsNode; head: DepsNode | null };
+export type DepsTree = { sentence: DepsSentence; roots: DepsNode[] };
+export type DepsFound = DepsTree & { dependent: DepsNode; head: DepsNode | null };
 /** Rust's panini_deps of one sheet: null when no node has the range. */
 export type DepsCall = (text: string, from: number, to: number) => Promise<DepsFound | null>;
 /** A hover's diagnostic, as the three types carry it. */
@@ -71,15 +72,17 @@ export const sentenceHtml = (found: DepsFound): string => {
 const same = (a: { from: number; to: number }, b: { from: number; to: number }) => a.from === b.from && a.to === b.to;
 
 /** The tree, roots in panini's order, children indented; only the diagnostic's edge emphasized (I10). */
-export const treeHtml = (found: DepsFound): string => {
+const renderTree = (found: DepsTree, dependent?: DepsNode): string => {
   const item = (n: DepsNode, parent: DepsNode | null): string => {
-    const edge = parent !== null && same(n, found.dependent);
+    const edge = parent !== null && dependent !== undefined && same(n, dependent);
     const relation = n.relation ? ` <span class="deps-rel">${esc(n.relation)}</span> <span class="deps-dist">距離 ${n.distance}</span>` : "";
     const children = n.children.length ? `<ul>${n.children.map((c) => item(c, n)).join("")}</ul>` : "";
     return `<li><span class="deps-node${edge ? " deps-edge" : ""}"><b>${esc(n.surface)}</b> <small>${esc(n.pos.split("-")[0])}</small>${relation}</span>${children}</li>`;
   };
   return `<ul class="deps-tree">${found.roots.map((r) => item(r, null)).join("")}</ul>`;
 };
+
+export const treeHtml = (found: DepsFound): string => renderTree(found, found.dependent);
 
 /** The section: the summary, the sentence, the tree. */
 export const depsHtml = (found: DepsFound, message: string): string =>
@@ -132,4 +135,44 @@ export const fillHover = (el: HTMLElement, list: readonly DepsTarget[], call: De
     return place();
   }
   void fillDeps(list, { call, text, slot: slotOf, alive: () => el.isConnected, placed: place });
+};
+
+// A line request owns a snapshot of the source and the specific hover that asked.
+type LineRequest = {
+  run: () => Promise<DepsTree[]>;
+  alive: () => boolean;
+  show: (html: string) => void;
+};
+
+const lineRequests = new Map<string, { pending: LineRequest | null }>();
+
+export const requestLineDeps = (sheet: string, request: LineRequest) => {
+  const active = lineRequests.get(sheet);
+  if (active) {
+    active.pending = request;
+    return;
+  }
+  const queue = { pending: request as LineRequest | null };
+  lineRequests.set(sheet, queue);
+  void (async () => {
+    try {
+      while (queue.pending) {
+        const next = queue.pending;
+        queue.pending = null;
+        if (!next.alive()) continue;
+        let html;
+        try {
+          const trees = await next.run();
+          html = trees.length ? trees.map(tree =>
+            `<div class="deps-sentence">${esc(tree.sentence.text)}</div>${renderTree(tree)}`,
+          ).join("") : noteHtml("この行に係り受けを表示できる文がありません");
+        } catch (error) {
+          html = noteHtml(`係り受けを読めませんでした：${String(error)}`);
+        }
+        if (next.alive()) next.show(html);
+      }
+    } finally {
+      lineRequests.delete(sheet);
+    }
+  })();
 };

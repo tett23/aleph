@@ -218,6 +218,12 @@ pub struct Deps {
     pub head: Option<Node>,
 }
 
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct LineDeps {
+    pub sentence: Sentence,
+    pub roots: Vec<Node>,
+}
+
 /// One node of `panini deps --format json`; other fields (`token_idx`, `id`, `lemma`) are ignored.
 #[derive(Deserialize)]
 struct RawNode {
@@ -308,12 +314,66 @@ fn find_node<'a>(
 
 const MISPLACED: &str = "panini の係り受けの位置が本文と合いません";
 
+fn read_deps(json: &str) -> Result<RawDeps, String> {
+    serde_json::from_str(json)
+        .map_err(|e| messages::with_cause("panini の係り受けの出力を読めませんでした", e))
+}
+
+fn placed_node(text: &str, raw: &RawNode) -> Result<Node, String> {
+    node(text, raw).ok_or_else(|| MISPLACED.to_string())
+}
+
+fn tree(text: &str, raw: &RawSentence) -> Result<LineDeps, String> {
+    let [start, end] = raw.range;
+    let value = text.get(start..end).ok_or_else(|| MISPLACED.to_string())?;
+    Ok(LineDeps {
+        sentence: Sentence {
+            from: utf16_at(text, start).ok_or_else(|| MISPLACED.to_string())?,
+            to: utf16_at(text, end).ok_or_else(|| MISPLACED.to_string())?,
+            text: value.to_string(),
+        },
+        roots: raw
+            .roots
+            .iter()
+            .map(|n| placed_node(text, n))
+            .collect::<Result<_, _>>()?,
+    })
+}
+
+fn line_range(text: &str, line: usize) -> Option<std::ops::Range<usize>> {
+    let mut start = 0;
+    for _ in 0..line.checked_sub(1)? {
+        start += text[start..].find('\n')? + 1;
+    }
+    let rest = &text[start..];
+    let content = rest.split_once('\n').map_or(rest, |(content, _)| {
+        content.strip_suffix('\r').unwrap_or(content)
+    });
+    Some(start..start + content.len())
+}
+
+fn select_line(text: &str, json: &str, line: usize) -> Result<Vec<LineDeps>, String> {
+    let raw = read_deps(json)?;
+    let Some(range) = line_range(text, line).filter(|range| !range.is_empty()) else {
+        return Ok(vec![]);
+    };
+    let mut sentences: Vec<_> = raw
+        .sentences
+        .iter()
+        .filter(|s| {
+            let [from, to] = s.range;
+            from < to && from < range.end && range.start < to
+        })
+        .collect();
+    sentences.sort_by_key(|s| s.range);
+    sentences.into_iter().map(|s| tree(text, s)).collect()
+}
+
 /// The sentence holding the node at the UTF-16 range `from`..`to` in the
 /// output of deps, with all its roots in order, the node and its parent;
 /// `Ok(None)` when no node has the range (I3, I4, I5).
 pub fn select(text: &str, json: &str, from: usize, to: usize) -> Result<Option<Deps>, String> {
-    let raw: RawDeps = serde_json::from_str(json)
-        .map_err(|e| messages::with_cause("panini の係り受けの出力を読めませんでした", e))?;
+    let raw = read_deps(json)?;
     let Some(range) = byte_at(text, from)
         .zip(byte_at(text, to))
         .map(|(a, b)| [a, b])
@@ -327,24 +387,15 @@ pub fn select(text: &str, json: &str, from: usize, to: usize) -> Result<Option<D
     else {
         return Ok(None);
     };
-    let [start, end] = sentence.range;
-    let sentence_text = text.get(start..end).ok_or_else(|| MISPLACED.to_string())?;
-    let convert = |n: &RawNode| node(text, n).ok_or_else(|| MISPLACED.to_string());
+    let LineDeps { sentence, roots } = tree(text, sentence)?;
+    let convert = |n: &RawNode| placed_node(text, n);
     let without_children = |n: Node| Node {
         children: vec![],
         ..n
     };
     Ok(Some(Deps {
-        sentence: Sentence {
-            from: utf16_at(text, start).ok_or_else(|| MISPLACED.to_string())?,
-            to: utf16_at(text, end).ok_or_else(|| MISPLACED.to_string())?,
-            text: sentence_text.to_string(),
-        },
-        roots: sentence
-            .roots
-            .iter()
-            .map(convert)
-            .collect::<Result<_, _>>()?,
+        sentence,
+        roots,
         dependent: convert(found)?,
         head: parent.map(convert).transpose()?.map(without_children),
     }))
@@ -360,6 +411,15 @@ pub fn parse_deps(
     stdout: &str,
     stderr: &str,
 ) -> Result<Option<Deps>, String> {
+    read_output(code, stdout, stderr, |json| select(text, json, from, to))
+}
+
+fn read_output<T>(
+    code: i32,
+    stdout: &str,
+    stderr: &str,
+    select: impl FnOnce(&str) -> Result<T, String>,
+) -> Result<T, String> {
     let first = stderr
         .lines()
         .map(str::trim)
@@ -371,24 +431,31 @@ pub fn parse_deps(
             first,
         ));
     }
-    select(text, stdout, from, to).map_err(|e| messages::with_cause(&e, first))
+    select(stdout).map_err(|e| messages::with_cause(&e, first))
 }
 
-fn run_deps_in(
-    dir: &Path,
-    program: &Path,
+fn query_deps<T>(
+    cache: &Path,
+    program: impl FnOnce() -> Option<PathBuf>,
     text: &str,
     kind: &str,
-    (from, to): (usize, usize),
     lines: (usize, usize),
     timeout: Duration,
-) -> Result<Option<Deps>, String> {
-    let file = dir.join(format!("sheet.{kind}"));
-    std::fs::write(&file, text)
-        .map_err(|e| messages::with_cause("panini に渡す一時ファイルを書けませんでした", e))?;
-    let ran = connectors::run_timed(program, &deps_args(&file, lines), dir, "", None, timeout)
-        .map_err(|f| f.message)?;
-    parse_deps(text, from, to, ran.code, &ran.stdout, &ran.stderr)
+    parse: impl FnOnce(i32, &str, &str) -> Result<T, String>,
+) -> Result<T, String> {
+    let program = located(program)?;
+    let dir = fresh_dir(cache)?;
+    let outcome = (|| {
+        let file = dir.join(format!("sheet.{kind}"));
+        std::fs::write(&file, text)
+            .map_err(|e| messages::with_cause("panini に渡す一時ファイルを書けませんでした", e))?;
+        let ran =
+            connectors::run_timed(&program, &deps_args(&file, lines), &dir, "", None, timeout)
+                .map_err(|f| f.message)?;
+        parse(ran.code, &ran.stdout, &ran.stderr)
+    })();
+    let _ = std::fs::remove_dir_all(&dir);
+    outcome
 }
 
 /// The dependency structure of the sentence of the diagnostic at `from`..`to`
@@ -413,11 +480,41 @@ pub fn deps(
     else {
         return Ok(None);
     };
-    let program = located(program)?;
-    let dir = fresh_dir(cache)?;
-    let result = run_deps_in(&dir, &program, text, kind, (from, to), lines, timeout);
-    let _ = std::fs::remove_dir_all(&dir);
-    result
+    query_deps(
+        cache,
+        program,
+        text,
+        kind,
+        lines,
+        timeout,
+        |code, stdout, stderr| parse_deps(text, from, to, code, stdout, stderr),
+    )
+}
+
+/// Returns the dependency trees that overlap a one-based source line (docs/adr/0240).
+pub fn deps_line(
+    text: &str,
+    kind: &str,
+    line: usize,
+    cache: &Path,
+    program: impl FnOnce() -> Option<PathBuf>,
+    timeout: Duration,
+) -> Result<Vec<LineDeps>, String> {
+    let kind = checked_kind(kind)?;
+    if line_range(text, line).is_none() {
+        return Ok(vec![]);
+    }
+    query_deps(
+        cache,
+        program,
+        text,
+        kind,
+        (line, line),
+        timeout,
+        |code, stdout, stderr| {
+            read_output(code, stdout, stderr, |json| select_line(text, json, line))
+        },
+    )
 }
 
 #[cfg(test)]
@@ -447,6 +544,33 @@ mod tests {
         std::fs::read_dir(cache.join("panini"))
             .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn adr0240_i1_selects_only_complete_sentences_overlapping_each_line() {
+        let text = "猫。犬。\r\n\n𠮷が\n眠る。\n";
+        let first_end = "猫。".len();
+        let second_end = "猫。犬。".len();
+        let last_start = "猫。犬。\r\n\n".len();
+        let last_end = text.trim_end_matches('\n').len();
+        let json = serde_json::json!({ "sentences": [
+            { "range": [first_end, second_end], "roots": [] },
+            { "range": [last_start, last_end], "roots": [] },
+            { "range": [0, first_end], "roots": [] },
+        ] });
+        let at = |line| select_line(text, &json.to_string(), line).unwrap();
+        let first = at(1);
+        assert_eq!(
+            first
+                .iter()
+                .map(|s| s.sentence.text.as_str())
+                .collect::<Vec<_>>(),
+            ["猫。", "犬。"]
+        );
+        assert!(at(2).is_empty());
+        assert_eq!(at(3), at(4));
+        assert_eq!(at(4)[0].sentence.text, "𠮷が\n眠る。");
+        assert!(at(5).is_empty());
     }
 
     #[test]

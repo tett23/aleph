@@ -75,6 +75,7 @@ permissions = [
   "allow-panini-lint",
   "allow-panini-find",
   "allow-panini-deps",
+  "allow-panini-deps-line",
   "allow-write-bytes",
   "allow-read-text",
   "allow-tree-title",

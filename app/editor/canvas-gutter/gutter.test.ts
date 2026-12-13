@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { GUTTER, hitTest, layoutGutter, type GutterMark, type GutterRow } from "./gutter.ts";
+import { GUTTER, hitTest, layoutGutter, lineNumberAt, type GutterMark, type GutterRow } from "./gutter.ts";
 
 const step = 30;
 const horizontal: GutterRow[] = [1, 2, 3].map(line => ({ line, x: 100, y: 20 + line * step, step }));
@@ -110,4 +110,14 @@ test("ADR 0195 I5: the gutter module imports nothing from Aleph or Tauri", () =>
   const imports = [...source.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']|\bimport\s+["']([^"']+)["']|\brequire\s*\(/g)];
   assert.deepEqual(imports.map(match => match[0].trim()), []);
   assert.doesNotMatch(source, /@tauri-apps/);
+});
+
+test("ADR 0240 I2: the line-number target yields to a mark in either writing direction", () => {
+  const mark: GutterMark = { column: "after", shape: "dot", key: "diag", color: "red", line: 2 };
+  const h = layoutGutter(horizontal, [], false);
+  const v = layoutGutter(vertical, [], true);
+  assert.equal(lineNumberAt(h, 73, horizontal[1].y)?.line, 2);
+  assert.equal(lineNumberAt(v, vertical[1].x, 80)?.line, 2);
+  assert.equal(lineNumberAt(h, 105, horizontal[1].y), null);
+  assert.equal(lineNumberAt(layoutGutter(horizontal, [mark], false), 85, horizontal[1].y), null);
 });

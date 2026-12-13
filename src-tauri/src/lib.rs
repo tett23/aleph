@@ -1266,6 +1266,28 @@ async fn panini_deps(
     .await
 }
 
+/// The dependency trees that overlap a one-based source line (docs/adr/0240).
+#[tauri::command]
+async fn panini_deps_line(
+    app: AppHandle,
+    text: String,
+    kind: String,
+    line: usize,
+) -> R<Vec<panini::LineDeps>> {
+    blocking(move || {
+        let cache = cache_dir(&app)?;
+        let find = || {
+            panini::find(
+                configured(&app, panini::NAME).as_deref(),
+                &roots(&app),
+                Some(&login_shell()),
+            )
+        };
+        panini::deps_line(&text, &kind, line, &cache, find, panini::TIMEOUT)
+    })
+    .await
+}
+
 /// The path of panini found now with the settings and the search order, or
 /// panini_lint's text when it is not found: the reload of panini (docs/adr/0227).
 /// Off the main thread: it may run the login shell.
@@ -3121,6 +3143,7 @@ pub fn run_app() {
             panini_lint,
             panini_find,
             panini_deps,
+            panini_deps_line,
             write_bytes,
             read_text,
             tree_title,
