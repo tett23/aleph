@@ -1,6 +1,6 @@
 # ADR 0124: アシスタントの応答欄にある文字をすべて選択できるようにする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

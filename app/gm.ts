@@ -1,6 +1,8 @@
 // Golem source (.gm): fallback tokens before LSP semantic tokens arrive,
 // and blocks for counting and document navigation (docs/adr/0006).
 
+import { bareUrls, type UrlRange } from "./ed/url-ranges.ts";
+
 export type TokenType = "command" | "expression" | "comment" | "heading" | "headingMark" | "escape" | "fence" | "code";
 export type Token = { from: number; to: number; type: TokenType };
 
@@ -11,9 +13,10 @@ export type LineState = { stack: Ctx[]; comment: boolean; fence: boolean };
 export const startState = (): LineState => ({ stack: [], comment: false, fence: false });
 
 /** The tokens of one line, and the state after it. A blank line ends open brackets and comments. */
-export const tokenizeLine = (line: string, state: LineState): { tokens: Token[]; state: LineState } => {
+export const tokenizeLine = (line: string, state: LineState): { tokens: Token[]; state: LineState; urls?: UrlRange[] } => {
   const st: LineState = { stack: [...state.stack], comment: state.comment, fence: state.fence };
   const out: Token[] = [];
+  const explicitUrls: UrlRange[] = [];
   const push = (from: number, to: number, type: TokenType) => {
     if (to <= from) return;
     const last = out[out.length - 1];
@@ -91,6 +94,17 @@ export const tokenizeLine = (line: string, state: LineState): { tokens: Token[];
     }
     const cmd = c === "[" ? /^\[[a-z][\w-]*(\.[\w-]+)?/.exec(line.slice(i)) : null;
     if (cmd) {
+      const afterName = i + cmd[0].length;
+      const argumentsAndProse = line.slice(afterName);
+      const destination = cmd[0] === "[link"
+        ? /^(\s+")((?:[^"\\]|\\.)+)"(?=\s*:)/.exec(argumentsAndProse)
+        : cmd[0] === "[style"
+          ? /^(\s+url\s*:\s*)((?:\\.|[^\s[\]|\\])+)(?=\s*(?:[\]|]|$))/.exec(argumentsAndProse)
+          : null;
+      if (destination) {
+        const from = afterName + destination[1].length;
+        explicitUrls.push({ from, to: from + destination[2].length });
+      }
       st.stack.push("head");
       push(i, i + cmd[0].length, "command");
       i += cmd[0].length;
@@ -118,7 +132,10 @@ export const tokenizeLine = (line: string, state: LineState): { tokens: Token[];
     prose(i, i + 1);
     i++;
   }
-  return { tokens: out, state: st };
+  const proseUrls = bareUrls(line).filter(({ from, to }) => !explicitUrls.some(url => url.from < to && url.to > from) &&
+    !out.some(token => token.from < to && token.to > from && token.type !== "heading"));
+  const urls = [...explicitUrls, ...proseUrls].sort((left, right) => left.from - right.from);
+  return { tokens: out, state: st, urls };
 };
 
 /** The text of an inline run without commands and expressions; a command keeps its first prose slot. */

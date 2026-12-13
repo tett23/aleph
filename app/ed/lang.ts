@@ -3,10 +3,12 @@
 // gives the line's tokens and the state at its end. The highlighter keeps the
 // states and reads again only from a changed line until the states agree.
 import { startState as gmStart, tokenizeLine as gmLine, type LineState } from "../gm.ts";
+import { bareUrls, markdownUrls, type UrlRange } from "./url-ranges.ts";
 import type { Text } from "./text.ts";
 
 export type Token = { from: number; to: number; cls: string };
-export type Language<S> = { start: () => S; line: (text: string, state: S) => { tokens: Token[]; state: S } };
+type LineReading<S> = { tokens: Token[]; state: S; urls?: UrlRange[] };
+export type Language<S> = { start: () => S; line: (text: string, state: S) => LineReading<S> };
 
 /** A small scanner over one line. */
 const scan = (text: string) => {
@@ -60,7 +62,7 @@ const gm: Language<LineState> = {
   start: gmStart,
   line: (text, state) => {
     const r = gmLine(text, state);
-    return { tokens: r.tokens.map((t) => ({ from: t.from, to: t.to, cls: GM_CLASS[t.type] })), state: r.state };
+    return { tokens: r.tokens.map((t) => ({ from: t.from, to: t.to, cls: GM_CLASS[t.type] })), state: r.state, urls: r.urls };
   },
 };
 
@@ -111,7 +113,8 @@ const md: Language<{ fence: boolean }> = {
       s.rest("t-code-block");
       return { tokens: s.tokens(), state };
     }
-    if (s.match(/#{1,6}\s.*/, "t-heading")) return { tokens: s.tokens(), state };
+    const urls = markdownUrls(text);
+    if (s.match(/#{1,6}\s.*/, "t-heading")) return { tokens: s.tokens(), state, urls };
     // a task list's mark after the list's (docs/adr/0035)
     if (s.match(/\s*([-*+]|\d+[.)])\s/, "t-keyword")) s.match(/\[[ xX]\](?=\s)/, "t-keyword");
     else s.match(/\s*>/, "t-quote");
@@ -143,7 +146,7 @@ const md: Language<{ fence: boolean }> = {
       if (s.match(/!?\[[^\]]*\]\([^)]*\)/, "t-link")) continue;
       s.skip();
     }
-    return { tokens: s.tokens(), state };
+    return { tokens: s.tokens(), state, urls };
   },
 };
 
@@ -374,7 +377,9 @@ const json5 = jsonLanguage(true, true);
 
 const none: Language<null> = { start: () => null, line: () => ({ tokens: [], state: null }) };
 
-export const languageOf = (kind: string): Language<any> => ({ gm, emet, md, toml, svg: xml, mmd: mermaid, json, jsonc, json5, jsonl: json })[kind] ?? none;
+const txt: Language<null> = { start: () => null, line: text => ({ tokens: [], state: null, urls: bareUrls(text) }) };
+
+export const languageOf = (kind: string): Language<any> => ({ gm, emet, md, txt, toml, svg: xml, mmd: mermaid, json, jsonc, json5, jsonl: json })[kind] ?? none;
 
 // ---- the highlighter ----
 
@@ -388,7 +393,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export const createHighlighter = (lang: Language<any>) => {
   // ends[i]: the state at the end of line i+1; toks[i]: its tokens; valid: lines read and still right
   let ends: unknown[] = [];
-  let toks: Token[][] = [];
+  let readings: LineReading<unknown>[] = [];
   let valid = 0;
   let dirtyTo = 0; // the last changed line: reading goes at least this far before trusting old states
   let read = 0;
@@ -401,7 +406,7 @@ export const createHighlighter = (lang: Language<any>) => {
       read++;
       const before = ends[i];
       ends[i] = r.state;
-      toks[i] = r.tokens;
+      readings[i] = r;
       valid = i + 1;
       // past the changed lines with the same end state: the rest is still right
       if (valid >= dirtyTo && before !== undefined && same(before, r.state) && ends.length > valid) {
@@ -413,14 +418,18 @@ export const createHighlighter = (lang: Language<any>) => {
   return {
     tokens: (doc: Text, line: number): Token[] => {
       readUpTo(doc, line);
-      return toks[line - 1] ?? [];
+      return readings[line - 1]?.tokens ?? [];
+    },
+    urls: (doc: Text, line: number): readonly UrlRange[] => {
+      readUpTo(doc, line);
+      return readings[line - 1]?.urls ?? [];
     },
     /** Lines `line`..`line+removed-1` were replaced by `added` lines (default: one line changed). */
     changed: (line: number, removed = 1, added = removed) => {
       // lines changed in place keep their old end states for the comparison; inserted lines have none
       if (removed !== added) {
         ends.splice(line - 1, removed, ...new Array(added).fill(undefined));
-        toks.splice(line - 1, removed, ...new Array(added).fill([]));
+        readings.splice(line - 1, removed, ...new Array(added).fill(undefined));
       }
       // the line after the changed ones keeps its old end state for the comparison
       valid = Math.min(valid, line - 1);
@@ -428,7 +437,7 @@ export const createHighlighter = (lang: Language<any>) => {
     },
     reset: () => {
       ends = [];
-      toks = [];
+      readings = [];
       valid = 0;
       dirtyTo = 0;
     },

@@ -5,13 +5,22 @@ import { basename } from "./path.ts";
 import { openCommandPalette } from "./palette.ts";
 import { rankSheets, sheetsOf } from "./quickopen.ts";
 import { recentSheets } from "./recentpanel.ts";
-import { treeEntries } from "./ui/tree.ts";
+import { openListedFile, treeEntries, visibleTreeEntries } from "./ui/tree.ts";
+import { texOrLockFile } from "./workspace.ts";
 
 export const mountQuickOpen = (ctx: Ctx) => {
   ctx.findSheets = (q) => {
     const ws = ctx.store.get().workspace;
     if (!ws) return [];
-    return rankSheets(sheetsOf(treeEntries(), ws, ctx.titles), q, recentSheets(ws)).map((s) => {
+    const base = treeEntries();
+    const shown = visibleTreeEntries();
+    const all = sheetsOf(base, ws, ctx.titles);
+    // The three types in ADR 0255 follow the tree's display settings.
+    const sheets = shown === base ? all : [
+      ...all.filter((s) => !texOrLockFile(s.path)),
+      ...sheetsOf(shown, ws, ctx.titles).filter((s) => texOrLockFile(s.path)),
+    ];
+    return rankSheets(sheets, q, recentSheets(ws)).map((s) => {
       return {
         label: s.title ?? basename(s.path),
         detail: s.rel,
@@ -19,7 +28,7 @@ export const mountQuickOpen = (ctx: Ctx) => {
         marks: s.field === "title" ? s.marks : [],
         detailMarks: s.field === "rel" ? s.marks : [],
         // ⌘↩ opens in a new tab (docs/adr/0024)
-        run: (alt) => void ctx.open([s.path], undefined, { newTab: alt }),
+        run: (alt) => void openListedFile(ctx, s.path, alt),
       };
     });
   };

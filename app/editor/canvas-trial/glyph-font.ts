@@ -4,6 +4,8 @@ export type GlyphClass = {
   className: string;
   /** The Golem LSP's semantic class ("cmd", "heading", …), if any. */
   semanticClass?: string;
+  /** Whether this glyph belongs to a URL value. */
+  url?: boolean;
   /** Whether the file is a code file (Emet, TOML, …) rather than prose. */
   code: boolean;
   fontSize: number;
@@ -24,6 +26,7 @@ export const glyphFont = (glyph: GlyphClass, property: (name: string) => string)
     const family = property(glyph.codeBlockReady ? "--code-block-font" : "--code-block-fallback");
     return `${property("--code-block-weight")} ${size}px ${family}`;
   }
+  if (glyph.url && !code && className !== "t-code") return `${size}px ${property("--mono")}`;
   const monospace = ["t-cmd", "t-expr", "t-keyword", "t-string", "t-code"].includes(className)
     || semanticClass === "cmd" || semanticClass === "expr";
   const family = property(monospace || code ? "--mono" : "--body");

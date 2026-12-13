@@ -2,12 +2,13 @@ import type { At, Ctx } from "../../ctx.ts";
 import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
 import type { Diagnostic } from "../../diag/parse.ts";
 import { announce, deletedAtEnd, describeLine, isA11yCommand, NO_HOVER_HERE, runA11yCommand, type A11yEnv, type Problem } from "../../ed/a11y.ts";
-import { combinedHoverLabel, keyboardHover, returnTo } from "../../ed/hover-focus.ts";
+import { combinedHoverLabel, returnTo } from "../../ed/hover-focus.ts";
 import { esc } from "../../esc.ts";
 import { carryLineKeys, carryRanges } from "../../carry.ts";
 import { compareLines, type LineMark } from "../../diff.ts";
 import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
+import { createEditorHover } from "./hover.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
 import { CANVAS_ORDER, checkProblems, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
 import { api } from "../../api.ts";
@@ -26,7 +27,7 @@ import { applyOnce, oneEdit } from "./apply-changes.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
 import { isMac, matchKey } from "../../ed/keys.ts";
 import { EDITOR_COMMANDS } from "../editor-commands.ts";
-import { createCompletionList, createSearchPanel, panelHost, placePopup, popup, type SearchUi } from "../../ed/panels.ts";
+import { createCompletionList, createSearchPanel, panelHost, type SearchUi } from "../../ed/panels.ts";
 import { completionCommand, createCompletion } from "./completion.ts";
 import { nearest } from "../../ed/search.ts";
 import { strokeOf } from "../../keymap.ts";
@@ -179,29 +180,26 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   // the 係り受け of panini's P02005 in both hovers, read from the text at the time (docs/adr/0235)
   const depsCall: DepsCall = (text, from, to) => api.paniniDeps(text, doc.kind, from, to);
   const depsText = () => documentText.toString();
-  const diagnosticPopup = attachDiagnosticHover(scroller, line => lines.get(line) ?? [],
+  const hover = createEditorHover(outer ?? scroller, signal, root);
+  const diagnosticPopup = attachDiagnosticHover(hover, line => lines.get(line) ?? [],
     line => gutter.find(diagnosticKey(line))?.visual ?? null,
-    (x, y) => { const hit = readKey(gutter.keyAt(x, y) ?? ""); return hit?.kind === "diagnostic" ? hit.line : null; },
     () => vertical,
     (el, list, place) => fillHover(el, list, depsCall, depsText, place));
   // The diff hover counts lines from 0 and the gutter from 1.
   const diffPopup = attachGutterDiffHover(line => changeSnapshot(comparison, line), (snapshot: GutterSnapshot) => {
     ctx.store.dispatch({ type: "showDiff", snapshot: { ...snapshot, path: doc.path, workspace: doc.workspace } });
-  }, () => diagnosticPopup.close(), line => {
-    const found = gutter.find(changeKey(line + 1));
-    return found ? { anchor: found.hit, mark: found.visual } : null;
-  });
+  }, hover, line => gutter.find(changeKey(line + 1))?.visual ?? null);
   const gutter = attachGutter(root, canvas, {
     enter({ key, event }) {
       const hit = readKey(key);
       if (hit?.kind === "change") { canvas.style.cursor = "pointer"; diffPopup.enter(hit.line - 1); }
       if (hit?.kind === "diagnostic") diagnosticPopup.enter(hit.line, event.buttons);
     },
-    leave({ key, event }) {
+    leave({ key }) {
       const hit = readKey(key);
       canvas.style.cursor = "";
-      if (hit?.kind === "change") diffPopup.leave(hit.line - 1);
-      if (hit?.kind === "diagnostic") diagnosticPopup.leave(hit.line, event);
+      if (hit?.kind === "change") diffPopup.leave();
+      if (hit?.kind === "diagnostic") diagnosticPopup.leave();
     },
     press({ key }) {
       const hit = readKey(key);
@@ -214,7 +212,6 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       if (hit?.kind === "diagnostic") diagnosticPopup.menu(event, canvas, hit.line);
     },
   });
-  (outer ?? scroller).addEventListener("scroll", diffPopup.close, { signal });
   // The gutter reads its colours from the theme each time it is drawn.
   let dark = document.body.classList.contains("theme-dark");
   const themeWatch = new MutationObserver(() => {
@@ -359,15 +356,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     select: (selection: { anchor: number; head: number }) => mounted?.select(selection.anchor, selection.head),
   };
 
-  let keyHover: HTMLElement | null = null;
-  const closeKeyHover = () => {
-    keyHover?.remove();
-    keyHover = null;
+  const keyboardHoverOwner = Symbol();
+  let keyboardHoverRequest = 0;
+  const closeHovers = () => {
+    keyboardHoverRequest++;
+    diagnosticPopup.leave();
+    diffPopup.leave();
+    hover.close();
   };
-  document.addEventListener("mousedown", event => {
-    if (keyHover && !(event.target instanceof Node && keyHover.contains(event.target))) closeKeyHover();
-  }, { signal, capture: true });
-  (outer ?? scroller).addEventListener("scroll", closeKeyHover, { signal });
 
   /** The LSP hover at the caret and the problems of its line in one hover, focused (docs/adr/0197). */
   async function showHoverAtCaret() {
@@ -375,25 +371,24 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (!view) return;
     const at = view.selection().head;
     const revision = view.revision();
+    const generation = hover.generation();
+    const request = ++keyboardHoverRequest;
+    const restore = returnTo(textFocus);
     const line = documentText.lineAt(at);
     // heaviest first, lint's before the checks' among equals (docs/adr/0227)
     const here = problems().filter(problem => problem.line === line.number).sort((a, b) => a.rank - b.rank);
     // the plugins' hovers, the LSP's among them (docs/adr/0236)
     const description = root.closest("[hidden]") ? null : await joinHovers(plugins, at);
-    if (mounted !== view || view.revision() !== revision || view.selection().head !== at || view.composing()) return;
+    if (signal.aborted || mounted !== view || request !== keyboardHoverRequest || generation !== hover.generation() ||
+        root.closest("[hidden]") || view.revision() !== revision || view.selection().head !== at || view.composing()) return;
     if (!description && !here.length) return announce(NO_HOVER_HERE);
-    const rect = view.caretRect();
-    if (!rect) return;
-    closeKeyHover();
-    diagnosticPopup.close();
-    diffPopup.close();
     const html = withDeps(here, problem => `<div class="hover-diag sev-${esc(problem.severity)}">${esc(problem.message)}</div>`)
       + (description ? `<div class="hover">${esc(description)}</div>` : "");
-    const shownVertical = vertical;
-    const el = popup("ed-hover", rect, shownVertical, html);
-    fillHover(el, here, depsCall, depsText, () => placePopup(el, rect, shownVertical));
-    keyHover = el;
-    keyboardHover(el, combinedHoverLabel(here.length > 0), { close: closeKeyHover, back: textFocus });
+    const shown = hover.open({
+      owner: keyboardHoverOwner, label: combinedHoverLabel(here.length > 0),
+      anchor: () => view.rectAt(at), vertical, content: html, explicit: true, restore,
+    });
+    if (shown) fillHover(shown.el, here, depsCall, depsText, shown.place);
   }
 
   const a11y: A11yEnv = {
@@ -519,9 +514,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   function changed(next: string) {
     if (next === text) return;
     revision++;
-    diagnosticPopup.close();
-    diffPopup.close();
-    closeKeyHover();
+    closeHovers();
     const previous = text;
     text = next;
     documentText = textOf(next);
@@ -663,13 +656,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       if (forget) { comparison = undefined; marks = new Map(); source.invalidate(); diffPopup.close(); }
       const base = await source.get(reset)();
       if (base === undefined || signal.aborted) return;
+      if (comparison && (base === false || comparison.base !== base)) diffPopup.close();
       comparison = base === false ? undefined : { base, text, result: compareLines(base, text) };
       marks = comparison?.result.marks ?? new Map();
       mounted?.repaint();
     },
-    closeDiffHover: diffPopup.close,
+    closeHovers,
     setScreenReader: () => void mounted?.refreshScreenReader(),
-    setVertical(on) { diagnosticPopup.close(); diffPopup.close(); closeKeyHover(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
+    setVertical(on) { closeHovers(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
     destroy() {
       completion.close();
       detachPlugins.forEach(detach => detach());
@@ -678,13 +672,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       stopComposition();
       afterComposition.destroy();
       lifetime.abort();
-      closeKeyHover();
+      closeHovers();
       search?.ui.close();
       search = null;
       offLint();
       offSemantic();
-      diagnosticPopup.destroy();
-      diffPopup.destroy();
       gutter.destroy();
       source.invalidate();
       clearTimeout(timer);
@@ -730,8 +722,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   function styleGlyph(offset: number, theme: CSSStyleDeclaration) {
     const line = documentText.lineAt(offset);
+    const at = offset - line.from;
+    const url = highlighter.urls(documentText, line.number).some(range => range.from <= at && at < range.to);
     const lexical = highlighter.tokens(documentText, line.number)
-      .find(token => token.from <= offset - line.from && offset - line.from < token.to)?.cls;
+      .find(token => token.from <= at && at < token.to)?.cls;
     const semanticClass = semantic && tokenAt(semantic, offset)?.cls;
     const className = lexical ?? "";
     const colorClass = semanticClass ? "t-" + semanticClass : semantic ? "" : className;
@@ -739,6 +733,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (className === "t-code-block") requestCodeBlockFont();
     const font = glyphFont({
       className,
+      url,
       semanticClass: semanticClass || undefined,
       code,
       fontSize: ctx.config.fontSize,
@@ -754,6 +749,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     root.classList.toggle("vertical", vertical);
     mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition, invisibles, outer }, {
       onContextMenu: showMenu,
+      hover,
       onHover: (_text, at) => root.closest("[hidden]") ? Promise.resolve(null) : joinHovers(plugins, at),
       ...handlers,
       onFocus() {
