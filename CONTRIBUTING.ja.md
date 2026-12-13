@@ -23,7 +23,7 @@ git config core.hooksPath .githooks
 2. レビューで認められたら、ADR を `Status: proposed` のままコミットします。次のコミットで、実装の要る ADR はステータスを `accepted-pending` に、実装の要らない ADR は `accepted` にします。
 3. ADR のテスト設計のテストを書き、失敗することを確かめます。
 4. 変更を実装し、テストを通します。実装で、ADR のステータスを `accepted-pending` から `accepted` に変えます。ただし、手で確かめる受けいれ条件の結果をまだ記録していない ADR は変えません（[ADR](#adr) を参照）。
-5. 同じプルリクエストで docs/specifications.md と README を更新します。
+5. 同じプルリクエストで docs/specifications.md を更新します。README には仕様書が扱う内容を繰り返しません。README は、それ自身の内容（短い説明、開発の段階、Aleph の動かし方、開発の手順）が変わったときだけ更新します（[ADR 0272](docs/adr/0272-keep-the-specification-out-of-the-readme.md)）。
 6. ブランチを push し、プルリクエストを開きます。
 7. CI が通ったら、マージコミット（`--no-ff`）で `main` にマージします。
 
