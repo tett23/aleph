@@ -287,6 +287,8 @@ fn emoji_candidates(face: &Value) -> (bool, bool) {
     let compose = emoji["mapped"].as_u64().is_some_and(|count| count > 0)
         && emoji["outline"].as_u64().is_some_and(|count| count > 0)
         && emoji["color"].as_u64() == Some(0)
+        // A color table can supply a color ligature even without a mapped color glyph.
+        && face["color"].as_array().is_some_and(Vec::is_empty)
         && emoji["composable"]["accepted"].as_bool() == Some(true);
     let preview = emoji["local_preview_backend"].as_str() == Some("core-text");
     (compose, preview)
@@ -625,7 +627,7 @@ mod emoji_tests {
         accepted: bool,
         preview: Option<&str>,
     ) -> Value {
-        serde_json::json!({"emoji": {
+        serde_json::json!({"color": [], "emoji": {
             "mapped": mapped, "outline": outline, "color": color,
             "composable": {"accepted": accepted}, "local_preview_backend": preview,
         }})
@@ -638,10 +640,19 @@ mod emoji_tests {
         let color = face(1, Some(1), Some(1), true, None);
         let unmapped = face(0, Some(0), Some(0), true, None);
         let unknown = face(1, Some(1), None, true, None);
+        let mut colored_ligatures = mono.clone();
+        colored_ligatures["color"] = serde_json::json!(["COLR"]);
         let refused = face(1, Some(1), Some(0), false, None);
         assert_eq!(emoji_candidates(&apple), (false, true));
         assert_eq!(emoji_candidates(&mono), (true, false));
-        for excluded in [&color, &unmapped, &unknown, &refused, &Value::Null] {
+        for excluded in [
+            &color,
+            &unmapped,
+            &unknown,
+            &colored_ligatures,
+            &refused,
+            &Value::Null,
+        ] {
             assert_eq!(emoji_candidates(excluded), (false, false));
         }
     }
