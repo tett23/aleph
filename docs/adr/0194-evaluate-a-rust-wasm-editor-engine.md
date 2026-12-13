@@ -1,6 +1,6 @@
 # ADR 0194: Rust と Wasm のエディタのエンジンを試作し、今のエディタと比べる
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"比べ方・決め方の比較基準・受けいれ条件 A3","by":["docs/adr/0260-compare-prototype-against-the-production-canvas.md"],"kind":"replace"}]
 
 ## 文脈
 

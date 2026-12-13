@@ -1,6 +1,6 @@
 # ADR 0071: ファイルやフォルダの改名に合わせて原稿とプロジェクトの参照先を更新する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"LSP の対応条件と中断後の復旧","by":["docs/adr/0265-require-a-complete-rename-plan-and-persistent-recovery.md"],"kind":"supplement"}]
 
 ## 文脈
 
