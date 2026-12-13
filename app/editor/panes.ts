@@ -294,7 +294,8 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const ed = d && ctx.editors.get(d.path);
       const activeId = (x: State) => x.panes[x.pane]?.tabs[x.panes[x.pane].active]?.id;
       const switched = !prev || activeId(prev) !== activeId(s);
-      if (switched) ctx.editors.forEach((editor) => editor.closeDiffHover?.());
+      const sheetSwitched = prev?.open[prev.focus]?.path !== d?.path;
+      if (switched || sheetSwitched) ctx.editors.forEach((editor) => editor.closeHovers?.());
       if (at) ed?.goto(at.line, at.col);
       else if (switched) ed?.focus();
     };

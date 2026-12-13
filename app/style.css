@@ -1089,3 +1089,36 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .table-view td { border: 1px solid var(--border); padding: 2px 8px; min-width: 3em; white-space: pre-wrap; vertical-align: top; }
 .table-view td:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .table-view .table-add { margin-top: 8px; }
+
+/* Pinned and following editor hovers share one fixed header and one scroll area (docs/adr/0237). */
+.editor-hover {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  overflow: hidden;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+.editor-hover-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.editor-hover-heading span { margin-inline-end: auto; font-weight: 600; }
+.editor-hover.pinned .editor-hover-heading { cursor: move; touch-action: none; }
+.editor-hover-heading button { cursor: pointer; }
+.editor-hover-content { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.editor-hover-content:focus-visible, .editor-hover-heading:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.editor-hover-content .ed-diff-details { display: block; margin-inline-start: auto; }
+.canvas-change-hover { z-index: 50; background: var(--bg-2); box-shadow: none; }
+.canvas-change-hover .editor-hover-content { padding: 6px; }
+.canvas-change-hover .editor-hover-content section { display: flex; flex-direction: column; }
+.canvas-change-hover .editor-hover-content h2 { margin: 0; font: inherit; font-weight: 600; }
+.canvas-change-hover:not(.whole-scroll) .ed-diff-scroll { max-height: calc((var(--hover-content-height) - 76px) / 2); }
+.canvas-change-hover.whole-scroll .ed-diff-scroll { overflow: visible; }

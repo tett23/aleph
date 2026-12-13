@@ -163,6 +163,8 @@ If the status bar shows “LSP 停止” (LSP stopped), hover over it for the st
 
 Settings → Editor has “読み上げに合わせる” (Follow the screen reader) for screen readers such as VoiceOver. When it is on, the screen reader can read up to ten lines before and after the caret in Canvas, and it describes the caret’s line: whether lines were added, changed, or deleted there, and how many problems it has. Command-Option-Period and Command-Option-Comma move to the next and previous problem, Command-Option-] and Command-Option-[ move to the next and previous changed line, and Command-Shift-I opens the hover at the caret. The screen reader announces where each command moved, or that there is nothing to move to. A hover opened from the keyboard takes the focus, so Tab reaches its buttons, and Escape returns to the text with the caret where it was. “変更内容を表示” (Show changes) and “差分タブで開く” (Open in diff tab) in the command palette act on the caret’s line. [ADR 0197](docs/adr/0197-canvas-editor-accessibility.md)
 
+Use “ピン止め” (Pin) on a diagnostic, LSP explanation, or change hover to keep it open while you scroll the editor. Drag the heading or focus it and use the arrow keys to move the hover. Scroll the contents to read a long explanation, then press Escape or click “閉じる” (Close). [ADR 0237](docs/adr/0237-pin-move-and-scroll-editor-hovers.md)
+
 When the Japanese input method uses Escape to cancel conversion, that press cancels only the conversion.
 For example, you can continue typing the name of a new sheet in the same dialog.
 A separate press of Escape after conversion ends performs the usual action.
