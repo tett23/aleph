@@ -1,6 +1,6 @@
 # ADR 0207: CI の adr-guard と Rust を固定し、判定のスクリプトをベースの側から読む
 
-Status: superseded-pending [{"part":"adr-guard の参照で指定するコミット SHA","by":["docs/adr/0258-update-adr-guard-to-v0.14.0.md"],"kind":"replace"}]
+Status: superseded [{"part":"adr-guard の参照で指定するコミット SHA","by":["docs/adr/0258-update-adr-guard-to-v0.14.0.md"],"kind":"replace"}]
 
 ## 文脈
 
