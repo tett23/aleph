@@ -5,10 +5,11 @@ import { api } from "../api.ts";
 import { normalize } from "../config.ts";
 import { applyTheme, mountAppearance } from "../theme.ts";
 import { setUiState, windowUiState } from "../uistate.ts";
+import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "./book.ts";
 import { autoDpi } from "./pages.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
-import { loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
-import { createPreviewFeed, plainFocus, previewKey } from "./update.ts";
+import { layoutBookPages, loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
+import { createPreviewFeed, plainFocus, previewKey, type PreviewTarget } from "./update.ts";
 import { recheckedHtml } from "./xhtmldom.ts";
 import { joinTabWindow } from "../tab-window.ts";
 import type { PagesNotice, PlainNotice } from "./mount.ts";
@@ -27,8 +28,16 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   let busy = true;
   let zoom = loadZoom();
   let got: PagesNotice["pages"];
+  let received: { data: NonNullable<PagesNotice["pages"]>; target: PreviewTarget; generation: number } | null = null;
+  let localGeneration = 0;
+  let requested = "";
+  const book = newBookSettings();
   const drawHead = () => {
-    head.innerHTML = `<span>${view === "pages" ? "ページ" : "本文"}</span><small data-preview-status></small><span class="sp"></span>${view === "pages" ? zoomControls(zoom) : previewCopyButton}`;
+    const binding = received?.data.binding ?? got?.binding ?? null;
+    const mode = bookView(book, binding);
+    const trimFailed = mode.trim && got?.trimmed && !got.trimmed.ok;
+    const bookIssue = trimFailed ? "仕上がり表示を取得できませんでした" + (mode.status ? "。 " + mode.status : "") : "";
+    head.innerHTML = `<span>${view === "pages" ? "ページ" : "本文"}</span><small data-preview-status></small><span class="sp"></span>${view === "pages" ? bookControls(book, binding, bookIssue) + zoomControls(zoom) : previewCopyButton}`;
     const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
     status.classList.toggle("ng", !!error);
     status.title = error;
@@ -89,9 +98,41 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   }
 
   const viewport = () => ({ width: body.clientWidth, ratio: devicePixelRatio, zoom });
+  const askForPages = (trim: boolean) => void emit("aleph:pages-want", { project, workspace, viewport: viewport(), trim });
   const sharpen = () => {
-    if (!busy && !error && got?.ok && config.dpi === 0 && autoDpi({ ...viewport(), inches: got.inches }) > got.dpi)
-      void emit("aleph:pages-want", { project, workspace, viewport: viewport() });
+    if (busy || error || !got?.ok) return;
+    const view = bookView(book, got.binding);
+    if (view.trim && !got.trimmed || config.dpi === 0 && autoDpi({ ...viewport(), inches: got.inches }) > got.dpi)
+      askForPages(view.trim);
+  };
+  const drawPages = () => {
+    if (!received) return;
+    const { data, target, generation } = received;
+    const view = bookView(book, data.binding);
+    const isTrimmed = view.trim && !!data.trimmed?.ok;
+    layoutBookPages(body, { settings: book, binding: data.binding }, data.trim.inches);
+    const key = JSON.stringify([generation, isTrimmed]);
+    if (key === requested) return;
+    requested = key;
+    void updates.request(target, ++localGeneration, async () => {
+      const content = await preparePages(body, isTrimmed ? data.trimmed!.pngs : data.pngs, () => zoom,
+        isTrimmed ? data.trim : data, { settings: book, binding: data.binding, trimmed: isTrimmed });
+      return {
+        ...content,
+        mount: () => {
+          const fonts = content.mount();
+          got = data;
+          busy = false;
+          drawHead();
+          return Promise.resolve(fonts).then(sharpen);
+        },
+      };
+    });
+  };
+  const changeBook = () => {
+    drawHead();
+    drawPages();
+    sharpen();
   };
   const setZoom = (z: number) => {
     zoom = z;
@@ -101,9 +142,12 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     sharpen();
   };
   head.onclick = (e) => {
-    const z = zoomByClick(e.target as HTMLElement, zoom);
+    const target = e.target as HTMLElement;
+    if (bookClick(target, book)) return changeBook();
+    const z = zoomByClick(target, zoom);
     if (z !== null) setZoom(z);
   };
+  head.onchange = (e) => { if (bookChange(e.target as HTMLElement, book)) changeBook(); };
   cleanup.push(onWheelZoom(body, () => zoom, setZoom));
   let timer = 0;
   const resize = new ResizeObserver(() => {
@@ -119,21 +163,18 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     error = "";
     busy = true;
     drawHead();
-    if (!ready) return void updates.select(target, generation);
-    void updates.request(target, generation, async () => {
-      if (problem !== undefined) throw new Error(problem);
-      const content = await preparePages(body, pages!.pngs, () => zoom, pages!);
-      return {
-        ...content,
-        mount: () => {
-          const fonts = content.mount();
-          got = pages;
-          busy = false;
-          drawHead();
-          return Promise.resolve(fonts).then(sharpen);
-        },
-      };
-    });
+    if (!ready) {
+      received = null;
+      requested = "";
+      return void updates.select(target, ++localGeneration);
+    }
+    if (problem !== undefined || !pages) {
+      received = null;
+      requested = "";
+      return void updates.request(target, ++localGeneration, async () => { throw new Error(problem ?? "ページ画像がありません"); });
+    }
+    received = { data: pages, target, generation };
+    drawPages();
   }));
-  if (!closed) await emit("aleph:pages-want", { project, workspace, viewport: viewport() });
+  if (!closed) askForPages(false);
 };

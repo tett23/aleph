@@ -91,6 +91,8 @@ Changes to a project's Emet files or its root `manifest.toml` and `style.toml` r
 
 Scroll inside a PDF or image tab when its contents extend below the visible area.
 
+Choose “見開き” (Facing pages) in the page or PDF preview to see the trim pages in left- or right-bound order. “ノドの警告” (Gutter warnings) overlays a guide of the width you enter in millimetres. The check reads “未検査” (Not checked) while element positions are unavailable. [ADR 0271](docs/adr/0271-show-facing-pages-and-gutter-warnings.md)
+
 Right-click the library, preview, plot, diff or font specimen tab and choose “移動と表示” → “別ウィンドウで開く” (Open in a separate window) to move it into a window of its own. Choose “タブに戻す” (Return to tab) or close that window to put the tab back where it was. A diff in its own window still opens files in the main window, and a font specimen there follows the sample text you type in the main window.
 
 A tab of text sheets, such as a manuscript, or of a PDF or an image can move to a window of its own in the same way. Write in that window while the main window shows a preview or other sheets. Diagnostics, completion and hover work there through the main window's Golem LSP connection. Edits made in both windows at the same time are merged without losing what you typed, and ⌘S in that window saves the sheet. The window stays open when the main window is reloaded. [ADR 0196](docs/adr/0196-move-sheet-tabs-to-a-separate-window.md)
@@ -100,7 +102,7 @@ Switch sheets to read from the start of the selected chapter in the text preview
 The text and page previews keep your scroll position when the same content target refreshes, both in the tab and in a separate window. The position is measured in pixels from the reading start.
 If the preview shows an error message in place of the content, drag to select the message and press ⌘C to copy it.
 
-The page preview loads only the pages in view and the two pages before and after them, and unloads pages that are ten or more pages away, so long manuscripts stay light. While a page is loading it shows as a blank page of the right size, so the scroll position does not jump. If a page outside the view cannot be loaded, that page says so and the others stay. [ADR 0187](docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md)
+The preview of Golem's typeset pages loads only the pages in view and the two pages before and after them, and unloads pages that are ten or more pages away, so long manuscripts stay light. While a page is loading it shows as a blank page of the right size, so the scroll position does not jump. If a page outside the view cannot be loaded, that page says so and the others stay. [ADR 0187](docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md)
 
 On macOS, if a window's web view stops (for example, under the memory load of a very long page preview), Aleph reloads that window and shows one error notification in it. Unsaved changes may go back to the last autosave.
 

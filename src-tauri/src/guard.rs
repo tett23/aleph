@@ -284,7 +284,7 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
         // the resolved kinsoku and hanging of a project (docs/adr/0090)
         ("golem", "kinsoku") => Some((&[], &[Positional::Path(Access::Read)])),
         ("shem", "render") => Some((
-            &[("--dpi", Takes::Dpi)],
+            &[("--dpi", Takes::Dpi), ("--box", Takes::OneOf(&["trim"]))],
             &[
                 Positional::Path(Access::Read),
                 Positional::Path(Access::Write),
@@ -842,6 +842,26 @@ mod tests {
         for a in shem {
             assert_eq!(tool_ok("shem", a, &cwd, &r), Ok(()), "{a:?}");
         }
+    }
+
+    #[test]
+    fn adr0271_a1_shem_can_render_the_trim_box_for_facing_pages() {
+        let (_, cwd, r) = tool_setup("adr0271-a1");
+        let args = [
+            "render", "--dpi", "144", "--box", "trim", "./a.pdf", "./out",
+        ];
+        assert_eq!(tool_ok("shem", &args, &cwd, &r), Ok(()));
+        for page_box in ["media", "crop", "bleed", "art"] {
+            let args = ["render", "--box", page_box, "./a.pdf", "./out"];
+            assert!(tool_ok("shem", &args, &cwd, &r).is_err(), "{page_box}");
+        }
+        assert!(tool_ok(
+            "shem",
+            &["render", "--box", "trim", "--box", "trim", "./a.pdf", "./out"],
+            &cwd,
+            &r
+        )
+        .is_err());
     }
 
     #[test]

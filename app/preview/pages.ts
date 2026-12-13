@@ -3,6 +3,7 @@
 import { manifestChapters } from "../manifest.ts";
 import { argPath } from "../path.ts";
 import { readGrid } from "../workspace.ts";
+import type { Binding } from "./book.ts";
 
 const UNIT: Record<string, number> = { mm: 1 / 25.4, pt: 1 / 72, Q: 0.25 / 25.4, H: 0.25 / 25.4, in: 1 };
 
@@ -25,39 +26,58 @@ const NAMED: Record<string, [number, number]> = {
   "mass-market": [4.25, 6.875],
 };
 
-/** The lines of a TOML table, up to the next header. */
-const table = (toml: string, name: string): string[] => {
+const PAGE_TABLE = /^\s*\[\s*(?:page|"page"|'page')\s*\]\s*(?:#.*)?$/;
+
+/** The lines of the page table, up to the next header, or null when it is absent. */
+const pageTable = (toml: string): string[] | null => {
   const lines = toml.split("\n");
-  const start = lines.findIndex((l) => l.trim() === `[${name}]`);
-  if (start < 0) return [];
+  const start = lines.findIndex((line) => PAGE_TABLE.test(line));
+  if (start < 0) return null;
   const end = lines.findIndex((l, i) => i > start && /^\s*\[/.test(l));
   return lines.slice(start + 1, end < 0 ? undefined : end);
 };
 
-const value = (lines: string[], key: string) => lines.map((l) => new RegExp(`^\\s*${key}\\s*=\\s*(.+?)\\s*(#.*)?$`).exec(l)?.[1]).find(Boolean);
+const value = (lines: string[], key: string) => {
+  const keys = [key, '"' + key + '"', "'" + key + "'"].join("|");
+  const pattern = new RegExp("^\\s*(?:" + keys + ")\\s*=\\s*(.+?)\\s*(#.*)?$");
+  return lines.map((line) => pattern.exec(line)?.[1]).find(Boolean);
+};
 
-/** The size of the PDF's page in inches, width and height: the trim size and the bleed on both sides; A5 when not written. */
-const pageSize = (styleToml: string): [number, number] => {
-  const page = table(styleToml, "page");
-  const size = value(page, "size") ?? "";
-  const named = /^"([^"]+)"$/.exec(size)?.[1];
-  const written = (key: string) => lengthInches(new RegExp(`${key}\\s*=\\s*"([^"]+)"`).exec(size)?.[1] ?? "");
+const stringValue = (raw: string | undefined) => /^("|')([^"']+)\1$/.exec(raw ?? "")?.[2];
+
+const pageBinding = (page: string[] | null): Binding | null => {
+  if (page === null) return null;
+  const mode = value(page, "layout");
+  if (mode !== undefined && stringValue(mode) !== "facing") return null;
+  const direction = value(page, "binding");
+  if (direction === undefined) return "left";
+  const read = stringValue(direction);
+  return read === "left" || read === "right" ? read : null;
+};
+
+/** The physical trim size and the default PDF page size, including the bleed, in inches. */
+const pageSize = (styleToml: string) => {
+  const page = pageTable(styleToml);
+  const size = value(page ?? [], "size") ?? "";
+  const named = stringValue(size);
+  const written = (key: string) => lengthInches(new RegExp(key + "\\s*=\\s*([\"\x27])([^\x22\x27]+)\\1").exec(size)?.[2] ?? "");
   const [width, height] = named ? NAMED[named] ?? [null, null] : [written("width"), written("height")];
-  const bleed = lengthInches(/^"([^"]+)"$/.exec(value(page, "bleed") ?? "")?.[1] ?? "") ?? 0;
-  return [(width ?? NAMED.A5[0]) + 2 * bleed, (height ?? NAMED.A5[1]) + 2 * bleed];
+  const bleed = lengthInches(stringValue(value(page ?? [], "bleed")) ?? "") ?? 0;
+  const trim = { inches: width ?? NAMED.A5[0], height: height ?? NAMED.A5[1] };
+  const binding = pageBinding(page);
+  return { inches: trim.inches + 2 * bleed, height: trim.height + 2 * bleed, trim, binding };
 };
 
 /** The width of the PDF's page in inches: the trim size and the bleed on both sides; A5 when not written. */
-export const pageInches = (styleToml: string): number => pageSize(styleToml)[0];
+export const pageInches = (styleToml: string): number => pageSize(styleToml).inches;
 
 /** The height of the PDF's page in inches, as pageInches; the page frames take their size from it (docs/adr/0187). */
-export const pageHeightInches = (styleToml: string): number => pageSize(styleToml)[1];
+export const pageHeightInches = (styleToml: string): number => pageSize(styleToml).height;
 
 export const pdfPreviewInput = (project: string, manifest: string, style: string) => ({
-  paths: manifestChapters(manifest).map((path) => `${project}/${path}`),
+  paths: manifestChapters(manifest).map((path) => project + "/" + path),
   vertical: readGrid(style).vertical,
-  inches: pageInches(style),
-  height: pageHeightInches(style),
+  ...pageSize(style),
 });
 
 export type DpiInput = {
@@ -81,4 +101,5 @@ export const autoDpi = ({ width, ratio, zoom, inches, fixed = 0, padding = 36 }:
   fixed > 0 ? fixed : Math.min(MAX_DPI, Math.max(MIN_DPI, Math.ceil(((width - padding) * ratio * Math.max(1, zoom)) / inches)));
 
 /** `shem render`'s arguments: Rust takes only a whole dpi (docs/adr/0203), and paths never read as options (docs/adr/0048). */
-export const renderArgs = (pdf: string, dir: string, dpi: number): string[] => ["render", "--dpi", String(Math.round(dpi)), argPath(pdf), argPath(dir)];
+export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media"): string[] =>
+  ["render", "--dpi", String(Math.round(dpi)), ...(box === "trim" ? ["--box", box] : []), argPath(pdf), argPath(dir)];
