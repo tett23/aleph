@@ -1,3 +1,4 @@
+import { hoverBounds } from "../../ed/diff-hover-placement.ts";
 import { focusHover, labelHover } from "../../ed/hover-focus.ts";
 
 type Position = { x: number; y: number };
@@ -24,8 +25,8 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, root = scroller) => {
   let current: { owner: symbol; el: HTMLElement; at: Position | null; restore?: () => void; abort: AbortController } | null = null;
   let generation = 0;
-  const close = (restore = false) => {
-    generation++;
+  const close = (restore = false, invalidate = true) => {
+    if (invalidate) generation++;
     const closed = current;
     current = null;
     closed?.abort.abort();
@@ -34,7 +35,8 @@ export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, ro
   };
   const pinned = () => current?.at != null;
   const dismiss = (owner: symbol, force = false) => {
-    if (current?.owner === owner && (force || !pinned())) close();
+    // Leaving a passive hover must not invalidate the dwell just started on another mark.
+    if (current?.owner === owner && (force || !pinned())) close(false, force);
   };
 
   const open = (hover: Hover) => {
@@ -81,16 +83,18 @@ export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, ro
     const place = () => {
       if (current !== state) return;
       const { x, y, width, height } = viewport();
-      const margin = Math.min(8, width / 8, height / 8);
-      el.style.maxWidth = `${Math.min(diff ? 560 : 520, width - margin * 2)}px`;
+      const bounds = hoverBounds({ left: x, top: y, width, height });
+      el.style.visibility = bounds ? "visible" : "hidden";
+      if (!bounds) return;
+      el.classList.toggle("compact", bounds.width < 220 || bounds.height < 70);
+      el.style.maxWidth = `${Math.min(diff ? 560 : 520, bounds.width)}px`;
       if (diff) el.style.width = el.style.maxWidth;
-      const maxHeight = Math.min(diff ? 560 : Math.max(height / 2, header.offsetHeight + 24), height - margin * 2);
+      const maxHeight = Math.min(diff ? 560 : Math.max(height / 2, header.offsetHeight + 24), bounds.height);
       el.style.maxHeight = `${maxHeight}px`;
       const available = maxHeight - header.offsetHeight - 2;
       el.style.setProperty("--hover-content-height", `${available}px`);
       el.classList.toggle("whole-scroll", available < 110);
-      const w = el.offsetWidth;
-      const h = el.offsetHeight;
+      const { width: w, height: h } = el.getBoundingClientRect();
       let at = state.at;
       if (!at) {
         const source = hover.anchor();
@@ -98,12 +102,12 @@ export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, ro
         at = hover.vertical
           ? { x: source.left - w - 6, y: source.top }
           : { x: hover.alignRight ? source.right : source.left, y: source.bottom + 4 };
-        if (hover.vertical && at.x < x + margin) at.x = source.right + 6;
-        if (!hover.vertical && at.y + h > y + height - margin) at.y = source.top - h - 4;
+        if (hover.vertical && at.x < bounds.left) at.x = source.right + 6;
+        if (!hover.vertical && at.y + h > bounds.bottom) at.y = source.top - h - 4;
       }
       let { x: left, y: top } = at;
-      left = clamp(left, x + margin, x + width - w - margin);
-      top = clamp(top, y + margin, y + height - h - margin);
+      left = clamp(left, bounds.left, bounds.right - w);
+      top = clamp(top, bounds.top, bounds.bottom - h);
       el.style.left = `${left}px`;
       el.style.top = `${top}px`;
     };
@@ -163,20 +167,16 @@ export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, ro
     window.addEventListener("pointerup", stopDrag, life);
     window.addEventListener("pointercancel", stopDrag, life);
 
-    let leaveTimer = 0;
-    const cancelLeave = () => clearTimeout(leaveTimer);
     const onMove = (event: MouseEvent) => {
-      cancelLeave();
       if (state.at || state.restore || (event.target instanceof Node && el.contains(event.target))) return;
       const source = hover.anchor();
       const card = el.getBoundingClientRect();
       if (source && event.clientX >= Math.min(source.left, card.left) && event.clientX <= Math.max(source.right, card.right) &&
           event.clientY >= Math.min(source.top, card.top) && event.clientY <= Math.max(source.bottom, card.bottom)) return;
-      leaveTimer = window.setTimeout(() => dismiss(hover.owner), 160);
+      dismiss(hover.owner);
     };
     document.addEventListener("mousemove", onMove, life);
     document.addEventListener("mouseleave", () => { if (!state.restore) dismiss(hover.owner); }, life);
-    state.abort.signal.addEventListener("abort", cancelLeave, { once: true });
     el.addEventListener("wheel", event => {
       event.stopPropagation();
       if (event.ctrlKey) return;
@@ -204,7 +204,11 @@ export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, ro
     if (target instanceof Element && target.closest(".canvas-trial") && !root.contains(target)) close();
   }, { signal });
   document.addEventListener("keydown", event => {
-    if (!current || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    if (!current) {
+      generation++;
+      return;
+    }
     close(true);
     event.preventDefault();
     event.stopImmediatePropagation();

@@ -1111,6 +1111,9 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
   -webkit-user-select: none;
 }
 .editor-hover-heading span { margin-inline-end: auto; font-weight: 600; }
+.editor-hover.compact .editor-hover-heading { flex-wrap: nowrap; gap: 3px; padding: 2px 4px; }
+.editor-hover.compact .editor-hover-heading span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.editor-hover.compact .editor-hover-heading button { flex-shrink: 0; padding-inline: 2px; }
 .editor-hover.pinned .editor-hover-heading { cursor: move; touch-action: none; }
 .editor-hover-heading button { cursor: pointer; }
 .editor-hover-content { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }

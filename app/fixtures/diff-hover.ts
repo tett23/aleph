@@ -25,7 +25,7 @@ const check = (name: string, pass: boolean, debug?: unknown) => {
 };
 const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 const afterFrames = async (n: number) => { for (let i = 0; i < n; i++) await frame(); };
-const popup = () => document.querySelector<HTMLElement>(".ed-diff-hover");
+const popup = () => document.querySelector<HTMLElement>(".canvas-change-hover");
 type Point = { x: number; y: number };
 const canvas = () => host.querySelector("canvas")!;
 // the point of the first change mark in the canvas gutter: where the editor shows the pointer cursor
@@ -216,7 +216,7 @@ const run = async () => {
   tick(120_000);
   check("ADR 0104 I2: kept over the marker", popup() !== null);
   const original = popup()!;
-  const details = original.querySelector("button")!;
+  const details = original.querySelector(".ed-diff-details")!;
   const scrollable = [...original.querySelectorAll<HTMLElement>(".ed-diff-scroll")];
   const scroller = host.querySelector<HTMLElement>(".scroller")!;
   const scrollTop = scroller.scrollTop;
@@ -292,21 +292,30 @@ const run = async () => {
   for (const size of [576, 575]) {
     viewportOverride = { offsetLeft: 3, offsetTop: 5, width: size, height: size, scale: 1 };
     stage = "size " + size;
+    window.dispatchEvent(new Event("resize"));
     await bounded(3);
   }
   viewportOverride = { offsetLeft: 31, offsetTop: 17, width: 180, height: 49, scale: 2 };
+  window.dispatchEvent(new Event("resize"));
   await bounded(4);
   check("ADR 0104 I8: tiny viewport uses a single scroll region", popup()!.classList.contains("whole-scroll"));
   const whole = popup()!;
-  whole.scrollTop = whole.scrollHeight;
-  check("ADR 0104 I8: fallback can reach the details control", whole.scrollTop > 0 &&
-    whole.querySelector("button")!.getBoundingClientRect().bottom <= whole.getBoundingClientRect().bottom + 1);
+  const content = whole.querySelector<HTMLElement>(".editor-hover-content")!;
+  content.scrollTop = content.scrollHeight;
+  check("ADR 0104 I8: fallback can reach the details control", content.scrollTop > 0 &&
+    content.querySelector(".ed-diff-details")!.getBoundingClientRect().bottom <= content.getBoundingClientRect().bottom + 1);
+  const close = whole.querySelector("[data-hover-close]")!.getBoundingClientRect();
+  check("ADR 0237 I2: close stays in the viewport while the fallback scrolls",
+    close.top >= viewportOverride.offsetTop && close.bottom <= viewportOverride.offsetTop + viewportOverride.height);
   viewportOverride = { offsetLeft: 60, offsetTop: 25, width: 126, height: 65, scale: 4 };
+  window.dispatchEvent(new Event("resize"));
   await bounded(4);
   viewportOverride = { ...viewportOverride, width: 0 };
+  window.dispatchEvent(new Event("resize"));
   await afterFrames(2);
   check("ADR 0104 I7: zero-sized viewport hides the frame", getComputedStyle(popup()!).visibility === "hidden");
   viewportOverride = undefined;
+  window.dispatchEvent(new Event("resize"));
   await bounded(2);
   // the Canvas gutter has no mark out of the window: the editor stays in the zoomed window's corner
   host.style.inset = "10px auto auto 10px";
