@@ -7,6 +7,7 @@ Tauri で作る。ライセンスは MIT とする。
 ## ディレクトリ構成
 
 - **docs/specifications.md** 今の振る舞いを定める仕様書。日本語で書く。ADR を参照するときはリンクを付ける。
+- **README.md** Aleph の短い説明、開発の段階、動かし方、開発の手順だけを書く。扱う形式、画面の各部の振る舞い、操作、設定のような仕様書が書く内容は書かず、仕様書へリンクする。仕様が変わっても README は直さない（[ADR 0272](docs/adr/0272-keep-the-specification-out-of-the-readme.md)）。
 - **docs/adr/** ADR を置く。ファイル名は `0001-feature-details.md` のように連番の prefix と kebab-case の名前を付ける。内容はグローバルの CLAUDE.md の構成（ステータス、文脈、実装すること、実装しないこと、テスト設計、トレードオフ、参考文献）に従う。日本語で書く。
   - コミット済みの ADR はステータスの行とリンクを除き変更不可（adr-guard が強制する）。変更が必要な場合は新たな ADR を作成する。
   - 同じディレクトリで ADR の番号を重複させない（CI が `adr-guard check-numbers` で検査する）。
