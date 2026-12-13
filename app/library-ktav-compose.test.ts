@@ -33,3 +33,20 @@ test("ADR 0155 I1: incomplete IDs, empty special characters and invalid center b
   assert.throws(() => buildRecipe("Family", roles, [{ ...chosen("a"), characters: "" }]), /文字/);
   assert.throws(() => buildRecipe("Family", { ...roles, kana: chosen("a", { baseline: 2, scaleFromCenter: true }) }, []), /ベースライン/);
 });
+
+test("ADR 0268 I1: only the optional composition selection adds an emoji recipe row", () => {
+  const roles = {
+    kanji: chosen("a"), kana: chosen("a"), "fullwidth-punctuation": chosen("a"),
+    "fullwidth-symbols": chosen("a"), "halfwidth-latin": chosen("a"), "halfwidth-digits": chosen("a"),
+  };
+  const original = buildRecipe("Family", roles, []);
+  assert.equal(Object.hasOwn(original, "emoji"), false);
+  const emoji = chosen("import-monochrome:0", {baseline: 2});
+  assert.deepEqual(buildRecipe("Family", roles, [], emoji), {
+    ...original,
+    emoji: {
+      font: emoji.font, size: 100, baseline: 2, "vertical-scale": 100,
+      "horizontal-scale": 100, "scale-from-center": false,
+    },
+  });
+});

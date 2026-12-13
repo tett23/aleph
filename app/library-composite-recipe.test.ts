@@ -29,3 +29,9 @@ test("ADR 0158 A1: the saved family, all role adjustments and special characters
   ]) assert.ok(html.includes(part), part);
   assert.doesNotMatch(html, /<font>/);
 });
+
+test("ADR 0268 I1: the recipe view displays the optional monochrome emoji selection", () => {
+  assert.doesNotMatch(renderCompositeRecipe(recipe), /<dt>絵文字<\/dt>/);
+  const html = renderCompositeRecipe({ ...recipe, emoji: { ...input, font: "import:mono-emoji" } });
+  assert.match(html, /<dt>絵文字<\/dt><dd><code>import:mono-emoji<\/code>/);
+});

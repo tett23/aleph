@@ -81,6 +81,8 @@ Selecting a catalog result whose edition is already downloaded for preview or ad
 
 Select an imported font under “取り込み” to preview it with Sofel in the details pane. Edit the sample text and switch fonts to compare them with the same text. [ADR 0180](docs/adr/0180-preview-imported-fonts.md)
 
+The “絵文字” section of the composite-font form lets you choose a compatible monochrome emoji font. On macOS, expand “この Mac でプレビュー” to draw a sample from Apple Color Emoji with a compatible ktav. Previewing an emoji leaves the composite recipe unchanged. [ADR 0268](docs/adr/0268-preview-local-emoji-separately-from-composition.md)
+
 Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
 
 To remove an asset from the shared library, right-click its row in the Library and choose “ゴミ箱に移す”. Only that row is moved, together with the license documents or recipe kept in its folder. Projects that use the asset may no longer find it. Choose “戻す” in the notification or in the sidebar’s trash to put it back in the same place. If the shared library has changed or the place is taken, Aleph tells you why and keeps the item in the trash. A template whose sheets are open stays until you close their tabs. [ADR 0173](docs/adr/0173-trash-shared-assets-from-the-library.md)

@@ -42,6 +42,8 @@ pub(super) struct Recipe {
     pub fullwidth_symbols: Adjustment,
     pub halfwidth_latin: Adjustment,
     pub halfwidth_digits: Adjustment,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emoji: Option<Adjustment>,
     #[serde(default)]
     pub special: Vec<Adjustment>,
 }
@@ -108,6 +110,9 @@ fn folder(recipe: &Recipe) -> Result<&str, String> {
         (&recipe.halfwidth_digits, false),
     ] {
         validate_adjustment(adjustment, false, center_allowed)?;
+    }
+    if let Some(emoji) = &recipe.emoji {
+        validate_adjustment(emoji, false, false)?;
     }
     for adjustment in &recipe.special {
         validate_adjustment(adjustment, true, true)?;
@@ -276,7 +281,121 @@ fn compose_with(
     Ok(destination.join(leaf))
 }
 
+/// Candidates for monochrome composition and for local-only Core Text preview.
+fn emoji_candidates(face: &Value) -> (bool, bool) {
+    let emoji = &face["emoji"];
+    let compose = emoji["mapped"].as_u64().is_some_and(|count| count > 0)
+        && emoji["outline"].as_u64().is_some_and(|count| count > 0)
+        && emoji["color"].as_u64() == Some(0)
+        && emoji["composable"]["accepted"].as_bool() == Some(true);
+    let preview = emoji["local_preview_backend"].as_str() == Some("core-text");
+    (compose, preview)
+}
+
+fn emoji_face(shared: &Path, ktav: &Path, id: &str) -> Result<Value, String> {
+    let result = crate::ktav_library::run(
+        shared,
+        ktav,
+        &["font".into(), "inspect".into(), "--".into(), id.into()],
+    )?;
+    if result["source"].as_str() != Some(id)
+        || result["faces"]
+            .as_array()
+            .is_none_or(|faces| faces.len() != 1)
+    {
+        return Err("ktav の検査結果に選んだ書体のフェイスがありません".into());
+    }
+    let face = &result["faces"][0];
+    if face.get("emoji").is_none() {
+        return Err("設定済みの ktav は絵文字の書体を検査できません".into());
+    }
+    Ok(face.clone())
+}
+
+pub(super) fn emoji_search(
+    shared: &Path,
+    ktav: &Path,
+    query: &str,
+    source: crate::ktav_library::Source,
+    preview: bool,
+) -> Result<Vec<Value>, String> {
+    if query.trim().is_empty() || (preview && !cfg!(target_os = "macos")) {
+        return Ok(Vec::new());
+    }
+    let result = crate::ktav_library::search(shared, ktav, query.into(), source)?;
+    let fonts = result["fonts"]
+        .as_array()
+        .ok_or("ktav の絵文字の検索結果が一覧ではありません")?;
+    let mut candidates = Vec::new();
+    let mut first_error = None;
+    let mut inspected = false;
+    for font in fonts {
+        let Some(id) = font["id"].as_str() else {
+            continue;
+        };
+        match emoji_face(shared, ktav, id) {
+            Ok(face) => {
+                inspected = true;
+                let (compose, core_text) = emoji_candidates(&face);
+                if if preview { core_text } else { compose } {
+                    candidates.push(font.clone());
+                }
+            }
+            Err(error) => {
+                first_error.get_or_insert(error);
+            }
+        }
+    }
+    if let Some(error) = first_error.filter(|_| !inspected) {
+        return Err(error);
+    }
+    Ok(candidates)
+}
+
+pub(super) fn render_emoji_preview(
+    shared: &Path,
+    ktav: &Path,
+    id: &str,
+    text: &str,
+) -> Result<Vec<u8>, String> {
+    if !cfg!(target_os = "macos") || !emoji_candidates(&emoji_face(shared, ktav, id)?).1 {
+        return Err("この書体はこの Mac で絵文字の見本を描けません".into());
+    }
+    let scratch = tempfile::Builder::new()
+        .prefix("aleph-emoji-preview-")
+        .tempdir()
+        .map_err(|error| format!("絵文字の見本の作業先を作れません：{error}"))?;
+    let png = scratch.path().join("preview.png");
+    let output = png.to_str().ok_or("見本のファイル名を読み込めません")?;
+    crate::ktav_library::run(
+        shared,
+        ktav,
+        &[
+            "font".into(),
+            "render".into(),
+            "--backend".into(),
+            "core-text".into(),
+            "--ppem".into(),
+            "64".into(),
+            format!("--text={text}"),
+            "--output".into(),
+            output.into(),
+            "--".into(),
+            id.into(),
+        ],
+    )?;
+    fs::read(&png).map_err(|error| at(&png, error))
+}
+
 pub(super) fn compose(shared: &Path, ktav: &Path, recipe: Recipe) -> Result<PathBuf, String> {
+    if let Some(emoji) = &recipe.emoji {
+        if !emoji_candidates(&emoji_face(shared, ktav, &emoji.font)?).0 {
+            return Err(
+                "絵文字の合成には単色のアウトラインを持つ合成可能な書体を選んでください".into(),
+            );
+        }
+    }
+    // ktav compose runs its license and source preflight before exporting.
     compose_with(shared, &recipe, |recipe_path, stage| {
         let recipe_path = recipe_path
             .to_str()
@@ -492,5 +611,38 @@ mod tests {
         assert!(inspect_recipe(&shared, &font).is_err());
         assert!(inspect_recipe(&shared, &shared.join("fonts/composites/Linked/font.ttf")).is_err());
         assert!(inspect_recipe(&shared, &outside.join("font.ttf")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod emoji_tests {
+    use super::*;
+
+    fn face(
+        mapped: u32,
+        outline: Option<u32>,
+        color: Option<u32>,
+        accepted: bool,
+        preview: Option<&str>,
+    ) -> Value {
+        serde_json::json!({"emoji": {
+            "mapped": mapped, "outline": outline, "color": color,
+            "composable": {"accepted": accepted}, "local_preview_backend": preview,
+        }})
+    }
+
+    #[test]
+    fn adr0268_i2_i3_keeps_color_preview_out_of_composition() {
+        let apple = face(2, Some(0), Some(2), false, Some("core-text"));
+        let mono = face(1, Some(1), Some(0), true, None);
+        let color = face(1, Some(1), Some(1), true, None);
+        let unmapped = face(0, Some(0), Some(0), true, None);
+        let unknown = face(1, Some(1), None, true, None);
+        let refused = face(1, Some(1), Some(0), false, None);
+        assert_eq!(emoji_candidates(&apple), (false, true));
+        assert_eq!(emoji_candidates(&mono), (true, false));
+        for excluded in [&color, &unmapped, &unknown, &refused, &Value::Null] {
+            assert_eq!(emoji_candidates(excluded), (false, false));
+        }
     }
 }
