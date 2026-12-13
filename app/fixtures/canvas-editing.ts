@@ -5,6 +5,9 @@ import engine from "../editor/canvas-trial/engine.wasm?url&inline";
 import { canvasEditorMarkup, loadCore, mountCanvasEditor } from "../editor/canvas-trial/view.ts";
 import { applyOnce } from "../editor/canvas-trial/apply-changes.ts";
 import { createCompletion } from "../editor/canvas-trial/completion.ts";
+import { glyphFont } from "../editor/canvas-trial/glyph-font.ts";
+import { createHighlighter, languageOf } from "../ed/lang.ts";
+import { textOf } from "../ed/text.ts";
 import { createCompletionList } from "../ed/panels.ts";
 import "../editor/canvas-trial/trial.css";
 
@@ -36,6 +39,11 @@ try {
     replace: (from, to, insert) => view.applyEdit({ from, to, insert }, view.revision(), true),
     visibilityChanged: () => {},
   });
+  const url = "https://example.com/" + "i".repeat(120);
+  const source = "参照 " + url + "。";
+  const sourceDoc = textOf(source);
+  const highlighter = createHighlighter(languageOf("txt"));
+  let checkUrl = false;
   const view = mountCanvasEditor(root, core, "", { fontSize: 16, lineStep: 28, chars: 40, family }, { vertical: false }, {
     onChange: (text) => { changed = text; },
     onContextMenu: () => {},
@@ -46,7 +54,12 @@ try {
     onEdit: (kind) => completion.afterEdit(kind),
     onCaret: () => completion.afterSelection(),
     paintDecorations: () => {},
-    glyphStyle: () => ({}),
+    glyphStyle(offset, theme) {
+      if (!checkUrl) return {};
+      const url = highlighter.urls(sourceDoc, 1).some(range => range.from <= offset && offset < range.to);
+      return { font: glyphFont({ url, className: "", code: false, fontSize: 16, codeFontSize: 13, codeBlockReady: false },
+        key => theme.getPropertyValue(key).trim()) };
+    },
   });
   const input = root.querySelector("textarea")!;
   await frames();
@@ -132,6 +145,40 @@ try {
   await frames();
   check("ADR 0236 I8: an empty text gets no mark", drawn() === 0, drawn());
 
+  checkUrl = true;
+  view.setText(source);
+  const mono = getComputedStyle(root).getPropertyValue("--mono").trim();
+  const measuring = document.createElement("canvas").getContext("2d")!;
+  measuring.font = `16px ${mono}`;
+  const expected = measuring.measureText("i").width;
+  for (const vertical of [false, true]) {
+    view.setVertical(vertical);
+    await frames();
+    const wrap = view.ready().lines.filter(line => line.glyphs.some(glyph => glyph.text === "i"));
+    const points = wrap.slice(0, 2).map(line => {
+      const hit = line.glyphs.findIndex((glyph, i) => glyph.text === "i" && line.glyphs[i + 1]?.text === "i");
+      return [line.glyphs[hit], line.glyphs[hit + 1]];
+    });
+    const axis = vertical ? "y" : "x";
+    const name = vertical ? "vertical" : "horizontal";
+    check(`ADR 0241 I2: ${name} URLs wrap into multiple display lines with measured monospace advances`,
+      points.length === 2 && points.every(([a, b]) => a && b && Math.abs(b[axis] - a[axis] - expected) < .25),
+      { expected, points });
+    for (const [, glyph] of points) {
+      view.goTo(glyph.offset);
+      const rect = view.caretRect()!;
+      root.querySelector("canvas")!.dispatchEvent(new PointerEvent("pointerdown", {
+        clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true,
+      }));
+      check(`ADR 0241 I2: a ${name} click at the measured position selects the original boundary`,
+        view.selection().head === glyph.offset, { offset: glyph.offset, selection: view.selection() });
+      window.dispatchEvent(new PointerEvent("pointerup"));
+    }
+    view.select(source.indexOf(url), source.indexOf(url) + url.length);
+    const clipboard = new DataTransfer();
+    input.dispatchEvent(new ClipboardEvent("copy", { clipboardData: clipboard, bubbles: true, cancelable: true }));
+    check(`ADR 0241 I3: copying the wrapped ${name} URL preserves its characters`, clipboard.getData("text/plain") === url);
+  }
   view.destroy();
   result.textContent = JSON.stringify({ ok: true, cases });
 } catch (error) {

@@ -245,3 +245,29 @@ test("JSON: the punctuation is a token of its own; JSON5's NaN and 8. are number
 test(".md: autolinks in angle brackets and www.", () => {
   assert.deepEqual(toks("md", "<https://x.y> www.x.y"), [["<https://x.y>", "t-link"], ["www.x.y", "t-link"]]);
 });
+
+test("ADR 0241 I1, I3: only URL values are ranged and syntax tokens stay intact", () => {
+  const ranges = (kind: string, source: string, line = 1) => {
+    const doc = textOf(source);
+    const text = doc.line(line).text;
+    return createHighlighter(languageOf(kind)).urls(doc, line).map(({ from, to }) => text.slice(from, to));
+  };
+  assert.deepEqual(ranges("txt", "参照 https://example.com/a?q=b#c。 www.example.org/a(b)."),
+    ["https://example.com/a?q=b#c", "www.example.org/a(b)"]);
+  assert.deepEqual(ranges("md", '# [参照](chapter.md) ![www.example.org](<images/a b.png> "title") <https://example.com>'),
+    ["chapter.md", "images/a b.png", "https://example.com"]);
+  assert.deepEqual(ranges("md", '[参照]: chapter.md "見出し"'), ["chapter.md"]);
+  assert.deepEqual(ranges("md", "# ``https://code.example`` **www.prose.example**"), ["www.prose.example"]);
+  assert.deepEqual(ranges("md", "```\nhttps://code.example\n```", 2), []);
+  assert.deepEqual(ranges("gm", '[style url: https://example.com] [link "https://example.org": 参照]'),
+    ["https://example.com", "https://example.org"]);
+  assert.deepEqual(ranges("gm", '[link "chapter.gm": 参照] [= "https://code.example"]'), ["chapter.gm"]);
+  assert.deepEqual(ranges("gm", '```\n[link "https://code.example": コード]\n```', 2), []);
+  assert.deepEqual(ranges("txt", "参照 https://例.jp/資料、https://example.com/資料。"),
+    ["https://例.jp/資料", "https://example.com/資料"]);
+  assert.deepEqual(ranges("gm", '[style url: chapter.md] [style url: https://例.jp/資料]'),
+    ["chapter.md", "https://例.jp/資料"]);
+  assert.deepEqual(ranges("emet", '"https://code.example"'), []);
+  assert.deepEqual(toks("md", "[参照](chapter.md)"), [["[参照](chapter.md)", "t-link"]]);
+  assert.deepEqual(toks("gm", '[link "chapter.gm": 参照]'), [['[link "chapter.gm":', "t-cmd"], ["]", "t-cmd"]]);
+});

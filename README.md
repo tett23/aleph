@@ -150,6 +150,9 @@ In a Golem manuscript or an Emet file, right-click a command or selection to sho
 Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.
 
 Text sheets open in the Canvas editor, whether a tab holds one sheet or several chapters, and in a separate sheet window too. CSV and TSV sheets open as an editable table, where “行を足す” (Add row) appends an empty row. [ADR 0236](docs/adr/0236-make-the-canvas-editor-the-only-editor.md)
+
+URLs in Golem, Markdown, and plain text use a monospace font at the surrounding text size. [ADR 0241](docs/adr/0241-use-monospace-for-url-text-in-the-editor.md)
+
 In Settings, drop-down selectors and numeric fields use the same control height.
 
 In Canvas, horizontal text and line numbers share one left margin.
