@@ -45,3 +45,10 @@
 .ktav-compose [data-compose-status] { flex: 1 1 170px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ktav-compose [data-state=error] { color: var(--del); }
 .ktav-compose select { padding-right: 25px; }
+.ktav-compose-emoji-rows { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.ktav-compose [data-emoji-preview-status] { font-size: 11px; overflow-wrap: anywhere; }
+.ktav-compose [data-emoji-preview-image] img { display: block; max-width: 100%; height: auto; }
+.ktav-compose [data-emoji-preview-status]:empty,.ktav-compose [data-emoji-preview-image]:empty { display: none; }
+.ktav-compose [data-emoji-preview] > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.ktav-compose [data-emoji-preview][open] > summary { margin-bottom: 12px; }
+.ktav-compose [data-emoji-preview] > [data-emoji-preview-image]:not(:empty) { margin-top: 12px; }
