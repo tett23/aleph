@@ -66,7 +66,7 @@ try {
       calls.push({ path: paths[0], at });
       await openPaths(ctx, paths, at);
     },
-    refresh: () => ctx.view.bottomPanel?.(panel, ctx),
+    refresh: (parts: string[]) => { if (parts.includes("bottomPanel")) ctx.view.bottomPanel?.(panel, ctx); },
   } as unknown as Ctx;
   setUiState(createUiState({ showBottomPanel: true }, () => {}));
   api.readText = async path => path.endsWith("style.toml") ? "" : sheet(path).text;
