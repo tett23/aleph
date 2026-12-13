@@ -37,7 +37,7 @@ Aleph のリポジトリの文書には、この決まりが書かれていな�
 | 番号と `: ` のあいだに語を置く名前 | `ADR [0-9]{4} [IA][0-9]+(, [IA][0-9]+)* \(\$\{` | 6 |
 
 - [ADR 0065](0065-tree-create-and-convert.md)、[0066](0066-chapter-membership-and-export.md)、[0067](0067-tree-visibility-and-directories.md)、[0069](0069-build-log-and-reveal.md)、[0070](0070-rename-sheets-and-folders-from-tree.md)、[0072](0072-refresh-pages-on-explicit-save.md)、[0073](0073-contextual-editor-shortcuts.md)、[0074](0074-reorder-workspace-projects.md)、[0075](0075-file-character-count.md) の不変条件の節は、番号を `1.`、`2.` の形で付ける (監査の指摘 7)。
-  ADR 0068 と 0071 のファイルは無い。
+  [ADR 0068](0068-emet-repl-panel.md) と 0071 のファイルは無い。
 - `invariant` の名前は、番号を `and` や範囲でつなぐものを含む (`ADR 0069 invariants 1 and 2`、[app/buildlog.test.ts:6](https://github.com/tett23/aleph/blob/626bca1/app/buildlog.test.ts#L6)、`ADR 0070 invariants 1-3`、[app/ui/tree.test.ts:7](https://github.com/tett23/aleph/blob/626bca1/app/ui/tree.test.ts#L7)、`0072 conditions 1–5`、[app/preview/page-saves.test.ts:37](https://github.com/tett23/aleph/blob/626bca1/app/preview/page-saves.test.ts#L37))。
 - 確かめのページは、テストの名前を `check(条件, "ADR 0169 I5: …")` の第二引数に書く ([app/fixtures/catalog-specimen.ts:331](https://github.com/tett23/aleph/blob/626bca1/app/fixtures/catalog-specimen.ts#L331))。
   node のテストにも、`assert` の文に `"Aleph ADR 0163 A1"` と書くものがある ([app/ui/tree.test.ts:153](https://github.com/tett23/aleph/blob/626bca1/app/ui/tree.test.ts#L153))。

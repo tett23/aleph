@@ -32,8 +32,8 @@ direction (horizontal, vertical) and the size of the sample (up to
 | Name | Japanese | What it is |
 | --- | --- | --- |
 | text area | 本文の領域 | The canvas (`.pe-text-area`) where the rows of the text are drawn, over a scroller (`.pe-scroller`) whose size is the total size of the text. |
-| line-number gutter | 行番号の溝 | The strip at the start of the rows (left in horizontal writing, top in vertical writing) with the line numbers and the gutter marks. |
-| gutter mark | 溝の印 | A mark in the gutter, before or after the line number: a bar, a triangle or a circle, in the shape of [ADR 0195](../../../docs/adr/0195-draw-the-canvas-gutter-in-the-canvas.md). |
+| line-number gutter | 行番号のガーター | The strip at the start of the rows (left in horizontal writing, top in vertical writing) with the line numbers and the gutter marks. |
+| gutter mark | ガーターの印 | A mark in the gutter, before or after the line number: a bar, a triangle or a circle, in the shape of [ADR 0195](../../../docs/adr/0195-draw-the-canvas-gutter-in-the-canvas.md). |
 | caret | カーソル | The bar at the insertion point. |
 | selection | 選択 | The highlighted range between the anchor and the head. |
 | composition field | 変換中の入力欄 | The textarea (`.pe-composition-field`) at the caret that receives the keyboard and shows the text being composed by an IME. |
