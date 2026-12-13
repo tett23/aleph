@@ -26,6 +26,9 @@ It edits these formats:
 - Mermaid
 - Images (PNG, JPEG, GIF, WebP), for viewing
 
+Open an EPUB 3.3 file from the workspace tree or choose “EPUB を確認” from its context menu.
+The main window opens a read-only tab with the book's SHA-256 and Megillah reader controls for the contents, chapter links, text size, and writing direction. [ADR 0249](docs/adr/0249-epub-reader-checks.md)
+
 Right-click a sheet, folder, or project in the file tree to rename it. Open sheets follow the new path.
 Click a row in the file tree to give it the keyboard focus. Then ↑ and ↓ move between rows, → and ← open and close folders, and Space opens the row. ⌘C, ⌘X, ⌘V, Enter, and ⌘⌫ copy, cut, paste, rename, and move to the trash, as the right-click menu does. ⌘V on a file pastes into its folder. ⌘A selects every row shown. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
 Drag a sheet, file, folder, or project to another folder in the same workspace to move it. A drop on a file uses its parent folder, and a drop on the empty part of the tree uses the workspace root.

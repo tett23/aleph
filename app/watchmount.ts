@@ -100,10 +100,10 @@ export const followChange = async (ctx: Ctx, path: string) => {
   const d = docOf(ctx, path);
   if (!d || ctx.moveLocked?.(path)) return;
   const name = basename(path);
-  // a view of a file (PDF, images) is drawn again
+  // a view of a file (PDF, images, EPUB) is drawn again
   if (!TEXT_KINDS.includes(d.kind)) {
     if (await api.exists(path)) {
-      await noteShown(path);
+      if (d.kind !== "epub") await noteShown(path);
       ctx.editors.get(path)?.reload?.();
       ctx.view.redrawSheet?.(path);
     }

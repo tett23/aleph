@@ -2,6 +2,8 @@
 // frames (a plugin, golem's error, a diff) are still drawn, while a blob: frame is refused.
 // Run with scripts/check-diff-hover-webkit.sh app/fixtures/srcdoc-frames.html; the result
 // goes to the report handler and to #result.
+import type { EpubAction, EpubSnapshot } from "../api.ts";
+import { mountEpubReader } from "../preview/epub.ts";
 import { diffFrameHtml, mountDiffFrame } from "../difftab/frame.ts";
 import { spawnPlugin } from "../plugins/sandbox.ts";
 import { errorFrameHtml, mountIsolatedError } from "../preview/error-frame.ts";
@@ -88,6 +90,56 @@ const main = async () => {
     diff.contentDocument!.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", bubbles: true }));
     const data = await within(5000, "diff script", key);
     check((data as { type?: string; key?: string }).type === "app-key" && (data as { key?: string }).key === "j", `diff script ${JSON.stringify(data)}`);
+  });
+
+  await run("ADR 0249 I2: an EPUB chapter displays in a script-disabled srcdoc", async () => {
+    const host = document.createElement("section");
+    document.body.append(host);
+    const actions: EpubAction[] = [];
+    const closed: string[] = [];
+    let shown = "";
+    const sha256 = "a".repeat(64);
+    const snapshot: EpubSnapshot = {
+      session: "reader", sha256,
+      chapterIndex: 0, chapterCount: 2, canBack: false,
+      vertical: false, fontSize: 18, elementId: null, diagnostics: [],
+      contents: [{ label: "目次", index: null, children: [{ label: "注を読む", index: 0, children: [] }] }],
+      chapterHtml: "<!doctype html><main><a href='#' data-megillah-href='notes.xhtml#note'>注</a><script>document.documentElement.dataset.ran='yes'</script></main>",
+    };
+    const frameReady = () => within(6000, "reader frame", new Promise<HTMLIFrameElement>((resolve) => {
+      const timer = setInterval(() => {
+        const frame = host.querySelector("iframe");
+        if (frame?.contentDocument?.querySelector("main")) {
+          clearInterval(timer);
+          resolve(frame);
+        }
+      }, 30);
+    }));
+    const reader = mountEpubReader(host, () => "sample.epub", {
+      open: async () => snapshot,
+      update: async (session, action) => {
+        check(session === snapshot.session, "updates use the opened session");
+        actions.push(action);
+        return { ...snapshot, chapterIndex: 1, canBack: true, elementId: "note", chapterHtml: "<!doctype html><main id='note'>参照先</main>" };
+      },
+      close: async (session) => { closed.push(session); },
+    }, (_path, hash) => { shown = hash; });
+    const first = await frameReady();
+    check(first.getAttribute("sandbox") === "allow-same-origin", "the display frame has no script permission");
+    check(first.contentDocument!.querySelector("main")?.textContent?.startsWith("注"), "the chapter rendered");
+    check(!first.contentDocument!.documentElement.dataset.ran, "the book's script did not run");
+    first.contentDocument!.querySelector("a")!.click();
+    check(!actions.length, "a synthetic click cannot invoke a command");
+
+    host.querySelector<HTMLButtonElement>("nav button")!.click();
+    await pause(150);
+    const second = await frameReady();
+    check(second !== first && second.contentDocument!.querySelector("main")?.id === "note", "the selected note replaced the first chapter");
+    check(actions.at(-1)?.kind === "contents", "a trusted host control uses an indexed TOC action");
+    check(shown === sha256, "the shown EPUB retains its source hash");
+    reader.destroy();
+    check(closed.length === 1 && closed[0] === snapshot.session, "closing the view releases its EPUB session");
+    host.remove();
   });
 
   await run("ADR 0208 I10: no srcdoc frame was refused by frame-src", async () => {

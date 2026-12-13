@@ -16,10 +16,12 @@ export const gridOf = async (project: string | null): Promise<Grid> => {
 export const forgetGrid = (project: string) => grids.delete(project);
 
 /**
- * The SHA-256 of the bytes each open PDF or image sheet shows, taken when it is loaded and drawn again.
+ * The SHA-256 of the bytes each open PDF, image, or EPUB sheet shows, taken when it is loaded and drawn again.
  * A moved file is rebound only when its bytes still have it (docs/adr/0108 I4).
  */
 const shown = new Map<string, string>();
+
+export const rememberShown = (path: string, sha256: string) => shown.set(path, sha256);
 
 export const fingerprintOf = async (path: string): Promise<string | null> => {
   try {
@@ -49,7 +51,7 @@ export const loadDoc = async (path: string, ctx: Ctx): Promise<Doc> => {
   const workspace = workspaceOf(path, editingWorkspaces(ctx.store.get()));
   const project = projectOf(path, ctx.projects);
   const binary = kind === "pdf" || IMAGE_KINDS.includes(kind);
-  const text = binary ? "" : await api.readText(path);
+  const text = binary || kind === "epub" ? "" : await api.readText(path);
   if (binary) await noteShown(path);
   return { path, kind, text, saved: text, project, workspace, grid: await gridOf(project) };
 };
@@ -100,7 +102,7 @@ export const saveSheets = async (
 ) => {
   const written = new Set<string>();
   for (const doc of allDocs(ctx.store.get())) {
-    if (written.has(doc.path) || (paths && !paths.includes(doc.path))) continue;
+    if (doc.kind === "epub" || written.has(doc.path) || (paths && !paths.includes(doc.path))) continue;
     const text = ctx.editors.get(doc.path)?.text() ?? doc.text;
     if (text === doc.saved && !opts?.explicit) continue;
     if (!(await write(doc, text))) continue;

@@ -27,6 +27,7 @@ git2 = { version = "=0.21.0", features = ["https", "ssh", "vendored-libgit2", "v
 libgit2-sys = "=0.18.8"
 libc = "0.2"
 tempfile = "3.27"
+megillah = { git = "https://github.com/tett23/megillah.git", rev = "404f7b343b279b4dfacb35aaf02825920d8d8f91" }
 # ZipIterable is an unstable API even across patch releases.
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
