@@ -79,6 +79,7 @@ const COMMANDS: &[&str] = &[
     "tree_title",
     "parse_markdown",
     "parse_markdown_table",
+    "plot_targets",
     "count_markdown",
     "plan_markdown_conversion",
     "finish_markdown_conversion",

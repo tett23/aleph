@@ -1,6 +1,6 @@
 // The plot's data (docs/adr/0013): plot.csv's rows, the cells' lists, the
 // calendar of the story's times, the stacking of the Gantt chart's bars,
-// and the planned characters of a sheet.
+// and the table representation.
 import { parseDelimited, writeDelimited } from "../csv.ts";
 
 export const PLOT_COLUMNS = [
@@ -128,8 +128,12 @@ export const insertRow = <T>(xs: T[], at: number, x: T): T[] => [...xs.slice(0, 
 /** The rows of a sheet: those whose file is the sheet's path from the project's root. */
 export const rowsFor = (rows: PlotRow[], project: string, path: string) => rows.filter((r) => r.file.trim() && `${project}/${r.file.trim()}` === path);
 
-/** The sum of the sheet's rows' planned characters; null when none gives one. */
-export const targetFor = (rows: PlotRow[], project: string, path: string): number | null => {
-  const ts = rowsFor(rows, project, path).map((r) => Number(r.target)).filter((n) => Number.isFinite(n) && n > 0);
-  return ts.length ? ts.reduce((a, b) => a + b, 0) : null;
+/** JSON cannot encode a non-finite number; Rust sends its spelling in those cases. */
+export type PlotNumber = number | "Infinity";
+export type TargetRow = { file: string; target: number | null };
+
+/** Prepare the CSV's text cells for the Rust calculation. */
+export const targetRow = (row: Pick<PlotRow, "file" | "target">): TargetRow => {
+  const target = Number(row.target);
+  return { file: row.file.trim(), target: Number.isFinite(target) ? target : null };
 };
