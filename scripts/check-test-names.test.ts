@@ -36,7 +36,7 @@ const rsTest = (name: string) => ({ "src-tauri/src/x.rs": `#[cfg(test)]\nmod tes
 test("ADR 0209 I1: the invariants of ADRs 0065 to 0075 are numbered I1, I2, …", () => {
   const dir = join(root, "docs/adr");
   const adrs = readdirSync(dir).filter((f) => /^00(6[5-9]|7[0-5])-.*\.md$/.test(f));
-  assert.equal(adrs.length, 9);
+  assert.equal(adrs.length, 11);
   for (const f of adrs) {
     const text = readFileSync(join(dir, f), "utf8");
     const section = text.split(/^## /m).find((s) => s.startsWith("不変条件"));
