@@ -26,8 +26,10 @@ It edits these formats:
 - Mermaid
 - Images (PNG, JPEG, GIF, WebP), for viewing
 
+Open LaTeX source (`.tex`) as plain text and `plugins.lock` and `suite.lock.toml` as TOML. In the file tree, click a row or press Enter on it to open these files. Quick Open (⌘P) shows each file's path from the workspace root. [ADR 0255](docs/adr/0255-show-tex-in-file-tree.md)
+
 Right-click a sheet, folder, or project in the file tree to rename it. Open sheets follow the new path.
-Click a row in the file tree to give it the keyboard focus. Then ↑ and ↓ move between rows, → and ← open and close folders, and Space opens the row. ⌘C, ⌘X, ⌘V, Enter, and ⌘⌫ copy, cut, paste, rename, and move to the trash, as the right-click menu does. ⌘V on a file pastes into its folder. ⌘A selects every row shown. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
+Click a row in the file tree to give it the keyboard focus. Then ↑ and ↓ move between rows, → and ← open and close folders, and Space opens the row. ⌘C, ⌘X, ⌘V, and ⌘⌫ copy, cut, paste, and move to the trash, as the right-click menu does. Enter normally renames the chosen item. ⌘V on a file pastes into its folder. ⌘A selects every row shown. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
 Drag a sheet, file, folder, or project to another folder in the same workspace to move it. A drop on a file uses its parent folder, and a drop on the empty part of the tree uses the workspace root.
 A translucent copy of the item's name and icon follows the pointer while dragging. It stays inside the window, marks unavailable destinations, and disappears when the drag ends or passes to another application. Images use the same display when dragged into a Golem chapter.
 When the move crosses a project boundary, Aleph confirms the change and shows any chapter registrations that will move. Every move requires a Golem LSP with workspace move plan version 1. The bundled Golem 0.1.0-rc4 does not support this feature. Use a compatible Golem executable in settings. Open sheets, notes, goals, and references follow the move.

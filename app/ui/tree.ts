@@ -8,7 +8,7 @@ import { notifyError } from "./notices.ts";
 import { internalError, withCause } from "../messages.ts";
 import { adopt } from "../config.ts";
 import type { Ctx } from "../ctx.ts";
-import { forgetGrid, gridOf } from "../docs.ts";
+import { forgetGrid, gridOf, openListedFile } from "../docs.ts";
 import { forgetManifest, loadManifest } from "../separator.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
@@ -16,7 +16,7 @@ import { manifestChapters } from "../manifest.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
-import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, pluginKindName, projectOf, projectsIn, selectChapters, treeRows, workspaceRows, type Row } from "../workspace.ts";
+import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, pluginKindName, projectOf, projectsIn, selectChapters, texOrLockFile, treeRows, workspaceRows, type Row } from "../workspace.ts";
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
@@ -60,6 +60,7 @@ let entries: Entry[] = [];
 let baseEntries: Entry[] = [];
 /** The workspace's default tree, used by search, links and trash independently of display settings. */
 export const treeEntries = () => baseEntries;
+export const visibleTreeEntries = () => entries;
 const chapters = new Map<string, string[]>();
 const initializing = new Map<string, 'placing' | 'refreshing'>();
 
@@ -576,7 +577,7 @@ const pressFile = (ctx: Ctx, d: DOMStringMap, mods: Mods) => {
     if (sel.length) return void ctx.open(sel, undefined, { newTab });
     return;
   }
-  return void ctx.open([file], undefined, { newTab });
+  return void openListedFile(ctx, file, newTab);
 };
 
 /**
@@ -601,7 +602,7 @@ const runClipboard = (ctx: Ctx, kind: ClipKind, source: "key" | "event") => {
 
 const NAV_KEYS: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
 
-/** The keys a focused row takes itself: the clipboard's, the arrows and Space (docs/adr/0184). */
+/** The focused row's clipboard and navigation keys (docs/adr/0184, docs/adr/0255). */
 const onTreeKey = (ctx: Ctx, el: HTMLElement, e: KeyboardEvent) => {
   if (!isTreeRow(e.target) || e.isComposing || ctx.store.get().modal) return;
   const d = e.target.dataset;
@@ -611,6 +612,11 @@ const onTreeKey = (ctx: Ctx, el: HTMLElement, e: KeyboardEvent) => {
     return runClipboard(ctx, kind, "key");
   }
   if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+  // Enter opens TeX and lock files. Other files keep the tree's rename binding.
+  if (e.key === "Enter" && d.file && texOrLockFile(d.file)) {
+    e.preventDefault();
+    return pressFile(ctx, d, e);
+  }
   if (e.key === " ") {
     e.preventDefault();
     if (d.dir) return ctx.store.dispatch({ type: "expand", path: d.dir, on: true });

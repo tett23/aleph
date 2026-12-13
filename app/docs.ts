@@ -1,5 +1,8 @@
 // Loading sheets and opening them (docs/adr/0004).
 import { api } from "./api.ts";
+import { withCause } from "./messages.ts";
+import { basename } from "./path.ts";
+import { notifyError } from "./ui/notices.ts";
 import type { At, Ctx, OpenOpts, SaveOptions } from "./ctx.ts";
 import { editingWorkspaces, allDocs, canOpenFromDiff, type DiffDestination, type Doc, type Grid, type State } from "./store.ts";
 import { IMAGE_KINDS, kindOf, projectOf, readGrid, workspaceOf } from "./workspace.ts";
@@ -63,6 +66,15 @@ export const openPaths = async (ctx: Ctx, paths: string[], at?: At, opts?: OpenO
   if (opts?.otherPane && ctx.store.get().workspace !== workspace) return;
   ctx.pendingAt = at ?? null;
   ctx.store.dispatch({ type: "open", docs, newTab: opts?.newTab, otherPane: opts?.otherPane });
+};
+
+/** Report a failed open when the user picks a file from the tree or the palette. */
+export const openListedFile = async (ctx: Ctx, path: string, newTab: boolean) => {
+  try {
+    await ctx.open([path], undefined, { newTab });
+  } catch (error) {
+    notifyError(withCause(`${basename(path)} を開けませんでした。ファイルの内容と読み取り権限を確かめてください`, error));
+  }
 };
 
 /** The destination of a diff request is fixed at click time, before file I/O. */

@@ -51,7 +51,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub const MAX_DEPTH: usize = 64;
 
 /// The tree under `p`: directories first, then by name. Symbolic links are
-/// neither followed nor shown (docs/adr/0045).
+/// neither followed nor shown (docs/adr/0045). Files must be regular (docs/adr/0255).
 pub fn tree(p: &Path) -> Vec<Entry> {
     tree_with_visibility(p, false, true)
 }
@@ -93,10 +93,13 @@ fn tree_at(
     let mut items: Vec<Entry> = std::fs::read_dir(p)
         .map(|rd| {
             rd.filter_map(Result::ok)
-                .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
                 .filter_map(|e| {
+                    let kind = e.file_type().ok()?;
+                    let dir = kind.is_dir();
+                    if !dir && !kind.is_file() {
+                        return None;
+                    }
                     let path = e.path();
-                    let dir = e.file_type().is_ok_and(|t| t.is_dir());
                     let name = e.file_name().to_string_lossy().to_string();
                     if !shown(&name, dir, show_hidden, project) {
                         return None;
@@ -857,6 +860,48 @@ mod tests {
                 .chain(all_paths(&e.children, root))
             })
             .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn adr0255_i1_tree_includes_only_regular_files_and_keeps_visibility_rules() {
+        let root = testdir::fresh("tex-tree");
+        for path in [
+            "book/manifest.toml",
+            "book/.gitignore",
+            "book/draft/a.TEX",
+            "book/other/a.tex",
+            "book/.hidden/a.tex",
+            "book/ignored.tex",
+            "book/build/output.tex",
+            "book/target/hidden.tex",
+        ] {
+            write_text(&root.join(path), "text").unwrap();
+        }
+        write_text(&root.join("book/.gitignore"), "ignored.tex\nbuild/\n").unwrap();
+        std::os::unix::fs::symlink("ignored.tex", root.join("book/link.tex")).unwrap();
+        let fifo =
+            std::ffi::CString::new(root.join("book/pipe.tex").as_os_str().as_encoded_bytes())
+                .unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+
+        for (show_hidden, show_ignored) in
+            [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let paths = all_paths(
+                &tree_with_visibility(&root, show_hidden, show_ignored),
+                &root,
+            );
+            let has = |path: &str| paths.iter().any(|p| p == path);
+            assert!(has("book/draft/a.TEX"));
+            assert!(has("book/other/a.tex"));
+            assert!(has("book/build/output.tex"));
+            assert_eq!(has("book/.hidden/a.tex"), show_hidden);
+            assert_eq!(has("book/ignored.tex"), show_ignored);
+            assert!(!has("book/target/hidden.tex"));
+            assert!(!has("book/link.tex"));
+            assert!(!has("book/pipe.tex"));
+        }
     }
 
     #[test]
