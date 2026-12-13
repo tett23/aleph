@@ -242,21 +242,27 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     assert.deepEqual(renamed, []);
     assert.equal(fakeDocument.body.children.some((child) => child.innerHTML.includes('class="dim"')), false);
 
-    answer = "new.gm";
-    await tree.ondblclick!(eventFor("/w/book/chapters/old.gm"));
-    assert.deepEqual(renamed, [["/w/book/chapters/old.gm", "/w/book/chapters/new.gm"]]);
-    assert.equal(treeMenus.flatMap((f: (p: string, d: boolean, c: Ctx) => unknown[]) => f("/w/book/chapters/old.gm", false, ctx)).some((x: { label?: string }) => x.label === "名前を変える"), true);
+    await t.test("ADR 0265 I1: both ordinary rename commands stop before any write without a complete plan", async () => {
+      const { notifications } = await server.ssrLoadModule("/app/ui/notices.ts");
+      const writes: string[] = [];
+      ctx.save = async () => { writes.push("save"); return new Set<string>(); };
+      ctx.beforeRename.push(() => { writes.push("beforeRename"); });
+      const chapter = "/w/book/chapters/old.gm";
+      const image = "/w/book/images/figure.png";
+      assert.equal(treeMenus.flatMap((f: (p: string, d: boolean, c: Ctx) => unknown[]) => f(chapter, false, ctx)).some((x: { label?: string }) => x.label === "名前を変える"), true);
 
-    answer = "renamed";
-    listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { dir: "/w/book/chapters" } }) }, preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20 });
-    const renameItem = (menuElement as FakeElement | null)?.children.find((child: FakeElement) => child.innerHTML.includes("名前を変える"));
-    assert.ok(renameItem);
-    (menuElement as FakeElement | null)?.handlers.get("click")?.({ target: renameItem, detail: 0 });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.deepEqual(renamed[1], ["/w/book/chapters", "/w/book/renamed"]);
-
-    await tree.ondblclick!(eventFor("/w/book/chapters", true));
-    assert.equal(renamed.length, 2);
+      answer = "new.gm";
+      await tree.ondblclick!(eventFor(chapter));
+      answer = "figure-new.png";
+      listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { file: image } }) }, preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20 });
+      const renameItem = (menuElement as FakeElement | null)?.children.find((child: FakeElement) => child.innerHTML.includes("名前を変える"));
+      assert.ok(renameItem);
+      (menuElement as FakeElement | null)?.handlers.get("click")?.({ target: renameItem, detail: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.deepEqual(renamed, []);
+      assert.deepEqual(writes, []);
+      assert.ok(notifications().history().some((notice: { message: string }) => notice.message.includes("すべての参照")));
+    });
 
     await t.test("ADR 0199 I5: a folder's and a project's rows show the writer's section", () => {
       let toggled = 0;

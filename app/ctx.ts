@@ -132,8 +132,6 @@ export type Ctx = {
   onNewProject: ((project: string, ctx: Ctx) => void | Promise<void>)[];
   /** Flushes writes that would otherwise target an old path after a rename. */
   beforeRename: ((from: string, to: string, ctx: Ctx) => void | Promise<void>)[];
-  /** Prepare reference edits after the other flushes, and undo them if the disk rename fails. */
-  prepareRename?: (from: string, to: string, ctx: Ctx) => Promise<{ rollback: () => Promise<void>; renamed: () => void | Promise<void> } | null>;
   /** Whether the just-completed rename's references were handled by Golem LSP. */
   renameReferencesHandled?: boolean;
   moveMetadataHandled?: boolean;

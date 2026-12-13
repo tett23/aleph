@@ -211,17 +211,13 @@ pub fn create_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
     }
 }
 
+#[cfg(test)]
 pub fn rename_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
     move |e| {
         text_of(e, |e| {
             messages::with_cause(&format!("{path} の名前を変えられませんでした。書く権限を確かめてから、もう一度「名前を変える」を選んでください"), e)
         })
     }
-}
-
-/// A rename of an item the registered workspaces do not hold.
-pub fn rename_outside(path: &str) -> String {
-    format!("{path} はワークスペースの中に無いため、名前を変えられません。Finder で名前を変えてください")
 }
 
 pub fn move_failed<'a>(from: &'a str, to: &'a str) -> impl FnOnce(std::io::Error) -> String + 'a {
@@ -294,6 +290,7 @@ pub fn not_link(path: &Path) -> std::io::Result<()> {
 
 /// Renames one entry within its parent, without replacing an existing entry.
 /// The registered workspace root itself cannot be moved by this operation.
+#[cfg(test)]
 pub fn rename_path(from: &Path, to: &Path, workspace: &Path) -> std::io::Result<()> {
     let invalid = |text: &str| own(ErrorKind::InvalidInput, text.to_owned());
     let name = to.file_name().and_then(|n| n.to_str()).unwrap_or_default();

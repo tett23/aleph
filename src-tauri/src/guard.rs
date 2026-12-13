@@ -84,6 +84,7 @@ pub fn editing_workspaces(config: &Value) -> Vec<PathBuf> {
 
 /// The workspace containing a rename source. Moving any registered
 /// workspace, including one nested in another, is outside the rename operation.
+#[cfg(test)]
 pub fn workspace_for_rename(config: &Value, source: &Path) -> Option<PathBuf> {
     let roots: Vec<_> = editing_workspaces(config)
         .iter()

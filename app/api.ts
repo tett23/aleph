@@ -81,7 +81,6 @@ export const api = {
   initializeWorkspaceProject: (root: string) => invoke<void>("initialize_workspace_project", { root }),
   createEntry: (path: string, dir: boolean) => invoke<void>("create_entry", { path, dir }),
   makeDir: (path: string) => invoke<void>("make_dir", { path }),
-  rename: (from: string, to: string) => invoke<void>("rename_path", { from, to }),
   treeMoveInventory: (workspace: string) => invoke<TreeMoveInventory>("tree_move_inventory", { workspace }),
   treeMoveRead: (workspace: string, path: string) => invoke<string | null>("tree_move_read", { workspace, path }),
   treeMoveApply: (plan: TreeMoveDiskPlan) => invoke<TreeMoveOutcome>("tree_move_apply", { plan }),

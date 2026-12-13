@@ -19,7 +19,6 @@ export type Client = {
   ready: Promise<boolean>;
   state: () => ClientState;
   legend: () => Legend | null;
-  supportsFileRename: () => boolean;
   supportsCodeActions?: () => boolean;
   symbolCapabilities?: () => SymbolCapabilities;
   supportsFileMove: () => boolean;
@@ -51,7 +50,6 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
   let seq = 0;
   let state: ClientState = "starting";
   let legend: Legend | null = null;
-  let supportsFileRename = false;
   let supportsCodeActions = false;
   let symbols: SymbolCapabilities = { definition: false, typeDefinition: false, references: false, rename: false, prepareRename: false, hover: false };
   let supportsFileMove = false;
@@ -115,7 +113,6 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     ready: Promise.resolve(false),
     state: () => state,
     legend: () => legend,
-    supportsFileRename: () => supportsFileRename,
     supportsCodeActions: () => supportsCodeActions,
     symbolCapabilities: () => symbols,
     supportsFileMove: () => supportsFileMove,
@@ -188,7 +185,6 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
       prepareRename: typeof init.capabilities.renameProvider === "object" && init.capabilities.renameProvider?.prepareProvider === true,
       hover: !!init.capabilities.hoverProvider,
     };
-    supportsFileRename = !!init.capabilities.workspace?.fileOperations?.willRename && !!init.capabilities.workspace?.fileOperations?.didRename;
     supportsFileMove = init.capabilities.experimental?.golem?.planFileMove === 1;
     supportsMovedReferences = init.capabilities.experimental?.golem?.planMovedReferences === 1;
     state = "ready";
