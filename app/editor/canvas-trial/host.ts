@@ -730,8 +730,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   function styleGlyph(offset: number, theme: CSSStyleDeclaration) {
     const line = documentText.lineAt(offset);
+    const at = offset - line.from;
+    const url = highlighter.urls(documentText, line.number).some(range => range.from <= at && at < range.to);
     const lexical = highlighter.tokens(documentText, line.number)
-      .find(token => token.from <= offset - line.from && offset - line.from < token.to)?.cls;
+      .find(token => token.from <= at && at < token.to)?.cls;
     const semanticClass = semantic && tokenAt(semantic, offset)?.cls;
     const className = lexical ?? "";
     const colorClass = semanticClass ? "t-" + semanticClass : semantic ? "" : className;
@@ -739,6 +741,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (className === "t-code-block") requestCodeBlockFont();
     const font = glyphFont({
       className,
+      url,
       semanticClass: semanticClass || undefined,
       code,
       fontSize: ctx.config.fontSize,

@@ -148,6 +148,9 @@ Golem の原稿や Emet ファイルで命令や選択範囲を右クリック�
 プロジェクト直下の `style.toml` と `manifest.toml` でも、Golem が対応する補完、ホバー、名前の操作を使えます。
 
 テキストのシートは、一つのシートのタブでも、複数の章を連ねたタブでも、別ウィンドウのシートでも、Canvas エディタで開きます。CSV と TSV のシートは書き換えられる表で開き、「行を足す」で末尾に空の行を足せます。[ADR 0236](docs/adr/0236-make-the-canvas-editor-the-only-editor.md)
+
+Golem 原稿、Markdown、プレーンテキストの URL は、本文と同じ文字サイズの等幅フォントで表示します。[ADR 0241](docs/adr/0241-use-monospace-for-url-text-in-the-editor.md)
+
 設定のセレクトと数値入力は、同じ高さで表示されます。
 
 Canvas の横書きでは、本文と行番号が一つの左余白を共有します。

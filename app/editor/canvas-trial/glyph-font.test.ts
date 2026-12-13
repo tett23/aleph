@@ -40,3 +40,11 @@ test("ADR 0148 I2: inline code, the fence marks, the text and code files do not 
     assert.ok(!glyphFont(glyph, property).endsWith(codeBlock));
   }
 });
+
+test("ADR 0241 I1: URL values use the monospace family at the prose size", () => {
+  for (const className of ["", "t-link", "t-cmd", "t-heading"]) {
+    assert.equal(glyphFont(prose(className, { url: true, semanticClass: "cmd" }), property),
+      `18px ${property("--mono")}`);
+  }
+  assert.equal(glyphFont(prose("t-code", { url: true }), property), glyphFont(prose("t-code"), property));
+});
