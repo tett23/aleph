@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Canvas and prototype editor benchmark</title>
+<link rel="stylesheet" href="../../app/style.css">
+<style>
+  #editor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 800px;
+    height: 600px;
+    --body: "Hiragino Mincho ProN", serif;
+  }
+</style>
+<div id="editor"></div>
+<script>
+  const fatal = error => window.webkit.messageHandlers.report.postMessage(JSON.stringify({ok: false, error: String(error)}));
+  window.addEventListener("error", e => fatal(e.message));
+  window.addEventListener("unhandledrejection", e => fatal(e.reason));
+</script>
+<script type="module" src="./webkit.ts"></script>
