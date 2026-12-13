@@ -1963,7 +1963,7 @@ dependencies = [
 [[package]]
 name = "megillah"
 version = "0.1.0"
-source = "git+https://github.com/tett23/megillah.git?rev=404f7b343b279b4dfacb35aaf02825920d8d8f91#404f7b343b279b4dfacb35aaf02825920d8d8f91"
+source = "git+https://github.com/tett23/megillah.git?rev=71ea85966d32491b496fb6ef2c726336e16af027#71ea85966d32491b496fb6ef2c726336e16af027"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
