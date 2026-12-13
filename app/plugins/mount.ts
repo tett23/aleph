@@ -9,7 +9,7 @@ import { esc } from "../esc.ts";
 import { basename } from "../path.ts";
 import { allDocs, focused, type State, shownDoc } from "../store.ts";
 import { panelTabs } from "../ui/panel-tabs.ts";
-import { placeMenus } from "../ui/place-menus.ts";
+import { placeMenuLabels, placeMenus } from "../ui/place-menus.ts";
 import { setPluginTreeKinds } from "../workspace.ts";
 import { type Contribution, matchesExtension } from "./contributions.ts";
 import { item, toggle } from "../ui/settings.ts";
@@ -142,9 +142,11 @@ export const mountPlugins = async (ctx: Ctx) => {
     void host.press(button.dataset.plgOwner, button.dataset.plgItem).catch(fail);
   });
   // right-click items of API 2, named "<label>（<plugin>）" as the commands are (docs/adr/0119)
+  placeMenuLabels.push(place => host.contributions().flatMap(item =>
+    item.kind === "context-menu" && item.places.includes(place) ? [`${item.label}（${plain(item.plugin)}）`] : []));
   placeMenus.push((place, path, stillCurrent) => host.contributions().flatMap((item) =>
     item.kind === "context-menu" && item.places.includes(place) && matchesExtension(path, item.extensions)
-      ? [{ label: `${item.label}（${plain(item.plugin)}）`, run: () => void host.choose(item.plugin, item.id, path, stillCurrent) }]
+      ? [{ id: `plugin:${JSON.stringify([item.plugin, item.id])}`, label: `${item.label}（${plain(item.plugin)}）`, run: () => void host.choose(item.plugin, item.id, path, stillCurrent) }]
       : []));
   ctx.store.subscribe((s, prev) => {
     const shown = shownDoc(s);

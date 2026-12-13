@@ -1,3 +1,4 @@
+import { mountVisualRegression } from "./visual-regression-mount.ts";
 // Entry of the main window: the settings, the store and the frame drawn from it.
 import "./style.css";
 import { api } from "./api.ts";
@@ -275,6 +276,7 @@ const start = async () => {
   // last: the built-in commands, the settings sections as commands, and the window's keys (docs/adr/0023)
   mountKeybind(ctx);
   mountToolbarSettings(ctx);
+  mountVisualRegression(ctx);
   mountCommands(ctx);
   cleanKeyBindings(ctx);
   // a file to open, sent by another window (the plot window)

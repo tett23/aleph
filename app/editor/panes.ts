@@ -1,4 +1,4 @@
-import { showContextMenu } from "../ui/context-menu.ts";
+import { showDrillContextMenu } from "../ui/context-menu.ts";
 // The editor area's panes and tabs (docs/adr/0024): one or two panes side by
 // side, each with a row of tabs. A tab's editors are kept, hidden, while
 // another tab is shown, so the caret, the scroll and the undo history stay.
@@ -20,6 +20,7 @@ import { openCommandPalette } from "../palette.ts";
 import { api } from "../api.ts";
 import { revealItems, tabTarget } from "../reveal.ts";
 import { placeItems } from "../ui/place-menus.ts";
+import { drillGroup } from "../ui/drill-menu-model.ts";
 import { withUserSection } from "../ui/user-menus.ts";
 
 import { bindEditorDoc } from "./binding.ts";
@@ -345,28 +346,33 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         }
         return null;
       };
-      // the writer's section on every tab, with a path or not (docs/adr/0199)
-      showContextMenu(e, tab, withUserSection(ctx, "tabs", [
-        { label: "タブを閉じる", run: () => {
+      const current = () => {
+        const found = locate();
+        const now = found && ctx.store.get().panes[found.pane]?.tabs[found.index];
+        return tab.isConnected && !!now && tabTarget(now) === path && ctx.store.get().workspace === state.workspace;
+      };
+      showDrillContextMenu(e, tab, withUserSection(ctx, "tabs", [
+        { id: "tab:close", label: "タブを閉じる", run: () => {
           const found = locate();
           if (found) void closeTab(ctx, found.pane, found.index);
         } },
-        ...(state.panes.length > 1 || state.panes[pane].tabs.length > 1 ? [{ label: "別ペインへ移動", run: () => {
-          const found = locate();
-          if (!found) return;
-          ctx.store.dispatch({ type: "selectTab", ...found });
-          ctx.store.dispatch({ type: "split" });
-        } }] : []),
-        // the tab right-clicked, by its id: closed meanwhile, nothing moves (docs/adr/0175)
-        ...(detachKind(t) ? [{ label: "別ウィンドウで開く", run: () => ctx.view.moveTabToWindow?.(t.id) }] : []),
-        ...(path ? revealItems(path, x => void api.revealPath(x).catch(err => notifyError(String(err))), icon("folder", 14)) : []),
-        // plugin items: refused once the tab is closed or shows another file (docs/adr/0119)
-        ...(path ? placeItems("tabs", path, () => {
-          const found = locate();
-          const now = found && ctx.store.get().panes[found.pane]?.tabs[found.index];
-          return !!now && tabTarget(now) === path;
-        }) : []),
-      ]));
+        drillGroup("tab:movement", "移動と表示", [
+          ...(state.panes.length > 1 || state.panes[pane].tabs.length > 1 ? [{ id: "tab:split", label: "別ペインへ移動", run: () => {
+            const found = locate();
+            if (!found) return;
+            const panes = ctx.store.get().panes;
+            if (panes.length <= 1 && panes[found.pane].tabs.length <= 1) return;
+            ctx.store.dispatch({ type: "selectTab", ...found });
+            ctx.store.dispatch({ type: "split" });
+          } }] : []),
+          ...(detachKind(t) ? [{ id: "tab:detach", label: "別ウィンドウで開く", run: () => ctx.view.moveTabToWindow?.(t.id) }] : []),
+          ...(path ? revealItems(path, x => void api.revealPath(x).catch(err => notifyError(String(err))), icon("folder", 14)) : []),
+        ]),
+        drillGroup("plugins:tabs", "プラグイン", path ? placeItems("tabs", path, current) : []),
+      ]), { name: "タブのメニュー", current, watch: refresh => ctx.store.subscribe(refresh),
+        restoreFocus: () => { if (tab.isConnected) { tab.tabIndex = -1; tab.focus({ preventScroll: true }); } },
+      });
+
     });
 
     const dragTab = (down: MouseEvent, pane: number, index: number) => {

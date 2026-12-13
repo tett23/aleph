@@ -33,10 +33,10 @@ Click a row in the file tree to give it the keyboard focus. Then ↑ and ↓ mov
 Drag a sheet, file, folder, or project to another folder in the same workspace to move it. A drop on a file uses its parent folder, and a drop on the empty part of the tree uses the workspace root.
 A translucent copy of the item's name and icon follows the pointer while dragging. It stays inside the window, marks unavailable destinations, and disappears when the drag ends or passes to another application. Images use the same display when dragged into a Golem chapter.
 When the move crosses a project boundary, Aleph confirms the change and shows any chapter registrations that will move. Every move requires a Golem LSP with workspace move plan version 1. The bundled Golem 0.1.0-rc4 does not support this feature. Use a compatible Golem executable in settings. Open sheets, notes, goals, and references follow the move.
-You can also move an item with “切り取り” (cut) and “貼り付け” (paste) in the right-click menu. Cut keeps the item where it is, drawn faint, until you paste it into a folder or project; the paste then moves it as a drag does. Cutting another item, choosing “コピー” (copy), switching workspaces, or copying in another application before you paste cancels the cut; the cut ends when you paste. Without a cut, “貼り付け” copies the files on the clipboard, such as files copied with “コピー” or in Finder, into the folder.
+You can also move an item with “切り取り” (cut) and “貼り付け” (paste) under “ファイル操作” (File operations) in the right-click menu. Cut keeps the item where it is, drawn faint, until you paste it into a folder or project; the paste then moves it as a drag does. Cutting another item, choosing “コピー” (copy), switching workspaces, or copying in another application before you paste cancels the cut; the cut ends when you paste. Without a cut, “貼り付け” copies the files on the clipboard, such as files copied with “コピー” or in Finder, into the folder.
 When Golem LSP supports file operations, Aleph updates local references before renaming; if reference updates are unavailable, you can cancel or rename without updating them.
-Right-click a project or folder to add a folder or an empty sheet of a chosen type. Right-click a Markdown sheet to convert that sheet to gm.
-Right-click a folder that is neither a project nor inside one and choose “このフォルダに新しいプロジェクト（golem new）…” (new project in this folder) to create a Golem project inside that folder. The button above the tree still creates projects at the workspace root. [ADR 0217](docs/adr/0217-create-a-project-in-a-folder-from-the-tree-menu.md)
+Right-click a project or folder and open “新規作成” (New) to add a folder or an empty sheet of a chosen type. Right-click a Markdown sheet to convert that sheet to gm.
+Right-click a folder that is neither a project nor inside one and choose “新規作成” → “このフォルダに新しいプロジェクト（golem new）…” (new project in this folder) to create a Golem project inside that folder. The button above the tree still creates projects at the workspace root. [ADR 0217](docs/adr/0217-create-a-project-in-a-folder-from-the-tree-menu.md)
 
 Choose “Golem プロジェクトに初期化” (initialize as a Golem project) from the workspace menu or command palette to make the current workspace folder itself a project. Aleph keeps existing files and stops if generated paths collide or the workspace already contains a project.
 
@@ -44,10 +44,10 @@ Choose “Golem プロジェクトに初期化” (initialize as a Golem project
 With New Sheet, a name without an extension prompts you to choose Markdown (.md) or Golem (.gm).
 Inside a project, New Sheet registers Golem documents as chapters.
 
-To reorder projects in the same folder, right-click a project and choose “一つ上へ” (move up) or “一つ下へ” (move down). Aleph remembers the order for each workspace.
+To reorder projects in the same folder, right-click a project, open “並べ替え” (Reorder), and choose “一つ上へ” (move up) or “一つ下へ” (move down). Aleph remembers the order for each workspace.
 The file tree shows chapters in their actual folders. The settings can show hidden files or hide files matched by `.gitignore`.
 When you launch Aleph or switch workspaces, the window appears without waiting for the file tree. If reading the tree takes longer than half a second, the tree shows “読み込んでいます…” (loading). Rows show file names first and switch to the headings of Golem and Markdown documents as they are read. [ADR 0186](docs/adr/0186-open-large-workspaces-without-waiting.md)
-Right-click a Golem document to add it to or remove it from the project chapters. Selected Golem documents can be exported as one file in tree order.
+Right-click a Golem document and open “章” (Chapters) to add or remove it from the project chapters. Selected Golem documents can be exported as one file in tree order.
 
 Right-click menus stay within the window, including when you open them near an edge. If the items do not all fit, scroll within the menu to reach the rest.
 
@@ -62,7 +62,7 @@ The first time you open the Library after launching Aleph, it asks you to choose
 
 Choose “Golem 用 Wasm を追加…” to copy a local Wasm plugin into the shared library. To install a JavaScript plugin in Aleph, choose “Aleph プラグインを追加…”.
 Filter the list to the shared library or a workspace or project. Select a file to see where it is installed and review the changes before copying it to another project.
-Add a reusable image by dropping it into the Library. To copy an asset from the file tree, right-click it and choose “共有ライブラリにコピー”. Open “プロジェクトテンプレート” to save a Golem project as a template and create a project from it in another workspace. [ADR 0149](docs/adr/0149-manage-image-assets-in-the-library.md), [ADR 0150](docs/adr/0150-manage-project-template-assets.md)
+Add a reusable image by dropping it into the Library. To copy an asset from the file tree, right-click it and choose “書き出し” → “共有ライブラリにコピー”. Open “プロジェクトテンプレート” to save a Golem project as a template and create a project from it in another workspace. [ADR 0149](docs/adr/0149-manage-image-assets-in-the-library.md), [ADR 0150](docs/adr/0150-manage-project-template-assets.md)
 
 Choose “テンプレートワークスペースを開く” to edit your templates in the regular file tree and editor. Saved changes apply to projects you create from the template after the edit. [ADR 0151](docs/adr/0151-edit-templates-in-a-workspace.md)
 
@@ -88,7 +88,7 @@ Changes to a project's Emet files or its root `manifest.toml` and `style.toml` r
 
 Scroll inside a PDF or image tab when its contents extend below the visible area.
 
-Right-click the library, preview, plot, diff or font specimen tab and choose “別ウィンドウで開く” (Open in a separate window) to move it into a window of its own. Choose “タブに戻す” (Return to tab) or close that window to put the tab back where it was. A diff in its own window still opens files in the main window, and a font specimen there follows the sample text you type in the main window.
+Right-click the library, preview, plot, diff or font specimen tab and choose “移動と表示” → “別ウィンドウで開く” (Open in a separate window) to move it into a window of its own. Choose “タブに戻す” (Return to tab) or close that window to put the tab back where it was. A diff in its own window still opens files in the main window, and a font specimen there follows the sample text you type in the main window.
 
 A tab of text sheets, such as a manuscript, or of a PDF or an image can move to a window of its own in the same way. Write in that window while the main window shows a preview or other sheets. Diagnostics, completion and hover work there through the main window's Golem LSP connection. Edits made in both windows at the same time are merged without losing what you typed, and ⌘S in that window saves the sheet. The window stays open when the main window is reloaded. [ADR 0196](docs/adr/0196-move-sheet-tabs-to-a-separate-window.md)
 
@@ -112,7 +112,9 @@ As an experiment, Settings → “実験的な機能” (Experimental features) 
 When panini checks are enabled, click a line number or run “カーソルの行の係り受けを表示” (Show dependencies for the caret’s line, ⇧⌘U on macOS) to read the dependency trees for that source line. The hover uses the current text, including unsaved edits. [ADR 0240](docs/adr/0240-show-panini-dependencies-from-line-numbers.md)
 
 After a manual build, click the build status to read its command and output. The success notification can reveal the project’s output folder in Finder.
-The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
+The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) under “ファイル操作” in the right-click menu and paste in Finder, or choose “書き出し” → “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
+
+Run “見た目の回帰” (Visual regression) from the command palette to open a local Golem `visual-diff` folder or compare two PDFs with shem. Switch between side-by-side, overlay, and difference views. Zoom and scroll together to examine the same point in both pages. [ADR 0253](docs/adr/0253-visual-regression-viewer.md)
 
 Press the error, warning or other count beside the “問題” (Problems) tab in the bottom panel to show only diagnostics of that severity; press the same count again to show them all.
 A problem row that has a Golem diagnostic code starts with ▸; press it to show `golem explain` for that code under the row, and press ▾ to hide it again.
@@ -149,7 +151,7 @@ Above a pane that shows a Golem sheet, the formatting toolbar inserts Golem's no
 
 Open sheets in the same project share one Golem language server for editing. Aleph waits for the old process to exit before starting its replacement. [ADR 0177](docs/adr/0177-prevent-duplicate-golem-language-servers.md)
 
-In a Golem manuscript or an Emet file, right-click a command or selection to show the edits offered by Golem LSP. Press Shift+F10 to open the menu at the caret. Where Golem supports the operation, you can go to a definition or type definition, show references, or rename a symbol. Hover over a name to see the type or kind reported by Golem.
+In a Golem manuscript or an Emet file, right-click a command or selection and open “コードアクション” (Code actions) to see the edits offered by Golem LSP. Press Shift+F10 to open the menu at the caret. Where Golem supports the operation, you can open “シンボル” (Symbols) to go to a definition or type definition, show references, or rename a symbol. Hover over a name to see the type or kind reported by Golem.
 
 Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.
 
@@ -193,12 +195,14 @@ Open a font from the list to see its specimen in an editor tab. Press “全フ�
 The file tree also shows font files. Click a font in a project to open its specimen tab. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
 Edit the sample in the sidebar to update every open specimen of that project.
 
-To find the variants of a character, select that one character in the editor. Then choose “異体字を探す” (find variants) from the right-click menu or the command palette. The panel lists the variation sequences that the Unicode IVD registers for the character and the variant characters that Unihan relates to it. Sofel draws them in the `ja` font of `[fonts.body]` in the project’s `style.toml`, and the candidates that font cannot set are faint. Choose a candidate to replace the character. An IVD candidate writes the variation selector right after the character, and a Unihan candidate writes the other character. Outside a project, or without that font, the panel shows the candidates in the screen font and makes none of them faint. Aleph bundles the table of variants with the licenses of its sources. [ADR 0192](docs/adr/0192-find-variant-characters.md)
+To find the variants of a character, select that one character in the editor. Then choose “異体字を探す” (find variants) under “文字と組版” (Type and layout) in the right-click menu or from the command palette. The panel lists the variation sequences that the Unicode IVD registers for the character and the variant characters that Unihan relates to it. Sofel draws them in the `ja` font of `[fonts.body]` in the project’s `style.toml`, and the candidates that font cannot set are faint. Choose a candidate to replace the character. An IVD candidate writes the variation selector right after the character, and a Unihan candidate writes the other character. Outside a project, or without that font, the panel shows the candidates in the screen font and makes none of them faint. Aleph bundles the table of variants with the licenses of its sources. [ADR 0192](docs/adr/0192-find-variant-characters.md)
 
 Right-click a sheet, tab, or selection to see the actions available for that target.
-Control-click does the same on macOS.
+Control-click does the same on macOS. In the editor, file tree, and tabs, click a group or press Right Arrow to show its actions in the same menu. Choose “戻る” (Back) or press Left Arrow to return. Escape closes the whole menu. [ADR 0257](docs/adr/0257-drill-down-context-menus.md)
 
 Under Settings → “ツールバーとメニュー” (Toolbar and menus), you can add any command to the toolbar, remove or reorder the toolbar's items, and put separators between them. The title always stays and takes the width the other items leave. In the same place, choose commands to add at the end of the right-click menus of the editor, the file tree, and the tabs. Reorder an item by dragging it, or by focusing it and pressing Option-↑ or Option-↓. A command chosen from the toolbar or a menu runs as it does from the command palette, on the sheet or selection you have at that moment. When a command cannot run, its toolbar item is greyed out and the menus leave it out. “既定に戻す” (Reset) restores a list. [ADR 0199](docs/adr/0199-customize-the-toolbar-and-context-menus.md)
+
+Choose “グループを追加” (Add group) to group related commands at the end of a context menu. Drag an item onto the group or use Option-Right Arrow on an item next to it. “グループを解除” (Dissolve group) returns the group’s commands to its parent. [ADR 0257](docs/adr/0257-drill-down-context-menus.md)
 
 ## Status
 

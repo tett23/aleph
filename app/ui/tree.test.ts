@@ -12,6 +12,8 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
 
   type FakeElement = {
     dataset: Record<string, string>;
+    className: string;
+    tagName: string;
     isConnected: boolean;
     style: Record<string, string>;
     children: FakeElement[];
@@ -19,7 +21,6 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     content: { firstElementChild: FakeElement };
     value: string;
     innerHTML: string;
-    onmouseup?: (event: { button: number }) => void;
     onclick?: (event: unknown) => Promise<void>;
     onkeydown?: (event: unknown) => void;
     matches: (selector: string) => boolean;
@@ -31,15 +32,15 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     focus: () => void;
     select: () => void;
     remove: () => void;
-    contains: () => boolean;
+    contains: (target: unknown) => boolean;
   };
   const element = (): FakeElement => {
     const el = {
-      dataset: {}, isConnected: true, style: {}, children: [], handlers: new Map(), content: null, value: "", innerHTML: "",
+      dataset: {}, className: "", tagName: "", isConnected: true, style: {}, children: [], handlers: new Map(), content: null, value: "", innerHTML: "",
       addEventListener(name: string, handler: (event: unknown) => void) { el.handlers.set(name, handler); },
       append(child: FakeElement) {
         el.children.push(child);
-        if (child.innerHTML.includes('class="menu"')) menuElement = child;
+        if (child.className.split(" ").includes("menu")) menuElement = child;
         if (child.innerHTML.includes('class="dim"')) {
           queueMicrotask(() => child.handlers.get("click")?.({ target: { closest: (selector: string) => selector === "[data-ok]" } }));
         }
@@ -51,7 +52,9 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
         else el.children.push(child);
       },
       classList: { contains: () => false, toggle: () => {} },
-      focus() {}, select() {}, remove() {}, contains() { return false; },
+      setAttribute() {},
+      replaceChildren() { el.children.length = 0; },
+      focus() {}, select() {}, remove() {}, contains(target: unknown) { return target === el || el.children.includes(target as FakeElement); },
       matches(selector: string) { return selector === ".file-tree .r"; },
     } as unknown as FakeElement;
     el.content = { firstElementChild: el };
@@ -62,7 +65,7 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
   const fakeDocument = {
     body: element(),
     activeElement: null as FakeElement | null,
-    createElement: () => element(),
+    createElement: (tag: string) => Object.assign(element(), { tagName: tag.toUpperCase() }),
     addEventListener: (name: string, handler: (event: unknown) => void) => listeners.set(name, handler),
     removeEventListener: () => {},
     querySelector: (selector: string) => selector.includes("manifest.toml") ? redrawnRow : null,
@@ -248,7 +251,7 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     listeners.get("contextmenu")?.({ target: { closest: () => Object.assign(element(), { dataset: { dir: "/w/book/chapters" } }) }, preventDefault: () => {}, stopPropagation: () => {}, clientX: 20, clientY: 20 });
     const renameItem = (menuElement as FakeElement | null)?.children.find((child: FakeElement) => child.innerHTML.includes("名前を変える"));
     assert.ok(renameItem);
-    renameItem.onmouseup?.({ button: 0 });
+    (menuElement as FakeElement | null)?.handlers.get("click")?.({ target: renameItem, detail: 0 });
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.deepEqual(renamed[1], ["/w/book/chapters", "/w/book/renamed"]);
 
@@ -266,9 +269,9 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
         const at = children.findIndex((child: FakeElement) => child.innerHTML.includes("ブックマークを切り替える"));
         assert.ok(at > 0, dir);
         // after the row's own items, one separator between
-        assert.match(children[at - 1].innerHTML, /<hr/);
+        assert.equal(children[at - 1].tagName, "HR");
         assert.equal(at, children.length - 1);
-        children[at].onmouseup?.({ button: 0 });
+        (menuElement as FakeElement | null)?.handlers.get("click")?.({ target: children[at], detail: 0 });
       }
       assert.equal(toggled, 2);
       ctx.config.contextMenus = {};

@@ -125,6 +125,8 @@ permissions = [
   "allow-open-plugins-folder",
   "allow-add-workspace",
   "allow-choose-library",
+  "allow-visual-regression-open",
+  "allow-visual-regression-close",
   "allow-choose-binary",
   "allow-set-binary",
   "allow-assistant-models",

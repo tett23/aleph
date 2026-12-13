@@ -7,5 +7,5 @@ export const tabTarget = (t: Tab): string | null => (t.plot ? `${t.plot}/plot.cs
 
 /** The menu item that shows `path` in Finder; `ic` is its icon's HTML. */
 export const revealItems = (path: string, reveal: (path: string) => void, ic = ""): MenuItem[] => [
-  { label: "Finder で表示", icon: ic, run: () => reveal(path) },
+  { id: "file:reveal", label: "Finder で表示", icon: ic, run: () => reveal(path) },
 ];

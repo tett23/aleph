@@ -95,7 +95,7 @@ export const findVariants = async (ctx: Ctx) => {
 };
 
 /** The context menu's item of the editors. */
-export const variantsMenuItem = (ctx: Ctx): MenuItem => ({ label: "異体字を探す", run: () => void findVariants(ctx) });
+export const variantsMenuItem = (ctx: Ctx): MenuItem => ({ id: "editor:variants", label: "異体字を探す", run: () => void findVariants(ctx) });
 
 export const mountVariants = (ctx: Ctx) => {
   addCommands(ctx.commands, {
