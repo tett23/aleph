@@ -252,6 +252,8 @@ sh scripts/bundle-tools.sh
 npx tauri build
 ```
 
+When updating the bundled Golem on Apple Silicon, run `sh scripts/check-golem-specimen.sh /tmp/aleph-specimen-report` with a new report directory. The command records the pinned Golem’s exit codes, diagnostics, and text outputs. The Golem manuscript mode requires a successful font-shaping check and an isolated build. [ADR 0267](docs/adr/0267-probe-golem-capabilities-for-font-specimens.md)
+
 A debug build (`npx tauri dev` or `npx tauri build --debug`) shows a `dev` mark at the left of the toolbar.
 All builds read the same settings.
 
