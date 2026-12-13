@@ -2,8 +2,10 @@
 // the frames' size and the scroll position, and swaps only when the pages in
 // view are decoded (ADR 0187 I1, I2, I3).
 import { api } from "../api.ts";
+import { newBookSettings, type BookSettings } from "../preview/book.ts";
+import { closePdf, drawPdf } from "../preview/pdf.ts";
 import { gap, RELEASE } from "../preview/page-loader.ts";
-import { PAGE_FAILED, preparePages } from "../preview/render.ts";
+import { layoutBookPages, PAGE_FAILED, preparePages } from "../preview/render.ts";
 
 const pane = document.querySelector<HTMLElement>("main")!;
 const result = document.querySelector<HTMLElement>("#result")!;
@@ -23,7 +25,7 @@ const png = async (width: number, height: number) => {
   return blob.arrayBuffer();
 };
 
-const tauri = { transformCallback: () => 1, invoke: async () => 1 };
+const tauri = { transformCallback: () => 1, invoke: async () => 1, metadata: { currentWindow: { label: "fixture" } } };
 if (!("__TAURI_INTERNALS__" in window)) Object.defineProperty(window, "__TAURI_INTERNALS__", { value: tauri });
 
 type Channel = { postMessage(data: string): void };
@@ -108,6 +110,92 @@ try {
   expect(refused, "ADR 0187 I3: a page in view that failed did not stop the swap");
   expect(pane.querySelector(".pview") === before, "ADR 0187 I3: the shown pages were replaced after a failure");
   next.dispose();
+
+  // Spread controls move the same figures and guide without refetching their pixels.
+  const settings: BookSettings = { ...newBookSettings(), mode: "facing", binding: "left", gutter: true, gutterWidth: 6.35 };
+  const book = { settings, binding: null };
+  const spread = await preparePages(pane, paths("spread").slice(0, 4), () => 1, size, { ...book, trimmed: true });
+  await spread.mount();
+  pane.scrollTop = 0;
+  await settle();
+  const bookFigures = figures();
+  const rect = (index: number) => bookFigures[index].getBoundingClientRect();
+  expect(bookFigures.map((f) => f.dataset.page).join(",") === "0,1,2,3", "ADR 0271 I1: physical page order changed");
+  expect(rect(0).left > rect(1).left && rect(1).top === rect(2).top && rect(1).left < rect(2).left
+    && rect(3).left === rect(1).left, "ADR 0271 I1: first, middle and last left-bound slots are wrong");
+  const band = bookFigures[0].querySelector<HTMLElement>(".gutter-band")!;
+  expect(!band.hidden && band.dataset.edge === "left" && band.style.width === "25%", "ADR 0271 I2: guide is not one quarter of the first page's inside");
+  settings.binding = "right";
+  layoutBookPages(pane, book, size.inches);
+  expect(rect(0).left < rect(1).left && rect(1).left > rect(2).left && rect(3).left === rect(1).left
+    && band.getAttribute("data-edge") === "right", "ADR 0271 I1, I2: right binding did not mirror the slots and guide");
+
+  // At high zoom only one side is visible. Reversing the binding must keep that physical page.
+  pane.querySelector<HTMLElement>(".pages")!.style.setProperty("--zoom", "4");
+  pane.scrollTop += rect(1).top - pane.getBoundingClientRect().top + 1;
+  pane.scrollLeft += rect(1).left - pane.getBoundingClientRect().left + 1;
+  await settle();
+  settings.binding = "left";
+  layoutBookPages(pane, book, size.inches);
+  const bound = pane.getBoundingClientRect();
+  expect(rect(1).left < bound.right && rect(1).right > bound.left
+    && rect(1).top < bound.bottom && rect(1).bottom > bound.top, "ADR 0271 I1: changing binding moved the current physical page out of view");
+  settings.mode = "single";
+  layoutBookPages(pane, book, size.inches);
+  expect(rect(1).top < bound.bottom && rect(1).bottom > bound.top && rect(1).top < rect(2).top,
+    "ADR 0271 I1: switching to a single page lost the current physical page");
+  spread.dispose();
+
+  // A direct PDF can receive several different view requests before the first renderer returns.
+  const directories: string[] = [];
+  const rendered: string[] = [];
+  let renderInFlight = 0;
+  let maxInFlight = 0;
+  let finishFirst!: () => void;
+  const firstDraw = new Promise<void>((resolve) => { finishFirst = resolve; });
+  api.tempDir = async (name) => { directories.push(name); return "/images/" + name; };
+  api.listDir = async (path) => [path + "/page-0001.png", path + "/page-0002.png"];
+  let supportsTrim = false;
+  api.tool = async (_name, _cwd, args) => {
+    const box = args.includes("--box") ? "trim" : "media";
+    renderInFlight++;
+    maxInFlight = Math.max(maxInFlight, renderInFlight);
+    rendered.push(box);
+    if (rendered.length === 1) await firstDraw;
+    renderInFlight--;
+    if (box === "trim" && !supportsTrim) return { code: 1, stdout: "", stderr: "--box is not supported" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const select = <T extends HTMLElement>(query: string) => pane.querySelector<T>(query)!;
+  const click = (query: string) => select(query).click();
+  const change = (query: string, value: string) => {
+    const input = select<HTMLInputElement>(query);
+    input.value = value;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  drawPdf(pane, "/book/output.pdf", "/book", 72, (error) => problems.push(String(error)));
+  await settle();
+  click('[data-book-mode="facing"]');
+  change("[data-book-binding]", "left");
+  click('[data-book-mode="single"]');
+  finishFirst();
+  await settle();
+  expect(maxInFlight === 1 && rendered.join(",") === "media,media" && figures().length === 2,
+    "ADR 0271 I3: fast switches did not serialize the renders for the same PDF");
+  click('[data-book-mode="facing"]');
+  await settle();
+  expect(!pane.querySelector(".pages-facing") && pane.querySelector(".book-status")?.textContent?.includes("仕上がり表示を取得できませんでした") === true,
+    "ADR 0271 I3: unsupported trim did not retain the single pages and report the fallback");
+  supportsTrim = true;
+  click('[data-book-mode="single"]');
+  click('[data-book-mode="facing"]');
+  await settle();
+  click("[data-book-gutter]");
+  change("[data-book-width]", "10");
+  expect(!!pane.querySelector(".pages-facing") && directories.some((dir) => dir.endsWith("-trim"))
+    && !select<HTMLElement>(".gutter-band").hidden && pane.querySelector(".book-status")?.textContent?.includes("未検査") === true,
+    "ADR 0271 I2, I3: direct PDF lost the trim image, guide or uninspected status");
+  closePdf(pane);
   result.textContent = JSON.stringify({ ok: problems.length === 0, problems });
 } catch (error) {
   result.textContent = JSON.stringify({ ok: false, error: String(error), problems });

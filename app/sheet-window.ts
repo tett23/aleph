@@ -13,7 +13,7 @@ import { charsOf } from "./editor/sizing.ts";
 import { esc } from "./esc.ts";
 import { withCause } from "./messages.ts";
 import { basename, dirname, stem } from "./path.ts";
-import { drawPdf } from "./preview/pdf.ts";
+import { closePdf, drawPdf } from "./preview/pdf.ts";
 import { renderImage } from "./preview/render.ts";
 import { createSheetClient } from "./sheet-client.ts";
 import { createSheetHost } from "./sheet-host.ts";
@@ -176,6 +176,12 @@ export const startSheetWindow = async (token: string) => {
   let giving = false;
 
   const shownOf = (path: string) => shown.find((x) => x.path === path);
+  const disposeSheet = (entry: Shown) => {
+    entry.editor?.destroy();
+    const pdf = entry.kind === "pdf" ? entry.section.querySelector<HTMLElement>(".file-preview") : null;
+    if (pdf) closePdf(pdf);
+  };
+  window.addEventListener("pagehide", () => shown.forEach(disposeSheet), { once: true });
   const docOf = (d: WindowDoc): Doc => ({ ...d, saved: d.text });
 
   /** Completion and hover, asked of the main window's LSP client: this window starts none (docs/adr/0196 I1). */
@@ -192,7 +198,7 @@ export const startSheetWindow = async (token: string) => {
 
   const client = createSheetClient((m) => void send(m), {
     show: (docs, focus, caret, isVertical, dpi) => {
-      shown.forEach((x) => x.editor?.destroy());
+      shown.forEach(disposeSheet);
       body.innerHTML = "";
       vertical = isVertical;
       const many = docs.length > 1;
@@ -283,8 +289,10 @@ export const startSheetWindow = async (token: string) => {
     },
     closed: (path) => {
       const x = shownOf(path);
-      x?.editor?.destroy();
-      x?.section.remove();
+      if (x) {
+        disposeSheet(x);
+        x.section.remove();
+      }
       shown = shown.filter((y) => y !== x);
     },
     saved: (path, ok) => say(ok ? `${basename(path)} を保存しました` : `${basename(path)} を保存できませんでした。メインウィンドウの知らせを見てください`),

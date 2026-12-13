@@ -39,14 +39,17 @@ export type PaneGeometry = {
   /** The page's height over its width. */
   aspect: number;
   count: number;
+  facing?: boolean;
 };
 
 /** The pages in view at the top of a pane, before anything is shown there. */
-export const estimateVisible = ({ width, height, zoom, aspect, count }: PaneGeometry): number[] => {
+export const estimateVisible = ({ width, height, zoom, aspect, count, facing = false }: PaneGeometry): number[] => {
   if (count <= 0) return [];
-  const frame = Math.max(0, width - 2 * PAD) * zoom * aspect;
+  const paper = Math.max(0, width - 2 * PAD) * zoom;
+  const frame = (facing ? Math.max(0, paper - 4) / 2 : paper) * aspect;
   if (frame <= 0 || height <= 0) return [0];
-  const shown = Math.max(1, Math.ceil((height - PAD) / (frame + BETWEEN)));
+  const rows = Math.max(1, Math.ceil((height - PAD) / (frame + BETWEEN)));
+  const shown = facing ? 2 * rows - 1 : rows;
   return Array.from({ length: Math.min(count, shown) }, (_, i) => i);
 };
 
