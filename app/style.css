@@ -953,7 +953,22 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .bottom-panel .pr small { flex: none; color: var(--faint); font-size: 11px; white-space: nowrap; }
 /* a problem with a code opens to its golem explain (docs/adr/0190) */
 .bottom-panel .pr { position: relative; }
-.bottom-panel .ptoggle { position: absolute; left: 10px; width: 12px; text-align: center; color: var(--text-2); cursor: pointer; user-select: none; -webkit-user-select: none; }
+.bottom-panel .ptoggle {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 26px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 3px 0 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bottom-panel .ptoggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bottom-panel .pexp { padding: 4px 16px 8px 47px; font-size: 12.5px; user-select: text; -webkit-user-select: text; }
 .bottom-panel .pexp h2, .bottom-panel .pexp h3 { font-size: 13px; margin: 6px 0 4px; }
 .bottom-panel .pexp p, .bottom-panel .pexp ul, .bottom-panel .pexp pre { margin: 4px 0; }
