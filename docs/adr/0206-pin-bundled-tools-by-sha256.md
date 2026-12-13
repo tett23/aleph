@@ -1,6 +1,6 @@
 # ADR 0206: 同梱する golem、shem、ktav、Sofel を SHA-256 で固定する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
