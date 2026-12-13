@@ -1033,13 +1033,17 @@ Canvas のエディタの LSP のホバー、診断のホバー、変更のホ�
 ### 試作のエディタのエンジン
 
 Rust と Wasm のエディタのエンジンを、当時の二つのエディタ（通常のエディタと Canvas のエディタ）と比べるために試作した（[ADR 0194](adr/0194-evaluate-a-rust-wasm-editor-engine.md)）。
-試作は本番版のアプリにも開発版のアプリにも入っておらず、見本のページでだけ動く。
+試作は本番版のアプリにも開発版のアプリにも入っておらず、見本のページと計測のページで動く。
 エンジンは `canvas-engine` の cargo の feature `prototype` にあり、`scripts/build-canvas-prototype.sh` が `app/editor/prototype-engine/engine-prototype.wasm` としてビルドする。
 feature を有効にしない `engine.wasm` は、試作の前と変わらない。
 
 エンジンと、それを包む `app/editor/prototype-engine/` のモジュールは、Aleph のほかのモジュール、`@tauri-apps`、`src-tauri` の crate を読み込まない。
 LSP の診断、セマンティックトークン、補完と、ガーターの印は、包みの口から渡す。
 見本のページ (`app/editor/prototype-engine/demo.html`) は、ふつうのブラウザで、Markdown と Golem の原稿を横書きと縦書きで開き、編集できる。
+
+置き換えの判断に使う比較では、本番の Canvas エディタと試作のエディタを同じコミット、フォント、ウィンドウサイズで測る（[ADR 0260](adr/0260-compare-prototype-against-the-production-canvas.md)）。
+macOS CI で `scripts/bench-editor-webkit.sh` を動かし、WKWebView での原稿の読み込み、入力とページ送りの後の描画、Wasm の線形メモリを報告する。
+必要な値が無い組や計測条件が異なる組は、理由を示して未判定とする。
 
 エンジンは、見える範囲とその前後の一画面分ずつだけを組み、描く。
 ほかの行は、測った大きさより小さくならない見積もりの大きさを持つ。

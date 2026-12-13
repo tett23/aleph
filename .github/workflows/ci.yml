@@ -200,8 +200,6 @@ jobs:
         run: |
           cargo fmt --manifest-path canvas-engine/Cargo.toml --check
           cargo test --manifest-path canvas-engine/Cargo.toml --locked
-      # The prototype engine of ADR 0194: its invariants, and its benchmark on
-      # this runner (the times recorded in docs/benchmarks come from here)
       - name: Test and measure the prototype engine
         if: steps.app.outputs.dir != '' && hashFiles('canvas-engine/Cargo.toml') != ''
         run: |
@@ -210,6 +208,25 @@ jobs:
           node scripts/bench-prototype-engine.ts > prototype-engine-bench.json
           cat prototype-engine-bench.json
           { echo '## Prototype engine (ADR 0194)'; echo '```json'; cat prototype-engine-bench.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare the editor components in WKWebView
+        if: steps.app.outputs.dir != '' && hashFiles('canvas-engine/Cargo.toml') != ''
+        env:
+          ALEPH_EDITOR_BENCH_RUNNER: macos-15
+        run: |
+          sh scripts/build-canvas.sh
+          sh scripts/bench-editor-webkit.sh > editor-webkit-bench.json
+          {
+            echo '## Canvas and prototype editors (ADR 0260)'
+            echo '```json'
+            jq . editor-webkit-bench.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.app.outputs.dir != '' && hashFiles('canvas-engine/Cargo.toml') != ''
+        with:
+          name: editor-webkit-bench
+          path: editor-webkit-bench.json
 
   # The checks that carry ADR numbers outside node --test and cargo test
   # (docs/adr/0211): the fixture pages in a WKWebView, and the #[ignore] Rust

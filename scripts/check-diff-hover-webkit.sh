@@ -55,8 +55,48 @@ let web = WKWebView(frame: window.contentView!.bounds, configuration: configurat
 window.contentView = web
 window.orderFront(nil)
 
+let environment = ProcessInfo.processInfo.environment
+let benchmark = environment["ALEPH_EDITOR_BENCH_COMMIT"].map { commit in
+    [
+        "commit": commit,
+        "runner": environment["ALEPH_EDITOR_BENCH_RUNNER"] ?? "local",
+        "platform": ProcessInfo.processInfo.operatingSystemVersionString + " " +
+            (environment["ALEPH_EDITOR_BENCH_PLATFORM"] ?? "unknown"),
+        "webkit": Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] as? String ?? "unknown",
+        "fontAvailable": NSFont(name: "HiraMinProN-W3", size: 18) != nil,
+    ] as [String: Any]
+}
+if let benchmark {
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(web)
+    let json = try JSONSerialization.data(withJSONObject: benchmark)
+    let script = "window.editorBenchRunner = " + String(decoding: json, as: UTF8.self)
+    web.configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+}
+
 final class Probe: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "editorBenchInsert" {
+            guard let text = message.body as? String, let input = (web as AnyObject) as? NSTextInputClient else {
+                fputs("WKWebView benchmark input unavailable\n", stderr)
+                exit(1)
+            }
+            input.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            return
+        }
+        if message.name == "editorBenchPage" {
+            let key = String(UnicodeScalar(NSPageDownFunctionKey)!)
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .function,
+                                               timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil,
+                                               characters: key, charactersIgnoringModifiers: key,
+                                               isARepeat: false, keyCode: 121) else {
+                fputs("WKWebView benchmark PageDown unavailable\n", stderr)
+                exit(1)
+            }
+            web.keyDown(with: event)
+            return
+        }
         if message.name == "wheel" {
             guard let json = message.body as? String,
                   let options = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Double],
@@ -151,9 +191,14 @@ web.configuration.userContentController.add(probe, name: "wheel")
 for name in ["mark", "commit", "ink"] {
     web.configuration.userContentController.add(probe, name: name)
 }
+if benchmark != nil {
+    for name in ["editorBenchInsert", "editorBenchPage"] {
+        web.configuration.userContentController.add(probe, name: name)
+    }
+}
 let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
 web.loadHTMLString(try String(contentsOf: fixture, encoding: .utf8), baseURL: nil)
-DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+DispatchQueue.main.asyncAfter(deadline: .now() + (benchmark == nil ? 20 : 300)) {
     fputs("WKWebView fixture timed out\n", stderr)
     exit(2)
 }

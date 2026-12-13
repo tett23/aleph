@@ -288,6 +288,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made.
 `npm run dev` and `npm run build` build the Canvas engine's Wasm first with
 `sh scripts/build-canvas.sh`, so every build carries the editor.
 
+To compare Canvas with the prototype on macOS, build both engines with
+`sh scripts/build-canvas.sh` and `sh scripts/build-canvas-prototype.sh`.
+Then run `sh scripts/bench-editor-webkit.sh` to get the WKWebView measurements as JSON.
+The macOS CI job publishes the same report. [ADR 0260](docs/adr/0260-compare-prototype-against-the-production-canvas.md)
+
 ### Font library acceptance on macOS
 
 Run the font acceptance tab from the repository root with a test library and a
