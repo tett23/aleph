@@ -1,6 +1,6 @@
 # ADR 0259: 出版形式を選んで PDF、EPUB、PPTX、Markdown の出力をプレビューする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

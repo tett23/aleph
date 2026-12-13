@@ -1,6 +1,6 @@
 # ADR 0068: 下部パネルで Emet の式を試す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

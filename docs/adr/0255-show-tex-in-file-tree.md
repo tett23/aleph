@@ -1,6 +1,6 @@
 # ADR 0255: ファイルツリーに .tex の原稿と二つのロックファイルを表示する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

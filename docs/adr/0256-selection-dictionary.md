@@ -1,6 +1,6 @@
 # ADR 0256: 選択した語を同梱辞書、辞書 by 物書堂と OS の辞書で引く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

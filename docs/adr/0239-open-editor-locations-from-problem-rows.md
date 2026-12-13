@@ -1,6 +1,6 @@
 # ADR 0239: 問題の行をクリックしてエディタの診断位置に移動する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

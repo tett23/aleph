@@ -1,6 +1,6 @@
 # ADR 0252: 右クリックした Emet ファイルを Wasm に変換する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

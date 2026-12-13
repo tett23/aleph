@@ -1,6 +1,6 @@
 # ADR 0249: EPUB を内蔵リーダーと主要な読書環境で検査する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

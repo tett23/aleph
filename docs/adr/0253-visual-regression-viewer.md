@@ -1,6 +1,6 @@
 # ADR 0253: 見た目の回帰テストで変わったページを比較する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

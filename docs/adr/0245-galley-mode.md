@@ -1,6 +1,6 @@
 # ADR 0245: エディタとページタブでゲラと本組を切り替える
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

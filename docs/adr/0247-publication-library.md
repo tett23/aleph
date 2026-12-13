@@ -1,6 +1,6 @@
 # ADR 0247: ライブラリから用途別の拡張と出版プロファイルを適用する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

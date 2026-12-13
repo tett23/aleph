@@ -1,6 +1,6 @@
 # ADR 0257: コンテキストメニューを用途別に整理し、同じ場所で階層をたどれるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

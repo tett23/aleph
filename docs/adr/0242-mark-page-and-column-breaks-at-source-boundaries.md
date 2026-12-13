@@ -1,6 +1,6 @@
 # ADR 0242: 改ページと改段を文字単位で示し、ページと段に分けて原稿を編集する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

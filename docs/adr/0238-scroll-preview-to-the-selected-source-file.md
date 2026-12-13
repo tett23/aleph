@@ -1,6 +1,6 @@
 # ADR 0238: 編集中のファイルに追従し、原稿とページを双方向に移動する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

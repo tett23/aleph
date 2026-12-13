@@ -1,6 +1,6 @@
 # ADR 0248: 配布するアプリと同梱ツールを署名し macOS で公証する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

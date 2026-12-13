@@ -1,6 +1,6 @@
 # ADR 0071: ファイルやフォルダの改名に合わせて原稿とプロジェクトの参照先を更新する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0251: フォントの情報とベジェ曲線を Canvas で読み v3 で編集する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

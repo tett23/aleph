@@ -1,6 +1,6 @@
 # ADR 0250: Windows で Aleph と同梱ツールの書き出しを検査する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

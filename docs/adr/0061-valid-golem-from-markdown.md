@@ -1,6 +1,6 @@
 # ADR 0061: Markdown と TeX の原稿変換を Golem に集約し、変換結果を保存前に確認する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

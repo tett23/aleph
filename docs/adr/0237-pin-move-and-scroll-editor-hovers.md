@@ -1,6 +1,6 @@
 # ADR 0237: エディタのホバーをピン止めして移動し、長い内容をスクロールする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
