@@ -654,6 +654,21 @@ pub(crate) fn inspect(shared: &Path, ktav: &Path, path: &str, face: u32) -> Resu
     first_face(run(shared, ktav, &args)?)
 }
 
+/// Read the exact edition and face by ID without fetching a specimen or applying edits.
+pub(crate) fn inspect_batch(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
+    run(
+        shared,
+        ktav,
+        &[
+            "font".into(),
+            "batch".into(),
+            "inspect".into(),
+            "--".into(),
+            id.into(),
+        ],
+    )
+}
+
 /// Serializes catalog specimen fetches, so that concurrent openings share one extraction.
 static SPECIMEN_FETCH: Mutex<()> = Mutex::new(());
 /// Counts the clearings of each shared library's specimen cache; a fetch publishes only
@@ -1491,6 +1506,38 @@ esac
         fs::remove_file(&font).unwrap();
         assert!(inspect(&shared, &ktav, &path, 1).is_err());
         assert_eq!(calls(), before);
+    }
+
+    #[test]
+    fn adr0269_i2_i3_read_only_batch_uses_the_managed_id_and_propagates_errors() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("ktav-batch-inspect");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let ktav = sandbox.join("ktav");
+        fs::write(&ktav, r#"#!/bin/sh
+test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--json" || exit 2
+shift 3
+test "$#" = 5 && test "$1 $2 $3 $4" = "font batch inspect --" || exit 3
+case "$5" in
+    import-font:2) printf '{"sha256":"%064d","face":2,"units_per_em":1000,"glyphs":[]}\n' 0 ;;
+    missing) printf '%s\n' '{"message":"Operation 3: Missing glyph.","path":"Missing.otf"}' >&2; exit 1 ;;
+    *) exit 4 ;;
+esac
+"#)
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let result = inspect_batch(&shared, &ktav, "import-font:2").unwrap();
+        assert_eq!(result["face"], 2);
+        assert_eq!(result["sha256"], "0".repeat(64));
+        assert_eq!(
+            inspect_batch(&shared, &ktav, "missing").unwrap_err(),
+            "ktav: Operation 3: Missing glyph.（Missing.otf）"
+        );
+        assert!(!shared.join("fonts").exists());
+        assert_eq!(fs::read_dir(shared.join(".ktav")).unwrap().count(), 0);
     }
 
     #[test]

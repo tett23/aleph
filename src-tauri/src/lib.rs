@@ -571,6 +571,21 @@ async fn library_ktav_inspect(
     .await
 }
 
+/// Read-only glyph data for a managed font ID (ADR 0269).
+#[tauri::command]
+async fn library_ktav_batch_inspect(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::inspect_batch(&shared, &ktav, &id)
+    })
+    .await
+}
+
 /// The bytes of the current shared library's specimen cache (docs/adr/0171).
 #[tauri::command]
 async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
@@ -3252,6 +3267,7 @@ pub fn run_app() {
             library_ktav_copy,
             library_ktav_specimen,
             library_ktav_inspect,
+            library_ktav_batch_inspect,
             library_ktav_specimen_cache_size,
             library_ktav_clear_specimen_cache,
             library_ktav_import,

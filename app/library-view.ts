@@ -7,6 +7,7 @@ import { isCompositeFont, renderCompositeRecipe } from "./library-composite-reci
 import { chooseSharedLibrary } from "./library-first-open.ts";
 import { dropClientPoint, dropZoneContains } from "./dropin.ts";
 import { esc } from "./esc.ts";
+import type { FontBatchView } from "./font-batch-inspect.ts";
 import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import "./font-specimen-canvas.css";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
@@ -256,6 +257,7 @@ export function mountLibraryView(
       search: searchKtav,
       specimen: id => invoke<{path: string; face: number}>("library_ktav_specimen", {id}),
       inspect: (path, face) => invoke<unknown>("library_ktav_inspect", {path, face}),
+      inspectBatch: id => invoke<FontBatchView>("library_ktav_batch_inspect", {id}),
       familyName: (id, ppem) => invoke<string | null>("library_ktav_family_name", {id, ppem}),
       update: () => writeKtav(() => invoke<string>("library_ktav_catalog_update")),
       add: (id) => writeKtav(async () => {
