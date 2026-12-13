@@ -33,6 +33,7 @@ type PreviewPort = {
   max: () => Position;
   failed: (error: unknown, empty: boolean) => void;
   start?: (path: string, target: PreviewTarget) => Position | null;
+  anchor?: (target: PreviewTarget) => (() => Position | null) | null;
 };
 
 export const createPreviewUpdates = (port: PreviewPort) => {
@@ -100,11 +101,13 @@ export const createPreviewUpdates = (port: PreviewPort) => {
     if (!valid()) return next.dispose();
     scrolled();
     const at = display?.key === key ? port.read(target) : { x: 0, y: 0 };
+    const anchor = display?.key === key ? port.anchor?.(target) : null;
     const previous = display?.content;
     const ready = next.mount();
     display = { key, target, generation, content: next };
     previous?.dispose();
-    const monitor = { target, actual: port.write(at, target), moved: false };
+    const destination = anchor?.() ?? at;
+    const monitor = { target, actual: port.write(destination, target), moved: false };
     restoring = monitor;
     if (following) following = monitor;
     await ready;
@@ -112,7 +115,7 @@ export const createPreviewUpdates = (port: PreviewPort) => {
       scrolled();
       restoring = null;
       if (monitor.moved) following = null;
-      else port.write(followStart(target) ?? at, target);
+      else port.write(followStart(target) ?? destination, target);
     }
   };
   return {

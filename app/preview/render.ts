@@ -9,6 +9,7 @@ import { ext } from "../path.ts";
 import { uiState } from "../uistate.ts";
 import { stripRemoteImages } from "./svgimages.ts";
 import { createPageLoader, estimateVisible } from "./page-loader.ts";
+import { bookView, gutterBand, pagePlacement, type Binding, type BookSettings } from "./book.ts";
 import { createPreviewUpdates, limitPosition, positionOf, type PreviewTarget } from "./update.ts";
 
 export { plainHtml } from "./plain.ts";
@@ -85,14 +86,18 @@ export const renderImage = async (pane: HTMLElement, path: string) => {
   el.innerHTML = `<img src="${await fileUrl(path)}" alt="">`;
 };
 
-/** Pages drawn by shem, one image each, at the zoom (1 is the pane's width). */
-export const renderPageImages = (pane: HTMLElement, urls: string[], zoom: number, note = "") => {
+export type PageImage = { url: string; width: number; height: number };
+
+/** A PDF file's page images; the PNG dimensions keep the page frames stable while its pixels load. */
+export const renderPageImages = (pane: HTMLElement, images: PageImage[], book: PageBook, dpi: number) => {
+  const anchor = pageAnchor(pane);
   const el = surface(pane);
   el.className = "pview pages";
-  el.style.setProperty("--zoom", String(zoom));
-  el.innerHTML =
-    (note ? `<div class="pnote">${esc(note)}</div>` : "") +
-    urls.map((u, i) => `<figure class="page"><img src="${u}" alt=""><figcaption>${i + 1}</figcaption></figure>`).join("");
+  el.innerHTML = images.map(({ url, width, height }, i) =>
+    `<figure class="page" data-page="${i}" style="aspect-ratio: ${width} / ${height}"><img src="${url}" width="${width}" alt=""><span class="gutter-band" aria-hidden="true" hidden></span><figcaption>${i + 1}</figcaption></figure>`,
+  ).join("");
+  applyBookPages(el, images.length, book, 0, dpi);
+  restorePage(pane, anchor);
 };
 
 export const renderHint = (pane: HTMLElement, text: string, error = false) => {
@@ -143,6 +148,90 @@ export type PageSize = { inches: number; height: number };
 /** The pages in view in each pane showing pages, as its IntersectionObserver last saw them. */
 const pagesInView = new WeakMap<HTMLElement, () => number[]>();
 
+export type PageBook = {
+  settings: BookSettings;
+  binding: Binding | null;
+  trimmed: boolean;
+};
+
+/** Move the same physical pages to new slots, leaving the loader's image and DOM order intact. */
+const applyBookPages = (root: HTMLElement, count: number, book: PageBook, inches: number, dpi?: number) => {
+  const { settings, trimmed } = book;
+  const { binding, facing, guide } = bookView(settings, book.binding);
+  root.classList.toggle("pages-facing", facing && trimmed);
+  root.dataset.trimmed = String(trimmed);
+  root.dataset.binding = binding ?? "";
+  for (const figure of root.querySelectorAll<HTMLElement>("figure.page[data-page]")) {
+    const i = Number(figure.dataset.page);
+    if (!Number.isInteger(i) || i < 0 || i >= count) continue;
+    if (binding) {
+      const slot = pagePlacement(i, binding);
+      figure.style.gridColumn = slot.side === "left" ? "1" : "2";
+      figure.style.gridRow = String(slot.row);
+    }
+    const overlay = figure.querySelector<HTMLElement>(".gutter-band")!;
+    const pixels = dpi ? Number(figure.querySelector("img")!.getAttribute("width")) : 0;
+    const width = (dpi ? pixels / dpi : inches) * 25.4;
+    const band = guide && trimmed && binding ? gutterBand(i, binding, settings.gutterWidth, width) : null;
+    overlay.hidden = !band;
+    if (band) {
+      overlay.dataset.edge = band.edge;
+      overlay.style.width = String(band.percent) + "%";
+    }
+  }
+};
+
+const pageAnchor = (pane: HTMLElement) => {
+  const at = pane.getBoundingClientRect();
+  const top = at.top + pane.clientTop;
+  const width = pane.clientWidth;
+  const center = at.left + pane.clientLeft + width / 2;
+  const pages = [...pane.querySelectorAll<HTMLElement>(".pages figure[data-page]")];
+  const nearest = (pagesInView.get(pane)?.() ?? pages.map((_, index) => index))
+    .map((index) => ({ index, box: pages[index]?.getBoundingClientRect() }))
+    .filter(({ box }) => box && box.bottom > top)
+    .sort((a, b) => {
+      const vertical = (box: DOMRect) => Math.max(0, box.top - top);
+      const horizontal = (box: DOMRect) => Math.max(0, box.left - center, center - box.right);
+      return vertical(a.box) - vertical(b.box) || horizontal(a.box) - horizontal(b.box) || a.index - b.index;
+    })[0];
+  if (!nearest?.box.height) return null;
+  const { index, box } = nearest;
+  const fraction = (top - box.top) / box.height;
+  return () => {
+    const next = pane.querySelector<HTMLElement>('.pages figure[data-page="' + index + '"]')?.getBoundingClientRect();
+    if (!next) return null;
+    const clip = pane.getBoundingClientRect();
+    const left = clip.left + pane.clientLeft;
+    const x = next.right <= left || next.left >= left + pane.clientWidth
+      ? pane.scrollLeft + next.left - left : pane.scrollLeft;
+    return {
+      x: Math.max(0, x),
+      y: Math.max(0, pane.scrollTop + next.top + fraction * next.height - clip.top - pane.clientTop),
+    };
+  };
+};
+
+/** Apply preview-only options, retaining the page visible at the top when its slot changes. */
+export const layoutBookPages = (pane: HTMLElement, book: Omit<PageBook, "trimmed">, inches: number, dpi?: number) => {
+  const root = pane.querySelector<HTMLElement>(":scope > .pages");
+  if (!root) return;
+  const trimmed = root.dataset.trimmed === "true";
+  const view = bookView(book.settings, book.binding);
+  const facing = view.facing && trimmed;
+  const changedSlots = facing !== root.classList.contains("pages-facing") || facing && view.binding !== root.dataset.binding;
+  const anchor = changedSlots ? pageAnchor(pane) : null;
+  applyBookPages(root, root.querySelectorAll("figure[data-page]").length, { ...book, trimmed }, inches, dpi);
+  restorePage(pane, anchor);
+};
+
+const restorePage = (pane: HTMLElement, anchor: ReturnType<typeof pageAnchor>) => {
+  const at = anchor?.();
+  if (!at) return;
+  pane.scrollLeft = at.x;
+  pane.scrollTop = at.y;
+};
+
 export const PAGE_FAILED = "このページを読み込めませんでした";
 
 /**
@@ -150,14 +239,14 @@ export const PAGE_FAILED = "このページを読み込めませんでした";
  * gets a frame of the page's size; the pages in view are read and decoded before
  * the swap, the others after it, and those far from the view are given back.
  */
-export const preparePages = async (pane: HTMLElement, paths: string[], zoom: () => number, size: PageSize) => {
+export const preparePages = async (pane: HTMLElement, paths: string[], zoom: () => number, size: PageSize, book?: PageBook) => {
   const staging = document.createElement("div");
   const el = surface(staging);
   el.className = "pview pages";
   el.style.setProperty("--zoom", String(zoom()));
   // the frame's ratio is that of the image drawn at any dpi, so it does not change when the image comes or goes
   el.innerHTML = paths.map((_, i) =>
-    `<figure class="page" data-page="${i}" style="aspect-ratio: ${size.inches} / ${size.height}"><img alt=""><figcaption>${i + 1}</figcaption></figure>`,
+    `<figure class="page" data-page="${i}" style="aspect-ratio: ${size.inches} / ${size.height}"><img alt=""><span class="gutter-band" aria-hidden="true" hidden></span><figcaption>${i + 1}</figcaption></figure>`,
   ).join("");
   const figures = [...el.querySelectorAll<HTMLElement>("figure.page")];
   const loader = createPageLoader(
@@ -168,9 +257,11 @@ export const preparePages = async (pane: HTMLElement, paths: string[], zoom: () 
     paths,
     { load: fileUrl, revoke: (url) => URL.revokeObjectURL(url) },
   );
+  if (book) applyBookPages(el, paths.length, book, size.inches);
   const before = (pagesInView.get(pane)?.() ?? []).filter((i) => i < paths.length);
   const inView = new Set(before.length ? before : estimateVisible({
     width: pane.clientWidth, height: pane.clientHeight, zoom: zoom(), aspect: size.height / size.inches, count: paths.length,
+    facing: el.classList.contains("pages-facing"),
   }));
   try {
     await loader.preload([...inView]);
@@ -192,6 +283,7 @@ export const preparePages = async (pane: HTMLElement, paths: string[], zoom: () 
       pane.classList.remove("from-right");
       pane.replaceChildren(...staging.childNodes);
       surface(pane).style.setProperty("--zoom", String(zoom()));
+      if (book) applyBookPages(el, paths.length, book, size.inches);
       pagesInView.set(pane, seen);
       loader.show(inView);
       observer = new IntersectionObserver((entries) => {
@@ -217,6 +309,18 @@ export const previewPane = (pane: HTMLElement, failed: (error: unknown, empty: b
   const read = (target: PreviewTarget) => limitPosition(positionOf(pane.scrollLeft, pane.scrollTop, fromRight(target)), max());
   const updates = createPreviewUpdates({
     read, max, failed,
+    anchor: (target) => {
+      if (target.mode !== "pages") return null;
+      const current = pane.querySelector<HTMLElement>(":scope > .pages");
+      if (!current) return null;
+      const key = (element: HTMLElement) => [element.classList.contains("pages-facing"), element.dataset.trimmed].join("/");
+      const before = key(current);
+      const anchor = pageAnchor(pane);
+      return () => {
+        const next = pane.querySelector<HTMLElement>(":scope > .pages");
+        return next && before !== key(next) ? anchor?.() ?? null : null;
+      };
+    },
     start: (path, target) => {
       const root = pane.querySelector<HTMLElement>(":scope > .pview");
       if (!root) return null;
