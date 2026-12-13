@@ -302,6 +302,10 @@ git config core.hooksPath .githooks
 
 `npm run dev` と `npm run build` は、先に `sh scripts/build-canvas.sh` で Canvas のエンジンの Wasm を作るので、どのビルドにもエディタが入ります。
 
+macOS で Canvas と試作を比べるには、`sh scripts/build-canvas.sh` と `sh scripts/build-canvas-prototype.sh` で両方のエンジンをビルドします。
+続けて `sh scripts/bench-editor-webkit.sh` を実行すると、WKWebView の計測値を JSON で取得できます。
+macOS の CI も同じ報告を出します。[ADR 0260](docs/adr/0260-compare-prototype-against-the-production-canvas.md)
+
 ### macOS でフォントライブラリを受けいれ試験する
 
 リポジトリのルートで、検証用ライブラリと、絵文字のプレビュー、フォントの合成、`font batch inspect` に対応した ktav を指定して、フォント検証タブを開きます。
