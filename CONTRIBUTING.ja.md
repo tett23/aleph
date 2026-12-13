@@ -7,11 +7,11 @@ CONTRIBUTING.ja.md はその機械翻訳です。
 
 ## 開発環境
 
-[adr-guard](https://github.com/tett23/adr-guard) v0.13.1 以降を入れ、clone したあとに git の hook を有効にします。
+[adr-guard](https://github.com/tett23/adr-guard) v0.14.0 以降を入れ、clone したあとに git の hook を有効にします。
 この設定はリポジトリに保存されないので、clone ごとに実行します。
 
 ```sh
-cargo install --git https://github.com/tett23/adr-guard --tag v0.13.1
+cargo install --git https://github.com/tett23/adr-guard --tag v0.14.0
 git config core.hooksPath .githooks
 ```
 
