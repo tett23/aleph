@@ -4,6 +4,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getAllWebviewWindows } from "@tauri-apps/api/webviewWindow";
 import { api } from "../api.ts";
+import { delimitedCodecReady } from "../csv.ts";
 import { normalize } from "../config.ts";
 import type { Ctx } from "../ctx.ts";
 import { stubEditor } from "../editor/stub.ts";
@@ -23,6 +24,7 @@ const cache = new Map<string, PlotRead>();
 
 /** A project's plot rows and Rust-calculated goals, read once until the plot is saved. */
 export const plotRows = async (project: string): Promise<PlotRow[]> => {
+  if (!delimitedCodecReady()) return [];
   let current = cache.get(project);
   if (!current) {
     const reading = async (): Promise<LoadedPlot> => {

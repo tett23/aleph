@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api.ts";
+import { DELIMITED_UNAVAILABLE, delimitedCodecReady } from "../csv.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
 import { basename, underRoot } from "../path.ts";
@@ -113,6 +114,13 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
     const r = underRoot(project, f.trim());
     if (r) opts.onOpenFile?.(r);
   };
+  if (!delimitedCodecReady()) {
+    const message = h('<div class="hint"></div>');
+    message.textContent = DELIMITED_UNAVAILABLE;
+    parent.replaceChildren(message);
+    const idle = async () => {};
+    return { reload: idle, flush: idle, setProject: () => {}, destroy: () => message.remove() };
+  }
   const csvPath = () => `${project}/plot.csv`;
   const calPath = () => `${project}/plot-calendar.txt`;
   let rows: PlotRow[] = [];

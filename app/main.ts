@@ -33,6 +33,8 @@ import { mountAssistantSettings } from "./assistant/models.ts";
 import { mountEditors } from "./editor/host.ts";
 import { mountJson } from "./jsonfeature.ts";
 import { kindViewsOf } from "./editor/table-view.ts";
+import { DELIMITED_UNAVAILABLE, initializeDelimitedCodec } from "./csv.ts";
+import { canvasEngineBytes } from "./editor/canvas-trial/engine-binary.ts";
 import { mountCommands } from "./palette.ts";
 import { cleanKeyBindings, mountKeybind } from "./keybind.ts";
 import { mountToolbarSettings } from "./toolbar-settings.ts";
@@ -324,9 +326,13 @@ startHeartbeat(api.webviewHeartbeat, {
 });
 const view = new URLSearchParams(location.search).get("view");
 const session = new URLSearchParams(location.search).get("session") ?? "";
-if (view === "plot") void startPlotWindow(new URLSearchParams(location.search).get("project") ?? "", session);
+const startWithDelimitedCodec = async (open: () => Promise<void>) => {
+  await initializeDelimitedCodec(canvasEngineBytes).catch(() => notifyError(DELIMITED_UNAVAILABLE));
+  await open();
+};
+if (view === "plot") void startWithDelimitedCodec(() => startPlotWindow(new URLSearchParams(location.search).get("project") ?? "", session));
 else if (view === "pages" || view === "plain") void startPreviewWindow(view, new URLSearchParams(location.search).get("project") ?? "", new URLSearchParams(location.search).get("workspace") ?? "", session);
 else if (view === "library") void startLibraryWindow(session);
-else if (view === "sheet") void startSheetWindow(session);
+else if (view === "sheet") void startWithDelimitedCodec(() => startSheetWindow(session));
 else if (view === "diff" || view === "font") void startTabStateWindow(view, session);
-else void start();
+else void startWithDelimitedCodec(start);

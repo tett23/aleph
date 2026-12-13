@@ -5,12 +5,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Editor, Selection,
+    delimited::{self, Separator},
     layout::{Options, Viewport},
 };
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Request {
+    ParseDelimited {
+        text: String,
+        separator: Separator,
+    },
+    WriteDelimited {
+        rows: Vec<Vec<String>>,
+        separator: Separator,
+    },
     Open {
         text: String,
     },
@@ -141,6 +150,12 @@ fn execute(editor: &mut Editor, request: Request) -> serde_json::Result<Vec<u8>>
     let revision = editor.revision;
     let opening = matches!(request, Request::Open { .. });
     match request {
+        Request::ParseDelimited { text, separator } => {
+            return serde_json::to_vec(&delimited::parse(&text, separator));
+        }
+        Request::WriteDelimited { rows, separator } => {
+            return serde_json::to_vec(&delimited::write(&rows, separator));
+        }
         Request::Open { text } => {
             *editor = Editor::new(text);
         }

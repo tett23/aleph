@@ -131,14 +131,6 @@ jobs:
         if: steps.app.outputs.dir != ''
         working-directory: ${{ steps.app.outputs.dir }}
         run: npx tsc --noEmit
-      - name: Tests of the TypeScript side
-        if: steps.app.outputs.dir != ''
-        working-directory: ${{ steps.app.outputs.dir }}
-        # Node strips the types of .ts files itself; no test runner is added
-        run: |
-          files=$(find . -name '*.test.ts' -not -path './node_modules/*' | sort)
-          if [ -z "$files" ]; then echo "no tests yet"; exit 0; fi
-          node --test $files
       # The names of tests follow the shared rule (docs/adr/0209)
       - name: Check the names of tests
         if: steps.app.outputs.dir != ''
@@ -169,6 +161,14 @@ jobs:
         working-directory: ${{ steps.app.outputs.dir }}
         # tauri::generate_context! embeds the built frontend, including the Wasm engine.
         run: npm run build
+      - name: Tests of the TypeScript side
+        if: steps.app.outputs.dir != ''
+        working-directory: ${{ steps.app.outputs.dir }}
+        # Node strips the types of .ts files itself; no test runner is added
+        run: |
+          files=$(find . -name '*.test.ts' -not -path './node_modules/*' | sort)
+          if [ -z "$files" ]; then echo "no tests yet"; exit 0; fi
+          node --test $files
       # The production build carries the Canvas editor (docs/adr/0139 I1, docs/adr/0210)
       - name: Check the production build
         if: steps.app.outputs.dir != ''

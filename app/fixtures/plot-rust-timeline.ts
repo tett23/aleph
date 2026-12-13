@@ -1,5 +1,8 @@
 // sh scripts/check-diff-hover-webkit.sh app/fixtures/plot-rust-timeline.html
+// Load engine.wasm before mounting a fixture plot.
 import { api } from "../api.ts";
+import { initializeDelimitedCodec } from "../csv.ts";
+import { canvasEngineBytes } from "../editor/canvas-trial/engine-binary.ts";
 import type { PlotTimeline, TimelineRow } from "../plot/data.ts";
 import { mountPlot } from "../plot/view.ts";
 
@@ -22,6 +25,7 @@ const layout = (start = "初雪"): PlotTimeline => ({
 });
 
 try {
+  await initializeDelimitedCodec(canvasEngineBytes);
   let label = "main";
   Object.defineProperty(window, "__TAURI_INTERNALS__", {
     value: { metadata: { currentWindow: { get label() { return label; } } }, invoke: async () => {} },

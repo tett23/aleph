@@ -1,7 +1,7 @@
 // The table of a csv or tsv sheet (docs/adr/0236 7a): every row of the text as a row of the
 // table, the first one too, with the cells written in place; a change writes the text again
 // with writeDelimited. No row or column is removed, added beside or moved.
-import { parseDelimited, writeDelimited } from "../csv.ts";
+import { DELIMITED_UNAVAILABLE, delimitedCodecReady, parseDelimited, writeDelimited } from "../csv.ts";
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { editorPath } from "../sheet-checks.ts";
@@ -36,6 +36,12 @@ export const createTableView = (parent: HTMLElement, kind: string, initial: stri
   const root = document.createElement("div");
   root.className = "table-view";
   parent.append(root);
+  if (!delimitedCodecReady()) {
+    root.textContent = DELIMITED_UNAVAILABLE;
+    let text = initial;
+    const setText = (value: string) => { text = value; };
+    return { ...stubEditor(() => root.remove()), text: () => text, setText, fromOutside: setText };
+  }
   let text = initial;
   let rows = tableRows(text, sep);
   let revision = 0;

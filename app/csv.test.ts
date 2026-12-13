@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseDelimited, writeDelimited } from "./csv.ts";
+import { loadTestDelimitedCodec } from "./test-delimited-codec.ts";
+
+await loadTestDelimitedCodec();
 
 test("quotes, doubled quotes, separators and line breaks in a cell", () => {
   assert.deepEqual(parseDelimited('a,"b,c","d ""e""","f\ng"\n1,2,3,4\n', ","), [

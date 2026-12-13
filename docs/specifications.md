@@ -264,6 +264,9 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 エディタは Canvas のエディタだけである（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 テキストとして開く形式（`TEXT_KINDS`。gm、md、txt、tex、emet、toml、csv、tsv、svg、mmd、json、jsonc、json5、jsonl）のうち、csv と tsv は表で開き、ほかは Canvas のエディタで開く。一つのシートのタブでも、複数のシートを連ねたタブでも、別ウィンドウのシートでも同じである。
 表は、一行目を含む本文のすべての行を表の行として出し、セルの数が足りない行は空のセルで埋めて出す。セルを書き換えると、表の行とセルを `writeDelimited` で書いた本文にする。「行を足す」は末尾に空の行を足す。行と列を消す、途中に足す、動かす操作は無い。
+
+通常の CSV・TSV の表とプロットは、WebView 内で動く同じ Rust の WebAssembly 実装で行とセルを読み書きする。ウィンドウは表を開く前に変換処理を読み込む。通常の表のセル編集、貼り付け、行の挿入は、同じイベント内で変換したテキストを既存の変更通知に渡す。変換にネイティブ IPC は使わない。[ADR 0264](adr/0264-share-the-rust-delimited-text-codec-in-the-webview.md)
+
 設定に描画方式の項目は無い。`config.json` の `editorRenderer` は、どの値でも読むときに捨て、書くときには書かない。
 本番版も開発版も Canvas のエンジンの Wasm を同梱し、`npm run dev` と `npm run build` は先に `scripts/build-canvas.sh` で Wasm を作る（[ADR 0139](adr/0139-offer-canvas-editor-in-production.md)、[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 エンジンがビルドに入っていないときは、エディタの場所に「Canvas エディタのエンジンがビルドに入っていません」と出す。
