@@ -119,6 +119,8 @@ Run “見た目の回帰” (Visual regression) from the command palette to ope
 Press the error, warning or other count beside the “問題” (Problems) tab in the bottom panel to show only diagnostics of that severity; press the same count again to show them all.
 Click a diagnostic row once in Problems to open its location in the editor. You can also focus the row’s Open button with Tab and press Enter. Drag or double-click the diagnostic text to select it for copying. [ADR 0239](docs/adr/0239-open-editor-locations-from-problem-rows.md)
 
+The Problems panel currently shows font and frame diagnostics with the usual location navigation. Actions such as retrieving a font or highlighting overflow frames require tool support and the corresponding diagnostic data, including pinned font details or positions from the current layout. [ADR 0262](docs/adr/0262-stage-problem-row-navigation-and-tool-diagnostics.md)
+
 A problem row that has a Golem diagnostic code starts with ▸; press it to show `golem explain` for that code under the row, and press ▾ to hide it again.
 
 Closing a notification that stays on screen marks it as seen and updates the unread count on the “通知” (Notifications) tab in the bottom panel.
