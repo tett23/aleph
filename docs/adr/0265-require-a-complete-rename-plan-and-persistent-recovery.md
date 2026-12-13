@@ -1,6 +1,6 @@
 # ADR 0265: 改名には全参照の計画と永続的な復旧記録を使う
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

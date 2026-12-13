@@ -1,6 +1,6 @@
 # ADR 0239: 問題の行をクリックしてエディタの診断位置に移動する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"受けいれ条件の段階","by":["docs/adr/0262-stage-problem-row-navigation-and-tool-diagnostics.md"],"kind":"supplement"}]
 
 ## 文脈
 

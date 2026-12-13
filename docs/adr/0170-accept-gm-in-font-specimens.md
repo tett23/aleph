@@ -1,6 +1,6 @@
 # ADR 0170: ライブラリのフォント見本で Golem の原稿を組んで試せるようにする
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"Golem の機能判定と見本の隔離経路","by":["docs/adr/0267-probe-golem-capabilities-for-font-specimens.md"],"kind":"supplement"}]
 
 ## 文脈
 

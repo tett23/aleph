@@ -1,6 +1,6 @@
 # ADR 0267: 同梱版の能力をフォント見本の実装前に確かめる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

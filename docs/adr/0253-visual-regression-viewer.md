@@ -1,6 +1,6 @@
 # ADR 0253: 見た目の回帰テストで変わったページを比較する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"見た目の回帰レポートの比較条件と画像の状態","by":["docs/adr/0261-distinguish-visual-report-metadata-from-pdf-comparisons.md"],"kind":"supplement"}]
 
 ## 文脈
 

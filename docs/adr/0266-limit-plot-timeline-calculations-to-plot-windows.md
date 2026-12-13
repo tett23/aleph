@@ -1,6 +1,6 @@
 # ADR 0266: プロットの時系列計算をプロットを表示するウィンドウに許す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

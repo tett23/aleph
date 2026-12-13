@@ -1,6 +1,6 @@
 # ADR 0261: 見た目の回帰レポートに記録された条件を表示する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

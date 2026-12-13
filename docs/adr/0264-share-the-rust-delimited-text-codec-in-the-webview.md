@@ -1,6 +1,6 @@
 # ADR 0264: CSV と TSV の変換を WebView 内の共通の Rust 実装で行う
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

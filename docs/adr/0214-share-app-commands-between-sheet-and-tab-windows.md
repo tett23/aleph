@@ -1,6 +1,6 @@
 # ADR 0214: シートとタブのウィンドウで、アプリのコマンドの組を共有する
 
-Status: accepted
+Status: superseded [{"part":"I2 のタイムライン計算への適用","by":["docs/adr/0266-limit-plot-timeline-calculations-to-plot-windows.md"],"kind":"replace"}]
 
 ## 文脈
 
