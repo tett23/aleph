@@ -26,6 +26,9 @@ It edits these formats:
 - Mermaid
 - Images (PNG, JPEG, GIF, WebP), for viewing
 
+Open an EPUB 3.3 file from the workspace tree or choose “EPUB を確認” from its context menu.
+The main window opens a read-only tab with the book's SHA-256 and Megillah reader controls for the contents, chapter links, text size, and writing direction. [ADR 0249](docs/adr/0249-epub-reader-checks.md)
+
 Open LaTeX source (`.tex`) as plain text and `plugins.lock` and `suite.lock.toml` as TOML. In the file tree, click a row or press Enter on it to open these files. Quick Open (⌘P) shows each file's path from the workspace root. [ADR 0255](docs/adr/0255-show-tex-in-file-tree.md)
 
 Right-click a sheet, folder, or project in the file tree to rename it. Open sheets follow the new path.

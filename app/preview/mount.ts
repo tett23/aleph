@@ -4,6 +4,8 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "../api.ts";
+import { rememberShown } from "../docs.ts";
+import { mountEpubReader } from "./epub.ts";
 import { drawingRevision } from "../appearance.ts";
 import type { Ctx } from "../ctx.ts";
 import type { Editor } from "../editor/types.ts";
@@ -572,6 +574,9 @@ export const mountPreview = (ctx: Ctx) => {
     tabs.delete(body);
   };
   ctx.kindViews.pdf = pdfView;
+  ctx.kindViews.epub = (el, doc) => mountEpubReader(el, () => doc.path, {
+    open: api.epubOpen, update: api.epubUpdate, close: api.epubClose,
+  }, rememberShown);
   for (const k of IMAGE_KINDS) ctx.kindViews[k] = (el, doc) => imageView(el, doc);
 
   const rebuildInput = (project: string, changes: InputChange[], kind: "explicit" | "automatic") => {

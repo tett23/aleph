@@ -180,7 +180,14 @@ test("ADR 0077 I1: only kinds Aleph opens are opened by a click", () => {
   assert.equal(opensOnClick("/w/novel/build/pdf/x.pdf"), true);
   assert.equal(opensOnClick("/w/novel/chapters/01.gm"), true);
   assert.equal(opensOnClick("/w/novel/build/html/index.html"), false);
-  assert.equal(opensOnClick("/w/novel/build/x.epub"), false);
+});
+
+test("ADR 0249 I1: an EPUB opens as a visible, read-only file kind", () => {
+  const path = "/w/book.EPUB";
+  assert.equal(kindOf(path), "epub");
+  assert.equal(opensOnClick(path), true);
+  assert.equal(TEXT_KINDS.includes("epub"), false);
+  assert.deepEqual(treeRows([f(path)], new Set(), () => []).map((r) => r.entry.path), [path]);
 });
 
 test("ADR 0255 I1: adr0255_i1_tree keeps TeX files at their parent across a rename and reload", () => {

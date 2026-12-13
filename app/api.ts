@@ -7,6 +7,27 @@ import type { Diag } from "./ed/diag.ts";
 import type { DepsFound, DepsTree } from "./panini-deps.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
 
+export type EpubContents = { label: string; index: number | null; children: EpubContents[] };
+export type EpubSnapshot = {
+  session: string;
+  sha256: string;
+  chapterIndex: number;
+  chapterCount: number;
+  canBack: boolean;
+  vertical: boolean;
+  fontSize: number;
+  chapterHtml: string;
+  elementId: string | null;
+  contents: EpubContents[];
+  diagnostics: string[];
+};
+export type EpubAction =
+  | { kind: "follow"; href: string }
+  | { kind: "contents"; index: number }
+  | { kind: "step"; direction: -1 | 1 }
+  | { kind: "back" }
+  | { kind: "settings"; vertical: boolean; fontSize: number };
+
 export type Entry = { path: string; name: string; dir: boolean; children: Entry[] };
 /** An app the writer set to open a plugin's files of one extension (docs/adr/0119). */
 export type PluginOpenApp = { plugin: string; extension: string; app: string };
@@ -142,6 +163,9 @@ export const api = {
   copyFiles: (paths: string[]) => invoke<void>("copy_files", { paths }),
   pasteText: () => invoke<string | null>("paste_text"),
   openPdf: (path: string) => invoke<void>("open_pdf", { path }),
+  epubOpen: (path: string) => invoke<EpubSnapshot>("epub_open", { path }),
+  epubUpdate: (session: string, action: EpubAction) => invoke<EpubSnapshot>("epub_update", { session, action }),
+  epubClose: (session: string) => invoke<void>("epub_close", { session }),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   /** The tree's paste (docs/adr/0109): the pasteboard's changeCount and file count, and a copy of its files into a folder. */
   pasteboardState: () => invoke<{ count: number; files: number }>("pasteboard_state"),

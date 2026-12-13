@@ -11,6 +11,7 @@ mod cmap;
 mod connectors;
 mod crash;
 mod dropcopy;
+mod epub;
 mod font_import;
 mod font_specimens;
 mod fsevents;
@@ -895,6 +896,58 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
     std::fs::read(&path)
         .map(tauri::ipc::Response::new)
         .map_err(fsops::read_failed(&path))
+}
+
+/// Only the application windows which can own a book tab may invoke its reader.
+fn epub_window(window: &tauri::WebviewWindow) -> R<String> {
+    let label = window.label();
+    if label == "main" {
+        Ok(label.to_owned())
+    } else {
+        Err("このウィンドウでは EPUB を確認できません".into())
+    }
+}
+
+#[tauri::command]
+async fn epub_open(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    path: String,
+) -> R<epub::Snapshot> {
+    let label = epub_window(&window)?;
+    blocking(move || {
+        let reach = reach(&app)?;
+        let book = epub::load(Path::new(&path), |path| reach.check(path, RD))?;
+        let readers = app.state::<epub::Readers>();
+        let snapshot = readers.open(&label, book)?;
+        if app.get_webview_window(&label).is_none() {
+            readers.close_window(&label);
+            return Err("EPUB のウィンドウが閉じられています".into());
+        }
+        Ok(snapshot)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn epub_update(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    session: String,
+    action: epub::Action,
+) -> R<epub::Snapshot> {
+    let label = epub_window(&window)?;
+    blocking(move || {
+        app.state::<epub::Readers>()
+            .update(&label, &session, action)
+    })
+    .await
+}
+
+#[tauri::command]
+fn epub_close(app: AppHandle, window: tauri::WebviewWindow, session: String) -> R<()> {
+    let label = epub_window(&window)?;
+    app.state::<epub::Readers>().close(&label, &session)
 }
 
 #[tauri::command]
@@ -3048,6 +3101,7 @@ pub fn run_app() {
                 .build(),
         )
         .manage(lsp::Servers::default())
+        .manage(epub::Readers::default())
         .manage(Kept::default())
         .manage(Watching::default())
         .manage(visual_regression::Sessions::default())
@@ -3133,6 +3187,9 @@ pub fn run_app() {
                 }
             }
             if matches!(ev, tauri::WindowEvent::Destroyed) {
+                win.app_handle()
+                    .state::<epub::Readers>()
+                    .close_window(win.label());
                 let kept = win.app_handle().state::<Kept>();
                 if let Ok(mut dropped) = kept.ktav_dropped.lock() {
                     dropped.remove(win.label());
@@ -3225,6 +3282,9 @@ pub fn run_app() {
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,
             read_bytes,
+            epub_open,
+            epub_update,
+            epub_close,
             render_font_specimen,
             find_variants,
             render_variant_specimens,

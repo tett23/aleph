@@ -6,7 +6,7 @@ import type { Grid } from "./store.ts";
 export const TEXT_KINDS = ["gm", "emet", "md", "txt", "tex", "toml", "csv", "tsv", "svg", "mmd", "json", "jsonc", "json5", "jsonl"];
 export const IMAGE_KINDS = ["png", "jpg", "jpeg", "gif", "webp"];
 /** Every kind Aleph opens (docs/adr/0002). */
-export const OPEN_KINDS = [...TEXT_KINDS, "pdf", ...IMAGE_KINDS];
+export const OPEN_KINDS = [...TEXT_KINDS, "pdf", "epub", ...IMAGE_KINDS];
 /** Fonts: shown in the tree, opened as a specimen tab and never as a sheet (docs/adr/0184). */
 export const FONT_KINDS = ["otf", "ttf", "ttc", "otc", "woff", "woff2"];
 

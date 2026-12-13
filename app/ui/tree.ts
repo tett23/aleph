@@ -718,6 +718,9 @@ export const mountTree = (ctx: Ctx) => {
     const item = dir ? workspaceProjectItem(c, path) : null;
     return item ? [item] : [];
   });
+  treeMenus.push((path, dir, c) => !dir && kindOf(path) === "epub"
+    ? [{ label: "EPUB を確認", icon: icon("book-open", 14), run: () => void c.open([path]) }]
+    : []);
   treeMenus.push((p) => revealItems(p, (x) => void api.revealPath(x).catch((e) => notifyError(withCause("Finder で表示できませんでした。項目がまだあるかを、ツリーの「読みなおす」で確かめてください", e))), icon("folder", 14)));
   // the files' URLs on the pasteboard, and a folder's zip (docs/adr/0077)
   treeMenus.push((p, dir) => [

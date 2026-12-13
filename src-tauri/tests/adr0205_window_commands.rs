@@ -406,3 +406,27 @@ mod i5 {
         assert_eq!(app.state::<Runs>().0.load(Ordering::SeqCst), 1);
     }
 }
+
+#[test]
+fn adr0249_i2_only_main_may_call_epub_commands() {
+    for label in [
+        "main",
+        "sheet-1",
+        "tab-plot-1",
+        "tab-diff-1",
+        "plot-1",
+        "plain-1",
+        "pages-1",
+        "imelog-1",
+        "library",
+    ] {
+        let allowed = allowed_for(label);
+        for command in ["epub_open", "epub_update", "epub_close"] {
+            assert_eq!(
+                allowed.contains(command),
+                label == "main",
+                "{label}: {command}"
+            );
+        }
+    }
+}
