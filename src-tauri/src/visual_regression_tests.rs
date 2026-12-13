@@ -125,6 +125,10 @@ esac
     fs::set_permissions(&shem, fs::Permissions::from_mode(0o700)).unwrap();
     let result = compare(&shem, &cache, &before_pdf, &after_pdf).unwrap();
     assert_eq!(result.condition.shem_version.as_deref(), Some("stub-1"));
+    assert_eq!(result.condition.page_box, Some("media"));
+    assert_eq!(result.condition.dpi, Some(150));
+    assert_eq!(result.condition.comparison_dpi, Some(150));
+    assert_eq!(result.condition.color, Some("RGB"));
     assert_eq!(result.before_hash, Some(sha256::hex(b"BEFORE bytes")));
     assert_eq!(result.after_hash, Some(sha256::hex(b"AFTER bytes")));
     assert_eq!(result.pages[0].verdict, Verdict::Changed);
@@ -179,4 +183,54 @@ fn adr0253_a1_navigate_reads_images_through_the_existing_cache_grant() {
     assert!(reach.check(&input, Access::Read).is_err());
     reach.check(&image, Access::Read).unwrap();
     assert_eq!(fs::read(&image).unwrap(), bytes);
+}
+
+#[test]
+fn adr0261_i1_i2_legacy_report_preserves_missing_metadata_and_ambiguous_images() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("visual-diff");
+    let snapshot = temp.path().join("snapshot");
+    fs::create_dir_all(source.join("after/book")).unwrap();
+    fs::create_dir_all(source.join("before/book")).unwrap();
+    fs::create_dir_all(source.join("pages")).unwrap();
+    fs::create_dir(&snapshot).unwrap();
+    fs::write(
+        source.join("summary.md"),
+        concat!(
+            "| book | page-0001 | `changed` | 前の画像なし | |\n",
+            "| book | page-0002 | `changed` | 1 | 2 3 2 3 |\n",
+        ),
+    )
+    .unwrap();
+    let digest = "a".repeat(64);
+    fs::write(
+        source.join("pages/book.txt"),
+        format!("{digest}  page-0001\n"),
+    )
+    .unwrap();
+    for file in [
+        "after/book/page-0001.png",
+        "after/book/page-0002.png",
+        "before/book/page-0002.png",
+        "before/book/page-02.png",
+    ] {
+        fs::write(source.join(file), png(3, 4)).unwrap();
+    }
+
+    let result = import(&source, &snapshot).unwrap();
+    let metadata = serde_json::to_value(&result).unwrap();
+    assert!(metadata["beforeHash"].is_null());
+    assert!(metadata["afterHash"].is_null());
+    for entry in ["shemVersion", "pageBox", "dpi", "comparisonDpi", "color"] {
+        assert!(
+            metadata["condition"].get(entry).unwrap().is_null(),
+            "{entry}"
+        );
+    }
+    assert_eq!(result.pages[0].after_hash.as_deref(), Some(digest.as_str()));
+    for page in result.pages {
+        assert_eq!(page.ci_verdict, Some(Verdict::Changed));
+        assert_eq!(page.verdict, Verdict::Uncompared);
+        assert!(page.before.is_none());
+    }
 }

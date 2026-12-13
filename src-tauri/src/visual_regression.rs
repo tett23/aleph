@@ -1,4 +1,4 @@
-//! Read-only local visual regression comparison (docs/adr/0253).
+//! Read-only local visual regression comparison (docs/adr/0253, docs/adr/0261).
 use crate::project_init::relative;
 use crate::{messages, process, sha256};
 use serde::{Deserialize, Serialize};
@@ -91,14 +91,14 @@ pub struct Page {
     region: Option<BoxPixels>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Condition {
     shem_version: Option<String>,
-    page_box: &'static str,
-    dpi: u32,
-    comparison_dpi: u32,
-    color: &'static str,
+    page_box: Option<&'static str>,
+    dpi: Option<u32>,
+    comparison_dpi: Option<u32>,
+    color: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -114,16 +114,6 @@ pub struct Comparison {
     note: Option<&'static str>,
     reported_page_count: Option<u64>,
     pub pages: Vec<Page>,
-}
-
-fn condition(shem_version: Option<String>, comparison_dpi: u32) -> Condition {
-    Condition {
-        shem_version,
-        page_box: "media",
-        dpi: DISPLAY_DPI,
-        comparison_dpi,
-        color: "RGB",
-    }
 }
 
 fn name(path: &Path) -> Result<&OsStr> {
@@ -275,6 +265,7 @@ fn report_images(root: &File, cache: &Path, side: &str) -> Result<BTreeMap<Key, 
     let folder = cache.join(side);
     fs::create_dir(&folder).map_err(|e| e.to_string())?;
     let mut found = BTreeMap::new();
+    let mut seen = BTreeSet::new();
     for input in dir_entries(&images) {
         let Some(input_name) = input.to_str() else {
             continue;
@@ -289,12 +280,15 @@ fn report_images(root: &File, cache: &Path, side: &str) -> Result<BTreeMap<Key, 
             let Ok(mut source) = regular_file(&dir, &file) else {
                 continue;
             };
-            let path = folder.join(format!("{}.png", found.len()));
+            let path = folder.join(format!("{}.png", seen.len()));
             let Some(asset) = image(&mut source, path.clone()) else {
                 continue;
             };
             let key = (input_name.to_owned(), page);
-            if found.contains_key(&key) {
+            if !seen.insert(key.clone()) {
+                // Multiple image names normalized to the same page. The report
+                // does not say which image belongs to that page.
+                found.remove(&key);
                 continue;
             }
             use std::io::Seek;
@@ -367,9 +361,16 @@ pub fn import(root: &Path, cache: &Path) -> Result<Comparison> {
         })
         .collect();
     Ok(Comparison {
-        id: 0, source: "report", before_name: "基準".into(), after_name: "比較先".into(),
-        before_hash: None, after_hash: None, condition: condition(None, REPORT_DPI), pages, reported_page_count,
-        note: Some("元の PDF のハッシュと shem の版はこの成果物に含まれません。条件を照合するには、元の PDF を同じ条件で再描画してください。集計だけのページにはページ別の CI 判定がありません。"),
+        id: 0,
+        source: "report",
+        before_name: "基準".into(),
+        after_name: "比較先".into(),
+        before_hash: None,
+        after_hash: None,
+        condition: Condition::default(),
+        pages,
+        reported_page_count,
+        note: None,
     })
 }
 
@@ -591,7 +592,13 @@ pub fn compare(tool: &Path, cache: &Path, before: &Path, after: &Path) -> Result
         after_name,
         before_hash: Some(before_hash),
         after_hash: Some(after_hash),
-        condition: condition(Some(version.to_owned()), DISPLAY_DPI),
+        condition: Condition {
+            shem_version: Some(version.to_owned()),
+            page_box: Some("media"),
+            dpi: Some(DISPLAY_DPI),
+            comparison_dpi: Some(DISPLAY_DPI),
+            color: Some("RGB"),
+        },
         pages,
         note: None,
         reported_page_count: None,

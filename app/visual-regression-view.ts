@@ -1,23 +1,24 @@
 import { esc } from "./esc.ts";
-import { changePage, imageExtent, initialView, matches, regionPosition, type Comparison, type Filter, type Image, type Page, type Verdict, type View } from "./visual-regression.ts";
+import { changePage, imageExtent, imagesUncompared, initialView, matches, pageVerdict, regionPosition, type Comparison, type Filter, type Image, type Page, type Verdict, type View } from "./visual-regression.ts";
 import "./visual-regression.css";
 
 const labels: Record<Verdict, string> = {
   unchanged: "同じ", changed: "変更", added: "追加", removed: "削除", uncompared: "未比較",
 };
-const display = (value: string | null) => value ?? "不明";
+const missing = "記録なし";
+const display = (value: string | null) => value ?? missing;
+const dpi = (value: number | null) => value === null ? missing : `${value} dpi`;
 const tally = (pages: readonly Page[]) =>
   (["changed", "added", "removed", "uncompared"] as const)
-    .map(verdict => `${labels[verdict]} ${pages.filter(page => page.verdict === verdict).length}`).join("　");
+    .map(verdict => `${labels[verdict]} ${pages.filter(page => matches(page, verdict)).length}`).join("　");
 
 const markup = (result: Comparison) => {
   const { condition } = result;
-  const resolution = condition.dpi === condition.comparisonDpi
-    ? `${condition.dpi} dpi` : `判定 ${condition.comparisonDpi} dpi、確認画像 ${condition.dpi} dpi`;
+  const source = result.source === "report" ? "CI レポートの記録" : "PDF の比較条件";
   return `<div class="visual-info">
     <p>${esc(tally(result.pages))}${result.reportedPageCount === null ? "" : `　CI の報告 ${result.reportedPageCount} ページ`}</p>
-    <p>shem ${esc(display(condition.shemVersion))} · ${esc(condition.pageBox)} · ${esc(resolution)} · ${esc(condition.color)}</p>
-    <details><summary>入力ハッシュ</summary>
+    <p>${source}　shem ${esc(display(condition.shemVersion))} · ページ範囲 ${esc(display(condition.pageBox))} · 判定 ${dpi(condition.comparisonDpi)} · 確認画像 ${dpi(condition.dpi)} · 色 ${esc(display(condition.color))}</p>
+    <details><summary>入力 PDF の SHA-256</summary>
       <dl><dt>基準　${esc(result.beforeName)}</dt><dd><code>${esc(display(result.beforeHash))}</code></dd>
       <dt>比較先　${esc(result.afterName)}</dt><dd><code>${esc(display(result.afterHash))}</code></dd></dl></details>
     ${result.note ? `<p class="muted">${esc(result.note)}</p>` : ""}
@@ -104,7 +105,7 @@ export const mountVisualComparison = (element: HTMLElement, result: Comparison, 
         button.type = "button";
         button.className = "visual-page";
         button.dataset.page = String(index);
-        button.textContent = `${page.page} · ${labels[page.verdict]}`;
+        button.textContent = `${page.page} · ${labels[pageVerdict(page)]}`;
         button.setAttribute("aria-current", String(view.index === index));
         const image = page.diff ?? page.after ?? page.before;
         if (image) {
@@ -183,9 +184,12 @@ export const mountVisualComparison = (element: HTMLElement, result: Comparison, 
       panes.replaceChildren();
       return;
     }
-    const parts = [`${page.input}　${page.page} ページ`, labels[page.verdict]];
-    if (page.ciVerdict) parts.push(`CI の判定 ${labels[page.ciVerdict]}`);
-    if (page.afterHash) parts.push(`比較先のページの SHA-256（72 dpi）${page.afterHash}`);
+    const parts = [`${page.input}　${page.page} ページ`];
+    if (result.source === "report") {
+      parts.push(`CI の判定 ${page.ciVerdict ? labels[page.ciVerdict] : missing}`);
+      if (imagesUncompared(page)) parts.push("画像は未比較");
+      if (page.afterHash) parts.push(`比較先の参照画像の SHA-256（PPM、72 dpi）${page.afterHash}`);
+    } else parts.push(labels[page.verdict]);
     toolbar.page.textContent = parts.join("　");
     const [left, right] = view.swapped ? [page.after, page.before] : [page.before, page.after];
     const [leftName, rightName] = view.swapped ? [result.afterName, result.beforeName] : [result.beforeName, result.afterName];

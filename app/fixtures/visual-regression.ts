@@ -5,7 +5,7 @@ const host = document.querySelector<HTMLElement>("#comparison")!;
 const out = document.querySelector<HTMLElement>("#result")!;
 const result: Comparison = {
   reportedPageCount: 2, id: 1, source: "report", beforeName: "基準", afterName: "比較先", beforeHash: null, afterHash: null, note: null,
-  condition: { shemVersion: null, pageBox: "media", dpi: 150, comparisonDpi: 72, color: "RGB" },
+  condition: { shemVersion: null, pageBox: null, dpi: null, comparisonDpi: null, color: null },
   pages: [
     { input: "冊子", page: 3, verdict: "changed", ciVerdict: "changed", beforeHash: null, afterHash: "a".repeat(64),
       before: { path: "before", width: 650, height: 900 }, after: { path: "after", width: 720, height: 700 },
@@ -80,9 +80,40 @@ try {
     && query("[data-page-info]").textContent?.includes("CI の判定 変更") === true);
   key("]");
   check("ADR 0253 A1: next and previous change use the page list", active()?.includes("4 · 追加") === true);
+  check("ADR 0261 I2: an added CI page with one image also shows that the images were not compared",
+    query("[data-page-info]").textContent?.includes("CI の判定 追加　画像は未比較") === true);
   key("[");
   check("ADR 0253 A1: keyboard returns to the changed page", active()?.includes("3 · 変更") === true);
   dispose();
+  const firstPage = result.pages[0];
+  const report: Comparison = {
+    ...result, pages: [{ ...firstPage, before: null, diff: null, verdict: "uncompared" }],
+  };
+  const closeReport = mountVisualComparison(host, report, read);
+  check("ADR 0261 I1: legacy report fields explicitly state that conditions and PDF hashes were not recorded",
+    host.querySelector(".visual-info")?.textContent?.match(/記録なし/g)?.length === 7);
+  check("ADR 0261 I1: the selected report page identifies its 72 dpi PPM hash",
+    query("[data-page-info]").textContent?.includes("PPM、72 dpi") === true
+    && query("[data-page-info]").textContent?.includes("a".repeat(64)) === true);
+  check("ADR 0261 I2, A1: a changed CI page with just one image keeps both statuses",
+    active()?.includes("変更") === true && query("[data-page-info]").textContent?.includes("CI の判定 変更") === true
+    && query("[data-page-info]").textContent?.includes("画像は未比較") === true);
+  closeReport();
+  const pdf: Comparison = {
+    ...report, source: "pdf", beforeHash: "b".repeat(64), afterHash: "c".repeat(64), reportedPageCount: null,
+    condition: { shemVersion: "1.2.3", pageBox: "media", dpi: 150, comparisonDpi: 150, color: "RGB" },
+    pages: [{ ...firstPage, ciVerdict: null, afterHash: null }],
+  };
+  const closePdf = mountVisualComparison(host, pdf, read);
+  const inputInfo = () => query(".visual-info").textContent ?? "";
+  check("ADR 0261 I1: a fresh PDF comparison shows its own tool, conditions, and PDF hashes",
+    inputInfo().includes("1.2.3") && inputInfo().includes("150 dpi") && inputInfo().includes("RGB")
+    && inputInfo().includes("b".repeat(64)) && inputInfo().includes("c".repeat(64)));
+  closePdf();
+  const reopened = mountVisualComparison(host, report, read);
+  check("ADR 0261 I1: reopening a report does not inherit metadata from a fresh PDF comparison",
+    inputInfo().includes("記録なし") && !inputInfo().includes("1.2.3") && !inputInfo().includes("b".repeat(64)));
+  reopened();
   out.textContent = JSON.stringify({ ok: true, cases });
 } catch (error) {
   out.textContent = JSON.stringify({ ok: false, error: String(error), cases });
