@@ -8,7 +8,7 @@ import { notifyError } from "./notices.ts";
 import { internalError, withCause } from "../messages.ts";
 import { adopt } from "../config.ts";
 import type { Ctx } from "../ctx.ts";
-import { forgetGrid, gridOf, openListedFile } from "../docs.ts";
+import { forgetGrid, gridOf } from "../docs.ts";
 import { forgetManifest, loadManifest } from "../separator.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
@@ -554,6 +554,15 @@ const exportSelected = async (ctx: Ctx, paths: string[]) => {
     if (await api.exportChapters(parts)) ctx.toast(`${paths.length} 件の原稿を書き出しました`);
   } catch (error) {
     notifyError(withCause("選択した原稿を書き出せませんでした。保存先の書く権限と空き容量を確かめてから、もう一度「選択した原稿を書き出す」を選んでください", error));
+  }
+};
+
+/** Report a failed open when the user picks a file from the tree or the palette. */
+export const openListedFile = async (ctx: Ctx, path: string, newTab: boolean) => {
+  try {
+    await ctx.open([path], undefined, { newTab });
+  } catch (error) {
+    notifyError(withCause(`${basename(path)} を開けませんでした。ファイルの内容と読み取り権限を確かめてください`, error));
   }
 };
 

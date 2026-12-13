@@ -94,9 +94,9 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     const eventFor = (path: string, dir = false) => ({ target: { closest: () => Object.assign(element(), { dataset: dir ? { dir: path } : { file: path } }) } });
 
     await t.test("ADR 0255 A1, A2, I2: adr0255_a1_open, adr0255_a2_locks, adr0255_i2_select", async () => {
-      const { openPaths, openListedFile } = await server.ssrLoadModule("/app/docs.ts");
+      const { openPaths } = await server.ssrLoadModule("/app/docs.ts");
       const { notifications } = await server.ssrLoadModule("/app/ui/notices.ts");
-      const { reloadTree } = await server.ssrLoadModule("/app/ui/tree.ts");
+      const { openListedFile, reloadTree } = await server.ssrLoadModule("/app/ui/tree.ts");
       const { mountKeybind } = await server.ssrLoadModule("/app/keybind.ts");
       const { mountQuickOpen } = await server.ssrLoadModule("/app/quickopenmount.ts");
       const file = (path: string): Entry => ({ path, name: path.split("/").at(-1)!, dir: false, children: [] });

@@ -1,12 +1,11 @@
 // ⌘P (docs/adr/0022): plugs the sheet finder into the palette's box.
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
-import { openListedFile } from "./docs.ts";
 import { basename } from "./path.ts";
 import { openCommandPalette } from "./palette.ts";
 import { rankSheets, sheetsOf } from "./quickopen.ts";
 import { recentSheets } from "./recentpanel.ts";
-import { treeEntries, visibleTreeEntries } from "./ui/tree.ts";
+import { openListedFile, treeEntries, visibleTreeEntries } from "./ui/tree.ts";
 import { texOrLockFile } from "./workspace.ts";
 
 export const mountQuickOpen = (ctx: Ctx) => {
