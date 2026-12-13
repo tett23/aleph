@@ -20,7 +20,7 @@ test("ADR 0097 I1, I2: positions clamp in logical coordinates and ordered target
   assert.notEqual(previewKey(target), previewKey({ ...target, project: "/different" }));
 });
 
-const view = () => {
+const view = (start?: (path: string, target: PreviewTarget) => { x: number; y: number } | null) => {
   let position = { x: 0, y: 0 };
   let max = { x: 500, y: 500 };
   let drawn = "";
@@ -28,6 +28,7 @@ const view = () => {
   const disposed: string[] = [];
   const updates = createPreviewUpdates({
     read: () => position,
+    start,
     write: (desired) => position = limitPosition(desired, max),
     max: () => max,
     failed: (error, empty) => failures.push({ error, empty }),
@@ -125,4 +126,80 @@ test("ADR 0097 I2, I3: target switches and hidden previews cancel delayed restor
   v.updates.select(other, 3);
   await v.updates.request(target, 4, async () => v.loaded("back"));
   assert.deepEqual(v.position(), { x: 0, y: 0 });
+});
+
+const followTarget = (focusPath: string, vertical = true): PreviewTarget => ({
+  ...target,
+  paths: ["/w/book/a/chapter.gm", "/w/book/b/chapter.gm", "/w/book/c.gm"],
+  focusPath,
+  vertical,
+});
+
+test("ADR 0238 I1, I2: a full path selects its section once in each writing direction", async () => {
+  for (const vertical of [true, false]) {
+    const visits: string[] = [];
+    const v = view((path, t) => {
+      visits.push(path);
+      const offset = path.includes("/b/") ? 300 : 100;
+      return t.vertical ? { x: offset, y: 0 } : { x: 0, y: offset };
+    });
+    const a = followTarget("/w/book/a/chapter.gm", vertical);
+    const b = followTarget("/w/book/b/chapter.gm", vertical);
+    await v.updates.request(a, 1, async () => v.loaded("first"));
+    assert.deepEqual(v.position(), vertical ? { x: 100, y: 0 } : { x: 0, y: 100 });
+    assert.equal(v.updates.followDisplayed(b, 2), true);
+    assert.deepEqual(v.position(), vertical ? { x: 300, y: 0 } : { x: 0, y: 300 });
+    assert.equal(v.drawn(), "first");
+    v.scroll(140, 160);
+    await v.updates.request(b, 3, async () => v.loaded("save"));
+    assert.deepEqual(v.position(), { x: 140, y: 160 });
+    await v.updates.request({ ...b, mode: "pages" }, 4, async () => v.loaded("pages"));
+    await v.updates.request(b, 5, async () => v.loaded("plain again"));
+    assert.deepEqual(visits, [a.focusPath, b.focusPath, b.focusPath]);
+    assert.deepEqual(v.position(), vertical ? { x: 300, y: 0 } : { x: 0, y: 300 });
+  }
+});
+
+test("ADR 0238 I3: later layouts win, and scrolling before or after mounting cancels a pending jump", async () => {
+  const visits: string[] = [];
+  const v = view(path => {
+    visits.push(path);
+    return { x: path.endsWith("/c.gm") ? 300 : 100, y: 0 };
+  });
+  const a = followTarget("/w/book/a/chapter.gm");
+  const b = followTarget("/w/book/b/chapter.gm");
+  const c = followTarget("/w/book/c.gm");
+  await v.updates.request(a, 1, async () => v.loaded("a"));
+  const late = deferred<ReturnType<typeof v.loaded>>();
+  const pending = v.updates.request(b, 2, () => late.promise);
+  v.updates.select(c, 3);
+  await v.updates.request(c, 4, async () => v.loaded("c"));
+  late.resolve(v.loaded("stale"));
+  await pending;
+  assert.deepEqual(visits, [a.focusPath, c.focusPath]);
+  assert.deepEqual(v.position(), { x: 300, y: 0 });
+
+  v.updates.select(b, 5);
+  v.scroll(190, 0);
+  await v.updates.request(b, 6, async () => v.loaded("b"));
+  assert.deepEqual(v.position(), { x: 190, y: 0 });
+  const fonts = deferred<void>();
+  const mounted = v.updates.request(a, 7, async () => v.loaded("new a", undefined, fonts.promise));
+  await Promise.resolve();
+  v.scroll(240, 0);
+  fonts.resolve();
+  await mounted;
+  assert.deepEqual(v.position(), { x: 240, y: 0 });
+  assert.deepEqual(visits, [a.focusPath, c.focusPath]);
+});
+
+test("ADR 0238 I3: a window feed rejects responses for another focus at the same generation", () => {
+  const take = createPreviewFeed((t) => t.mode === "plain");
+  const a = followTarget("/w/book/a/chapter.gm");
+  const b = followTarget("/w/book/b/chapter.gm");
+  assert.equal(take(a, 7, false), true);
+  assert.equal(take(b, 7, true), false);
+  assert.equal(take(b, 8, false), true);
+  assert.equal(take(a, 7, true), false);
+  assert.equal(take(b, 8, true), true);
 });

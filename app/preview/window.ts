@@ -7,8 +7,8 @@ import { applyTheme, mountAppearance } from "../theme.ts";
 import { setUiState, windowUiState } from "../uistate.ts";
 import { autoDpi } from "./pages.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
-import { loadZoom, onWheelZoom, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
-import { createPreviewFeed } from "./update.ts";
+import { loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
+import { createPreviewFeed, plainFocus, previewKey } from "./update.ts";
 import { recheckedHtml } from "./xhtmldom.ts";
 import { joinTabWindow } from "../tab-window.ts";
 import type { PagesNotice, PlainNotice } from "./mount.ts";
@@ -58,17 +58,30 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
 
   if (view === "plain") {
     const take = createPreviewFeed((target) => target.mode === "plain");
-    await keep(listen<PlainNotice>("aleph:plain", ({ payload: { target, generation, sections, error: problem } }) => {
-      const ready = !!sections || problem !== undefined;
+    let contentKey = "";
+    await keep(listen<PlainNotice>("aleph:plain", ({ payload: { target, generation, sections, markdownHtml, error: problem } }) => {
+      const ready = !!sections || typeof markdownHtml === "string" || problem !== undefined;
       if (!take(target, generation, ready)) return;
       error = "";
       busy = !ready;
       drawHead();
-      if (!ready) updates.select(target, generation);
-      else void updates.request(target, generation, async () => {
+      if (!ready) {
+        updates.select(target, generation);
+        return;
+      }
+      const revision = JSON.stringify([previewKey(target), sections, markdownHtml, problem]);
+      if (problem === undefined && revision === contentKey && updates.followDisplayed(target, generation)) return;
+      contentKey = revision;
+      void updates.request(target, generation, async () => {
         if (problem !== undefined) throw new Error(problem);
+        if (typeof markdownHtml === "string") {
+          const path = plainFocus(target);
+          if (path) return prepareMarkdownHtml(body, () => recheckedHtml(markdownHtml, workspace), target.vertical, path);
+        }
         // Another window sent the HTML: checked again before it is drawn (docs/adr/0208).
-        return preparePlain(body, sections!.map((s) => ({ title: String(s.title), html: recheckedHtml(String(s.html), workspace) })), target.vertical);
+        return preparePlain(body, (sections ?? []).map((s) => ({
+          path: String(s.path), title: String(s.title), html: recheckedHtml(String(s.html), workspace),
+        })), target.vertical);
       });
     }));
     if (!closed) await emit("aleph:plain-want", { project, workspace });
