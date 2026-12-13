@@ -1,6 +1,8 @@
 import { api } from "../api.ts";
 import { textContextItems, type TextItem } from "./context-menu-model.ts";
-import { dismissMenu, menu, type MenuItem } from "./dom.ts";
+import { dismissMenu, drillMenu, menu, type MenuItem } from "./dom.ts";
+import type { DrillItem } from "./drill-menu-model.ts";
+import type { DrillMenuOptions } from "./drill-menu.ts";
 import { notifyError } from "./notices.ts";
 
 const items: Record<TextItem, { label: string; hint: string }> = {
@@ -19,7 +21,7 @@ export type TextContext = {
 
 export const textMenu = (target: TextContext): MenuItem[] =>
   textContextItems({ selected: !!target.selected, editable: !!target.replace, selectAll: !!target.selectAll }).map(id => ({
-    ...items[id], run: () => {
+    ...items[id], id: `text:${id}`, run: () => {
       if (!target.current()) return;
       if (id === "selectAll") return target.selectAll?.();
       const operation = async () => {
@@ -45,6 +47,14 @@ export const showContextMenu = (
   const point = typeof position !== "boolean" ? position
     : position && "clientX" in event ? { x: event.clientX, y: event.clientY } : true;
   return menu(anchor, items, point);
+};
+
+export const showDrillContextMenu = (
+  event: MouseEvent, anchor: HTMLElement, items: DrillItem[], options: DrillMenuOptions, anchored = false,
+) => {
+  event.preventDefault();
+  event.stopPropagation();
+  return drillMenu(anchor, items, anchored ? true : { x: event.clientX, y: event.clientY }, options);
 };
 
 const fieldMenu = (field: HTMLInputElement | HTMLTextAreaElement): MenuItem[] => {

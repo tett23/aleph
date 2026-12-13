@@ -25,7 +25,9 @@ export const DEFAULT_TOOLBAR: string[] = BUILTINS.map((b) => b.id);
 /** The places with a section, as the menus name them (app/ui/place-menus.ts). */
 export const MENU_PLACES = ["editor", "tree", "tabs"] as const;
 export type MenuPlace = (typeof MENU_PLACES)[number];
-export type ContextMenus = Partial<Record<MenuPlace, string[]>>;
+export type MenuSetting = string | MenuSettingGroup;
+export type MenuSettingGroup = { label: string; items: MenuSetting[] };
+export type ContextMenus = Partial<Record<MenuPlace, MenuSetting[]>>;
 /** A list of the settings: the toolbar's or a place's. */
 export type ListPlace = "toolbar" | MenuPlace;
 
@@ -68,14 +70,52 @@ export const readToolbar = (raw: unknown): string[] | undefined => {
   return cut(list.includes(TITLE) ? list : [...list, TITLE], LIMIT - 1, TITLE);
 };
 
+/** The first occurrence of each valid id wins across every level of one place. */
+export function readMenuSettings(raw: unknown[]): MenuSetting[] {
+  type Frame = { list: unknown[]; index: number; into: MenuSetting[] };
+  const result: MenuSetting[] = [];
+  const stack: Frame[] = [{ list: raw, index: 0, into: result }];
+  const seen = new Set<string>();
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    if (frame.index >= frame.list.length) { stack.pop(); continue; }
+    const item = frame.list[frame.index++];
+    if (item === SEPARATOR) frame.into.push(SEPARATOR);
+    else if (typeof item === "string" && validId(item) && !reserved(item) && seen.size < LIMIT && !seen.has(item)) {
+      seen.add(item);
+      frame.into.push(item);
+    } else if (item && typeof item === "object" && "label" in item && "items" in item
+      && typeof item.label === "string" && item.label.trim() && Array.isArray(item.items)) {
+      const group = { label: item.label.trim(), items: [] };
+      frame.into.push(group);
+      stack.push({ list: item.items, index: 0, into: group.items });
+    }
+  }
+  return result;
+}
+
 /** config.json's `contextMenus`: the known places whose values are lists. */
 export const readContextMenus = (raw: unknown): ContextMenus => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const r = raw as Record<string, unknown>;
   return Object.fromEntries(
-    MENU_PLACES.flatMap((place) => (Array.isArray(r[place]) ? [[place, cut(readList(r[place] as unknown[], (id) => !reserved(id)), LIMIT)]] : [])),
+    MENU_PLACES.flatMap(place => Array.isArray(r[place]) ? [[place, readMenuSettings(r[place] as unknown[])]] : []),
   );
 };
+
+export function settingCommands(list: readonly MenuSetting[]): string[] {
+  const result: string[] = [];
+  const pending = [...list].reverse();
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (typeof item === "string") {
+      if (item !== SEPARATOR) result.push(item);
+    } else {
+      for (let i = item.items.length - 1; i >= 0; i--) pending.push(item.items[i]);
+    }
+  }
+  return result;
+}
 
 /** Without the separators at the ends and next to another. */
 export const tidySeparators = <T>(items: readonly (T | "-")[]): (T | "-")[] =>
@@ -98,7 +138,7 @@ export const toolbarEntries = (list: readonly string[] | undefined, shows: (id: 
   );
 
 /** A place's section: the commands that can run now in the list's order, with the separators left between them. */
-export const sectionCommands = (list: readonly string[] | undefined, commands: readonly Command[], s: State): (Command | "-")[] =>
+export const sectionCommands = (list: readonly MenuSetting[] | undefined, commands: readonly Command[], s: State): (Command | "-")[] =>
   tidySeparators(
     (list ?? []).flatMap((id): (Command | "-")[] => {
       if (id === SEPARATOR) return [SEPARATOR];

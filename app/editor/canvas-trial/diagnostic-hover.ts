@@ -1,4 +1,6 @@
-import { showContextMenu } from "../../ui/context-menu.ts";
+import { showContextMenu, showDrillContextMenu } from "../../ui/context-menu.ts";
+import { drillGroup, type DrillItem } from "../../ui/drill-menu-model.ts";
+import type { DrillMenuOptions } from "../../ui/drill-menu.ts";
 import { diagnosticRow, type LineDiagnostic } from "./check-diagnostics.ts";
 import { withDeps } from "../../panini-deps.ts";
 import { HOVER_LABEL } from "../../ed/hover-focus.ts";
@@ -11,6 +13,7 @@ export function attachDiagnosticHover(
   locate: (line: number) => DOMRect | null,
   vertical: () => boolean,
   fill?: (el: HTMLElement, list: readonly LineDiagnostic[], place: () => void) => void,
+  fixes?: (line: number) => Omit<DrillMenuOptions, "name"> & { items: () => Promise<DrillItem[]> },
 ) {
   const owner = Symbol();
   let delay = 0;
@@ -38,7 +41,12 @@ export function attachDiagnosticHover(
   }
 
   function menu(event: MouseEvent, anchor: HTMLElement, line: number) {
-    showContextMenu(event, anchor, [{ label: "診断の詳細を表示", run: () => show(line, true) }]);
+    const detail = { id: "diagnostic:detail", label: "診断の詳細を表示", run: () => show(line, true) };
+    if (!fixes) { showContextMenu(event, anchor, [detail]); return; }
+    const { items, ...options } = fixes(line);
+    const group = drillGroup("diagnostic:fixes", "修正候補", []);
+    const session = showDrillContextMenu(event, anchor, [detail, group], { ...options, name: "診断の印のメニュー" });
+    void items().then(children => session.update(group, children));
   }
 
   return { enter, leave, press: (line: number) => show(line, true), menu };

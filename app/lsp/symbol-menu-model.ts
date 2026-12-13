@@ -72,11 +72,11 @@ export const symbolMenuItems = (targets: {
   rename: () => void;
 }): Exclude<MenuItem, "-">[] => {
   if (!current()) return [];
-  const item = (label: string, action: () => void) => ({ label, run: () => { if (current()) action(); } });
+  const item = (id: string, label: string, action: () => void) => ({ id, label, run: () => { if (current()) action(); } });
   const items = [];
-  if (targets.definitions.length) items.push(item("定義へ移動", () => run.definition(targets.definitions)));
-  if (targets.typeDefinitions.length) items.push(item("型の定義へ移動", () => run.typeDefinition(targets.typeDefinitions)));
-  if (targets.references.length) items.push(item("参照を表示", () => run.references(targets.references)));
-  if (targets.rename) items.push(item("名前の変更", run.rename));
+  if (targets.definitions.length) items.push(item("symbol:definition", "定義へ移動", () => run.definition(targets.definitions)));
+  if (targets.typeDefinitions.length) items.push(item("symbol:type-definition", "型の定義へ移動", () => run.typeDefinition(targets.typeDefinitions)));
+  if (targets.references.length) items.push(item("symbol:references", "参照を表示", () => run.references(targets.references)));
+  if (targets.rename) items.push(item("symbol:rename", "名前の変更", run.rename));
   return items;
 };

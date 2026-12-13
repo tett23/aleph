@@ -1,5 +1,6 @@
-import { showContextMenu } from "./context-menu.ts";
+import { showDrillContextMenu } from "./context-menu.ts";
 import { placeItems } from "./place-menus.ts";
+import { treeMenuItems } from "./tree-menu-model.ts";
 import { withUserSection } from "./user-menus.ts";
 import { invoke } from "@tauri-apps/api/core";
 // The file tree of the current workspace (docs/adr/0004).
@@ -723,24 +724,24 @@ export const mountTree = (ctx: Ctx) => {
     // cut and paste (docs/adr/0109): one movable item is cut; folders and projects take a paste
     ...(canRenameTreeItem(p, editingWorkspaces(ctx.store.get()), ctx.projects)
       ? [clip.current()?.path === p
-          ? { label: "切り取りをやめる", icon: icon("x", 14), run: () => clip.cancel() }
-          : { label: "切り取り", icon: icon("scissors", 14), run: () => void cutItem(ctx, p, reloadTree) }]
+          ? { id: "file:cancel-cut", label: "切り取りをやめる", icon: icon("x", 14), run: () => clip.cancel() }
+          : { id: "file:cut", label: "切り取り", icon: icon("scissors", 14), run: () => void cutItem(ctx, p, reloadTree) }]
       : []),
-    { label: "コピー", icon: icon("files", 14), run: () => void copyFiles(ctx, p) },
+    { id: "file:copy", label: "コピー", icon: icon("files", 14), run: () => void copyFiles(ctx, p) },
     ...(dir && !editingWorkspaces(ctx.store.get()).includes(p)
-      ? [{ label: "貼り付け", icon: icon("clipboard-paste", 14), run: () => void pasteInto(ctx, p, reloadTree) }]
+      ? [{ id: "file:paste", label: "貼り付け", icon: icon("clipboard-paste", 14), run: () => void pasteInto(ctx, p, reloadTree) }]
       : []),
-    ...(dir ? [{ label: "zip で書き出す…", icon: icon("folder", 14), run: () => void zipFolder(ctx, p) }] : []),
+    ...(dir ? [{ id: "folder:zip", label: "zip で書き出す…", icon: icon("folder", 14), run: () => void zipFolder(ctx, p) }] : []),
   ]);
   treeMenus.push((p, dir, c) => offersSharedCopy(p, dir, c.config.libraryDir)
-    ? [{label: "共有ライブラリにコピー", icon: icon("copy", 14), run: () => void copyTreeAsset(
+    ? [{ id: "file:copy-library", label: "共有ライブラリにコピー", icon: icon("copy", 14), run: () => void copyTreeAsset(
         p, c.config.libraryDir, invoke,
         (message, level) => level === "error" ? notifyError(message) : c.toast(message),
       )}]
     : []);
   treeMenus.push((p) =>
     canRenameTreeItem(p, editingWorkspaces(ctx.store.get()), ctx.projects)
-      ? [{ label: "名前を変える", icon: icon("pencil", 14), run: () => void renameTreeItem(ctx, p) }]
+      ? [{ id: "file:rename", label: "名前を変える", icon: icon("pencil", 14), run: () => void renameTreeItem(ctx, p) }]
       : [],
   );
 
@@ -749,7 +750,7 @@ export const mountTree = (ctx: Ctx) => {
     if (!dir || !ws) return [];
     const neighbors = projectNeighbors(ws, entries, new Set(ctx.projects), ctx.config.projectOrder, path);
     return (["up", "down"] as const).flatMap((direction): MenuItem[] => neighbors[direction]
-      ? [{ label: direction === "up" ? "一つ上へ" : "一つ下へ", run: () => {
+      ? [{ id: `folder:${direction}`, label: direction === "up" ? "一つ上へ" : "一つ下へ", run: () => {
           ctx.config.projectOrder = moveProject(ws, entries, new Set(ctx.projects), ctx.config.projectOrder, path, direction);
           ctx.refresh(["sidebar"]);
           projectOrderSave = projectOrderSave.then(() => ctx.saveConfig()).catch((error) => { notifyError(withCause("プロジェクトの並び順を保存できませんでした。もう一度並べ替えてください", error)); });
@@ -759,11 +760,11 @@ export const mountTree = (ctx: Ctx) => {
 
   treeMenus.push((p, dir) => dir
     ? [
-        { label: "フォルダを追加", icon: icon("folder-plus", 14), run: () => void createAt(ctx, p, true) },
-        { label: "シートを追加", icon: icon("square-pen", 14), run: () => void createAt(ctx, p, false) },
+        { id: "folder:new-folder", label: "フォルダを追加", icon: icon("folder-plus", 14), run: () => void createAt(ctx, p, true) },
+        { id: "folder:new-sheet", label: "シートを追加", icon: icon("square-pen", 14), run: () => void createAt(ctx, p, false) },
         // a project in this folder (docs/adr/0217)
         ...(takesNewProject(ctx, p)
-          ? [{ label: "このフォルダに新しいプロジェクト（golem new）…", icon: icon("book-plus", 14), run: () => newProjectIn(ctx, p) }]
+          ? [{ id: "folder:new-project", label: "このフォルダに新しいプロジェクト（golem new）…", icon: icon("book-plus", 14), run: () => newProjectIn(ctx, p) }]
           : []),
       ]
     : []);
@@ -772,25 +773,21 @@ export const mountTree = (ctx: Ctx) => {
     if (dir) return [];
     const items: MenuItem[] = [];
     if (["gm", "md", "txt"].includes(kindOf(path))) items.push(
-      { label: "開く", run: () => void ctx.open([path]) },
-      { label: "別ペインで開く", run: () => void ctx.open([path], undefined, { otherPane: true }) },
+      { id: "file:open", label: "開く", run: () => void ctx.open([path]) },
+      { id: "file:open-other", label: "別ペインで開く", run: () => void ctx.open([path], undefined, { otherPane: true }) },
     );
     const project = projectOf(path, ctx.projects);
     if (kindOf(path) === "gm" && project) {
       const registered = (chapters.get(project) ?? []).includes(path);
-      items.push({ label: registered ? "chapters から削除" : "chapters に追加", run: () => void toggleChapter(ctx, path, project) });
+      items.push({ id: registered ? "file:chapter-remove" : "file:chapter-add", label: registered ? "chapters から削除" : "chapters に追加", run: () => void toggleChapter(ctx, path, project) });
     }
     const selected = ctx.store.get().selected;
     const paths = selected.includes(path) ? selected : [path];
     const shown = rowsNow(ctx).flatMap((row) => row.t === "file" ? [row.entry.path] : []);
     const ordered = selectedGmInTreeOrder(shown, paths);
-    if (ordered) items.push({ label: "選択した原稿を書き出す", run: () => void exportSelected(ctx, ordered) });
+    if (ordered) items.push({ id: "file:export", label: "選択した原稿を書き出す", run: () => void exportSelected(ctx, ordered) });
     return items;
   });
-
-  // plugin items: refused once the row is gone (moved, renamed or removed) (docs/adr/0119)
-  treeMenus.push((path, dir) => dir ? [] : placeItems("tree", path,
-    () => document.querySelector(`.file-tree [data-file="${CSS.escape(path)}"]:not([data-plot])`) !== null));
 
   // a row's right-click: the items the other parts add
   document.addEventListener("contextmenu", (e) => {
@@ -808,10 +805,19 @@ export const mountTree = (ctx: Ctx) => {
         anchor = drawn;
       }
     }
-    // the writer's section on every row: a sheet's, a folder's and a project's (docs/adr/0199)
-    const items = withUserSection(ctx, "tree", treeMenus.flatMap((f) => f(path, row.dataset.dir !== undefined, ctx)));
-    if (!items.length) return;
-    showContextMenu(e, anchor, items, false);
+    const state = ctx.store.get();
+    const dir = row.dataset.dir !== undefined;
+    const current = () => {
+      const now = ctx.store.get();
+      return anchor.isConnected && now.workspace === state.workspace && now.selected.length === state.selected.length
+        && now.selected.every((file, i) => file === state.selected[i]);
+    };
+    const items = treeMenuItems(treeMenus.flatMap(make => make(path, dir, ctx)),
+      dir ? [] : placeItems("tree", path, current), dir);
+    showDrillContextMenu(e, anchor, withUserSection(ctx, "tree", items),
+      { name: "ファイルツリーのメニュー", current,
+        restoreFocus: () => { if (anchor.isConnected) anchor.focus({ preventScroll: true }); },
+        watch: refresh => ctx.store.subscribe(refresh) }, true);
   });
 
   // after saving a manifest or a style, chapters and grids are read again
