@@ -26,8 +26,10 @@ It edits these formats:
 - Mermaid
 - Images (PNG, JPEG, GIF, WebP), for viewing
 
+Open LaTeX source (`.tex`) as plain text and `plugins.lock` and `suite.lock.toml` as TOML. In the file tree, click a row or press Enter on it to open these files. Quick Open (⌘P) shows each file's path from the workspace root. [ADR 0255](docs/adr/0255-show-tex-in-file-tree.md)
+
 Right-click a sheet, folder, or project in the file tree to rename it. Open sheets follow the new path.
-Click a row in the file tree to give it the keyboard focus. Then ↑ and ↓ move between rows, → and ← open and close folders, and Space opens the row. ⌘C, ⌘X, ⌘V, Enter, and ⌘⌫ copy, cut, paste, rename, and move to the trash, as the right-click menu does. ⌘V on a file pastes into its folder. ⌘A selects every row shown. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
+Click a row in the file tree to give it the keyboard focus. Then ↑ and ↓ move between rows, → and ← open and close folders, and Space opens the row. ⌘C, ⌘X, ⌘V, and ⌘⌫ copy, cut, paste, and move to the trash, as the right-click menu does. Enter normally renames the chosen item. ⌘V on a file pastes into its folder. ⌘A selects every row shown. [ADR 0184](docs/adr/0184-keyboard-and-fonts-in-the-file-tree.md)
 Drag a sheet, file, folder, or project to another folder in the same workspace to move it. A drop on a file uses its parent folder, and a drop on the empty part of the tree uses the workspace root.
 A translucent copy of the item's name and icon follows the pointer while dragging. It stays inside the window, marks unavailable destinations, and disappears when the drag ends or passes to another application. Images use the same display when dragged into a Golem chapter.
 When the move crosses a project boundary, Aleph confirms the change and shows any chapter registrations that will move. Every move requires a Golem LSP with workspace move plan version 1. The bundled Golem 0.1.0-rc4 does not support this feature. Use a compatible Golem executable in settings. Open sheets, notes, goals, and references follow the move.
@@ -150,6 +152,9 @@ In a Golem manuscript or an Emet file, right-click a command or selection to sho
 Golem also provides completion, hover, and symbol operations for supported names in the project’s top-level `style.toml` and `manifest.toml`.
 
 Text sheets open in the Canvas editor, whether a tab holds one sheet or several chapters, and in a separate sheet window too. CSV and TSV sheets open as an editable table, where “行を足す” (Add row) appends an empty row. [ADR 0236](docs/adr/0236-make-the-canvas-editor-the-only-editor.md)
+
+URLs in Golem, Markdown, and plain text use a monospace font at the surrounding text size. [ADR 0241](docs/adr/0241-use-monospace-for-url-text-in-the-editor.md)
+
 In Settings, drop-down selectors and numeric fields use the same control height.
 
 In Canvas, horizontal text and line numbers share one left margin.

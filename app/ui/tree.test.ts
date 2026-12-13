@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
+import type { Entry } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { normalize } from "../config.ts";
 
@@ -19,7 +20,9 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     value: string;
     innerHTML: string;
     onmouseup?: (event: { button: number }) => void;
-    onclick?: (event: unknown) => void;
+    onclick?: (event: unknown) => Promise<void>;
+    onkeydown?: (event: unknown) => void;
+    matches: (selector: string) => boolean;
     ondblclick?: (event: unknown) => Promise<void>;
     addEventListener: (name: string, handler: (event: unknown) => void) => void;
     append: (child: FakeElement) => void;
@@ -43,7 +46,13 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
       },
       querySelector(selector: string) { return selector === "input" ? Object.assign(element(), { value: answer }) : null; },
       getBoundingClientRect() { return { top: 0, bottom: 25, left: 0, width: 100, height: 25 }; },
+      insertBefore(child: FakeElement, next: FakeElement | null) {
+        if (next) el.children.splice(el.children.indexOf(next), 0, child);
+        else el.children.push(child);
+      },
+      classList: { contains: () => false, toggle: () => {} },
       focus() {}, select() {}, remove() {}, contains() { return false; },
+      matches(selector: string) { return selector === ".file-tree .r"; },
     } as unknown as FakeElement;
     el.content = { firstElementChild: el };
     return el;
@@ -52,6 +61,7 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
   const redrawnRow = element();
   const fakeDocument = {
     body: element(),
+    activeElement: null as FakeElement | null,
     createElement: () => element(),
     addEventListener: (name: string, handler: (event: unknown) => void) => listeners.set(name, handler),
     removeEventListener: () => {},
@@ -71,10 +81,10 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     api.readText = async () => "";
     api.exists = async () => false;
     api.rename = async (from: string, to: string) => { renamed.push([from, to]); };
-    const state = { workspace: "/w", workspaces: ["/w"], expanded: [], panes: [], open: [], selected: [], plot: null };
+    const state = { workspace: "/w", workspaces: ["/w"], expanded: [] as string[], panes: [], open: [], selected: [], plot: null };
     const ctx = {
       sidebar: {}, settings: [], commands: [], beforeRename: [], onRename: [], projects: ["/w/book"], decor: [], titles: new Map(), editors: new Map(),
-      config: normalize({}), saveConfig: async () => {},
+      config: normalize({}), status: [], saveConfig: async () => {},
       store: { get: () => state, dispatch: () => {}, subscribe: () => () => {} },
       save: async () => {}, refresh: () => {}, toast: () => {},
     } as unknown as Ctx;
@@ -82,6 +92,139 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     const tree = element();
     await ctx.sidebar.files!.render(tree as unknown as HTMLElement, ctx);
     const eventFor = (path: string, dir = false) => ({ target: { closest: () => Object.assign(element(), { dataset: dir ? { dir: path } : { file: path } }) } });
+
+    await t.test("ADR 0255 A1, A2, I2: adr0255_a1_open, adr0255_a2_locks, adr0255_i2_select", async () => {
+      const { openPaths } = await server.ssrLoadModule("/app/docs.ts");
+      const { notifications } = await server.ssrLoadModule("/app/ui/notices.ts");
+      const { openListedFile, reloadTree } = await server.ssrLoadModule("/app/ui/tree.ts");
+      const { mountKeybind } = await server.ssrLoadModule("/app/keybind.ts");
+      const { mountQuickOpen } = await server.ssrLoadModule("/app/quickopenmount.ts");
+      const file = (path: string): Entry => ({ path, name: path.split("/").at(-1)!, dir: false, children: [] });
+      const folder = (path: string, children: Entry[]) => ({ ...file(path), dir: true, children });
+      const tex = "/w/book/chapter/a.TEX";
+      const gm = "/w/book/chapter/a.gm";
+      const lockNames = ["plugins.lock", "suite.lock.toml"];
+      const books = ["/w/book", "/w/second"];
+      const fixtures = new Map(books.flatMap((book) => [
+        [`${book}/manifest.toml`, 'chapters = ["chapter/a.gm"]\n'],
+        ...lockNames.map((name) => [`${book}/${name}`, `name = "${book}/${name}"\r\n`]),
+      ]) as [string, string][]);
+      fixtures.set(tex, "\\documentclass{book}\r\n");
+      fixtures.set(gm, "本文\n");
+      const invalid = "/w/book/chapter/invalid.tex";
+      const bytes = new Map([...fixtures].map(([path, data]) => [path, Buffer.from(data)]));
+      bytes.set(invalid, Buffer.from([0xff]));
+      const before = [...bytes].map(([path, data]) => [path, Buffer.from(data)]);
+      const activeListTree = api.listTree, activeReadText = api.readText, activeTreeTitle = api.treeTitle;
+      const activeDispatch = ctx.store.dispatch;
+      const activeTool = api.tool, activeWriteText = api.writeText;
+      const rename = ctx.commands.find((command) => command.id === "tree.rename")!;
+      const activeRename = rename.run;
+      const activeCommands = [...ctx.commands];
+      const activeBindings = ctx.config.keyBindings;
+      let toolCalls = 0, writeCalls = 0, renameCalls = 0;
+      api.tool = async () => { toolCalls++; throw new Error("Unexpected tool call"); };
+      api.writeText = async () => { writeCalls++; throw new Error("Unexpected write"); };
+      rename.run = () => { renameCalls++; };
+      const activeOpen = ctx.open, activeOpeners = ctx.openers, activeFindSheets = ctx.findSheets;
+      const originalGitIgnored = ctx.config.showGitignoredFiles;
+      const opened: { path: string; kind: string; text: string }[] = [];
+      const pending: Promise<void>[] = [];
+      const originalExpanded = state.expanded;
+      api.listTree = async (_root: string, options?: { showIgnored: boolean }) => books.map((book) => folder(book, [
+        file(`${book}/manifest.toml`),
+        ...lockNames.map((name) => file(`${book}/${name}`)),
+        ...(book === books[0] ? [folder(`${book}/chapter`, [file(tex), file(gm), file(invalid)])] : []),
+        ...(options?.showIgnored === false ? [] : [file(`${book}/ignored.tex`), file(`${book}/ignored.gm`)]),
+      ]));
+      api.readText = async (path: string) => {
+        if (path.endsWith("/style.toml")) return "";
+        assert.ok(bytes.has(path), path);
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.get(path)!);
+      };
+      api.treeTitle = async () => null;
+      ctx.store.dispatch = (action) => {
+        assert.equal(action.type, "open");
+        if (action.type === "open") opened.push(...action.docs);
+      };
+      ctx.openers = [];
+      ctx.open = (paths, at, options) => {
+        const opening = openPaths(ctx, paths, at, options) as Promise<void>;
+        pending.push(opening);
+        return opening;
+      };
+      state.expanded = [...books, "/w/book/chapter"];
+      ctx.config.showGitignoredFiles = false;
+      try {
+        await reloadTree(ctx);
+        await ctx.sidebar.files!.render(tree as unknown as HTMLElement, ctx);
+        assert.ok(tree.innerHTML.includes(`data-file="${tex}"`));
+        await tree.onclick!(eventFor(tex));
+        mountKeybind(ctx);
+        const texRow = Object.assign(element(), { dataset: { file: tex } });
+        fakeDocument.activeElement = texRow;
+        const pressKey = (key: string) => {
+          const event = Object.assign(new Event("keydown", { cancelable: true }), { key, code: key });
+          Object.defineProperty(event, "target", { value: texRow });
+          tree.onkeydown!(event);
+          fakeWindow.dispatchEvent(event);
+          return event.defaultPrevented;
+        };
+        assert.equal(pressKey("Enter"), true);
+        assert.equal(renameCalls, 0, "handled Enter cannot also run the window's default rename");
+        ctx.config.keyBindings = { "tree.rename": ["F8"] };
+        assert.equal(pressKey("F8"), true);
+        assert.equal(renameCalls, 1, "an alternate binding can still rename a TeX file");
+        fakeDocument.activeElement = null;
+        await Promise.all(pending);
+        assert.deepEqual(opened.map(({ path, kind }) => [path, kind]), [[tex, "tex"], [tex, "tex"]]);
+        mountQuickOpen(ctx);
+        assert.deepEqual(ctx.findSheets!("ignored.tex"), []);
+        assert.deepEqual(ctx.findSheets!("ignored.gm").map((sheet) => sheet.detail),
+          books.map((book) => `${book.slice(3)}/ignored.gm`));
+        for (const name of lockNames) {
+          const candidates = ctx.findSheets!(name);
+          assert.deepEqual(candidates.map((s) => s.detail), books.map((book) => `${book.slice(3)}/${name}`));
+          for (const candidate of candidates) candidate.run(false);
+        }
+        await Promise.all(pending);
+        for (const doc of opened) {
+          assert.deepEqual(Buffer.from(doc.text), bytes.get(doc.path));
+          if (doc.path !== tex) assert.equal(doc.kind, "toml");
+        }
+        await tree.onclick!(eventFor(gm));
+        await Promise.all(pending);
+        assert.equal(opened.at(-1)?.path, gm);
+        await reloadTree(ctx);
+        await ctx.sidebar.files!.render(tree as unknown as HTMLElement, ctx);
+        for (const path of [tex, gm, ...books.flatMap((book) => lockNames.map((name) => `${book}/${name}`))]) {
+          assert.equal(tree.innerHTML.split(`data-file="${path}"`).length - 1, 1, path);
+        }
+        const count = opened.length;
+        await openListedFile(ctx, invalid, false);
+        assert.equal(opened.length, count);
+        assert.match(notifications().history().at(-1)?.message ?? "", /invalid\.tex.+UTF-8/i);
+        assert.deepEqual([...bytes], before);
+        assert.deepEqual([toolCalls, writeCalls], [0, 0]);
+      } finally {
+        api.listTree = activeListTree;
+        api.readText = activeReadText;
+        api.treeTitle = activeTreeTitle;
+        ctx.store.dispatch = activeDispatch;
+        api.tool = activeTool;
+        api.writeText = activeWriteText;
+        rename.run = activeRename;
+        ctx.config.keyBindings = activeBindings;
+        fakeDocument.activeElement = null;
+        ctx.open = activeOpen;
+        ctx.openers = activeOpeners;
+        ctx.findSheets = activeFindSheets;
+        ctx.config.showGitignoredFiles = originalGitIgnored;
+        state.expanded = originalExpanded;
+        ctx.commands.splice(0, ctx.commands.length, ...activeCommands);
+        await reloadTree(ctx);
+      }
+    });
 
     for (const name of ["plot.csv", "manifest.toml", "style.toml"]) {
       const path = `/w/book/${name}`;
