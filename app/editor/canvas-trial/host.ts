@@ -39,7 +39,9 @@ import type { Doc } from "../../store.ts";
 import { canVertical, PROSE } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
 import { variantsMenuItem } from "../../variants-panel.ts";
-import { menu } from "../../ui/dom.ts";
+import { drillMenu, menu } from "../../ui/dom.ts";
+import { drillGroup } from "../../ui/drill-menu-model.ts";
+import { placeItems } from "../../ui/place-menus.ts";
 import { withUserSection } from "../../ui/user-menus.ts";
 import { drawDecorations } from "./decorations.ts";
 import { attachGutter } from "../canvas-gutter/gutter.ts";
@@ -182,10 +184,51 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const depsCall: DepsCall = (text, from, to) => api.paniniDeps(text, doc.kind, from, to);
   const depsText = () => documentText.toString();
   const hover = createEditorHover(outer ?? scroller, signal, root);
+  let refreshContextMenu: (() => void) | undefined;
+  const watchContextMenu = (refresh: () => void) => {
+    refreshContextMenu = refresh;
+    const off = ctx.store.subscribe(refresh);
+    signal.addEventListener("abort", refresh, { once: true });
+    return () => {
+      if (refreshContextMenu === refresh) refreshContextMenu = undefined;
+      off();
+      signal.removeEventListener("abort", refresh);
+    };
+  };
+  const editableMenuTarget = () => !signal.aborted && root.isConnected && !root.closest("[hidden]") && !mounted?.composing();
+  const actionsFor = async (path: string, text: string, from: number, to: number, current: () => boolean) => {
+    const results = await contextActionsAt(ctx, path, text, from, to);
+    return results.map(({ label, changes }) => ({
+      id: `edit:${JSON.stringify(changes)}`, label,
+      run: () => {
+        if (!current()) return;
+        mounted?.focus();
+        applySymbolChanges(changes);
+      },
+    }));
+  };
   const diagnosticPopup = attachDiagnosticHover(hover, line => lines.get(line) ?? [],
     line => gutter.find(diagnosticKey(line))?.visual ?? null,
     () => vertical,
-    (el, list, place) => fillHover(el, list, depsCall, depsText, place));
+    (el, list, place) => fillHover(el, list, depsCall, depsText, place),
+    sheet ? undefined : (line) => {
+      const path = editorPath(ctx.editors, editor, doc.path);
+      const rev = mounted?.revision();
+      const selection = mounted?.selection();
+      const diagnostics = lines.get(line);
+      const source = text;
+      // Only Golem LSP diagnostics can supply an LSP repair. The mark can also carry panini or lint.
+      const repairable = diagnostics?.filter(entry => entry.source === "default" && entry.from !== undefined && entry.to !== undefined) ?? [];
+      const current = () => text === source && editableMenuTarget() && mounted?.revision() === rev
+        && mounted?.selection().anchor === selection?.anchor && mounted?.selection().head === selection?.head
+        && editorPath(ctx.editors, editor, doc.path) === path && lines.get(line) === diagnostics;
+      return { current, watch: watchContextMenu, items: async () => {
+        if (!repairable.length) return [];
+        const from = Math.min(...repairable.map(entry => entry.from!));
+        const to = Math.max(...repairable.map(entry => entry.to!));
+        return actionsFor(path, source, from, to, current);
+      } };
+    });
   // The diff hover counts lines from 0 and the gutter from 1.
   const diffPopup = attachGutterDiffHover(line => changeSnapshot(comparison, line), (snapshot: GutterSnapshot) => {
     ctx.store.dispatch({ type: "showDiff", snapshot: { ...snapshot, path: doc.path, workspace: doc.workspace } });
@@ -260,10 +303,13 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const from = Math.min(snapshot.selection.anchor, snapshot.selection.head);
     const to = Math.max(snapshot.selection.anchor, snapshot.selection.head);
     const picked = snapshot.text.slice(from, to);
+    const path = editorPath(ctx.editors, editor, doc.path);
+    const workspace = ctx.store.get().workspace;
     const current = () => {
       const selection = mounted?.selection();
-      return root.isConnected && !root.closest("[hidden]") && mounted?.revision() === snapshot.revision
-        && selection?.anchor === snapshot.selection.anchor && selection.head === snapshot.selection.head;
+      return text === snapshot.text && editableMenuTarget() && mounted?.revision() === snapshot.revision
+        && selection?.anchor === snapshot.selection.anchor && selection.head === snapshot.selection.head
+        && editorPath(ctx.editors, editor, doc.path) === path && ctx.store.get().workspace === workspace;
     };
     const items = textMenu({
       selected: picked, current,
@@ -275,30 +321,24 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     });
     // a sheet window has the plain text menu only, as its editor had (docs/adr/0236 9)
     if (sheet) return void menu(canvas, items, { x: snapshot.x, y: snapshot.y });
-    items.push("-", variantsMenuItem(ctx));
+    const typography = drillGroup("editor:typography", "文字と組版", [variantsMenuItem(ctx)]);
     const ruby = doc.kind === "gm" ? rubyExamples.get(picked) : undefined;
-    if (ruby) items.push({ label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
-      if (current()) mounted?.applyEdit({ from, to, insert: ruby }, snapshot.revision);
+    if (ruby) typography.children.push({ id: "editor:ruby", label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
+      if (current()) mounted?.applyEdit({ from, to, insert: ruby }, snapshot.revision, true);
     } });
+    const checks = drillGroup("editor:proofread", "校正", []);
     if (doc.project) {
       const project = doc.project;
-      items.push({ label: "lint を実行", run: () => { openLint(); void runDiag(ctx, project, "lint"); } });
+      checks.children.push({ id: "editor:lint", label: "lint を実行", run: () => { openLint(); void runDiag(ctx, project, "lint"); } });
     }
-    // the writer's section before the LSP's items that come later (docs/adr/0199)
-    const append = menu(canvas, withUserSection(ctx, "editor", items), { x: snapshot.x, y: snapshot.y });
-    void contextSymbolsAt(ctx, doc.path, snapshot.text, snapshot.at, current).then(items => {
-      if (items.length && current()) append(["-", ...items]);
-    });
-    void contextActionsAt(ctx, doc.path, snapshot.text, from, to).then(results => {
-      if (!current() || !results.length) return;
-      append(["-", ...results.map(({ label, changes }) => ({
-        label, run: () => {
-          if (!current()) return;
-          mounted?.focus();
-          applySymbolChanges(changes);
-        },
-      }))]);
-    });
+    const symbols = drillGroup("editor:symbols", "シンボル", []);
+    const actions = drillGroup("editor:actions", "コードアクション", []);
+    const extensions = drillGroup("plugins:editor", "プラグイン", placeItems("editor", path, current));
+    const session = drillMenu(canvas, withUserSection(ctx, "editor", [...items, typography, checks, symbols, actions, extensions]),
+      { x: snapshot.x, y: snapshot.y }, { name: "本文のメニュー", current, watch: watchContextMenu });
+    void contextSymbolsAt(ctx, path, snapshot.text, snapshot.at, current)
+      .then(items => session.update(symbols, items));
+    void actionsFor(path, snapshot.text, from, to, current).then(items => session.update(actions, items));
   }
 
   /** Whether the saved text is the text shown: only then are the diagnostics the text's (docs/adr/0197). */
@@ -554,6 +594,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     closeHovers();
     const previous = text;
     text = next;
+    refreshContextMenu?.();
     documentText = textOf(next);
     highlighter.reset();
     semantic = semantic && carryRanges(semantic, previous, next);
@@ -799,6 +840,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       onEdit: kind => completion.afterEdit(kind),
       onBlur: () => completion.close(),
       onCaret(offset) {
+        refreshContextMenu?.();
         completion.afterSelection();
         const line = documentText.lineAt(offset);
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
