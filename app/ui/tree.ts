@@ -25,7 +25,7 @@ import { ask, choiceDialog, toast, type MenuItem } from "./dom.ts";
 import { keepScroll } from "./scroll.ts";
 import { item, toggle } from "./settings.ts";
 import { revealItems } from "../reveal.ts";
-import { canRenameTreeItem, renameTarget } from "../tree-rename.ts";
+import { canRenameTreeItem } from "../tree-rename.ts";
 import { titleOrder, treeLoader } from "../tree-load.ts";
 import { createdPath, SHEET_KINDS } from "../tree-create.ts";
 import { moveProject, orderProjectEntries, projectNeighbors } from "../project-order.ts";
@@ -286,47 +286,11 @@ const targetDir = (ctx: Ctx) => {
   return d ? dirname(d.path) : ctx.store.get().workspace;
 };
 
-/** Both rename entry points operate on the row that was activated. */
-const renameTreeItem = async (ctx: Ctx, from: string) => {
+/** Both rename entry points apply the same admission rule (ADR 0265). */
+const renameTreeItem = (ctx: Ctx, from: string) => {
   if (!canRenameTreeItem(from, editingWorkspaces(ctx.store.get()), ctx.projects)) return;
-  const name = await ask("名前を変える", basename(from));
-  if (name === null) return;
-  const to = renameTarget(from, name);
-  if (!to) return;
-  let prepared: Awaited<ReturnType<NonNullable<Ctx["prepareRename"]>>> = null;
-  let renamed = false;
-  ctx.renameReferencesHandled = false;
-  try {
-    if (await api.exists(to)) return toast(`${name} はもうあります`);
-    const open = allDocs(ctx.store.get())
-      .filter((d) => d.path === from || d.path.startsWith(`${from}/`))
-      .map((d) => d.path);
-    if (open.length) await ctx.save(open);
-    // mayWrite can decline a save when an external edit conflicts with it.
-    if (allDocs(ctx.store.get()).some((d) => open.includes(d.path) && (ctx.editors.get(d.path)?.text() ?? d.text) !== d.saved)) return;
-    for (const f of ctx.beforeRename) await f(from, to, ctx);
-    if (ctx.prepareRename) {
-      try {
-        prepared = await ctx.prepareRename(from, to, ctx);
-      } catch (error) {
-        const selected = await choiceDialog("参照を更新できませんでした", String(error), ["中止", "参照を更新せず改名"]);
-        if (selected !== 1) return;
-      }
-    }
-    await api.rename(from, to);
-    renamed = true;
-    await prepared?.renamed();
-    ctx.store.dispatch({ type: "rename", from, to });
-    for (const f of ctx.onRename) await f(from, to, ctx);
-    await reloadTree(ctx);
-    ctx.refresh(["sidebar"]);
-  } catch (error) {
-    if (!renamed && prepared) {
-      try { await prepared.rollback(); }
-      catch (undoError) { notifyError(withCause("名前を変える前に書き換えた参照を、元に戻せませんでした。参照しているシートを開いて、参照を確かめてください", undoError)); }
-    }
-    notifyError(withCause(`${basename(from)} の名前を変えられませんでした。理由を確かめてから、もう一度「名前を変える」を選んでください`, error));
-  }
+  // Aleph has no verified contract for a complete workspace reference plan yet.
+  notifyError(`${basename(from)} の名前を変えられませんでした。改名には、ワークスペース内のすべての参照を更新できる計画が必要です`);
 };
 
 /** Creates exactly one child of the row that opened the menu. */

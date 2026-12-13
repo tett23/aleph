@@ -1134,18 +1134,15 @@ fn create_entry(app: AppHandle, path: String, dir: bool) -> R<()> {
     fsops::create_entry(Path::new(&path), dir).map_err(fsops::create_failed(&path))
 }
 
+// A raw rename cannot prove the workspace references are covered (ADR 0265).
 #[tauri::command]
-fn rename_path(app: AppHandle, from: String, to: String) -> R<()> {
-    let config = kept_config(&app);
-    let source = Path::new(&from)
-        .canonicalize()
-        .map_err(fsops::rename_failed(&from))?;
-    let workspace = guard::workspace_for_rename(&config, &source)
-        .ok_or_else(|| fsops::rename_outside(&from))?;
-    may(&app, &from, WR)?;
-    may(&app, &to, WR)?;
-    fsops::rename_path(Path::new(&from), Path::new(&to), &workspace)
-        .map_err(fsops::rename_failed(&from))
+fn rename_path() -> R<()> {
+    Err("改名には、ワークスペース内のすべての参照を更新できる計画が必要です".into())
+}
+
+#[test]
+fn adr0265_i1_direct_rename_rejects_without_a_complete_plan() {
+    assert!(rename_path().unwrap_err().contains("すべての参照"));
 }
 
 fn registered_roots(app: &AppHandle) -> Vec<PathBuf> {

@@ -23,7 +23,7 @@ import { lspLocations, preparedRenameName, renameEdits, symbolMenuItems, type Sy
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
 import { passToCanvas, type Exchange } from "./canvas-diagnostics.ts";
 import type { CheckPort } from "../sheet-checks.ts";
-import { applyFileRenamePlans, openRenameWikiBuffers, pathOfFileUri, planFileRename, validPosition, type Snapshot, type WorkspaceEdit } from "./file-rename.ts";
+import { applyFileRenamePlans, pathOfFileUri, planFileRename, validPosition, type Snapshot } from "./file-rename.ts";
 import { completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, tomlCompletionStart, uriOf, type Position, type TextEdit, type TokenRange } from "./protocol.ts";
 import { withCause } from "../messages.ts";
 
@@ -609,71 +609,6 @@ export const mountLsp = (ctx: Ctx) => {
       return completeAt(ctx, q.path, q.kind, textOf(q.text), q.pos, q.explicit, () => at() === q.text);
     },
     diagnostics: (path, text) => (synced.get(path)?.text === text ? toDiagnostics(text, diagnostics.get(path) ?? []) : null),
-  };
-  ctx.prepareRename = async (from, to, c) => {
-    const project = c.projects.find((p) => from === p || from.startsWith(`${p}/`));
-    if (!project) return null;
-    if (from === project) {
-      return { rollback: async () => {}, renamed: () => { clients.get(project)?.stop(); clients.delete(project); } };
-    }
-    const client = clientFor(c, project);
-    if (!client || !(await client.ready) || !client.supportsFileRename()) throw new Error("Golem LSP の参照更新が利用できません");
-    if (!wikiReady.get(project)) c.notify({ message: "シートの一覧を取得できないため、Golem LSP による Wiki リンクの参照更新は利用できません。Wiki リンクの参照は、名前を変えた後に確かめてください", level: "warning" });
-    const files = [{ oldUri: uriOf(from), newUri: uriOf(to) }];
-    const allowedRoot = wikiReady.get(project) ? workspaceOf(project, editingWorkspaces(c.store.get())) ?? project : project;
-    const wikiBuffers = () => allDocs(c.store.get())
-      .filter((d) => d.kind === "md" && d.path.startsWith(`${allowedRoot}/`) && synced.get(d.path)?.project !== project)
-      .map((d) => ({ path: d.path, text: c.editors.get(d.path)?.text() ?? d.text }));
-    const externalWiki = openRenameWikiBuffers((method, params) => client.notify(method, params), wikiReady.get(project) ? wikiBuffers() : []);
-    const read = async (path: string) => c.editors.get(path)?.text() ?? await api.readText(path);
-    const io = {
-      read,
-      write: async (path, text, plan) => {
-        const editor = c.editors.get(path);
-        if (!editor) return api.writeText(path, text);
-        if (editor.composing()) throw new Error(`参照元をテキストとして編集できません: ${path}`);
-        editor.apply(text === plan.after ? plan.changes : [{ from: 0, to: plan.after.length, insert: plan.before }], "rename-links");
-      },
-    } satisfies Parameters<typeof applyFileRenamePlans>[1];
-    try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        for (const [path, s] of synced) if (s.project === project) flushLatest(c, path);
-        externalWiki.refresh(wikiBuffers());
-        const response = await client.request<WorkspaceEdit | null>("workspace/willRenameFiles", { files });
-        const wikiSnapshots = externalWiki.refresh(wikiBuffers());
-        const snapshots = new Map<string, Snapshot>();
-        for (const item of response?.documentChanges ?? []) {
-          if (!("textDocument" in item)) continue;
-          const path = pathOfFileUri(item.textDocument.uri);
-          const doc = allDocs(c.store.get()).find((d) => d.path === path);
-          const text = doc ? (c.editors.get(path)?.text() ?? doc.text) : await api.readText(path);
-          snapshots.set(path, { text, version: wikiSnapshots.get(path)?.version ?? synced.get(path)?.version ?? null });
-        }
-        try {
-          const plans = planFileRename(allowedRoot, response, snapshots);
-          const rollback = await applyFileRenamePlans(plans, io);
-          for (const plan of plans) flushLatest(c, plan.path);
-          return {
-            rollback: async () => { try { await rollback(); } finally { externalWiki.close(); } },
-            renamed: async () => {
-              c.renameReferencesHandled = wikiReady.get(project) === true;
-              try {
-                externalWiki.refresh(wikiBuffers());
-                await client.notifyAndWait("workspace/didRenameFiles", { files });
-              } catch { c.notify({ message: "改名後に Golem LSP との接続が切れました。再接続したときに索引を作りなおすので、参照の候補が古いときは少し待ってから操作してください", level: "warning" }); }
-              finally { externalWiki.close(); }
-            },
-          };
-        } catch (error) {
-          if (attempt < 2 && error instanceof Error && /^(Stale edit version|The source document changed):/.test(error.message)) continue;
-          throw error;
-        }
-      }
-      throw new Error("参照元の変更が続いたため改名できませんでした");
-    } catch (error) {
-      externalWiki.close();
-      throw error;
-    }
   };
   // the Golem reload (docs/adr/0112): every connection stopped, then the open documents synced without waiting for the store
   ctx.stopAllLsp = () => ctx.resetLspAfterMove?.([...clients.keys()]);
