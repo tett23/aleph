@@ -1,0 +1,1793 @@
+{
+  "ok": true,
+  "method": "WKWebView native text insertion to the second animation frame and PageDown until the viewport settles",
+  "memory": "WebAssembly linear memory bytes after input and PageDown",
+  "inputCount": 30,
+  "pairs": [
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "small",
+        "vertical": false,
+        "inputHash": "fnv1a32:c2b7060c",
+        "characters": 3462,
+        "bytes": 10240,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "small",
+          "vertical": false,
+          "inputHash": "fnv1a32:c2b7060c",
+          "characters": 3462,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 85,
+          "inputMedianMs": 32,
+          "inputP95Ms": 38,
+          "pageMs": 266,
+          "memoryBytes": 1835008
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "small",
+          "vertical": false,
+          "inputHash": "fnv1a32:c2b7060c",
+          "characters": 3462,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 107,
+          "inputMedianMs": 32,
+          "inputP95Ms": 36,
+          "pageMs": 49,
+          "memoryBytes": 1310720
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {
+        "inputP95": true
+      }
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "small",
+        "vertical": true,
+        "inputHash": "fnv1a32:c2b7060c",
+        "characters": 3462,
+        "bytes": 10240,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "small",
+          "vertical": true,
+          "inputHash": "fnv1a32:c2b7060c",
+          "characters": 3462,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 49,
+          "inputMedianMs": 32,
+          "inputP95Ms": 103,
+          "memoryBytes": 1769472
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "small",
+          "vertical": true,
+          "inputHash": "fnv1a32:c2b7060c",
+          "characters": 3462,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 31,
+          "inputMedianMs": 32,
+          "inputP95Ms": 34,
+          "pageMs": 50,
+          "memoryBytes": 1310720
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "medium",
+        "vertical": false,
+        "inputHash": "fnv1a32:028d2335",
+        "characters": 34604,
+        "bytes": 102402,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "medium",
+          "vertical": false,
+          "inputHash": "fnv1a32:028d2335",
+          "characters": 34604,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 71,
+          "inputMedianMs": 32,
+          "inputP95Ms": 36,
+          "pageMs": 282,
+          "memoryBytes": 4325376
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "medium",
+          "vertical": false,
+          "inputHash": "fnv1a32:028d2335",
+          "characters": 34604,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 31,
+          "inputMedianMs": 32,
+          "inputP95Ms": 37,
+          "pageMs": 49,
+          "memoryBytes": 1703936
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {
+        "inputP95": false
+      }
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "medium",
+        "vertical": true,
+        "inputHash": "fnv1a32:028d2335",
+        "characters": 34604,
+        "bytes": 102402,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "medium",
+          "vertical": true,
+          "inputHash": "fnv1a32:028d2335",
+          "characters": 34604,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 136,
+          "inputMedianMs": 28.5,
+          "inputP95Ms": 43,
+          "memoryBytes": 3932160
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "medium",
+          "vertical": true,
+          "inputHash": "fnv1a32:028d2335",
+          "characters": 34604,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 30,
+          "inputMedianMs": 32,
+          "inputP95Ms": 35,
+          "pageMs": 57,
+          "memoryBytes": 1703936
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "large",
+        "vertical": false,
+        "inputHash": "fnv1a32:b148a02a",
+        "characters": 357024,
+        "bytes": 1048576,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "large",
+          "vertical": false,
+          "inputHash": "fnv1a32:b148a02a",
+          "characters": 357024,
+          "bytes": 1048576,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 60,
+          "inputMedianMs": 32,
+          "inputP95Ms": 35,
+          "pageMs": 282,
+          "memoryBytes": 7208960
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "large",
+          "vertical": false,
+          "inputHash": "fnv1a32:b148a02a",
+          "characters": 357024,
+          "bytes": 1048576,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 84,
+          "inputMedianMs": 32,
+          "inputP95Ms": 34,
+          "pageMs": 65,
+          "memoryBytes": 5832704
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {
+        "inputP95": true,
+        "open": false
+      }
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "large",
+        "vertical": true,
+        "inputHash": "fnv1a32:b148a02a",
+        "characters": 357024,
+        "bytes": 1048576,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "large",
+          "vertical": true,
+          "inputHash": "fnv1a32:b148a02a",
+          "characters": 357024,
+          "bytes": 1048576,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 54,
+          "inputMedianMs": 31,
+          "inputP95Ms": 38,
+          "memoryBytes": 7208960
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "large",
+          "vertical": true,
+          "inputHash": "fnv1a32:b148a02a",
+          "characters": 357024,
+          "bytes": 1048576,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 42,
+          "inputMedianMs": 32,
+          "inputP95Ms": 35,
+          "pageMs": 49,
+          "memoryBytes": 5832704
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "xlarge",
+        "vertical": false,
+        "inputHash": "fnv1a32:02cae4fa",
+        "characters": 1000000,
+        "bytes": 2935466,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "xlarge",
+          "vertical": false,
+          "inputHash": "fnv1a32:02cae4fa",
+          "characters": 1000000,
+          "bytes": 2935466,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 73,
+          "inputMedianMs": 32,
+          "inputP95Ms": 39,
+          "pageMs": 283,
+          "memoryBytes": 20709376
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "xlarge",
+          "vertical": false,
+          "inputHash": "fnv1a32:02cae4fa",
+          "characters": 1000000,
+          "bytes": 2935466,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 176,
+          "inputMedianMs": 32,
+          "inputP95Ms": 34,
+          "pageMs": 47,
+          "memoryBytes": 15204352
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {}
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "markdown",
+        "size": "xlarge",
+        "vertical": true,
+        "inputHash": "fnv1a32:02cae4fa",
+        "characters": 1000000,
+        "bytes": 2935466,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "xlarge",
+          "vertical": true,
+          "inputHash": "fnv1a32:02cae4fa",
+          "characters": 1000000,
+          "bytes": 2935466,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 77,
+          "inputMedianMs": 31,
+          "inputP95Ms": 51,
+          "memoryBytes": 20709376
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "markdown",
+          "size": "xlarge",
+          "vertical": true,
+          "inputHash": "fnv1a32:02cae4fa",
+          "characters": 1000000,
+          "bytes": 2935466,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 71,
+          "inputMedianMs": 32,
+          "inputP95Ms": 36,
+          "pageMs": 49,
+          "memoryBytes": 15204352
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "small",
+        "vertical": false,
+        "inputHash": "fnv1a32:96ebe7f5",
+        "characters": 3436,
+        "bytes": 10240,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "small",
+          "vertical": false,
+          "inputHash": "fnv1a32:96ebe7f5",
+          "characters": 3436,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 45,
+          "inputMedianMs": 32,
+          "inputP95Ms": 39,
+          "pageMs": 282,
+          "memoryBytes": 1835008
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "small",
+          "vertical": false,
+          "inputHash": "fnv1a32:96ebe7f5",
+          "characters": 3436,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 32,
+          "inputMedianMs": 32,
+          "inputP95Ms": 35,
+          "pageMs": 51,
+          "memoryBytes": 1310720
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {
+        "inputP95": true
+      }
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "small",
+        "vertical": true,
+        "inputHash": "fnv1a32:96ebe7f5",
+        "characters": 3436,
+        "bytes": 10240,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "small",
+          "vertical": true,
+          "inputHash": "fnv1a32:96ebe7f5",
+          "characters": 3436,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 45,
+          "inputMedianMs": 32,
+          "inputP95Ms": 33,
+          "memoryBytes": 1769472
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "small",
+          "vertical": true,
+          "inputHash": "fnv1a32:96ebe7f5",
+          "characters": 3436,
+          "bytes": 10240,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 31,
+          "inputMedianMs": 32,
+          "inputP95Ms": 38,
+          "pageMs": 52,
+          "memoryBytes": 1310720
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "medium",
+        "vertical": false,
+        "inputHash": "fnv1a32:a1482c23",
+        "characters": 34344,
+        "bytes": 102402,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "medium",
+          "vertical": false,
+          "inputHash": "fnv1a32:a1482c23",
+          "characters": 34344,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 64,
+          "inputMedianMs": 32,
+          "inputP95Ms": 35,
+          "pageMs": 265,
+          "memoryBytes": 4063232
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "medium",
+          "vertical": false,
+          "inputHash": "fnv1a32:a1482c23",
+          "characters": 34344,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 31,
+          "inputMedianMs": 32.5,
+          "inputP95Ms": 36,
+          "pageMs": 49,
+          "memoryBytes": 1703936
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {
+        "inputP95": false
+      }
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "medium",
+        "vertical": true,
+        "inputHash": "fnv1a32:a1482c23",
+        "characters": 34344,
+        "bytes": 102402,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "medium",
+          "vertical": true,
+          "inputHash": "fnv1a32:a1482c23",
+          "characters": 34344,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 60,
+          "inputMedianMs": 32,
+          "inputP95Ms": 33,
+          "memoryBytes": 3735552
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "medium",
+          "vertical": true,
+          "inputHash": "fnv1a32:a1482c23",
+          "characters": 34344,
+          "bytes": 102402,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 28,
+          "inputMedianMs": 32,
+          "inputP95Ms": 34,
+          "pageMs": 66,
+          "memoryBytes": 1703936
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "large",
+        "vertical": false,
+        "inputHash": "fnv1a32:f5b946b6",
+        "characters": 352781,
+        "bytes": 1048577,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "large",
+          "vertical": false,
+          "inputHash": "fnv1a32:f5b946b6",
+          "characters": 352781,
+          "bytes": 1048577,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 46,
+          "inputMedianMs": 31.5,
+          "inputP95Ms": 35,
+          "pageMs": 285,
+          "memoryBytes": 7208960
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "large",
+          "vertical": false,
+          "inputHash": "fnv1a32:f5b946b6",
+          "characters": 352781,
+          "bytes": 1048577,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 90,
+          "inputMedianMs": 33,
+          "inputP95Ms": 37,
+          "pageMs": 48,
+          "memoryBytes": 5832704
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {
+        "inputP95": false,
+        "open": false
+      }
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "large",
+        "vertical": true,
+        "inputHash": "fnv1a32:f5b946b6",
+        "characters": 352781,
+        "bytes": 1048577,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "large",
+          "vertical": true,
+          "inputHash": "fnv1a32:f5b946b6",
+          "characters": 352781,
+          "bytes": 1048577,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 50,
+          "inputMedianMs": 32,
+          "inputP95Ms": 41,
+          "memoryBytes": 7208960
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "large",
+          "vertical": true,
+          "inputHash": "fnv1a32:f5b946b6",
+          "characters": 352781,
+          "bytes": 1048577,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 37,
+          "inputMedianMs": 32,
+          "inputP95Ms": 44,
+          "pageMs": 47,
+          "memoryBytes": 5832704
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "xlarge",
+        "vertical": false,
+        "inputHash": "fnv1a32:5d767286",
+        "characters": 1000000,
+        "bytes": 2971706,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "xlarge",
+          "vertical": false,
+          "inputHash": "fnv1a32:5d767286",
+          "characters": 1000000,
+          "bytes": 2971706,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 65,
+          "inputMedianMs": 32,
+          "inputP95Ms": 41,
+          "pageMs": 280,
+          "memoryBytes": 20643840
+        },
+        "reasons": []
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "xlarge",
+          "vertical": false,
+          "inputHash": "fnv1a32:5d767286",
+          "characters": 1000000,
+          "bytes": 2971706,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 179,
+          "inputMedianMs": 32,
+          "inputP95Ms": 37,
+          "pageMs": 48,
+          "memoryBytes": 15269888
+        },
+        "reasons": []
+      },
+      "reasons": [],
+      "status": "measured",
+      "timingChecks": {}
+    },
+    {
+      "conditions": {
+        "commit": "88700f5+implementation",
+        "runner": "local-maintainer-mac",
+        "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+        "webkit": "22625.1.29.11.27",
+        "language": "golem",
+        "size": "xlarge",
+        "vertical": true,
+        "inputHash": "fnv1a32:5d767286",
+        "characters": 1000000,
+        "bytes": 2971706,
+        "viewport": {
+          "width": 800,
+          "height": 600,
+          "scale": 1
+        },
+        "font": {
+          "family": "\"Hiragino Mincho ProN\", serif",
+          "size": 18,
+          "lineHeight": 1.8,
+          "samples": [
+            18,
+            13.284000396728516,
+            10.619999885559082,
+            36.0359992980957
+          ]
+        }
+      },
+      "canvas": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "xlarge",
+          "vertical": true,
+          "inputHash": "fnv1a32:5d767286",
+          "characters": 1000000,
+          "bytes": 2971706,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 98,
+          "inputMedianMs": 32,
+          "inputP95Ms": 37,
+          "memoryBytes": 20643840
+        },
+        "reasons": [
+          "Error: PageDown did not move the editor viewport"
+        ]
+      },
+      "prototype": {
+        "conditions": {
+          "commit": "88700f5+implementation",
+          "runner": "local-maintainer-mac",
+          "platform": "Version 27.0 (Build 26A428) Darwin arm64",
+          "webkit": "22625.1.29.11.27",
+          "language": "golem",
+          "size": "xlarge",
+          "vertical": true,
+          "inputHash": "fnv1a32:5d767286",
+          "characters": 1000000,
+          "bytes": 2971706,
+          "viewport": {
+            "width": 800,
+            "height": 600,
+            "scale": 1
+          },
+          "font": {
+            "family": "\"Hiragino Mincho ProN\", serif",
+            "size": 18,
+            "lineHeight": 1.8,
+            "samples": [
+              18,
+              13.284000396728516,
+              10.619999885559082,
+              36.0359992980957
+            ]
+          }
+        },
+        "metrics": {
+          "openMs": 61,
+          "inputMedianMs": 32,
+          "inputP95Ms": 37,
+          "pageMs": 43,
+          "memoryBytes": 15073280
+        },
+        "reasons": []
+      },
+      "reasons": [
+        "canvas: Error: PageDown did not move the editor viewport",
+        "canvas: no valid pageMs"
+      ],
+      "status": "unjudged"
+    }
+  ],
+  "timingChecksPass": false,
+  "replacementDecision": "unjudged",
+  "replacementReason": "This benchmark does not establish the required editing and scroll invariants of ADR 0194, ADR 0182 and ADR 0183."
+}
