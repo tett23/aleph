@@ -1,6 +1,7 @@
 import { showContextMenu } from "../ui/context-menu.ts";
 import { snapshotCharacterSpans, type GutterSnapshot } from "../difftab/snapshot.ts";
 import { hoverBounds, hoverPosition } from "./diff-hover-placement.ts";
+import type { EditorHover } from "../editor/canvas-trial/hover.ts";
 import { focusHover, HOVER_LABEL, labelHover } from "./hover-focus.ts";
 
 type Rect = { left: number; top: number; right: number; bottom: number };
@@ -302,25 +303,52 @@ export const attachDiffHover = (
 export const attachGutterDiffHover = (
   snapshotAt: (line: number) => GutterSnapshot | null,
   open: (snapshot: GutterSnapshot) => void,
-  suppressOtherHover: () => void,
-  locate: (line: number) => Located | null,
+  hover: EditorHover,
+  locate: (line: number) => DOMRect | null,
 ) => {
-  const hover = createDiffHover(snapshotAt, open, suppressOtherHover, locate);
-  let hovered = -1;
-  // The gutter's pointermove runs before this mousemove, so `hovered` is current.
-  document.addEventListener("mousemove", (e) => {
-    hover.move(e.buttons ? -1 : hovered, { x: e.clientX, y: e.clientY });
-  }, { signal: hover.signal, capture: true });
+  const owner = Symbol();
+  let delay = 0;
+  const leave = () => clearTimeout(delay);
+  const openAt = (line: number) => {
+    const snapshot = snapshotAt(line);
+    if (!snapshot) return false;
+    leave();
+    hover.close();
+    open(snapshot);
+    return true;
+  };
+  const show = (line: number, explicit: boolean, restore?: () => void) => {
+    leave();
+    const snapshot = snapshotAt(line);
+    if (!snapshot || !locate(line) || (!explicit && hover.pinned())) return false;
+    const { hover: content, details } = build(snapshot);
+    const body = document.createDocumentFragment();
+    body.append(...content.childNodes);
+    details.onclick = () => { hover.close(); open(snapshot); };
+    return !!hover.open({
+      owner, label: HOVER_LABEL.change, className: "canvas-change-hover", anchor: () => locate(line),
+      content: body, explicit, restore,
+    });
+  };
   return {
-    enter(line: number) { hovered = line; },
-    leave(line: number) { if (hovered === line) hovered = -1; },
-    press: hover.press,
-    menu: hover.menu,
-    showFocused: hover.showFocused,
-    openAt: hover.openAt,
-    moved: hover.moved,
-    close: hover.close,
-    destroy: hover.destroy,
+    enter(line: number) {
+      leave();
+      if (hover.pinned()) return;
+      const generation = hover.generation();
+      delay = window.setTimeout(() => { if (generation === hover.generation()) show(line, false); }, 300);
+    },
+    leave,
+    press: openAt,
+    openAt,
+    menu(event: MouseEvent, element: HTMLElement, line: number) {
+      if (!snapshotAt(line)) return;
+      showContextMenu(event, element, [
+        { label: "変更内容を表示", run: () => show(line, true) },
+        { label: "差分タブで開く", run: () => { openAt(line); } },
+      ]);
+    },
+    showFocused: (line: number, restore: () => void) => show(line, true, restore),
+    close() { leave(); hover.dismiss(owner, true); },
   };
 };
 

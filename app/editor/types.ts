@@ -87,7 +87,7 @@ export type Editor = {
   setInvisibles: (on: boolean) => void;
   /** Refreshes the gutter comparison; forget it immediately when the sheet path changes. */
   refreshMarks: (reset?: boolean, forget?: boolean) => void;
-  closeDiffHover?: () => void;
+  closeHovers?: () => void;
   /** After the screen reader setting changed (the Canvas editor's textarea, docs/adr/0197). */
   setScreenReader?: (on: boolean) => void;
   setVertical: (on: boolean) => void;

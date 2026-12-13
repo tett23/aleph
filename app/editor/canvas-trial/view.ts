@@ -1,4 +1,4 @@
-import { popup } from "../../ed/panels.ts";
+import { createEditorHover, type EditorHover } from "./hover.ts";
 import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
 import { isPostCompositionInput, nativeLineEdit } from "./composition-context.ts";
@@ -6,7 +6,7 @@ import {
   baselineShift, clipPathOf, compositionBox, compositionLook, inlineComposition, markedText, mirrorFor, rowPlacement, selectionFromMirror,
   type GlyphLook, type Mirror, type MirrorState,
 } from "./mirror.ts";
-import { HOVER_LABEL, labelHover } from "../../ed/hover-focus.ts";
+import { HOVER_LABEL } from "../../ed/hover-focus.ts";
 import { descriptionChanged } from "../../ed/a11y.ts";
 import { arrowMove, wordMove } from "./navigation.ts";
 import { createMetaPointer } from "./meta-pointer.ts";
@@ -88,6 +88,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   callbacks: {
     onChange(text: string): void;
     onContextMenu(snapshot: ContextSelection): void;
+    hover?: EditorHover;
     onHover(text: string, at: number): Promise<string | null>;
     onFocus(): void;
     onCaret(offset: number): void;
@@ -770,42 +771,38 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   }, { signal });
   input.addEventListener("blur", () => { callbacks.onBlur?.(); schedulePaint(); }, { signal });
 
-  let hover: HTMLElement | undefined;
+  const hover = callbacks.hover ?? createEditorHover(scrolled.target, signal, container);
+  const hoverOwner = Symbol();
   let hoverTimer = 0;
   let hoverRequest = 0;
-  const hideHover = () => {
+  const cancelHover = () => {
     hoverRequest++;
     clearTimeout(hoverTimer);
-    hover?.remove();
-    hover = undefined;
+  };
+  const hideHover = () => {
+    cancelHover();
+    hover.dismiss(hoverOwner);
   };
   canvas.addEventListener("pointermove", event => {
-    hideHover();
-    if (event.buttons || state.composing) return;
+    cancelHover();
+    if (event.buttons || state.composing || hover.pinned() || hover.active(hoverOwner)) return;
     const request = hoverRequest;
+    const generation = hover.generation();
     hoverTimer = window.setTimeout(async () => {
       const { x, y, offset } = screenPosition(event);
       const point = pointAt(offset);
       if (!point || Math.hypot(x - point.x, y - point.y) > 32 || state.composing) return;
       const revision = state.revision;
       const description = await callbacks.onHover(state.text, offset).catch(() => null);
-      if (!description || request !== hoverRequest || state.revision !== revision || state.composing) return;
-      const bounds = canvas.getBoundingClientRect();
-      const port = view();
-      const caret = new DOMRect(bounds.left + point.x - port.x, bounds.top + point.y - port.y, 1, 1);
-      hover = popup("ed-hover", caret, frame.vertical, `<div class="hover">${esc(description)}</div>`);
-      // a dialog for the screen reader; opened by the pointer, it leaves the focus in the text (docs/adr/0197 I13)
-      labelHover(hover, HOVER_LABEL.lsp);
+      if (!description || request !== hoverRequest || generation !== hover.generation() ||
+          state.revision !== revision || state.composing) return;
+      hover.open({
+        owner: hoverOwner, label: HOVER_LABEL.lsp, anchor: () => rectAt(offset),
+        vertical: frame.vertical, content: `<div class="hover">${esc(description)}</div>`,
+      });
     }, 350);
   }, { signal });
-  // Escape closes it too (docs/adr/0197).
-  document.addEventListener("keydown", event => {
-    if (!hover || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
-    hideHover();
-    event.preventDefault();
-    event.stopImmediatePropagation();
-  }, { signal, capture: true });
-  canvas.addEventListener("pointerleave", hideHover, { signal });
+  canvas.addEventListener("pointerleave", cancelHover, { signal });
   signal.addEventListener("abort", hideHover, { once: true });
   // a ⌘-press taken by the hook starts no selection, nor does the click after it (docs/adr/0231 I3)
   const metaPointer = createMetaPointer(() => callbacks.onMetaPointerDown ?? null);
@@ -1054,6 +1051,17 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     scroller.scrollLeft = first.width;
     paint();
   }
+  function rectAt(offset: number): DOMRect | null {
+    const point = pointAt(offset);
+    if (!point) return null;
+    const bounds = canvas.getBoundingClientRect();
+    const port = view();
+    const step = typography.lineStep;
+    const x = bounds.left + point.x - port.x;
+    const y = bounds.top + point.y - port.y;
+    return state.vertical ? new DOMRect(x - step / 2, y, step, 1) : new DOMRect(x, y - step / 2, 1, step);
+  }
+
   return {
     ready: () => frame, text: () => state.text, revision: () => state.revision,
     selection: () => ({ ...state.selection }), composing: () => state.composing, select, focus, hitTest, pointAt, setVertical, command,
@@ -1068,17 +1076,13 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       const point = pointAt(offset);
       if (point) revealPoint(point, true);
     },
-    /** The caret's place on the screen, one line high, for a popup opened from the keyboard (docs/adr/0197); null when it is not drawn. */
+    rectAt,
+    /** The caret's place on the screen, one line high, for a popup opened from the keyboard (docs/adr/0197). */
     caretRect(): DOMRect | null {
       const point = pointAt(state.selection.head);
       if (!point) return null;
       revealPoint(point);
-      const bounds = canvas.getBoundingClientRect();
-      const port = view();
-      const step = typography.lineStep;
-      const x = bounds.left + point.x - port.x;
-      const y = bounds.top + point.y - port.y;
-      return state.vertical ? new DOMRect(x - step / 2, y, step, 1) : new DOMRect(x, y - step / 2, 1, step);
+      return rectAt(state.selection.head);
     },
     /** Writes the textarea again after the screen reader setting changed (docs/adr/0197). */
     refreshScreenReader() {
