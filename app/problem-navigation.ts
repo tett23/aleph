@@ -14,8 +14,10 @@ export const problemLocation = (problem: Problem): { file: string; at?: At } | n
 export async function openProblem(ctx: Ctx, location: NonNullable<ReturnType<typeof problemLocation>>) {
   const { file, at } = location;
   await ctx.open([file], at);
+  // The store can draw the status before the panes consume the destination.
+  if (at) ctx.refresh(["status"]);
   // Reopening an already active file without coordinates does not move its caret.
-  if (!at && shownDoc(ctx.store.get())?.path === file) ctx.editors.get(file)?.focus();
+  else if (shownDoc(ctx.store.get())?.path === file) ctx.editors.get(file)?.focus();
 }
 
 /** An emulated browser has no native mouse setting. */
