@@ -1,6 +1,8 @@
 // Small DOM helpers: toast, ask (Tauri's WebView has no window.prompt), confirm and menu.
 import { esc } from "../esc.ts";
 import { h } from "../icons.ts";
+import { openDrillMenu, type DrillMenuOptions } from "./drill-menu.ts";
+import type { DrillItem } from "./drill-menu-model.ts";
 import { menuBounds, menuPosition } from "./menu-position.ts";
 import { notify } from "./notices.ts";
 import { swallowLatePress } from "./press.ts";
@@ -44,7 +46,7 @@ export const confirmDialog = (title: string, ok = "OK"): Promise<boolean> =>
     document.body.append(dim);
   });
 
-export type MenuItem = { label: string; icon?: string; hint?: string; disabled?: boolean; run: () => void } | "-";
+export type MenuItem = { id?: string; label: string; icon?: string; hint?: string; disabled?: boolean; run: () => void } | "-";
 
 /**
  * Calls `f` for a primary-button press on `el`. Taken at mouseup: under the overlay
@@ -59,6 +61,13 @@ export const onPress = (el: HTMLElement, f: (e: MouseEvent) => void) =>
 let closeMenu: (() => void) | undefined;
 
 export const dismissMenu = () => closeMenu?.();
+
+export const drillMenu = (anchor: HTMLElement, items: DrillItem[], point: { x: number; y: number } | true, options: DrillMenuOptions) => {
+  closeMenu?.();
+  const session = openDrillMenu(anchor, items, point, options, () => { closeMenu = undefined; });
+  if (session.open()) closeMenu = session.close;
+  return session;
+};
 
 export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: number; y: number } | true) => {
   closeMenu?.();

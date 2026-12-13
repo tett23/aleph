@@ -112,6 +112,9 @@ input.field:focus, textarea.field:focus { border-color: var(--text-2); }
 .menu span, .menu kbd { min-width: 0; overflow-wrap: anywhere; }
 .menu div:not([aria-disabled]):hover, .menu [role="menuitem"]:focus-visible { background: var(--sel); }
 .menu div[aria-disabled="true"] { color: var(--faint); }
+.menu.drill-menu { width: 260px; overflow: auto; }
+.drill-menu > .drill-back { position: sticky; top: 0; background: var(--bg); z-index: 1; }
+.drill-menu .drill-arrow, .drill-menu .drill-heading { margin-left: auto; }
 .menu hr { border: none; border-top: 1px solid var(--border); margin: 4px 5px; }
 .acts { display: flex; gap: 2px; padding: 0 8px 6px; }
 .acts .sp { flex: 1; }
@@ -767,6 +770,7 @@ body.tree-dragging, body.tree-dragging * { user-select: none; -webkit-user-selec
 .tmrow .grip { color: var(--faint); display: inline-grid; }
 .tmrow.sep .line { flex: 1; height: 1px; background: var(--border); margin-right: 8px; }
 .tmrow.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tmrow.tm-drop-target, [data-tm-parent].tm-drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
 .tmrows.drop-end { box-shadow: 0 2px 0 var(--accent); }
 .tmpick { margin-bottom: 6px; }
 .tmpick .field { width: 100%; box-sizing: border-box; }
