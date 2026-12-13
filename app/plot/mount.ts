@@ -9,23 +9,50 @@ import type { Ctx } from "../ctx.ts";
 import { stubEditor } from "../editor/stub.ts";
 import { dirname } from "../path.ts";
 import { applyTheme, mountAppearance } from "../theme.ts";
+import { notifyError } from "../ui/notices.ts";
 import { treeReloaded } from "../ui/tree.ts";
 import { setUiState, windowUiState } from "../uistate.ts";
 import { createPlotGate, plotTarget } from "./availability.ts";
-import { parsePlot, type PlotRow } from "./data.ts";
+import { parsePlot, targetRow, type PlotNumber, type PlotRow } from "./data.ts";
 import { mountPlot, type PlotView } from "./view.ts";
 import { joinTabWindow } from "../tab-window.ts";
 
-const cache = new Map<string, PlotRow[]>();
+type LoadedPlot = { rows: PlotRow[]; targets: Record<string, PlotNumber> };
+type PlotRead = { ready?: LoadedPlot; reading: Promise<LoadedPlot> };
+const cache = new Map<string, PlotRead>();
 
-/** A project's plot rows, read once until the plot is saved. */
+/** A project's plot rows and Rust-calculated goals, read once until the plot is saved. */
 export const plotRows = async (project: string): Promise<PlotRow[]> => {
-  if (!cache.has(project)) cache.set(project, parsePlot(await api.readText(`${project}/plot.csv`).catch(() => "")).rows);
-  return cache.get(project)!;
+  let current = cache.get(project);
+  if (!current) {
+    const reading = async (): Promise<LoadedPlot> => {
+      const rows = parsePlot(await api.readText(`${project}/plot.csv`).catch(() => "")).rows;
+      const targets = !rows.length ? {} : await api.plotTargets(rows.map(targetRow)).catch(error => {
+        notifyError(String(error));
+        return {};
+      });
+      return { rows, targets };
+    };
+    const entry: PlotRead = { reading: reading().then(result => {
+      entry.ready = result;
+      return result;
+    }) };
+    cache.set(project, entry);
+    current = entry;
+  }
+  const result = await current.reading;
+  const latest = cache.get(project);
+  return latest && latest !== current ? plotRows(project) : result.rows;
 };
 
-/** Plot rows already read, without waiting (null when not read yet). */
-export const plotRowsNow = (project: string) => cache.get(project) ?? null;
+/** Undefined while the plot is loading; null if the file has no planned characters. */
+export const plotTargetNow = (project: string, path: string): number | null | undefined => {
+  const plot = cache.get(project)?.ready;
+  if (!plot) return undefined;
+  if (!path.startsWith(project + "/")) return null;
+  const file = path.slice(project.length + 1);
+  return Object.hasOwn(plot.targets, file) ? Number(plot.targets[file]) : null;
+};
 
 export const mountPlotFeature = (ctx: Ctx) => {
   // whether the plot can be opened (docs/adr/0098): checked when the target project changes and
@@ -89,8 +116,8 @@ export const mountPlotFeature = (ctx: Ctx) => {
     const projects = ctx.projects.filter((project) => project === from || project.startsWith(`${from}/`));
     for (const project of projects) {
       const target = to + project.slice(from.length);
-      const rows = cache.get(project);
-      if (rows) cache.set(target, rows);
+      const cached = cache.get(project);
+      if (cached?.ready) cache.set(target, cached);
       cache.delete(project);
       for (const active of views) if (active.project === project) {
         active.project = target;

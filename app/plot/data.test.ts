@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columnWidths, PLOT_COLUMNS, calendarOf, insertRow, linesCell, moveRow, namesCell, newRow, parsePlot, stackLanes, targetFor, writePlot, type PlotRow } from "./data.ts";
+import { columnWidths, PLOT_COLUMNS, calendarOf, insertRow, linesCell, moveRow, namesCell, newRow, parsePlot, stackLanes, targetRow, writePlot, type PlotRow } from "./data.ts";
 
 const CSV = "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,天気\n" +
   '霧笛,chapters/01.gm,本筋,私,私、父,岬,"父が油を量る;母の不在",霧笛の回数,900,,,冬のはじめ,冬至,霧\n' +
@@ -73,12 +73,6 @@ test("moving a row before another index, and inserting", () => {
   assert.deepEqual(insertRow(xs, 9, "x"), ["a", "b", "c", "d", "x"]);
 });
 
-test("the planned characters of a sheet: the sum of its rows' targets", () => {
-  const p = parsePlot(CSV);
-  assert.equal(targetFor(p.rows, "/w/p", "/w/p/chapters/01.gm"), 1300);
-  assert.equal(targetFor(p.rows, "/w/p", "/w/p/chapters/02.gm"), null);
-});
-
 test("cells beyond the header are dropped, and the table reads back the same", async () => {
   const p = parsePlot("scene,start\n霧笛,冬,余り,もう一つ\n");
   assert.equal(p.rows[0].scene, "霧笛");
@@ -115,4 +109,12 @@ test("each column has a width; the memo and the fragments are the widest", () =>
   assert.ok(at("memo") > Math.max(...others));
   assert.ok(at("fragments") >= at("memo"));
   assert.ok(w.every((x) => x >= 80));
+});
+
+test("ADR 0116 I2: planned-count IPC inputs preserve Number conversion and turn non-finite values into null", () => {
+  const numbers = [" 900 ", "0x10", "0o10", "0b11", ".5e1", "0x2000000000000100", "9007199254740993",
+    " ", "-12", "NaN", "inf", "Infinity", "-Infinity", "1e999"];
+  assert.deepEqual(numbers.map(target => targetRow({ file: " chapters/01.gm\uFEFF", target })), [
+    900, 16, 8, 3, 5, 2 ** 61, 2 ** 53, 0, -12, null, null, null, null, null,
+  ].map(target => ({ file: "chapters/01.gm", target })));
 });

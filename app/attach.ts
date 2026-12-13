@@ -9,8 +9,8 @@ import { forgetManifest, loadManifest, separatorOf } from "./separator.ts";
 import { addKeyword, collectKeywords, removeKeyword, suggest } from "./keywords.ts";
 import { goalOf, metaFor, parseMeta, renameKey, writeMeta, type Meta } from "./notes.ts";
 import { dirname, rel } from "./path.ts";
-import { linesCell, namesCell, rowsFor, targetFor } from "./plot/data.ts";
-import { plotRows, plotRowsNow } from "./plot/mount.ts";
+import { linesCell, namesCell, rowsFor } from "./plot/data.ts";
+import { plotRows, plotTargetNow } from "./plot/mount.ts";
 import { editingWorkspaces, allDocs, shownDoc } from "./store.ts";
 import { item } from "./ui/settings.ts";
 import { kindOf, projectOf, workspaceOf } from "./workspace.ts";
@@ -145,9 +145,9 @@ const goalFor = (ctx: Ctx, path: string) => {
   const m = root ? metas.get(root) : undefined;
   if (root && !metas.has(root)) void loadMeta(root).then(() => ctx.refresh(["sidebar"]));
   const project = projectOf(path, ctx.projects);
-  const rows = project ? plotRowsNow(project) : null;
-  if (project && !rows) void plotRows(project).then(() => ctx.refresh(["sidebar"]));
-  return goalOf(m && root ? metaFor(m, rel(root, path)).goal : undefined, project && rows ? targetFor(rows, project, path) : null);
+  const target = project ? plotTargetNow(project, path) : null;
+  if (project && target === undefined) void plotRows(project).then(() => ctx.refresh(["sidebar"]));
+  return goalOf(m && root ? metaFor(m, rel(root, path)).goal : undefined, target ?? null);
 };
 
 // ---- the panels ----
@@ -167,7 +167,7 @@ const drawAttach = async (el: HTMLElement, ctx: Ctx) => {
   const m = metaFor(meta, key);
   const rows = d.project ? rowsFor(await plotRows(d.project), d.project, d.path) : [];
   const st = count(ctx, d.kind, d.project, d.path, d.text);
-  const g = goalOf(m.goal, d.project ? targetFor(rows, d.project, d.path) : null);
+  const g = goalOf(m.goal, d.project ? plotTargetNow(d.project, d.path) ?? null : null);
   const kws = [
     ...rows.flatMap((r) => namesCell(r.pov).map((v) => [`視点：${v}`, KW_PERSON])),
     ...rows.flatMap((r) => namesCell(r.characters).map((v) => [v, KW_PERSON])),
