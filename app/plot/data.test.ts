@@ -1,3 +1,4 @@
+import { loadTestDelimitedCodec } from "../test-delimited-codec.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { columnWidths, PLOT_COLUMNS, insertRow, linesCell, moveRow, namesCell, parsePlot, targetRow, writePlot } from "./data.ts";
@@ -6,6 +7,8 @@ const CSV = "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fr
   '霧笛,chapters/01.gm,本筋,私,私、父,岬,"父が油を量る;母の不在",霧笛の回数,900,,,冬のはじめ,冬至,霧\n' +
   "\n" +
   "帳面,chapters/01.gm,本筋,私,私,台所,油が減る,,400,,,冬至,,\n";
+
+await loadTestDelimitedCodec();
 
 test("reading: the fixed columns, the added ones after them, empty lines skipped", () => {
   const p = parsePlot(CSV);

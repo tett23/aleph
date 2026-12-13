@@ -51,7 +51,8 @@ import { canvasSaveHandlers } from "./save-handlers.ts";
 import { pasteImage } from "../../pasteimagemount.ts";
 import { compositionWaits, insertOnce, type PasteTarget } from "./paste-image.ts";
 import { canvasEditorMarkup, loadCore, mountCanvasEditor, type ContextSelection, type Typography } from "./view.ts";
-const [engineUrl] = Object.values(import.meta.glob<string>("./engine.wasm", { eager: true, query: "?url", import: "default" }));
+import { canvasEngineBytes } from "./engine-binary.ts";
+export { canvasEngineAvailable } from "./engine-binary.ts";
 import "./trial.css";
 
 /** The completion's commands, which the Canvas editor runs itself (docs/adr/0236). */
@@ -59,18 +60,8 @@ const COMPLETION_COMMANDS = ["editor.complete", "editor.dismissCompletion"];
 
 let codeBlockFontLoad: Promise<boolean> | null = null;
 
-export const canvasEngineAvailable = Boolean(engineUrl);
 /** The note in place of a text sheet when the build has no Canvas engine (docs/adr/0236). */
 export const ENGINE_MISSING = "Canvas エディタのエンジンがビルドに入っていません";
-
-const bytes = () => {
-  if (!engineUrl) return Promise.reject(new Error("Run sh scripts/build-canvas.sh to build the Wasm engine"));
-  return fetch(engineUrl).then(response => {
-    if (!response.ok) throw new Error("Wasm HTTP " + response.status);
-    return response.arrayBuffer();
-  });
-};
-let wasmBytes: Promise<ArrayBuffer> | undefined;
 
 const rubyExamples = new Map([
   ["雨", "[ruby あめ: 雨]"],
@@ -823,8 +814,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     return { color, font };
   }
 
-  wasmBytes ??= bytes();
-  void wasmBytes.then(binary => loadCore(new Uint8Array(binary))).then(core => {
+  void canvasEngineBytes().then(loadCore).then(core => {
     if (signal.aborted) return;
     root.classList.toggle("vertical", vertical);
     mounted = mountCanvasEditor(root, core, text, typography(), { vertical, composition, invisibles, outer }, {

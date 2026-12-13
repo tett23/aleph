@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "sh scripts/build-canvas.sh && vite",
     "build": "sh scripts/build-canvas.sh && tsc --noEmit && vite build",
+    "pretest": "sh scripts/build-canvas.sh",
     "test": "node --test $(find app scripts bench -name '*.test.ts' | sort)",
     "tauri": "tauri",
     "qa:fonts": "node scripts/run-font-acceptance.mjs"

@@ -1,38 +1,26 @@
-// CSV (RFC 4180 quoting) and TSV, read and written (docs/adr/0013).
+// Shared synchronous adapter for the Rust CSV and TSV codec (docs/adr/0264).
+import { loadCore } from "./editor/canvas-trial/core.ts";
 
-export const parseDelimited = (text: string, sep: "," | "\t"): string[][] => {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) {
-      if (c === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (c === '"') q = false;
-      else cell += c;
-    } else if (c === '"' && cell === "" && sep === ",") q = true;
-    else if (c === sep) {
-      row.push(cell);
-      cell = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-    } else cell += c;
-  }
-  if (cell !== "" || row.length) {
-    row.push(cell);
-    rows.push(row);
-  }
-  return rows;
+type Separator = "," | "\t";
+type Core = Awaited<ReturnType<typeof loadCore>>;
+let codec: Core | undefined;
+let initializing: Promise<void> | undefined;
+
+export const DELIMITED_UNAVAILABLE = "CSV・TSV の変換を読み込めませんでした";
+
+/** Start an independent codec instance before opening a table in this window. */
+export const initializeDelimitedCodec = (bytes: () => Promise<ArrayBuffer>): Promise<void> =>
+  initializing ??= bytes().then(loadCore).then(core => { codec = core; });
+
+export const delimitedCodecReady = (): boolean => codec !== undefined;
+
+const currentCodec = (): Core => {
+  if (!codec) throw new Error(DELIMITED_UNAVAILABLE);
+  return codec;
 };
 
-const quote = (c: string, sep: "," | "\t") =>
-  sep === "\t" ? c.replace(/[\t\n\r]/g, " ") : /[",\n\r]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c;
+export const parseDelimited = (text: string, separator: Separator): string[][] =>
+  currentCodec().request("parse_delimited", { text, separator });
 
-export const writeDelimited = (rows: string[][], sep: "," | "\t"): string => rows.map((r) => r.map((c) => quote(c, sep)).join(sep)).join("\n") + "\n";
+export const writeDelimited = (rows: string[][], separator: Separator): string =>
+  currentCodec().request("write_delimited", { rows, separator });

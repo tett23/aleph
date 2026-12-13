@@ -1,3 +1,5 @@
+import { loadCore } from "./core.ts";
+export { loadCore } from "./core.ts";
 import { createEditorHover, type EditorHover } from "./hover.ts";
 import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
@@ -49,39 +51,12 @@ export type Typography = { fontSize: number; lineStep: number; chars: number; fa
 export type ContextSelection = State & { at: number; x: number; y: number };
 export type HostEdit = { from: number; to: number; insert: string };
 
-type CoreExports = WebAssembly.Exports & {
-  memory: WebAssembly.Memory;
-  request_buffer(length: number): number;
-  response_buffer(): number;
-  dispatch(): number;
-  hit_test(x: number, y: number, w: number): number;
-};
-
 /** The editor's elements. The textarea lives in the scrolled content so WebKit never scrolls the editor's ancestors for it (docs/adr/0183). */
 export const canvasEditorMarkup = '<div class="scroller"><div class="spacer"><textarea aria-label="本文" autocomplete="off" spellcheck="false"></textarea></div>'
   + '<canvas aria-hidden="true"></canvas></div><div class="canvas-decorations"></div>';
 
 /** Numbers the editors' line mark descriptions so that each has its own id (docs/adr/0197). */
 let descriptions = 0;
-
-export async function loadCore(bytes: Uint8Array<ArrayBuffer>) {
-  const { instance } = await WebAssembly.instantiate(bytes);
-  const core = instance.exports as CoreExports;
-  const encoder = new TextEncoder();
-  const decoder = new TextDecoder();
-
-  function request<T>(op: string, fields: Record<string, unknown> = {}): T {
-    const data = encoder.encode(JSON.stringify({ op, ...fields }));
-    const address = core.request_buffer(data.byteLength);
-    new Uint8Array(core.memory.buffer, address, data.byteLength).set(data);
-    const size = core.dispatch();
-    const response = decoder.decode(new Uint8Array(core.memory.buffer, core.response_buffer(), size));
-    const value = JSON.parse(response);
-    if (value?.error) throw new Error(value.error);
-    return value as T;
-  }
-  return { request, hitTest: core.hit_test };
-}
 
 export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnType<typeof loadCore>>, initial: string, typography: Typography,
   initialView: { vertical: boolean; composition?: Composition; invisibles?: boolean; outer?: HTMLElement },
