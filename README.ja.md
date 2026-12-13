@@ -289,6 +289,19 @@ git config core.hooksPath .githooks
 
 `npm run dev` と `npm run build` は、先に `sh scripts/build-canvas.sh` で Canvas のエンジンの Wasm を作るので、どのビルドにもエディタが入ります。
 
+### macOS でフォントライブラリを受けいれ試験する
+
+リポジトリのルートで、検証用ライブラリと、絵文字のプレビュー、フォントの合成、`font batch inspect` に対応した ktav を指定して、フォント検証タブを開きます。
+ライブラリのカタログには、合成できる単色の絵文字書体と、グリフ ID が分かっている管理済み書体を用意します。
+
+```sh
+npm run qa:fonts -- /path/to/test-library /path/to/ktav
+```
+
+ランチャはカタログを一時ライブラリにコピーし、その実行用に Aleph のプロファイルを新しく作ります。
+両方のパスを表示するので、合成結果を確認し、後でプロファイルとライブラリを削除できます。
+[ADR 0270](docs/adr/0270-isolate-the-font-library-acceptance-fixture.md)
+
 ## ライセンス
 
 [MIT](LICENSE)

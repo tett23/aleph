@@ -275,6 +275,22 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made.
 `npm run dev` and `npm run build` build the Canvas engine's Wasm first with
 `sh scripts/build-canvas.sh`, so every build carries the editor.
 
+### Font library acceptance on macOS
+
+Run the font acceptance tab from the repository root with a test library and a
+ktav build that supports emoji preview, font composition, and `font batch inspect`.
+The library catalog must contain a compatible monochrome emoji face and a
+managed face with a known glyph ID.
+
+```sh
+npm run qa:fonts -- /path/to/test-library /path/to/ktav
+```
+
+The launcher copies the catalog into a temporary library and creates a new Aleph
+profile for the run. It prints both paths so you can inspect composition output
+and remove the profile and library after the test.
+[ADR 0270](docs/adr/0270-isolate-the-font-library-acceptance-fixture.md)
+
 ## License
 
 [MIT](LICENSE)
