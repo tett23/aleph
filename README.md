@@ -116,6 +116,8 @@ The file tree shows each project’s `build/` folder with every file in it, so o
 
 Run “見た目の回帰” (Visual regression) from the command palette to open a local Golem `visual-diff` folder or compare two PDFs with shem. Switch between side-by-side, overlay, and difference views. Zoom and scroll together to examine the same point in both pages. [ADR 0253](docs/adr/0253-visual-regression-viewer.md)
 
+A Golem report keeps the CI verdict when a page image is missing and marks the image comparison as incomplete. Fields the report did not record are labeled “記録なし” (not recorded). When you compare two PDFs directly, Aleph shows the shem version, rendering conditions, and both PDFs’ SHA-256 hashes for that comparison. [ADR 0261](docs/adr/0261-distinguish-visual-report-metadata-from-pdf-comparisons.md)
+
 Press the error, warning or other count beside the “問題” (Problems) tab in the bottom panel to show only diagnostics of that severity; press the same count again to show them all.
 Click a diagnostic row once in Problems to open its location in the editor. You can also focus the row’s Open button with Tab and press Enter. Drag or double-click the diagnostic text to select it for copying. [ADR 0239](docs/adr/0239-open-editor-locations-from-problem-rows.md)
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changePage, imageExtent, initialView, regionPosition, type Comparison } from "./visual-regression.ts";
+import { changePage, imageExtent, initialView, matches, regionPosition, type Comparison } from "./visual-regression.ts";
 
 const artifact: Comparison = {
   reportedPageCount: 2, id: 1,
@@ -9,7 +9,7 @@ const artifact: Comparison = {
   afterName: "比較先",
   beforeHash: null,
   afterHash: null,
-  condition: { shemVersion: null, pageBox: "media", dpi: 150, comparisonDpi: 72, color: "RGB" },
+  condition: { shemVersion: null, pageBox: null, dpi: null, comparisonDpi: null, color: null },
   note: null,
   pages: [
     { input: "book", page: 2, verdict: "changed", ciVerdict: "changed", beforeHash: null, afterHash: "a".repeat(64),
@@ -35,4 +35,15 @@ test("ADR 0253 A1: adr0253_a1_navigate reaches the changed point without scaling
   assert.deepEqual(regionPosition(changed, 3), [36, 72]);
   assert.equal(changePage(artifact, 0, 1, "all"), 1);
   assert.equal(changePage(artifact, 0, 1, "changed"), 0);
+});
+
+test("ADR 0261 I2: a changed CI page stays selectable when its matching images are missing", () => {
+  const onlyAfter = { ...artifact.pages[0], page: 3, before: null, diff: null, verdict: "uncompared" as const };
+  const report = { ...artifact, pages: [artifact.pages[1], onlyAfter] };
+  assert.equal(initialView(report).index, 1);
+  assert.equal(changePage(report, 0, 1, "changed"), 1);
+  assert.equal(changePage(report, 0, 1, "uncompared"), 1);
+  const oneSidedAddition = { ...artifact.pages[1], after: artifact.pages[0].after };
+  assert.equal(matches(oneSidedAddition, "added"), true);
+  assert.equal(matches(oneSidedAddition, "uncompared"), true);
 });
