@@ -12,7 +12,7 @@ import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
 import { basename, dirname, stem } from "../path.ts";
 import { manifestChapters } from "../manifest.ts";
-import { previewKey, type PreviewTarget } from "./update.ts";
+import { plainFocus, previewKey, type PreviewTarget } from "./update.ts";
 import { allDocs, shown, shownDoc, type Doc, type PreviewMode, type State } from "../store.ts";
 import { previewLabel, previewsFor, verticalOn } from "../toolbar.ts";
 import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
@@ -31,6 +31,7 @@ import {
   renderHint,
   renderImage,
   markdownHook,
+  markdownPreviewHtml,
   prepareMarkdown,
   preparePages,
   preparePlain,
@@ -59,7 +60,7 @@ const htmlBuilds = new Map<string, HtmlBuild>();
 /** The pages of a project: PNG files drawn by shem from the PDF golem built. */
 export type Pages = { pdf: string; pngs: string[]; dpi: number; ok: boolean; log: string };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
-export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; error?: string };
+export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
 export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string };
 const pages = new Map<string, PagesNotice>();
 const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; slot: number; target: PreviewTarget }>();
@@ -265,6 +266,7 @@ let zoom = loadZoom();
 type TabPreview = {
   stopCopy: () => void;
   revision: string;
+  focusPath: string | null;
   updates: ReturnType<typeof previewPane>;
   controls: (() => void) | null;
   error: string;
@@ -275,7 +277,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
   const existing = tabs.get(body);
   if (existing) return existing;
   const tab: TabPreview = {
-    revision: "", controls: null, error: "", errorFrame: null, stopCopy: bindPreviewCopy(head, body),
+    revision: "", focusPath: null, controls: null, error: "", errorFrame: null, stopCopy: bindPreviewCopy(head, body),
     updates: previewPane(body, (error, empty) => {
       tab.error = String(error);
       if (empty) {
@@ -319,7 +321,7 @@ const modeClick = (ctx: Ctx, e: MouseEvent) => {
 
 const plainTarget = (s: State, docs: Doc[], doc: Doc | null): PreviewTarget => ({
   workspace: doc?.workspace || s.workspace || "", project: doc?.project ?? "",
-  paths: docs.map((d) => d.path), mode: "plain", vertical: verticalShown(s),
+  paths: docs.map((d) => d.path), mode: "plain", vertical: verticalShown(s), focusPath: doc?.path ?? null,
 });
 
 const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
@@ -392,7 +394,12 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
 type PreviewLoad = Parameters<ReturnType<typeof previewPane>["request"]>[2];
 const updateTab = (tab: TabPreview, target: PreviewTarget, content: string, load: PreviewLoad | undefined, head: HTMLElement) => {
   const revision = JSON.stringify([previewKey(target), content]);
-  if (revision === tab.revision) return;
+  const focusPath = plainFocus(target);
+  const sameContent = revision === tab.revision;
+  if (sameContent && focusPath === tab.focusPath) return;
+  tab.focusPath = focusPath;
+  const generation = nextGeneration();
+  if (sameContent && load && tab.updates.followDisplayed(target, generation)) return;
   tab.errorFrame?.();
   tab.errorFrame = null;
   tab.revision = revision;
@@ -400,12 +407,11 @@ const updateTab = (tab: TabPreview, target: PreviewTarget, content: string, load
   const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
   status.classList.remove("ng");
   status.textContent = load ? "" : "組んでいます…";
-  const generation = nextGeneration();
   if (load) void tab.updates.request(target, generation, load);
   else tab.updates.select(target, generation);
 };
 
-const sectionsOf = (docs: Doc[]) => docs.map((x) => ({ title: stem(x.path), html: html.get(x.path) ?? plainHtml(x.saved) }));
+const sectionsOf = (docs: Doc[]) => docs.map((x) => ({ path: x.path, title: stem(x.path), html: html.get(x.path) ?? plainHtml(x.saved) }));
 
 const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: State, tab: TabPreview) => {
   const project = doc.project!;
@@ -475,19 +481,38 @@ const watchWidth = (ctx: Ctx, body: HTMLElement, project: string) => {
 // ---- other windows ----
 
 let plainRevision = "";
+let plainGeneration = 0;
 const sendPlain = async (ctx: Ctx, force = false) => {
   const s = ctx.store.get();
-  const docs = chaptersShown(s);
   const focused = shownDoc(s);
+  const markdown = focused?.kind === "md" ? focused : null;
+  const docs = markdown ? [markdown] : chaptersShown(s);
   const target = plainTarget(s, docs, focused);
-  const build = htmlBuilds.get(target.project);
+  const build = focused?.kind === "gm" ? htmlBuilds.get(target.project) : undefined;
   const notice: Omit<PlainNotice, "generation"> = { target };
   if (build?.error && !build.busy) notice.error = build.error;
-  else if (!build?.busy) notice.sections = sectionsOf(docs);
-  const revision = JSON.stringify(notice);
+  else if (!markdown && !build?.busy) notice.sections = sectionsOf(docs);
+  const revision = JSON.stringify([notice, markdown?.text, markdown ? markdownHook.version : null]);
   if (!force && revision === plainRevision) return;
   plainRevision = revision;
-  await emit("aleph:plain", { ...notice, generation: nextGeneration() } satisfies PlainNotice).catch(() => {});
+  const generation = plainGeneration = nextGeneration();
+  const notify = () => emit("aleph:plain", { ...notice, generation } satisfies PlainNotice).catch(() => {});
+  if (markdown) {
+    // Parsing and resolving embeds is only needed when there is a separate text preview.
+    if (!force) {
+      const windows = await WebviewWindow.getAll().catch(() => []);
+      if (generation !== plainGeneration || !windows.some(({ label }) => /^(plain|tab)-/.test(label))) return;
+    }
+    await notify();
+    if (generation !== plainGeneration) return;
+    try {
+      notice.markdownHtml = await markdownPreviewHtml(markdown.text, markdown.path);
+    } catch (error) {
+      notice.error = String(error);
+    }
+    if (generation !== plainGeneration) return;
+  }
+  await notify();
 };
 
 export const openWindow = async (ctx: Ctx, view: "plain" | "pages", project: string) => {
@@ -604,7 +629,8 @@ export const mountPreview = (ctx: Ctx) => {
         void buildHtml(ctx, d.project, [...new Set([...paths, d.path])]);
       }
     }
-    if (s.vertical !== prev.vertical || s.open !== prev.open || s.followed !== prev.followed) void sendPlain(ctx);
+    if (s.vertical !== prev.vertical || s.open !== prev.open || s.followed !== prev.followed ||
+        shownDoc(s)?.path !== shownDoc(prev)?.path) void sendPlain(ctx);
   });
 
   // the preview windows ask for what they show, and for a sharper drawing

@@ -92,6 +92,8 @@ Right-click the library, preview, plot, diff or font specimen tab and choose “
 
 A tab of text sheets, such as a manuscript, or of a PDF or an image can move to a window of its own in the same way. Write in that window while the main window shows a preview or other sheets. Diagnostics, completion and hover work there through the main window's Golem LSP connection. Edits made in both windows at the same time are merged without losing what you typed, and ⌘S in that window saves the sheet. The window stays open when the main window is reloaded. [ADR 0196](docs/adr/0196-move-sheet-tabs-to-a-separate-window.md)
 
+Switch sheets to read from the start of the selected chapter in the text preview. This also works in a separate window. Scrolling the preview while it loads cancels the move. [ADR 0238](docs/adr/0238-scroll-preview-to-the-selected-source-file.md)
+
 The text and page previews keep your scroll position when the same content target refreshes, both in the tab and in a separate window. The position is measured in pixels from the reading start.
 If the preview shows an error message in place of the content, drag to select the message and press ⌘C to copy it.
 
