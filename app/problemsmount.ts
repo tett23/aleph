@@ -66,8 +66,12 @@ const countsHtml = (c: ReturnType<typeof countProblems>, filter: Filter) =>
 
 const LOADING = "説明を読み込んでいます…";
 
-const toggleHtml = (r: ProblemRow) =>
-  r.toggle === null ? "" : `<span class="ptoggle" data-toggle role="button" aria-expanded="${r.toggle === "open"}" title="${r.toggle === "open" ? "説明を閉じる" : "説明を開く"}">${r.toggle === "open" ? "▾" : "▸"}</span>`;
+const toggleHtml = (r: ProblemRow) => {
+  if (r.toggle === null) return "";
+  const expanded = r.toggle === "open";
+  const label = expanded ? "説明を閉じる" : "説明を開く";
+  return `<button type="button" class="ptoggle" data-toggle="${esc(r.key)}" aria-expanded="${expanded}" aria-label="${label}" title="${label}"><span aria-hidden="true">${expanded ? "▾" : "▸"}</span></button>`;
+};
 
 const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null) => {
   const x = r.problem;
@@ -195,6 +199,11 @@ export const mountBottomPanel = (ctx: Ctx) => {
     // the assistant's element stays in place: only the head is drawn again
     const body = host.querySelector<HTMLElement>(".pbody2");
     const scrolled = t === "problems" && body?.dataset.tab === "problems" ? body.scrollTop : 0;
+    const toggles = (key: string) => [...host.querySelectorAll<HTMLButtonElement>("button.ptoggle")]
+      .filter((button) => button.dataset.toggle === key);
+    const active = document.activeElement;
+    const focusedToggle = t === "problems" && active instanceof HTMLButtonElement && host.contains(active) ? active.dataset.toggle : undefined;
+    const occurrence = focusedToggle === undefined ? -1 : toggles(focusedToggle).indexOf(active as HTMLButtonElement);
     if ((t === "assistant" && body?.firstElementChild === assistantView(ctx)) || (extra && mounted?.key === t && body?.dataset.tab === t)) {
       host.querySelector(".phead2")!.outerHTML = head;
     } else {
@@ -214,6 +223,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
     if (t === "assistant") host.querySelector(".pbody2")!.append(assistantView(ctx));
     else if (extra && mounted?.key !== t) mounted = { key: t, close: extra.open(host.querySelector<HTMLElement>(".pbody2")!) };
     else if (scrolled) host.querySelector<HTMLElement>(".pbody2")!.scrollTop = scrolled;
+    if (focusedToggle !== undefined && occurrence >= 0) toggles(focusedToggle)[occurrence]?.focus({ preventScroll: true });
 
     host.onpointerdown = (e) => {
       if (e.button !== 0) return;

@@ -10,6 +10,7 @@ import { createUiState, setUiState } from "../uistate.ts";
 
 const panel = document.querySelector<HTMLElement>("#panel")!;
 const cases: string[] = [];
+let hitBox: { width: number; height: number; rowHeight: number } | undefined;
 const check = (name: string, condition: boolean) => {
   if (!condition) throw new Error(name);
   cases.push(name);
@@ -27,11 +28,23 @@ const mouseClick = (target: Element, detail = 1) => {
   click(target, detail);
   return !down.defaultPrevented && target.isConnected;
 };
+type Probe = Window & {
+  webkit?: { messageHandlers: { report: { postMessage(text: string): void }; key?: { postMessage(text: string): void } } };
+  resumeProbe?: () => void;
+};
+const probe = window as Probe;
+const activate = async (button: HTMLButtonElement, key: "Enter" | "Space") => {
+  const handler = probe.webkit?.messageHandlers.key;
+  if (!handler) return button.click();
+  await new Promise<void>((resume) => {
+    probe.resumeProbe = resume;
+    handler.postMessage(JSON.stringify({ key }));
+  });
+};
 function report(result: unknown) {
   const payload = JSON.stringify(result);
   document.querySelector("#result")!.textContent = payload;
-  const bridge = (window as typeof window & { webkit?: { messageHandlers: { report: { postMessage(text: string): void } } } }).webkit;
-  bridge?.messageHandlers.report.postMessage(payload);
+  probe.webkit?.messageHandlers.report.postMessage(payload);
 }
 
 try {
@@ -93,7 +106,29 @@ try {
   await waitOutClick();
   check("ADR 0239 I2: dragging does not navigate even if no selection remains", calls.length === 2);
 
-  mouseClick(clicked("Only a line").closest(".pr")!.querySelector("[data-toggle]")!);
+  const problemRow = () => clicked("Only a line").closest<HTMLElement>(".pr")!;
+  const toggle = () => problemRow().querySelector<HTMLButtonElement>("[data-toggle]")!;
+  const reservedHit = () => {
+    const row = problemRow().getBoundingClientRect();
+    return document.elementFromPoint(row.left + 2, row.bottom - 2);
+  };
+  problemRow().scrollIntoView({ block: "nearest" });
+  const initial = toggle().getBoundingClientRect();
+  hitBox = { width: initial.width, height: initial.height, rowHeight: problemRow().getBoundingClientRect().height };
+  const hit = reservedHit();
+  check("ADR 0190 I2: WebKit hits the toggle from the edge of its reserved area", hit?.closest("[data-toggle]") === toggle());
+  check("ADR 0190 I2: the disclosure is a native keyboard control", toggle() instanceof HTMLButtonElement && toggle().type === "button" && toggle().tabIndex === 0);
+  toggle().focus();
+  mouseClick(hit!);
+  check("ADR 0190 I2: a pointer opens exactly its own explanation", toggle().getAttribute("aria-expanded") === "true"
+    && panel.querySelectorAll("[data-explain]").length === 1 && panel.querySelector("[data-explain]")?.previousElementSibling === problemRow());
+  await waitOutClick();
+  check("ADR 0190 I2: the focused toggle survives loading and closing the explanation", document.activeElement === toggle());
+  await activate(toggle(), "Enter");
+  check("ADR 0190 I2: activation closes the explanation and preserves control focus", toggle().getAttribute("aria-expanded") === "false"
+    && !panel.querySelector("[data-explain]") && document.activeElement === toggle());
+  check("ADR 0190 I1: a diagnostic without a code still has no toggle", !clicked("Only a file").closest(".pr")?.querySelector("[data-toggle]"));
+  await activate(toggle(), "Space");
   await waitOutClick();
   const explanation = panel.querySelector<HTMLElement>("[data-explain]")!;
   mouseClick(explanation);
@@ -109,12 +144,13 @@ try {
   mouseClick(clicked("Only a line"));
   await waitOutClick();
   check("ADR 0239 I3: the diagnostic with just a line goes to its start",
-    calls.length === 3 && JSON.stringify(calls.at(-1)) === JSON.stringify({ path: first, at: { line: 2, col: 0 } }));
+    calls.length === 3 && JSON.stringify(calls.at(-1)) === JSON.stringify({ path: first, at: { line: 2, col: 0 } })
+    && toggle().getAttribute("aria-expanded") === "true");
   mouseClick(clicked("Only a file"));
   await waitOutClick();
   check("ADR 0239 I3: the diagnostic with just a file opens and focuses it without an explicit position",
     calls.length === 4 && focusedEditor === second && JSON.stringify(calls.at(-1)) === JSON.stringify({ path: second }));
-  report({ ok: true, cases });
+  report({ ok: true, cases, hitBox, nativeKeys: !!probe.webkit?.messageHandlers.key });
 } catch (error) {
-  report({ ok: false, error: String(error), cases });
+  report({ ok: false, error: String(error), cases, hitBox });
 }
