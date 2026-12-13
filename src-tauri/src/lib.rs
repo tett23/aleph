@@ -742,7 +742,8 @@ async fn library_ktav_emoji_render(
     library_window(&window)?;
     blocking(move || {
         let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_compose::render_emoji_preview(&shared, &ktav, &id, &text).map(tauri::ipc::Response::new)
+        ktav_compose::render_emoji_preview(&shared, &ktav, &id, &text)
+            .map(tauri::ipc::Response::new)
     })
     .await
 }
