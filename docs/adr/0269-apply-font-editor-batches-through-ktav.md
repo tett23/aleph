@@ -1,6 +1,6 @@
 # ADR 0269: フォントエディターの閲覧と別名保存を ktav の一括編集 CLI につなぐ
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0268: この Mac で試し描きできる絵文字を合成候補と分ける
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
