@@ -33,5 +33,10 @@ holds() { scripts | while IFS= read -r f; do if grep -F -q -- "$1" "$f"; then ec
 check "ADR 0139 I1: the build has the Canvas engine's Wasm" test -n "$wasm" -a -s "$wasm"
 check "ADR 0139 I1: a script of the build loads the Wasm" holds "$(basename "${wasm:-none.wasm}")"
 
+omits_font_acceptance() {
+  [ -z "$(find "$dist" -type f -name "*font-acceptance*")" ] && ! holds "__aleph_font_acceptance_panel.js"
+}
+check "ADR 0270 I2: the distribution omits the font acceptance fixture" omits_font_acceptance
+
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]

@@ -1,6 +1,6 @@
 # ADR 0270: フォントライブラリの受けいれ試験を隔離した画面で行う
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

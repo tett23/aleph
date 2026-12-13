@@ -192,3 +192,16 @@
   .ktav-font-layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, .8fr) minmax(0, 1fr); }
   .ktav-font-detail { border-left: 0; border-top: 1px solid var(--border); }
 }
+
+.ktav-glyph-dialog {
+  width: min(46rem, 90vw);
+}
+
+.ktav-glyph-dialog input {
+  width: 7em;
+}
+
+.ktav-glyph-outline {
+  max-width: 100%;
+  height: auto;
+}

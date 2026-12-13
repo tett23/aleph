@@ -1,5 +1,7 @@
 // The library's ktav composition form (ADR 0155).
 
+import { emojiPreviewMarkup, mountKtavEmojiPreview } from "./library-ktav-emoji-preview.ts";
+
 export type KtavFont = {
   id: string;
   family: string;
@@ -27,6 +29,7 @@ export type Recipe = {
   "fullwidth-symbols": Adjustment;
   "halfwidth-latin": Adjustment;
   "halfwidth-digits": Adjustment;
+  emoji?: Adjustment;
   special: (Adjustment & { characters: string })[];
 };
 
@@ -66,13 +69,16 @@ const adjustment = (selected: AdjustmentSelection, name: string, centerAllowed: 
   };
 };
 
-export function buildRecipe(family: string, selected: RoleSelections, special: AdjustmentSelection[]): Recipe {
+export function buildRecipe(
+  family: string, selected: RoleSelections, special: AdjustmentSelection[], emoji?: AdjustmentSelection,
+): Recipe {
   const name = family.trim();
   if (!name || /[\u0000-\u001f\u007f-\u009f]/.test(name)) throw new Error("ファミリー名を入力してください。制御文字は使えません。");
   const entries = Object.fromEntries(roles.map(([role, label]) =>
     [role, adjustment(selected[role], label, role === "kana")])) as Pick<Recipe, Role>;
   return {
     family: name, ...entries,
+    ...(emoji?.font ? { emoji: adjustment(emoji, "絵文字", false) } : {}),
     special: special.map((entry, index) => {
       if (!entry.characters) throw new Error(`特例文字 ${index + 1} の文字を入力してください。`);
       return { characters: entry.characters, ...adjustment(entry, `特例文字 ${index + 1}`, true) };
@@ -80,19 +86,19 @@ export function buildRecipe(family: string, selected: RoleSelections, special: A
   };
 }
 
-const rowMarkup = (label: string, role?: Role) => `<fieldset class="ktav-compose-row" ${role ? `data-role="${role}"` : "data-special"}>
+const rowMarkup = (label: string, role?: Role | "emoji") => `<fieldset class="ktav-compose-row" ${role ? `data-role="${role}"` : "data-special"}>
   <legend>${label}</legend>
   ${role ? "" : '<div class="ktav-compose-special-controls"><label>対象文字 <input data-characters type="text" required placeholder="例：『』"></label><button type="button" data-remove-special>削除</button></div>'}
   <div class="ktav-compose-font">
     <label>検索元 <select data-source><option value="catalog">公式カタログ</option><option value="local">手元のフォント</option></select></label>
-    <label>書体を探す <input data-query type="search" placeholder="ファミリー名など"></label>
-    <label>書体 <select data-font required><option value="">検索して選択</option></select></label>
+    <label>書体を探す <input data-query type="search" placeholder="${role === "emoji" ? "例：Noto Emoji" : "ファミリー名など"}"></label>
+    <label>書体 <select data-font ${role === "emoji" ? "" : "required"}><option value="">${role === "emoji" ? "使わない" : "検索して選択"}</option></select></label>
   </div>
   <div class="ktav-compose-adjustments">
-    <label>サイズ % <input data-size type="number" min="0.1" step="any" value="100" required></label>
-    <label>ベースライン % <input data-baseline type="number" step="any" value="0" required></label>
-    <label>垂直比率 % <input data-vertical-scale type="number" min="0.1" step="any" value="100" required></label>
-    <label>水平比率 % <input data-horizontal-scale type="number" min="0.1" step="any" value="100" required></label>
+    <label>サイズ % <input data-size type="number" min="0.1" step="any" value="100" ${role === "emoji" ? "disabled" : "required"}></label>
+    <label>ベースライン % <input data-baseline type="number" step="any" value="0" ${role === "emoji" ? "disabled" : "required"}></label>
+    <label>垂直比率 % <input data-vertical-scale type="number" min="0.1" step="any" value="100" ${role === "emoji" ? "disabled" : "required"}></label>
+    <label>水平比率 % <input data-horizontal-scale type="number" min="0.1" step="any" value="100" ${role === "emoji" ? "disabled" : "required"}></label>
     ${role === "kana" || !role ? '<label class="ktav-compose-center"><input data-center type="checkbox">中央を基準に伸縮</label>' : ""}
   </div>
   <p data-search-status role="status"></p>
@@ -115,6 +121,9 @@ const errorText = (error: unknown) => error instanceof Error ? error.message
 
 export function mountKtavCompose(root: HTMLElement, options: {
   search: (query: string, source: "catalog" | "local") => Promise<KtavFont[]>;
+  searchEmoji: (query: string, source: "catalog" | "local") => Promise<KtavFont[]>;
+  searchEmojiPreview: () => Promise<KtavFont[]>;
+  renderEmojiPreview: (id: string, text: string) => Promise<ArrayBuffer>;
   compose: (recipe: Recipe) => Promise<{ font: string }>;
   onCreated: (path: string) => void;
 }): () => void {
@@ -132,6 +141,10 @@ export function mountKtavCompose(root: HTMLElement, options: {
       <h4 id="ktav-compose-roles">文字種ごとの書体と調整</h4>
       <div class="ktav-compose-rows" data-role-rows>${roles.map(([role, label]) => rowMarkup(label, role)).join("")}</div>
     </section>
+    <section class="ktav-compose-section" aria-labelledby="ktav-compose-emoji">
+      <h4 id="ktav-compose-emoji">絵文字</h4>
+      <div class="ktav-compose-rows ktav-compose-emoji-rows">${rowMarkup("合成用の単色書体", "emoji")}${emojiPreviewMarkup}</div>
+    </section>
     <section class="ktav-compose-section" aria-labelledby="ktav-compose-special">
       <div class="ktav-compose-section-head">
         <h4 id="ktav-compose-special">特例文字</h4>
@@ -147,34 +160,58 @@ export function mountKtavCompose(root: HTMLElement, options: {
   const form = root.querySelector<HTMLFormElement>("[data-ktav-compose]")!;
   const status = field<HTMLElement>(form, "[data-compose-status]");
   const submit = field<HTMLButtonElement>(form, "[data-submit]");
+  const emojiRow = field<HTMLElement>(form, '[data-role="emoji"]');
+  const stopEmojiPreview = mountKtavEmojiPreview(field<HTMLDetailsElement>(form, "[data-emoji-preview]"), {
+    search: options.searchEmojiPreview,
+    render: options.renderEmojiPreview,
+    describeError: errorText,
+  });
+
+  function updateEmojiAdjustments() {
+    const selected = !!field<HTMLSelectElement>(emojiRow, "[data-font]").value;
+    for (const input of emojiRow.querySelectorAll<HTMLInputElement>(".ktav-compose-adjustments input")) {
+      input.disabled = !selected;
+      input.required = selected;
+    }
+  }
 
   function lookup(row: HTMLElement) {
     const source = field<HTMLSelectElement>(row, "[data-source]").value as "catalog" | "local";
     const query = field<HTMLInputElement>(row, "[data-query]").value.trim();
     const key = `${source}\0${query}`;
+    const emoji = row === emojiRow;
     if (row.dataset.loadedKey === key) return;
     const token = (requests.get(row) ?? 0) + 1;
     requests.set(row, token);
     const message = field<HTMLElement>(row, "[data-search-status]");
+    if (emoji && !query) {
+      message.dataset.state = "";
+      message.textContent = "合成に使う書体名を入力してください。";
+      delete row.dataset.loadedKey;
+      return;
+    }
+    row.dataset.loadedKey = key;
     message.dataset.state = "busy";
     message.textContent = "書体を探しています…";
-    void options.search(query, source).then(fonts => {
+    const search = emoji ? options.searchEmoji : options.search;
+    void search(query, source).then(fonts => {
       if (!mounted || !root.contains(row) || requests.get(row) !== token) return;
       const select = field<HTMLSelectElement>(row, "[data-font]");
       const old = select.value;
       const oldLabel = select.selectedOptions[0]?.textContent ?? old;
-      select.replaceChildren(new Option("検索して選択", ""));
+      select.replaceChildren(new Option(emoji ? "使わない" : "検索して選択", ""));
       for (const font of fonts) {
         const version = font.version ? ` · ${font.version}` : "";
         select.add(new Option(`${font.family} ${font.style}${version}`, font.id));
       }
       if (old && !fonts.some(font => font.id === old)) select.add(new Option(oldLabel, old));
       select.value = old;
-      row.dataset.loadedKey = key;
+      if (emoji) updateEmojiAdjustments();
       message.dataset.state = "ready";
       message.textContent = `${fonts.length} 件の候補`;
     }).catch(error => {
       if (mounted && root.contains(row) && requests.get(row) === token) {
+        delete row.dataset.loadedKey;
         message.dataset.state = "error";
         message.textContent = `検索できませんでした：${errorText(error)}`;
       }
@@ -204,8 +241,15 @@ export function mountKtavCompose(root: HTMLElement, options: {
     const row = target.closest<HTMLElement>(".ktav-compose-row");
     if (!row) return;
     if (target.matches("[data-source]")) {
-      field<HTMLSelectElement>(row, "[data-font]").value = "";
+      const select = field<HTMLSelectElement>(row, "[data-font]");
+      select.value = "";
+      if (row === emojiRow) {
+        select.replaceChildren(new Option("使わない", ""));
+        updateEmojiAdjustments();
+      }
       lookup(row);
+    } else if (row === emojiRow && target.matches("[data-font]")) {
+      updateEmojiAdjustments();
     } else if (target.matches("[data-center]")) {
       const baseline = field<HTMLInputElement>(row, "[data-baseline]");
       if ((target as HTMLInputElement).checked) baseline.value = "0";
@@ -234,7 +278,9 @@ export function mountKtavCompose(root: HTMLElement, options: {
       const selected = Object.fromEntries(roles.map(([role]) =>
         [role, readRow(field<HTMLElement>(form, `[data-role="${role}"]`))])) as RoleSelections;
       const special = [...form.querySelectorAll<HTMLElement>("[data-special]")].map(readRow);
-      const recipe = buildRecipe(field<HTMLInputElement>(form, "[data-family]").value, selected, special);
+      const recipe = buildRecipe(
+        field<HTMLInputElement>(form, "[data-family]").value, selected, special, readRow(emojiRow),
+      );
       busy = true;
       submit.disabled = true;
       status.dataset.state = "busy";
@@ -263,6 +309,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
   form.addEventListener("submit", onSubmit);
   return () => {
     mounted = false;
+    stopEmojiPreview();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
     root.removeEventListener("focusin", onFocus);

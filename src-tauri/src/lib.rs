@@ -571,6 +571,21 @@ async fn library_ktav_inspect(
     .await
 }
 
+/// Read-only glyph data for a managed font ID (ADR 0269).
+#[tauri::command]
+async fn library_ktav_batch_inspect(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::inspect_batch(&shared, &ktav, &id)
+    })
+    .await
+}
+
 /// The bytes of the current shared library's specimen cache (docs/adr/0171).
 #[tauri::command]
 async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
@@ -700,6 +715,52 @@ async fn library_ktav_pick_imports(
         .map(|file| file.into_path().map_err(err))
         .collect::<R<Vec<_>>>()?;
     blocking(move || import_approved_fonts(&app, &paths, &paths).map(Some)).await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum EmojiSearchSource {
+    Catalog,
+    Import,
+    LocalPreview,
+}
+
+#[tauri::command]
+async fn library_ktav_emoji_search(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    query: String,
+    source: EmojiSearchSource,
+) -> R<Vec<serde_json::Value>> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        let (origin, query, preview) = match source {
+            EmojiSearchSource::Catalog => (ktav_library::Source::Catalog, query.as_str(), false),
+            EmojiSearchSource::Import => (ktav_library::Source::Import, query.as_str(), false),
+            EmojiSearchSource::LocalPreview => {
+                (ktav_library::Source::System, "Apple Color Emoji", true)
+            }
+        };
+        ktav_compose::emoji_search(&shared, &ktav, query, origin, preview)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_emoji_render(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    text: String,
+) -> R<tauri::ipc::Response> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_compose::render_emoji_preview(&shared, &ktav, &id, &text)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3252,11 +3313,14 @@ pub fn run_app() {
             library_ktav_copy,
             library_ktav_specimen,
             library_ktav_inspect,
+            library_ktav_batch_inspect,
             library_ktav_specimen_cache_size,
             library_ktav_clear_specimen_cache,
             library_ktav_import,
             library_ktav_import_batch,
             library_ktav_pick_imports,
+            library_ktav_emoji_search,
+            library_ktav_emoji_render,
             library_ktav_compose,
             library_ktav_recipe,
             library_font_licenses,

@@ -79,7 +79,11 @@ gm の文書を右クリックして「章」を開くと、プロジェクト�
 
 見本用に取得済みか共有アセットに追加済みの版のカタログの検索結果を選ぶと、すぐに見本が出ます。それ以外の版は、右側の詳細から公開フォントを見本用にダウンロードできます。[ADR 0220](docs/adr/0220-cache-library-family-names-and-specimens.md)描画欄の上にある「見本文字列」を編集すると、Sofel で任意の文字列を試せます。[ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md)「スタイル」で、検索結果にある同じファミリーの Bold や Italic のフェイスに切り替えられます。[ADR 0169](docs/adr/0169-organize-the-font-specimen-and-expose-type-controls.md)見本のファイルがそろうと、折りたたみの「機能と可変軸」に、`ktav font inspect` で読んだフェイスの OpenType の機能と可変軸が並びます。機能ごとに既定、オン、オフを選び、軸ごとにスライダーか数の入力で値を変えられます。見本は最後の変更から約 1 秒後に描き直します。ファミリーに Bold や Italic の実際のフェイスが無いときは、選んでいるフェイスの `wght` と `ital` の軸で、そのスタイルを出せます。[ADR 0198](docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md)検索の見本は、入力を止めるか IME の変換を確定してから約 1 秒後に描き直し、それまでは前の見本を出したままにします。[ADR 0166](docs/adr/0166-debounce-catalog-font-specimens.md)同じ版の見本を開き直すと、中身を確かめた取得済みのファイルを使い、アプリを起動している間は、ファイルが変わらなければ中身の確認を一度だけ行います。「共有アセット」のヘッダーに見本のキャッシュの容量が出て、「キャッシュを削除」で消せます。共有アセット、取り込んだフォント、カタログは消えません。[ADR 0171](docs/adr/0171-manage-the-font-specimen-cache.md)追加するとライセンス文書と一緒に「共有アセット」に入ります。「共有アセット」のフォント一覧には共有ライブラリのフォントが出ます。フォントと ZIP は、ライブラリ下部のドロップ領域にまとめて落とすか、ファイル選択で複数選べます。取り込んだフォントは「取り込み」に出ます。失敗した場合は、操作したウィンドウのトーストに理由が出ます。ファイル名が分かる場合は併記します。
 
+「検索」か「取り込み」で読み込める書体を選び、「字形」を開くと、輪郭、メトリクス、字形のペアを確認できます。字形の表示には `font batch inspect` 対応の ktav が必要です。[ADR 0269](docs/adr/0269-apply-font-editor-batches-through-ktav.md)
+
 「取り込み」で書体を選ぶと、右側の詳細に Sofel で描画した見本が出ます。見本文字列を編集でき、書体を切り替えても同じ文字列で試せます。[ADR 0180](docs/adr/0180-preview-imported-fonts.md)
+
+合成フォームの「絵文字」では、合成できる単色の絵文字書体を選べます。macOS では「この Mac でプレビュー」を開くと、対応する ktav で Apple Color Emoji の見本を描けます。見本を描いても合成レシピは変わりません。[ADR 0268](docs/adr/0268-preview-local-emoji-separately-from-composition.md)
 
 合成フォントを共有アセットで選び、「レシピ」を開くと、文字種ごとのフォントと調整値を確認できます。新しい合成フォントは共有ライブラリの `fonts/composites/` に入ります。
 
@@ -286,6 +290,19 @@ git config core.hooksPath .githooks
 変更の進め方は [CONTRIBUTING.ja.md](CONTRIBUTING.ja.md) を見てください。
 
 `npm run dev` と `npm run build` は、先に `sh scripts/build-canvas.sh` で Canvas のエンジンの Wasm を作るので、どのビルドにもエディタが入ります。
+
+### macOS でフォントライブラリを受けいれ試験する
+
+リポジトリのルートで、検証用ライブラリと、絵文字のプレビュー、フォントの合成、`font batch inspect` に対応した ktav を指定して、フォント検証タブを開きます。
+ライブラリのカタログには、合成できる単色の絵文字書体と、グリフ ID が分かっている管理済み書体を用意します。
+
+```sh
+npm run qa:fonts -- /path/to/test-library /path/to/ktav
+```
+
+ランチャはカタログを一時ライブラリにコピーし、その実行用に Aleph のプロファイルを新しく作ります。
+両方のパスを表示するので、合成結果を確認し、後でプロファイルとライブラリを削除できます。
+[ADR 0270](docs/adr/0270-isolate-the-font-library-acceptance-fixture.md)
 
 ## ライセンス
 

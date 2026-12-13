@@ -19,7 +19,8 @@ function adjustmentHtml(value: Recipe["kanji"]): string {
 
 export function renderCompositeRecipe(recipe: Recipe): string {
   return `<p>ファミリー名 <strong>${esc(recipe.family)}</strong></p>
-    <dl>${ktavCompositionRoles.map(([role, name]) => `<dt>${name}</dt><dd>${adjustmentHtml(recipe[role])}</dd>`).join("")}</dl>
+    <dl>${ktavCompositionRoles.map(([role, name]) => `<dt>${name}</dt><dd>${adjustmentHtml(recipe[role])}</dd>`).join("")}
+    ${recipe.emoji ? `<dt>絵文字</dt><dd>${adjustmentHtml(recipe.emoji)}</dd>` : ""}</dl>
     <h4>特例文字</h4>
     ${recipe.special.length
       ? `<dl>${recipe.special.map(entry => `<dt>${esc(entry.characters)}</dt><dd>${adjustmentHtml(entry)}</dd>`).join("")}</dl>`

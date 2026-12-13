@@ -1,4 +1,5 @@
 import { esc } from "./esc.ts";
+import { mountFontBatchInspector, type FontBatchView } from "./font-batch-inspect.ts";
 import { decodeSpecimenLine, lineCanvas, mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import { defaultSample } from "./font-specimens.ts";
 import { createTypeControls, debounceRedraw, formatAxisValue, typeControlsMarkup, type FeatureChoice, type InspectAxis } from "./library-ktav-type-controls.ts";
@@ -281,6 +282,7 @@ type CatalogActions = {
   specimen: (id: string) => Promise<Specimen>;
   // The `ktav font inspect` face of a specimen file (ADR 0198).
   inspect: (path: string, face: number) => Promise<unknown>;
+  inspectBatch?: (id: string) => Promise<FontBatchView>;
   reveal?: (path: string) => void;
   // A P5 line of the row's family name drawn with its own file, or null (ADR 0167).
   familyName?: (id: string, ppem: number) => Promise<string | null>;
@@ -301,6 +303,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     </section>
     <section class="ktav-font-detail" aria-label="フォントの詳細" data-ktav-detail></section>
   </div>`;
+  const glyphs = actions.inspectBatch && mountFontBatchInspector(root, actions.inspectBatch);
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const form = q<HTMLFormElement>("form");
   const query = q<HTMLInputElement>("input");
@@ -358,6 +361,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   // `load` fetches a catalog face at once, when a style switch replaces a shown specimen.
   function select(font: KtavFontEntry | undefined, load = false) {
     const changed = selected?.id !== font?.id || selected?.origin !== font?.origin;
+    if (changed) glyphs?.close();
     selected = font;
     const step = selectionStep(font, {changed, load, failed: specimen.state().kind === "failed"});
     if (step === "load" && font) void specimen.load(font.id);
@@ -396,10 +400,12 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   function detailMarkup(font: KtavFontEntry, frame: SpecimenState) {
     const catalogFont = font.origin === "catalog";
     const specimenFont = catalogFont || font.origin === "import";
+    const canInspectGlyphs = glyphs && font.available !== false;
     return `<header class="ktav-detail-head">
         <h3>${esc(font.family)}</h3>
-        ${catalogFont || (installed?.id === font.id && actions.reveal) ? `<div class="ktav-detail-actions">
+        ${catalogFont || canInspectGlyphs || (installed?.id === font.id && actions.reveal) ? `<div class="ktav-detail-actions">
           ${catalogFont ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
+          ${canInspectGlyphs ? '<button type="button" data-ktav-glyphs>字形</button>' : ""}
           ${installed?.id === font.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
         </div>` : ""}
         <p>${esc(font.style)}${font.version ? " · " + esc(font.version) : ""}</p>
@@ -570,6 +576,8 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       if (button.disabled || font?.available === false) return;
       select(font);
       rows.querySelectorAll("[data-ktav-font]").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
+    } else if (button.hasAttribute("data-ktav-glyphs") && selected && selected.available !== false) {
+      glyphs?.open(selected.id, `${selected.family} ${selected.style} の字形`);
     } else if (button.hasAttribute("data-ktav-specimen") && selected?.origin === "catalog") {
       void specimen.load(selected.id);
     } else if (button === updateButton && !updateButton.hidden) {
@@ -607,6 +615,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     refresh: () => void lookup(true),
     destroy: () => {
       active = false;
+      glyphs?.close();
       redraw.cancel();
       specimen.reset();
       renderer?.destroy();

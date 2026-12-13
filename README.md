@@ -79,7 +79,11 @@ In the details of “検索” and “取り込み”, the buttons for the selec
 
 Selecting a catalog result whose edition is already downloaded for preview or added to Shared Assets shows its specimen right away; for any other edition, download it for preview from the details. [ADR 0220](docs/adr/0220-cache-library-family-names-and-specimens.md) Edit the labeled sample field above the preview to see Sofel render your own text. [ADR 0164](docs/adr/0164-refine-the-catalog-font-specimen-panel.md) The “スタイル” menu switches to the family’s real Bold and Italic faces when the results include them. [ADR 0169](docs/adr/0169-organize-the-font-specimen-and-expose-type-controls.md) Once the specimen file is there, the folded “機能と可変軸” section lists the face’s OpenType features and variable axes, read with `ktav font inspect`. Set each feature to default, on, or off, and move each axis with its slider or number field; the specimen redraws about one second after the last change. When the family has no real Bold or Italic face, the style menu can make it with the `wght` and `ital` axes of the selected face. [ADR 0198](docs/adr/0198-list-font-features-and-axes-with-ktav-inspect.md) The search preview redraws about one second after you stop typing or commit an IME conversion, and keeps the previous sample on screen until then. [ADR 0166](docs/adr/0166-debounce-catalog-font-specimens.md) Opening the same edition again reuses the verified download, and while the app runs it checks the contents only once unless the file changes. The Shared Assets header shows the size of the specimen cache, and “キャッシュを削除” removes it without touching shared assets, imports, or the catalog. [ADR 0171](docs/adr/0171-manage-the-font-specimen-cache.md) Choose Add to Shared Assets to copy it with its license. The Shared Assets font list shows fonts in the shared library. Drop font files and ZIP archives onto the drop area at the bottom of the Library or select them together in the file picker. The imported fonts appear under “取り込み”. A toast explains import failures and names the affected files when available.
 
+Select a readable font in “検索” or “取り込み” and choose “字形” to view its outlines, metrics, and glyph pairs. This viewer requires a ktav build with `font batch inspect`. [ADR 0269](docs/adr/0269-apply-font-editor-batches-through-ktav.md)
+
 Select an imported font under “取り込み” to preview it with Sofel in the details pane. Edit the sample text and switch fonts to compare them with the same text. [ADR 0180](docs/adr/0180-preview-imported-fonts.md)
+
+The “絵文字” section of the composite-font form lets you choose a compatible monochrome emoji font. On macOS, expand “この Mac でプレビュー” to draw a sample from Apple Color Emoji with a compatible ktav. Previewing an emoji leaves the composite recipe unchanged. [ADR 0268](docs/adr/0268-preview-local-emoji-separately-from-composition.md)
 
 Select a composite font in Shared Assets and expand “レシピ” to see the source font IDs and adjustments. New composite fonts are saved under the shared library’s `fonts/composites/` folder.
 
@@ -272,6 +276,22 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made.
 
 `npm run dev` and `npm run build` build the Canvas engine's Wasm first with
 `sh scripts/build-canvas.sh`, so every build carries the editor.
+
+### Font library acceptance on macOS
+
+Run the font acceptance tab from the repository root with a test library and a
+ktav build that supports emoji preview, font composition, and `font batch inspect`.
+The library catalog must contain a compatible monochrome emoji face and a
+managed face with a known glyph ID.
+
+```sh
+npm run qa:fonts -- /path/to/test-library /path/to/ktav
+```
+
+The launcher copies the catalog into a temporary library and creates a new Aleph
+profile for the run. It prints both paths so you can inspect composition output
+and remove the profile and library after the test.
+[ADR 0270](docs/adr/0270-isolate-the-font-library-acceptance-fixture.md)
 
 ## License
 
