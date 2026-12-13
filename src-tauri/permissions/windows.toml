@@ -78,6 +78,7 @@ permissions = [
   "allow-panini-deps-line",
   "allow-write-bytes",
   "allow-plot-targets",
+  "allow-plot-timeline",
   "allow-read-text",
   "allow-tree-title",
   "allow-parse-markdown",
@@ -155,6 +156,7 @@ permissions = [
   "allow-config-load",
   "allow-read-text",
   "allow-write-text",
+  "allow-plot-timeline",
 ]
 
 [[set]]

@@ -58,6 +58,8 @@ The plot (“プロット”) can be used only when the project of the sheet you
 
 The Rust backend totals each sheet’s planned character count from its project’s plot. [ADR 0116](docs/adr/0116-own-domain-logic-in-rust.md)
 
+The main window, the plot’s own window, and a plot tab moved to its own window use the same calculation for the calendar and Gantt chart. [ADR 0266](docs/adr/0266-limit-plot-timeline-calculations-to-plot-windows.md)
+
 Open the Library from the ribbon or the app menu to find Emet files, plugins, fonts, images, and project templates across Aleph. Files registered in the shared library are assets.
 
 The first time you open the Library after launching Aleph, it asks you to choose a folder if the shared library has no usable folder configured. You can cancel and keep using the Library. To set up the shared library later, choose “フォルダを選ぶ…” or “フォルダを作る…” in the Library header. [ADR 0152](docs/adr/0152-prompt-for-a-missing-shared-library.md)

@@ -80,6 +80,7 @@ const COMMANDS: &[&str] = &[
     "parse_markdown",
     "parse_markdown_table",
     "plot_targets",
+    "plot_timeline",
     "count_markdown",
     "plan_markdown_conversion",
     "finish_markdown_conversion",
