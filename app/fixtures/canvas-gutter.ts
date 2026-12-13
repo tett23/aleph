@@ -4,6 +4,7 @@
 import engine from "../editor/canvas-trial/engine.wasm?url&inline";
 import type { Diagnostic } from "../diag/parse.ts";
 import type { LineMark } from "../diff.ts";
+import { requestLineDeps, type DepsTree } from "../panini-deps.ts";
 import { textOf } from "../ed/text.ts";
 import { attachGutter } from "../editor/canvas-gutter/gutter.ts";
 import { drawDecorations } from "../editor/canvas-trial/decorations.ts";
@@ -41,6 +42,8 @@ try {
     leave: ({ key }) => notices.push("leave " + key),
     press: ({ key }) => notices.push("press " + key),
     menu: ({ key }) => notices.push("menu " + key),
+    numbers: () => true,
+    pressNumber: (line) => notices.push("line " + line),
   });
   const doc = textOf(text);
   const view = mountCanvasEditor(root, core, text, typography, { vertical: false }, {
@@ -94,6 +97,29 @@ try {
       notices.join() === "enter change:2,press change:2" && after.anchor === selection.anchor && after.head === selection.head,
       { notices, selection, after });
 
+    const number = gutter.numberRect(2)!;
+    const [numberX, numberY] = middle(number);
+    notices.length = 0;
+    const numberEvent = { ...at, clientX: numberX, clientY: numberY };
+    const beforeNumber = view.selection();
+    canvas.dispatchEvent(new PointerEvent("pointerdown", numberEvent));
+    canvas.dispatchEvent(new MouseEvent("click", numberEvent));
+    const afterNumber = view.selection();
+    check(`ADR 0240 I2: (${name}) the number opens its own source line and preserves selection`,
+      notices.join() === "line 2" && afterNumber.anchor === beforeNumber.anchor && afterNumber.head === beforeNumber.head,
+      { notices, beforeNumber, afterNumber });
+    const diagnostic = layout.marks.find(({ mark }) => mark.column === "after")!.mark;
+    const hitDiagnostic = gutter.find(diagnostic.key)!.hit;
+    const numberNearDiagnostic = gutter.numberRect(diagnostic.line)!;
+    const overlap = vertical
+      ? [numberNearDiagnostic.left + numberNearDiagnostic.width / 2, (numberNearDiagnostic.bottom + hitDiagnostic.top) / 2]
+      : [(numberNearDiagnostic.right + hitDiagnostic.left) / 2, numberNearDiagnostic.top + numberNearDiagnostic.height / 2];
+    notices.length = 0;
+    const overlapEvent = { ...at, clientX: overlap[0], clientY: overlap[1] };
+    canvas.dispatchEvent(new PointerEvent("pointerdown", overlapEvent));
+    canvas.dispatchEvent(new MouseEvent("click", overlapEvent));
+    check(`ADR 0240 I2: (${name}) the mark has priority over the number`, notices.join() === "press " + diagnostic.key, notices);
+
     // A2: the first character of a line with a diagnostic mark is still the text's.
     const row = gutter.layout().rows.find(candidate => candidate.line === 4)!;
     const first = { clientX: origin.left + row.x + (vertical ? 0 : 2), clientY: origin.top + row.y + (vertical ? 2 : 0),
@@ -108,6 +134,39 @@ try {
     check(`ADR 0195 A2: (${name}) pressing the first character of a line still moves the caret`,
       head >= line.from && head <= line.from + 1 && !notices.some(notice => notice.startsWith("press")), { head, from: line.from, notices });
   }
+  const calls: number[] = [];
+  const shown: number[] = [];
+  const finish = new Map<number, (value: DepsTree[]) => void>();
+  let current = 1;
+  let revision = 1;
+  const query = (line: number) => {
+    current = line;
+    const wanted = revision;
+    requestLineDeps("fixture.txt", {
+      alive: () => current === line && revision === wanted,
+      run: () => new Promise(resolve => {
+        calls.push(line);
+        finish.set(line, resolve);
+      }),
+      show: () => shown.push(line),
+    });
+  };
+  query(1);
+  query(2);
+  query(3);
+  check("ADR 0240 I4: only one line runs while a new one waits", calls.join() === "1");
+  finish.get(1)!([]);
+  await frames();
+  check("ADR 0240 I3, I4: the pending line is replaced and the closed hover is untouched", calls.join() === "1,3" && shown.length === 0);
+  revision++;
+  finish.get(3)!([]);
+  await frames();
+  check("ADR 0240 I3: a reply for text that was edited is discarded", shown.length === 0);
+  query(4);
+  finish.get(4)!([]);
+  await frames();
+  check("ADR 0240 I3: the current hover accepts its own reply", shown.join() === "4");
+
   result.textContent = JSON.stringify({ ok: true, cases });
 } catch (error) {
   result.textContent = JSON.stringify({ ok: false, error: String(error), cases });

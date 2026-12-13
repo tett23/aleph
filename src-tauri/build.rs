@@ -73,6 +73,7 @@ const COMMANDS: &[&str] = &[
     "panini_lint",
     "panini_find",
     "panini_deps",
+    "panini_deps_line",
     "write_bytes",
     "read_text",
     "tree_title",

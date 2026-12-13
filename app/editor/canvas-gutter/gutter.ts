@@ -94,6 +94,22 @@ export const inHit = (placed: PlacedMark, x: number, y: number, vertical: boolea
 export const hitTest = (layout: GutterLayout, x: number, y: number) =>
   layout.marks.find(placed => inHit(placed, x, y, layout.vertical)) ?? null;
 
+const numberRect = (row: GutterRow, vertical: boolean) => toRect(row, {
+  inline: { from: GUTTER.before, to: GUTTER.size - GUTTER.after },
+  block: { from: 0, to: row.step },
+}, vertical);
+
+/** A line number accepts hits only where no mark already owns the point. */
+export const lineNumberAt = (layout: GutterLayout, x: number, y: number) => {
+  if (hitTest(layout, x, y)) return null;
+  return layout.rows.find(row => {
+    const { left, top, right, bottom } = numberRect(row, layout.vertical);
+    return layout.vertical
+      ? x > left && x <= right && y >= top && y < bottom
+      : x >= left && x < right && y >= top && y < bottom;
+  }) ?? null;
+};
+
 type Context = Pick<CanvasRenderingContext2D, "save" | "restore" | "beginPath" | "closePath" | "moveTo" | "lineTo" | "arc" | "fill" | "fillRect" | "fillText"> & {
   fillStyle: unknown; font: string; textAlign: CanvasTextAlign; textBaseline: CanvasTextBaseline;
 };
@@ -146,6 +162,8 @@ export type GutterHandlers = {
   leave?(notice: GutterNotice): void;
   press?(notice: GutterNotice): void;
   menu?(notice: GutterNotice): void;
+  numbers?(): boolean;
+  pressNumber?(line: number): void;
 };
 
 /**
@@ -159,6 +177,7 @@ export const attachGutter = (target: HTMLElement, canvas: HTMLElement, handlers:
   let layout: GutterLayout = { vertical: false, rows: [], marks: [] };
   let hovered: PlacedMark | null = null;
   let pressed: string | null = null;
+  let pressedNumber: number | null = null;
 
   const screen = (rect: Rect) => {
     const origin = canvas.getBoundingClientRect();
@@ -166,10 +185,18 @@ export const attachGutter = (target: HTMLElement, canvas: HTMLElement, handlers:
   };
   const notice = (placed: PlacedMark, event: MouseEvent): GutterNotice =>
     ({ key: placed.mark.key, line: placed.mark.line, rect: screen(placed.visual), event });
-  const at = (event: MouseEvent) => {
+  const point = (event: MouseEvent) => {
     if (!(event.target instanceof Node) || !canvas.contains(event.target)) return null;
     const origin = canvas.getBoundingClientRect();
-    return hitTest(layout, event.clientX - origin.left, event.clientY - origin.top);
+    return [event.clientX - origin.left, event.clientY - origin.top] as const;
+  };
+  const at = (event: MouseEvent) => {
+    const xy = point(event);
+    return xy ? hitTest(layout, ...xy) : null;
+  };
+  const numberAt = (event: MouseEvent) => {
+    const xy = event.button === 0 && handlers.numbers?.() ? point(event) : null;
+    return xy ? lineNumberAt(layout, ...xy)?.line ?? null : null;
   };
   const leave = (event: MouseEvent) => {
     const last = hovered;
@@ -193,22 +220,29 @@ export const attachGutter = (target: HTMLElement, canvas: HTMLElement, handlers:
   target.addEventListener("pointerdown", event => {
     const placed = at(event);
     pressed = placed && event.button === 0 ? placed.mark.key : null;
-    if (!placed) return;
+    pressedNumber = placed ? null : numberAt(event);
+    if (!placed && pressedNumber === null) return;
     event.preventDefault();
     event.stopPropagation();
   }, { signal, capture: true });
   for (const type of ["mousedown", "mouseup", "dblclick"]) {
     target.addEventListener(type, event => {
-      if (at(event as MouseEvent)) { event.preventDefault(); event.stopPropagation(); }
+      if (at(event as MouseEvent) || numberAt(event as MouseEvent) !== null) {
+        event.preventDefault(); event.stopPropagation();
+      }
     }, { signal, capture: true });
   }
   target.addEventListener("click", event => {
     const placed = at(event);
-    if (!placed) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.button === 0 && pressed === placed.mark.key) handlers.press?.(notice(placed, event));
+    const number = placed ? null : numberAt(event);
+    if (placed || number !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (placed && event.button === 0 && pressed === placed.mark.key) handlers.press?.(notice(placed, event));
+      if (number !== null && pressedNumber === number) handlers.pressNumber?.(number);
+    }
     pressed = null;
+    pressedNumber = null;
   }, { signal, capture: true });
   target.addEventListener("contextmenu", event => {
     const placed = at(event);
@@ -229,6 +263,10 @@ export const attachGutter = (target: HTMLElement, canvas: HTMLElement, handlers:
     find(key: string) {
       const placed = layout.marks.find(candidate => candidate.mark.key === key);
       return placed ? { line: placed.mark.line, visual: screen(placed.visual), hit: screen(placed.hit) } : null;
+    },
+    numberRect(line: number) {
+      const row = layout.rows.find(candidate => candidate.line === line);
+      return row ? screen(numberRect(row, layout.vertical)) : null;
     },
     /** The key of the mark whose hit region holds a point in screen coordinates. */
     keyAt(clientX: number, clientY: number) {

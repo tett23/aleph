@@ -105,6 +105,8 @@ The writing checks for `.gm`, `.md`, and `.txt` skip absolute HTTP and HTTPS URL
 In `.gm`, the writing checks skip Golem number shorthand such as `##1##` and `##3:tcy##`. Prose slots are still checked.
 As an experiment, Settings → “実験的な機能” (Experimental features) → “panini” can also check `.gm`, `.md`, and `.txt` sheets with [panini](https://github.com/tett23/panini-lint). The hover of panini’s P02005 (a long distance between a modifier and the word it modifies) also shows the dependency structure of that sentence. It is off by default and needs a `panini` executable in `~/.local/bin`, Homebrew, or your login shell’s `PATH`, or one chosen in the same section. It may change or be removed in a future release.
 
+When panini checks are enabled, click a line number or run “カーソルの行の係り受けを表示” (Show dependencies for the caret’s line, ⇧⌘U on macOS) to read the dependency trees for that source line. The hover uses the current text, including unsaved edits. [ADR 0240](docs/adr/0240-show-panini-dependencies-from-line-numbers.md)
+
 After a manual build, click the build status to read its command and output. The success notification can reveal the project’s output folder in Finder.
 The file tree shows each project’s `build/` folder with every file in it, so outputs such as PDFs can be handed to other applications: drag rows out of the window, choose “コピー” (copy) from the right-click menu and paste in Finder, or choose “zip で書き出す…” (export as zip) on a folder or a project. The zip writes its file names in UTF-8, normalized to NFC and flagged as UTF-8, and leaves out `.DS_Store` and `.git`.
 

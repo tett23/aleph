@@ -12,7 +12,8 @@ import { createEditorHover } from "./hover.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
 import { CANVAS_ORDER, checkProblems, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
 import { api } from "../../api.ts";
-import { fillHover, withDeps, type DepsCall } from "../../panini-deps.ts";
+import { DEPS_LOADING, fillHover, noteHtml, requestLineDeps, withDeps, type DepsCall } from "../../panini-deps.ts";
+import { PANINI_KINDS } from "../../panini.ts";
 import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
@@ -189,7 +190,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const diffPopup = attachGutterDiffHover(line => changeSnapshot(comparison, line), (snapshot: GutterSnapshot) => {
     ctx.store.dispatch({ type: "showDiff", snapshot: { ...snapshot, path: doc.path, workspace: doc.workspace } });
   }, hover, line => gutter.find(changeKey(line + 1))?.visual ?? null);
+  const lineDependenciesEnabled = () => ctx.config.experimentalPanini && PANINI_KINDS.includes(doc.kind);
   const gutter = attachGutter(root, canvas, {
+    numbers: lineDependenciesEnabled,
+    pressNumber: (line) => void showLineDependencies(line, () => gutter.numberRect(line)),
     enter({ key, event }) {
       const hit = readKey(key);
       if (hit?.kind === "change") { canvas.style.cursor = "pointer"; diffPopup.enter(hit.line - 1); }
@@ -391,6 +395,39 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     if (shown) fillHover(shown.el, here, depsCall, depsText, shown.place);
   }
 
+  const dependencyOwner = Symbol();
+
+  function showLineDependencies(line: number, anchor: () => DOMRect | null, restore?: () => void) {
+    const view = mounted;
+    if (!lineDependenciesEnabled() || !view || view.composing()) return false;
+    const body = document.createElement("div");
+    body.className = "panini-deps";
+    body.innerHTML = noteHtml(DEPS_LOADING);
+    const revision = view.revision();
+    const text = depsText();
+    const card = hover.open({
+      owner: dependencyOwner, label: "係り受け", anchor, vertical, content: body, explicit: true, restore,
+    });
+    if (!card) return false;
+    requestLineDeps(doc.path, {
+      run: () => api.paniniDepsLine(text, doc.kind, line),
+      alive: () => !signal.aborted && card.el.isConnected && root.isConnected && !root.closest("[hidden]") &&
+        mounted === view && view.revision() === revision && lineDependenciesEnabled(),
+      show: (html) => {
+        body.innerHTML = html;
+        card.place();
+      },
+    });
+    return true;
+  }
+
+  function showCaretDependencies() {
+    const view = mounted;
+    if (!view) return false;
+    const at = view.selection().head;
+    return showLineDependencies(documentText.lineAt(at).number, () => view.rectAt(at), returnTo(textFocus));
+  }
+
   const a11y: A11yEnv = {
     caret: () => mounted?.selection().head ?? 0,
     lineOf: (offset) => documentText.lineAt(offset).number - 1,
@@ -587,8 +624,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     },
     // the plugins' commands first (the LSP's ⌘S formats before saving), then the editor's own (docs/adr/0236)
     commands: canvasCommands(plugins, {
-      has: (id) => (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id) || COMPLETION_COMMANDS.includes(id),
+      has: (id) => id === "editor.showLineDependencies" ? lineDependenciesEnabled()
+        : (CANVAS_COMMANDS as readonly string[]).includes(id) || isA11yCommand(id) || COMPLETION_COMMANDS.includes(id),
       run: (id) => {
+        if (id === "editor.showLineDependencies") return showCaretDependencies();
         const own = mounted ? completionCommand(id, completion, mounted.composing()) : null;
         if (own !== null) return own;
         return isA11yCommand(id) ? !!mounted && runA11yCommand(id, a11y) : !!mounted?.command(id);

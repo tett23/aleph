@@ -4,7 +4,7 @@ import type { Outcome } from "./dropin.ts";
 import type { ModelInfo } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
 import type { Diag } from "./ed/diag.ts";
-import type { DepsFound } from "./panini-deps.ts";
+import type { DepsFound, DepsTree } from "./panini-deps.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
 
 export type Entry = { path: string; name: string; dir: boolean; children: Entry[] };
@@ -72,6 +72,7 @@ export const api = {
   /** The path of panini found now, or panini_lint's text when it is not found (docs/adr/0227). */
   paniniFind: () => invoke<string>("panini_find"),
   /** The dependency structure of a P02005 diagnostic's sentence, or null when not found (docs/adr/0235). */
+  paniniDepsLine: (text: string, kind: string, line: number) => invoke<DepsTree[]>("panini_deps_line", { text, kind, line }),
   paniniDeps: (text: string, kind: string, from: number, to: number) => invoke<DepsFound | null>("panini_deps", { text, kind, from, to }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
