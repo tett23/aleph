@@ -1,9 +1,9 @@
 // Workspaces and the Golem projects in them (docs/adr/0004). Pure functions over the tree.
 import type { Entry } from "./api.ts";
-import { ext } from "./path.ts";
+import { basename, ext } from "./path.ts";
 import type { Grid } from "./store.ts";
 
-export const TEXT_KINDS = ["gm", "emet", "md", "txt", "toml", "csv", "tsv", "svg", "mmd", "json", "jsonc", "json5", "jsonl"];
+export const TEXT_KINDS = ["gm", "emet", "md", "txt", "tex", "toml", "csv", "tsv", "svg", "mmd", "json", "jsonc", "json5", "jsonl"];
 export const IMAGE_KINDS = ["png", "jpg", "jpeg", "gif", "webp"];
 /** Every kind Aleph opens (docs/adr/0002). */
 export const OPEN_KINDS = [...TEXT_KINDS, "pdf", ...IMAGE_KINDS];
@@ -11,9 +11,14 @@ export const OPEN_KINDS = [...TEXT_KINDS, "pdf", ...IMAGE_KINDS];
 export const FONT_KINDS = ["otf", "ttf", "ttc", "otc", "woff", "woff2"];
 
 export const kindOf = (path: string) => {
+  if (basename(path) === "plugins.lock") return "toml";
   const e = ext(path);
   return e === "mermaid" ? "mmd" : e;
 };
+
+/** TeX source and the two lockfiles opened from their rows by ADR 0255. */
+export const texOrLockFile = (path: string) =>
+  kindOf(path) === "tex" || ["plugins.lock", "suite.lock.toml"].includes(basename(path));
 
 export const isProject = (e: Entry) => e.dir && e.children.some((c) => !c.dir && c.name === "manifest.toml");
 

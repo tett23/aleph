@@ -182,3 +182,24 @@ test("ADR 0077 I1: only kinds Aleph opens are opened by a click", () => {
   assert.equal(opensOnClick("/w/novel/build/html/index.html"), false);
   assert.equal(opensOnClick("/w/novel/build/x.epub"), false);
 });
+
+test("ADR 0255 I1: adr0255_i1_tree keeps TeX files at their parent across a rename and reload", () => {
+  const list = (name: string) => [
+    d("/w/book", [
+      f("/w/book/manifest.toml"),
+      d("/w/book/draft", [f("/w/book/draft/a.tex"), f("/w/book/draft/a.tex.bak")]),
+      d("/w/book/copy", [f(`/w/book/copy/${name}`)]),
+      d("/w/book/build", [f("/w/book/build/output.bin")]),
+      f("/w/book/Cargo.lock"),
+      f("/w/book/plugins.lock.bak"),
+    ]),
+  ];
+  const rows = (name: string) => treeRows(
+    list(name), new Set(["/w/book", "/w/book/draft", "/w/book/copy", "/w/book/build"]), () => [],
+  ).flatMap((row) => row.t === "file" ? [row.entry.path] : []);
+  const expected = ["/w/book/manifest.toml", "/w/book/draft/a.tex", "/w/book/copy/a.TEX", "/w/book/build/output.bin"];
+  assert.deepEqual(rows("a.TEX"), expected);
+  assert.deepEqual(rows("a.TEX"), expected);
+  assert.deepEqual(rows("renamed.tEx"), expected.map((path) => path.replace("a.TEX", "renamed.tEx")));
+  assert.deepEqual(rows("renamed.bin"), expected.filter((path) => !path.endsWith("a.TEX")));
+});
