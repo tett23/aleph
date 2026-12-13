@@ -51,7 +51,7 @@ test("golem's results become problems under the project, notices and infos as ot
     { code: "G09014", severity: "error", message: "e" },
   ]);
   assert.deepEqual(out, [
-    { file: "/w/p/manifest.toml", line: 1, col: 1, severity: "info", message: "n", source: "lint", code: "G03120" },
+    { file: "/w/p/manifest.toml", line: 1, col: 1, columnUnits: "codePoint", severity: "info", message: "n", source: "lint", code: "G03120" },
     { file: null, line: null, col: null, severity: "error", message: "e", source: "lint", code: "G09014" },
   ]);
 });

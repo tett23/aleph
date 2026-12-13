@@ -43,7 +43,7 @@ test("ADR 0097 I4: image fetch or decode failure leaves the current DOM and scro
     const target = { mode: "plain", vertical: false, workspace: "/w", project: "/w/book", paths: ["/w/book/main.gm"] };
     const failures: string[] = [];
     const updates = previewPane(pane, (error: unknown) => failures.push(String(error)));
-    const prepare = () => preparePlain(pane, [{ title: "章", html: '<img data-src="/w/book/image.png">' }], false);
+    const prepare = () => preparePlain(pane, [{ path: target.paths[0], title: "章", html: '<img data-src="/w/book/image.png">' }], false);
     read = async () => { throw new Error("read failed"); };
     await updates.request(target, 1, prepare);
     read = async () => new ArrayBuffer(0);

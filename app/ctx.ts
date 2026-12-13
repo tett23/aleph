@@ -57,7 +57,7 @@ export type View = {
   /** Moves the sheet tab of `id` to a sheet window (docs/adr/0196). */
   moveSheetToWindow?: (id: number) => void;
   /** Brings forward the sheet window that shows `path` and that sheet in it; false when no window shows it (docs/adr/0196). */
-  showSheetWindow?: (path: string) => boolean;
+  showSheetWindow?: (path: string, at?: At) => boolean;
   /** A moved sheet's text read by a step that waits for an answer; the answer shifted past what its window typed meanwhile (docs/adr/0196). */
   readSheet?: (path: string) => { text: string; finish: (answer: string) => string } | null;
   /** Collects the sheet windows' texts into the store before the main window closes or Aleph quits (docs/adr/0196). */
@@ -90,7 +90,7 @@ export type LibraryFontRequest = { origin: string; path: string; language: strin
 export type OpenOpts = { newTab?: boolean; otherPane?: boolean };
 
 /** Where to put the caret after opening (1-based line, 0-based column). */
-export type At = { line: number; col?: number };
+export type At = { line: number; col?: number; columnUnits?: "codePoint" };
 
 export type Ctx = {
   store: Store;

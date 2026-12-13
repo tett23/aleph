@@ -14,7 +14,8 @@ import { renderBuildLog } from "./buildlog.ts";
 import { buildLogs, buildProblems } from "./projectbuildmount.ts";
 import { esc } from "./esc.ts";
 import { markdownHtml } from "./md.ts";
-import { explainer, keptOpen, problemRows, toggleOpen, type ProblemRow } from "./problem-explain.ts";
+import { explainer, keptOpen, problemKey, problemRows, toggleOpen, type ProblemRow } from "./problem-explain.ts";
+import { openProblem, problemClickDelay, problemLocation } from "./problem-navigation.ts";
 import { icon } from "./icons.ts";
 import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
@@ -70,10 +71,11 @@ const toggleHtml = (r: ProblemRow) =>
 
 const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null) => {
   const x = r.problem;
-  const open = x.line === null ? "診断のファイルを開く" : "診断の位置へ移動";
+  const location = problemLocation(x);
+  const open = location?.at ? "診断の位置へ移動" : "診断のファイルを開く";
   return `<div class="pr sev-${x.severity}" data-g="${g}" data-i="${i}" title="${problemSeverityLabel[x.severity]}">${toggleHtml(r)}${icon(SEV[x.severity], 13)}<span class="msg">${esc(x.message)}</span><small>${esc(
     [x.source, x.code].filter(Boolean).join(" "),
-  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${x.file ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
+  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
     r.explain ? `<div class="pexp" data-explain>${explanation ?? `<div class="pexp-loading">${LOADING}</div>`}</div>` : ""
   }`;
 };
@@ -92,6 +94,14 @@ const noteRow = (n: Note) =>
 
 export const mountBottomPanel = (ctx: Ctx) => {
   let el: HTMLElement | null = null;
+  let cancelSingleClick: (() => void) | undefined;
+  let press: { row: HTMLElement; pointer: number; x: number; y: number; moved: boolean } | undefined;
+  const rowAt = (target: HTMLElement) => target.closest<HTMLElement>(".pr[data-g]");
+  const hasSelection = (host: HTMLElement) => {
+    const selection = window.getSelection();
+    return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && selection.getRangeAt(0).intersectsNode(host);
+  };
+  const shortcutClick = (e: MouseEvent) => e.altKey || e.metaKey || e.ctrlKey || e.shiftKey;
   const shown = () => uiState().get(SHOW, false);
   let buildSelected = false;
   let filter: Filter = null;
@@ -155,7 +165,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
   const draw = (host: HTMLElement) => {
     el = host;
     host.hidden = !shown();
-    if (host.hidden) return unmount();
+    if (host.hidden) { cancelSingleClick?.(); return unmount(); }
     host.style.height = `${panelHeight(uiState().get(HEIGHT, DEFAULT_HEIGHT), column())}px`;
     const s = ctx.store.get();
     const list = allProblems(ctx);
@@ -205,6 +215,18 @@ export const mountBottomPanel = (ctx: Ctx) => {
     else if (extra && mounted?.key !== t) mounted = { key: t, close: extra.open(host.querySelector<HTMLElement>(".pbody2")!) };
     else if (scrolled) host.querySelector<HTMLElement>(".pbody2")!.scrollTop = scrolled;
 
+    host.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      const target = e.target as HTMLElement;
+      const row = rowAt(target);
+      press = row && !shortcutClick(e) && !target.closest("button, a, [data-toggle]")
+        ? { row, pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false } : undefined;
+    };
+    host.onpointermove = (e) => {
+      if (press?.pointer === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 3) press.moved = true;
+    };
+    host.onpointerleave = () => { if (press) press.moved = true; };
+    host.onpointercancel = () => { press = undefined; };
     host.onmousedown = (e) => {
       if (e.button !== 0) return;
       const t = e.target as HTMLElement;
@@ -218,7 +240,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
         filter = nextFilter(filter, sev);
         return setTab("problems");
       }
-      const tb = t.closest<HTMLElement>("[data-tab]")?.dataset.tab;
+      const tb = t.closest<HTMLElement>(".bottom-panel-tab[data-tab]")?.dataset.tab;
       if (tb === "problems" || tb === "notifications" || tb === "build-log" || tb === "assistant" || extraPanelTabs().some((x) => x.key === tb)) {
         return void (e.preventDefault(), setTab(tb!));
       }
@@ -227,6 +249,8 @@ export const mountBottomPanel = (ctx: Ctx) => {
       if (na) return void (e.preventDefault(), notifications().press(Number(na.dataset.nid), Number(na.dataset.na)));
     };
     host.onclick = (e) => {
+      const started = press;
+      press = undefined;
       const t = e.target as HTMLElement;
       if (t.closest("[data-copy-problems]")) return void copyText(problemsCopyText(shownGroups));
       // only the toggle opens and closes a row (I2)
@@ -239,10 +263,35 @@ export const mountBottomPanel = (ctx: Ctx) => {
         }
         return;
       }
-      const row = t.closest("[data-problem-open]")?.closest<HTMLElement>("[data-g]");
-      if (!row) return;
-      const x = shownGroups[Number(row.dataset.g)]?.items[Number(row.dataset.i)];
-      if (x?.file) void ctx.open([x.file], x.line !== null ? { line: x.line, col: Math.max(0, (x.col ?? 1) - 1) } : undefined);
+      const row = rowAt(t);
+      if (!row || e.button !== 0) return;
+      const problem = shownGroups[Number(row.dataset.g)]?.items[Number(row.dataset.i)];
+      const location = problem && problemLocation(problem);
+      if (!location) return;
+      if (t.closest("[data-problem-open]")) {
+        cancelSingleClick?.();
+        return void openProblem(ctx, location);
+      }
+      if (e.detail !== 1 || shortcutClick(e) || started?.row !== row || started.moved
+        || t.closest("button, a, [data-explain]") || hasSelection(host)) return;
+      cancelSingleClick?.();
+      const workspace = s.workspace;
+      const key = problemKey(problem);
+      const chosenFilter = filter;
+      const cancel = () => {
+        clearTimeout(timer);
+        document.removeEventListener("pointerdown", cancel, true);
+        cancelSingleClick = undefined;
+      };
+      const timer = window.setTimeout(() => {
+        cancel();
+        if (!host.isConnected || !shown() || tab() !== "problems" || workspace !== ctx.store.get().workspace
+          || chosenFilter !== filter || hasSelection(host)) return;
+        if (allProblems(ctx).some(current => problemKey(current) === key && current.message === problem.message))
+          void openProblem(ctx, location);
+      }, problemClickDelay());
+      cancelSingleClick = cancel;
+      document.addEventListener("pointerdown", cancel, true);
     };
     host.onkeydown = (e) => {
       if (e.key !== "Escape" || e.isComposing) return;

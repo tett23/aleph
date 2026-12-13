@@ -16,7 +16,7 @@ export type ClientView = {
   apply: (path: string, change: Change) => void;
   renamed: (from: string, to: string) => void;
   redraw: (path: string) => void;
-  front: (path: string) => void;
+  front: (path: string, at?: At) => void;
   closed: (path: string) => void;
   saved: (path: string, ok: boolean) => void;
   /** Input stops while the main window closes, and starts again when it does not. */
@@ -143,7 +143,7 @@ export const createSheetClient = (send: (m: ToMain) => void, view: ClientView) =
         case "front":
           if (!syncs.has(m.path)) return;
           focus = m.path;
-          return view.front(m.path);
+          return view.front(m.path, m.at);
         case "closed":
           syncs.delete(m.path);
           saves.delete(m.path);

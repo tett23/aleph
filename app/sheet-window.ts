@@ -1,6 +1,7 @@
 // Sheet tabs in windows of their own (docs/adr/0196): the Tauri and DOM sides of both windows. The main window
 // keeps the moved tab in its store and owns the text, the saves and the LSP (sheet-host.ts); the sheet window
 // shows editors that send the writer's input and take the main window's changes in (sheet-client.ts).
+import { gotoLocation } from "./editor/location.ts";
 import { emit, emitTo, type UnlistenFn } from "@tauri-apps/api/event";
 import { getAllWebviewWindows, getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "./api.ts";
@@ -110,10 +111,10 @@ export const mountSheetWindows = (ctx: Ctx) => {
   };
 
   ctx.view.moveSheetToWindow = (id) => void move(id);
-  ctx.view.showSheetWindow = (path) => {
+  ctx.view.showSheetWindow = (path, at) => {
     const token = windowOfPath(ctx.store.get(), path);
     if (!token) return false;
-    host.front(token, path);
+    host.front(token, path, at);
     void WebviewWindow.getByLabel(sheetLabel(token)).then((w) => w?.setFocus()).catch(() => {});
     return true;
   };
@@ -271,12 +272,13 @@ export const startSheetWindow = async (token: string) => {
       else void renderImage(pane, path);
     },
     diagnostics: (path, list) => shownOf(path)?.editor?.setDiagnostics(list),
-    front: (path) => {
+    front: (path, at) => {
       const x = shownOf(path);
       if (!x) return;
       frontPath = path;
       x.section.scrollIntoView({ block: "start" });
-      x.editor?.focus();
+      if (at) gotoLocation(x.editor ?? undefined, at);
+      else x.editor?.focus();
       void me.setFocus().catch(() => {});
     },
     closed: (path) => {

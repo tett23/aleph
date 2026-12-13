@@ -28,13 +28,13 @@ export const surface = (pane: HTMLElement): HTMLElement => {
   return el;
 };
 
-export type PlainSection = { title: string; html: string };
+export type PlainSection = { path: string; title: string; html: string };
 
 export const preparePlain = (pane: HTMLElement, sections: PlainSection[], vertical: boolean) =>
   prepare(pane, (staging) => {
     const el = surface(staging);
     el.className = `pview plain-stack ${vertical ? "vertical" : ""}`;
-    el.innerHTML = sections.map((s) => `<div class="plain evaluated ${vertical ? "vertical" : ""}" title="${esc(s.title)}">${s.html}</div>`).join("");
+    el.innerHTML = sections.map((s) => `<div class="plain evaluated ${vertical ? "vertical" : ""}" title="${esc(s.title)}" data-preview-path="${esc(s.path)}">${s.html}</div>`).join("");
   }, vertical);
 
 /**
@@ -43,12 +43,18 @@ export const preparePlain = (pane: HTMLElement, sections: PlainSection[], vertic
  */
 export const markdownHook: { expand: ((src: string, path: string) => Promise<string>) | null; version: number } = { expand: null, version: 0 };
 
+export const markdownPreviewHtml = (src: string, path: string) =>
+  markdownHook.expand ? markdownHook.expand(src, path) : markdownHtml(src);
+
 export const prepareMarkdown = (pane: HTMLElement, src: string, vertical: boolean, path: string) =>
+  prepareMarkdownHtml(pane, () => markdownPreviewHtml(src, path), vertical, path);
+
+export const prepareMarkdownHtml = (pane: HTMLElement, html: () => string | Promise<string>, vertical: boolean, path: string) =>
   prepare(pane, async (staging) => {
-    const html = await (markdownHook.expand ? markdownHook.expand(src, path) : markdownHtml(src));
     const el = surface(staging);
     el.className = `pview plain md ${vertical ? "vertical" : ""}`;
-    el.innerHTML = html;
+    el.dataset.previewPath = path;
+    el.innerHTML = await html();
   }, vertical);
 
 /** SVG as an image: its scripts do not run. */
@@ -211,6 +217,19 @@ export const previewPane = (pane: HTMLElement, failed: (error: unknown, empty: b
   const read = (target: PreviewTarget) => limitPosition(positionOf(pane.scrollLeft, pane.scrollTop, fromRight(target)), max());
   const updates = createPreviewUpdates({
     read, max, failed,
+    start: (path, target) => {
+      const root = pane.querySelector<HTMLElement>(":scope > .pview");
+      if (!root) return null;
+      const candidates = root.classList.contains("plain-stack") ? [...root.children] : [root];
+      const section = candidates.find((el): el is HTMLElement => el instanceof HTMLElement && el.dataset.previewPath === path);
+      if (!section) return null;
+      const view = pane.getBoundingClientRect();
+      const content = section.getBoundingClientRect();
+      const at = read(target);
+      return fromRight(target)
+        ? { x: Math.max(0, at.x + view.left + pane.clientLeft + pane.clientWidth - content.right), y: 0 }
+        : { x: 0, y: Math.max(0, at.y + content.top - view.top - pane.clientTop) };
+    },
     write: (desired, target) => {
       const at = limitPosition(desired, max());
       pane.scrollLeft = fromRight(target) ? -at.x : at.x;

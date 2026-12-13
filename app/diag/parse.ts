@@ -8,6 +8,7 @@ export type Diagnostic = {
   severity: Severity;
   message: string;
   span?: { file: string; line: number; column: number; start?: number; end?: number };
+  fileLocation?: { file: string; line?: number };
   related?: { message?: string; span?: { file: string; line: number; column: number } }[];
   facts?: Record<string, string>;
 };
@@ -31,10 +32,18 @@ const spanOf = (v: unknown): Span | undefined => {
   };
 };
 
+/** A source file with incomplete coordinates, separate from a fully specified span. */
+const fileLocationOf = (v: unknown): Diagnostic["fileLocation"] => {
+  if (!isObject(v) || typeof v.file !== "string" || !v.file
+    || (v.line != null && !count(v.line)) || (v.column != null && !count(v.column))) return undefined;
+  return { file: v.file, ...(count(v.line) ? { line: v.line } : {}) };
+};
+
 /** A diagnostic in the shape of its type, from whatever golem wrote; null when it is not an object (docs/adr/0208). */
 const diagnosticOf = (v: unknown): Diagnostic | null => {
   if (!isObject(v)) return null;
   const span = spanOf(v.span);
+  const fileLocation = span ? undefined : fileLocationOf(v.span);
   const related = Array.isArray(v.related)
     ? v.related.filter(isObject).map((r) => {
         const s = spanOf(r.span);
@@ -49,6 +58,7 @@ const diagnosticOf = (v: unknown): Diagnostic | null => {
     severity: SEVERITIES.includes(v.severity as Severity) ? (v.severity as Severity) : "info",
     message: typeof v.message === "string" ? v.message : String(v.message),
     ...(span ? { span } : {}),
+    ...(fileLocation ? { fileLocation } : {}),
     ...(related ? { related } : {}),
     ...(facts ? { facts } : {}),
   };
