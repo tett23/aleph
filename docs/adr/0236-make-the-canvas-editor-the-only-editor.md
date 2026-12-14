@@ -1,6 +1,6 @@
 # ADR 0236: 通常エディタを消し、すべてのテキストを Canvas のエディタで編集する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"拡張の hover の型","by":["docs/adr/0277-show-definitions-in-symbol-hovers-and-emet-inlay-hints.md"],"kind":"supplement"}]
 
 ## 文脈
 

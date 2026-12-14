@@ -58,6 +58,8 @@ export const mountEditors = (ctx: Ctx) => {
       item("コードの文字サイズ", "toml、emet などのエディタ（既定 13 px）", `<input class="field num" type="number" min="9" max="28" data-num="codeFontSize" value="${c.config.codeFontSize}"> px`) +
       item("行間", "文字の大きさに対する行の高さ（既定 1.75）", `<input class="field num" type="number" step="0.05" min="1" max="3" data-num="lineHeight" value="${c.config.lineHeight}">`) +
       item("不可視文字を表示", "半角スペース ·、全角スペース □、タブ →、改行 ↵。ゼロ幅の文字などはいつも表示する", toggle("showInvisibles", c.config.showInvisibles)) +
+      // docs/adr/0277
+      item("Emet の型のヒントを表示", "Golem LSP が推論した型を、.emet のコードの字の間に小さく薄い字で出す。型は文書のテキストに入らない", toggle("emetInlayHints", c.config.emetInlayHints)) +
       item("書式のツールバー", "Golem のシートを映すペインの上に、ルビ、圏点、揃えなどの記法を差し込むボタンの列を出す", toggle("formatToolbar", c.config.formatToolbar)) +
       item(
         "Markdown の改行",
@@ -81,6 +83,12 @@ export const mountEditors = (ctx: Ctx) => {
         c.config.formatToolbar = !c.config.formatToolbar;
         await c.saveConfig();
         refreshFormatToolbars();
+        return true;
+      }
+      if (k === "emetInlayHints") {
+        c.config.emetInlayHints = !c.config.emetInlayHints;
+        await c.saveConfig();
+        ctx.refreshInlayHints?.();
         return true;
       }
       if (k === "screenReader") {

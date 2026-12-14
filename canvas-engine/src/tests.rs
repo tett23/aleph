@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::layout::{Layout, Options, Viewport};
+use crate::layout::{Layout, Options, Spacing, Viewport};
 use crate::{Editor, Selection};
 
 #[test]
@@ -550,4 +550,136 @@ fn adr0182_i5_composition_blocks_the_keys() {
     assert!(!editor.delete_back_to(0));
     assert_eq!(editor.text, "abc\ndef");
     assert_eq!(editor.selection, Selection { anchor: 5, head: 5 });
+}
+
+fn adr0277_options() -> Options {
+    Options {
+        vertical: false,
+        inline_limit: 800.0,
+        ..Options::default()
+    }
+}
+
+fn adr0277_widths(text: &str) -> HashMap<String, f32> {
+    text.chars()
+        .filter(|c| *c != '\n')
+        .map(|c| (c.to_string(), 10.0))
+        .collect()
+}
+
+fn adr0277_spaced(text: &str, options: Options, gaps: &HashMap<usize, f32>) -> Layout {
+    let none = HashMap::new();
+    Layout::with_advances(
+        text,
+        options,
+        &adr0277_widths(text),
+        (
+            Spacing {
+                advances: &none,
+                gaps,
+            },
+            0,
+        ),
+    )
+}
+
+fn adr0277_stops(layout: &Layout) -> Vec<Vec<usize>> {
+    layout
+        .lines
+        .iter()
+        .map(|line| line.stops.iter().map(|stop| stop.1).collect())
+        .collect()
+}
+
+#[test]
+fn adr0277_i6_gaps_leave_the_text_and_the_stops_as_they_are() {
+    let text = "let x = 1\nlet yy = x\n";
+    let plain = Layout::new(text, adr0277_options(), &adr0277_widths(text));
+    let gaps = HashMap::from([(5, 40.0), (9, 30.0), (16, 25.0)]);
+    let spaced = adr0277_spaced(text, adr0277_options(), &gaps);
+    assert_eq!(adr0277_stops(&spaced), adr0277_stops(&plain));
+    let at = |layout: &Layout, line: usize, offset: usize| {
+        layout.lines[line]
+            .stops
+            .iter()
+            .find(|stop| stop.1 == offset)
+            .unwrap()
+            .0
+    };
+    // the gap goes before its position's character: that position stays, the next moves by the width
+    assert_eq!(at(&spaced, 0, 5), at(&plain, 0, 5));
+    assert_eq!(at(&spaced, 0, 6), at(&plain, 0, 6) + 40.0);
+    // a gap at the end of a line moves no stop
+    assert_eq!(at(&spaced, 0, 9), at(&plain, 0, 9) + 40.0);
+    assert_eq!(at(&spaced, 1, 16), at(&plain, 1, 16));
+    assert_eq!(at(&spaced, 1, 17), at(&plain, 1, 17) + 25.0);
+}
+
+#[test]
+fn adr0277_i6_an_edit_and_its_undo_clear_the_gaps_and_keep_the_text_and_history() {
+    let run = |gaps: bool| {
+        let mut editor = Editor::new("let x = 1".to_owned());
+        editor.options = adr0277_options();
+        if gaps {
+            editor.gaps.extend([(5, 40.0), (9, 30.0)]);
+        }
+        editor.select(Selection { anchor: 3, head: 3 });
+        assert!(editor.insert("z"));
+        assert!(editor.gaps.is_empty());
+        let typed = editor.text.clone();
+        if gaps {
+            editor.gaps.extend([(6, 40.0)]);
+        }
+        assert!(editor.undo());
+        assert!(editor.gaps.is_empty());
+        (
+            typed,
+            editor.text.clone(),
+            editor.undo.len(),
+            editor.redo.len(),
+            editor.selection,
+        )
+    };
+    assert_eq!(run(true), run(false));
+}
+
+#[test]
+fn adr0277_i7_a_click_on_a_gap_goes_to_the_position_beside_it() {
+    let gaps = HashMap::from([(2, 100.0)]);
+    let layout = adr0277_spaced("ab cd", adr0277_options(), &gaps);
+    let line = &layout.lines[0];
+    let gap = line.stops[2].0;
+    let (left, y) = layout.point(line, gap);
+    assert_eq!(line.stops[2].1, 2);
+    // no stop lies inside the gap
+    assert!(
+        line.stops
+            .iter()
+            .all(|stop| stop.0 <= gap || stop.0 >= gap + 100.0)
+    );
+    // the left half goes to the position before the gap, the right half to the one after it:
+    // both are the gap's position, the place before the character after it
+    assert_eq!(layout.hit_test(left + 49.0, y), 2);
+    assert_eq!(layout.hit_test(left + 51.0, y), 2);
+    assert_eq!(layout.hit_test(left + 99.0, y), 2);
+    // the character after the gap: its left half before it, its right half after it
+    assert_eq!(layout.hit_test(left + 104.0, y), 2);
+    assert_eq!(layout.hit_test(left + 106.0, y), 3);
+    // the character before the gap
+    assert_eq!(layout.hit_test(left - 4.0, y), 2);
+    assert_eq!(layout.hit_test(left - 6.0, y), 1);
+}
+
+// ADR 0277: a gap takes part in the wrapping as an advance does
+#[test]
+fn gaps_take_part_in_wrapping() {
+    let text = "abcdef";
+    let options = Options {
+        inline_limit: 60.0,
+        ..adr0277_options()
+    };
+    let plain = Layout::new(text, options, &adr0277_widths(text));
+    let spaced = adr0277_spaced(text, options, &HashMap::from([(3, 25.0)]));
+    assert_eq!(plain.lines.len(), 1);
+    assert_eq!(spaced.lines.len(), 2);
 }

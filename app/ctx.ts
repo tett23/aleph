@@ -139,6 +139,8 @@ export type Ctx = {
   /** The Golem reload (docs/adr/0112): every project connection stopped, and the open LSP documents synced at once. */
   stopAllLsp?: () => void;
   syncLsp?: () => void;
+  /** After the setting 「Emet の型のヒントを表示」 changed: the hints asked for again, or taken away (docs/adr/0277). */
+  refreshInlayHints?: () => void;
   /** ⌘S of a project's gm or emet sheet: formatted first when the setting says so, then saved (docs/adr/0230). */
   formatAndSave?: (doc: Doc) => Promise<void>;
   /** After sheets were rebound to moves made outside (docs/adr/0108): each project's connection hears the moves once, or starts again. */

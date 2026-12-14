@@ -35,6 +35,10 @@ enum Request {
     Advances {
         widths: Vec<(usize, f32)>,
     },
+    /// The gaps of the inlay hints (docs/adr/0277), replacing those sent before.
+    Gaps {
+        widths: Vec<(usize, f32)>,
+    },
     Select {
         selection: Selection,
     },
@@ -188,6 +192,13 @@ fn execute(editor: &mut Editor, request: Request) -> serde_json::Result<Vec<u8>>
             editor.advances = widths
                 .into_iter()
                 .filter(|(_, width)| width.is_finite() && *width >= 0.0)
+                .collect();
+            editor.refresh_metrics();
+        }
+        Request::Gaps { widths } => {
+            editor.gaps = widths
+                .into_iter()
+                .filter(|(_, width)| width.is_finite() && *width > 0.0)
                 .collect();
             editor.refresh_metrics();
         }

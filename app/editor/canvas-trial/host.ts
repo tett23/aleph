@@ -18,11 +18,12 @@ import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
-import type { Editor, EditorPlugin, TextChange } from "../types.ts";
+import type { Editor, EditorPlugin, HoverDefinition, TextChange } from "../types.ts";
 import { canvasCommands, joinHovers } from "./plugins.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
-import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens } from "../../lsp/mount.ts";
+import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, inlayHintsFor, semanticTokensFor, subscribeInlayHints, subscribeSemanticTokens } from "../../lsp/mount.ts";
+import { hoverHtml, pressedDefinition } from "./hover-content.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { applyOnce, oneEdit } from "./apply-changes.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
@@ -145,6 +146,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   };
   const offSemantic = subscribeSemanticTokens(path => {
     if (path === doc.path) updateSemantic();
+  });
+  // Emet's inlay hints (docs/adr/0277): a reply for the text shown replaces them; the view moves them along with the edits
+  const updateInlayHints = () => {
+    const path = editorPath(ctx.editors, editor, doc.path);
+    const found = inlayHintsFor(path, mounted?.text() ?? text);
+    if (found) mounted?.setInlayHints(found);
+  };
+  const offInlayHints = sheet || doc.kind !== "emet" ? () => {} : subscribeInlayHints(path => {
+    if (path === editorPath(ctx.editors, editor, doc.path)) updateInlayHints();
   });
   let lint = new Map<number, Diagnostic[]>();
   // the Wiki links' missing targets, dotted (docs/adr/0236)
@@ -418,12 +428,24 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         root.closest("[hidden]") || view.revision() !== revision || view.selection().head !== at || view.composing()) return;
     if (!description && !here.length) return announce(NO_HOVER_HERE);
     const html = withDeps(here, problem => `<div class="hover-diag sev-${esc(problem.severity)}">${esc(problem.message)}</div>`)
-      + (description ? `<div class="hover">${esc(description)}</div>` : "");
+      + (description ? hoverHtml(description) : "");
     const shown = hover.open({
       owner: keyboardHoverOwner, label: combinedHoverLabel(here.length > 0),
       anchor: () => view.rectAt(at), vertical, content: html, explicit: true, restore,
     });
     if (shown) fillHover(shown.el, here, depsCall, depsText, shown.place);
+    // the same definitions as the pointer's hover (docs/adr/0277)
+    shown?.el.addEventListener("click", event => {
+      const definition = description && pressedDefinition(description, event.target);
+      if (definition) openDefinition(definition, revision);
+    });
+  }
+
+  /** Opens a definition of a hover, unless the text changed since the hover asked (docs/adr/0277, docs/adr/0132 I3). */
+  function openDefinition(definition: HoverDefinition, asked: number) {
+    if (sheet || signal.aborted || !mounted || mounted.revision() !== asked) return;
+    hover.close();
+    void ctx.open([definition.path], { line: definition.line + 1, col: definition.character });
   }
 
   const dependencyOwner = Symbol();
@@ -748,6 +770,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       search = null;
       offLint();
       offSemantic();
+      offInlayHints();
       gutter.destroy();
       source.invalidate();
       clearTimeout(timer);
@@ -821,6 +844,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       onContextMenu: showMenu,
       hover,
       onHover: (_text, at) => root.closest("[hidden]") ? Promise.resolve(null) : joinHovers(plugins, at),
+      onDefinition: openDefinition,
       ...handlers,
       onFocus() {
         if (sheet) return sheet.onFocus();
@@ -868,6 +892,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     void editor.refreshMarks();
     updateLint();
     updateSemantic();
+    if (doc.kind === "emet" && !sheet) updateInlayHints();
   }).catch(error => {
     if (!signal.aborted) root.textContent = "Canvas エディタの起動に失敗しました。 " + String(error);
   });

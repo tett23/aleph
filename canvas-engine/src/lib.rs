@@ -14,7 +14,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use layout::{Frame, Layout, Options, Point, Viewport};
+use layout::{Frame, Layout, Options, Point, Spacing, Viewport};
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 use virtual_layout::{MIN_BYTES, VirtualLayout};
@@ -49,6 +49,8 @@ struct Editor {
     options: Options,
     metrics: HashMap<String, f32>,
     advances: HashMap<usize, f32>,
+    /// The widths before positions that are no text: the inlay hints' (docs/adr/0277).
+    gaps: HashMap<usize, f32>,
     layout: Option<Layout>,
     virtual_layout: Option<VirtualLayout>,
 }
@@ -65,14 +67,19 @@ impl Editor {
             options: Options::default(),
             metrics: HashMap::new(),
             advances: HashMap::new(),
+            gaps: HashMap::new(),
             layout: None,
             virtual_layout: None,
         }
     }
 
     fn layout(&mut self) -> &Layout {
+        let spacing = Spacing {
+            advances: &self.advances,
+            gaps: &self.gaps,
+        };
         self.layout.get_or_insert_with(|| {
-            Layout::with_advances(&self.text, self.options, &self.metrics, (&self.advances, 0))
+            Layout::with_advances(&self.text, self.options, &self.metrics, (spacing, 0))
         })
     }
 
@@ -103,7 +110,11 @@ impl Editor {
             let layout = self
                 .virtual_layout
                 .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options));
-            layout.frame(&self.text, &self.metrics, &self.advances, view, selection)
+            let spacing = Spacing {
+                advances: &self.advances,
+                gaps: &self.gaps,
+            };
+            layout.frame(&self.text, &self.metrics, spacing, view, selection)
         } else {
             self.layout().frame(view, selection)
         }
@@ -114,7 +125,11 @@ impl Editor {
             let layout = self
                 .virtual_layout
                 .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options));
-            layout.hit(&self.text, (&self.metrics, &self.advances), x, y, width)
+            let spacing = Spacing {
+                advances: &self.advances,
+                gaps: &self.gaps,
+            };
+            layout.hit(&self.text, (&self.metrics, spacing), x, y, width)
         } else {
             self.layout().hit(x, y, width)
         }
@@ -125,7 +140,11 @@ impl Editor {
             let layout = self
                 .virtual_layout
                 .get_or_insert_with(|| VirtualLayout::new(&self.text, self.options));
-            layout.point_at_offset(&self.text, (&self.metrics, &self.advances), offset, view)
+            let spacing = Spacing {
+                advances: &self.advances,
+                gaps: &self.gaps,
+            };
+            layout.point_at_offset(&self.text, (&self.metrics, spacing), offset, view)
         } else {
             self.layout().point_at_offset(offset, view.width)
         }
@@ -355,6 +374,8 @@ impl Editor {
             .replace_range(edit.from..edit.from + removed.len(), inserted);
         self.selection = selection;
         self.advances.clear();
+        // the TypeScript side sends the gaps again for the hints it draws then (docs/adr/0277)
+        self.gaps.clear();
         self.reset_layout();
         self.revision += 1;
     }

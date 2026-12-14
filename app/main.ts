@@ -48,7 +48,7 @@ import { mountComposition } from "./compositionmount.ts";
 import { mountTrash } from "./trashpanel.ts";
 import { mountRecent, reopenLast } from "./recentpanel.ts";
 import { keepTabs, restoreTabs } from "./tabsui.ts";
-import { mountLsp } from "./lsp/mount.ts";
+import { mountLsp, mountLspMetaPointer } from "./lsp/mount.ts";
 import { mountAttach } from "./attach.ts";
 import { mountLibrary } from "./libpanel.ts";
 import { mountLibraryWindow, startLibraryWindow } from "./library-window.ts";
@@ -270,6 +270,8 @@ const start = async () => {
   mountRecent(ctx);
   mountQuickOpen(ctx);
   mountWikilinks(ctx);
+  // the LSP's ⌘-press after the Wiki links' (docs/adr/0277)
+  mountLspMetaPointer(ctx);
   mountKeywords(ctx);
   mountProofread(ctx);
   mountPanini(ctx);
