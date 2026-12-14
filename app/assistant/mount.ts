@@ -16,7 +16,6 @@ import { displayedSections } from "../ui/copy-displayed-text.ts";
 import { copyText } from "../ui/notices.ts";
 import { applyAnswer, assistantChange } from "./applyflow.ts";
 import { applyEdits } from "./edits.ts";
-import { manifestChapters } from "../manifest.ts";
 import { withCause } from "../messages.ts";
 import { rel, within } from "../path.ts";
 import { askInParts, explainRun, overContext, parseManuscriptAnswer, runManuscript, type Finding, type ManuscriptRange } from "./manuscript.ts";
@@ -151,7 +150,7 @@ const answerForManuscript = async (ctx: Ctx, entry: Entry, doc: Doc) => {
   let paths = [doc.path];
   if (doc.project) {
     const project = doc.project;
-    const chapterNames = manifestChapters(await read(`${project}/manifest.toml`));
+    const chapterNames = (await api.manifestSettings(await read(`${project}/manifest.toml`))).chapters;
     paths = [...new Set(chapterNames.map((name) => {
       const path = within(project, project, name);
       if (!path) throw new Error(`プロジェクト内の章を指定してください。 ${name}`);

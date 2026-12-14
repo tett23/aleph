@@ -13,7 +13,6 @@ import { forgetGrid, gridOf } from "../docs.ts";
 import { forgetManifest, loadManifest } from "../separator.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
-import { manifestChapters } from "../manifest.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
@@ -93,7 +92,7 @@ const readStructure = async (ctx: Ctx): Promise<Structure> => {
   if (templateWorkspace) projects.delete(templateWorkspace);
   for (const [root, stage] of initializing) if (stage === 'placing') projects.delete(root);
   const read = await Promise.all(
-    [...projects].map(async (p) => [p, manifestChapters(await api.readText(`${p}/manifest.toml`).catch(() => "")).map((r) => `${p}/${r}`)] as const),
+    [...projects].map(async (p) => [p, (await api.manifestSettings(await api.readText(`${p}/manifest.toml`).catch(() => ""))).chapters.map((r) => `${p}/${r}`)] as const),
   );
   return { base, shown, projects: [...projects], chapters: new Map(read) };
 };

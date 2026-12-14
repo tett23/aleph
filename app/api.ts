@@ -49,6 +49,15 @@ export type MergeChunk = { t: "ok"; lines: string[] } | { t: "conflict"; base: s
 export type MergeChoice = "ours" | "theirs" | "both";
 /** `text`: every conflict taken as ours, the merged text when there is no conflict. */
 export type Merge = { chunks: MergeChunk[]; conflicts: number; text: string };
+/** How paragraphs of a file are separated (Golem's paragraph-separator). */
+export type Separator = "blank-line" | "line";
+/**
+ * A manifest's chapter files in order, the separators their items in `chapters` name, and the
+ * separator of every other file (`[source]`, else blank-line) (docs/adr/0004, docs/adr/0116).
+ */
+export type ManifestSettings = { chapters: string[]; separators: { file: string; separator: Separator }[]; fallback: Separator };
+/** A chapter taken out of `chapters` for the trash: its place (`[k]`, or `[k, j]` in a nested array) and its text (docs/adr/0033). */
+export type RemovedChapter = { index: number[]; text: string };
 
 export type Hit = { path: string; line: number; column: number; text: string; start: number; end: number };
 export type Found = { hits: Hit[]; truncated: boolean };
@@ -112,6 +121,13 @@ export const api = {
   mergeThreeWay: (base: string, ours: string, theirs: string) => invoke<Merge>("merge_three_way", { base, ours, theirs }),
   /** The text with each conflict settled by its choice (ours when none is given). */
   resolveMerge: (chunks: MergeChunk[], choices: MergeChoice[]) => invoke<string>("resolve_merge", { chunks, choices }),
+  /** The chapters of a manifest's text and the paragraph separators it gives, by Rust (docs/adr/0116). */
+  manifestSettings: (manifest: string) => invoke<ManifestSettings>("manifest_settings", { manifest }),
+  /** The manifest with the chapters `rels` taken out (nested arrays too), and what was taken (docs/adr/0033). */
+  removeManifestChapters: (manifest: string, rels: string[]) => invoke<{ src: string; removed: RemovedChapter[] }>("remove_manifest_chapters", { manifest, rels }),
+  /** The manifest with removed chapters put back at their places; `moved`: every quoted path starting with `from` starts with `to`. */
+  restoreManifestChapters: (manifest: string, removed: RemovedChapter[], moved?: { from: string; to: string }) =>
+    invoke<string>("restore_manifest_chapters", { manifest, removed, moved: moved ?? null }),
   planMarkdownConversion: (source: string, project: string | null) => invoke<{ destination: string; overwrite: boolean; revision: string }>("plan_markdown_conversion", { source, project }),
   finishMarkdownConversion: (source: string, project: string | null, revision: string, overwrite: boolean, text: string | null) =>
     invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>("finish_markdown_conversion", { source, project, revision, overwrite, text }),

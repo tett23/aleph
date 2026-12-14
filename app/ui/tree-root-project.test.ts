@@ -4,11 +4,13 @@ import { createServer } from "vite";
 import type { Ctx } from "../ctx.ts";
 import type { Doc } from "../store.ts";
 import { normalize } from "../config.ts";
+import { fakeProjectSettings } from "../project-settings-fake.ts";
 
 test("ADR 0101 I3, I5: the current root uses one initialization and the existing tab keeps its edit", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { createStore, initialState } = await server.ssrLoadModule("/app/store.ts");
     const { runTreeAct, workspaceProjectItem } = await server.ssrLoadModule("/app/ui/tree.ts");
     const { mountCommands } = await server.ssrLoadModule("/app/palette.ts");

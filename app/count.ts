@@ -1,8 +1,7 @@
 // Counting a sheet (docs/adr/0012): characters without spaces, words by
 // Intl.Segmenter, and manuscript sheets counted paragraph by paragraph.
 import { gmBlocks } from "./gm.ts";
-import type { Separator } from "./manifest.ts";
-import { api } from "./api.ts";
+import { api, type Separator } from "./api.ts";
 
 export type Stats = { chars: number; words: number; sheets: number };
 export type Manuscript = { cols: number; rows: number };

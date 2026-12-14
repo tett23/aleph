@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 mod parser;
 use parser::{parse_blocks, parse_inlines};
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Separator {
     BlankLine,
