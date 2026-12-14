@@ -7,6 +7,7 @@ import { api } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { diffTextHtml, readStructuredDiff } from "./difftab/text.ts";
 import { MAX_LINES } from "./difftab/read.ts";
+import { historyEmptyText } from "./empty-states.ts";
 import { esc } from "./esc.ts";
 import { autosaveMessage, nestedRepositoryNotice, shouldAutoCommit, ymd } from "./git.ts";
 import { gitFailure, gitOperation, type GitStatus } from "./git-ipc.ts";
@@ -147,7 +148,7 @@ const drawPanel = async (el: HTMLElement, ctx: Ctx) => {
         ${view ? `<pre>${diffTextHtml(view.lines)}</pre>${view.moreLines ? `<small>ほか ${view.moreLines} 行</small>` : ""}` :
           diff ? `<p class="muted">${diff.body === "binary" ? "バイナリ" : diff.body === "folder" ? "フォルダ" : "差分はありません"}</p>` : ""}
       </div>
-      <div class="sec log"><h5>履歴</h5>${log.map(({ id, summary }) => `<div title="${esc(id)}"><b>${esc(id.slice(0, 7))}</b>${esc(summary)}</div>`).join("")}</div></div>`;
+      <div class="sec log"><h5>履歴</h5>${log.map(({ id, summary }) => `<div title="${esc(id)}"><b>${esc(id.slice(0, 7))}</b>${esc(summary)}</div>`).join("") || `<div class="muted">${historyEmptyText(log.length)}</div>`}</div></div>`;
   } catch (error) {
     if (!stale()) el.innerHTML = `<div class="sec"><div class="ng">${esc(gitFailure(error).message)}</div><button type="button" class="btn" data-a="refresh">読みなおす</button></div>`;
   }
