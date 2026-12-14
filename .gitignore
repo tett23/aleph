@@ -13,6 +13,9 @@
 !/src-tauri/resources/licenses/git2/
 !/src-tauri/resources/licenses/unicode-ivd/
 !/src-tauri/resources/licenses/unihan/
+!/src-tauri/resources/licenses/wordnet-ja/
+!/src-tauri/resources/licenses/wordnet-en/
+/src-tauri/resources/dictionaries/
 /src-tauri/resources/llama.cpp/
 /src-tauri/resources/manual/
 /src-tauri/resources/models/

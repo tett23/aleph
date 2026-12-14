@@ -1,4 +1,5 @@
 import { api } from "../api.ts";
+import { dictionaryFieldItems } from "../dictionary-panel.ts";
 import { textContextItems, type TextItem } from "./context-menu-model.ts";
 import { dismissMenu, drillMenu, menu, type MenuItem } from "./dom.ts";
 import type { DrillItem } from "./drill-menu-model.ts";
@@ -60,9 +61,16 @@ export const showDrillContextMenu = (
 const fieldMenu = (field: HTMLInputElement | HTMLTextAreaElement): MenuItem[] => {
   const from = field.selectionStart, to = field.selectionEnd, value = field.value;
   if (field.disabled || from === null || to === null || (field instanceof HTMLInputElement && field.type === "password")) return [];
-  return textMenu({
+  const current = () => field.isConnected && value === field.value && field.selectionStart === from && field.selectionEnd === to;
+  const box = field.getBoundingClientRect();
+  // the selection dictionary on ordinary text editing (docs/adr/0256)
+  const dictionary = dictionaryFieldItems({
+    selected: value.slice(from, to), current, at: { x: box.left, y: box.bottom },
+    restore: () => { if (current()) field.focus({ preventScroll: true }); },
+  });
+  return [...textMenu({
     selected: value.slice(from, to),
-    current: () => field.isConnected && value === field.value && field.selectionStart === from && field.selectionEnd === to,
+    current,
     replace: field.readOnly ? undefined : text => {
       field.focus({ preventScroll: true });
       field.setSelectionRange(from, to);
@@ -71,7 +79,7 @@ const fieldMenu = (field: HTMLInputElement | HTMLTextAreaElement): MenuItem[] =>
       else document.execCommand("delete");
     },
     selectAll: value ? () => { field.focus({ preventScroll: true }); field.select(); } : undefined,
-  });
+  }), ...(dictionary.length ? ["-" as const, ...dictionary] : [])];
 };
 
 export const installContextMenus = () => {

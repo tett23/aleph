@@ -10,6 +10,7 @@ mod chapter_export;
 mod cmap;
 mod connectors;
 mod crash;
+mod dictionary;
 mod dropcopy;
 mod epub;
 mod font_import;
@@ -1084,6 +1085,137 @@ async fn find_variants(app: AppHandle, project: Option<String>, base: String) ->
         Ok(VariantsFound { font, candidates })
     })
     .await
+}
+
+/// The bundled dictionaries' directory (docs/adr/0256).
+fn dictionaries_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .resource_dir()
+        .map(|d| d.join("resources").join("dictionaries"))
+        .unwrap_or_default()
+}
+
+/// Looks the selected word up in a bundled dictionary, without any call out of the app (docs/adr/0256).
+#[tauri::command]
+async fn dictionary_lookup(
+    app: AppHandle,
+    word: String,
+    manual: Option<String>,
+    selection_language: Option<String>,
+    document_language: Option<String>,
+) -> R<dictionary::Lookup> {
+    let root = dictionaries_dir(&app);
+    blocking(move || {
+        Ok(dictionary::lookup(
+            &root,
+            &word,
+            manual.as_deref(),
+            selection_language.as_deref(),
+            document_language.as_deref(),
+        ))
+    })
+    .await
+}
+
+#[cfg(target_os = "macos")]
+fn outside(window: &tauri::WebviewWindow) -> dictionary::mac::Mac {
+    dictionary::mac::Mac {
+        ns_window: window.ns_window().unwrap_or(std::ptr::null_mut()),
+        launched: None,
+    }
+}
+
+/// Off macOS no external dictionary is called (docs/adr/0256).
+#[cfg(not(target_os = "macos"))]
+struct NoOutside;
+
+#[cfg(not(target_os = "macos"))]
+impl dictionary::Outside for NoOutside {
+    fn monokakido(&self) -> Option<String> {
+        None
+    }
+    fn open_with(&mut self, _app: &str, _url: &str) -> Result<(), String> {
+        Err(dictionary::NO_MONOKAKIDO.to_owned())
+    }
+    fn system_unavailable(&self) -> Option<String> {
+        Some("この OS では標準の辞書を呼べません".to_owned())
+    }
+    fn show_definition(
+        &mut self,
+        _word: &str,
+        _len: usize,
+        _at: dictionary::Point,
+    ) -> Result<(), String> {
+        Err("この OS では標準の辞書を呼べません".to_owned())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn outside(_window: &tauri::WebviewWindow) -> NoOutside {
+    NoOutside
+}
+
+/// Where the launch of 辞書 by 物書堂 is reported, if it was asked for.
+#[cfg(target_os = "macos")]
+fn launched(outside: dictionary::mac::Mac) -> Option<std::sync::mpsc::Receiver<R<()>>> {
+    outside.launched
+}
+
+#[cfg(not(target_os = "macos"))]
+fn launched(_outside: NoOutside) -> Option<std::sync::mpsc::Receiver<R<()>>> {
+    None
+}
+
+/// Whether 辞書 by 物書堂 and the dictionary of the OS can be called (docs/adr/0256).
+#[tauri::command]
+async fn dictionary_external_status(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<std::collections::BTreeMap<String, dictionary::Availability>> {
+    on_main(&app, move || {
+        let outside = outside(&window);
+        Ok([
+            ("monokakido", dictionary::External::Monokakido),
+            ("system", dictionary::External::System),
+        ]
+        .into_iter()
+        .map(|(name, external)| {
+            (
+                name.to_owned(),
+                dictionary::availability(&outside, external),
+            )
+        })
+        .collect())
+    })
+    .await
+}
+
+/// Hands the selected word, and nothing else, to one external dictionary (docs/adr/0256).
+#[tauri::command]
+async fn dictionary_open_external(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    external: dictionary::External,
+    word: String,
+    at: dictionary::Point,
+) -> R<()> {
+    let launched = on_main(&app, move || {
+        let mut outside = outside(&window);
+        dictionary::open_external(&mut outside, external, &word, at)?;
+        Ok(launched(outside))
+    })
+    .await?;
+    match launched {
+        Some(rx) => {
+            blocking(move || {
+                rx.recv_timeout(std::time::Duration::from_secs(10))
+                    .map_err(|_| "辞書 by 物書堂が起動したかを確かめられませんでした".to_owned())?
+                    .map_err(|e| format!("辞書 by 物書堂を起動できませんでした: {e}"))
+            })
+            .await
+        }
+        None => Ok(()),
+    }
 }
 
 /// The specimens of variants, one line each, by Sofel in the specimen font (docs/adr/0192).
@@ -3456,6 +3588,9 @@ pub fn run_app() {
             render_font_specimen,
             find_variants,
             render_variant_specimens,
+            dictionary_lookup,
+            dictionary_external_status,
+            dictionary_open_external,
             write_text,
             exists,
             make_dir,
