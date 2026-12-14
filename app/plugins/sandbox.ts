@@ -1,4 +1,5 @@
 import runtime from "./frame.js?raw";
+import { internalError } from "../messages.ts";
 import type { PluginFrame, Spawn, SpawnPanel } from "./host.ts";
 
 // Keep this hash in sync with frame.js and both Tauri CSP entries.
@@ -7,9 +8,9 @@ const FRAME_POLICY = "default-src 'none'; script-src 'sha256-3Yvx9ueo3C8yA5EUidj
 /** An iframe with `sandbox="allow-scripts"` only: an opaque origin that shares no DOM with Aleph or other frames. */
 const sandboxed = () => {
   const frame = document.createElement("iframe");
-  if (!frame.sandbox?.supports("allow-scripts")) throw new Error("sandbox を使えないためプラグインを起動できません");
+  if (!frame.sandbox?.supports("allow-scripts")) throw new Error(internalError("sandbox の付いた画面を作れないため、プラグインを起動できません"));
   frame.sandbox.add("allow-scripts");
-  if (/<\/script/i.test(runtime)) throw new Error("プラグインの起動コードを安全に埋め込めません");
+  if (/<\/script/i.test(runtime)) throw new Error(internalError("プラグインの起動コードを安全に埋め込めません"));
   frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><script>${runtime}</script>`;
   return frame;
 };

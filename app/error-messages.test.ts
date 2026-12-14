@@ -12,14 +12,14 @@ const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "プラグイン"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント"])
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "プラグイン"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
@@ -133,4 +133,17 @@ test("ADR 0189 I1, I2: a failed request to the assistant says to send it again a
   assert.equal(failed.length, 1);
   assert.match(failed[0], /「送る」/);
   assert.ok(failed[0].endsWith("（<>）"), failed[0]);
+});
+
+test("ADR 0189 I1: a permission a plugin lacks says where to cancel a refusal", () => {
+  const denied = listed("プラグイン").filter((t) => t.startsWith("この通信路には操作の許可がありません。"));
+  assert.equal(denied.length, 1);
+  assert.match(denied[0], /ライブラリの「Aleph プラグイン」/);
+  assert.ok(denied[0].endsWith("（権限 ID：<>、対象：<>）"), denied[0]);
+});
+
+test("ADR 0189 I3: a plugin frame Aleph cannot build carries the URL to report it", () => {
+  const embed = listed("プラグイン").find((t) => t.startsWith("プラグインの起動コードを安全に埋め込めません"));
+  assert.ok(embed);
+  assert.ok(embed.includes(INTERNAL_REPORT), embed);
 });
