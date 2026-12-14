@@ -251,3 +251,13 @@ test("ADR 0120 I5: revocation drops a pending status and leaves the current mark
   assert.deepEqual(host.status(current), []);
   assert.equal(authorization, 1);
 });
+
+test("ADR 0189 I2: a plugin that fails to load gets Aleph's text first and its own error after it in parentheses", async () => {
+  const errors: string[] = [];
+  const host = createHost(() => {}, (error) => errors.push(error), spawn, allow);
+  await host.load([src("throws.js")], []);
+  assert.equal(errors.length, 1);
+  assert.ok(errors[0].startsWith("プラグイン throws.js を読み込めませんでした。"), errors[0]);
+  assert.match(errors[0], /（[^（]*壊れています[^）]*）$/);
+  host.close();
+});

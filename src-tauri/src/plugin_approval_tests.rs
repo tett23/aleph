@@ -1,6 +1,7 @@
+use crate::messages::INTERNAL_REPORT;
 use crate::plugin_approval::{
-    app_for, open_extension, requested, well_formed, Access, OpenApp, Permission, Session,
-    PERMISSIONS, RETIRED,
+    app_for, extension_setting, open_extension, plugin_source, requested, well_formed, Access,
+    OpenApp, Permission, Session, PERMISSIONS, RETIRED,
 };
 use std::path::{Path, PathBuf};
 
@@ -404,4 +405,35 @@ fn adr0119_i5_open_extensions_match_without_regard_to_case() {
     for bad in ["gm", ".", ".g m", ".gm/", ""] {
         assert_eq!(open_extension(bad), None, "{bad}");
     }
+}
+
+#[test]
+fn adr0189_i2_a_plugin_file_that_cannot_be_read_puts_the_os_text_after_alephs() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = plugin_source(dir.path(), "missing.js").unwrap_err();
+    assert!(
+        error.starts_with("プラグイン missing.js のファイルを読めませんでした。設定の「Aleph プラグイン」で「読みなおす」を押してください（"),
+        "{error}"
+    );
+    assert!(error.ends_with('）'), "{error}");
+    std::fs::write(
+        dir.path().join("found.js"),
+        "export const activate = () => {};",
+    )
+    .unwrap();
+    assert_eq!(
+        plugin_source(dir.path(), "found.js").unwrap(),
+        "export const activate = () => {};"
+    );
+}
+
+#[test]
+fn adr0189_i3_a_malformed_extension_in_a_setting_asks_for_a_report() {
+    let error = extension_setting("gm").unwrap_err();
+    assert!(error.contains(INTERNAL_REPORT), "{error}");
+    assert!(
+        error.starts_with("拡張子の形が正しくありません：「gm」。"),
+        "{error}"
+    );
+    assert_eq!(extension_setting(".GM").unwrap(), ".gm");
 }
