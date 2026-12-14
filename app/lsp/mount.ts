@@ -6,7 +6,7 @@ import { withBuildDir } from "../buildlock.ts";
 import { withPreviewInputFormatting } from "../preview/project-inputs.ts";
 import type { Ctx } from "../ctx.ts";
 import { textOf, type Text } from "../ed/text.ts";
-import type { Diag, Editor, EditorPlugin } from "../editor/types.ts";
+import type { Diag, Editor, EditorPlugin, SymbolHover } from "../editor/types.ts";
 import { argPath, basename, dirname, rel } from "../path.ts";
 import { editingWorkspaces, allDocs, type Doc, type State, shownDoc } from "../store.ts";
 import { golem, TOOL_SETTINGS_LABEL } from "../tools.ts";
@@ -20,6 +20,8 @@ import { sheetsOf } from "../quickopen.ts";
 import { IMAGE_KINDS, kindOf, projectOf, TEXT_KINDS, workspaceOf } from "../workspace.ts";
 import { chooseSymbolLocation } from "./symbol-locations.ts";
 import { lspLocations, preparedRenameName, renameEdits, symbolMenuItems, type SymbolLocation } from "./symbol-menu-model.ts";
+import { definitionChoice, definitionExcerpt, hoverDefinitions, takesMetaPress } from "./symbol-hover.ts";
+import { inlayHints, type InlayHint } from "./inlay-hints.ts";
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
 import { passToCanvas, type Exchange } from "./canvas-diagnostics.ts";
 import type { CheckPort } from "../sheet-checks.ts";
@@ -98,6 +100,55 @@ export const semanticTokensFor = (path: string, text: string) => {
   return tk && state && tk.version === state.version && text === state.text ? tk.ranges : undefined;
 };
 
+// ---- Emet's inlay hints (docs/adr/0277) ----
+
+// the hints of each sheet, with the text they were asked for
+const inlays = new Map<string, { text: string; hints: InlayHint[] }>();
+const inlayListeners = new Set<(path: string) => void>();
+const inlaysChanged = (path: string) => inlayListeners.forEach((listener) => listener(path));
+
+/** Calls `listener` with a sheet's path when its hints came, or went. Returns what stops it. */
+export const subscribeInlayHints = (listener: (path: string) => void) => {
+  inlayListeners.add(listener);
+  return () => void inlayListeners.delete(listener);
+};
+
+/**
+ * The hints of a sheet for `text` (I8): the last reply's when it was asked for that text, undefined when it
+ * was asked for another text (the editor keeps the hints it moved along), and none when there is no reply.
+ */
+export const inlayHintsFor = (path: string, text: string): InlayHint[] | undefined => {
+  const found = inlays.get(path);
+  if (!found) return [];
+  return found.text === text ? found.hints : undefined;
+};
+
+const forgetInlays = (path: string) => {
+  if (inlays.delete(path)) inlaysChanged(path);
+};
+
+/** Asks for the hints of a whole Emet sheet, only of a server that has them and while the setting is on (I9). */
+const requestInlayHints = async (ctx: Ctx, c: Client, path: string) => {
+  const s = synced.get(path);
+  if (!s || !path.endsWith(".emet") || !c.supportsInlayHints?.() || !ctx.config.emetInlayHints) return;
+  const { version, text } = s;
+  const lines = text.split("\n");
+  const range = { start: { line: 0, character: 0 }, end: { line: lines.length - 1, character: lines[lines.length - 1].length } };
+  let reply: unknown;
+  try {
+    reply = await c.request<unknown>("textDocument/inlayHint", { textDocument: { uri: uriOf(path) }, range });
+  } catch { return; }
+  // a reply to an older version is dropped (I8)
+  if (synced.get(path) !== s || s.version !== version || clients.get(s.project) !== c || !ctx.config.emetInlayHints) return;
+  inlays.set(path, { text, hints: inlayHints(text, reply) });
+  inlaysChanged(path);
+};
+
+/** After a change or a save of any sheet of a project: the types of one file follow from the others. */
+const requestProjectInlays = (ctx: Ctx, c: Client, project: string) => {
+  for (const [path, s] of synced) if (s.project === project) void requestInlayHints(ctx, c, path);
+};
+
 const lspDoc = (d: Doc) => !!d.project && LSP_KINDS.includes(d.kind);
 const renameDoc = (d: Doc) => !!d.project && ["toml", "md", "csv"].includes(d.kind);
 const settingsFile = (path: string) => ["style.toml", "manifest.toml"].includes(basename(path));
@@ -154,6 +205,9 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
       ctx.view?.diagnosticsChanged?.(path);
       ctx.refresh(["status"]);
     },
+    onInlayHintRefresh: () => {
+      if (clients.get(project) === n) requestProjectInlays(ctx, n, project);
+    },
     onExit: (dead) => {
       if (clients.get(project) !== dead) return;
       clients.delete(project);
@@ -167,16 +221,17 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
   void n.ready.then((ok) => {
     if (clients.get(project) !== n) return;
     if (!ok) failedAt.set(project, Date.now());
-    else for (const [path, s] of synced) if (s.project === project) openOn(n, path, s);
+    else for (const [path, s] of synced) if (s.project === project) openOn(ctx, n, path, s);
     ctx.refresh(["status"]);
   });
   return n;
 };
 
-const openOn = (c: Client, path: string, s: Synced) => {
+const openOn = (ctx: Ctx, c: Client, path: string, s: Synced) => {
   c.notify("textDocument/didOpen", { textDocument: { uri: uriOf(path), languageId: languageId(path), version: s.version, text: s.text } });
   sent(path, s.text);
   if (LSP_KINDS.some((kind) => path.endsWith(`.${kind}`))) void requestTokens(c, path);
+  void requestInlayHints(ctx, c, path);
 };
 
 const requestTokens = async (c: Client, path: string) => {
@@ -192,7 +247,7 @@ const requestTokens = async (c: Client, path: string) => {
 };
 
 /** Sends a pending change now (before formatting, completion and hover). */
-const flush = (path: string) => {
+const flush = (ctx: Ctx, path: string) => {
   const s = synced.get(path);
   const c = s && clients.get(s.project);
   if (!s || !s.timer || !c) return;
@@ -200,6 +255,7 @@ const flush = (path: string) => {
   s.timer = 0;
   c.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: s.version }, contentChanges: [{ text: s.text }] });
   sent(path, s.text);
+  requestProjectInlays(ctx, c, s.project);
 };
 
 /** Capture the editor's current text even when its store update has not run. */
@@ -212,8 +268,11 @@ const flushLatest = (ctx: Ctx, path: string, current = ctx.editors.get(path)?.te
     state.version++;
     const c = clients.get(state.project);
     c?.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: state.version }, contentChanges: [{ text: current }] });
-    if (c) sent(path, current);
-  } else flush(path);
+    if (c) {
+      sent(path, current);
+      requestProjectInlays(ctx, c, state.project);
+    }
+  } else flush(ctx, path);
 };
 
 /** Keeps the servers in step with the open sheets: open, change, save, close. */
@@ -226,6 +285,7 @@ const sync = (ctx: Ctx, s: State, prev: State | null) => {
     diagnostics.delete(path);
     forgotten(path);
     tokens.delete(path);
+    forgetInlays(path);
     canvasTokens.forEach(listener => listener(path));
     const view = views.get(path);
     view?.setLayer("st", []);
@@ -243,7 +303,7 @@ const sync = (ctx: Ctx, s: State, prev: State | null) => {
       const n: Synced = { project, version: 1, text: d.text, timer: 0 };
       synced.set(path, n);
       const c = clientFor(ctx, project);
-      if (c?.state() === "ready") openOn(c, path, n);
+      if (c?.state() === "ready") openOn(ctx, c, path, n);
       continue;
     }
     if (d.text !== st.text) {
@@ -257,12 +317,15 @@ const sync = (ctx: Ctx, s: State, prev: State | null) => {
         c.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: st.version }, contentChanges: [{ text: st.text }] });
         sent(path, st.text);
         if (lspDoc(d)) void requestTokens(c, path);
+        requestProjectInlays(ctx, c, project);
       }, CHANGE_DELAY);
     }
     const before = prev ? allDocs(prev).find((x) => x.path === path) : undefined;
     if (before && before.saved !== d.saved) {
-      flush(path);
-      clients.get(project)?.notify("textDocument/didSave", { textDocument: { uri: uriOf(path) }, text: d.saved });
+      flush(ctx, path);
+      const c = clients.get(project);
+      c?.notify("textDocument/didSave", { textDocument: { uri: uriOf(path) }, text: d.saved });
+      if (c?.state() === "ready") requestProjectInlays(ctx, c, project);
     }
   }
 };
@@ -365,20 +428,83 @@ export const contextActionsAt = async (ctx: Ctx, path: string, text: string, fro
   return contextEdits(response, path, text, version);
 };
 
-export const symbolHoverAt = async (ctx: Ctx, path: string, text: string, position: Position) => {
+/**
+ * The hover at a position: the server's text, and the definitions of the name with the first one's excerpt
+ * (docs/adr/0277), the hover and the definition asked at once. The text alone when no definition is left.
+ */
+export const symbolHoverAt = async (ctx: Ctx, path: string, text: string, position: Position): Promise<string | SymbolHover | null> => {
   const client = readyClient(path);
   const state = synced.get(path);
-  if (!client || !state || client.symbolCapabilities?.().hover === false || !symbolDocument(path, state.project)) return null;
+  const capabilities = client?.symbolCapabilities?.();
+  if (!client || !state || !symbolDocument(path, state.project)) return null;
+  const asksHover = capabilities?.hover !== false;
+  const asksDefinition = !!capabilities?.definition;
+  if (!asksHover && !asksDefinition) return null;
   flushLatest(ctx, path);
   if (state.text !== text) return null;
   const version = state.version;
-  const result = await client.request<{ contents: unknown } | null>("textDocument/hover", {
-    textDocument: { uri: uriOf(path) }, position,
+  const params = { textDocument: { uri: uriOf(path) }, position };
+  const [result, definitions] = await Promise.all([
+    asksHover ? client.request<{ contents: unknown } | null>("textDocument/hover", params).catch(() => null) : null,
+    asksDefinition ? client.request<unknown>("textDocument/definition", params).catch(() => null) : null,
+  ]);
+  const current = () => {
+    const live = ctx.editors.get(path)?.text();
+    return synced.get(path) === state && state.version === version && readyClient(path) === client && (live === undefined || live === text);
+  };
+  if (!current()) return null;
+  const description = hoverText(result?.contents).trim() || null;
+  const rows = hoverDefinitions(state.project, definitions, { path, position });
+  if (!rows.length) return description;
+  // the open editor's text, or the disk's
+  const first = rows[0];
+  const source = ctx.editors.get(first.path)?.text() ?? await api.readText(first.path).catch(() => null);
+  if (!current()) return null;
+  return { text: description, definitions: rows, excerpt: source == null ? null : definitionExcerpt(source, first.line) };
+};
+
+/**
+ * Opens the definition of the name at `pos` (docs/adr/0277 I5): the one place in the project, or the one chosen
+ * from the list of several; nothing when there is none, or when the sheet changed after the request.
+ */
+export const gotoDefinitionAt = async (ctx: Ctx, path: string, text: string, pos: number) => {
+  const client = readyClient(path);
+  const state = synced.get(path);
+  if (!client?.symbolCapabilities?.().definition || !state || !symbolDocument(path, state.project) || pos < 0 || pos > text.length) return;
+  flushLatest(ctx, path);
+  if (state.text !== text) return;
+  const { project, version } = state;
+  const workspace = ctx.store.get().workspace;
+  const current = () => {
+    const live = ctx.editors.get(path)?.text();
+    return readyClient(path) === client && synced.get(path) === state && state.version === version
+      && (live === undefined || live === text) && ctx.store.get().workspace === workspace;
+  };
+  const row = textOf(text).lineAt(pos);
+  const response = await client.request<unknown>("textDocument/definition", {
+    textDocument: { uri: uriOf(path) }, position: { line: row.number - 1, character: pos - row.from },
   }).catch(() => null);
-  if (synced.get(path) !== state || state.version !== version || readyClient(path) !== client) return null;
-  const live = ctx.editors.get(path)?.text();
-  if (live !== undefined && live !== text) return null;
-  return hoverText(result?.contents).trim() || null;
+  if (!current()) return;
+  const choice = definitionChoice(lspLocations(project, response));
+  const target = choice.kind === "open" ? choice.target
+    : choice.kind === "list" ? await chooseSymbolLocation("定義", project, choice.targets) : undefined;
+  if (target && current()) await ctx.open([target.path], { line: target.position.line + 1, col: target.position.character });
+};
+
+/**
+ * The ⌘-press of the Canvas editor on a name of a project's .gm, .emet, style.toml or manifest.toml
+ * (docs/adr/0277 I4): taken, and the definition opened; anywhere else left to the selection.
+ */
+export const lspMetaPointer = (ctx: Ctx, { path, text, pos }: { path: string; text: string; pos: number }) => {
+  const project = allDocs(ctx.store.get()).find((d) => d.path === path)?.project ?? null;
+  if (!project || !symbolDocument(path, project) || !takesMetaPress(text, pos)) return false;
+  void gotoDefinitionAt(ctx, path, text, pos).catch(showSymbolError);
+  return true;
+};
+
+/** Puts the LSP's ⌘-press after the Wiki links' (docs/adr/0277): mounted after mountWikilinks. */
+export const mountLspMetaPointer = (ctx: Ctx) => {
+  ctx.canvasMetaPointer.push((at) => lspMetaPointer(ctx, at));
 };
 
 const showSymbolError = (error: unknown) =>
@@ -551,7 +677,22 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
     return completeAt(ctx, path, doc.kind, source, pos, explicit, () => editor === asked && asked.revision() === revision);
   };
   const hover = (pos: number) => editor ? symbolHoverAt(ctx, doc.path, editor.text(), positionAt(editor, pos)) : Promise.resolve(null);
-  if (!sheet) return { attach: (t) => { editor = t; }, complete, hover };
+  // 定義へ移動 at the caret (docs/adr/0277)
+  const gotoDefinition = {
+    id: "editor.gotoDefinition", key: "Mod-Alt-d",
+    run: () => {
+      if (!editor) return false;
+      const source = editor.text();
+      const caret = editor.caret?.();
+      const pos = caret ? Math.min(textOf(source).line(caret.line).from + (caret.col ?? 0), source.length) : editor.range().from;
+      void gotoDefinitionAt(ctx, doc.path, source, pos).catch(showSymbolError);
+      return true;
+    },
+  };
+  if (!sheet) return {
+    attach: (t) => { editor = t; }, complete, hover,
+    get keys() { return projectSettings(doc.path, current().project) ? [gotoDefinition] : []; },
+  };
   const forProject = (run: (doc: Doc) => Promise<unknown>) => () => {
     const d = current();
     if (!d.project) return false;
@@ -562,6 +703,7 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
     { id: "file.save", key: "Mod-s", run: forProject((d) => formatAndSave(ctx, d)) },
     // ⌥⇧F matches by the key's place too: on macOS the option key turns F into "Ï"
     { id: "editor.format", key: "Shift-Alt-f", run: forProject((d) => formatNow(ctx, d)) },
+    gotoDefinition,
   ];
   return {
     attach: (t) => {
@@ -603,7 +745,9 @@ export const mountLsp = (ctx: Ctx) => {
       if (!assisted(q.path, q.kind, project) || q.pos < 0 || q.pos > q.text.length) return null;
       if (q.op === "hover") {
         const line = textOf(q.text).lineAt(q.pos);
-        return symbolHoverAt(ctx, q.path, q.text, { line: line.number - 1, character: q.pos - line.from });
+        // a sheet window shows the text alone: it opens no other file (docs/adr/0277)
+        const found = await symbolHoverAt(ctx, q.path, q.text, { line: line.number - 1, character: q.pos - line.from });
+        return typeof found === "object" && found ? found.text : found;
       }
       const at = () => allDocs(ctx.store.get()).find((d) => d.path === q.path)?.text;
       return completeAt(ctx, q.path, q.kind, textOf(q.text), q.pos, q.explicit, () => at() === q.text);
@@ -613,6 +757,11 @@ export const mountLsp = (ctx: Ctx) => {
   // the Golem reload (docs/adr/0112): every connection stopped, then the open documents synced without waiting for the store
   ctx.stopAllLsp = () => ctx.resetLspAfterMove?.([...clients.keys()]);
   ctx.syncLsp = () => sync(ctx, ctx.store.get(), null);
+  // the setting 「Emet の型のヒントを表示」 (docs/adr/0277 I9): off takes the hints away, on asks for them again
+  ctx.refreshInlayHints = () => {
+    if (!ctx.config.emetInlayHints) return [...inlays.keys()].forEach(forgetInlays);
+    for (const [project, client] of clients) if (client.state() === "ready") requestProjectInlays(ctx, client, project);
+  };
   // ⌘S in the Canvas editor (docs/adr/0230 I2)
   ctx.formatAndSave = (doc) => formatAndSave(ctx, doc);
   ctx.resetLspAfterMove = (projects) => {
@@ -631,6 +780,7 @@ export const mountLsp = (ctx: Ctx) => {
       diagnostics.delete(path);
       forgotten(path);
       tokens.delete(path);
+      forgetInlays(path);
       views.get(path)?.setLayer("st", []);
       views.get(path)?.setDiagnostics([]);
     }

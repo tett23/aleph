@@ -6,7 +6,7 @@ use crate::layout::Point;
 
 use crate::{
     Selection,
-    layout::{Frame, GUTTER, Layout, Options, PAD, Viewport},
+    layout::{Frame, GUTTER, Layout, Options, PAD, Spacing, Viewport},
 };
 
 pub(crate) const MIN_BYTES: usize = 256 * 1024;
@@ -171,7 +171,7 @@ impl VirtualLayout {
         i: usize,
         text: &str,
         widths: &HashMap<String, f32>,
-        advances: &HashMap<usize, f32>,
+        spacing: Spacing<'_>,
     ) {
         if self.cache.contains_key(&i) {
             return;
@@ -181,7 +181,7 @@ impl VirtualLayout {
             &text[segment.bytes.clone()],
             self.options,
             widths,
-            (advances, segment.start),
+            (spacing, segment.start),
         );
         self.blocks.set(i, layout.block_size());
         self.cache.insert(i, layout);
@@ -216,7 +216,7 @@ impl VirtualLayout {
     pub(crate) fn point_at_offset(
         &mut self,
         text: &str,
-        widths: (&HashMap<String, f32>, &HashMap<usize, f32>),
+        widths: (&HashMap<String, f32>, Spacing<'_>),
         offset: usize,
         view: Viewport,
     ) -> Option<Point> {
@@ -236,7 +236,7 @@ impl VirtualLayout {
     pub(crate) fn hit(
         &mut self,
         text: &str,
-        (widths, advances): (&HashMap<String, f32>, &HashMap<usize, f32>),
+        (widths, spacing): (&HashMap<String, f32>, Spacing<'_>),
         x: f32,
         y: f32,
         w: f32,
@@ -244,7 +244,7 @@ impl VirtualLayout {
         let (width, _) = self.extent(w, 0.0);
         let block = if self.options.vertical { width - x } else { y };
         let i = self.blocks.line_at((block - PAD).max(0.0));
-        self.measure(i, text, widths, advances);
+        self.measure(i, text, widths, spacing);
         let layout = &self.cache[&i];
         let view = Viewport {
             x,
@@ -263,7 +263,7 @@ impl VirtualLayout {
         &mut self,
         text: &str,
         widths: &HashMap<String, f32>,
-        advances: &HashMap<usize, f32>,
+        spacing: Spacing<'_>,
         mut view: Viewport,
         selection: Selection,
     ) -> Frame<'_> {
@@ -294,7 +294,7 @@ impl VirtualLayout {
         // segment at the viewport start. A scrollbar at the end stays there.
         let (width, height, block) = loop {
             for i in first..=last {
-                self.measure(i, text, widths, advances);
+                self.measure(i, text, widths, spacing);
             }
             let (width, height) = self.extent(view.width, view.height);
             let limit = if is_vertical {

@@ -26,6 +26,8 @@ export const EDITOR_COMMANDS: readonly [id: string, label: string, icon: string,
   ["editor.previousChange", "前の変更", "chevron-down", ["Mod-Alt-["]],
   ["editor.showLineDependencies", "カーソルの行の係り受けを表示", "eye", ["Mod-Shift-u"]],
   ["editor.showHover", "ホバーを表示", "eye", ["Mod-Shift-i"]],
+  // the definition of the name at the caret (docs/adr/0277); no function key (docs/adr/0197)
+  ["editor.gotoDefinition", "定義へ移動", "arrow-up-right", ["Mod-Alt-d"]],
   ["editor.showChange", "変更内容を表示", "eye"],
   ["editor.openChangeInDiffTab", "差分タブで開く", "external-link"],
 ];

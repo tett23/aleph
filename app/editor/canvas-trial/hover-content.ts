@@ -1,0 +1,24 @@
+// The body of a text's hover in the Canvas editor (docs/adr/0277): the LSP's text above, and the
+// definitions below, the first with its excerpt. Apart from the view so that it is tested with node --test.
+import { esc } from "../../esc.ts";
+import type { HoverDefinition, SymbolHover } from "../types.ts";
+
+/** The HTML of a hover: a text, or a text and the rows of the definitions, each a button with its index. */
+export const hoverHtml = (found: string | SymbolHover): string => {
+  if (typeof found === "string") return `<div class="hover">${esc(found)}</div>`;
+  const text = found.text ? `<div class="hover">${esc(found.text)}</div>` : "";
+  if (!found.definitions.length) return text;
+  const excerpt = found.excerpt
+    ? `<pre class="hover-excerpt">${esc([...found.excerpt.lines, ...(found.excerpt.truncated ? ["…"] : [])].join("\n"))}</pre>`
+    : "";
+  const rows = found.definitions.map((definition, i) =>
+    `<button type="button" class="hover-definition" data-definition="${i}">${esc(definition.label)}</button>${i === 0 ? excerpt : ""}`);
+  return `${text}<div class="hover-definitions" role="group" aria-label="定義">${rows.join("")}</div>`;
+};
+
+/** The definition of a pressed row of a hover's body, or null when the press was elsewhere. */
+export const pressedDefinition = (found: string | SymbolHover, target: EventTarget | null): HoverDefinition | null => {
+  if (typeof found === "string" || !target || typeof (target as Element).closest !== "function") return null;
+  const row = (target as Element).closest<HTMLElement>("[data-definition]");
+  return row ? found.definitions[Number(row.dataset.definition)] ?? null : null;
+};

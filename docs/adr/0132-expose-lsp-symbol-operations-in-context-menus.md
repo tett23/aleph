@@ -1,6 +1,6 @@
 # ADR 0132: エディタの右クリックに LSP のシンボル操作を出す
 
-Status: superseded [{"part":"改名の事前確認と型の定義への移動","by":["docs/adr/0134-use-project-names-and-type-navigation.md"],"kind":"supplement"}]
+Status: superseded [{"part":"改名の事前確認と型の定義への移動","by":["docs/adr/0134-use-project-names-and-type-navigation.md"],"kind":"supplement"},{"part":"ホバー","by":["docs/adr/0277-show-definitions-in-symbol-hovers-and-emet-inlay-hints.md"],"kind":"supplement"}]
 
 ## 文脈
 
