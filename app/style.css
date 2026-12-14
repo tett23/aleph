@@ -603,6 +603,15 @@ table.grid tr.dragged td { opacity: 0.45; }
 .dialog.font-permission { width: min(540px, 92vw); max-height: 88vh; color: var(--text); border: 0; overflow: auto; }
 .dialog.font-permission::backdrop { background: rgba(0, 0, 0, 0.32); }
 .dialog.font-permission code { overflow-wrap: anywhere; }
+/* the panel of the selection dictionary, near the selection (docs/adr/0256) */
+.dictionary-panel { position: fixed; z-index: 60; width: min(420px, 92vw); max-height: 60vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.dictionary-panel .mtitle { font-weight: 600; }
+.dictionary-panel .mbuttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.dictionary-senses { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; }
+.dictionary-lemma { font-weight: 600; }
+.dictionary-part, .dictionary-synonyms, .dictionary-source { font-size: 11px; color: var(--text-2); }
+.dictionary-gloss { line-height: 1.6; }
+
 /* the panel of variant characters (docs/adr/0192) */
 .dialog.variants-panel { width: min(560px, 92vw); height: auto; max-height: 80vh; flex-direction: column; padding: 18px 20px; gap: 12px; }
 .dialog.variants-panel .mtitle { font-weight: 600; line-height: 1.6; }

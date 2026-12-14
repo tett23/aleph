@@ -13,6 +13,7 @@ import { mountPreview } from "./preview/mount.ts";
 import { startPreviewWindow } from "./preview/window.ts";
 import { mountPlotFeature, startPlotWindow } from "./plot/mount.ts";
 import { mountVariants } from "./variants-panel.ts";
+import { mountDictionary } from "./dictionary-panel.ts";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { Ctx } from "./ctx.ts";
 import { allDocs, templateWorkspacePath, workspaceSettings, createStore, initialState, readPreviewMode, type State } from "./store.ts";
@@ -257,6 +258,7 @@ const start = async () => {
   void mountFullscreenMark(getCurrentWindow(), document.documentElement).catch(() => {});
   mountPlotFeature(ctx);
   mountVariants(ctx);
+  mountDictionary();
   mountAttach(ctx);
   mountLibraryWindow(ctx);
   mountTabWindows(ctx);

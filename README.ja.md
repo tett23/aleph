@@ -43,6 +43,13 @@ sh scripts/bundle-tools.sh
 npx tauri build
 ```
 
+同梱辞書（日本語 WordNet と Princeton WordNet、索引は約 55 MB）はリポジトリに入っていません。アプリの中に入れるには、`npx tauri build` の前に取得して置きます。
+
+```sh
+sh scripts/dictionary-index.sh fetch /tmp/aleph-wordnet
+sh scripts/dictionary-index.sh install /tmp/aleph-wordnet
+```
+
 Apple Silicon の Mac で同梱する Golem を更新するときは、新しい出力先を指定して `sh scripts/check-golem-specimen.sh /tmp/aleph-specimen-report` を実行します。固定した版の終了コード、診断、テキスト出力が出力先に残ります。Golem の原稿モードには、組版結果の確認と隔離された組版経路が要ります。[ADR 0267](docs/adr/0267-probe-golem-capabilities-for-font-specimens.md)
 
 デバッグのビルド（`npx tauri dev` または `npx tauri build --debug`）は、ツールバーの左に `dev` の印を出します。

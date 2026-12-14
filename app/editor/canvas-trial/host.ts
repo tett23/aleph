@@ -39,6 +39,7 @@ import type { Doc } from "../../store.ts";
 import { canVertical, PROSE } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
 import { variantsMenuItem } from "../../variants-panel.ts";
+import { dictionaryGroup } from "../../dictionary-panel.ts";
 import { drillMenu, menu } from "../../ui/dom.ts";
 import { drillGroup } from "../../ui/drill-menu-model.ts";
 import { placeItems } from "../../ui/place-menus.ts";
@@ -313,6 +314,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     // a sheet window has the plain text menu only, as its editor had (docs/adr/0236 9)
     if (sheet) return void menu(canvas, items, { x: snapshot.x, y: snapshot.y });
     const typography = drillGroup("editor:typography", "文字と組版", [variantsMenuItem(ctx)]);
+    // the selection dictionary reads the selection and gives the focus back to it (docs/adr/0256)
+    const start = mounted?.rectAt(from);
+    let session: ReturnType<typeof drillMenu> | undefined;
+    const dictionary = dictionaryGroup({
+      selected: picked, current,
+      at: start ? { x: start.left, y: start.bottom } : { x: snapshot.x, y: snapshot.y },
+      restore: () => { if (current()) mounted?.focus(); },
+    }, (group, children) => session?.update(group, children));
     const ruby = doc.kind === "gm" ? rubyExamples.get(picked) : undefined;
     if (ruby) typography.children.push({ id: "editor:ruby", label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
       if (current()) mounted?.applyEdit({ from, to, insert: ruby }, snapshot.revision, true);
@@ -325,11 +334,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const symbols = drillGroup("editor:symbols", "シンボル", []);
     const actions = drillGroup("editor:actions", "コードアクション", []);
     const extensions = drillGroup("plugins:editor", "プラグイン", placeItems("editor", path, current));
-    const session = drillMenu(canvas, withUserSection(ctx, "editor", [...items, typography, checks, symbols, actions, extensions]),
+    const opened = drillMenu(canvas, withUserSection(ctx, "editor", [...items, ...(dictionary ? [dictionary] : []), typography, checks, symbols, actions, extensions]),
       { x: snapshot.x, y: snapshot.y }, { name: "本文のメニュー", current, watch: watchContextMenu });
+    session = opened;
     void contextSymbolsAt(ctx, path, snapshot.text, snapshot.at, current)
-      .then(items => session.update(symbols, items));
-    void actionsFor(path, snapshot.text, from, to, current).then(items => session.update(actions, items));
+      .then(items => opened.update(symbols, items));
+    void actionsFor(path, snapshot.text, from, to, current).then(items => opened.update(actions, items));
   }
 
   /** Whether the saved text is the text shown: only then are the diagnostics the text's (docs/adr/0197). */

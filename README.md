@@ -43,6 +43,13 @@ sh scripts/bundle-tools.sh
 npx tauri build
 ```
 
+The bundled dictionaries (Japanese WordNet and Princeton WordNet, about 55 MB of indexes) are not in the repository. To put them inside the app, fetch and install them before `npx tauri build`:
+
+```sh
+sh scripts/dictionary-index.sh fetch /tmp/aleph-wordnet
+sh scripts/dictionary-index.sh install /tmp/aleph-wordnet
+```
+
 When updating the bundled Golem on Apple Silicon, run `sh scripts/check-golem-specimen.sh /tmp/aleph-specimen-report` with a new report directory. The command records the pinned Golem’s exit codes, diagnostics, and text outputs. The Golem manuscript mode requires a successful font-shaping check and an isolated build. [ADR 0267](docs/adr/0267-probe-golem-capabilities-for-font-specimens.md)
 
 A debug build (`npx tauri dev` or `npx tauri build --debug`) shows a `dev` mark at the left of the toolbar.
