@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Selecting and copying diagnostics</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  #column { position: absolute; left: 12px; top: 12px; width: 600px; height: 600px; display: flex; flex-direction: column; }
+  #result { position: absolute; left: 620px; top: 12px; width: 270px; white-space: pre-wrap; font: 12px monospace; }
+</style>
+<div id="column"><div id="panel" class="bottom-panel"></div></div>
+<pre id="result"></pre>
+<script>
+  window.addEventListener("error", (event) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: event.message, line: event.lineno, column: event.colno }));
+  });
+</script>
+<script type="module" src="./problem-select.ts"></script>
