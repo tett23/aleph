@@ -85,7 +85,11 @@ pub fn hex(bytes: &[u8]) -> String {
 
 /// The SHA-256 of a file in lower-case hex, read a piece at a time.
 pub fn file_hex(path: &Path) -> std::io::Result<String> {
-    let mut f = std::fs::File::open(path)?;
+    reader_hex(std::fs::File::open(path)?)
+}
+
+/// Hashes an already opened input, including files held by a directory descriptor.
+pub(crate) fn reader_hex(mut f: impl Read) -> std::io::Result<String> {
     // a multiple of the block, so that only the last read leaves bytes over
     let mut buf = vec![0u8; 1 << 20];
     let mut h = H0;
