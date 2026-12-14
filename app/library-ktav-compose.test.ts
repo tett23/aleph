@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRecipe, type AdjustmentSelection } from "./library-ktav-compose.ts";
+import { buildRecipe, mountKtavCompose, type AdjustmentSelection } from "./library-ktav-compose.ts";
 
 const chosen = (font: string, changes: Partial<AdjustmentSelection> = {}): AdjustmentSelection => ({
   font, size: 100, baseline: 0, verticalScale: 100, horizontalScale: 100, scaleFromCenter: false, ...changes,
@@ -49,4 +49,21 @@ test("ADR 0268 I1: only the optional composition selection adds an emoji recipe 
       "horizontal-scale": 100, "scale-from-center": false,
     },
   });
+});
+
+test("ADR 0273 I1: the compose form has no color emoji preview and keeps the monochrome emoji row", () => {
+  let markup = "";
+  const root = {
+    classList: { add() {} },
+    set innerHTML(value: string) { markup = value; },
+    querySelector() { throw new Error("stop after rendering"); },
+  };
+  const reject = async () => [];
+  assert.throws(() => mountKtavCompose(root as unknown as HTMLElement, {
+    search: reject, searchEmoji: reject,
+    compose: async () => ({ font: "" }), onCreated() {},
+  }), /stop after rendering/);
+  assert.ok(markup.includes("合成用の単色書体"));
+  assert.ok(markup.includes('data-role="emoji"'));
+  assert.ok(!markup.includes("data-emoji-preview"));
 });

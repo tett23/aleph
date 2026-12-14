@@ -38,3 +38,15 @@ test("ADR 0270 I3: unknown commands and malformed requests stay out of Tauri", a
   }
   equal(calls, 0);
 });
+
+test("ADR 0273 I4: the bridge rejects the local-preview search and the render operation", async () => {
+  let calls = 0;
+  const invoke: InvokeFontAcceptance = async () => { calls++; };
+  for (const request of [
+    { id: 1, operation: "searchEmoji", args: { query: "", source: "local-preview" } },
+    { id: 2, operation: "render", args: { id: "system-face", text: "😀" } },
+  ]) {
+    equal((await forwardFontAcceptance(request, invoke))?.ok, false);
+  }
+  equal(calls, 0);
+});

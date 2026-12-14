@@ -634,8 +634,10 @@ mod emoji_tests {
     }
 
     #[test]
-    fn adr0268_i2_i3_keeps_color_preview_out_of_composition() {
+    fn adr0273_i3_ignores_the_local_preview_backend() {
         let apple = face(2, Some(0), Some(2), false, Some("core-text"));
+        let mono_with_backend = face(1, Some(1), Some(0), true, Some("core-text"));
+        let color_with_backend = face(1, Some(1), Some(1), true, Some("core-text"));
         let mono = face(1, Some(1), Some(0), true, None);
         let color = face(1, Some(1), Some(1), true, None);
         let unmapped = face(0, Some(0), Some(0), true, None);
@@ -643,9 +645,11 @@ mod emoji_tests {
         let mut colored_ligatures = mono.clone();
         colored_ligatures["color"] = serde_json::json!(["COLR"]);
         let refused = face(1, Some(1), Some(0), false, None);
-        assert_eq!(emoji_candidates(&apple), (false, true));
-        assert_eq!(emoji_candidates(&mono), (true, false));
+        assert!(emoji_candidates(&mono));
+        assert!(emoji_candidates(&mono_with_backend));
         for excluded in [
+            &apple,
+            &color_with_backend,
             &color,
             &unmapped,
             &unknown,
@@ -653,7 +657,7 @@ mod emoji_tests {
             &refused,
             &Value::Null,
         ] {
-            assert_eq!(emoji_candidates(excluded), (false, false));
+            assert!(!emoji_candidates(excluded));
         }
     }
 }
