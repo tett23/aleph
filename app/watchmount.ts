@@ -8,7 +8,6 @@ import { forgetMeta, freezeMetaForMove } from "./attach.ts";
 import type { Ctx } from "./ctx.ts";
 import { noteShown } from "./docs.ts";
 import { startClient } from "./lsp/client.ts";
-import { merge3, resolve } from "./merge3.ts";
 import { consumed, followBatch, type Move, type OutsideDeps } from "./outside-move.ts";
 import { basename } from "./path.ts";
 import { allDocs, type Doc } from "./store.ts";
@@ -16,7 +15,7 @@ import { choiceDialog, confirmDialog } from "./ui/dom.ts";
 import { settleConflicts } from "./ui/mergedialog.ts";
 import { notifications } from "./ui/notices.ts";
 import { reloadTree } from "./ui/tree.ts";
-import { classifyChange, saveCheck } from "./watch.ts";
+import { classifyChange, mergeVersion, saveCheck, type SheetVersion } from "./watch.ts";
 import { TEXT_KINDS } from "./workspace.ts";
 import { withCause } from "./messages.ts";
 
@@ -27,6 +26,11 @@ const keyOf = (path: string) => `external:${path}`;
 const readDisk = async (path: string): Promise<string | null> => ((await api.exists(path)) ? api.readText(path).catch(() => null) : null);
 const docOf = (ctx: Ctx, path: string) => allDocs(ctx.store.get()).find((d) => d.path === path);
 const textOf = (ctx: Ctx, d: Doc) => ctx.editors.get(d.path)?.text() ?? d.text;
+/** The sheet's version now, or null when it is closed (docs/adr/0116). */
+const versionOf = (ctx: Ctx, path: string): SheetVersion | null => {
+  const d = docOf(ctx, path);
+  return d ? { saved: d.saved, text: textOf(ctx, d) } : null;
+};
 
 const clear = (path: string) => {
   stopped.delete(path);
@@ -71,15 +75,23 @@ const overwrite = async (ctx: Ctx, path: string) => {
 };
 
 /** The screen to settle the conflicts, on the disk's text as it is now. */
-const settle = async (ctx: Ctx, path: string) => {
+const settle = async (ctx: Ctx, path: string): Promise<void> => {
   const d = docOf(ctx, path);
   const disk = await readDisk(path);
   if (!d || disk === null) return;
   // a sheet moved to a sheet window may be typed in while the screen waits: the answer is shifted past it (docs/adr/0196)
   const read = ctx.view.readSheet?.(d.path) ?? null;
   const base = read?.text ?? textOf(ctx, d);
-  const m = merge3(d.saved, base, disk);
-  const text = m.conflicts ? await settleConflicts(basename(path), m.chunks) : resolve(m.chunks, []);
+  // a sheet window shifts its answer past what was typed meanwhile; this window's sheet is merged again when it changed (docs/adr/0116)
+  const m = await mergeVersion({ saved: d.saved, text: base }, disk, () => {
+    const now = versionOf(ctx, path);
+    return now && read ? { ...now, text: base } : now;
+  });
+  if (!m) {
+    read?.finish(base);
+    return settle(ctx, path);
+  }
+  const text = m.conflicts ? await settleConflicts(basename(path), m.chunks) : m.text;
   if (text === null) return void read?.finish(base);
   put(ctx, d, read ? read.finish(text) : text, disk);
   clear(path);
@@ -96,7 +108,7 @@ const closeSheet = (ctx: Ctx, path: string) => {
 };
 
 /** What an open sheet does now that its file changed or went. */
-export const followChange = async (ctx: Ctx, path: string) => {
+export const followChange = async (ctx: Ctx, path: string): Promise<void> => {
   const d = docOf(ctx, path);
   if (!d || ctx.moveLocked?.(path)) return;
   const name = basename(path);
@@ -138,10 +150,12 @@ export const followChange = async (ctx: Ctx, path: string) => {
     ctx.toast(`ほかのアプリで変更されたので読み込みなおしました：${name}`);
     return;
   }
-  const m = merge3(d.saved, text, disk!);
+  // typed in while Rust merged: the sheet's new text is merged instead (docs/adr/0116)
+  const m = await mergeVersion({ saved: d.saved, text }, disk!, () => versionOf(ctx, path));
+  if (!m) return followChange(ctx, path);
   if (!m.conflicts) {
     clear(path);
-    put(ctx, d, resolve(m.chunks, []), disk!);
+    put(ctx, d, m.text, disk!);
     ctx.notify({
       message: `ほかのアプリでの変更を取り込みました：${name}。Aleph での変更も残っています`,
       actions: [{ label: "元に戻す", run: () => void ctx.editors.get(path)?.commands.command("editor.undo") }],
