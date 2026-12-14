@@ -1,6 +1,7 @@
 // The library's ktav composition form (ADR 0155).
 
 import { emojiPreviewMarkup, mountKtavEmojiPreview } from "./library-ktav-emoji-preview.ts";
+import { withCause } from "./messages.ts";
 
 export type KtavFont = {
   id: string;
@@ -213,7 +214,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
       if (mounted && root.contains(row) && requests.get(row) === token) {
         delete row.dataset.loadedKey;
         message.dataset.state = "error";
-        message.textContent = `検索できませんでした：${errorText(error)}`;
+        message.textContent = withCause("書体を検索できませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", errorText(error));
       }
     });
   }
@@ -293,7 +294,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
       }).catch(error => {
         if (mounted) {
           status.dataset.state = "error";
-          status.textContent = `作成できませんでした：${errorText(error)}`;
+          status.textContent = withCause("合成フォントを作成できませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", errorText(error));
         }
       }).finally(() => { if (mounted) { busy = false; submit.disabled = false; } });
     } catch (error) {
