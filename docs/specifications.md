@@ -1413,9 +1413,7 @@ ktav が `available` を偽で返した行は灰色にし、「フォントの�
 
 「合成フォント」では、六つの文字種ごとに元のフォントと調整値を指定できる。特例文字の設定も追加できる。[ADR 0155](adr/0155-compose-fonts-from-the-library.md)
 
-「絵文字」では、元の六つの文字種に単色の絵文字書体を追加できる。既定は「使わない」である。検索結果のうち絵文字の写像とアウトラインがあり、カラー描画用のテーブルが無く、ktav が合成できると判定した書体を候補にする。絵文字書体を指定すると合成レシピに `emoji` の行を追加し、書き出し前に ktav が合成の事前検査を行う。[ADR 0268](adr/0268-preview-local-emoji-separately-from-composition.md)
-
-macOS の「この Mac でプレビュー」には、設定した ktav が Core Text で描けると判定した Apple Color Emoji のフェイスを出す。書体を選んで見本を描くと、入力した文字列を一続きで描いた PNG を表示する。描画できない場合は ktav の診断を出す。書体や文字列を変えた場合と画面を閉じた場合は古い結果を捨てる。プレビューの PNG は共有ライブラリに保存せず、プレビューを選んでも合成レシピは変わらない。[ADR 0268](adr/0268-preview-local-emoji-separately-from-composition.md)
+「絵文字」では、元の六つの文字種に単色の絵文字書体を追加できる。既定は「使わない」である。検索結果のうち絵文字の写像とアウトラインがあり、カラー描画用のテーブルが無く、ktav が合成できると判定した書体を候補にする。絵文字書体を指定すると合成レシピに `emoji` の行を追加し、書き出し前に ktav が合成の事前検査を行う。[ADR 0268](adr/0268-preview-local-emoji-separately-from-composition.md)、[ADR 0273](adr/0273-remove-the-local-apple-color-emoji-preview.md)
 
 新しく作る合成フォントは、共有ライブラリの `fonts/composites/<ファミリー名>/` に保存する。共有アセットで合成フォントを選び、「レシピ」を開くと、フォントと同じフォルダにある `composition.json` から、元の書体を指す ID と調整値、特例文字を表示する。[ADR 0158](adr/0158-inspect-composite-font-recipes.md)
 

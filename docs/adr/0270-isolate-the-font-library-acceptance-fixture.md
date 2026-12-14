@@ -1,6 +1,6 @@
 # ADR 0270: フォントライブラリの受けいれ試験を隔離した画面で行う
 
-Status: accepted
+Status: superseded [{"part":"A1 の Apple Color Emoji の見本","by":["docs/adr/0273-remove-the-local-apple-color-emoji-preview.md"]}]
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0273: 合成の画面から Apple Color Emoji の見本を外す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

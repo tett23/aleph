@@ -1,6 +1,6 @@
 # ADR 0268: この Mac で試し描きできる絵文字を合成候補と分ける
 
-Status: accepted-pending
+Status: superseded [{"part":"この Mac での絵文字の見本","by":["docs/adr/0273-remove-the-local-apple-color-emoji-preview.md"]}]
 
 ## 文脈
 
