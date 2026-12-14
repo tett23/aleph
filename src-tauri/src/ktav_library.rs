@@ -1,5 +1,7 @@
 //! Fixed ktav operations for the shared library (ADR 0154).
+use crate::messages::{internal, with_cause};
 use crate::project_init::relative;
+use crate::resource_library::locked;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,20 +30,30 @@ pub(crate) enum Source {
     System,
 }
 
-fn failure(path: &Path, error: impl std::fmt::Display) -> String {
-    format!("{}: {error}", path.display())
+/// The text of a shared library folder that cannot be opened (also resource_library/templates.rs).
+pub(crate) fn unopened_library(root: &Path, error: impl std::fmt::Display) -> String {
+    with_cause(&format!("共有ライブラリのフォルダ {} を開けませんでした。フォルダがあるかを確かめるか、ライブラリの「フォルダを選ぶ…」で選びなおしてください", root.display()), error)
+}
+
+/// The text of a folder that cannot be made in the shared library (also resource_library/templates.rs).
+pub(crate) fn unmade_in_library(path: &Path, error: impl std::fmt::Display) -> String {
+    with_cause(&format!("共有ライブラリに {} を作れませんでした。共有ライブラリのフォルダに書く権限があるかを確かめてから、もう一度操作してください", path.display()), error)
+}
+
+fn unreadable_state(path: &Path, error: impl std::fmt::Display) -> String {
+    with_cause(&format!("ktav の管理先 {} を読めませんでした。読む権限があるかを確かめてから、もう一度操作してください", path.display()), error)
 }
 
 fn child_dir(root: &Path, name: &str, mode: u32) -> Result<PathBuf> {
-    let parent = relative::directory(root).map_err(|err| failure(root, err))?;
+    let parent = relative::directory(root).map_err(|err| unopened_library(root, err))?;
     let path = root.join(name);
     let name = OsStr::new(name);
     match relative::new_dir(&parent, name, mode) {
         Ok(()) => (),
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(err) => return Err(failure(&path, err)),
+        Err(err) => return Err(unmade_in_library(&path, err)),
     }
-    relative::open_dir(&parent, name).map_err(|err| failure(&path, err))?;
+    relative::open_dir(&parent, name).map_err(|err| unmade_in_library(&path, err))?;
     Ok(path)
 }
 
@@ -53,17 +65,17 @@ pub(crate) fn state_root(shared: &Path) -> Result<PathBuf> {
     let root = child_dir(shared, ".ktav", 0o700)?;
     let mut pending = vec![root.clone()];
     while let Some(path) = pending.pop() {
-        for entry in fs::read_dir(&path).map_err(|err| failure(&path, err))? {
-            let entry = entry.map_err(|err| failure(&path, err))?;
+        for entry in fs::read_dir(&path).map_err(|err| unreadable_state(&path, err))? {
+            let entry = entry.map_err(|err| unreadable_state(&path, err))?;
             let kind = entry
                 .file_type()
-                .map_err(|err| failure(&entry.path(), err))?;
+                .map_err(|err| unreadable_state(&entry.path(), err))?;
             if kind.is_dir() {
                 pending.push(entry.path());
             } else if !kind.is_file() {
-                return Err(failure(
-                    &entry.path(),
-                    "ktav の管理先に通常でない項目があります",
+                return Err(format!(
+                    "ktav の管理先の {} は、通常のファイルでもフォルダでもありません。その項目を共有ライブラリの外に移してから、もう一度操作してください",
+                    entry.path().display()
                 ));
             }
         }
@@ -74,11 +86,16 @@ pub(crate) fn state_root(shared: &Path) -> Result<PathBuf> {
 fn path_text(path: &Path) -> Result<String> {
     path.to_str()
         .map(str::to_owned)
-        .ok_or_else(|| failure(path, "パスを文字列として読めません"))
+        .ok_or_else(|| {
+            format!(
+                "{} は UTF-8 でない文字を含むため、ktav に渡せません。ファイルかフォルダの名前を変えてから、もう一度操作してください",
+                path.display()
+            )
+        })
 }
 
 pub(crate) fn run(shared: &Path, ktav: &Path, args: &[String]) -> Result<Value> {
-    let _access = STATE_ACCESS.lock().map_err(|err| err.to_string())?;
+    let _access = locked(&STATE_ACCESS)?;
     let state = state_root(shared)?;
     let mut command = vec!["--state-dir".into(), path_text(&state)?, "--json".into()];
     command.extend_from_slice(args);
@@ -105,14 +122,22 @@ fn run_json(ktav: &Path, cwd: &Path, args: &[String]) -> Result<Value> {
             .as_ref()
             .and_then(|value| value.get("path"))
             .and_then(Value::as_str);
-        return Err(match path {
-            Some(path) => format!("ktav: {message}（{path}）"),
-            None if !message.is_empty() => format!("ktav: {message}"),
-            None => format!("ktav の処理に失敗しました（終了コード {}）", out.code),
+        // ktav's own text is the lower layer's: it follows Aleph's in parentheses (ADR 0189 I2).
+        let cause = match path {
+            Some(path) => format!("{path}: {message}"),
+            None => message.to_owned(),
+        };
+        return Err(match cause.is_empty() {
+            false => with_cause("ktav が操作を終えられませんでした。括弧の中の ktav の理由を確かめてから、もう一度操作してください", cause),
+            true => format!("ktav が終了コード {} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください", out.code),
         });
     }
-    serde_json::from_str(&out.stdout)
-        .map_err(|err| format!("ktav の結果を読み込めませんでした：{err}"))
+    serde_json::from_str(&out.stdout).map_err(|err| {
+        with_cause(
+            "ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+            err,
+        )
+    })
 }
 
 pub(crate) fn search(shared: &Path, ktav: &Path, query: String, source: Source) -> Result<Value> {
@@ -131,7 +156,7 @@ pub(crate) fn search(shared: &Path, ktav: &Path, query: String, source: Source) 
         args.extend(["--".into(), query.clone()]);
     }
     let Value::Array(fonts) = run(shared, ktav, &args)? else {
-        return Err("ktav の検索結果が一覧ではありません".into());
+        return Err("ktav の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     };
     // The installed state needs the system fonts even when the scope leaves them out (ADR 0167).
     let system = match source {
@@ -383,7 +408,7 @@ fn valid_digest(digest: &str) -> bool {
 fn catalog_digest(id: &str) -> Result<&str> {
     id.strip_prefix("catalog:")
         .filter(|digest| valid_digest(digest))
-        .ok_or_else(|| "カタログのフォントを選んでください".to_owned())
+        .ok_or_else(|| "カタログのフォントではないため、この操作はできません。「カタログ」の一覧からフォントを選んでください".to_owned())
 }
 
 pub(crate) fn is_catalog_package(path: &Path) -> bool {
@@ -411,24 +436,37 @@ fn start_stage(root: &Path) -> Result<Stage> {
         match fs::create_dir(&path) {
             Ok(()) => return Ok(Stage(path)),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(failure(&path, err)),
+            Err(err) => return Err(with_cause(&format!("{} に一時フォルダを作れませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください", root.display()), err)),
         }
     }
-    Err(failure(root, "一時フォルダを作れませんでした"))
+    Err(format!(
+        "{} に一時フォルダを作れませんでした。フォルダの中の .aleph-ktav-stage- で始まる項目を消してから、もう一度操作してください",
+        root.display()
+    ))
 }
 
 fn install_result(result: &mut Value, stage: &Path, package: &Path) -> Result<()> {
     fn publish_path(value: &mut Value, stage: &Path, package: &Path) -> Result<()> {
-        let path = Path::new(value.as_str().ok_or("ktav の出力パスが不正です")?);
-        let relative = path.strip_prefix(stage).map_err(|err| failure(path, err))?;
+        let path = Path::new(value.as_str().ok_or("ktav の結果の出力パスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?);
+        let outside = || {
+            format!(
+                "ktav の出力 {} が、指定した一時フォルダの直下にありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                path.display()
+            )
+        };
+        let relative = path.strip_prefix(stage).map_err(|_| outside())?;
         let mut parts = relative.components();
         let Some(Component::Normal(leaf)) = parts.next() else {
-            return Err(failure(path, "ktav の出力パスが不正です"));
+            return Err(outside());
         };
-        if parts.next().is_some()
-            || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
-        {
-            return Err(failure(path, "ktav の出力ファイルが不正です"));
+        if parts.next().is_some() {
+            return Err(outside());
+        }
+        if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+            return Err(format!(
+                "ktav の出力 {} が通常のファイルではありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                path.display()
+            ));
         }
         *value = Value::String(path_text(&package.join(leaf))?);
         Ok(())
@@ -437,14 +475,14 @@ fn install_result(result: &mut Value, stage: &Path, package: &Path) -> Result<()
     publish_path(&mut result["font"], stage, package)?;
     let documents = result["documents"]
         .as_array()
-        .ok_or("ktav のライセンス文書の情報が不正です")?;
+        .ok_or("ktav の結果のライセンス文書の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     if documents.is_empty() {
-        return Err("ktav の結果にライセンス文書がありません".to_owned());
+        return Err("ktav の結果にライセンス文書がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
     for key in ["documents", "saved", "reused"] {
         for path in result[key]
             .as_array_mut()
-            .ok_or("ktav の出力一覧が不正です")?
+            .ok_or("ktav の結果の出力の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?
         {
             publish_path(path, stage, package)?;
         }
@@ -465,7 +503,7 @@ fn copy_edition(shared: &Path, ktav: &Path, id: &str, destination: &Path) -> Res
         ],
     )?;
     if result.get("font_id").and_then(Value::as_str) != Some(id) {
-        return Err("ktav の結果に選んだ版が含まれていません".to_owned());
+        return Err("ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
     Ok(result)
 }
@@ -475,13 +513,17 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
     let fonts = fonts_root(shared)?;
     let package = fonts.join(format!("ktav-{digest}"));
     if fs::symlink_metadata(&package).is_ok() {
-        return Err(failure(&package, "この版はすでに共有ライブラリにあります"));
+        return Err(format!(
+            "この版はすでに共有ライブラリの {} にあります。「共有アセット」の一覧から使ってください",
+            package.display()
+        ));
     }
     let temporary = start_stage(&fonts)?;
     let mut result = copy_edition(shared, ktav, id, &temporary.0)?;
     install_result(&mut result, &temporary.0, &package)?;
-    crate::fsops::rename_without_replacing(&temporary.0, &package)
-        .map_err(|err| failure(&package, err))?;
+    crate::fsops::rename_without_replacing(&temporary.0, &package).map_err(|err| {
+        with_cause(&format!("版を {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度「共有アセットに追加」を押してください", package.display()), err)
+    })?;
     Ok(result)
 }
 
@@ -500,12 +542,12 @@ fn specimen_root(shared: &Path, id: &str) -> Result<PathBuf> {
 
 fn specimen_face(entry: &Value, id: &str) -> Result<u32> {
     if entry.get("id").and_then(Value::as_str) != Some(id) {
-        return Err("ktav の結果に選んだ版が含まれていません".to_owned());
+        return Err("ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
     entry["face"]
         .as_u64()
         .and_then(|face| u32::try_from(face).ok())
-        .ok_or_else(|| "ktav のフォントのフェイス番号が不正です".to_owned())
+        .ok_or_else(|| "ktav の結果のフェイス番号を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned())
 }
 
 fn imported_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
@@ -513,18 +555,20 @@ fn imported_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
         .split_once(':')
         .filter(|(package, _)| package.strip_prefix("import-").is_some_and(valid_digest))
         .and_then(|(package, face)| face.parse::<u32>().ok().map(|face| (package, face)))
-        .ok_or("取り込み済みフォントの ID が不正です")?;
+        .ok_or_else(|| internal("取り込み済みフォントの ID の形が違います"))?;
     let entry = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
     let face = specimen_face(&entry, id)?;
     if entry["origin"].as_str() != Some("import") || face != expected_face {
-        return Err("ktav の結果が選んだ取り込み済みフォントと一致しません".into());
+        return Err("ktav の結果が、選んだ取り込み済みフォントと違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
-    let shared = shared.canonicalize().map_err(|err| failure(shared, err))?;
+    let shared = shared
+        .canonicalize()
+        .map_err(|err| unopened_library(shared, err))?;
     let font_dir = Path::new(".ktav/local/fonts").join(package).join("font");
     let path = Path::new(
         entry["path"]
             .as_str()
-            .ok_or("ktav の結果にフォントのパスがありません")?,
+            .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?,
     );
     let file = path
         .strip_prefix(shared.join(&font_dir))
@@ -536,12 +580,23 @@ fn imported_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
                 _ => None,
             }
         })
-        .ok_or_else(|| failure(path, "選んだ取り込み済みフォントの保存先ではありません"))?;
-    let anchor = relative::directory(&shared).map_err(|err| failure(&shared, err))?;
-    let dir = relative::parent(&anchor, &font_dir.join(file)).map_err(|err| failure(path, err))?;
-    let kind = relative::entry_kind(&dir, file).map_err(|err| failure(path, err))?;
+        .ok_or_else(|| {
+            format!(
+                "ktav の結果のフォント {} が、取り込み済みフォントの保存先にありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                path.display()
+            )
+        })?;
+    let unreadable = |err: io::Error| {
+        with_cause(&format!("取り込み済みフォント {} を読めませんでした。ライブラリの「取り込み」で、フォントを取り込みなおしてください", path.display()), err)
+    };
+    let anchor = relative::directory(&shared).map_err(|err| unopened_library(&shared, err))?;
+    let dir = relative::parent(&anchor, &font_dir.join(file)).map_err(unreadable)?;
+    let kind = relative::entry_kind(&dir, file).map_err(unreadable)?;
     if kind != libc::S_IFREG {
-        return Err(failure(path, "通常のフォントファイルではありません"));
+        return Err(format!(
+            "取り込み済みフォント {} が通常のファイルではありません。ライブラリの「取り込み」で、フォントを取り込みなおしてください",
+            path.display()
+        ));
     }
     Ok(Specimen {
         path: path_text(&shared.join(font_dir).join(file))?,
@@ -584,20 +639,15 @@ static CHECKED_SPECIMENS: Mutex<BTreeMap<(PathBuf, String), CheckedSpecimen>> =
 fn checked_catalog_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
     let key = (shared.to_path_buf(), id.to_owned());
     let epoch = cache_epoch(shared)?;
-    let remembered = CHECKED_SPECIMENS
-        .lock()
-        .map_err(|err| err.to_string())?
-        .remove(&key)
-        .filter(|checked| {
-            checked.epoch == epoch
-                && file_stamp(Path::new(&checked.found.path)) == Some(checked.stamp)
-        });
+    let remembered = locked(&CHECKED_SPECIMENS)?.remove(&key).filter(|checked| {
+        checked.epoch == epoch && file_stamp(Path::new(&checked.found.path)) == Some(checked.stamp)
+    });
     let checked = match remembered {
         Some(checked) => checked,
         None => {
             let found = catalog_specimen(shared, ktav, id, epoch)?;
-            let stamp = file_stamp(Path::new(&found.path))
-                .ok_or_else(|| failure(Path::new(&found.path), "見本のファイルがありません"))?;
+            let stamp =
+                file_stamp(Path::new(&found.path)).ok_or_else(|| missing_specimen(&found.path))?;
             CheckedSpecimen {
                 found,
                 stamp,
@@ -606,10 +656,7 @@ fn checked_catalog_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Spec
         }
     };
     let found = checked.found.clone();
-    CHECKED_SPECIMENS
-        .lock()
-        .map_err(|err| err.to_string())?
-        .insert(key, checked);
+    locked(&CHECKED_SPECIMENS)?.insert(key, checked);
     Ok(found)
 }
 
@@ -617,12 +664,15 @@ fn checked_catalog_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Spec
 static SPECIMENS: Mutex<BTreeSet<(String, u32)>> = Mutex::new(BTreeSet::new());
 
 fn remember_specimen(found: &Specimen) -> Result<()> {
-    SPECIMENS
-        .lock()
-        .map(|mut known| {
-            known.insert((found.path.clone(), found.face));
-        })
-        .map_err(|err| err.to_string())
+    locked(&SPECIMENS).map(|mut known| {
+        known.insert((found.path.clone(), found.face));
+    })
+}
+
+fn missing_specimen(path: &str) -> String {
+    format!(
+        "見本のファイル {path} がありません。フォントを選びなおして、見本を開きなおしてください"
+    )
 }
 
 fn remembered_specimen(path: &str, face: u32) -> bool {
@@ -639,7 +689,7 @@ fn first_face(result: Value) -> Result<Value> {
         .and_then(|faces| faces.first())
     {
         Some(face) if face.is_object() => Ok(face.clone()),
-        _ => Err("ktav の結果にフェイスがありません".to_owned()),
+        _ => Err("ktav の結果にフェイスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned()),
     }
 }
 
@@ -648,10 +698,12 @@ fn first_face(result: Value) -> Result<Value> {
 /// is there, reach ktav (I4).
 pub(crate) fn inspect(shared: &Path, ktav: &Path, path: &str, face: u32) -> Result<Value> {
     if !remembered_specimen(path, face) {
-        return Err("見本のファイルではありません".to_owned());
+        return Err(internal(
+            "見本として開いていないファイルの機能を読もうとしました",
+        ));
     }
     if !regular_file(Path::new(path)) {
-        return Err(failure(Path::new(path), "見本のファイルがありません"));
+        return Err(missing_specimen(path));
     }
     let args = [
         "font".into(),
@@ -686,10 +738,7 @@ static SPECIMEN_FETCH: Mutex<()> = Mutex::new(());
 static CACHE_EPOCH: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
 
 fn cache_epoch(shared: &Path) -> Result<u64> {
-    CACHE_EPOCH
-        .lock()
-        .map(|epochs| epochs.get(shared).copied().unwrap_or(0))
-        .map_err(|err| err.to_string())
+    locked(&CACHE_EPOCH).map(|epochs| epochs.get(shared).copied().unwrap_or(0))
 }
 
 /// A managed file whose contents match the SHA-256 ktav records for the edition.
@@ -703,17 +752,17 @@ fn verified_file(shared: &Path, path: &Path, sha256: &str) -> Option<PathBuf> {
 /// that edition, published only if the cache was not cleared since `epoch` (ADR 0171).
 fn catalog_specimen(shared: &Path, ktav: &Path, id: &str, epoch: u64) -> Result<Specimen> {
     let digest = catalog_digest(id)?;
-    let _fetch = SPECIMEN_FETCH.lock().map_err(|err| err.to_string())?;
+    let _fetch = locked(&SPECIMEN_FETCH)?;
     let edition = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
     let face = specimen_face(&edition, id)?;
     let sha256 = edition["sha256"]
         .as_str()
         .filter(|sha| !sha.is_empty())
-        .ok_or("ktav の結果にフォントの SHA-256 がありません")?;
+        .ok_or("ktav の結果にフォントの SHA-256 がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     let leaf = edition["path"]
         .as_str()
         .and_then(|path| Path::new(path).file_name())
-        .ok_or("ktav の結果にフォントのパスがありません")?;
+        .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     let cached = [
         Path::new("fonts").join(format!("ktav-{digest}")),
         Path::new(".ktav/specimens").join(digest),
@@ -726,28 +775,34 @@ fn catalog_specimen(shared: &Path, ktav: &Path, id: &str, epoch: u64) -> Result<
     }
 
     let target = specimen_root(shared, id)?;
-    let root = target.parent().ok_or("見本の保存先が不正です")?.to_owned();
+    let root = target
+        .parent()
+        .ok_or_else(|| internal("見本の保存先に親のフォルダがありません"))?
+        .to_owned();
     let stage = start_stage(&root)?;
     let mut result = copy_edition(shared, ktav, id, &stage.0)?;
     install_result(&mut result, &stage.0, &target)?;
     if verified_file(shared, &relative_to(shared, &stage.0.join(leaf))?, sha256).is_none() {
-        return Err("ktav が取り出したフォントの中身が記録と一致しません".to_owned());
+        return Err("ktav が取り出したフォントの中身が、ktav の記録と違います。「キャッシュを削除」を押してから、もう一度見本を開いてください".to_owned());
     }
-    let epochs = CACHE_EPOCH.lock().map_err(|err| err.to_string())?;
+    let epochs = locked(&CACHE_EPOCH)?;
     if epochs.get(shared).copied().unwrap_or(0) != epoch {
         drop(epochs);
         drop(stage);
         let _ = fs::remove_dir(&target);
         // The extraction ktav made for this request belongs to the cleared cache too.
         run(shared, ktav, &["cache".into(), "clear".into()])?;
-        return Err("見本のキャッシュを削除したので、見本を取り直してください".to_owned());
+        return Err("見本を取り出しているあいだに、見本のキャッシュが削除されました。もう一度見本を開いてください".to_owned());
     }
-    fs::remove_dir_all(&target).map_err(|err| failure(&target, err))?;
-    fs::rename(&stage.0, &target).map_err(|err| failure(&target, err))?;
+    let unplaced = |err: io::Error| {
+        with_cause(&format!("見本を {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度見本を開いてください", target.display()), err)
+    };
+    fs::remove_dir_all(&target).map_err(unplaced)?;
+    fs::rename(&stage.0, &target).map_err(unplaced)?;
     drop(epochs);
     let path = result["font"]
         .as_str()
-        .ok_or("ktav のフォントの出力パスが不正です")?
+        .ok_or("ktav の結果のフォントの出力パスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?
         .to_owned();
     Ok(Specimen { path, face })
 }
@@ -755,7 +810,12 @@ fn catalog_specimen(shared: &Path, ktav: &Path, id: &str, epoch: u64) -> Result<
 fn relative_to(shared: &Path, path: &Path) -> Result<PathBuf> {
     path.strip_prefix(shared)
         .map(Path::to_path_buf)
-        .map_err(|err| failure(path, err))
+        .map_err(|_| {
+            internal(&format!(
+                "一時フォルダ {} が共有ライブラリの外にあります",
+                path.display()
+            ))
+        })
 }
 
 /// Bytes in a tree, not following links.
@@ -806,23 +866,33 @@ pub(crate) fn specimen_cache_size(shared: &Path) -> Result<u64> {
 /// Removes the specimens and ktav's extractions, and returns the size left (ADR 0171).
 pub(crate) fn clear_specimen_cache(shared: &Path, ktav: &Path) -> Result<u64> {
     {
-        let mut epochs = CACHE_EPOCH.lock().map_err(|err| err.to_string())?;
+        let mut epochs = locked(&CACHE_EPOCH)?;
         *epochs.entry(shared.to_path_buf()).or_default() += 1;
         let specimens = shared.join(".ktav/specimens");
+        let unreadable = |err: io::Error| {
+            with_cause(&format!("見本のキャッシュ {} を読めませんでした。読む権限を確かめてから、もう一度「キャッシュを削除」を押してください", specimens.display()), err)
+        };
         match fs::symlink_metadata(&specimens) {
             Ok(metadata) if metadata.is_dir() => {
-                for entry in fs::read_dir(&specimens).map_err(|err| failure(&specimens, err))? {
-                    let path = entry.map_err(|err| failure(&specimens, err))?.path();
+                for entry in fs::read_dir(&specimens).map_err(unreadable)? {
+                    let path = entry.map_err(unreadable)?.path();
                     let removed = match fs::symlink_metadata(&path) {
                         Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&path),
                         _ => fs::remove_file(&path),
                     };
-                    removed.map_err(|err| failure(&path, err))?;
+                    removed.map_err(|err| {
+                        with_cause(&format!("見本のキャッシュの {} を消せませんでした。書く権限を確かめてから、もう一度「キャッシュを削除」を押してください", path.display()), err)
+                    })?;
                 }
             }
-            Ok(_) => return Err(failure(&specimens, "見本の保存先がフォルダではありません")),
+            Ok(_) => {
+                return Err(format!(
+                    "見本のキャッシュ {} がフォルダではありません。その項目を共有ライブラリの外に移してから、もう一度「キャッシュを削除」を押してください",
+                    specimens.display()
+                ))
+            }
             Err(err) if err.kind() == io::ErrorKind::NotFound => (),
-            Err(err) => return Err(failure(&specimens, err)),
+            Err(err) => return Err(unreadable(err)),
         }
     }
     run(shared, ktav, &["cache".into(), "clear".into()])?;
@@ -839,19 +909,21 @@ pub(crate) fn approved_font_drop(path: &Path, dropped: &[PathBuf]) -> Result<Pat
         || !matches!(extension.as_str(), "ttf" | "otf" | "ttc" | "otc")
         || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
     {
-        return Err(failure(
-            path,
-            "通常のフォントファイルをドロップしてください",
+        return Err(format!(
+            "{} はフォントファイルではないため、取り込めません。拡張子が ttf、otf、ttc、otc の通常のファイルをドロップしてください",
+            path.display()
         ));
     }
-    let resolved = path.canonicalize().map_err(|err| failure(path, err))?;
+    let resolved = path.canonicalize().map_err(|err| {
+        with_cause(&format!("{} を読めませんでした。ファイルがあるかを確かめてから、もう一度ドロップしてください", path.display()), err)
+    })?;
     if !dropped
         .iter()
         .any(|allowed| allowed.canonicalize().is_ok_and(|path| path == resolved))
     {
-        return Err(failure(
-            path,
-            "Finder からドロップしたファイルだけを取り込めます",
+        return Err(format!(
+            "{} は Finder からドロップしたファイルではないため、取り込めません。Finder からファイルをもう一度ドロップしてください",
+            path.display()
         ));
     }
     Ok(resolved)
@@ -1542,9 +1614,11 @@ esac
         let result = inspect_batch(&shared, &ktav, "import-font:2").unwrap();
         assert_eq!(result["face"], 2);
         assert_eq!(result["sha256"], "0".repeat(64));
-        assert_eq!(
-            inspect_batch(&shared, &ktav, "missing").unwrap_err(),
-            "ktav: Operation 3: Missing glyph.（Missing.otf）"
+        // ADR 0189 I2: ktav's diagnostic, with its operation number, follows Aleph's text.
+        let error = inspect_batch(&shared, &ktav, "missing").unwrap_err();
+        assert!(
+            error.ends_with("（Missing.otf: Operation 3: Missing glyph.）"),
+            "{error}"
         );
         assert!(!shared.join("fonts").exists());
         assert_eq!(fs::read_dir(shared.join(".ktav")).unwrap().count(), 0);
@@ -1631,5 +1705,84 @@ esac
         ] {
             assert!(catalog_digest(id).is_err(), "{id}");
         }
+    }
+
+    /// A fake ktav that writes `stderr` and exits with `code`.
+    fn failing_ktav(sandbox: &Path, stderr: &str, code: i32) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!("#!/bin/sh\nprintf '%s' '{stderr}' >&2\nexit {code}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        ktav
+    }
+
+    #[test]
+    fn adr0189_i2_ktavs_own_text_follows_alephs_in_parentheses() {
+        let sandbox = testdir::fresh("adr0189-ktav-text");
+        let json = failing_ktav(
+            &sandbox,
+            r#"{"message":"no such edition","path":"/x/y"}"#,
+            2,
+        );
+        let error = run_project(&json, &sandbox, &[]).unwrap_err();
+        assert!(
+            error.starts_with("ktav が操作を終えられませんでした。"),
+            "{error}"
+        );
+        assert!(
+            error.ends_with("ください（/x/y: no such edition）"),
+            "{error}"
+        );
+        let plain = failing_ktav(&sandbox, "broken state", 2);
+        let error = run_project(&plain, &sandbox, &[]).unwrap_err();
+        assert!(error.ends_with("ください（broken state）"), "{error}");
+    }
+
+    #[test]
+    fn adr0189_i1_a_ktav_that_stops_without_a_reason_says_to_update_it() {
+        let sandbox = testdir::fresh("adr0189-ktav-silent");
+        let ktav = failing_ktav(&sandbox, "", 3);
+        let error = run_project(&ktav, &sandbox, &[]).unwrap_err();
+        assert!(error.contains("終了コード 3"), "{error}");
+        assert!(error.contains("「Golem・shem・ktav・Sofel」"), "{error}");
+    }
+
+    #[test]
+    fn adr0189_i2_a_shared_library_folder_that_cannot_be_opened_puts_the_os_text_after_alephs() {
+        let sandbox = testdir::fresh("adr0189-ktav-root");
+        let file = sandbox.join("not-a-folder");
+        fs::write(&file, "").unwrap();
+        let error = fonts_root(&file).unwrap_err();
+        assert!(
+            error.starts_with(&format!(
+                "共有ライブラリのフォルダ {} を開けませんでした。",
+                file.display()
+            )),
+            "{error}"
+        );
+        assert!(
+            error.contains("ください（") && error.ends_with('）'),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn adr0189_i3_a_poisoned_lock_asks_for_a_report() {
+        let lock = std::sync::Arc::new(Mutex::new(()));
+        let held = lock.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = held.lock().unwrap();
+            panic!("poison the lock");
+        })
+        .join();
+        let error = crate::resource_library::locked(&lock)
+            .map(|_| ())
+            .unwrap_err();
+        assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
     }
 }

@@ -86,6 +86,9 @@ export const matchesLibraryEntry = (entry: LibraryEntry, state: LibraryViewState
   return !query || [entry.name, entry.relative, entry.workspace, entry.project].some(value => value?.toLocaleLowerCase().includes(query));
 };
 
+/** Texts as lines that follow a heading: each after a line break. */
+const lines = (texts: readonly string[]) => texts.map((text) => `\n${text}`).join("");
+
 export function libraryImportFeedback(
   { imported, errors }: { imported: number; errors: readonly string[] },
   copied = 0,
@@ -96,7 +99,7 @@ export function libraryImportFeedback(
     ...errors,
   ].filter(Boolean).join("\n");
   const toast: NotifyOpts | null = errors.length ? {
-    message: ["取り込めなかったファイルがあります。", ...errors].join("\n"),
+    message: `取り込めなかったファイルがあります。各行の理由を確かめてから、そのファイルをもう一度取り込んでください${lines(errors)}`,
     level: imported || copied ? "warning" : "error",
     sticky: true,
   } : null;

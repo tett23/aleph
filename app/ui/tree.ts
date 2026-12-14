@@ -703,7 +703,7 @@ export const mountTree = (ctx: Ctx) => {
   treeMenus.push((p, dir, c) => offersSharedCopy(p, dir, c.config.libraryDir)
     ? [{ id: "file:copy-library", label: "共有ライブラリにコピー", icon: icon("copy", 14), run: () => void copyTreeAsset(
         p, c.config.libraryDir, invoke,
-        (message, level) => level === "error" ? notifyError(message) : c.toast(message),
+        ({ message, level }) => level === "error" ? notifyError(message) : c.toast(message),
       )}]
     : []);
   treeMenus.push((p) =>

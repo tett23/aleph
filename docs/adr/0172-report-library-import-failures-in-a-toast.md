@@ -1,6 +1,6 @@
 # ADR 0172: ライブラリの取り込み失敗をトーストで知らせる
 
-Status: superseded [{"part":"テスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
+Status: superseded [{"part":"テスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"},{"part":"トーストの見出しの文「取り込めなかったファイルがあります。」","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"}]
 
 ## 文脈
 
