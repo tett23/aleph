@@ -21,6 +21,7 @@ mod platform {
     pub const AT_REMOVEDIR: i32 = 0x80;
     pub const AT_FDCWD: i32 = -2;
     pub const RENAME_NOREPLACE: u32 = 4;
+    pub const RENAME_EXCHANGE: u32 = 2;
 }
 #[cfg(not(target_os = "macos"))]
 mod platform {
@@ -34,6 +35,7 @@ mod platform {
     pub const AT_REMOVEDIR: i32 = 0x200;
     pub const AT_FDCWD: i32 = -100;
     pub const RENAME_NOREPLACE: u32 = 1;
+    pub const RENAME_EXCHANGE: u32 = libc::RENAME_EXCHANGE;
 }
 use platform::*;
 const O_WRONLY: c_int = 1;
@@ -202,14 +204,29 @@ pub fn new_file(dir: &File, path: &OsStr, mode: u32) -> Result<File> {
 
 /// Moves an entry without replacing anything at the destination name.
 pub fn rename_new(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
+    rename_flagged(dir, source, target, RENAME_NOREPLACE)
+}
+
+/// Exchanges two entries atomically within the held directory.
+pub(crate) fn exchange(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
+    rename_flagged(dir, source, target, RENAME_EXCHANGE)
+}
+
+pub(crate) fn rename_replace(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
+    let (source, target) = (name(source)?, name(target)?);
+    let fd = dir.as_raw_fd();
+    // SAFETY: the descriptor is held and the paths are NUL terminated.
+    check(unsafe { libc::renameat(fd, source.as_ptr(), fd, target.as_ptr()) })
+}
+
+fn rename_flagged(dir: &File, source: &OsStr, target: &OsStr, flags: u32) -> Result<()> {
     let (source, target) = (name(source)?, name(target)?);
     let fd = dir.as_raw_fd();
     // SAFETY: both paths have NUL terminators and the directory descriptor is held.
     #[cfg(target_os = "macos")]
-    let result =
-        unsafe { renameatx_np(fd, source.as_ptr(), fd, target.as_ptr(), RENAME_NOREPLACE) };
+    let result = unsafe { renameatx_np(fd, source.as_ptr(), fd, target.as_ptr(), flags) };
     #[cfg(not(target_os = "macos"))]
-    let result = unsafe { renameat2(fd, source.as_ptr(), fd, target.as_ptr(), RENAME_NOREPLACE) };
+    let result = unsafe { renameat2(fd, source.as_ptr(), fd, target.as_ptr(), flags) };
     check(result)
 }
 
