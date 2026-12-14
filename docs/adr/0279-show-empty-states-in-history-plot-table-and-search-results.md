@@ -1,6 +1,6 @@
 # ADR 0279: Git の履歴、プロットの表、検索の結果に empty state を出す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
