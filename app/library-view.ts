@@ -201,7 +201,7 @@ export function mountLibraryView(
   }
 
   async function writeKtav<T>(write: () => Promise<T>): Promise<T> {
-    if (busy) throw new Error("フォントの操作が終わるまでお待ちください。");
+    if (busy) throw new Error("ほかのフォントの操作の途中のため、始められません。今の操作が終わってから、もう一度押してください。");
     setBusy(true);
     try { return await write(); }
     finally { setBusy(false); }

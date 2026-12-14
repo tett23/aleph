@@ -54,13 +54,13 @@ const roles: readonly [Role, string][] = [
 export { roles as ktavCompositionRoles };
 
 const adjustment = (selected: AdjustmentSelection, name: string, centerAllowed: boolean): Adjustment => {
-  if (!selected.font) throw new Error(`${name}のフォントを選んでください。`);
+  if (!selected.font) throw new Error(`${name}のフォントが選ばれていません。${name}のフォントを選んでください。`);
   if (![selected.size, selected.baseline, selected.verticalScale, selected.horizontalScale].every(Number.isFinite)
       || selected.size <= 0 || selected.verticalScale <= 0 || selected.horizontalScale <= 0) {
-    throw new Error(`${name}のサイズと比率には正の数値を入力してください。`);
+    throw new Error(`${name}のサイズか比率が正の数値ではありません。${name}のサイズと比率には正の数値を入力してください。`);
   }
   if (selected.scaleFromCenter && (!centerAllowed || selected.baseline !== 0)) {
-    throw new Error(`${name}で中央を基準に伸縮するときはベースラインを 0 にしてください。`);
+    throw new Error(`${name}は「中央を基準に伸縮」を使えません。中央を基準に伸縮できるのは、かなと特例文字でベースラインが 0 のときだけです。ベースラインを 0 にするか、「中央を基準に伸縮」を外してください。`);
   }
   return {
     font: selected.font, size: selected.size, baseline: selected.baseline,
@@ -73,14 +73,14 @@ export function buildRecipe(
   family: string, selected: RoleSelections, special: AdjustmentSelection[], emoji?: AdjustmentSelection,
 ): Recipe {
   const name = family.trim();
-  if (!name || /[\u0000-\u001f\u007f-\u009f]/.test(name)) throw new Error("ファミリー名を入力してください。制御文字は使えません。");
+  if (!name || /[\u0000-\u001f\u007f-\u009f]/.test(name)) throw new Error("ファミリー名が空か、制御文字を含んでいます。制御文字を含まないファミリー名を入力してください。");
   const entries = Object.fromEntries(roles.map(([role, label]) =>
     [role, adjustment(selected[role], label, role === "kana")])) as Pick<Recipe, Role>;
   return {
     family: name, ...entries,
     ...(emoji?.font ? { emoji: adjustment(emoji, "絵文字", false) } : {}),
     special: special.map((entry, index) => {
-      if (!entry.characters) throw new Error(`特例文字 ${index + 1} の文字を入力してください。`);
+      if (!entry.characters) throw new Error(`特例文字 ${index + 1} の文字が空です。特例文字 ${index + 1} の文字を入力してください。`);
       return { characters: entry.characters, ...adjustment(entry, `特例文字 ${index + 1}`, true) };
     }),
   };

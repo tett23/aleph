@@ -442,3 +442,26 @@ fn adr0163_i1_i2_uses_a_workspace_asset_as_a_copy_source() {
         "changed workspace source"
     );
 }
+
+#[test]
+fn adr0189_i2_a_workspace_the_inventory_cannot_read_puts_the_os_text_after_alephs() {
+    let temp = testdir::fresh("adr0189-library-unreadable");
+    let missing = temp.join("missing");
+    let roots = Roots {
+        workspaces: vec![missing.clone()],
+        shared: None,
+        plugins: temp.join("plugins"),
+        disabled: vec![],
+    };
+    let catalog = inventory(&roots);
+    assert_eq!(catalog.errors.len(), 1, "{:?}", catalog.errors);
+    let error = &catalog.errors[0];
+    assert!(
+        error.starts_with(&format!("{} を読めませんでした。", missing.display())),
+        "{error}"
+    );
+    assert!(
+        error.contains("ください（") && error.ends_with('）'),
+        "{error}"
+    );
+}

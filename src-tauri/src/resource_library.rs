@@ -7,6 +7,8 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use crate::messages::{internal, with_cause};
+
 pub mod templates;
 #[cfg(test)]
 mod tests;
@@ -94,8 +96,21 @@ pub struct Inventory {
     shared: Option<PathBuf>,
 }
 
-fn failure(path: &Path, error: impl std::fmt::Display) -> String {
-    format!("{}: {error}", path.display())
+/// The text of a file or folder that cannot be read while the library is listed.
+pub(super) fn unlisted(path: &Path, error: impl std::fmt::Display) -> String {
+    with_cause(
+        &format!(
+            "{} を読めませんでした。読む権限を確かめてから、ライブラリの「更新」を押してください",
+            path.display()
+        ),
+        error,
+    )
+}
+
+/// A lock of the library's operations; a poisoned one is Aleph's inconsistency (ADR 0189 I3).
+pub(crate) fn locked<T>(lock: &std::sync::Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
+    lock.lock()
+        .map_err(|_| internal("前の操作が途中で止まったため、共有ライブラリの操作を続けられません"))
 }
 
 fn regular(path: &Path) -> bool {
@@ -125,7 +140,7 @@ fn scan(
 ) {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
-        Err(e) => return catalog.errors.push(failure(root, e)),
+        Err(e) => return catalog.errors.push(unlisted(root, e)),
     };
     let mut declarations = BTreeMap::new();
     let mut project = parent_project;
@@ -133,8 +148,12 @@ fn scan(
     if !shared && project.is_none() && regular(&manifest) {
         project = Some(root);
         let parsed = fs::read_to_string(&manifest)
-            .map_err(|e| failure(&manifest, e))
-            .and_then(|s| s.parse::<toml::Table>().map_err(|e| failure(&manifest, e)));
+            .map_err(|e| unlisted(&manifest, e))
+            .and_then(|s| {
+                s.parse::<toml::Table>().map_err(|e| {
+                    with_cause(&format!("{} の書式が正しくありません。manifest.toml を直してから、ライブラリの「更新」を押してください", manifest.display()), e)
+                })
+            });
         let mut language = None;
         match parsed {
             Ok(value) => {
@@ -177,7 +196,7 @@ fn scan(
         let entry = match entry {
             Ok(entry) => entry,
             Err(e) => {
-                catalog.errors.push(failure(root, e));
+                catalog.errors.push(unlisted(root, e));
                 continue;
             }
         };
@@ -185,7 +204,7 @@ fn scan(
         let ty = match entry.file_type() {
             Ok(ty) => ty,
             Err(e) => {
-                catalog.errors.push(failure(&path, e));
+                catalog.errors.push(unlisted(&path, e));
                 continue;
             }
         };
@@ -311,12 +330,12 @@ pub fn inventory(roots: &Roots) -> Inventory {
                         }
                     }
                     Ok(_) => (),
-                    Err(e) => catalog.errors.push(failure(&roots.plugins, e)),
+                    Err(e) => catalog.errors.push(unlisted(&roots.plugins, e)),
                 }
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-        Err(e) => catalog.errors.push(failure(&roots.plugins, e)),
+        Err(e) => catalog.errors.push(unlisted(&roots.plugins, e)),
     }
     catalog.items.sort_by(|a, b| {
         (&a.name, &a.path, a.declaration.as_ref().map(|d| &d.name)).cmp(&(
@@ -416,12 +435,25 @@ impl Edit {
     }
 }
 
+fn unread(path: &Path, error: io::Error) -> String {
+    with_cause(
+        &format!(
+            "{} を読めませんでした。読む権限を確かめてから、もう一度コピーしてください",
+            path.display()
+        ),
+        error,
+    )
+}
+
 fn read_existing(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_file() => fs::read(path).map(Some).map_err(|e| failure(path, e)),
-        Ok(_) => Err(failure(path, "通常のファイルではありません")),
+        Ok(meta) if meta.is_file() => fs::read(path).map(Some).map_err(|e| unread(path, e)),
+        Ok(_) => Err(format!(
+            "{} が通常のファイルではないため、コピーできません。その項目を移すか消してから、もう一度コピーしてください",
+            path.display()
+        )),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(failure(path, e)),
+        Err(e) => Err(unread(path, e)),
     }
 }
 
@@ -466,19 +498,28 @@ pub(super) fn add_golem_wasm(
     source: &Path,
 ) -> Result<String> {
     if current_root != Some(selected_root) {
-        return Err("共有ライブラリの登録先が変わりました。もう一度選んでください。".to_owned());
+        return Err("選んでいるあいだに共有ライブラリの登録先が変わったため、追加をやめました。もう一度「Golem 用 Wasm を追加…」で選んでください".to_owned());
     }
     if Kind::of(source) != Some(Kind::Golem) || !regular(source) {
-        return Err(failure(source, "通常の .wasm ファイルを選んでください"));
+        return Err(format!(
+            "{} は .wasm のファイルではないため、追加できません。「Golem 用 Wasm を追加…」で、通常の .wasm ファイルを選んでください",
+            source.display()
+        ));
     }
+    let unnamed = || {
+        format!(
+            "{} の名前を読み取れないため、追加できません。ファイルの名前を UTF-8 の文字に変えてから、もう一度選んでください",
+            source.display()
+        )
+    };
     let stem = source
         .file_stem()
         .and_then(|name| name.to_str())
-        .ok_or("ファイル名を読み取れません")?;
+        .ok_or_else(unnamed)?;
     let extension = source
         .extension()
         .and_then(|value| value.to_str())
-        .ok_or("拡張子を読み取れません")?;
+        .ok_or_else(unnamed)?;
     let plugins = selected_root.join(Kind::Golem.folder());
     for index in 1..=u32::MAX {
         let name = if index == 1 {
@@ -490,17 +531,22 @@ pub(super) fn add_golem_wasm(
         match fs::symlink_metadata(&path) {
             Ok(_) => continue,
             Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-            Err(error) => return Err(failure(&path, error)),
+            Err(error) => {
+                return Err(with_cause(&format!("{} を確かめられませんでした。共有ライブラリの plugins フォルダを読む権限を確かめてから、もう一度選んでください", path.display()), error))
+            }
         }
         crate::project_init::copy_new_file(selected_root, source, &path)?;
         return Ok(name);
     }
-    Err("利用できるファイル名がありません".to_owned())
+    Err(internal("追加するファイルの名前を決められません"))
 }
 
 pub(super) fn font_licenses(roots: &Roots, source: &Path) -> Result<Vec<PathBuf>> {
     if Kind::of(source) != Some(Kind::Font) || !regular(source) || !registered(roots, source) {
-        return Err(failure(source, "登録されたフォントがありません"));
+        return Err(format!(
+            "{} は登録したフォルダのフォントではありません。ライブラリの「更新」を押してから、フォントを選びなおしてください",
+            source.display()
+        ));
     }
     // A ktav edition package holds precisely one font and its redistribution documents.
     let edition_package = source.parent().is_some_and(|parent| {
@@ -518,9 +564,14 @@ pub(super) fn font_licenses(roots: &Roots, source: &Path) -> Result<Vec<PathBuf>
 
 fn copy_edit(roots: &Roots, source: &Path, target: PathBuf) -> Result<Edit> {
     if !registered(roots, source) || !registered(roots, &target) {
-        return Err("登録されたフォルダの外にはコピーできません".to_owned());
+        return Err("登録したワークスペースか共有ライブラリの外にはコピーできません。ライブラリの「更新」を押してから、配置先を選びなおしてください".to_owned());
     }
-    let after = read_existing(source)?.ok_or_else(|| failure(source, "ファイルがありません"))?;
+    let after = read_existing(source)?.ok_or_else(|| {
+        format!(
+            "コピー元の {} がありません。ライブラリの「更新」を押してから、選びなおしてください",
+            source.display()
+        )
+    })?;
     let before = read_existing(&target)?;
     Ok(Edit {
         path: target,
@@ -533,14 +584,30 @@ fn copy_edit(roots: &Roots, source: &Path, target: PathBuf) -> Result<Edit> {
 fn plugin_edit(roots: &Roots, target: &Path, source: &Path, dest: &Path) -> Result<Option<Edit>> {
     let path = target.join("manifest.toml");
     if !registered(roots, &path) {
-        return Err(failure(&path, "登録されたフォルダの外です"));
+        return Err(format!(
+            "{} が登録したワークスペースの外にあるため、宣言を足せません。ライブラリの「更新」を押してから、配置先を選びなおしてください",
+            path.display()
+        ));
     }
-    let before = read_existing(&path)?.ok_or_else(|| failure(&path, "マニフェストがありません"))?;
-    let text = std::str::from_utf8(&before).map_err(|e| failure(&path, e))?;
-    let parsed = text.parse::<toml::Table>().map_err(|e| failure(&path, e))?;
+    let before = read_existing(&path)?.ok_or_else(|| {
+        format!(
+            "{} がありません。プロジェクトの manifest.toml があるかを確かめてから、もう一度コピーしてください",
+            path.display()
+        )
+    })?;
+    let malformed = |e: &dyn std::fmt::Display| {
+        with_cause(&format!("{} の書式が正しくありません。manifest.toml を直してから、もう一度コピーしてください", path.display()), e)
+    };
+    let text = std::str::from_utf8(&before).map_err(|e| malformed(&e))?;
+    let parsed = text.parse::<toml::Table>().map_err(|e| malformed(&e))?;
     let relative = dest
         .strip_prefix(target)
-        .map_err(|e| failure(dest, e))?
+        .map_err(|_| {
+            internal(&format!(
+                "配置先 {} がプロジェクトの外にあります",
+                dest.display()
+            ))
+        })?
         .to_string_lossy();
     if manifest_plugins(&parsed).any(|(_, d)| {
         d.get("path")
@@ -552,14 +619,19 @@ fn plugin_edit(roots: &Roots, target: &Path, source: &Path, dest: &Path) -> Resu
     let name = source
         .file_stem()
         .and_then(|s| s.to_str())
-        .ok_or("プラグイン名がありません")?;
+        .ok_or_else(|| {
+            format!(
+                "{} の名前を読み取れないため、宣言を足せません。ファイルの名前を UTF-8 の文字に変えてから、もう一度コピーしてください",
+                source.display()
+            )
+        })?;
     if parsed
         .get("plugins")
         .is_some_and(|p| !p.is_table() || p.get(name).is_some())
     {
-        return Err(failure(
-            &path,
-            format!("別の参照先を持つ同名の宣言があります: {name}"),
+        return Err(format!(
+            "{} に、別の参照先を持つ同名の宣言 {name} があります。その宣言の名前を変えるか消してから、もう一度コピーしてください",
+            path.display()
         ));
     }
     let section = format!("[plugins.{}]", toml::Value::String(name.to_owned()));
@@ -577,19 +649,21 @@ fn plugin_edit(roots: &Roots, target: &Path, source: &Path, dest: &Path) -> Resu
 }
 
 fn prepare(roots: &Roots, source: &Path, target: &Path) -> Result<(Plan, Vec<Edit>)> {
-    let kind = Kind::of(source).ok_or("共有できるファイル形式ではありません")?;
+    let kind = Kind::of(source).ok_or("共有できるファイル形式ではないため、コピーできません。Emet、フォント、画像、.wasm のファイルを選んでください")?;
     let shared = roots.shared.as_deref() == Some(target) && target.is_dir();
     if !shared && !project_target(roots, target) {
-        return Err(failure(
-            target,
-            "登録されたプロジェクトまたは共有ライブラリではありません",
+        return Err(format!(
+            "{} は登録したプロジェクトでも共有ライブラリでもないため、コピーできません。配置先を選びなおしてください",
+            target.display()
         ));
     }
-    let file = source.file_name().ok_or("ファイル名がありません")?;
+    let file = source
+        .file_name()
+        .ok_or_else(|| internal("コピー元のパスにファイル名がありません"))?;
     let folder = target.join(kind.folder());
     let dest = folder.join(file);
     if source == dest {
-        return Err("コピー元と配置先が同じです".to_owned());
+        return Err("コピー元と配置先が同じです。別の配置先を選んでください".to_owned());
     }
 
     let mut edits = vec![copy_edit(roots, source, dest.clone())?];
@@ -652,13 +726,32 @@ static COPYING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static TEMP: AtomicU64 = AtomicU64::new(0);
 
 fn replace(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
+    let unwritten = |e: io::Error| {
+        with_cause(&format!("{} に書けませんでした。書く権限と空き容量を確かめてから、もう一度コピーしてください", path.display()), e)
+    };
     let Some(bytes) = bytes else {
-        return fs::remove_file(path).map_err(|e| failure(path, e));
+        return fs::remove_file(path).map_err(|e| {
+            with_cause(
+                &format!(
+                    "{} を消せませんでした。書く権限を確かめてから、もう一度コピーしてください",
+                    path.display()
+                ),
+                e,
+            )
+        });
     };
     let parent = path
         .parent()
-        .ok_or_else(|| failure(path, "配置先のフォルダがありません"))?;
-    fs::create_dir_all(parent).map_err(|e| failure(parent, e))?;
+        .ok_or_else(|| internal(&format!("配置先 {} にフォルダがありません", path.display())))?;
+    fs::create_dir_all(parent).map_err(|e| {
+        with_cause(
+            &format!(
+                "{} を作れませんでした。書く権限を確かめてから、もう一度コピーしてください",
+                parent.display()
+            ),
+            e,
+        )
+    })?;
     let mut staged = None;
     for _ in 0..16 {
         let tmp = parent.join(format!(
@@ -676,10 +769,15 @@ fn replace(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
                 break;
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(failure(path, error)),
+            Err(error) => return Err(unwritten(error)),
         }
     }
-    let (tmp, mut file) = staged.ok_or_else(|| failure(path, "作業用ファイルを作れません"))?;
+    let (tmp, mut file) = staged.ok_or_else(|| {
+        format!(
+            "{} に作業用ファイルを作れませんでした。フォルダの中の .aleph-library- で始まる項目を消してから、もう一度コピーしてください",
+            parent.display()
+        )
+    })?;
     let result = file.write_all(bytes).and_then(|_| {
         drop(file);
         fs::rename(&tmp, path)
@@ -687,7 +785,7 @@ fn replace(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
     if result.is_err() {
         let _ = fs::remove_file(tmp);
     }
-    result.map_err(|e| failure(path, e))
+    result.map_err(unwritten)
 }
 
 fn commit(edits: Vec<Edit>, mutate: impl Fn(&Path, Option<&[u8]>) -> Result<()>) -> Result<()> {
@@ -698,7 +796,10 @@ fn commit(edits: Vec<Edit>, mutate: impl Fn(&Path, Option<&[u8]>) -> Result<()>)
         }
         let result = read_existing(&edit.path).and_then(|before| {
             if before != edit.before {
-                return Err(failure(&edit.path, "確認後に変更されました"));
+                return Err(format!(
+                    "{} が確認の後に変わったため、コピーをやめました。もう一度「コピー内容を確認…」を押してください",
+                    edit.path.display()
+                ));
             }
             mutate(&edit.path, Some(&edit.after))
         });
@@ -706,7 +807,10 @@ fn commit(edits: Vec<Edit>, mutate: impl Fn(&Path, Option<&[u8]>) -> Result<()>)
             for saved in applied.into_iter().rev() {
                 let restored = read_existing(&saved.path).and_then(|current| {
                     if current.as_deref() != Some(&saved.after) {
-                        return Err(failure(&saved.path, "別の変更があるため戻せませんでした"));
+                        return Err(format!(
+                            "{} に別の変更があるため、コピーの前に戻せませんでした。そのファイルを確かめて、手で直してください",
+                            saved.path.display()
+                        ));
                     }
                     mutate(&saved.path, saved.before.as_deref())
                 });
@@ -729,13 +833,10 @@ pub fn apply(
     overwrite: bool,
     authorize: impl Fn(&Path) -> Result<()>,
 ) -> Result<()> {
-    let _guard = COPYING.lock().map_err(|e| e.to_string())?;
+    let _guard = locked(&COPYING)?;
     let (plan, edits) = prepare(roots, source, target)?;
     if plan.revision != revision || (plan.overwrite && !overwrite) {
-        return Err(
-            "確認後に変更されたか、上書きが確認されていません。もう一度確認してください。"
-                .to_owned(),
-        );
+        return Err("確認の後に変わったか、上書きを確かめていないため、コピーをやめました。もう一度「コピー内容を確認…」を押してください".to_owned());
     }
     for edit in &edits {
         authorize(&edit.path)?;

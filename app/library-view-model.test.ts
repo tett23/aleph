@@ -60,18 +60,20 @@ test("ADR 0172 I1: partial success keeps the footer and describes the failure in
   const error = "対象外：メモ.txt";
   const result = libraryImportFeedback({ imported: 1, errors: [error] });
   assert.equal(result.footer, `1 件のフォントを取り込みました。\n${error}`);
-  assert.deepEqual(result.toast, { message: `取り込めなかったファイルがあります。\n${error}`, level: "warning", sticky: true });
+  const [heading, ...lines] = result.toast?.message.split("\n") ?? [];
+  assert.ok(heading.startsWith("取り込めなかったファイルがあります。"), heading);
+  assert.deepEqual(lines, [error]);
+  assert.deepEqual({ ...result.toast, message: "" }, { message: "", level: "warning", sticky: true });
 });
 
 test("ADR 0172 I1: multiple failures list their original names and reasons on separate lines", () => {
   const errors = ["broken.zip：ZIP を開けません", "font.otf：ファイルを読み込めません"];
   const result = libraryImportFeedback({ imported: 0, errors });
   assert.equal(result.footer, errors.join("\n"));
-  assert.deepEqual(result.toast, {
-    message: ["取り込めなかったファイルがあります。", ...errors].join("\n"),
-    level: "error",
-    sticky: true,
-  });
+  const [heading, ...lines] = result.toast?.message.split("\n") ?? [];
+  assert.ok(heading.startsWith("取り込めなかったファイルがあります。"), heading);
+  assert.deepEqual(lines, errors);
+  assert.deepEqual({ ...result.toast, message: "" }, { message: "", level: "error", sticky: true });
 });
 
 test("ADR 0172 I2: successful and empty results do not show a failure toast", () => {

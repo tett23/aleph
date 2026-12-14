@@ -20,7 +20,7 @@ test("ADR 0163 I1, I2: plan revision is applied without overwrite and source is 
     if (name === "library_plan") return {target: "/shared", revision: "rev1", overwrite: false, changes: [{path: "/shared/functions/a.emet", state: "absent"}]};
     return undefined;
   };
-  await copyTreeAsset("/w/book/a.emet", "/shared", invoke, message => notices.push(message));
+  await copyTreeAsset("/w/book/a.emet", "/shared", invoke, ({message}) => notices.push(message));
   assert.deepEqual(calls, [
     ["library_plan", {source: "/w/book/a.emet", target: "/shared"}],
     ["library_apply", {source: "/w/book/a.emet", target: "/shared", revision: "rev1", overwrite: false}],
@@ -35,10 +35,10 @@ test("ADR 0163 I2: changed destination and missing library do not apply", async 
     calls.push(name);
     return {target: "/shared", revision: "rev1", overwrite: true, changes: [{path: "/shared/functions/a.emet", state: "changed"}]};
   };
-  await copyTreeAsset("/w/book/a.emet", "", invoke, message => notices.push(message));
+  await copyTreeAsset("/w/book/a.emet", "", invoke, ({message}) => notices.push(message));
   assert.deepEqual(calls, []);
-  assert.match(notices[0], /共有ライブラリを設定/);
-  await copyTreeAsset("/w/book/a.emet", "/shared", invoke, message => notices.push(message));
+  assert.match(notices[0], /共有ライブラリが設定されていない/);
+  await copyTreeAsset("/w/book/a.emet", "/shared", invoke, ({message}) => notices.push(message));
   assert.deepEqual(calls, ["library_plan"]);
   assert.match(notices[1], /同名.*異なる/);
 });

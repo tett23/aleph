@@ -1,5 +1,7 @@
 //! Project snapshots in the app-wide library (ADR 0150).
-use super::{failure, project_target, regular, Roots};
+use super::{project_target, regular, unlisted, Roots};
+use crate::ktav_library::{unmade_in_library, unopened_library};
+use crate::messages::with_cause;
 use crate::project_init::relative;
 use serde::Serialize;
 use std::fs;
@@ -29,13 +31,43 @@ fn directory(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir())
 }
 
+fn unread(path: &Path, error: io::Error) -> String {
+    with_cause(
+        &format!(
+            "{} を読めませんでした。読む権限を確かめてから、もう一度操作してください",
+            path.display()
+        ),
+        error,
+    )
+}
+
+fn unmade(path: &Path, error: io::Error) -> String {
+    with_cause(
+        &format!(
+            "{} を作れませんでした。書く権限と空き容量を確かめてから、もう一度操作してください",
+            path.display()
+        ),
+        error,
+    )
+}
+
+fn unopened(path: &Path, error: io::Error) -> String {
+    with_cause(
+        &format!(
+            "{} を開けませんでした。フォルダがあるかを確かめてから、もう一度操作してください",
+            path.display()
+        ),
+        error,
+    )
+}
+
 fn source_files(directory: &File, from: &Path, to: &Path, root: bool) -> Result<(), String> {
     let mut entries = Vec::new();
     relative::names(directory, |name| {
         entries.push(name.to_os_string());
         true
     })
-    .map_err(|error| failure(from, error))?;
+    .map_err(|error| unread(from, error))?;
     for name in entries {
         if name == ".git" || name == ".aleph" {
             continue;
@@ -43,31 +75,42 @@ fn source_files(directory: &File, from: &Path, to: &Path, root: bool) -> Result<
         let source = from.join(&name);
         let target = to.join(&name);
         let kind =
-            relative::entry_kind(directory, &name).map_err(|error| failure(&source, error))?;
+            relative::entry_kind(directory, &name).map_err(|error| unread(&source, error))?;
         if root && name == "build" && kind == libc::S_IFDIR {
             continue;
         }
         if kind == libc::S_IFDIR {
             let child =
-                relative::open_dir(directory, &name).map_err(|error| failure(&source, error))?;
-            fs::create_dir(&target).map_err(|error| failure(&target, error))?;
+                relative::open_dir(directory, &name).map_err(|error| unread(&source, error))?;
+            fs::create_dir(&target).map_err(|error| unmade(&target, error))?;
             source_files(&child, &source, &target, false)?;
         } else if kind == libc::S_IFREG {
             let mut input =
-                relative::open_entry(directory, &name).map_err(|error| failure(&source, error))?;
-            let metadata = input.metadata().map_err(|error| failure(&source, error))?;
+                relative::open_entry(directory, &name).map_err(|error| unread(&source, error))?;
+            let metadata = input.metadata().map_err(|error| unread(&source, error))?;
             if !metadata.is_file() {
-                return Err(failure(&source, "通常ファイルではありません"));
+                return Err(format!(
+                    "{} が通常のファイルではないため、写せません。その項目をプロジェクトの外に移してから、もう一度操作してください",
+                    source.display()
+                ));
             }
-            let mut output = File::create(&target).map_err(|error| failure(&target, error))?;
-            io::copy(&mut input, &mut output).map_err(|error| failure(&source, error))?;
+            let mut output = File::create(&target).map_err(|error| unmade(&target, error))?;
+            io::copy(&mut input, &mut output).map_err(|error| {
+                with_cause(
+                    &format!(
+                        "{} を写せませんでした。空き容量を確かめてから、もう一度操作してください",
+                        source.display()
+                    ),
+                    error,
+                )
+            })?;
             output
                 .set_permissions(metadata.permissions())
-                .map_err(|error| failure(&target, error))?;
+                .map_err(|error| unmade(&target, error))?;
         } else {
-            return Err(failure(
-                &source,
-                "シンボリックリンクまたは通常でない項目があります",
+            return Err(format!(
+                "{} はシンボリックリンクか通常でない項目のため、写せません。リンクを実体に置き換えるか移してから、もう一度操作してください",
+                source.display()
             ));
         }
     }
@@ -83,31 +126,46 @@ impl Drop for Staging {
 }
 
 fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> {
+    let no_manifest = || {
+        format!(
+            "{} に manifest.toml がないため、プロジェクトとして写せません。Golem のプロジェクトのフォルダを選んでください",
+            source.display()
+        )
+    };
     if !directory(source) || !regular(&source.join("manifest.toml")) {
-        return Err(failure(source, "プロジェクトの manifest.toml がありません"));
+        return Err(no_manifest());
     }
     if !directory(parent) {
-        return Err(failure(parent, "保存先のフォルダがありません"));
+        return Err(format!(
+            "保存先のフォルダ {} がありません。フォルダがあるかを確かめてから、もう一度操作してください",
+            parent.display()
+        ));
     }
     let source_root = source
         .canonicalize()
-        .map_err(|error| failure(source, error))?;
+        .map_err(|error| unopened(source, error))?;
     let parent_root = parent
         .canonicalize()
-        .map_err(|error| failure(parent, error))?;
+        .map_err(|error| unopened(parent, error))?;
     if parent_root.starts_with(&source_root) {
-        return Err(failure(parent, "コピー元の内側には保存できません"));
+        return Err(format!(
+            "{} はコピー元の内側にあるため、保存できません。コピー元の外のフォルダを選んでください",
+            parent.display()
+        ));
     }
-    let held = relative::directory(&source_root).map_err(|error| failure(source, error))?;
+    let held = relative::directory(&source_root).map_err(|error| unopened(source, error))?;
     if relative::entry_kind(&held, std::ffi::OsStr::new("manifest.toml"))
-        .map_err(|error| failure(&source.join("manifest.toml"), error))?
+        .map_err(|error| unread(&source.join("manifest.toml"), error))?
         != libc::S_IFREG
     {
-        return Err(failure(source, "プロジェクトの manifest.toml がありません"));
+        return Err(no_manifest());
     }
     let destination = parent.join(name);
     if fs::symlink_metadata(&destination).is_ok() {
-        return Err(failure(&destination, "同じ名前の項目があります"));
+        return Err(format!(
+            "{} と同じ名前の項目があります。別の名前を入力してください",
+            destination.display()
+        ));
     }
     for _ in 0..32 {
         let temporary = parent.join(format!(
@@ -117,43 +175,50 @@ fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> 
         ));
         match fs::create_dir(&temporary) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(failure(&temporary, error)),
+            Err(error) => return Err(unmade(&temporary, error)),
             Ok(()) => {
                 let stage = Staging(temporary);
                 source_files(&held, source, &stage.0, true)?;
-                crate::fsops::rename_without_replacing(&stage.0, &destination)
-                    .map_err(|error| failure(&destination, error))?;
+                crate::fsops::rename_without_replacing(&stage.0, &destination).map_err(|error| {
+                    with_cause(&format!("{} に置けませんでした。同じ名前の項目が無いかを確かめてから、もう一度操作してください", destination.display()), error)
+                })?;
                 return Ok(destination);
             }
         }
     }
-    Err(failure(parent, "作業用フォルダを作れません"))
+    Err(format!(
+        "{} に作業用フォルダを作れませんでした。フォルダの中の .aleph-template- で始まる項目を消してから、もう一度操作してください",
+        parent.display()
+    ))
 }
 
 pub(crate) fn ensure_workspace(shared: &Path) -> Result<PathBuf, String> {
     let path = shared.join("templates");
     let name = std::ffi::OsStr::new("templates");
-    let root = relative::directory(shared).map_err(|error| failure(shared, error))?;
+    let root = relative::directory(shared).map_err(|error| unopened_library(shared, error))?;
     match relative::new_dir(&root, name, 0o777) {
         Ok(()) => (),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(error) => return Err(failure(&path, error)),
+        Err(error) => return Err(unmade_in_library(&path, error)),
     }
-    relative::open_dir(&root, name).map_err(|error| failure(&path, error))?;
+    relative::open_dir(&root, name).map_err(|error| unmade_in_library(&path, error))?;
     Ok(path)
 }
 
 pub fn list(shared: &Path, errors: &mut Vec<String>) -> Vec<Template> {
     let folder = shared.join("templates");
     if fs::symlink_metadata(&folder).is_ok_and(|meta| !meta.file_type().is_dir()) {
-        errors.push(failure(&folder, "テンプレートのフォルダではありません"));
+        errors.push(format!(
+            "{} がフォルダではないため、テンプレートを一覧できません。その項目を移してから、ライブラリの「更新」を押してください",
+            folder.display()
+        ));
         return vec![];
     }
     let entries = match fs::read_dir(&folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return vec![],
         Err(error) => {
-            errors.push(failure(&folder, error));
+            errors.push(unlisted(&folder, error));
             return vec![];
         }
     };
@@ -176,7 +241,7 @@ pub fn list(shared: &Path, errors: &mut Vec<String>) -> Vec<Template> {
                     });
                 }
             }
-            Err(error) => errors.push(failure(&folder, error)),
+            Err(error) => errors.push(unlisted(&folder, error)),
         }
     }
     templates.sort_by(|a, b| (&a.name, &a.path).cmp(&(&b.name, &b.path)));
@@ -185,32 +250,35 @@ pub fn list(shared: &Path, errors: &mut Vec<String>) -> Vec<Template> {
 
 pub fn register(roots: &Roots, source: &Path, name: &str) -> Result<PathBuf, String> {
     if !name_component(name) || !project_target(roots, source) || !directory(source) {
-        return Err(failure(
-            source,
-            "登録済みワークスペースのプロジェクトと一つの名前を選んでください",
-        ));
+        return Err("テンプレートを登録できません。登録済みワークスペースのプロジェクトを選び、テンプレート名に / を含まない一つの名前を入力してください".to_owned());
     }
     let shared = roots
         .shared
         .as_deref()
-        .ok_or("共有ライブラリが設定されていません")?;
+        .ok_or("共有ライブラリが設定されていないため、テンプレートを登録できません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください")?;
     if !directory(shared) {
-        return Err(failure(shared, "共有ライブラリがありません"));
+        return Err(format!(
+            "共有ライブラリのフォルダ {} がありません。ライブラリの「フォルダを選ぶ…」で選びなおしてください",
+            shared.display()
+        ));
     }
     let source_root = source
         .canonicalize()
-        .map_err(|error| failure(source, error))?;
+        .map_err(|error| unopened(source, error))?;
     let shared_root = shared
         .canonicalize()
-        .map_err(|error| failure(shared, error))?;
+        .map_err(|error| unopened_library(shared, error))?;
     if source_root.starts_with(shared_root.join("templates")) {
-        return Err(failure(
-            source,
-            "テンプレートはテンプレートワークスペースで編集してください",
+        return Err(format!(
+            "{} はテンプレートのため、テンプレートとして登録できません。テンプレートは「テンプレートワークスペースを開く」で開いて編集してください",
+            source.display()
         ));
     }
     if shared_root.starts_with(source_root) {
-        return Err(failure(shared, "コピー元の内側には保存できません"));
+        return Err(format!(
+            "共有ライブラリ {} がコピー元の内側にあるため、保存できません。共有ライブラリを含まないプロジェクトを選んでください",
+            shared.display()
+        ));
     }
     let folder = ensure_workspace(shared)?;
     publish(source, &folder, name)
@@ -226,26 +294,23 @@ pub fn create(
         || !roots.workspaces.iter().any(|root| root == workspace)
         || !directory(workspace)
     {
-        return Err(failure(
-            workspace,
-            "登録済みワークスペースと一つのフォルダ名を選んでください",
-        ));
+        return Err("プロジェクトを作成できません。登録済みワークスペースを選び、新しいフォルダ名に / を含まない一つの名前を入力してください".to_owned());
     }
     let shared = roots
         .shared
         .as_deref()
-        .ok_or("共有ライブラリが設定されていません")?;
+        .ok_or("共有ライブラリが設定されていないため、テンプレートからプロジェクトを作成できません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください")?;
     if crate::guard::matches_template_workspace(shared, workspace) {
-        return Err(failure(
-            workspace,
-            "作成先に通常のワークスペースを選んでください",
-        ));
+        return Err("テンプレートワークスペースにはプロジェクトを作成できません。作成先に通常のワークスペースを選んでください".to_owned());
     }
+    let not_template = || {
+        format!(
+            "{} は共有ライブラリのテンプレートではありません。ライブラリの「更新」を押してから、テンプレートを選びなおしてください",
+            source.display()
+        )
+    };
     if !directory(&shared.join("templates")) {
-        return Err(failure(
-            source,
-            "共有ライブラリのテンプレートではありません",
-        ));
+        return Err(not_template());
     }
     let Some(template_name) = source
         .parent()
@@ -253,16 +318,10 @@ pub fn create(
         .and_then(|_| source.file_name())
         .and_then(|name| name.to_str())
     else {
-        return Err(failure(
-            source,
-            "共有ライブラリのテンプレートではありません",
-        ));
+        return Err(not_template());
     };
     if !name_component(template_name) || !directory(source) {
-        return Err(failure(
-            source,
-            "共有ライブラリのテンプレートではありません",
-        ));
+        return Err(not_template());
     }
     publish(source, workspace, name)
 }
