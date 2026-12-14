@@ -17,6 +17,7 @@ import { IMAGE_KINDS, kindOf, TEXT_KINDS, workspaceOf } from "./workspace.ts";
 import { expandEmbeds } from "./embed.ts";
 import { markdownHook, plainHtml } from "./preview/render.ts";
 import { createWikilinkChecks } from "./wikilink-check.ts";
+import { presses, releaseMatches } from "./press.ts";
 
 let index: Index = { links: [] };
 /** The Markdown sheets' texts: the editor's for open ones, the disk's for the rest. */
@@ -214,10 +215,13 @@ export const mountWikilinks = (ctx: Ctx) => {
     };
   });
 
+  // the document's presses are followed from now on, so that the first release has its press (docs/adr/0115 I2)
+  const press = presses();
   // an embed's head opens its target
   document.addEventListener("click", (e) => {
     const h = (e.target as HTMLElement).closest<HTMLElement>("[data-embed-open]");
-    if (!h) return;
+    // only the release of a press on the same head opens it (docs/adr/0115 I2)
+    if (!h || !releaseMatches(press, e, h)) return;
     const path = h.dataset.embedOpen!;
     const heading = h.dataset.embedHeading ?? null;
     void (async () => {
@@ -233,6 +237,8 @@ export const mountWikilinks = (ctx: Ctx) => {
     const d = shownDoc(ctx.store.get());
     if (!a || !d) return;
     e.preventDefault();
+    // only the release of a press on the same link follows it (docs/adr/0115 I2)
+    if (!releaseMatches(press, e, a)) return;
     void follow(ctx, d.path, { target: a.dataset.wikilink ?? "", heading: a.dataset.heading ?? null });
   });
 
