@@ -1,6 +1,6 @@
 # ADR 0276: 別ウィンドウに移した差分は、メインウィンドウが Git から読む
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
