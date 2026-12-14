@@ -2,18 +2,24 @@
 # Build and run ADR 0124's selection probe in a macOS WKWebView: the page asks for native mouse
 # drags and clicks and for ⌘C, and gets the copied text back. The general pasteboard is restored
 # after each copy.
+#
+#   check-assistant-select-webkit.sh [page]
+#
+# The page defaults to app/fixtures/assistant-select.html. Other pages that use the same probe
+# (app/fixtures/problem-select.html of ADR 0114) pass their own.
 set -eu
 cd "$(dirname "$0")/.."
+input=${1:-app/fixtures/assistant-select.html}
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/aleph-assistant-select.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT HUP INT TERM
 
-node --input-type=module - "$scratch" <<'JS'
+node --input-type=module - "$scratch" "$input" <<'JS'
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { build } from "vite";
 
 const outDir = process.argv[2];
-const input = "app/fixtures/assistant-select.html";
+const input = process.argv[3];
 await build({
   base: "./",
   configFile: false,
@@ -130,7 +136,7 @@ for name in ["report", "drag", "click", "copy"] {
 let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
 web.loadHTMLString(try String(contentsOf: fixture, encoding: .utf8), baseURL: nil)
 DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
-    fputs("WKWebView assistant selection probe timed out\n", stderr)
+    fputs("WKWebView selection probe timed out\n", stderr)
     exit(2)
 }
 app.run()
