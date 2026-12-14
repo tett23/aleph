@@ -8,6 +8,9 @@ import { uriOf } from "./lsp/protocol.ts";
 import type { NotifyOpts } from "./notify.ts";
 import { answered, consumed, followBatch, independent, unlocked, type Move, type OutsideDeps, type PlanClient } from "./outside-move.ts";
 import { allDocs, createStore, initialState, type Doc } from "./store.ts";
+import { fakeProjectSettings } from "./project-settings-fake.ts";
+
+fakeProjectSettings(api);
 
 const doc = (path: string, text: string, saved = text): Doc => ({
   path, kind: path.split(".").pop()!, text, saved, project: "/w/p", workspace: "/w",

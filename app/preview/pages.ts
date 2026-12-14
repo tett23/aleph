@@ -1,6 +1,5 @@
 // The page preview's resolution: the page's width from style.toml, and the dpi
 // that fills the pane on this screen at this zoom (docs/adr/0010).
-import { manifestChapters } from "../manifest.ts";
 import { argPath } from "../path.ts";
 import { readGrid } from "../workspace.ts";
 import type { Binding } from "./book.ts";
@@ -74,8 +73,9 @@ export const pageInches = (styleToml: string): number => pageSize(styleToml).inc
 /** The height of the PDF's page in inches, as pageInches; the page frames take their size from it (docs/adr/0187). */
 export const pageHeightInches = (styleToml: string): number => pageSize(styleToml).height;
 
-export const pdfPreviewInput = (project: string, manifest: string, style: string) => ({
-  paths: manifestChapters(manifest).map((path) => project + "/" + path),
+/** The PDF preview's input: the chapters Rust read from the manifest (docs/adr/0116), and the direction and page size of the style. */
+export const pdfPreviewInput = (project: string, chapters: string[], style: string) => ({
+  paths: chapters.map((path) => project + "/" + path),
   vertical: readGrid(style).vertical,
   ...pageSize(style),
 });

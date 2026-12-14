@@ -4,6 +4,7 @@ import { createServer } from "vite";
 import type { Entry } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { normalize } from "../config.ts";
+import { fakeProjectSettings } from "../project-settings-fake.ts";
 
 test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on the clicked row", async (t) => {
   const listeners = new Map<string, (event: unknown) => void>();
@@ -78,6 +79,7 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { mountTree, treeMenus } = await server.ssrLoadModule("/app/ui/tree.ts");
     const renamed: [string, string][] = [];
     api.listTree = async () => [{ path: "/w/book", name: "book", dir: true, children: [{ path: "/w/book/manifest.toml", name: "manifest.toml", dir: false, children: [] }] }];
@@ -361,6 +363,7 @@ test("ADR 0067 I2: display filters do not change the base tree used by search an
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { reloadTree, treeEntries, treeTitlesRead } = await server.ssrLoadModule("/app/ui/tree.ts");
     const sheet = (path: string) => ({ path, name: path.split("/").at(-1)!, dir: false, children: [] });
     api.listTree = async (_root: string, options?: { showHidden: boolean; showIgnored: boolean }) =>
@@ -387,6 +390,7 @@ test("ADR 0067 I2: trash identifies a visible hidden folder and all its descenda
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { entryForTrash, filesUnder } = await server.ssrLoadModule("/app/trashpanel.ts");
     api.listTree = async (root: string) => root === "/w"
       ? [{ path: "/w/.draft", name: ".draft", dir: true, children: [] }]

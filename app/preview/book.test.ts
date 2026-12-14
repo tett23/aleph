@@ -18,7 +18,7 @@ test("ADR 0271 I1: left and right binding mirror the slots without reordering ph
 });
 
 test("ADR 0271 I1: project binding comes from the page table and may be overridden in the preview", () => {
-  const project = (page: string) => pdfPreviewInput("/book", "", page);
+  const project = (page: string) => pdfPreviewInput("/book", [], page);
   assert.equal(project('[page]\nbinding = "right" # named direction\n').binding, "right");
   assert.equal(project("[page]\n").binding, "left");
   assert.equal(project("[page] # trim and binding\nbinding = 'right'\n").binding, "right");

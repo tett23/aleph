@@ -14,7 +14,6 @@ import { stubEditor } from "../editor/stub.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
 import { basename, dirname, stem } from "../path.ts";
-import { manifestChapters } from "../manifest.ts";
 import { plainFocus, previewKey, type PreviewTarget } from "./update.ts";
 import { allDocs, shown, shownDoc, type Doc, type PreviewMode, type State } from "../store.ts";
 import { previewLabel, previewsFor, verticalOn } from "../toolbar.ts";
@@ -122,7 +121,7 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[]) => {
       const manifest = await api.readText(`${project}/manifest.toml`);
       const o = await golem(ctx, project, ["build", "--target", "html"]);
       if (o.code !== 0) throw new Error(out(o) || "golem build に失敗しました");
-      const chapters = new Set(manifestChapters(manifest).map((path) => `${project}/${path}`));
+      const chapters = new Set((await api.manifestSettings(manifest)).chapters.map((path) => `${project}/${path}`));
       // Golem builds the index and the chapters into the same freshly generated site.
       const extension = await api.exists(`${project}/build/html/index.html`) ? "html" : "xhtml";
       return Promise.all(paths.map(async (p) => {
@@ -230,7 +229,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         if (!current()) return;
         const readSettings = () => Promise.all([api.readText(`${project}/manifest.toml`), api.readText(`${project}/style.toml`).catch(() => "")]);
         const [manifest, style] = await readSettings();
-        const metadata = pdfPreviewInput(project, manifest, style);
+        const metadata = pdfPreviewInput(project, (await api.manifestSettings(manifest)).chapters, style);
         target.paths = metadata.paths;
         target.vertical = metadata.vertical;
         inches = metadata.inches;

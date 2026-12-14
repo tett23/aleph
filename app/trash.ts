@@ -1,7 +1,7 @@
 // The trash (docs/adr/0033): what a deletion records so it can be undone (the
 // chapters taken out of manifest.toml, the notes taken out of notes.json), and
 // the entries kept 30 days. Pure, so that node --test can run it.
-import type { RemovedChapter } from "./manifest.ts";
+import type { RemovedChapter } from "./api.ts";
 import type { Meta } from "./notes.ts";
 
 export type Entry = {

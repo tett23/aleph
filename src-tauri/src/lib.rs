@@ -39,6 +39,7 @@ mod plugin_approval;
 mod plugin_approval_tests;
 mod process;
 mod project_init;
+mod project_settings;
 mod proofread_numbers;
 mod reload_menu;
 mod replace;
@@ -3578,6 +3579,9 @@ pub fn run_app() {
             mdgm::count_markdown,
             merge3::merge_three_way,
             merge3::resolve_merge,
+            project_settings::manifest_settings,
+            project_settings::remove_manifest_chapters,
+            project_settings::restore_manifest_chapters,
             mdconvert::plan_markdown_conversion,
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,
