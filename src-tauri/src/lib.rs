@@ -1613,9 +1613,7 @@ struct ExportPart {
 /// The save panel grants exactly one write outside the registered workspaces.
 #[tauri::command]
 async fn export_chapters(app: AppHandle, parts: Vec<ExportPart>) -> R<bool> {
-    if parts.is_empty() {
-        return Err("書き出す章を選んでください".into());
-    }
+    chapter_export::check_parts(&parts)?;
     for part in &parts {
         may(&app, &part.path, RD)?;
     }
@@ -1636,7 +1634,7 @@ async fn export_chapters(app: AppHandle, parts: Vec<ExportPart>) -> R<bool> {
             live: part.live,
         })
         .collect::<Vec<_>>();
-    chapter_export::write_selection(Some(&destination), &inputs).map_err(err)?;
+    chapter_export::write_selection(Some(&destination), &inputs)?;
     Ok(true)
 }
 
