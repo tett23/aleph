@@ -294,10 +294,11 @@ const renameTreeItem = (ctx: Ctx, from: string) => {
 };
 
 /** Creates exactly one child of the row that opened the menu. */
-const createAt = async (ctx: Ctx, parent: string, dir: boolean) => {
+export const createAt = async (ctx: Ctx, parent: string, dir: boolean) => {
   const name = await ask(dir ? "新しいフォルダの名前" : "新しいシートの名前");
   if (name === null) return;
-  const kindIndex = dir ? null : await choiceDialog("シートの種類", "", [...SHEET_KINDS]);
+  // the sheet and folder dialogs may be closed with Esc (docs/adr/0278)
+  const kindIndex = dir ? null : await choiceDialog("シートの種類", "", [...SHEET_KINDS], { escape: true });
   if (!dir && kindIndex === null) return;
   const path = createdPath(parent, name, kindIndex === null ? null : SHEET_KINDS[kindIndex]);
   if (!path) return toast("名前には一つの名前だけを指定してください");
@@ -329,12 +330,12 @@ const newSheetName = async (input: string): Promise<string | null> => {
   if (ext(leaf)) return input;
   const name = input.replace(/\.+$/, "");
   if (!basename(name)) return toast("シートの名前を指定してください"), null;
+  // the dialog's own やめる cancels (docs/adr/0278)
   const formats = [
-    { label: "やめる", extension: "" },
     { label: "Markdown (.md)", extension: ".md" },
     { label: "Golem (.gm)", extension: ".gm" },
   ];
-  const choice = await choiceDialog("シートの形式", "", formats.map(({ label }) => label));
+  const choice = await choiceDialog("シートの形式", "", formats.map(({ label }) => label), { escape: true });
   const extension = choice === null ? "" : formats[choice].extension;
   return extension ? name + extension : null;
 };
