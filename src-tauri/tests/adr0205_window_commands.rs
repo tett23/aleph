@@ -209,6 +209,8 @@ fn sheet_and_tab_expected() -> BTreeSet<String> {
     with_common(&[
         "config_load",
         "read_bytes",
+        // the page sizes of a direct PDF (docs/adr/0274)
+        "png_sizes",
         "temp_dir",
         "tool",
         "list_dir",

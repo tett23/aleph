@@ -89,6 +89,7 @@ const COMMANDS: &[&str] = &[
     "finish_markdown_conversion",
     "update_manifest_chapter",
     "read_bytes",
+    "png_sizes",
     "epub_open",
     "epub_update",
     "epub_close",

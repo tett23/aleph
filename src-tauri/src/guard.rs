@@ -246,6 +246,8 @@ enum Takes {
     OneOf(&'static [&'static str]),
     /// A whole dpi from 36 to 1200, written without a sign or leading zeros.
     Dpi,
+    /// Pages from the first: `1-<N>`, N a positive whole number without leading zeros (docs/adr/0274).
+    FirstPages,
 }
 
 /// What a positional argument names.
@@ -285,7 +287,11 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
         // the resolved kinsoku and hanging of a project (docs/adr/0090)
         ("golem", "kinsoku") => Some((&[], &[Positional::Path(Access::Read)])),
         ("shem", "render") => Some((
-            &[("--dpi", Takes::Dpi), ("--box", Takes::OneOf(&["trim"]))],
+            &[
+                ("--dpi", Takes::Dpi),
+                ("--box", Takes::OneOf(&["trim"])),
+                ("--pages", Takes::FirstPages),
+            ],
             &[
                 Positional::Path(Access::Read),
                 Positional::Path(Access::Write),
@@ -302,11 +308,21 @@ fn dpi(s: &str) -> bool {
         && s.parse::<u32>().is_ok_and(|n| (36..=1200).contains(&n))
 }
 
+fn first_pages(s: &str) -> bool {
+    s.strip_prefix("1-").is_some_and(|last| {
+        !last.starts_with('0')
+            && !last.is_empty()
+            && last.bytes().all(|b| b.is_ascii_digit())
+            && last.parse::<u32>().is_ok()
+    })
+}
+
 fn takes(t: Takes, v: &str) -> bool {
     match t {
         Takes::Nothing => true,
         Takes::OneOf(list) => list.contains(&v),
         Takes::Dpi => dpi(v),
+        Takes::FirstPages => first_pages(v),
     }
 }
 
@@ -863,6 +879,25 @@ mod tests {
             &r
         )
         .is_err());
+    }
+
+    // ADR 0274: the first stage of a direct PDF renders the first pages only.
+    #[test]
+    fn shem_render_takes_only_a_page_range_from_the_first_page() {
+        let (_, cwd, r) = tool_setup("adr0274-pages");
+        for args in [
+            &["render", "--dpi", "144", "--pages", "1-4", "./a.pdf", "./out"][..],
+            &["render", "--pages", "1-1", "--box", "trim", "./a.pdf", "./out"][..],
+            &["render", "--pages", "1-516", "./a.pdf", "./out"][..],
+        ] {
+            assert_eq!(tool_ok("shem", args, &cwd, &r), Ok(()), "{args:?}");
+        }
+        for pages in ["2-4", "1", "1-0", "1-", "-4", "1-04", "1-4,6", "01-4", ""] {
+            let args = ["render", "--pages", pages, "./a.pdf", "./out"];
+            assert!(tool_ok("shem", &args, &cwd, &r).is_err(), "{pages}");
+        }
+        let twice = ["render", "--pages", "1-4", "--pages", "1-4", "./a.pdf", "./out"];
+        assert!(tool_ok("shem", &twice, &cwd, &r).is_err());
     }
 
     #[test]

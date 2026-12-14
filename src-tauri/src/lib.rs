@@ -34,6 +34,7 @@ mod plot_timeline;
 mod plugin_approval;
 #[cfg(test)]
 mod plugin_approval_tests;
+mod png_size;
 mod process;
 mod project_init;
 mod proofread_numbers;
@@ -959,6 +960,12 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
     std::fs::read(&path)
         .map(tauri::ipc::Response::new)
         .map_err(fsops::read_failed(&path))
+}
+
+/// The width and height of each PNG page shem drew, read from their heads (docs/adr/0274).
+#[tauri::command]
+fn png_sizes(app: AppHandle, paths: Vec<String>) -> R<Vec<[u32; 2]>> {
+    png_size::sizes(&paths, |path| may(&app, path, RD), |path, e| fsops::read_failed(path)(e))
 }
 
 /// Only the application windows which can own a book tab may invoke its reader.
@@ -3347,6 +3354,7 @@ pub fn run_app() {
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,
             read_bytes,
+            png_sizes,
             epub_open,
             epub_update,
             epub_close,
