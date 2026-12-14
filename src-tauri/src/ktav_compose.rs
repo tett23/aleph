@@ -1,4 +1,6 @@
 //! ktav composite fonts in the shared library (ADR 0155).
+use crate::ktav_library::{unmade_in_library, unopened_library};
+use crate::messages::{internal, internal_with_cause, with_cause};
 use crate::project_init::relative;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -52,8 +54,38 @@ const COMPOSITES: &str = "composites";
 
 static STAGE: AtomicU64 = AtomicU64::new(0);
 
-fn at(path: &Path, error: impl std::fmt::Display) -> String {
-    format!("{}: {error}", path.display())
+/// The text of a file ktav made in the stage that cannot be read.
+fn unread_output(path: &Path, error: impl std::fmt::Display) -> String {
+    with_cause(
+        &format!(
+            "ktav が作った {} を読めませんでした。もう一度「共有ライブラリに作成」を押してください",
+            path.display()
+        ),
+        error,
+    )
+}
+
+/// The text of a path that ktav cannot take as an argument (the same as ktav_library.rs).
+fn not_utf8(path: &Path) -> String {
+    format!(
+        "{} は UTF-8 でない文字を含むため、ktav に渡せません。ファイルかフォルダの名前を変えてから、もう一度操作してください",
+        path.display()
+    )
+}
+
+/// The text of a saved composite that cannot be read for its recipe.
+fn unread_composite(path: &Path, error: impl std::fmt::Display) -> String {
+    with_cause(&format!("合成フォント {} を読めませんでした。フォルダがあるかを確かめてから、レシピを開きなおしてください", path.display()), error)
+}
+
+fn unread_composition(path: &Path, error: impl std::fmt::Display) -> String {
+    with_cause(
+        &format!(
+            "合成フォントの出典情報 {} を読めませんでした。合成フォントを作りなおしてください",
+            path.display()
+        ),
+        error,
+    )
 }
 
 fn validate_adjustment(
@@ -62,7 +94,7 @@ fn validate_adjustment(
     center_allowed: bool,
 ) -> Result<(), String> {
     if adjustment.font.trim().is_empty() || adjustment.font.chars().any(char::is_control) {
-        return Err("フォント ID を指定してください".into());
+        return Err("合成設定に、フォントが選ばれていない行があります。すべての文字種の行でフォントを選んでください".into());
     }
     if [
         adjustment.size,
@@ -73,17 +105,19 @@ fn validate_adjustment(
     .any(|value| !value.is_finite() || *value <= 0.0)
         || !adjustment.baseline.is_finite()
     {
-        return Err("サイズ・比率は正の有限値、ベースラインは有限値にしてください".into());
+        return Err("合成設定のサイズか比率が正の数値ではないか、ベースラインが数値ではありません。サイズと比率には正の数値を、ベースラインには数値を入力してください".into());
     }
     if adjustment.scale_from_center && (!center_allowed || adjustment.baseline != 0.0) {
-        return Err("中央基準の伸縮はかな・特例文字でベースラインが 0 のときだけ使えます".into());
+        return Err("合成設定に「中央を基準に伸縮」を使えない行があります。中央を基準に伸縮できるのは、かなと特例文字でベースラインが 0 のときだけです。ベースラインを 0 にするか、「中央を基準に伸縮」を外してください".into());
     }
     if special {
         if adjustment.characters.as_deref().is_none_or(str::is_empty) {
-            return Err("特例文字を指定してください".into());
+            return Err(
+                "合成設定に、対象文字が空の特例文字があります。特例文字の「対象文字」を入力してください".into(),
+            );
         }
     } else if adjustment.characters.is_some() {
-        return Err("文字種の行では特例文字を指定できません".into());
+        return Err(internal("合成設定の文字種の行に特例文字が入っています"));
     }
     Ok(())
 }
@@ -99,7 +133,7 @@ fn folder(recipe: &Recipe) -> Result<&str, String> {
         || path.components().count() != 1
         || !matches!(path.components().next(), Some(Component::Normal(_)))
     {
-        return Err("合成フォントのファミリー名を一つのフォルダ名で指定してください".into());
+        return Err("ファミリー名が空か、ピリオドで始まるか、スラッシュ、バックスラッシュ、制御文字を含むため、合成フォントのフォルダを作れません。ほかのファミリー名を入力してください".into());
     }
     for (adjustment, center_allowed) in [
         (&recipe.kanji, false),
@@ -136,36 +170,39 @@ impl Drop for Temporary {
 }
 
 fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, String> {
-    let directory = relative::directory(stage).map_err(|error| at(stage, error))?;
+    let directory = relative::directory(stage).map_err(|error| unread_output(stage, error))?;
     let font = result
         .get("font")
         .and_then(Value::as_str)
         .map(Path::new)
-        .ok_or("ktav の結果にフォントのパスがありません")?;
+        .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     if font != stage.join("font.ttf") && font != stage.join("font.otf") {
-        return Err("ktav が合成フォントを生成先以外に置きました".into());
+        return Err("ktav が合成フォントを、指定した生成先の外に置きました。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     let composition = result
         .get("composition")
         .and_then(Value::as_str)
         .map(Path::new)
-        .ok_or("ktav の結果に出典情報のパスがありません")?;
+        .ok_or("ktav の結果に出典情報のパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     if composition != stage.join("composition.json") {
-        return Err("ktav が出典情報を生成先以外に置きました".into());
+        return Err("ktav が出典情報を、指定した生成先の外に置きました。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     for name in [font.file_name().unwrap(), OsStr::new("composition.json")] {
-        let file =
-            relative::open_entry(&directory, name).map_err(|error| at(&stage.join(name), error))?;
+        let file = relative::open_entry(&directory, name)
+            .map_err(|error| unread_output(&stage.join(name), error))?;
         if !file
             .metadata()
-            .map_err(|error| at(&stage.join(name), error))?
+            .map_err(|error| unread_output(&stage.join(name), error))?
             .is_file()
         {
-            return Err(at(&stage.join(name), "通常ファイルではありません"));
+            return Err(format!(
+                "ktav が作った {} が通常のファイルではありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                stage.join(name).display()
+            ));
         }
     }
     let notices = relative::open_dir(&directory, OsStr::new("notices"))
-        .map_err(|error| at(&stage.join("notices"), error))?;
+        .map_err(|error| unread_output(&stage.join("notices"), error))?;
     let mut count = 0;
     let mut valid = true;
     relative::names(&notices, |name| {
@@ -174,47 +211,62 @@ fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, Stri
             .is_ok_and(|file| file.metadata().is_ok_and(|meta| meta.is_file()));
         valid
     })
-    .map_err(|error| at(&stage.join("notices"), error))?;
+    .map_err(|error| unread_output(&stage.join("notices"), error))?;
     if count == 0 || !valid {
-        return Err("ktav のライセンス文書を確認できません".into());
+        return Err("ktav が作ったライセンス文書のフォルダが空か、通常のファイルでない項目を含んでいます。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     let saved: Value = serde_json::from_reader(
         relative::open_entry(&directory, OsStr::new("composition.json"))
-            .map_err(|error| at(&stage.join("composition.json"), error))?,
+            .map_err(|error| unread_output(&stage.join("composition.json"), error))?,
     )
-    .map_err(|error| at(&stage.join("composition.json"), error))?;
+    .map_err(|error| {
+        with_cause(
+            &format!(
+                "ktav の出典情報 {} を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                stage.join("composition.json").display()
+            ),
+            error,
+        )
+    })?;
     if saved.get("recipe")
-        != Some(&serde_json::to_value(recipe).map_err(|error| error.to_string())?)
+        != Some(
+            &serde_json::to_value(recipe).map_err(|error| {
+                internal_with_cause("合成設定を JSON にできませんでした", error)
+            })?,
+        )
         || saved
             .get("preflight")
             .and_then(|value| value.get("fonts"))
             .and_then(Value::as_array)
             .is_none()
     {
-        return Err("ktav の出典情報が合成設定と一致しません".into());
+        return Err("ktav の出典情報が、渡した合成設定と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     let documented = saved
         .get("notices")
         .and_then(Value::as_object)
-        .ok_or("ktav の出典情報にライセンス文書がありません")?;
+        .ok_or("ktav の出典情報にライセンス文書がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     if documented.is_empty() {
-        return Err("ktav の出典情報にライセンス文書がありません".into());
+        return Err("ktav の出典情報にライセンス文書がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     for path in documented.values() {
         let path = path
             .as_str()
-            .ok_or("ktav のライセンス文書のパスが不正です")?;
+            .ok_or("ktav の出典情報のライセンス文書のパスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
         let relative_path = Path::new(path);
         if relative_path.parent() != Some(Path::new("notices")) {
-            return Err("ktav のライセンス文書のパスが不正です".into());
+            return Err("ktav の出典情報のライセンス文書のパスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
         }
         let name = relative_path
             .file_name()
-            .ok_or("ktav のライセンス文書のパスが不正です")?;
+            .ok_or("ktav の出典情報のライセンス文書のパスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
         if !relative::open_entry(&notices, name)
             .is_ok_and(|file| file.metadata().is_ok_and(|meta| meta.is_file()))
         {
-            return Err(at(&stage.join(path), "ライセンス文書がありません"));
+            return Err(format!(
+                "ktav の出典情報が挙げたライセンス文書 {} がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                stage.join(path).display()
+            ));
         }
     }
     Ok(PathBuf::from(font.file_name().unwrap()))
@@ -227,48 +279,63 @@ fn compose_with(
 ) -> Result<PathBuf, String> {
     let name = folder(recipe)?;
     let fonts = crate::ktav_library::fonts_root(shared)?;
-    let font_directory = relative::directory(&fonts).map_err(|error| at(&fonts, error))?;
+    let font_directory =
+        relative::directory(&fonts).map_err(|error| unopened_library(&fonts, error))?;
     let category = OsStr::new(COMPOSITES);
     match relative::new_dir(&font_directory, category, 0o777) {
         Ok(()) => (),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
-        Err(error) => return Err(at(&fonts.join(category), error)),
+        Err(error) => return Err(unmade_in_library(&fonts.join(category), error)),
     }
     let parent = relative::open_dir(&font_directory, category)
-        .map_err(|error| at(&fonts.join(category), error))?;
+        .map_err(|error| unmade_in_library(&fonts.join(category), error))?;
     let root = fonts.join(category);
     let destination = root.join(name);
     if relative::entry_kind(&parent, OsStr::new(name)).is_ok() {
-        return Err(at(&destination, "同名の合成フォントがあります"));
+        return Err(format!(
+            "共有ライブラリに同じ名前の合成フォント {} があります。ファミリー名を変えてから、もう一度「共有ライブラリに作成」を押してください",
+            destination.display()
+        ));
     }
     let state = crate::ktav_library::state_root(shared)?;
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| {
+            with_cause(
+                "Mac の時計の時刻を読めませんでした。システム設定で日付と時刻を確かめてから、もう一度「共有ライブラリに作成」を押してください",
+                error,
+            )
+        })?
         .as_nanos();
     let serial = STAGE.fetch_add(1, Ordering::Relaxed);
     let stem = format!(".aleph-compose-{}-{nonce}-{serial}", std::process::id());
     let stage = state.join(&stem);
     if fs::symlink_metadata(&stage).is_ok() {
-        return Err(at(&stage, "作業先が既にあります"));
+        return Err(format!(
+            "ktav の作業フォルダ {} がすでにあります。その項目を消してから、もう一度「共有ライブラリに作成」を押してください",
+            stage.display()
+        ));
     }
     let recipe_path = state.join(format!("{stem}.toml"));
+    let unwritten = |error: io::Error| {
+        with_cause(&format!("合成設定のファイル {} を書けませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度「共有ライブラリに作成」を押してください", recipe_path.display()), error)
+    };
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&recipe_path)
-        .map_err(|error| at(&recipe_path, error))?;
+        .map_err(unwritten)?;
     let _recipe_cleanup = Temporary {
         path: recipe_path.clone(),
         directory: false,
     };
     file.write_all(
         toml::to_string(recipe)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| internal_with_cause("合成設定を TOML にできませんでした", error))?
             .as_bytes(),
     )
-    .map_err(|error| at(&recipe_path, error))?;
+    .map_err(unwritten)?;
     drop(file);
     let _stage_cleanup = Temporary {
         path: stage.clone(),
@@ -277,7 +344,9 @@ fn compose_with(
     let result = run(&recipe_path, &stage)?;
     let leaf = output(&stage, &result, recipe)?;
     crate::fsops::rename_without_replacing(&stage, &destination)
-        .map_err(|error| at(&destination, error))?;
+        .map_err(|error| {
+            with_cause(&format!("合成フォントを {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度「共有ライブラリに作成」を押してください", destination.display()), error)
+        })?;
     Ok(destination.join(leaf))
 }
 
@@ -305,11 +374,11 @@ fn emoji_face(shared: &Path, ktav: &Path, id: &str) -> Result<Value, String> {
             .as_array()
             .is_none_or(|faces| faces.len() != 1)
     {
-        return Err("ktav の検査結果に選んだ書体のフェイスがありません".into());
+        return Err("ktav の検査結果が、選んだ書体の一つのフェイスではありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     let face = &result["faces"][0];
     if face.get("emoji").is_none() {
-        return Err("設定済みの ktav は絵文字の書体を検査できません".into());
+        return Err("設定した ktav は絵文字の書体を検査できません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     Ok(face.clone())
 }
@@ -327,7 +396,7 @@ pub(super) fn emoji_search(
     let result = crate::ktav_library::search(shared, ktav, query.into(), source)?;
     let fonts = result["fonts"]
         .as_array()
-        .ok_or("ktav の絵文字の検索結果が一覧ではありません")?;
+        .ok_or("ktav の絵文字の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     let mut candidates = Vec::new();
     let mut first_error = None;
     let mut inspected = false;
@@ -361,14 +430,24 @@ pub(super) fn render_emoji_preview(
     text: &str,
 ) -> Result<Vec<u8>, String> {
     if !cfg!(target_os = "macos") || !emoji_candidates(&emoji_face(shared, ktav, id)?).1 {
-        return Err("この書体はこの Mac で絵文字の見本を描けません".into());
+        return Err("この書体の絵文字の見本は、この Mac では描けません。「書体」でほかの書体を選んでください".into());
     }
     let scratch = tempfile::Builder::new()
         .prefix("aleph-emoji-preview-")
         .tempdir()
-        .map_err(|error| format!("絵文字の見本の作業先を作れません：{error}"))?;
+        .map_err(|error| {
+            with_cause(
+                "絵文字の見本を描く一時フォルダを作れませんでした。ディスクの空き容量を確かめてから、もう一度「描画」を押してください",
+                error,
+            )
+        })?;
     let png = scratch.path().join("preview.png");
-    let output = png.to_str().ok_or("見本のファイル名を読み込めません")?;
+    let output = png.to_str().ok_or_else(|| {
+        internal(&format!(
+            "絵文字の見本を描く一時ファイル {} のパスが UTF-8 ではありません",
+            png.display()
+        ))
+    })?;
     crate::ktav_library::run(
         shared,
         ktav,
@@ -386,23 +465,23 @@ pub(super) fn render_emoji_preview(
             id.into(),
         ],
     )?;
-    fs::read(&png).map_err(|error| at(&png, error))
+    fs::read(&png).map_err(|error| {
+        with_cause(&format!("ktav が描いた絵文字の見本 {} を読めませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください", png.display()), error)
+    })
 }
 
 pub(super) fn compose(shared: &Path, ktav: &Path, recipe: Recipe) -> Result<PathBuf, String> {
     if let Some(emoji) = &recipe.emoji {
         if !emoji_candidates(&emoji_face(shared, ktav, &emoji.font)?).0 {
             return Err(
-                "絵文字の合成には単色のアウトラインを持つ合成可能な書体を選んでください".into(),
+                "選んだ絵文字の書体は、単色のアウトラインを持たないか、ktav が合成を許していないため、合成に使えません。「絵文字」の「合成用の単色書体」で、ほかの書体を選んでください".into(),
             );
         }
     }
     // ktav compose runs its license and source preflight before exporting.
     compose_with(shared, &recipe, |recipe_path, stage| {
-        let recipe_path = recipe_path
-            .to_str()
-            .ok_or("合成設定のパスを読み込めません")?;
-        let stage = stage.to_str().ok_or("生成先のパスを読み込めません")?;
+        let recipe_path = recipe_path.to_str().ok_or_else(|| not_utf8(recipe_path))?;
+        let stage = stage.to_str().ok_or_else(|| not_utf8(stage))?;
         crate::ktav_library::run(
             shared,
             ktav,
@@ -418,43 +497,53 @@ pub(super) fn compose(shared: &Path, ktav: &Path, recipe: Recipe) -> Result<Path
 
 /// Reads the saved recipe through the selected font's containing directory.
 pub(super) fn inspect_recipe(shared: &Path, source: &Path) -> Result<Recipe, String> {
-    let path = source
-        .strip_prefix(shared)
-        .map_err(|error| at(source, error))?;
+    let not_composite = || {
+        internal(&format!(
+            "共有ライブラリの合成フォントでない {} のレシピを読もうとしました",
+            source.display()
+        ))
+    };
+    let path = source.strip_prefix(shared).map_err(|_| not_composite())?;
     let parts: Vec<_> = path.components().collect();
     let [Component::Normal(fonts), Component::Normal(category), Component::Normal(family), Component::Normal(font)] =
         parts.as_slice()
     else {
-        return Err(at(source, "共有ライブラリの合成フォントを選んでください"));
+        return Err(not_composite());
     };
     if *fonts != OsStr::new("fonts")
         || *category != OsStr::new(COMPOSITES)
         || (*font != OsStr::new("font.ttf") && *font != OsStr::new("font.otf"))
     {
-        return Err(at(source, "共有ライブラリの合成フォントを選んでください"));
+        return Err(not_composite());
     }
-    let shared = relative::directory(shared).map_err(|error| at(source, error))?;
-    let fonts = relative::open_dir(&shared, fonts).map_err(|error| at(source, error))?;
-    let category = relative::open_dir(&fonts, category).map_err(|error| at(source, error))?;
-    let family = relative::open_dir(&category, family).map_err(|error| at(source, error))?;
-    if relative::entry_kind(&family, font).map_err(|error| at(source, error))? != libc::S_IFREG {
-        return Err(at(source, "通常のフォントファイルではありません"));
+    let unread = |error: io::Error| unread_composite(source, error);
+    let shared = relative::directory(shared).map_err(unread)?;
+    let fonts = relative::open_dir(&shared, fonts).map_err(unread)?;
+    let category = relative::open_dir(&fonts, category).map_err(unread)?;
+    let family = relative::open_dir(&category, family).map_err(unread)?;
+    if relative::entry_kind(&family, font).map_err(unread)? != libc::S_IFREG {
+        return Err(format!(
+            "合成フォント {} が通常のファイルではありません。合成フォントを作りなおしてください",
+            source.display()
+        ));
     }
 
     let name = OsStr::new("composition.json");
     let composition = source.with_file_name(name);
-    if relative::entry_kind(&family, name).map_err(|error| at(&composition, error))?
+    if relative::entry_kind(&family, name)
+        .map_err(|error| unread_composition(&composition, error))?
         != libc::S_IFREG
     {
-        return Err(at(&composition, "通常ファイルではありません"));
+        return Err(irregular_composition(&composition));
     }
-    let file = relative::open_entry(&family, name).map_err(|error| at(&composition, error))?;
+    let file = relative::open_entry(&family, name)
+        .map_err(|error| unread_composition(&composition, error))?;
     if !file
         .metadata()
-        .map_err(|error| at(&composition, error))?
+        .map_err(|error| unread_composition(&composition, error))?
         .is_file()
     {
-        return Err(at(&composition, "通常ファイルではありません"));
+        return Err(irregular_composition(&composition));
     }
     #[derive(Deserialize)]
     struct SavedComposition {
@@ -462,7 +551,16 @@ pub(super) fn inspect_recipe(shared: &Path, source: &Path) -> Result<Recipe, Str
     }
     serde_json::from_reader::<_, SavedComposition>(BufReader::new(file))
         .map(|saved| saved.recipe)
-        .map_err(|error| at(&composition, error))
+        .map_err(|error| {
+            with_cause(&format!("合成フォントの出典情報 {} からレシピを読み取れませんでした。合成フォントを作りなおしてください", composition.display()), error)
+        })
+}
+
+fn irregular_composition(path: &Path) -> String {
+    format!(
+        "合成フォントの出典情報 {} が通常のファイルではありません。合成フォントを作りなおしてください",
+        path.display()
+    )
 }
 
 #[cfg(test)]
@@ -613,6 +711,60 @@ mod tests {
         assert!(inspect_recipe(&shared, &font).is_err());
         assert!(inspect_recipe(&shared, &shared.join("fonts/composites/Linked/font.ttf")).is_err());
         assert!(inspect_recipe(&shared, &outside.join("font.ttf")).is_err());
+    }
+
+    #[test]
+    fn adr0189_i1_a_family_name_that_cannot_name_a_folder_says_what_to_enter() {
+        let shared = testdir::fresh("adr0189-compose-family");
+        let mut recipe = recipe();
+        recipe.family = "../escape".into();
+        let error = compose_with(&shared, &recipe, |_, _| panic!("invalid family")).unwrap_err();
+        assert!(error.starts_with("ファミリー名が空か、"), "{error}");
+        assert!(error.ends_with("ファミリー名を入力してください"), "{error}");
+    }
+
+    #[test]
+    fn adr0189_i1_a_composite_of_the_same_name_says_to_change_the_family_name() {
+        let shared = testdir::fresh("adr0189-compose-collision");
+        fs::create_dir_all(shared.join("fonts/composites/Example Composite")).unwrap();
+        let error = compose_with(&shared, &recipe(), |_, _| panic!("collision")).unwrap_err();
+        assert!(error.contains("ファミリー名を変えてから"), "{error}");
+        assert!(error.contains("「共有ライブラリに作成」"), "{error}");
+    }
+
+    #[test]
+    fn adr0189_i1_ktav_output_outside_the_stage_says_to_update_ktav() {
+        let shared = testdir::fresh("adr0189-compose-outside");
+        let error = compose_with(&shared, &recipe(), |_, stage| {
+            fs::create_dir(stage).unwrap();
+            Ok(serde_json::json!({ "font": "/elsewhere/font.ttf", "composition": stage.join("composition.json") }))
+        })
+        .unwrap_err();
+        assert!(error.contains("「Golem・shem・ktav・Sofel」"), "{error}");
+        assert!(error.ends_with("ktav を新しい版にしてください"), "{error}");
+    }
+
+    #[test]
+    fn adr0189_i2_an_unreadable_saved_recipe_puts_the_parse_error_after_alephs() {
+        let shared = testdir::fresh("adr0189-compose-recipe");
+        let family = shared.join("fonts/composites/Saved");
+        fs::create_dir_all(&family).unwrap();
+        let font = family.join("font.otf");
+        fs::write(&font, b"font").unwrap();
+        fs::write(family.join("composition.json"), b"{}").unwrap();
+        let error = inspect_recipe(&shared, &font).unwrap_err();
+        assert!(error.starts_with("合成フォントの出典情報 "), "{error}");
+        assert!(
+            error.contains("合成フォントを作りなおしてください（") && error.ends_with('）'),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn adr0189_i3_a_recipe_asked_of_a_font_that_is_not_a_composite_asks_for_a_report() {
+        let shared = testdir::fresh("adr0189-compose-not-composite");
+        let error = inspect_recipe(&shared, &shared.join("fonts/regular/x/font.ttf")).unwrap_err();
+        assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
     }
 }
 
