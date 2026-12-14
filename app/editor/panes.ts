@@ -23,6 +23,7 @@ import { revealItems, tabTarget } from "../reveal.ts";
 import { placeItems } from "../ui/place-menus.ts";
 import { drillGroup } from "../ui/drill-menu-model.ts";
 import { withUserSection } from "../ui/user-menus.ts";
+import { cancelPresses, presses, tabStripAction } from "../press.ts";
 
 import { bindEditorDoc } from "./binding.ts";
 import { dragScroll, edges, reveal, wheelAmount } from "./tabscroll.ts";
@@ -268,6 +269,8 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
           });
           const was = v.el.hidden;
           v.el.hidden = k !== p.active;
+          // a press does not outlive the tab it began in being hidden (docs/adr/0115 I2)
+          if (v.el.hidden && !was) cancelPresses();
           // the preview tab is drawn while shown only: when it is made or selected, with the sheet followed now (docs/adr/0087)
           if (t.preview && !v.el.hidden && (fresh || was)) shownPreviews.push(v.el);
           if (t.preview && v.el.hidden && !was) ctx.view.pausePreviewTab?.(v.el.querySelector<HTMLElement>(".pbody")!);
@@ -303,6 +306,8 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
     };
 
     // presses: select a pane, select or close a tab, drag a tab, drag the divider
+    // the document's presses are followed from now on, so that the first release has its press (docs/adr/0115 I2)
+    const press = presses();
     root.addEventListener(
       "mousedown",
       (e) => {
@@ -320,16 +325,16 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       if (!tab || t.closest("[data-tab-x]")) return;
       dragTab(e, Number(tab.closest<HTMLElement>(".pane")!.dataset.pane), Number(tab.dataset.tab));
     });
+    // a release closes or adds a tab only when it ends a press of the same button (docs/adr/0115 I2)
     root.addEventListener("click", (e) => {
-      const t = e.target as HTMLElement;
-      if (e.button !== 0) return;
-      const x = t.closest<HTMLElement>("[data-tab-x]");
-      const pane = Number(t.closest<HTMLElement>(".pane")?.dataset.pane);
-      if (x) return void closeTab(ctx, pane, Number(x.dataset.tabX));
-      if (t.closest("[data-tab-add]")) {
-        const c = ctx.commands.find((c) => c.id === "file.newTab");
-        if (c) void c.run(ctx);
+      const action = tabStripAction(press, e);
+      if (!action) return;
+      if (action.kind === "close") {
+        const pane = Number((e.target as HTMLElement).closest<HTMLElement>(".pane")?.dataset.pane);
+        return void closeTab(ctx, pane, Number(action.control.dataset?.tabX));
       }
+      const c = ctx.commands.find((c) => c.id === "file.newTab");
+      if (c) void c.run(ctx);
     });
 
     // a tab's right-click: "Finder で表示" for the sheet or plot it shows (docs/adr/0053)
@@ -378,6 +383,8 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
 
     const dragTab = (down: MouseEvent, pane: number, index: number) => {
       down.preventDefault();
+      // the drag acts on the tab pressed; it ends without an action when the window loses the focus (docs/adr/0115 I2)
+      const pressedId = ctx.store.get().panes[pane]?.tabs[index]?.id;
       let target: { pane: number; index: number } | null = null;
       let last: MouseEvent | null = null;
       let frame = 0;
@@ -412,12 +419,17 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         if (!tabs[k]) bar.classList.add("after");
         if (!frame) frame = requestAnimationFrame(tick);
       };
-      const up = () => {
+      const end = () => {
         cancelAnimationFrame(frame);
         last = null;
         document.removeEventListener("mousemove", move, true);
         document.removeEventListener("mouseup", up, true);
+        window.removeEventListener("blur", end);
         root.querySelectorAll(".tab.drop, .tabbar.drop").forEach((x) => x.classList.remove("drop", "after"));
+      };
+      const up = () => {
+        end();
+        if (ctx.store.get().panes[pane]?.tabs[index]?.id !== pressedId) return;
         if (!target) return ctx.store.dispatch({ type: "selectTab", pane, index });
         // within a pane, dropping after itself keeps the place
         const to = target.pane === pane && target.index > index ? { ...target, index: target.index - 1 } : target;
@@ -426,6 +438,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       };
       document.addEventListener("mousemove", move, true);
       document.addEventListener("mouseup", up, true);
+      window.addEventListener("blur", end);
     };
 
     const dragDivider = (down: MouseEvent) => {

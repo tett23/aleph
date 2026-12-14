@@ -2,7 +2,7 @@
 // tab at a time, the source kept until the window is ready, and where a returned tab goes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { initialState, reduce, type Doc, type State, type Tab } from "./store.ts";
 import { createTabMoves, detachKind, tabWindowLocation } from "./tab-window-model.ts";
 import { createTabGuest, createTabHost, returnActions, tabStateOf, type TabHostDeps, type TabReturn, type TabState, type TabToMain, type TabToWindow } from "./tab-window-state.ts";
@@ -93,6 +93,48 @@ test("ADR 0175 I4: when its pane is gone, a returned tab goes to the current pan
   assert.equal(back.panes.length, 1);
   assert.deepEqual(back.panes[0].tabs.map((t) => t.plot), [null, null, "/w/p"]);
   assert.equal(back.panes[0].active, 2);
+});
+
+// ---- the permissions and the language server (docs/adr/0175 I5) ----
+
+/** The Tauri permissions a window of `label` gets: its capabilities', with the app's sets of windows.toml spelled out. */
+const permissionsOf = (label: string) => {
+  const dir = new URL("../src-tauri/capabilities/", import.meta.url);
+  const sets = new Map<string, string[]>();
+  const toml = readFileSync(new URL("../src-tauri/permissions/windows.toml", import.meta.url), "utf8");
+  for (const block of toml.split("[[set]]").slice(1)) {
+    const id = block.match(/identifier\s*=\s*"([^"]+)"/)?.[1];
+    const list = block.match(/permissions\s*=\s*\[([^\]]*)\]/)?.[1];
+    if (id && list) sets.set(id, [...list.matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+  }
+  const glob = (pattern: string) => new RegExp(`^${pattern.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+  const caps = readdirSync(dir).filter((f) => f.endsWith(".json"))
+    .map((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")) as { windows: string[]; permissions: string[] });
+  return new Set(caps.filter((c) => c.windows.some((w) => glob(w).test(label)))
+    .flatMap((c) => c.permissions.flatMap((name) => sets.get(name) ?? [name])));
+};
+const TAB_WINDOWS = [`tab-${"0123456789abcdef".repeat(2)}`, "tab-plot-1"];
+
+test("ADR 0175 I5: a tab's window gets no IPC permission that the main window, where the tab was, lacks", () => {
+  const main = permissionsOf("main");
+  assert.ok(main.has("allow-read-text") && main.has("core:event:default"), "the main window's permissions are read");
+  for (const label of TAB_WINDOWS) {
+    const extra = [...permissionsOf(label)].filter((name) => !main.has(name));
+    assert.deepEqual(extra, [], label);
+  }
+});
+
+test("ADR 0175 I5: a tab's window can neither start, use nor stop a language server, so a project keeps its one", () => {
+  for (const label of TAB_WINDOWS) {
+    const own = permissionsOf(label);
+    assert.ok(own.size > 0, `${label} has a capability`);
+    for (const name of ["allow-lsp-start", "allow-lsp-send", "allow-lsp-stop"]) assert.equal(own.has(name), false, `${label}: ${name}`);
+  }
+  assert.equal(permissionsOf("main").has("allow-lsp-start"), true, "the main window keeps the project's language server");
+  for (const file of ["./tab-window.ts", "./tab-window-views.ts", "./tab-window-state.ts", "./tab-window-model.ts"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(source, /lsp\/client|lsp\/mount|startClient|lspStart/, file);
+  }
 });
 
 // ---- the diff and the font specimens (docs/adr/0196 差分とフォント見本のタブ) ----
