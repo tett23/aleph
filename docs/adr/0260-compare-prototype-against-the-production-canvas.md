@@ -1,6 +1,6 @@
 # ADR 0260: 試作エンジンを本番の Canvas エディタと比較する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
