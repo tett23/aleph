@@ -1,5 +1,6 @@
 // Building a project from Aleph (docs/adr/0058): golem build's arguments, its
 // result, the status item, and one build at a time per project.
+import type { OutputFontCandidate } from "./api.ts";
 import { parseDiagnostics, type Diagnostic } from "./diag/parse.ts";
 
 export type BuildOptions = {
@@ -78,3 +79,10 @@ export const createRunner = (run: (key: string) => Promise<void>) => {
   };
   return go;
 };
+
+/**
+ * The description of an output font edition (docs/adr/0178): a candidate without a source,
+ * such as a font of ktav's local index, says so in the source's place (docs/adr/0275).
+ */
+export const describeVersion = (font: OutputFontCandidate): string =>
+  [font.family, font.style, font.version, font.source ?? "配布元: 記録なし", font.license_kind].filter(Boolean).join(" · ");
