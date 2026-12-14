@@ -1,6 +1,6 @@
 # ADR 0214: シートとタブのウィンドウで、アプリのコマンドの組を共有する
 
-Status: superseded [{"part":"I2 のタイムライン計算への適用","by":["docs/adr/0266-limit-plot-timeline-calculations-to-plot-windows.md"],"kind":"replace"}]
+Status: superseded [{"part":"I2 のタイムライン計算への適用","by":["docs/adr/0266-limit-plot-timeline-calculations-to-plot-windows.md"],"kind":"replace"},{"part":"I2 のコマンドの集合への png_sizes の追加","by":["docs/adr/0274-draw-direct-pdfs-first-pages-first-and-read-them-in-view.md"],"kind":"supplement"}]
 
 ## 文脈
 
