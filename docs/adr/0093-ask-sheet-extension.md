@@ -1,6 +1,6 @@
 # ADR 0093: 拡張子なしで作るシートの形式を尋ねる
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"実装すること（「シートの形式」の選択肢の「やめる」）","by":["docs/adr/0278-separate-choices-from-cancel.md"],"kind":"replace"}]
 
 ## 文脈
 

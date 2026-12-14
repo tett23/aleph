@@ -1,6 +1,7 @@
 // Small DOM helpers: toast, ask (Tauri's WebView has no window.prompt), confirm and menu.
 import { esc } from "../esc.ts";
 import { h } from "../icons.ts";
+import { choiceDialogHtml, closeOnEscape } from "./choice-dialog.ts";
 import { openDrillMenu, type DrillMenuOptions } from "./drill-menu.ts";
 import type { DrillItem } from "./drill-menu-model.ts";
 import { menuBounds, menuPosition } from "./menu-position.ts";
@@ -158,12 +159,15 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
   };
 };
 
-/** A question with several answers (docs/adr/0063): the index chosen, or null when cancelled. The last is the main one. */
-export const choiceDialog = (title: string, message: string, options: string[]): Promise<number | null> =>
+/**
+ * A question with several answers (docs/adr/0063): the index chosen, or null when cancelled.
+ * The dialog's own cancel sits on its own row; Esc closes it only where the caller allows (docs/adr/0278).
+ */
+export const choiceDialog = (title: string, message: string, options: string[], { escape = false } = {}): Promise<number | null> =>
   new Promise((resolve) => {
-    const dim = h(`<div class="dim"><div class="dialog small choice"><div class="mtitle">${esc(title)}</div>${message ? `<div class="mmsg">${esc(message)}</div>` : ""}
-      <div class="mbuttons"><span class="btn" data-x>やめる</span>${options.map((o, i) => `<span class="btn${i === options.length - 1 ? " pri" : ""}" data-i="${i}">${esc(o)}</span>`).join("")}</div></div></div>`);
-    const done = (v: number | null) => (dim.remove(), swallowLatePress(), resolve(v));
+    const dim = h(choiceDialogHtml(title, message, options));
+    const stopEscape = escape ? closeOnEscape(window, () => done(null)) : () => {};
+    const done = (v: number | null) => (stopEscape(), dim.remove(), swallowLatePress(), resolve(v));
     // taken at mouseup: in this window a click was seen not to arrive on the first press
     onPress(dim, (e) => {
       const t = e.target as HTMLElement;

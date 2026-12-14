@@ -1009,6 +1009,9 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .dialog.merge .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
 .dialog.small.choice { width: 560px; }
 .dialog.small.choice .mbuttons { flex-wrap: wrap; }
+/* the options, all alike, then the cancel on its own row (docs/adr/0278) */
+.dialog.small.choice .mbuttons.choices { justify-content: flex-start; }
+.dialog.small.choice .mbuttons.cancel { border-top: 1px solid var(--border); padding-top: 12px; }
 .dialog.small .mbuttons .btn { white-space: nowrap; }
 .dialog.small .mmsg { font-size: 12.5px; color: var(--text-2); line-height: 1.6; white-space: pre-wrap; }
 
