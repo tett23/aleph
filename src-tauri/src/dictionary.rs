@@ -416,6 +416,20 @@ pub trait Outside {
 
 pub const NO_MONOKAKIDO: &str = "辞書 by 物書堂が見つからないので渡せません";
 
+/// Why the dictionary of the OS cannot be called off macOS.
+#[cfg(not(target_os = "macos"))]
+pub const NO_SYSTEM: &str = "この OS では標準の辞書を呼べません";
+
+/// 辞書 by 物書堂 did not say in time whether it started.
+pub fn launch_unknown() -> String {
+    "辞書 by 物書堂が起動したかを確かめられませんでした".to_owned()
+}
+
+/// 辞書 by 物書堂 could not be started; `cause` is what macOS said.
+pub fn launch_failed(cause: impl std::fmt::Display) -> String {
+    crate::messages::with_cause("辞書 by 物書堂を起動できませんでした", cause)
+}
+
 pub fn availability(outside: &impl Outside, external: External) -> Availability {
     let reason = match external {
         External::Monokakido => outside

@@ -689,7 +689,7 @@ export const mountTree = (ctx: Ctx) => {
   treeMenus.push((path, dir, c) => !dir && kindOf(path) === "epub"
     ? [{ label: "EPUB を確認", icon: icon("book-open", 14), run: () => void c.open([path]) }]
     : []);
-  treeMenus.push((p) => revealItems(p, (x) => void api.revealPath(x).catch((e) => notifyError(withCause("Finder で表示できませんでした。項目がまだあるかを、ツリーの「読みなおす」で確かめてください", e))), icon("folder", 14)));
+  treeMenus.push((p) => revealItems(p, (x) => void api.revealPath(x).catch((e) => notifyError(String(e))), icon("folder", 14)));
   // the files' URLs on the pasteboard, and a folder's zip (docs/adr/0077)
   treeMenus.push((p, dir) => [
     // cut and paste (docs/adr/0109): one movable item is cut; folders and projects take a paste

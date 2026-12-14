@@ -83,7 +83,7 @@ pub(crate) fn state_root(shared: &Path) -> Result<PathBuf> {
     Ok(root)
 }
 
-fn path_text(path: &Path) -> Result<String> {
+pub(crate) fn path_text(path: &Path) -> Result<String> {
     path.to_str()
         .map(str::to_owned)
         .ok_or_else(|| {

@@ -437,3 +437,12 @@ fn adr0189_i3_a_malformed_extension_in_a_setting_asks_for_a_report() {
     );
     assert_eq!(extension_setting(".GM").unwrap(), ".gm");
 }
+
+#[test]
+fn adr0189_i1_i2_a_plugin_not_installed_and_a_folder_not_made_say_what_to_do() {
+    assert_eq!(
+        crate::plugin_approval::not_installed("a.js"),
+        "a.js は入っていないプラグインです。ライブラリを開きなおして、プラグインの一覧を確かめてください"
+    );
+    assert!(crate::plugin_approval::folder_failed("denied").ends_with("（denied）"));
+}

@@ -19,6 +19,7 @@ import type { Ctx } from "./ctx.ts";
 import { allDocs, templateWorkspacePath, workspaceSettings, createStore, initialState, readPreviewMode, type State } from "./store.ts";
 import { confirmDialog, toast } from "./ui/dom.ts";
 import { notify, notifyError } from "./ui/notices.ts";
+import { withCause } from "./messages.ts";
 import { finishWrite, mayWrite, mountWatch } from "./watchmount.ts";
 import { guardLinks } from "./links.ts";
 import { item } from "./ui/settings.ts";
@@ -188,7 +189,7 @@ const start = async () => {
         look.receive({ theme });
         await emit(THEME_EVENT, { theme });
       });
-      if (!r.ok) notifyError(`外観を保存できませんでした: ${r.error instanceof Error ? r.error.message : String(r.error)}`);
+      if (!r.ok) notifyError(withCause("外観を保存できませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度外観を選んでください", r.error));
       return true;
     },
   });

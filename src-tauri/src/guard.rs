@@ -5,6 +5,14 @@
 
 use crate::messages;
 use serde_json::{Map, Value};
+
+/// A workspace the settings do not register.
+pub fn not_registered(path: &Path) -> String {
+    format!(
+        "{} は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください",
+        path.display()
+    )
+}
 use std::path::{Component, Path, PathBuf};
 
 /// The places the webview may reach, canonical.
@@ -636,6 +644,14 @@ pub fn remove_plugin(dir: &Path, name: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+
+    #[test]
+    fn adr0189_i1_a_workspace_not_registered_says_how_to_add_it() {
+        assert_eq!(
+            not_registered(Path::new("/w")),
+            "/w は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください"
+        );
+    }
     use serde_json::json;
 
     fn setup(tag: &str) -> (PathBuf, Reach) {

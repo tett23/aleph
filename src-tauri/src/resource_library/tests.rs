@@ -465,3 +465,12 @@ fn adr0189_i2_a_workspace_the_inventory_cannot_read_puts_the_os_text_after_aleph
         "{error}"
     );
 }
+
+#[test]
+fn adr0189_i1_a_shared_library_not_set_says_which_buttons_set_it() {
+    assert_eq!(
+        not_set(),
+        "共有ライブラリのフォルダが設定されていません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で設定してから、もう一度操作してください"
+    );
+    assert!(make_failed(Path::new("/l"), "denied").ends_with("（denied）"));
+}

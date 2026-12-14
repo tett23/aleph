@@ -10,6 +10,21 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// The template workspace was chosen as a workspace of its own.
+pub fn not_a_workspace() -> String {
+    "テンプレートワークスペースは、ワークスペースとして足せません。ライブラリの「プロジェクトテンプレート」で「テンプレートワークスペースを開く」を押してください".to_owned()
+}
+
+/// The library chosen has its template folder registered as an ordinary workspace.
+pub fn registered_as_workspace() -> String {
+    "選んだ共有ライブラリのテンプレートフォルダが、ワークスペースとして登録されています。設定の「ワークスペース」で、そのフォルダを「外す」で外してから、もう一度共有ライブラリを設定してください".to_owned()
+}
+
+/// A project asked for at the root of the template workspace.
+pub fn project_at_root() -> String {
+    "テンプレートワークスペースの直下は Golem プロジェクトにできません。中にフォルダを作り、そのフォルダで「Golem プロジェクトに初期化」を選んでください".to_owned()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Template {
     pub name: String,
@@ -330,6 +345,13 @@ pub fn create(
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+
+    #[test]
+    fn adr0189_i1_a_template_workspace_says_where_to_open_it() {
+        assert!(not_a_workspace().contains("「テンプレートワークスペースを開く」"));
+        assert!(registered_as_workspace().contains("設定の「ワークスペース」"));
+        assert!(project_at_root().contains("「Golem プロジェクトに初期化」"));
+    }
 
     fn put(root: &Path, rel: &str, bytes: &[u8]) {
         let path = root.join(rel);

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { normalizeCode, normalizeListed, parseKinds, screenTexts } from "./error-messages-check.ts";
 import { INTERNAL_REPORT } from "./messages.ts";
+import { runProvider } from "./dictionary.ts";
 
 const root = new URL("../", import.meta.url).pathname;
 const read = (p: string) => readFileSync(root + p, "utf8");
@@ -12,17 +13,19 @@ const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本", "辞書", "Markdown から gm への変換", "見た目の回帰", "ウィンドウ", "設定", "Aleph の不具合"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本"])
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本", "辞書", "Markdown から gm への変換", "見た目の回帰", "ウィンドウ", "設定", "Aleph の不具合"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
+    // a file in two kinds would have to hold the texts of both
+    for (const other of kinds) if (other !== kind) assert.deepEqual(kind.files.filter((f) => other.files.includes(f)), [], `${name} and ${other.name} share files`);
     const list = new Set(listed(name));
     const inCode = new Set(kind.files.flatMap((f) => screenTexts(f, read(f))));
     assert.deepEqual([...inCode].filter((t) => !list.has(t)), [], `${name}: texts in the code, not in the list`);
@@ -177,4 +180,45 @@ test("ADR 0189 I1, I2: an EPUB that cannot be opened says to open it again and p
   const opened = listed("PDF と EPUB の表示").filter((t) => t.startsWith("EPUB を開けませんでした。"));
   assert.equal(opened.length, 1);
   assert.match(opened[0], /ファイルツリーでもう一度開いてください（<>）$/);
+});
+
+test("ADR 0189 I1: the commands of src-tauri/src/lib.rs are in a reviewed kind", () => {
+  assert.ok(kinds.some((k) => k.files.includes("src-tauri/src/lib.rs")));
+});
+
+test("ADR 0189 I3: a command asked for by a window it is not for carries the URL to report it", () => {
+  const refused = listed("ウィンドウ").filter((t) => t.startsWith("このウィンドウからは使えないコマンドを頼まれました。"));
+  assert.equal(refused.length, 1);
+  assert.ok(refused[0].includes(INTERNAL_REPORT), refused[0]);
+});
+
+test("ADR 0189 I1: a shared library that is not set says which buttons set it", () => {
+  const unset = listed("ライブラリ").filter((t) => t.startsWith("共有ライブラリのフォルダが設定されていません。"));
+  assert.equal(unset.length, 1);
+  assert.match(unset[0], /「フォルダを選ぶ…」か「フォルダを作る…」/);
+});
+
+test("ADR 0189 I1, I2: a Markdown that cannot be converted says to choose 「gm に変換」 again and puts the reason after it", () => {
+  const failed = listed("Markdown から gm への変換").filter((t) => t.startsWith("Markdown を gm に変換できませんでした。"));
+  assert.equal(failed.length, 1);
+  assert.match(failed[0], /もう一度「gm に変換」を選んでください（<>）$/);
+});
+
+test("ADR 0189 I1, I2: a dictionary that cannot be called says to look the word up again and puts the reason after it", async () => {
+  const said: string[] = [];
+  await runProvider("monokakido", { selected: "犬", current: () => true }, {
+    lookup: async () => ({ kind: "ask", languages: [] }),
+    open: async () => { throw "辞書 by 物書堂を起動できませんでした"; },
+    confirm: async () => true,
+    show: () => {},
+    say: (message) => { said.push(message); },
+  });
+  assert.deepEqual(said, ["辞書を引けませんでした。もう一度「辞書を引く」から選んでください（辞書 by 物書堂を起動できませんでした）"]);
+  assert.ok(listed("辞書").includes("辞書を引けませんでした。もう一度「辞書を引く」から選んでください（<>）"));
+});
+
+test("ADR 0189 I1: settings that cannot be saved say where to make room", () => {
+  const saved = listed("設定").filter((t) => t.startsWith("設定を保存できませんでした。"));
+  assert.equal(saved.length, 1);
+  assert.match(saved[0], /~\/Library\/Application Support/);
 });

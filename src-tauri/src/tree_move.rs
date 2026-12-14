@@ -106,6 +106,11 @@ fn children(dir: &Path) -> Result<Vec<DirectoryEntry>> {
     Ok(entries)
 }
 
+/// A rename without the plan that updates every reference in the workspace (docs/adr/0265).
+pub fn rename_without_plan() -> String {
+    crate::messages::internal("ファイルの名前を、参照を更新する計画なしに変えようとしました。改名には、ワークスペース内のすべての参照を更新できる計画が必要です")
+}
+
 /// Enumerates actual projects and the default tree without suppressing I/O errors.
 pub fn inventory(root: &Path) -> Result<Inventory> {
     fn walk(

@@ -353,3 +353,11 @@ fn adr0256_i2_route_refuses_an_empty_or_multiline_selection() {
     }
     assert!(fake.opened.is_empty() && fake.shown.is_empty());
 }
+
+#[test]
+fn adr0189_i2_a_launch_that_failed_puts_the_lower_text_after_alephs() {
+    assert_eq!(
+        launch_failed("-10814"),
+        "辞書 by 物書堂を起動できませんでした（-10814）"
+    );
+}
