@@ -123,3 +123,65 @@ fn adr0249_i2_local_authorizes_the_resolved_file() {
     });
     assert!(matches!(result, Err(error) if error == "outside"));
 }
+
+#[test]
+fn adr0189_i1_i2_an_unreadable_epub_says_what_to_do_and_puts_the_os_text_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing.epub");
+    let error = load(&path, |_| Ok(())).err().unwrap();
+    let head = format!(
+        "{} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、ファイルツリーでもう一度開いてください（",
+        path.display()
+    );
+    assert!(error.starts_with(&head) && error.ends_with('）'), "{error}");
+}
+
+#[test]
+fn adr0189_i1_i2_a_broken_epub_says_to_make_it_again_and_puts_megillahs_text_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken.epub");
+    fs::write(&path, b"not a zip").unwrap();
+    let error = load(&path, |_| Ok(())).err().unwrap();
+    let head = format!(
+        "{} を EPUB として読めませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください（",
+        path.display()
+    );
+    assert!(error.starts_with(&head) && error.ends_with('）'), "{error}");
+}
+
+#[test]
+fn adr0189_i3_an_epub_without_its_extension_carries_the_url_to_report() {
+    let error = load(Path::new("/book/a.zip"), |_| Ok(())).err().unwrap();
+    assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+}
+
+#[test]
+fn adr0189_i1_a_closed_tab_says_to_open_the_epub_again() {
+    let error = Readers::default()
+        .update("main", "1", Action::Back)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error,
+        "この EPUB のタブは閉じています。ファイルツリーで EPUB をもう一度開いてください"
+    );
+}
+
+#[test]
+fn adr0189_i3_a_wrong_direction_or_window_carries_the_url_to_report() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.epub");
+    write_epub(&path);
+    let readers = Readers::default();
+    let first = readers
+        .open("main", load(&path, |_| Ok(())).unwrap())
+        .unwrap();
+    let error = readers
+        .update("main", &first.session, Action::Step { direction: 2 })
+        .err()
+        .unwrap();
+    assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+    assert!(super::check_window("main").is_ok());
+    let error = super::check_window("sheet-1").unwrap_err();
+    assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+}

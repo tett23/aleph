@@ -1,6 +1,8 @@
 //! Read-only EPUB sessions for Aleph (docs/adr/0249).
 //! Megillah owns parsing, navigation and the document sent to the browser.
+//! The error texts say what to do next (docs/adr/0189).
 
+use crate::messages::{internal, with_cause};
 use megillah::{Book, ContentsEntry, Limits, Node, Reader, RenderSettings, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -17,7 +19,10 @@ pub fn load(path: &Path, authorize: impl Fn(&Path) -> Result<()>) -> Result<Book
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
     {
-        return Err("EPUB ファイルを選んでください".into());
+        return Err(internal(&format!(
+            "拡張子が epub でないファイルを EPUB として開こうとしました：{}",
+            path.display()
+        )));
     }
     authorize(path)?;
     let resolved = path.canonicalize().map_err(|e| file_error(path, e))?;
@@ -32,21 +37,65 @@ pub fn load(path: &Path, authorize: impl Fn(&Path) -> Result<()>) -> Result<Book
     let file = options.open(resolved).map_err(|e| file_error(path, e))?;
     let metadata = file.metadata().map_err(|e| file_error(path, e))?;
     if !metadata.is_file() {
-        return Err("通常の EPUB ファイルを選んでください".into());
+        return Err(format!(
+            "{} は通常のファイルではないため、EPUB として開けません。ファイルツリーで EPUB のファイルを選んでください",
+            path.display()
+        ));
     }
     let limits = Limits::default();
     if metadata.len() > limits.input_bytes as u64 {
-        return Err(format!("resource_limit: {}", path.display()));
+        return Err(format!(
+            "{} は {} バイトより大きいため、開けません。画像を減らすなどして EPUB を小さくしてから、もう一度開いてください",
+            path.display(),
+            limits.input_bytes
+        ));
     }
     let mut bytes = Vec::new();
     file.take(limits.input_bytes as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| file_error(path, e))?;
-    megillah::open(&bytes, limits).map_err(|e| e.to_string())
+    megillah::open(&bytes, limits).map_err(|e| {
+        with_cause(
+            &format!(
+                "{} を EPUB として読めませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください",
+                path.display()
+            ),
+            e,
+        )
+    })
+}
+
+/// Only the application windows which can own a book tab may invoke its reader.
+pub fn check_window(label: &str) -> Result<()> {
+    if label == "main" {
+        Ok(())
+    } else {
+        Err(internal(&format!(
+            "メインのウィンドウでないウィンドウ {label} から EPUB を開こうとしました"
+        )))
+    }
+}
+
+/// The window of the tab closed while the book was being opened.
+pub fn window_closed() -> String {
+    "EPUB を開いているあいだにウィンドウが閉じられました。ウィンドウを開きなおしてから、もう一度 EPUB を開いてください".into()
 }
 
 fn file_error(path: &Path, error: std::io::Error) -> String {
-    format!("{}: {error}", path.display())
+    with_cause(
+        &format!(
+            "{} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、ファイルツリーでもう一度開いてください",
+            path.display()
+        ),
+        error,
+    )
+}
+
+fn unshown(error: megillah::Error) -> String {
+    with_cause(
+        "EPUB の章を表示できませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください",
+        error,
+    )
 }
 
 #[derive(Deserialize)]
@@ -149,7 +198,7 @@ impl OpenBook {
             can_back: reader.can_back(),
             vertical: reader.settings().vertical,
             font_size: reader.settings().font_size,
-            chapter_html: reader.document().map_err(|e| e.to_string())?,
+            chapter_html: reader.document().map_err(unshown)?,
             element_id: position.element_id.clone(),
             contents: self.contents.clone(),
             diagnostics: notices,
@@ -158,21 +207,32 @@ impl OpenBook {
 
     fn apply(&mut self, action: Action) -> Result<()> {
         match action {
-            Action::Follow { href } => self.reader.follow(&href).map_err(|e| e.to_string()),
+            Action::Follow { href } => self.reader.follow(&href).map_err(|e| {
+                with_cause(
+                    &format!(
+                        "リンク先 {href} を開けませんでした。EPUB の中のリンク先を確かめるか、目次から章を選んでください"
+                    ),
+                    e,
+                )
+            }),
             Action::Contents { index } => {
-                let target = self
-                    .targets
-                    .get(index)
-                    .ok_or_else(|| "目次の項目がありません".to_owned())?;
-                self.reader
-                    .open_target(target.clone())
-                    .map_err(|e| e.to_string())
+                let target = self.targets.get(index).ok_or_else(|| {
+                    internal(&format!("目次の {index} 番目の項目がありません"))
+                })?;
+                self.reader.open_target(target.clone()).map_err(|e| {
+                    with_cause(
+                        "目次の項目の先を開けませんでした。EPUB の目次のリンク先を確かめるか、ほかの項目を選んでください",
+                        e,
+                    )
+                })
             }
             Action::Step { direction } if matches!(direction, -1 | 1) => self
                 .reader
                 .step(direction.into())
-                .map_err(|e| e.to_string()),
-            Action::Step { .. } => Err("章の移動方向が不正です".into()),
+                .map_err(|e| with_cause("隣の章を開けませんでした。目次から章を選んでください", e)),
+            Action::Step { direction } => Err(internal(&format!(
+                "章の移動方向 {direction} が -1 でも 1 でもありません"
+            ))),
             Action::Back => {
                 self.reader.back();
                 Ok(())
@@ -211,19 +271,26 @@ struct State {
 pub struct Readers(Mutex<State>);
 
 fn closed() -> String {
-    "EPUB のタブが閉じられています".to_owned()
+    "この EPUB のタブは閉じています。ファイルツリーで EPUB をもう一度開いてください".to_owned()
+}
+
+fn locked() -> String {
+    internal("EPUB の表示の状態をロックできません")
 }
 
 impl Readers {
     pub fn open(&self, window: &str, book: Book) -> Result<Snapshot> {
         let book = OpenBook::new(book);
         let id = {
-            let mut state = self.0.lock().map_err(|_| closed())?;
-            state.next_id = state.next_id.checked_add(1).ok_or_else(closed)?;
+            let mut state = self.0.lock().map_err(|_| locked())?;
+            state.next_id = state
+                .next_id
+                .checked_add(1)
+                .ok_or_else(|| internal("EPUB の表示の番号が上限に達しました"))?;
             state.next_id.to_string()
         };
         let view = book.snapshot(id.clone())?;
-        self.0.lock().map_err(|_| closed())?.sessions.insert(
+        self.0.lock().map_err(|_| locked())?.sessions.insert(
             id,
             Session {
                 window: window.to_owned(),
@@ -235,7 +302,7 @@ impl Readers {
 
     pub fn update(&self, window: &str, session: &str, action: Action) -> Result<Snapshot> {
         let book = {
-            let state = self.0.lock().map_err(|_| closed())?;
+            let state = self.0.lock().map_err(|_| locked())?;
             Arc::clone(
                 &state
                     .sessions
@@ -245,13 +312,13 @@ impl Readers {
                     .book,
             )
         };
-        let mut book = book.lock().map_err(|_| closed())?;
+        let mut book = book.lock().map_err(|_| locked())?;
         book.apply(action)?;
         book.snapshot(session.to_owned())
     }
 
     pub fn close(&self, window: &str, session: &str) -> Result<()> {
-        let mut state = self.0.lock().map_err(|_| closed())?;
+        let mut state = self.0.lock().map_err(|_| locked())?;
         if let Some(entry) = state.sessions.get(session) {
             if entry.window != window {
                 return Err(closed());
