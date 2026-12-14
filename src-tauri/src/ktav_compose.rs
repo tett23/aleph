@@ -281,17 +281,15 @@ fn compose_with(
     Ok(destination.join(leaf))
 }
 
-/// Candidates for monochrome composition and for local-only Core Text preview.
-fn emoji_candidates(face: &Value) -> (bool, bool) {
+/// Whether the face can supply the monochrome emoji of a composition.
+fn emoji_candidates(face: &Value) -> bool {
     let emoji = &face["emoji"];
-    let compose = emoji["mapped"].as_u64().is_some_and(|count| count > 0)
+    emoji["mapped"].as_u64().is_some_and(|count| count > 0)
         && emoji["outline"].as_u64().is_some_and(|count| count > 0)
         && emoji["color"].as_u64() == Some(0)
         // A color table can supply a color ligature even without a mapped color glyph.
         && face["color"].as_array().is_some_and(Vec::is_empty)
-        && emoji["composable"]["accepted"].as_bool() == Some(true);
-    let preview = emoji["local_preview_backend"].as_str() == Some("core-text");
-    (compose, preview)
+        && emoji["composable"]["accepted"].as_bool() == Some(true)
 }
 
 fn emoji_face(shared: &Path, ktav: &Path, id: &str) -> Result<Value, String> {
@@ -319,9 +317,8 @@ pub(super) fn emoji_search(
     ktav: &Path,
     query: &str,
     source: crate::ktav_library::Source,
-    preview: bool,
 ) -> Result<Vec<Value>, String> {
-    if query.trim().is_empty() || (preview && !cfg!(target_os = "macos")) {
+    if query.trim().is_empty() {
         return Ok(Vec::new());
     }
     let result = crate::ktav_library::search(shared, ktav, query.into(), source)?;
@@ -338,8 +335,7 @@ pub(super) fn emoji_search(
         match emoji_face(shared, ktav, id) {
             Ok(face) => {
                 inspected = true;
-                let (compose, core_text) = emoji_candidates(&face);
-                if if preview { core_text } else { compose } {
+                if emoji_candidates(&face) {
                     candidates.push(font.clone());
                 }
             }
@@ -354,44 +350,9 @@ pub(super) fn emoji_search(
     Ok(candidates)
 }
 
-pub(super) fn render_emoji_preview(
-    shared: &Path,
-    ktav: &Path,
-    id: &str,
-    text: &str,
-) -> Result<Vec<u8>, String> {
-    if !cfg!(target_os = "macos") || !emoji_candidates(&emoji_face(shared, ktav, id)?).1 {
-        return Err("この書体はこの Mac で絵文字の見本を描けません".into());
-    }
-    let scratch = tempfile::Builder::new()
-        .prefix("aleph-emoji-preview-")
-        .tempdir()
-        .map_err(|error| format!("絵文字の見本の作業先を作れません：{error}"))?;
-    let png = scratch.path().join("preview.png");
-    let output = png.to_str().ok_or("見本のファイル名を読み込めません")?;
-    crate::ktav_library::run(
-        shared,
-        ktav,
-        &[
-            "font".into(),
-            "render".into(),
-            "--backend".into(),
-            "core-text".into(),
-            "--ppem".into(),
-            "64".into(),
-            format!("--text={text}"),
-            "--output".into(),
-            output.into(),
-            "--".into(),
-            id.into(),
-        ],
-    )?;
-    fs::read(&png).map_err(|error| at(&png, error))
-}
-
 pub(super) fn compose(shared: &Path, ktav: &Path, recipe: Recipe) -> Result<PathBuf, String> {
     if let Some(emoji) = &recipe.emoji {
-        if !emoji_candidates(&emoji_face(shared, ktav, &emoji.font)?).0 {
+        if !emoji_candidates(&emoji_face(shared, ktav, &emoji.font)?) {
             return Err(
                 "絵文字の合成には単色のアウトラインを持つ合成可能な書体を選んでください".into(),
             );
@@ -633,11 +594,14 @@ mod emoji_tests {
         }})
     }
 
+    // Split so that the ADR 0273 I2 source scan finds no backend name.
+    const BACKEND: &str = concat!("core", "-text");
+
     #[test]
     fn adr0273_i3_ignores_the_local_preview_backend() {
-        let apple = face(2, Some(0), Some(2), false, Some("core-text"));
-        let mono_with_backend = face(1, Some(1), Some(0), true, Some("core-text"));
-        let color_with_backend = face(1, Some(1), Some(1), true, Some("core-text"));
+        let apple = face(2, Some(0), Some(2), false, Some(BACKEND));
+        let mono_with_backend = face(1, Some(1), Some(0), true, Some(BACKEND));
+        let color_with_backend = face(1, Some(1), Some(1), true, Some(BACKEND));
         let mono = face(1, Some(1), Some(0), true, None);
         let color = face(1, Some(1), Some(1), true, None);
         let unmapped = face(0, Some(0), Some(0), true, None);

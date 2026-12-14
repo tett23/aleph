@@ -5,13 +5,12 @@ type CatalogSource = "catalog" | "import";
 
 export type FontAcceptanceOperations = {
   search: {args: {query: string; source: CatalogSource}; value: {fonts: KtavFont[]}};
-  searchEmoji: {args: {query: string; source: CatalogSource | "local-preview"}; value: KtavFont[]};
-  render: {args: {id: string; text: string}; value: ArrayBuffer};
+  searchEmoji: {args: {query: string; source: CatalogSource}; value: KtavFont[]};
   inspect: {args: {id: string}; value: FontBatchView};
   compose: {args: {recipe: Recipe}; value: string};
 };
 type Operation = keyof FontAcceptanceOperations;
-type Command = "library_ktav_search" | "library_ktav_emoji_search" | "library_ktav_emoji_render"
+type Command = "library_ktav_search" | "library_ktav_emoji_search"
   | "library_ktav_batch_inspect" | "library_ktav_compose";
 
 export type InvokeFontAcceptance = (command: Command, args: Record<string, unknown>) => Promise<unknown>;
@@ -43,13 +42,8 @@ function dispatch(operation: unknown, args: unknown, invoke: InvokeFontAcceptanc
         }
         break;
       case "searchEmoji":
-        if (typeof args.query === "string" && (source(args.source) || args.source === "local-preview")) {
+        if (typeof args.query === "string" && source(args.source)) {
           return invoke("library_ktav_emoji_search", {query: args.query, source: args.source});
-        }
-        break;
-      case "render":
-        if (text(args.id) && text(args.text)) {
-          return invoke("library_ktav_emoji_render", {id: args.id, text: args.text});
         }
         break;
       case "inspect":

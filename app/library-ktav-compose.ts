@@ -1,6 +1,5 @@
 // The library's ktav composition form (ADR 0155).
 
-import { emojiPreviewMarkup, mountKtavEmojiPreview } from "./library-ktav-emoji-preview.ts";
 
 export type KtavFont = {
   id: string;
@@ -122,8 +121,6 @@ const errorText = (error: unknown) => error instanceof Error ? error.message
 export function mountKtavCompose(root: HTMLElement, options: {
   search: (query: string, source: "catalog" | "local") => Promise<KtavFont[]>;
   searchEmoji: (query: string, source: "catalog" | "local") => Promise<KtavFont[]>;
-  searchEmojiPreview: () => Promise<KtavFont[]>;
-  renderEmojiPreview: (id: string, text: string) => Promise<ArrayBuffer>;
   compose: (recipe: Recipe) => Promise<{ font: string }>;
   onCreated: (path: string) => void;
 }): () => void {
@@ -143,7 +140,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
     </section>
     <section class="ktav-compose-section" aria-labelledby="ktav-compose-emoji">
       <h4 id="ktav-compose-emoji">絵文字</h4>
-      <div class="ktav-compose-rows ktav-compose-emoji-rows">${rowMarkup("合成用の単色書体", "emoji")}${emojiPreviewMarkup}</div>
+      <div class="ktav-compose-rows ktav-compose-emoji-rows">${rowMarkup("合成用の単色書体", "emoji")}</div>
     </section>
     <section class="ktav-compose-section" aria-labelledby="ktav-compose-special">
       <div class="ktav-compose-section-head">
@@ -161,11 +158,6 @@ export function mountKtavCompose(root: HTMLElement, options: {
   const status = field<HTMLElement>(form, "[data-compose-status]");
   const submit = field<HTMLButtonElement>(form, "[data-submit]");
   const emojiRow = field<HTMLElement>(form, '[data-role="emoji"]');
-  const stopEmojiPreview = mountKtavEmojiPreview(field<HTMLDetailsElement>(form, "[data-emoji-preview]"), {
-    search: options.searchEmojiPreview,
-    render: options.renderEmojiPreview,
-    describeError: errorText,
-  });
 
   function updateEmojiAdjustments() {
     const selected = !!field<HTMLSelectElement>(emojiRow, "[data-font]").value;
@@ -309,7 +301,6 @@ export function mountKtavCompose(root: HTMLElement, options: {
   form.addEventListener("submit", onSubmit);
   return () => {
     mounted = false;
-    stopEmojiPreview();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
     root.removeEventListener("focusin", onFocus);

@@ -2,24 +2,23 @@ import { deepEqual, equal } from "node:assert/strict";
 import test from "node:test";
 import { forwardFontAcceptance, type InvokeFontAcceptance } from "./font-acceptance-protocol.ts";
 
-test("ADR 0270 I1: the bridge forwards the preview and glyph arguments and returns the IPC results", async () => {
+test("ADR 0270 I1: the bridge forwards the emoji search and glyph arguments and returns the IPC results", async () => {
   const calls: unknown[] = [];
-  const png = new Uint8Array([137, 80, 78, 71]).buffer;
   const invoke: InvokeFontAcceptance = async (command, args) => {
     calls.push([command, args]);
-    return command === "library_ktav_emoji_render" ? png : { glyphs: [] };
+    return command === "library_ktav_emoji_search" ? [] : { glyphs: [] };
   };
-  const preview = await forwardFontAcceptance({
-    id: 1, operation: "render", args: { id: "system-face", text: "👩🏽‍💻" },
+  const search = await forwardFontAcceptance({
+    id: 1, operation: "searchEmoji", args: { query: "mono", source: "catalog" },
   }, invoke);
   const glyphs = await forwardFontAcceptance({
     id: 2, operation: "inspect", args: { id: "catalog-fixture" },
   }, invoke);
   deepEqual(calls, [
-    ["library_ktav_emoji_render", { id: "system-face", text: "👩🏽‍💻" }],
+    ["library_ktav_emoji_search", { query: "mono", source: "catalog" }],
     ["library_ktav_batch_inspect", { id: "catalog-fixture" }],
   ]);
-  deepEqual(preview, {id: 1, ok: true, value: png});
+  deepEqual(search, {id: 1, ok: true, value: []});
   deepEqual(glyphs, {id: 2, ok: true, value: {glyphs: []}});
 });
 

@@ -724,7 +724,6 @@ async fn library_ktav_pick_imports(
 enum EmojiSearchSource {
     Catalog,
     Import,
-    LocalPreview,
 }
 
 #[tauri::command]
@@ -737,30 +736,11 @@ async fn library_ktav_emoji_search(
     library_window(&window)?;
     blocking(move || {
         let (shared, ktav) = library_ktav_paths(&app)?;
-        let (origin, query, preview) = match source {
-            EmojiSearchSource::Catalog => (ktav_library::Source::Catalog, query.as_str(), false),
-            EmojiSearchSource::Import => (ktav_library::Source::Import, query.as_str(), false),
-            EmojiSearchSource::LocalPreview => {
-                (ktav_library::Source::System, "Apple Color Emoji", true)
-            }
+        let origin = match source {
+            EmojiSearchSource::Catalog => ktav_library::Source::Catalog,
+            EmojiSearchSource::Import => ktav_library::Source::Import,
         };
-        ktav_compose::emoji_search(&shared, &ktav, query, origin, preview)
-    })
-    .await
-}
-
-#[tauri::command]
-async fn library_ktav_emoji_render(
-    app: AppHandle,
-    window: tauri::WebviewWindow,
-    id: String,
-    text: String,
-) -> R<tauri::ipc::Response> {
-    library_window(&window)?;
-    blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_compose::render_emoji_preview(&shared, &ktav, &id, &text)
-            .map(tauri::ipc::Response::new)
+        ktav_compose::emoji_search(&shared, &ktav, &query, origin)
     })
     .await
 }
@@ -3319,7 +3299,6 @@ pub fn run_app() {
             library_ktav_import_batch,
             library_ktav_pick_imports,
             library_ktav_emoji_search,
-            library_ktav_emoji_render,
             library_ktav_compose,
             library_ktav_recipe,
             library_font_licenses,

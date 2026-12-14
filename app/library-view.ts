@@ -242,8 +242,6 @@ export function mountLibraryView(
         searchEmoji: (query, source) => invoke("library_ktav_emoji_search", {
           query, source: source === "local" ? "import" : source,
         }),
-        searchEmojiPreview: () => invoke("library_ktav_emoji_search", {query: "", source: "local-preview"}),
-        renderEmojiPreview: (id, text) => invoke<ArrayBuffer>("library_ktav_emoji_render", {id, text}),
         compose: recipe => writeKtav(async () => ({font: await invoke<string>("library_ktav_compose", {recipe})})),
         onCreated: (path) => {
           options.onAssetsChanged?.();

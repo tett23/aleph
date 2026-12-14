@@ -61,7 +61,6 @@ const COMMANDS: &[&str] = &[
     "library_ktav_import_batch",
     "library_ktav_pick_imports",
     "library_ktav_emoji_search",
-    "library_ktav_emoji_render",
     "library_ktav_compose",
     "library_ktav_recipe",
     "library_font_licenses",
