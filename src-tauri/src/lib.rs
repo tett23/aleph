@@ -965,7 +965,11 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
 /// The width and height of each PNG page shem drew, read from their heads (docs/adr/0274).
 #[tauri::command]
 fn png_sizes(app: AppHandle, paths: Vec<String>) -> R<Vec<[u32; 2]>> {
-    png_size::sizes(&paths, |path| may(&app, path, RD), |path, e| fsops::read_failed(path)(e))
+    png_size::sizes(
+        &paths,
+        |path| may(&app, path, RD),
+        |path, e| fsops::read_failed(path)(e),
+    )
 }
 
 /// Only the application windows which can own a book tab may invoke its reader.

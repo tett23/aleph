@@ -95,7 +95,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let good = write(dir.path(), "good.png", &png(10, 20));
         let short = write(dir.path(), "short.png", &png(10, 20)[..23]);
-        let jpeg = write(dir.path(), "a.jpg", &[0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F', b'I', b'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+        let jpeg = write(
+            dir.path(),
+            "a.jpg",
+            &[
+                0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F', b'I', b'F', 0, 1, 1, 0, 0, 1, 0, 1, 0,
+                0, 0, 0, 0, 0,
+            ],
+        );
         let zero_width = write(dir.path(), "w0.png", &png(0, 20));
         let zero_height = write(dir.path(), "h0.png", &png(10, 0));
         let mut not_ihdr = png(10, 20);
@@ -113,8 +120,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let inside = write(dir.path(), "in.png", &png(10, 20));
         let outside = write(dir.path(), "out.png", &png(10, 20));
-        let refuse = |path: &str| if path.ends_with("out.png") { Err(format!("refused {path}")) } else { Ok(()) };
-        assert_eq!(sizes(&[inside.clone()], refuse, unreadable), Ok(vec![[10, 20]]));
+        let refuse = |path: &str| {
+            if path.ends_with("out.png") {
+                Err(format!("refused {path}"))
+            } else {
+                Ok(())
+            }
+        };
+        assert_eq!(
+            sizes(std::slice::from_ref(&inside), refuse, unreadable),
+            Ok(vec![[10, 20]])
+        );
         assert_eq!(
             sizes(&[inside, outside.clone()], refuse, unreadable),
             Err(format!("refused {outside}"))

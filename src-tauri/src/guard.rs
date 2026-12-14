@@ -886,8 +886,12 @@ mod tests {
     fn shem_render_takes_only_a_page_range_from_the_first_page() {
         let (_, cwd, r) = tool_setup("adr0274-pages");
         for args in [
-            &["render", "--dpi", "144", "--pages", "1-4", "./a.pdf", "./out"][..],
-            &["render", "--pages", "1-1", "--box", "trim", "./a.pdf", "./out"][..],
+            &[
+                "render", "--dpi", "144", "--pages", "1-4", "./a.pdf", "./out",
+            ][..],
+            &[
+                "render", "--pages", "1-1", "--box", "trim", "./a.pdf", "./out",
+            ][..],
             &["render", "--pages", "1-516", "./a.pdf", "./out"][..],
         ] {
             assert_eq!(tool_ok("shem", args, &cwd, &r), Ok(()), "{args:?}");
@@ -896,7 +900,9 @@ mod tests {
             let args = ["render", "--pages", pages, "./a.pdf", "./out"];
             assert!(tool_ok("shem", &args, &cwd, &r).is_err(), "{pages}");
         }
-        let twice = ["render", "--pages", "1-4", "--pages", "1-4", "./a.pdf", "./out"];
+        let twice = [
+            "render", "--pages", "1-4", "--pages", "1-4", "./a.pdf", "./out",
+        ];
         assert!(tool_ok("shem", &twice, &cwd, &r).is_err());
     }
 

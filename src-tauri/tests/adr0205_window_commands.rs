@@ -267,7 +267,8 @@ fn adr0205_i2_each_window_is_allowed_its_row_of_the_table() {
 #[test]
 fn adr0214_i2_sheet_and_tab_windows_are_allowed_the_union_of_their_rows() {
     let expected = sheet_and_tab_expected();
-    assert_eq!(expected.len(), 15);
+    // 15 of docs/adr/0214 and png_sizes of docs/adr/0274
+    assert_eq!(expected.len(), 16);
     for label in ["sheet-1", "tab-diff-1", "tab-font-1"] {
         assert_allowed(label, &expected);
     }
