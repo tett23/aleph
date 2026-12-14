@@ -5,7 +5,7 @@ import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "./api.ts";
 import { normalize } from "./config.ts";
-import { drawWorkspaceDiff } from "./difftab/mount.ts";
+import { drawWorkspaceDiff } from "./difftab/workspace-draw.ts";
 import { drawSnapshotView } from "./difftab/snapshot-view.ts";
 import { createSpecimenSamples } from "./font-specimens.ts";
 import { fontSpecimenView } from "./fontpanel.ts";
@@ -36,7 +36,12 @@ export const startTabStateWindow = async (view: "diff" | "font", token: string) 
     const head = root.querySelector<HTMLElement>(".dhead")!;
     const body = root.querySelector<HTMLElement>(".dbody")!;
     if (!st.snapshot) {
-      void drawWorkspaceDiff(head, body, st.workspace, { current: () => guest.snapshot() === undefined, open: (path) => guest.open(path) });
+      // read by the main window: this window may not call Git (docs/adr/0276)
+      void drawWorkspaceDiff(head, body, st.workspace, {
+        read: () => guest.diff(),
+        current: () => guest.snapshot() === undefined,
+        open: (path) => guest.open(path),
+      });
       return;
     }
     const snapshot = st.snapshot;

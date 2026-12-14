@@ -10,6 +10,7 @@ import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewW
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { withCause } from "./messages.ts";
+import { readWorkspaceDiff } from "./difftab/workspace-read.ts";
 import { basename } from "./path.ts";
 import { allDocs, shownDoc, type Tab } from "./store.ts";
 import { createTabMoves, detachKind, tabWindowLocation } from "./tab-window-model.ts";
@@ -73,6 +74,8 @@ export const mountTabWindows = (ctx: Ctx) => {
       return { base, text: now ? (ctx.editors.get(path)?.text() ?? now.text) : null };
     },
     open: (path) => void ctx.open([path]),
+    // the window may not call Git: the main window reads the moved diff (docs/adr/0276)
+    diff: (workspace) => readWorkspaceDiff(workspace),
   });
 
   const move = async (id: number) => {
