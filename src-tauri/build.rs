@@ -85,6 +85,8 @@ const COMMANDS: &[&str] = &[
     "plot_targets",
     "plot_timeline",
     "count_markdown",
+    "merge_three_way",
+    "resolve_merge",
     "plan_markdown_conversion",
     "finish_markdown_conversion",
     "update_manifest_chapter",

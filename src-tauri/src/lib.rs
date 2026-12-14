@@ -26,6 +26,7 @@ mod llama;
 mod lsp;
 mod mdconvert;
 mod mdgm;
+mod merge3;
 mod messages;
 mod models;
 mod nav;
@@ -3443,6 +3444,8 @@ pub fn run_app() {
             plot_data::plot_targets,
             plot_timeline::plot_timeline,
             mdgm::count_markdown,
+            merge3::merge_three_way,
+            merge3::resolve_merge,
             mdconvert::plan_markdown_conversion,
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,

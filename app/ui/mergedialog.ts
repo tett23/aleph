@@ -1,10 +1,11 @@
 // The screen to settle where the disk and the editor changed the same place differently
 // (docs/adr/0063): no Git words; each place side by side, the disk's on the left and
 // Aleph's on the right, the characters changed from the base marked; the whole result
-// below, drawn again as the choices change.
+// below, drawn again as the choices change. The merge and the settled text come from Rust
+// (docs/adr/0116).
 import { esc } from "../esc.ts";
 import { h } from "../icons.ts";
-import { resolve, type Choice, type Chunk } from "../merge3.ts";
+import { api, type MergeChoice as Choice, type MergeChunk as Chunk } from "../api.ts";
 import { diffText } from "../ed/ime.ts";
 import { onPress } from "./dom.ts";
 import { swallowLatePress } from "./press.ts";
@@ -61,21 +62,41 @@ export const settleConflicts = (name: string, chunks: Chunk[]): Promise<string |
                 .join("")}</span></div></div>`;
           })
           .join("")}</div>
-        <div class="rlab">決まる全文</div><div class="result">${esc(resolve(chunks, choices))}</div>
+        <div class="rlab">決まる全文</div><div class="result">${esc(result)}</div>
         <div class="mbuttons"><span class="btn" data-x>やめる</span><span class="btn pri" data-ok>これで決める</span></div>`;
     };
+    // the whole result as Rust settles it; an answer for choices changed since is not shown
+    let result = "";
+    let asked = 0;
+    const settled = () => api.resolveMerge(chunks, [...choices]);
+    const refresh = () => {
+      const n = ++asked;
+      void settled().then((text) => {
+        if (n !== asked || !dim.isConnected) return;
+        result = text;
+        const shown = box.querySelector<HTMLElement>(".result");
+        if (shown) shown.textContent = text;
+      });
+    };
     draw();
+    refresh();
     // taken at mouseup: in this window a click was seen not to arrive on the first press
     onPress(dim, (e) => {
       const t = e.target as HTMLElement;
       if (t === dim || t.closest("[data-x]")) return (dim.remove(), swallowLatePress(), done(null));
-      if (t.closest("[data-ok]")) return (dim.remove(), swallowLatePress(), done(resolve(chunks, choices)));
+      if (t.closest("[data-ok]")) {
+        const text = settled();
+        dim.remove();
+        swallowLatePress();
+        return void text.then(done, () => done(null));
+      }
       const pick = t.closest<HTMLElement>("[data-pick]")?.dataset.pick;
       if (!pick) return;
       const [i, w] = pick.split(":");
       choices[Number(i)] = w as Choice;
       const scroll = box.querySelector(".hunks")?.scrollTop ?? 0;
       draw();
+      refresh();
       box.querySelector(".hunks")!.scrollTop = scroll;
     });
     document.body.append(dim);

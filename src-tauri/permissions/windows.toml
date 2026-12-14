@@ -87,6 +87,8 @@ permissions = [
   "allow-parse-markdown",
   "allow-parse-markdown-table",
   "allow-count-markdown",
+  "allow-merge-three-way",
+  "allow-resolve-merge",
   "allow-plan-markdown-conversion",
   "allow-finish-markdown-conversion",
   "allow-update-manifest-chapter",

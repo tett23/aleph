@@ -43,6 +43,12 @@ export type TreeMoveDiskPlan = {
 export type TreeMoveWritePlan = { workspace: string; documents: { path: string; text: string }[]; writes: { path: string; before: string | null; after: string }[] };
 export type TreeMoveOutcome = { moved: boolean; error: string | null; remainingWrites: string[] };
 export type Out = { code: number; stdout: string; stderr: string };
+/** A stretch of a three-way merge by lines (docs/adr/0063): lines both sides agree on, or a conflict. */
+export type MergeChunk = { t: "ok"; lines: string[] } | { t: "conflict"; base: string[]; ours: string[]; theirs: string[] };
+/** How a conflict is settled: the disk's lines, the editor's, or both (the editor's first). */
+export type MergeChoice = "ours" | "theirs" | "both";
+/** `text`: every conflict taken as ours, the merged text when there is no conflict. */
+export type Merge = { chunks: MergeChunk[]; conflicts: number; text: string };
 
 export type Hit = { path: string; line: number; column: number; text: string; start: number; end: number };
 export type Found = { hits: Hit[]; truncated: boolean };
@@ -102,6 +108,10 @@ export const api = {
     invoke<PlotTimeline>("plot_timeline", { rows, calendar, visible, subplots }),
   parseMarkdownTable: (rows: string[]) => invoke<{ head: Inline[][]; body: Inline[][][]; aligns: ("left" | "center" | "right" | null)[] }>("parse_markdown_table", { rows }),
   countMarkdown: (text: string) => invoke<string[]>("count_markdown", { text }),
+  /** The three-way merge by lines, by Rust (docs/adr/0063, docs/adr/0116): base last read or written, ours the editor's, theirs the disk's. */
+  mergeThreeWay: (base: string, ours: string, theirs: string) => invoke<Merge>("merge_three_way", { base, ours, theirs }),
+  /** The text with each conflict settled by its choice (ours when none is given). */
+  resolveMerge: (chunks: MergeChunk[], choices: MergeChoice[]) => invoke<string>("resolve_merge", { chunks, choices }),
   planMarkdownConversion: (source: string, project: string | null) => invoke<{ destination: string; overwrite: boolean; revision: string }>("plan_markdown_conversion", { source, project }),
   finishMarkdownConversion: (source: string, project: string | null, revision: string, overwrite: boolean, text: string | null) =>
     invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>("finish_markdown_conversion", { source, project, revision, overwrite, text }),
