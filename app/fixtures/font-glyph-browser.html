@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Glyph browser of ADR 0251</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../library-view.css">
+<style>
+  .ktav-glyph-dialog { width: 860px; }
+  .ktav-glyph-canvas { height: 480px; }
+</style>
+<div id="host"></div>
+<pre id="result"></pre>
+<script>
+  window.addEventListener("error", ({ message }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: message }));
+  });
+  window.addEventListener("unhandledrejection", ({ reason }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: String(reason) }));
+  });
+</script>
+<script type="module" src="./font-glyph-browser.ts"></script>

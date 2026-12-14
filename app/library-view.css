@@ -194,14 +194,23 @@
 }
 
 .ktav-glyph-dialog {
-  width: min(46rem, 90vw);
+  width: min(72rem, 94vw);
 }
 
-.ktav-glyph-dialog input {
-  width: 7em;
+/* ADR 0251: the canvas draws the whole browser; its CSS size is the drawing size. */
+.ktav-glyph-canvas {
+  display: block;
+  width: 100%;
+  height: min(36rem, 70vh);
+  touch-action: none;
 }
 
-.ktav-glyph-outline {
-  max-width: 100%;
-  height: auto;
+/* The IME and screen reader path lies off screen, never over the canvas. */
+.ktav-glyph-offscreen {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }

@@ -1,29 +1,11 @@
 import { latestOnly } from "./library-view-model.ts";
+import {
+  browserLayout, codesOf, describeState, glyphMarks, glyphProperties, glyphSegments, handlesOf, hitTarget,
+  initialState, menuDefinitions, step, toScreen, toolDefinitions, LINE, ROW,
+  type BrowserAction, type BrowserLayout, type BrowserState, type FontBatchView, type Point, type Rect, type Segment,
+} from "./font-glyph-model.ts";
 
-type Point = [number, number];
-type QuadPoint = {x: number; y: number; on_curve: boolean};
-type PathCommand =
-  | {op: "move" | "line"; to: Point}
-  | {op: "quad"; control: Point; to: Point}
-  | {op: "cubic"; first: Point; second: Point; to: Point}
-  | {op: "close"};
-type Component = {glyph: number; args: Point; matrix: [number, number, number, number]};
-type Outline =
-  | {kind: "empty" | "unavailable"}
-  | {kind: "quadratic"; contours: QuadPoint[][]}
-  | {kind: "cubic"; contours: PathCommand[][]}
-  | {kind: "composite"; components: Component[]};
-
-export type FontBatchView = {
-  sha256: string;
-  face: number;
-  units_per_em: number;
-  characters: Record<string, number>;
-  glyphs: {id: number; name: string | null; advance: number; left_side_bearing: number; outline: Outline}[];
-  pairs: {left: number; right: number; x_advance: number; lookup: number; subtable: number; features: string[]}[];
-  conditional_pairs: {kind: "class" | "context" | "featureVariation"}[];
-  positioning_unavailable: string | null;
-};
+export { outlineCommands, type FontBatchView } from "./font-glyph-model.ts";
 
 type Frame = {kind: "loading"} | {kind: "ready"; view: FontBatchView} | {kind: "failed"; message: string};
 
@@ -44,133 +26,349 @@ export function createFontBatchInspector(inspect: (id: string) => Promise<FontBa
   };
 }
 
-const point = ({x, y}: QuadPoint): Point => [x, y];
-const midpoint = (a: QuadPoint, b: QuadPoint): Point => [(a.x + b.x) / 2, (a.y + b.y) / 2];
+type Theme = {text: string; faint: string; border: string; accent: string; selection: string; background: string; font: string};
 
-export function outlineCommands(outline: Outline): PathCommand[] {
-  if (outline.kind === "cubic") return outline.contours.flat();
-  if (outline.kind !== "quadratic") return [];
-  return outline.contours.flatMap((contour): PathCommand[] => {
-    if (!contour.length) return [];
-    const first = contour[0]!, last = contour.at(-1)!;
-    // Implied endpoints lie halfway between successive off-curve points.
-    const start = first.on_curve ? point(first) : last.on_curve ? point(last) : midpoint(last, first);
-    const commands: PathCommand[] = [{op: "move", to: start}];
-    const from = first.on_curve ? 1 : 0;
-    const end = last.on_curve && !first.on_curve ? contour.length - 1 : contour.length;
-    for (let i = from; i < end; i++) {
-      const current = contour[i]!, next = contour[(i + 1) % contour.length]!;
-      if (current.on_curve) {
-        commands.push({op: "line", to: point(current)});
-      } else {
-        commands.push({op: "quad", control: point(current), to: next.on_curve ? point(next) : midpoint(current, next)});
-        if (next.on_curve) i++;
-      }
-    }
-    commands.push({op: "close"});
-    return commands;
-  });
+function themeOf(canvas: HTMLCanvasElement): Theme {
+  const style = getComputedStyle(canvas);
+  const value = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  return {
+    text: value("--text", style.color || "#222"),
+    faint: value("--faint", "#a8a8a8"),
+    border: value("--border", "#e3e3e3"),
+    accent: value("--accent", "#a8873f"),
+    selection: value("--sel", "rgba(0, 0, 0, 0.09)"),
+    background: value("--bg", "#fff"),
+    font: `12px ${value("--ui", "sans-serif")}`,
+  };
 }
 
-function drawOutline(canvas: HTMLCanvasElement, commands: PathCommand[], advance: number, unitsPerEm: number) {
-  const context = canvas.getContext("2d");
-  if (!context) return;
-  let left = 0, right = Math.max(advance, unitsPerEm / 3), bottom = 0, top = unitsPerEm / 3;
-  function include([x, y]: Point) {
-    left = Math.min(left, x);
-    right = Math.max(right, x);
-    bottom = Math.min(bottom, y);
-    top = Math.max(top, y);
-  }
-  for (const segment of commands) {
-    if (segment.op !== "close") include(segment.to);
-    if (segment.op === "quad") include(segment.control);
-    if (segment.op === "cubic") { include(segment.first); include(segment.second); }
-  }
-  const {width, height} = canvas;
-  const scale = Math.min((width - 48) / (right - left), (height - 48) / (top - bottom));
-  const x0 = (width - (left + right) * scale) / 2;
-  const y0 = (height + (bottom + top) * scale) / 2;
-  context.clearRect(0, 0, width, height);
+function strokeRect(context: CanvasRenderingContext2D, {x, y, w, h}: Rect) {
+  context.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+}
+
+function clipped(context: CanvasRenderingContext2D, rect: Rect, draw: () => void) {
   context.save();
-  context.translate(x0, y0);
-  context.scale(scale, -scale);
-  context.lineWidth = 1 / scale;
-  context.strokeStyle = "#758195";
   context.beginPath();
-  context.moveTo(left, 0);
-  context.lineTo(right, 0);
-  context.stroke();
-  context.beginPath();
-  for (const segment of commands) {
-    switch (segment.op) {
-      case "move": context.moveTo(...segment.to); break;
-      case "line": context.lineTo(...segment.to); break;
-      case "quad": context.quadraticCurveTo(...segment.control, ...segment.to); break;
-      case "cubic": context.bezierCurveTo(...segment.first, ...segment.second, ...segment.to); break;
-      case "close": context.closePath(); break;
-    }
-  }
-  context.fillStyle = getComputedStyle(canvas).color;
-  context.fill();
+  context.rect(rect.x, rect.y, rect.w, rect.h);
+  context.clip();
+  draw();
   context.restore();
 }
 
-function showView(content: HTMLElement, view: FontBatchView) {
-  if (!view.glyphs.length) { content.textContent = "このフェイスに字形がありません。"; return; }
-  content.innerHTML = `<label>グリフ ID <input type="number" min="0" step="1" inputmode="numeric"></label>
-    <p data-font-batch-metrics aria-live="polite"></p>
-    <canvas class="ktav-glyph-outline" width="760" height="360" role="img" aria-label="字形の輪郭と基線"></canvas>
-    <p data-font-batch-outline></p>
-    <details><summary>位置調整</summary><p data-font-batch-adjustment></p><ul data-font-batch-pairs></ul></details>`;
-  const document = content.ownerDocument;
-  const input = content.querySelector("input")!;
-  const canvas = content.querySelector("canvas")!;
-  const metrics = content.querySelector("[data-font-batch-metrics]")!;
-  const outline = content.querySelector("[data-font-batch-outline]")!;
-  const adjustment = content.querySelector("[data-font-batch-adjustment]")!;
-  const pairs = content.querySelector("[data-font-batch-pairs]")!;
-  const byId = new Map(view.glyphs.map(glyph => [glyph.id, glyph]));
-  const mapped = new Map<number, string[]>();
-  for (const [codepoint, glyph] of Object.entries(view.characters)) {
-    const codes = mapped.get(glyph) ?? [];
-    codes.push("U+" + Number(codepoint).toString(16).toUpperCase().padStart(4, "0"));
-    mapped.set(glyph, codes);
+function traceSegments(context: CanvasRenderingContext2D, state: BrowserState, segments: Segment[]) {
+  const at = (p: Point) => toScreen(state.matrix, p);
+  let last: Point | null = null;
+  for (const segment of segments) {
+    const [start] = segment.points;
+    if (!last || last[0] !== start[0] || last[1] !== start[1]) context.moveTo(...at(start));
+    if (segment.kind === "line") context.lineTo(...at(segment.points[1]));
+    else if (segment.kind === "quadratic") context.quadraticCurveTo(...at(segment.points[1]), ...at(segment.points[2]));
+    else context.bezierCurveTo(...at(segment.points[1]), ...at(segment.points[2]), ...at(segment.points[3]));
+    last = segment.points.at(-1)!;
   }
-  input.max = String(view.glyphs[view.glyphs.length - 1]!.id);
-  input.value = String(view.characters["65"] ?? view.glyphs[0]!.id);
-  function renderGlyph() {
-    const glyph = byId.get(input.valueAsNumber);
-    canvas.hidden = !glyph;
-    pairs.replaceChildren();
-    outline.textContent = "";
-    adjustment.textContent = "";
-    if (!glyph) { metrics.textContent = "グリフ ID を指定してください。"; return; }
-    const codes = mapped.get(glyph.id)?.join("、");
-    metrics.textContent = [glyph.name, codes, `フェイス ${view.face}`, `UPM ${view.units_per_em}`,
-      `送り幅 ${glyph.advance}`, `左サイドベアリング ${glyph.left_side_bearing}`].filter(Boolean).join(" · ");
-    const glyphOutline = glyph.outline;
-    canvas.hidden = glyphOutline.kind !== "cubic" && glyphOutline.kind !== "quadratic";
-    if (!canvas.hidden) drawOutline(canvas, outlineCommands(glyphOutline), glyph.advance, view.units_per_em);
-    if (glyphOutline.kind === "empty") outline.textContent = "輪郭がありません。";
-    if (glyphOutline.kind === "unavailable") outline.textContent = "この形式の輪郭を表示できません。";
-    if (glyphOutline.kind === "composite") {
-      outline.textContent = glyphOutline.components.map(({glyph, args, matrix}) =>
-        `グリフ ${glyph} · 引数 (${args.join(", ")}) · 行列 [${matrix.join(", ")}]`).join(" / ");
+}
+
+function paintOutline(context: CanvasRenderingContext2D, state: BrowserState, layout: BrowserLayout, theme: Theme) {
+  const glyph = state.view.glyphs[state.glyph];
+  const {outline} = layout;
+  clipped(context, outline, () => {
+    if (!glyph) return;
+    const view = state.view;
+    const at = (p: Point) => toScreen(state.matrix, p);
+    // Baseline and the advance, in font units with y upward.
+    context.strokeStyle = theme.faint;
+    context.lineWidth = 1;
+    context.setLineDash([4, 4]);
+    for (const x of [0, glyph.advance]) {
+      context.beginPath();
+      context.moveTo(at([x, 0])[0], outline.y);
+      context.lineTo(at([x, 0])[0], outline.y + outline.h);
+      context.stroke();
     }
-    const selectedPairs = view.pairs.filter(pair => pair.left === glyph.id || pair.right === glyph.id);
-    adjustment.textContent = view.positioning_unavailable ??
-      [selectedPairs.length ? "" : "この字形に個別ペアはありません。",
-        view.conditional_pairs.length ? `書体にはクラス、文脈、可変軸による調整条件が ${view.conditional_pairs.length} 件あります。` : ""].filter(Boolean).join(" ");
-    pairs.replaceChildren(...selectedPairs.map(pair => {
-      const item = document.createElement("li");
-      item.textContent = `${pair.left} → ${pair.right} · xAdvance ${pair.x_advance} · lookup ${pair.lookup} / subtable ${pair.subtable}` +
-        (pair.features.length ? ` · ${pair.features.join(", ")}` : "");
-      return item;
-    }));
+    context.setLineDash([]);
+    context.beginPath();
+    context.moveTo(outline.x, at([0, 0])[1]);
+    context.lineTo(outline.x + outline.w, at([0, 0])[1]);
+    context.stroke();
+    context.fillStyle = theme.faint;
+    context.font = theme.font;
+    context.fillText("基線", outline.x + 4, at([0, 0])[1] - 4);
+    context.fillText(`送り ${glyph.advance}`, at([glyph.advance, 0])[0] + 4, at([0, 0])[1] + 14);
+
+    const {segments} = glyphSegments(view, glyph);
+    if (segments.length) {
+      context.beginPath();
+      traceSegments(context, state, segments);
+      context.fillStyle = theme.selection;
+      context.fill("nonzero");
+      context.strokeStyle = theme.text;
+      context.stroke();
+    } else {
+      const p = glyphProperties(view, glyph);
+      context.fillStyle = theme.text;
+      context.fillText(p.outline === "unavailable" ? "この形式の輪郭を表示できません" : `輪郭なし · 送り ${p.advance} · 形式 ${p.format}`,
+        outline.x + 12, outline.y + 20);
+    }
+    if (glyph.outline.kind === "composite") return;
+    context.strokeStyle = theme.faint;
+    context.beginPath();
+    for (const [from, to] of handlesOf(segments)) {
+      context.moveTo(...at(from));
+      context.lineTo(...at(to));
+    }
+    context.stroke();
+    glyphMarks(view, glyph).forEach((mark, index) => {
+      const [x, y] = at(mark.at);
+      context.beginPath();
+      if (mark.kind === "off") context.rect(x - 3, y - 3, 6, 6);
+      else context.arc(x, y, 3.5, 0, Math.PI * 2);
+      context.lineWidth = 1.5;
+      context.strokeStyle = theme.text;
+      // Stored points are filled; implied TrueType midpoints are hollow.
+      context.fillStyle = mark.kind === "implied" ? theme.background : theme.text;
+      context.fill();
+      context.stroke();
+      if (index === state.point) {
+        context.strokeStyle = theme.accent;
+        strokeRect(context, {x: x - 7, y: y - 7, w: 14, h: 14});
+      }
+    });
+    context.lineWidth = 1;
+  });
+}
+
+function paintList(context: CanvasRenderingContext2D, state: BrowserState, layout: BrowserLayout, theme: Theme) {
+  clipped(context, layout.list, () => {
+    context.font = theme.font;
+    for (let row = 0; row <= layout.rows; row++) {
+      const index = state.listTop + row;
+      const glyph = state.view.glyphs[index];
+      if (!glyph) break;
+      const rect = {x: layout.list.x, y: layout.list.y + row * ROW, w: layout.list.w, h: ROW};
+      if (index === state.glyph) {
+        context.fillStyle = theme.selection;
+        context.fillRect(rect.x, rect.y, rect.w, rect.h);
+        context.strokeStyle = theme.accent;
+        strokeRect(context, rect);
+      }
+      context.fillStyle = theme.text;
+      context.fillText([String(glyph.id), glyph.name ?? "", codesOf(state.view, glyph.id)[0] ?? ""].filter(Boolean).join("  "),
+        rect.x + 8, rect.y + 15);
+    }
+  });
+}
+
+function paintPanel(context: CanvasRenderingContext2D, state: BrowserState, layout: BrowserLayout, theme: Theme) {
+  clipped(context, layout.panel, () => {
+    layout.panelLines(state).forEach((line, index) => {
+      const y = layout.panel.y + 8 + index * LINE;
+      if (line.pair !== undefined && line.pair === state.pair) {
+        const rect = {x: layout.panel.x + 4, y, w: layout.panel.w - 8, h: LINE};
+        context.fillStyle = theme.selection;
+        context.fillRect(rect.x, rect.y, rect.w, rect.h);
+        context.strokeStyle = theme.accent;
+        strokeRect(context, rect);
+      }
+      context.font = line.heading ? `bold ${theme.font}` : theme.font;
+      context.fillStyle = line.heading ? theme.faint : theme.text;
+      context.fillText(line.text, layout.panel.x + 10, y + 14);
+    });
+  });
+}
+
+function paintChrome(context: CanvasRenderingContext2D, state: BrowserState, layout: BrowserLayout, theme: Theme) {
+  context.font = theme.font;
+  context.strokeStyle = theme.border;
+  context.beginPath();
+  for (const y of [layout.menus[0]!.h, layout.list.y]) {
+    context.moveTo(0, y + 0.5);
+    context.lineTo(layout.width, y + 0.5);
   }
-  input.oninput = renderGlyph;
-  renderGlyph();
+  for (const x of [layout.list.x + layout.list.w, layout.panel.x]) {
+    context.moveTo(x + 0.5, layout.list.y);
+    context.lineTo(x + 0.5, layout.height);
+  }
+  context.stroke();
+  for (const tool of layout.tools) {
+    const active = tool.action.type === "tool" && tool.action.tool === state.tool;
+    if (active) {
+      context.fillStyle = theme.selection;
+      context.fillRect(tool.rect.x, tool.rect.y, tool.rect.w, tool.rect.h);
+    }
+    context.strokeStyle = active ? theme.accent : theme.border;
+    strokeRect(context, tool.rect);
+    context.fillStyle = theme.text;
+    context.fillText(tool.label, tool.rect.x + 8, tool.rect.y + 16);
+  }
+  for (const menu of layout.menus) {
+    if (menu.id === state.menu) {
+      context.fillStyle = theme.selection;
+      context.fillRect(menu.x, menu.y, menu.w, menu.h);
+    }
+    context.fillStyle = theme.text;
+    context.fillText(menu.label, menu.x + 8, menu.y + 16);
+  }
+  context.fillStyle = theme.faint;
+  const scale = `${Math.round(state.matrix.scale * state.view.units_per_em)} px/em`;
+  context.fillText(scale, layout.width - context.measureText(scale).width - 8, 16);
+  if (state.menu) {
+    const items = layout.menuItems(state.menu);
+    const frame = {...items[0]!.rect, h: items.length * items[0]!.rect.h};
+    context.fillStyle = theme.background;
+    context.fillRect(frame.x, frame.y, frame.w, frame.h);
+    context.strokeStyle = theme.border;
+    strokeRect(context, frame);
+    context.fillStyle = theme.text;
+    for (const item of items) context.fillText(item.label, item.rect.x + 10, item.rect.y + 16);
+  }
+}
+
+export function paintBrowser(canvas: HTMLCanvasElement, state: BrowserState, ratio: number) {
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const theme = themeOf(canvas);
+  const layout = browserLayout(state.width, state.height);
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.clearRect(0, 0, state.width, state.height);
+  paintOutline(context, state, layout, theme);
+  paintList(context, state, layout, theme);
+  paintPanel(context, state, layout, theme);
+  paintChrome(context, state, layout, theme);
+}
+
+/**
+ * The glyph browser of ADR 0251: one canvas draws every part, and an off-screen input,
+ * live region and buttons carry IME input and screen readers without covering it.
+ * Returns a function that stops it.
+ */
+function showView(content: HTMLElement, view: FontBatchView): () => void {
+  if (!view.glyphs.length) { content.textContent = "このフェイスに字形がありません。"; return () => {}; }
+  const document = content.ownerDocument;
+  const window = document.defaultView!;
+  content.innerHTML = `<canvas class="ktav-glyph-canvas" aria-hidden="true"></canvas>
+    <div class="ktav-glyph-offscreen">
+      <input type="text" autocomplete="off" spellcheck="false" aria-label="文字を入力して字形を選ぶ" data-glyph-input
+        aria-describedby="ktav-glyph-keys">
+      <p id="ktav-glyph-keys">上下の矢印で字形、左右の矢印で点、Alt と上下の矢印でペアを選ぶ。Command と + か - で拡大と縮小、Command と 0 で全体を表示する。</p>
+      <p role="status" aria-live="polite" data-glyph-status></p>
+      <div role="toolbar" aria-label="字形の操作" data-glyph-actions></div>
+    </div>`;
+  const canvas = content.querySelector("canvas")!;
+  const input = content.querySelector<HTMLInputElement>("[data-glyph-input]")!;
+  const status = content.querySelector<HTMLElement>("[data-glyph-status]")!;
+  const actions = content.querySelector<HTMLElement>("[data-glyph-actions]")!;
+  const size = () => ({width: Math.max(320, canvas.clientWidth || 720), height: Math.max(240, canvas.clientHeight || 480)});
+  let state = initialState(view, size().width, size().height);
+  let frame = 0;
+  function render() {
+    frame = 0;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(state.width * ratio), height = Math.round(state.height * ratio);
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    paintBrowser(canvas, state, ratio);
+  }
+  function dispatch(action: BrowserAction) {
+    const previous = describeState(state);
+    state = step(state, action);
+    const described = describeState(state);
+    if (described !== previous) status.textContent = described;
+    if (!frame) frame = window.requestAnimationFrame(render);
+  }
+  const seen = new Set<string>();
+  const commands = [...toolDefinitions, ...menuDefinitions.flatMap(menu => menu.items)].filter(({action}) => {
+    const key = JSON.stringify(action);
+    return !seen.has(key) && Boolean(seen.add(key));
+  });
+  actions.replaceChildren(...commands.map(({label, action}) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", () => dispatch(action));
+    return button;
+  }));
+
+  input.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    const command = event.metaKey || event.ctrlKey;
+    const rows = browserLayout(state.width, state.height).rows;
+    const action: BrowserAction | null =
+      event.key === "Escape" && state.menu ? {type: "menu", menu: null}
+      : event.altKey && event.key === "ArrowDown" ? {type: "pairBy", delta: 1}
+      : event.altKey && event.key === "ArrowUp" ? {type: "pairBy", delta: -1}
+      : event.key === "ArrowDown" ? {type: "glyphBy", delta: 1}
+      : event.key === "ArrowUp" ? {type: "glyphBy", delta: -1}
+      : event.key === "PageDown" ? {type: "glyphBy", delta: rows}
+      : event.key === "PageUp" ? {type: "glyphBy", delta: -rows}
+      : event.key === "ArrowRight" ? {type: "pointBy", delta: 1}
+      : event.key === "ArrowLeft" ? {type: "pointBy", delta: -1}
+      : command && (event.key === "=" || event.key === "+") ? {type: "zoom", factor: 2}
+      : command && event.key === "-" ? {type: "zoom", factor: 0.5}
+      : command && event.key === "0" ? {type: "fit"}
+      : null;
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dispatch(action);
+  });
+  // Characters typed or confirmed through IME select their glyph; the field stays empty.
+  input.addEventListener("input", event => {
+    if ((event as InputEvent).isComposing) return;
+    dispatch({type: "character", text: input.value});
+    input.value = "";
+  });
+  input.addEventListener("compositionend", event => {
+    dispatch({type: "character", text: event.data || input.value});
+    input.value = "";
+  });
+
+  const local = (event: MouseEvent): Point => {
+    const box = canvas.getBoundingClientRect();
+    return [event.clientX - box.left, event.clientY - box.top];
+  };
+  let drag: Point | null = null;
+  canvas.addEventListener("pointerdown", event => {
+    event.preventDefault();
+    input.focus({preventScroll: true});
+    const at = local(event);
+    const hit = hitTarget(state, browserLayout(state.width, state.height), at);
+    if (hit?.kind === "outline" && (state.tool === "pan" || event.button === 1)) {
+      drag = at;
+      canvas.setPointerCapture(event.pointerId);
+    } else if (hit?.kind === "outline") dispatch({type: "pointAt", at});
+    else if (hit?.kind === "menu") dispatch({type: "menu", menu: hit.menu});
+    else if (hit?.kind === "action") dispatch(hit.action);
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (!drag) return;
+    const at = local(event);
+    dispatch({type: "pan", dx: at[0] - drag[0], dy: at[1] - drag[1]});
+    drag = at;
+  });
+  const endDrag = () => { drag = null; };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("wheel", event => {
+    event.preventDefault();
+    const at = local(event);
+    const layout = browserLayout(state.width, state.height);
+    const hit = hitTarget(state, layout, at);
+    if (hit?.kind === "outline") dispatch({type: "zoom", factor: Math.exp(-event.deltaY / 300), at});
+    else if (at[0] < layout.list.x + layout.list.w) dispatch({type: "scroll", rows: Math.sign(event.deltaY) * 3});
+  }, {passive: false});
+  const observer = new ResizeObserver(() => {
+    const {width, height} = size();
+    if (width !== state.width || height !== state.height) dispatch({type: "resize", width, height});
+  });
+  observer.observe(canvas);
+  status.textContent = describeState(state);
+  render();
+  input.focus({preventScroll: true});
+  return () => {
+    observer.disconnect();
+    if (frame) window.cancelAnimationFrame(frame);
+    frame = 0;
+    state = step(state, {type: "cancel"});
+  };
 }
 
 /** Mounts the viewer once per library pane so a specimen redraw does not close it. */
@@ -178,16 +376,28 @@ export function mountFontBatchInspector(root: HTMLElement, inspect: (id: string)
   const dialog = root.ownerDocument.createElement("dialog");
   dialog.className = "resource-library-dialog ktav-glyph-dialog";
   dialog.setAttribute("aria-label", "字形");
-  dialog.innerHTML = `<h3>字形</h3><div data-font-batch-content aria-live="polite"></div>
+  dialog.innerHTML = `<h3>字形</h3><div data-font-batch-content></div>
     <form method="dialog"><button type="submit">閉じる</button></form>`;
   root.append(dialog);
   const heading = dialog.querySelector("h3")!;
   const content = dialog.querySelector<HTMLElement>("[data-font-batch-content]")!;
+  let stop = () => {};
+  const halt = () => { stop(); stop = () => {}; };
   const inspector = createFontBatchInspector(inspect, frame => {
-    if (frame.kind === "ready") showView(content, frame.view);
-    else content.textContent = frame.kind === "loading" ? "字形を読み込んでいます…" : frame.message;
+    halt();
+    if (frame.kind === "ready") stop = showView(content, frame.view);
+    else {
+      const message = root.ownerDocument.createElement("p");
+      message.setAttribute("role", "status");
+      message.textContent = frame.kind === "loading" ? "字形を読み込んでいます…" : frame.message;
+      content.replaceChildren(message);
+    }
   });
-  dialog.addEventListener("close", () => { if (!dialog.open) inspector.close(); });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    inspector.close();
+    halt();
+  });
   return {
     open(id: string, title: string) {
       heading.textContent = title;
@@ -196,6 +406,7 @@ export function mountFontBatchInspector(root: HTMLElement, inspect: (id: string)
     },
     close() {
       inspector.close();
+      halt();
       if (dialog.open) dialog.close();
     },
   };
