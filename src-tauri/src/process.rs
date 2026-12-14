@@ -19,18 +19,19 @@ pub fn run(program: &Path, cwd: &Path, args: &[String]) -> Result<Out, String> {
     output(Command::new(program).args(args).current_dir(cwd), program)
 }
 
+/// A program that could not be started, with the OS's reason after Aleph's text (docs/adr/0189).
+pub fn not_started(program: &Path, cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        &format!(
+            "{} を動かせませんでした。設定の「Golem・shem・ktav・Sofel」で、この道具の場所を確かめてください",
+            program.display()
+        ),
+        cause,
+    )
+}
+
 fn output(command: &mut Command, program: &Path) -> Result<Out, String> {
-    let o = command
-        .output()
-        .map_err(|e| {
-            messages::with_cause(
-                &format!(
-                    "{} を動かせませんでした。設定の「Golem・shem・ktav・Sofel」で、この道具の場所を確かめてください",
-                    program.display()
-                ),
-                e,
-            )
-        })?;
+    let o = command.output().map_err(|e| not_started(program, e))?;
     Ok(Out {
         code: o.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&o.stdout).into(),
