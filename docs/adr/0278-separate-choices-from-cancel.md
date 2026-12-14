@@ -1,6 +1,6 @@
 # ADR 0278: 選択のダイアログで、選択肢と「やめる」を別の段に置き、Esc で閉じられるものを決める
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
