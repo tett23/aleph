@@ -1,6 +1,6 @@
 # ADR 0196: シート、差分、フォント見本のタブを別ウィンドウに移し、編集を失わずに合わせる
 
-Status: accepted
+Status: superseded [{"part":"差分とフォント見本のタブ","by":["docs/adr/0276-read-the-moved-diff-in-the-main-window.md"],"kind":"supplement"}]
 
 ## 文脈
 

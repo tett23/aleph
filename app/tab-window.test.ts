@@ -146,7 +146,7 @@ const tabPair = (st: TabState, source: TabHostDeps["source"], watch: TabHostDeps
   const drawn: TabState[] = [];
   const samples: SpecimenSample[] = [];
   const opened: string[] = [];
-  const host = createTabHost({ state: st, send: (m) => void toWindow.push(m), watch, source, open: (path) => void opened.push(path) });
+  const host = createTabHost({ state: st, send: (m) => void toWindow.push(m), watch, source, open: (path) => void opened.push(path), diff: async () => ({ issue: "unused" }) });
   const guest = createTabGuest((m) => void toMain.push(m), { draw: (x) => void drawn.push(x), sample: (x) => void samples.push(x), note: () => {} });
   const deliver = async () => {
     while (toMain.length || toWindow.length) {

@@ -6,61 +6,15 @@ import { activeSnapshot, drawSnapshot } from "./snapshot-view.ts";
 import { addCommands } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
 import { diffDestination, openFromDiff } from "../docs.ts";
-import { esc } from "../esc.ts";
 import { commit, committed } from "../gitpanel.ts";
-import { icon } from "../icons.ts";
 import { dispatchKey } from "../keybind.ts";
-import { basename } from "../path.ts";
 import { allDocs, diffAvailable, dirty, type Doc } from "../store.ts";
-import { gitFailure, gitOperation, type GitDiff } from "../git-ipc.ts";
-import { opensOnClick } from "../workspace.ts";
+import { gitOperation } from "../git-ipc.ts";
 import { applyDecision, commitMessage, hasChanges } from "./apply.ts";
 import { commitBeforeApplyDialog, irreversibleApplyDialog } from "./modal.ts";
-import { diffTextHtml } from "./text.ts";
-import { mountDiffFrame, revokeDiffFrame, validDiffKey, validDiffOpen } from "./frame.ts";
-import { MAX_FILES, diffFiles, folderEntry, type DiffFile } from "./read.ts";
-
-/** The diffs read at the same time, at most. */
-const PARALLEL = 4;
-
-
-/** Runs `f` on each item, at most `n` at a time, keeping the order of the results. */
-const pool = async <T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> => {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await f(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, worker));
-  return out;
-};
-
-const fileHtml = (f: DiffFile) => {
-  const name = f.openable && opensOnClick(f.path) ? `<span class="dname link" data-open="${esc(f.path)}" title="開く">${esc(f.path)}</span>` : `<span class="dname">${esc(f.path)}</span>`;
-  const from = f.from !== undefined ? `<small>${esc(f.from)} から</small>` : "";
-  const counts = f.body === "lines" ? `<span class="dstat"><span class="d-add">+${f.added}</span> <span class="d-del">−${f.removed}</span></span>` : "";
-  const body =
-    f.body === "lines"
-      ? `<pre>${diffTextHtml(f.lines)}</pre>${f.moreLines ? `<div class="muted dmore">ほか ${f.moreLines} 行</div>` : ""}`
-      : `<div class="muted dnote">${f.body === "binary" ? "バイナリ" : f.body === "folder" ? "フォルダ" : "差分はありません"}</div>`;
-  return `<section class="dfile"><div class="dfhead">${icon("file-text", 13)}${name}${from}<span class="dkind">${esc(f.kind)}</span>${counts}</div>${body}</section>`;
-};
-
-const headHtml = (ws: string, count: number | null, noHead: boolean) =>
-  `<span class="dws">${esc(basename(ws))}</span><span>HEAD との差分</span>${count !== null ? `<small>${count} ファイル</small>` : ""}${
-    noHead ? `<small>コミットはまだありません</small>` : ""
-  }<span class="sp"></span><span class="btn small" data-diff-reload title="読みなおす">${icon("refresh-cw", 12)} 再読み込み</span>`;
-
-/** A newer reading of the same body makes its preceding result stale. */
-const generations = new WeakMap<HTMLElement, number>();
-const nextGeneration = (body: HTMLElement) => {
-  const value = (generations.get(body) ?? 0) + 1;
-  generations.set(body, value);
-  return value;
-};
+import { revokeDiffFrame, validDiffKey } from "./frame.ts";
+import { drawWorkspaceDiff, nextGeneration } from "./workspace-draw.ts";
+import { readWorkspaceDiff } from "./workspace-read.ts";
 
 /** Relay only the live diff frame's keyboard request to the window dispatcher. */
 const relayDiffKey = (ctx: Ctx, body: HTMLElement, request: unknown, current: () => boolean): boolean => {
@@ -79,16 +33,6 @@ const relayDiffKey = (ctx: Ctx, body: HTMLElement, request: unknown, current: ()
   return true;
 };
 
-/** What a drawn workspace diff does, given by the window that draws it (the main window, or a tab window of docs/adr/0196). */
-export type WorkspaceDiffActions = {
-  /** Whether the workspace drawn is still the one to show. */
-  current: () => boolean;
-  /** A file link in the diff was followed; `current` tells whether the diff is still shown. */
-  open: (path: string, newTab: boolean, current: () => boolean) => void;
-  /** The frame's other requests (keys); true when one was handled. */
-  relay?: (request: unknown, current: () => boolean) => boolean;
-};
-
 /** The main window's diff tab: the store's workspace, its keys relayed, its links opened in the main window's panes. */
 const load = (ctx: Ctx, head: HTMLElement, body: HTMLElement) => {
   const ws = ctx.store.get().workspace;
@@ -97,6 +41,7 @@ const load = (ctx: Ctx, head: HTMLElement, body: HTMLElement) => {
     return !!owner && !owner.hidden;
   };
   return drawWorkspaceDiff(head, body, ws, {
+    read: readWorkspaceDiff,
     current: () => ctx.store.get().workspace === ws,
     relay: (request, current) => relayDiffKey(ctx, body, request, current),
     open: (path, newTab, current) => {
@@ -108,48 +53,6 @@ const load = (ctx: Ctx, head: HTMLElement, body: HTMLElement) => {
       const destination = diffDestination(ctx.store.get(), sourcePane, sourceId, path, plot);
       if (destination) void openFromDiff(ctx, path, ws, destination, newTab, () => current() && owned());
     },
-  });
-};
-
-/** Reads a workspace's diff against HEAD and draws the diff's head and body. */
-export const drawWorkspaceDiff = async (head: HTMLElement, body: HTMLElement, ws: string | null, actions: WorkspaceDiffActions): Promise<void> => {
-  const mine = nextGeneration(body);
-  head.classList.remove("snapshot-head");
-  const stale = () => mine !== generations.get(body) || !body.isConnected || !!body.closest<HTMLElement>(".tabview")?.hidden || !actions.current();
-  const line = (text: string) => void mountDiffFrame(body, `<div class="muted dline">${esc(text)}</div>`, (request) => {
-    actions.relay?.(request, () => !stale());
-  });
-  head.onclick = (e) => {
-    if (e.button === 0 && (e.target as HTMLElement).closest("[data-diff-reload]")) void drawWorkspaceDiff(head, body, ws, actions);
-  };
-  if (!ws) return void ((head.innerHTML = ""), line("ワークスペースがありません。"));
-  const result = await (async () => {
-    const repo = await gitOperation(ws, "repository", {});
-    if (!repo) return { issue: `${basename(ws)} は Git のリポジトリではありません。` };
-    const entries = await gitOperation(ws, "status", {});
-    const diffs = new Map<string, GitDiff>();
-    await pool(entries.slice(0, MAX_FILES), PARALLEL, async (entry) => {
-      if (!folderEntry(entry) && !stale()) {
-        diffs.set(entry.path, await gitOperation(ws, "diff", { path: entry.path, from: entry.from ?? undefined }));
-      }
-    });
-    return { entries, repo, ...diffFiles(entries, diffs) };
-  })().catch((e) => ({ issue: gitFailure(e).message }));
-  if (stale()) return;
-  if ("issue" in result) {
-    head.innerHTML = headHtml(ws, null, false);
-    return line(result.issue ?? "差分を読み込めません");
-  }
-  const { files, moreFiles, entries, repo } = result;
-  head.innerHTML = headHtml(ws, entries.length, !repo.hasHead);
-  if (!files.length) return line("HEAD との差分はありません");
-  const allowed = new Set(files.filter((file) => file.openable && opensOnClick(file.path)).map((file) => file.path));
-  mountDiffFrame(body, files.map(fileHtml).join("") + (moreFiles ? `<div class="muted dmore">ほか ${moreFiles} ファイル</div>` : ""), (request) => {
-    const current = () => !stale();
-    if (!current()) return;
-    if (actions.relay?.(request, current)) return;
-    const path = validDiffOpen(request, ws, allowed);
-    if (path) actions.open(path, (request as { newTab: boolean }).newTab, current);
   });
 };
 
