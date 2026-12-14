@@ -847,3 +847,27 @@ fn adr0275_i2_a_candidate_without_a_source_can_be_remembered() {
         Some("local:null")
     );
 }
+
+#[test]
+fn adr0189_i3_an_empty_permission_id_asks_for_a_report() {
+    let error = super::revoke_permission(Path::new("/"), "", |_| unreachable!()).unwrap_err();
+    assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+}
+
+#[test]
+fn adr0189_i2_a_project_that_cannot_be_opened_puts_the_os_text_after_alephs() {
+    let error = super::review(
+        Path::new("/nonexistent/golem"),
+        Path::new("/nonexistent/project"),
+        &["build".to_owned()],
+        false,
+        |_| unreachable!(),
+    )
+    .err()
+    .unwrap();
+    assert!(
+        error.starts_with("プロジェクト /nonexistent/project を開けませんでした。"),
+        "{error}"
+    );
+    assert!(error.ends_with('）'), "{error}");
+}

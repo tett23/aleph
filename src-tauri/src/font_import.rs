@@ -1,5 +1,6 @@
 //! Examine font bundles before handing their files to ktav (ADR 0168).
 
+use crate::messages;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
@@ -12,6 +13,34 @@ type Result<T> = std::result::Result<T, String>;
 // and 34,322,743 declared uncompressed bytes.
 const MAX_ARCHIVE_ENTRIES: usize = 2048;
 const MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+/// A file to import that could not be read: Aleph's text, then the OS's (docs/adr/0189).
+fn unreadable(cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "ファイルを読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度取り込んでください",
+        cause,
+    )
+}
+
+/// A ZIP the reader cannot follow.
+fn broken_zip(cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "ZIP が壊れているため、取り込めません。ZIP を作りなおすか、ダウンロードしなおしてから取り込んでください",
+        cause,
+    )
+}
+
+/// A file that could not be staged in a temporary folder.
+fn unstaged(cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "フォントを一時フォルダに書き出せませんでした。ディスクの空き容量を確かめてから、もう一度取り込んでください",
+        cause,
+    )
+}
+
+fn not_a_font() -> String {
+    "フォントファイルか ZIP ではないため、取り込めません。拡張子が ttf、otf、ttc、otc、zip の通常のファイルを選んでください".into()
+}
 
 #[derive(Default, Serialize)]
 pub(crate) struct Report {
@@ -52,24 +81,27 @@ fn is_zip(path: &Path) -> bool {
 
 pub(crate) fn authorize(path: &Path, approved: &[PathBuf]) -> Result<PathBuf> {
     if !approved.iter().any(|approved| approved == path) {
-        return Err("ドロップまたはファイル選択で指定したファイルだけを取り込めます".into());
+        return Err(
+            "ドロップするか「フォントや ZIP を選ぶ…」で選んだファイルではないため、取り込めません。ファイルをもう一度ドロップしてください".into(),
+        );
     }
     if !path.is_absolute()
         || !(is_font(path) || is_zip(path))
         || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
     {
-        return Err("通常のフォントファイルまたは ZIP を指定してください".into());
+        return Err(not_a_font());
     }
-    path.canonicalize().map_err(|error| error.to_string())
+    path.canonicalize().map_err(unreadable)
 }
 
-fn open_input(path: &Path) -> io::Result<File> {
+fn open_input(path: &Path) -> Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("通常のファイルを指定してください"));
+        .open(path)
+        .map_err(unreadable)?;
+    if !file.metadata().map_err(unreadable)?.is_file() {
+        return Err(not_a_font());
     }
     Ok(file)
 }
@@ -109,10 +141,12 @@ struct Prepared {
     documents: HashMap<PathBuf, Documents>,
 }
 
+fn invalid_entry_name() -> String {
+    "ZIP の中に使えない名前の項目があるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
+}
+
 fn checked_entry_name(entry: &zip::read::ZipFileEntry<'_>) -> Result<PathBuf> {
-    let name = entry
-        .enclosed_name()
-        .ok_or("ZIP の中に無効なパスがあります")?;
+    let name = entry.enclosed_name().ok_or_else(invalid_entry_name)?;
     if entry
         .name_raw()
         .iter()
@@ -126,14 +160,14 @@ fn checked_entry_name(entry: &zip::read::ZipFileEntry<'_>) -> Result<PathBuf> {
             .all(|part| matches!(part, Component::Normal(_)))
         || name.file_name().is_none()
     {
-        return Err("ZIP の中に無効なパスがあります".into());
+        return Err(invalid_entry_name());
     }
     let allowed_kind = if entry.is_dir() { 0o040000 } else { 0o100000 };
     if entry.unix_mode().is_some_and(|mode| {
         let kind = mode & 0o170000;
         kind != 0 && kind != allowed_kind
     }) {
-        return Err("ZIP の中に通常ファイルまたはディレクトリではない項目があります".into());
+        return Err("ZIP の中に、通常のファイルでもフォルダでもない項目があるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned());
     }
     Ok(name)
 }
@@ -144,17 +178,19 @@ fn stage_entry(
     name: &Path,
     mut input: impl Read,
     remaining: u64,
-) -> io::Result<(PathBuf, u64)> {
+) -> Result<(PathBuf, u64)> {
     let part = directory.join(index.to_string());
-    fs::create_dir(&part)?;
-    let path = part.join(
-        name.file_name()
-            .ok_or_else(|| io::Error::other("ファイル名がありません"))?,
-    );
-    let mut output = File::create_new(&path)?;
-    let read = io::copy(&mut input.by_ref().take(remaining + 1), &mut output)?;
+    fs::create_dir(&part).map_err(unstaged)?;
+    let name = name
+        .file_name()
+        .ok_or_else(|| messages::internal("取り込むファイルの名前がありません"))?;
+    let path = part.join(name);
+    let mut output = File::create_new(&path).map_err(unstaged)?;
+    let read = io::copy(&mut input.by_ref().take(remaining + 1), &mut output).map_err(unstaged)?;
     if read > remaining {
-        return Err(io::Error::other("読み出したバイト数が上限を超えました"));
+        return Err(
+            "容量が上限の 512 MB を超えるため、取り込めません。512 MB 以下のフォントファイルか ZIP を選んでください".into(),
+        );
     }
     Ok((path, read))
 }
@@ -166,12 +202,11 @@ fn check_archive_entry_count(file: &mut File, size: u64, max_entries: usize) -> 
     const ZIP64_LOCATOR_SIGNATURE: &[u8] = b"PK\x06\x07";
     let tail_size = size.min((FOOTER_SIZE + u16::MAX as usize + ZIP64_LOCATOR_SIZE) as u64);
     file.seek(SeekFrom::Start(size - tail_size))
-        .map_err(|error| error.to_string())?;
+        .map_err(unreadable)?;
     let mut tail = vec![0; tail_size as usize];
-    file.read_exact(&mut tail)
-        .map_err(|error| error.to_string())?;
+    file.read_exact(&mut tail).map_err(unreadable)?;
     let Some(last_offset) = tail.len().checked_sub(FOOTER_SIZE) else {
-        return Err("ZIP の中央ディレクトリ終端がありません".into());
+        return Err(broken_zip("中央ディレクトリの終端がありません"));
     };
 
     // Match the ZIP reader's backward footer search, including signatures in comments.
@@ -179,10 +214,10 @@ fn check_archive_entry_count(file: &mut File, size: u64, max_entries: usize) -> 
     let footer = (search_start..=last_offset)
         .rev()
         .find(|&offset| tail[offset..].starts_with(FOOTER_SIGNATURE))
-        .ok_or("ZIP の中央ディレクトリ終端がありません")?;
+        .ok_or_else(|| broken_zip("中央ディレクトリの終端がありません"))?;
     let field = |offset| u16::from_le_bytes([tail[footer + offset], tail[footer + offset + 1]]);
     if tail.len() != footer + FOOTER_SIZE + usize::from(field(20)) {
-        return Err("ZIP の中央ディレクトリ終端が不正です".into());
+        return Err(broken_zip("中央ディレクトリの終端の長さが合いません"));
     }
     let entries_here = field(8);
     let entries_total = field(10);
@@ -190,36 +225,46 @@ fn check_archive_entry_count(file: &mut File, size: u64, max_entries: usize) -> 
         .checked_sub(ZIP64_LOCATOR_SIZE)
         .is_some_and(|offset| tail[offset..].starts_with(ZIP64_LOCATOR_SIGNATURE));
     if has_zip64_locator || entries_here == u16::MAX || entries_total == u16::MAX {
-        return Err("ZIP64 のアーカイブは取り込めません".into());
+        return Err(
+            "ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください"
+                .to_owned(),
+        );
     }
     if usize::from(entries_here.max(entries_total)) > max_entries {
-        return Err("ZIP の項目数が上限を超えました".into());
+        return Err(too_many_entries());
     }
     Ok(())
 }
 
+fn too_many_entries() -> String {
+    "ZIP の項目数が上限を超えるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
+}
+
+fn too_large_zip() -> String {
+    "ZIP の容量が上限の 512 MB を超えるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
+}
+
 fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
-    let file = open_input(path).map_err(|error| error.to_string())?;
-    if file.metadata().map_err(|error| error.to_string())?.len() > MAX_BYTES {
-        return Err("ZIP ファイルの容量が上限を超えました".into());
+    let file = open_input(path)?;
+    if file.metadata().map_err(unreadable)?.len() > MAX_BYTES {
+        return Err(too_large_zip());
     }
     // The bounds check and ZIP reader must see the same bytes even if the source changes.
-    let mut snapshot = tempfile::tempfile().map_err(|error| error.to_string())?;
-    let size = io::copy(&mut file.take(MAX_BYTES + 1), &mut snapshot)
-        .map_err(|error| error.to_string())?;
+    let mut snapshot = tempfile::tempfile().map_err(unstaged)?;
+    let size = io::copy(&mut file.take(MAX_BYTES + 1), &mut snapshot).map_err(unstaged)?;
     if size > MAX_BYTES {
-        return Err("ZIP ファイルの容量が上限を超えました".into());
+        return Err(too_large_zip());
     }
     check_archive_entry_count(&mut snapshot, size, max_entries)?;
     let mut zip = zip::unstable::read::ZipIterable::try_new(snapshot, Default::default())
-        .map_err(|error| error.to_string())?
+        .map_err(broken_zip)?
         .enforce_header_consistency(true);
     if zip.len() > max_entries {
-        return Err("ZIP の項目数が上限を超えました".into());
+        return Err(too_many_entries());
     }
-    let entries = zip.files().map_err(|error| error.to_string())?;
+    let entries = zip.files().map_err(broken_zip)?;
 
-    let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let directory = tempfile::tempdir().map_err(unstaged)?;
     let mut names = HashSet::new();
     let mut declared_bytes = 0;
     let mut extracted_bytes = 0;
@@ -227,14 +272,14 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
     let mut documents = HashMap::<PathBuf, Documents>::new();
     let mut index = 0;
     while let Some(entry) = entries.next() {
-        let entry = entry.map_err(|error| error.to_string())?;
+        let entry = entry.map_err(broken_zip)?;
         if entry.encrypted() {
-            return Err("暗号化された ZIP の項目は取り込めません".into());
+            return Err("暗号化された ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned());
         }
         let name = checked_entry_name(&entry)?;
         if !names.insert(name.clone()) {
             return Err(format!(
-                "ZIP の中でファイル名が重複しています：{}",
+                "ZIP の中に同じ名前の項目 {} が二つ以上あるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください",
                 name.display()
             ));
         }
@@ -242,12 +287,14 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
             continue;
         }
         if is_zip(&name) {
-            return Err("入れ子の ZIP は取り込めません".into());
+            return Err(
+                "ZIP の中の ZIP は取り込めません。外の ZIP を展開して、中の ZIP を取り込んでください".into(),
+            );
         }
 
         let declared = entry.size();
         if declared > max_bytes - declared_bytes {
-            return Err("ZIP を展開したときの容量が上限を超えました".into());
+            return Err("ZIP を展開したときの容量が上限の 512 MB を超えるため、取り込めません。ZIP を展開して、要るフォントファイルだけを取り込んでください".to_owned());
         }
         declared_bytes += declared;
         // Finder adds AppleDouble metadata entries alongside the actual files.
@@ -262,7 +309,7 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
 
         let contents = entry
             .with_reader(entries.reader_mut(), zip::ZipReadOptions::new())
-            .map_err(|error| format!("{}：{error}", name.display()))?;
+            .map_err(|error| format!("{}：{}", name.display(), broken_zip(error)))?;
         let (staged, read) = stage_entry(
             directory.path(),
             index,
@@ -273,7 +320,7 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
         .map_err(|error| format!("{}：{error}", name.display()))?;
         if read != declared {
             return Err(format!(
-                "ZIP のファイルサイズが一致しません：{}",
+                "ZIP の中の {} の大きさが、ZIP の記録と合いません。ZIP を作りなおすか、ダウンロードしなおしてから取り込んでください",
                 name.display()
             ));
         }
@@ -290,7 +337,9 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
         }
     }
     if fonts.is_empty() {
-        return Err("ZIP に取り込めるフォントがありません".into());
+        return Err(
+            "ZIP に取り込めるフォントがありません。拡張子が ttf、otf、ttc、otc のフォントファイルを含む ZIP を選んでください".into(),
+        );
     }
     Ok(Prepared {
         _directory: directory,
@@ -307,10 +356,9 @@ pub(crate) fn run_batch(
     for path in paths {
         if !is_zip(&path) {
             let result = (|| {
-                let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
-                let source = open_input(&path).map_err(|error| error.to_string())?;
-                let (staged, _) = stage_entry(directory.path(), 0, &path, source, MAX_BYTES)
-                    .map_err(|error| error.to_string())?;
+                let directory = tempfile::tempdir().map_err(unstaged)?;
+                let source = open_input(&path)?;
+                let (staged, _) = stage_entry(directory.path(), 0, &path, source, MAX_BYTES)?;
                 import(&staged, &[], &[])
             })();
             match result {
@@ -408,7 +456,7 @@ mod tests {
         fs::write(&archive, bytes).unwrap();
         assert!(matches!(
             unpack(&archive, MAX_ARCHIVE_ENTRIES, MAX_BYTES),
-            Err(error) if error == "ZIP の項目数が上限を超えました"
+            Err(error) if error == too_many_entries()
         ));
     }
 
@@ -424,7 +472,7 @@ mod tests {
         fs::write(&archive, bytes).unwrap();
         assert!(matches!(
             unpack(&archive, MAX_ARCHIVE_ENTRIES, MAX_BYTES),
-            Err(error) if error == "ZIP64 のアーカイブは取り込めません"
+            Err(error) if error == "ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください"
         ));
     }
 
@@ -469,5 +517,33 @@ mod tests {
         assert_eq!(report.errors.len(), 2);
         assert!(report.errors[0].contains("Failure.ttf"));
         assert!(report.errors[1].contains("Broken.zip"));
+    }
+
+    #[test]
+    fn adr0189_i2_a_font_that_cannot_be_read_puts_the_os_text_after_alephs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let missing = tmp.path().join("Missing.otf");
+        let report = run_batch([missing], |_, _, _| Ok(()));
+        assert_eq!(report.imported, 0);
+        let [error] = report.errors.as_slice() else {
+            panic!("{:?}", report.errors);
+        };
+        assert!(
+            error.starts_with("Missing.otf：ファイルを読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度取り込んでください（"),
+            "{error}"
+        );
+        assert!(error.ends_with('）'), "{error}");
+    }
+
+    #[test]
+    fn adr0189_i1_a_zip_without_fonts_says_what_to_choose() {
+        let (_tmp, archive) = fixture(&[("readme.txt", b"no fonts")]);
+        let error = unpack(&archive, MAX_ARCHIVE_ENTRIES, MAX_BYTES)
+            .err()
+            .unwrap();
+        assert!(
+            error.starts_with("ZIP に取り込めるフォントがありません。"),
+            "{error}"
+        );
     }
 }

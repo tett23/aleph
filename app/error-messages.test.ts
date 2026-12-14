@@ -12,14 +12,14 @@ const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "プラグイン"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "プラグイン", "フォント"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "プラグイン"])
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "プラグイン", "フォント"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
@@ -146,4 +146,23 @@ test("ADR 0189 I3: a plugin frame Aleph cannot build carries the URL to report i
   const embed = listed("プラグイン").find((t) => t.startsWith("プラグインの起動コードを安全に埋め込めません"));
   assert.ok(embed);
   assert.ok(embed.includes(INTERNAL_REPORT), embed);
+});
+
+test("ADR 0189 I1: a font without a chosen edition says where to choose it", () => {
+  const unchosen = listed("フォント").filter((t) => t.startsWith("出力に使うフォントの版が決まっていません。"));
+  assert.equal(unchosen.length, 1);
+  assert.match(unchosen[0], /「出力フォントを確認…」/);
+});
+
+test("ADR 0189 I1: a ZIP Aleph does not unpack says to import its fonts after unpacking it", () => {
+  const refused = listed("フォント").filter((t) => /^(暗号化された ZIP|ZIP64 の ZIP|ZIP の項目数)/.test(t));
+  assert.equal(refused.length, 3);
+  for (const text of refused) assert.match(text, /ZIP を展開して、フォントファイルを取り込んでください$/);
+});
+
+test("ADR 0189 I1, I2: an old Golem's diagnostics follow the text that says to update it", () => {
+  const plan = listed("フォント").find((t) => t.startsWith("Golem のフォントの計画を読み取れませんでした。"));
+  assert.ok(plan);
+  assert.match(plan, /「Golem・shem・ktav・Sofel」/);
+  assert.ok(plan.endsWith("（<>）"), plan);
 });
