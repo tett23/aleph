@@ -57,3 +57,9 @@ test("ADR 0203 I1: shem render gets a whole dpi and paths that never read as opt
   assert.deepEqual(renderArgs("/w/a.pdf", "out", 144), ["render", "--dpi", "144", "/w/a.pdf", "./out"]);
   assert.deepEqual(renderArgs("a.pdf", "out", 36.4), ["render", "--dpi", "36", "./a.pdf", "./out"]);
 });
+
+// ADR 0274: the first stage of a direct PDF asks shem for the first pages only.
+test("shem render gets the first pages as a range from page 1", () => {
+  assert.deepEqual(renderArgs("a.pdf", "out", 72, "media", 4), ["render", "--dpi", "72", "--pages", "1-4", "./a.pdf", "./out"]);
+  assert.deepEqual(renderArgs("a.pdf", "out", 72, "trim", 4), ["render", "--dpi", "72", "--box", "trim", "--pages", "1-4", "./a.pdf", "./out"]);
+});

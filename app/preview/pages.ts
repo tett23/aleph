@@ -101,5 +101,7 @@ export const autoDpi = ({ width, ratio, zoom, inches, fixed = 0, padding = 36 }:
   fixed > 0 ? fixed : Math.min(MAX_DPI, Math.max(MIN_DPI, Math.ceil(((width - padding) * ratio * Math.max(1, zoom)) / inches)));
 
 /** `shem render`'s arguments: Rust takes only a whole dpi (docs/adr/0203), and paths never read as options (docs/adr/0048). */
-export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media"): string[] =>
-  ["render", "--dpi", String(Math.round(dpi)), ...(box === "trim" ? ["--box", box] : []), argPath(pdf), argPath(dir)];
+export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media", firstPages?: number): string[] =>
+  ["render", "--dpi", String(Math.round(dpi)), ...(box === "trim" ? ["--box", box] : []),
+    // only the first pages, the first stage of a direct PDF (docs/adr/0274)
+    ...(firstPages === undefined ? [] : ["--pages", "1-" + String(firstPages)]), argPath(pdf), argPath(dir)];

@@ -101,6 +101,8 @@ export const api = {
   paniniDeps: (text: string, kind: string, from: number, to: number) => invoke<DepsFound | null>("panini_deps", { text, kind, from, to }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
+  /** The width and height of each PNG page shem drew, from their heads (docs/adr/0274). */
+  pngSizes: (paths: string[]) => invoke<[number, number][]>("png_sizes", { paths }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),
   exists: (path: string) => invoke<boolean>("exists", { path }),
   initializeWorkspaceProject: (root: string) => invoke<void>("initialize_workspace_project", { root }),

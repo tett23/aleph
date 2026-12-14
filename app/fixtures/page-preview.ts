@@ -4,7 +4,7 @@
 import { api } from "../api.ts";
 import { newBookSettings, type BookSettings } from "../preview/book.ts";
 import { closePdf, drawPdf } from "../preview/pdf.ts";
-import { gap, RELEASE } from "../preview/page-loader.ts";
+import { estimateVisible, gap, RELEASE } from "../preview/page-loader.ts";
 import { layoutBookPages, PAGE_FAILED, preparePages } from "../preview/render.ts";
 
 const pane = document.querySelector<HTMLElement>("main")!;
@@ -55,6 +55,7 @@ try {
     if (failing.has(path)) throw new Error(`cannot read ${path}`);
     return image;
   };
+  api.pngSizes = async (paths) => paths.map(() => [100, 140] as [number, number]);
   const paths = (version: string) => Array.from({ length: COUNT }, (_, i) => `/rendered/${version}/${i + 1}.png`);
 
   // the first version, swapped in with the pages in view decoded
@@ -160,8 +161,11 @@ try {
     const box = args.includes("--box") ? "trim" : "media";
     renderInFlight++;
     maxInFlight = Math.max(maxInFlight, renderInFlight);
-    rendered.push(box);
-    if (rendered.length === 1) await firstDraw;
+    // the first stage of each draw (ADR 0274) is not counted as a render of the PDF
+    if (!args.includes("--pages")) {
+      rendered.push(box);
+      if (rendered.length === 1) await firstDraw;
+    }
     renderInFlight--;
     if (box === "trim" && !supportsTrim) return { code: 1, stdout: "", stderr: "--box is not supported" };
     return { code: 0, stdout: "", stderr: "" };
@@ -196,6 +200,189 @@ try {
     && !select<HTMLElement>(".gutter-band").hidden && pane.querySelector(".book-status")?.textContent?.includes("未検査") === true,
     "ADR 0271 I2, I3: direct PDF lost the trim image, guide or uninspected status");
   closePdf(pane);
+
+  // ADR 0274: a direct PDF is drawn first pages first, and its pages are read as they come into view.
+  const TOTAL = 300;
+  const LANDSCAPE = new Set([7, 8]);
+  const direct = () => {
+    const el = document.createElement("div");
+    el.className = "pbody file-preview";
+    el.style.cssText = "width: 400px; height: 320px; overflow: auto; position: relative";
+    document.body.append(el);
+    return el;
+  };
+  type Shem = { pages: boolean; box: "media" | "trim"; dir: string };
+  const calls: Shem[] = [];
+  const temps: string[] = [];
+  let total = TOTAL;
+  let available = 0;
+  let firstFails = false;
+  let fullFails: (box: "media" | "trim") => boolean = () => false;
+  let holdFull: Promise<void> | null = null;
+  // the pane and the frame count of the stage about to be swapped in; reads made before it shows them are counted
+  let swapping: { el: HTMLElement; count: number } | null = null;
+  let readsBeforeSwap = 0;
+  api.readBytes = async () => {
+    if (swapping && pagesOf(swapping.el).length !== swapping.count) readsBeforeSwap++;
+    return image;
+  };
+  api.tempDir = async (name) => { temps.push(name); return "/images/" + name; };
+  api.listDir = async (path) => Array.from({ length: available }, (_, i) => `${path}/page-${String(i + 1).padStart(4, "0")}.png`);
+  api.pngSizes = async (paths) => paths.map((_, i) => LANDSCAPE.has(i) ? [140, 100] as [number, number] : [100, 140] as [number, number]);
+  api.tool = async (_name, _cwd, args) => {
+    const pages = args.includes("--pages");
+    const box = args.includes("--box") ? "trim" : "media";
+    calls.push({ pages, box, dir: args[args.length - 1] });
+    if (pages) {
+      if (firstFails || total < 4) return { code: 1, stdout: "", stderr: `page 4 does not exist: the document has ${total} pages` };
+      available = 4;
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    if (holdFull) await holdFull;
+    if (fullFails(box)) return { code: 1, stdout: "", stderr: "unsupported operator gs" };
+    available = total;
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const pagesOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>("figure.page")];
+  const heldIn = (el: HTMLElement) => pagesOf(el).flatMap((f, i) => f.querySelector("img")?.getAttribute("src")?.startsWith("blob:") ? [i] : []);
+  const viewOf = (el: HTMLElement) => {
+    const frame = el.getBoundingClientRect();
+    return pagesOf(el).flatMap((f, i) => {
+      const r = f.getBoundingClientRect();
+      return r.bottom > frame.top && r.top < frame.bottom ? [i] : [];
+    });
+  };
+  const progress = (el: HTMLElement) => el.querySelector(".book-file-head")?.textContent?.includes("残りのページを描いています") === true;
+  // waits until `done`, or two seconds
+  const until = (done: () => boolean) => new Promise<void>((resolve) => {
+    const end = performance.now() + 2000;
+    const check = () => done() || performance.now() > end ? resolve() : requestAnimationFrame(check);
+    check();
+  });
+  const frames = (el: HTMLElement, count: number) => until(() => pagesOf(el).length === count);
+
+  // first pages first, then the whole PDF read as it comes into view
+  {
+    const el = direct();
+    let release!: () => void;
+    holdFull = new Promise((resolve) => { release = resolve; });
+    calls.length = 0;
+    temps.length = 0;
+    readsBeforeSwap = 0;
+    swapping = { el, count: 4 };
+    drawPdf(el, "/book/long.pdf", "/book", 72, (error) => problems.push(String(error)));
+    await frames(el, 4);
+    const atFirst = readsBeforeSwap;
+    await settle();
+    expect(calls[0]?.pages === true, "ADR 0274 I4: the first shem call did not have --pages 1-4");
+    expect(pagesOf(el).length === 4 && progress(el) && calls.length === 2,
+      "ADR 0274 I4: the first four pages were not shown before the whole PDF was drawn");
+    const estimate = estimateVisible({ width: el.clientWidth, height: el.clientHeight, zoom: 1, aspect: 1.4, count: 4 }).length;
+    expect(atFirst <= estimate, `ADR 0274 I3: ${atFirst} pages were read before the first swap, ${estimate} were in view`);
+    expect(temps.length === 1, "ADR 0274 I8: the first stage did not make its folder once");
+    readsBeforeSwap = 0;
+    swapping = { el, count: TOTAL };
+    release();
+    await frames(el, TOTAL);
+    const atFull = readsBeforeSwap;
+    swapping = null;
+    await settle();
+    holdFull = null;
+    expect(temps.length === 1 && calls[1]?.dir === calls[0]?.dir, "ADR 0274 I8: the whole PDF was not drawn into the first stage's folder");
+    expect(pagesOf(el).length === TOTAL && !progress(el), "ADR 0274 I4: the whole PDF did not replace the first pages");
+    expect(atFull <= Math.max(1, viewOf(el).length), `ADR 0274 I3: ${atFull} pages were read before the whole PDF was swapped in`);
+    const ratio = (f: HTMLElement) => { const r = f.getBoundingClientRect(); return r.width / r.height; };
+    const sizedPdf = pagesOf(el).map((f) => f.getBoundingClientRect().height);
+    expect(pagesOf(el).every((f, i) => Math.abs(ratio(f) - (LANDSCAPE.has(i) ? 1.4 : 1 / 1.4)) < 0.01),
+      "ADR 0274 I2: a frame does not have its page's ratio before its image");
+    expect(heldIn(el).length <= viewOf(el).length + 2, `ADR 0274 I1: the top of a ${TOTAL}-page PDF held ${heldIn(el).length} pages`);
+    const end = el.scrollHeight - el.clientHeight;
+    for (const y of [...Array.from({ length: Math.ceil(end / 2400) }, (_, k) => k * 2400), end]) {
+      el.scrollTop = y;
+      await settle();
+      const view = viewOf(el);
+      const shown = { first: Math.min(...view), last: Math.max(...view) };
+      for (const i of heldIn(el)) expect(gap(i, shown) < RELEASE, `ADR 0274 I1: page ${i + 1} held ${gap(i, shown)} pages from the view at ${y}`);
+      expect(pagesOf(el).every((f, i) => Math.abs(f.getBoundingClientRect().height - sizedPdf[i]) < 0.5), `ADR 0274 I2: a frame changed its size at ${y}`);
+    }
+    expect(!heldIn(el).includes(0), "ADR 0274 I1: the first page was not given back at the end");
+    closePdf(el);
+    el.remove();
+  }
+
+  // a PDF of one page: the first stage fails and the whole PDF decides
+  {
+    const el = direct();
+    total = 1;
+    calls.length = 0;
+    drawPdf(el, "/book/one.pdf", "/book", 72, (error) => problems.push(String(error)));
+    await settle();
+    await settle();
+    expect(calls.map((c) => c.pages).join(",") === "true,false" && pagesOf(el).length === 1 && !el.querySelector(".hint"),
+      "ADR 0274 I4, I5: a one-page PDF was not drawn by the second stage");
+    closePdf(el);
+    el.remove();
+  }
+
+  // the first stage fails for another reason; the whole PDF still decides
+  {
+    const el = direct();
+    total = 5;
+    firstFails = true;
+    drawPdf(el, "/book/five.pdf", "/book", 72, (error) => problems.push(String(error)));
+    await settle();
+    await settle();
+    expect(pagesOf(el).length === 5, "ADR 0274 I5: a failed first stage stopped the whole PDF");
+    firstFails = false;
+    closePdf(el);
+    el.remove();
+  }
+
+  // the whole PDF fails after its first pages were shown: as if the first stage had not run
+  {
+    const el = direct();
+    total = 12;
+    fullFails = () => true;
+    drawPdf(el, "/book/broken.pdf", "/book", 72, (error) => problems.push(String(error)));
+    await settle();
+    await settle();
+    expect(pagesOf(el).length === 0 && el.querySelector(".hint")?.textContent?.includes("shem で描けない PDF です") === true
+      && !!el.querySelector(".hint button") && !progress(el),
+      "ADR 0274 I6: a failed whole PDF kept the first pages instead of offering the PDF app");
+    closePdf(el);
+    el.remove();
+  }
+
+  // the trimmed pages fail after their first pages: the media pages come back
+  {
+    const el = direct();
+    total = 12;
+    fullFails = (box) => box === "trim";
+    drawPdf(el, "/book/untrimmed.pdf", "/book", 72, (error) => problems.push(String(error)));
+    await settle();
+    await settle();
+    const shown = pagesOf(el).length;
+    let trimmedFirst = false;
+    const watchTrim = new MutationObserver(() => {
+      if (el.querySelector('.pview[data-trimmed="true"]') && pagesOf(el).length === 4) trimmedFirst = true;
+    });
+    watchTrim.observe(el, { childList: true, subtree: true, attributes: true });
+    el.querySelector<HTMLElement>('[data-book-mode="facing"]')!.click();
+    const binding = el.querySelector<HTMLSelectElement>("[data-book-binding]")!;
+    binding.value = "left";
+    binding.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => el.querySelector(".book-status")?.textContent?.includes("仕上がり表示を取得できませんでした") === true);
+    await settle();
+    watchTrim.disconnect();
+    expect(trimmedFirst, "ADR 0274 I4: the first trimmed pages were not shown before the trimmed PDF failed");
+    expect(shown === 12 && pagesOf(el).length === 12 && !el.querySelector(".pages-facing")
+      && el.querySelector(".pview")?.getAttribute("data-trimmed") === "false"
+      && el.querySelector(".book-status")?.textContent?.includes("仕上がり表示を取得できませんでした") === true,
+      "ADR 0274 I6: a failed trimmed PDF did not bring back the media pages");
+    fullFails = () => false;
+    closePdf(el);
+    el.remove();
+  }
   result.textContent = JSON.stringify({ ok: problems.length === 0, problems });
 } catch (error) {
   result.textContent = JSON.stringify({ ok: false, error: String(error), problems });
