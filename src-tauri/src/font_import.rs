@@ -472,7 +472,7 @@ mod tests {
         fs::write(&archive, bytes).unwrap();
         assert!(matches!(
             unpack(&archive, MAX_ARCHIVE_ENTRIES, MAX_BYTES),
-            Err(error) if error == "ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
+            Err(error) if error == "ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください"
         ));
     }
 
