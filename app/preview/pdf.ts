@@ -26,13 +26,14 @@ export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, slot?:
 
 const viewers = new WeakMap<HTMLElement, { settings: ReturnType<typeof newBookSettings>; dispose: () => void }>();
 
-const pngPage = async (path: string): Promise<PageImage> => {
+/** A page drawn by shem, or nothing when its PNG header has no size. */
+const pngPage = async (path: string): Promise<PageImage | undefined> => {
   const bytes = await api.readBytes(path);
-  if (bytes.byteLength < 24) throw new Error("ページ画像の寸法を取得できません");
+  if (bytes.byteLength < 24) return undefined;
   const header = new DataView(bytes);
   const width = header.getUint32(16);
   const height = header.getUint32(20);
-  if (!width || !height) throw new Error("ページ画像の寸法を取得できません");
+  if (!width || !height) return undefined;
   return { width, height, url: URL.createObjectURL(new Blob([bytes], { type: "image/png" })) };
 };
 
@@ -72,23 +73,25 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     pane.querySelector(".hint")?.append(button);
   };
   const windowLabel = getCurrentWindow().label;
+  // Resolves false when the pages could not be drawn; the view then shows the fallback or the issue in its own words
+  // (docs/adr/0189), so a failure here carries no text.
   const paint = (box: Box, valid: () => boolean) => withLock("pdf\n" + path, async () => {
-    if (!valid()) return;
+    if (!valid()) return true;
     const result = await rasterizePdf(cwd, path, dpi, undefined, box, windowLabel);
-    if (!valid()) return;
-    if (!result.ok) throw new Error(result.log);
+    if (!valid()) return true;
+    if (!result.ok) return false;
     const fetched = await Promise.allSettled(result.pngs.map(pngPage));
-    const images = fetched.flatMap((entry) => entry.status === "fulfilled" ? [entry.value] : []);
+    const images = fetched.flatMap((entry) => entry.status === "fulfilled" && entry.value ? [entry.value] : []);
     if (!valid() || images.length !== result.pngs.length) {
       revoke(images);
-      if (valid()) throw new Error("ページ画像を読み込めませんでした");
-      return;
+      return !valid();
     }
     renderPageImages(pane, images, { settings, binding: null, trimmed: box === "trim" }, dpi);
     revoke(shown);
     shown = images;
     painted = box;
-  });
+    return true;
+  }).catch(() => false);
   const show = async () => {
     const box: Box = bookView(settings, null).trim ? "trim" : "media";
     if (box === painted) {
@@ -106,15 +109,13 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     const current = ++revision;
     const valid = () => !closed && current === revision;
     try {
-      await paint(box, valid);
-    } catch {
-      if (!valid()) return;
+      if (await paint(box, valid) || !valid()) return;
       if (box === "media") fallback();
       else {
         const status = bookView(settings, null).status;
         issue = "仕上がり表示を取得できませんでした" + (status ? "。 " + status : "");
         heading();
-        if (!painted) await paint("media", valid).catch(() => { if (valid()) fallback(); });
+        if (!painted && !(await paint("media", valid)) && valid()) fallback();
       }
     } finally {
       if (valid()) requested = undefined;

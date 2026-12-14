@@ -32,6 +32,7 @@ mod messages;
 mod models;
 mod nav;
 mod panini;
+mod pdf_open;
 mod plot_data;
 mod plot_timeline;
 mod plugin_approval;
@@ -968,11 +969,7 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
 /// Only the application windows which can own a book tab may invoke its reader.
 fn epub_window(window: &tauri::WebviewWindow) -> R<String> {
     let label = window.label();
-    if label == "main" {
-        Ok(label.to_owned())
-    } else {
-        Err("このウィンドウでは EPUB を確認できません".into())
-    }
+    epub::check_window(label).map(|()| label.to_owned())
 }
 
 #[tauri::command]
@@ -989,7 +986,7 @@ async fn epub_open(
         let snapshot = readers.open(&label, book)?;
         if app.get_webview_window(&label).is_none() {
             readers.close_window(&label);
-            return Err("EPUB のウィンドウが閉じられています".into());
+            return Err(epub::window_closed());
         }
         Ok(snapshot)
     })
@@ -1719,26 +1716,8 @@ async fn paste_text(app: AppHandle) -> R<Option<String>> {
 #[tauri::command]
 async fn open_pdf(app: AppHandle, path: String) -> R<()> {
     may(&app, &path, RD)?;
-    if !Path::new(&path).is_absolute()
-        || !Path::new(&path).is_file()
-        || !Path::new(&path)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-    {
-        return Err("PDF の絶対パスが必要です".into());
-    }
-    blocking(move || {
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg(path)
-            .status()
-            .map_err(err)?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err("PDF を開けませんでした".into())
-        }
-    })
-    .await
+    pdf_open::check(Path::new(&path))?;
+    blocking(move || pdf_open::open(Path::new(&path))).await
 }
 
 #[tauri::command]

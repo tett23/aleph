@@ -12,14 +12,14 @@ const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し"])
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
@@ -171,4 +171,10 @@ test("ADR 0189 I1: an export onto one of its own sheets says to give the destina
   const own = listed("書き出し").filter((t) => t.startsWith("保存先 <> は書き出す原稿の一つのため"));
   assert.equal(own.length, 1);
   assert.match(own[0], /ほかの名前を付けて、もう一度「選択した原稿を書き出す」を選んでください$/);
+});
+
+test("ADR 0189 I1, I2: an EPUB that cannot be opened says to open it again and puts the reason after it", () => {
+  const opened = listed("PDF と EPUB の表示").filter((t) => t.startsWith("EPUB を開けませんでした。"));
+  assert.equal(opened.length, 1);
+  assert.match(opened[0], /ファイルツリーでもう一度開いてください（<>）$/);
 });

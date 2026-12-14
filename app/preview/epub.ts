@@ -1,7 +1,7 @@
 import type { EpubAction, EpubContents, EpubSnapshot } from "../api.ts";
 import { stubEditor } from "../editor/stub.ts";
 import type { Editor } from "../editor/types.ts";
-import { withCause } from "../messages.ts";
+import { internalError, withCause } from "../messages.ts";
 
 type EpubCommands = {
   open: (path: string) => Promise<EpubSnapshot>;
@@ -17,7 +17,7 @@ export const epubLinkAction = (trusted: boolean, href: string | null): EpubActio
 
 const chapterFrame = (html: string, elementId: string | null, follow: (action: EpubAction) => void) => {
   const frame = document.createElement("iframe");
-  if (!frame.sandbox?.supports("allow-same-origin")) throw new Error("EPUB の表示領域を隔離できません");
+  if (!frame.sandbox?.supports("allow-same-origin")) throw new Error(internalError("EPUB の本文を隔離する iframe を作れません"));
   // Same origin lets the parent handle links. The child cannot run JavaScript.
   frame.setAttribute("sandbox", "allow-same-origin");
   frame.title = "EPUB の本文";
@@ -191,7 +191,7 @@ export const mountEpubReader = (
       onShown(file, loaded.sha256);
     } catch (error) {
       if (loaded) close(loaded.session);
-      if (version === generation) message.textContent = withCause("EPUB を開けませんでした。書き出したファイルを確かめてください", error);
+      if (version === generation) message.textContent = withCause("EPUB を開けませんでした。括弧の中の理由を確かめてから、ファイルツリーでもう一度開いてください", error);
     } finally {
       if (version === generation) controls();
     }
@@ -211,7 +211,7 @@ export const mountEpubReader = (
       if (version === generation) {
         fontSize.value = String(current!.fontSize);
         vertical.checked = current!.vertical;
-        message.textContent = withCause("EPUB の表示を変えられませんでした。参照先や表示設定を確かめてください", error);
+        message.textContent = withCause("EPUB の表示を変えられませんでした。括弧の中の理由を確かめてから、もう一度操作してください", error);
       }
     } finally {
       if (version === generation) {
