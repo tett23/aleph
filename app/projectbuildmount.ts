@@ -1,6 +1,6 @@
 // Building a project from Aleph (docs/adr/0058): the toolbar's button and its
 // popup, the commands, the status item, and the diagnostics for the bottom panel.
-import { api, type OutputFontCandidate, type OutputFontChoice, type OutputFontReview } from "./api.ts";
+import { api, type OutputFontChoice, type OutputFontReview } from "./api.ts";
 import { createBuildLogs, revealBuildAction } from "./buildlog.ts";
 import { withBuildDir } from "./buildlock.ts";
 import { addCommands } from "./commands.ts";
@@ -14,6 +14,7 @@ import {
   buildArgs,
   buildStatus,
   createRunner,
+  describeVersion,
   marksApply,
   MARKS,
   PROFILES,
@@ -40,9 +41,6 @@ export const buildProblems = (project: string): Problem[] => fromGolem(project, 
 const LABEL: Record<string, string> = { all: "すべて", none: "なし", japanese: "日本式", western: "西洋式" };
 const seg = <T extends string>(name: string, list: T[], on: T) =>
   `<span class="seg" data-opt="${name}">${list.map((v) => `<span data-v="${v}" class="${v === on ? "on" : ""}">${esc(LABEL[v] ?? v)}</span>`).join("")}</span>`;
-
-const describeVersion = (font: OutputFontCandidate) =>
-  [font.family, font.style, font.version, font.source, font.license_kind].filter(Boolean).join(" · ");
 
 const permissionActions = (rows: OutputFontReview[], project: string, args: string[]) =>
   rows.flatMap((row) => row.uses.flatMap((use) => {

@@ -751,3 +751,99 @@ fn adr0179_i4_an_explicit_edition_search_is_still_available_with_portable_permis
     assert!(searched);
     assert_eq!(review[0].selected.as_deref(), Some(FONT_ID));
 }
+
+fn adr0275_rows(f: &Fixture) -> serde_json::Value {
+    json!([
+        { "id": "local:null", "family": "Example", "style": "Regular", "source": null, "face": 0,
+          "sha256": f.digest, "available": true, "license_kind": null, "licenses": [] },
+        { "id": "local:missing", "family": "Example", "style": "Regular", "face": 0,
+          "sha256": f.digest, "available": true, "license_kind": null, "licenses": [] },
+        { "id": "local:unavailable", "family": "Example", "style": "Regular", "source": null, "face": 0,
+          "sha256": f.digest, "available": false, "license_kind": null, "licenses": [] },
+        { "id": "local:other", "family": "Example", "style": "Regular", "source": null, "face": 0,
+          "sha256": "replacement", "available": true, "license_kind": null, "licenses": [] }
+    ])
+}
+
+fn adr0275_ktav(
+    f: &Fixture,
+    rows: serde_json::Value,
+) -> impl FnMut(&[String]) -> Result<serde_json::Value, String> + '_ {
+    move |args: &[String]| match args[0].as_str() {
+        "search" => Ok(rows.clone()),
+        "license" if args[1] == "permission" => Ok(json!([])),
+        "license" => Ok(f.report(
+            "pdf",
+            "embedded",
+            "none",
+            json!({"status": "enabled"}),
+            vec![],
+        )),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn adr0275_i1_a_candidate_without_a_source_is_listed() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
+    let args = ["build", "--target", "pdf"].map(str::to_owned);
+
+    let empty = super::review(&f.golem, &f.root, &args, true, adr0275_ktav(&f, json!([]))).unwrap();
+    assert!(empty[0].candidates.is_empty());
+
+    let review = super::review(
+        &f.golem,
+        &f.root,
+        &args,
+        true,
+        adr0275_ktav(&f, adr0275_rows(&f)),
+    )
+    .unwrap();
+    let ids: Vec<_> = review[0]
+        .candidates
+        .iter()
+        .map(|candidate| candidate.id.as_str())
+        .collect();
+    assert_eq!(ids, ["local:null", "local:missing"]);
+}
+
+#[test]
+fn adr0275_i2_a_candidate_without_a_source_can_be_remembered() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    let record = f.root.join(".aleph/font-approvals.json");
+    fs::remove_file(&record).unwrap();
+    let args = ["build", "--target", "pdf"].map(str::to_owned);
+    let choice = super::Choice {
+        path: FONT.into(),
+        face: 0,
+        sha256: f.digest.clone(),
+        id: "local:null".into(),
+    };
+    let lookup = |id: &str| {
+        Ok(adr0275_rows(&f)
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|candidate| candidate["id"] == id)
+            .unwrap()
+            .clone())
+    };
+    super::remember(&f.golem, &f.root, &args, vec![choice], lookup).unwrap();
+    assert_eq!(
+        super::review(&f.golem, &f.root, &args, false, adr0275_ktav(&f, json!([]))).unwrap()[0]
+            .selected
+            .as_deref(),
+        Some("local:null")
+    );
+}

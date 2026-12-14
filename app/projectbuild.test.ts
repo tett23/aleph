@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildArgs, buildStatus, createRunner, DEFAULT_OPTIONS, readBuildOptions, readBuildResult } from "./projectbuild.ts";
+import { buildArgs, buildStatus, createRunner, DEFAULT_OPTIONS, describeVersion, readBuildOptions, readBuildResult } from "./projectbuild.ts";
 
 // docs/adr/0058: building a project from Aleph
 
@@ -68,4 +68,13 @@ test("the runner: one build at a time per project; asks meanwhile make one more 
 
 test("ADR 0069 I1: an unsuccessful exit with valid diagnostics cannot reveal a successful build", () => {
   assert.equal(readBuildResult(1, "[]", "").failed, true);
+});
+
+test("ADR 0275 I3: 配布元の無い候補の説明に「配布元: 記録なし」を出す", () => {
+  const font = { id: "x", family: "Example", style: "Regular", version: "1.0", license_kind: "OFL", licenses: [] };
+  const withSource = describeVersion({ ...font, source: "system" });
+  assert.equal(withSource, "Example · Regular · 1.0 · system · OFL");
+  assert.ok(!withSource.includes("配布元: 記録なし"));
+  const local = describeVersion({ ...font, version: null, license_kind: null, source: null });
+  assert.equal(local, "Example · Regular · 配布元: 記録なし");
 });

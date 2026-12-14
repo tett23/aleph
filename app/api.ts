@@ -57,7 +57,7 @@ export type SearchArgs = { roots: string[]; pattern: string; regex: boolean; cas
 
 export type OutputFontChoice = { path: string; face: number; sha256: string; id: string };
 export type OutputFontCandidate = {
-  id: string; family: string; style: string; source: string; version: string | null;
+  id: string; family: string; style: string; source: string | null; version: string | null;
   license_kind: string | null; licenses: { path: string; sha256: string }[];
 };
 export type OutputFontPermission = {

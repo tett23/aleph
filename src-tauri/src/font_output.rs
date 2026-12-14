@@ -75,7 +75,7 @@ pub(crate) struct Candidate {
     available: bool,
     family: String,
     style: String,
-    source: String,
+    source: Option<String>,
     version: Option<String>,
     license_kind: Option<String>,
     #[serde(default)]
