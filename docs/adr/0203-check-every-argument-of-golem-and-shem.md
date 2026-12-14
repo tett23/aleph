@@ -1,6 +1,6 @@
 # ADR 0203: golem と shem に渡す引数を、Aleph が使う形だけに限る
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"shem render の引数","by":["docs/adr/0274-draw-direct-pdfs-first-pages-first-and-read-them-in-view.md"],"kind":"supplement"}]
 
 ## 文脈
 

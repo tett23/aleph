@@ -1,6 +1,6 @@
 # ADR 0274: 直接開いた PDF を先頭のページから描き、見える範囲だけを読む
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
