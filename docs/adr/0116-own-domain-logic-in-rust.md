@@ -1,6 +1,6 @@
 # ADR 0116: 変換とドメインロジックを Rust に集約する
 
-Status: superseded-pending [{"part":"移行中に保つ振る舞い の CSV と TSV","by":["docs/adr/0264-share-the-rust-delimited-text-codec-in-the-webview.md"],"kind":"supplement"}]
+Status: superseded-pending [{"part":"移行中に保つ振る舞い の CSV と TSV","by":["docs/adr/0264-share-the-rust-delimited-text-codec-in-the-webview.md"],"kind":"supplement"},{"part":"移行中に保つ振る舞い のプロットのデータ","by":["docs/adr/0280-run-plot-data-rules-in-the-webview-rust-core.md"],"kind":"supplement"}]
 
 ## 文脈
 
