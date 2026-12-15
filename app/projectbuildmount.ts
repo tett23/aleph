@@ -10,6 +10,8 @@ import { permissionForm, purposeLabel } from "./fontpermission.ts";
 import { h } from "./icons.ts";
 import { basename } from "./path.ts";
 import { fromGolem, type Problem } from "./problems.ts";
+import type { Diagnostic } from "./diag/parse.ts";
+import { withFirstAt } from "./frame-overflow.ts";
 import {
   buildArgs,
   buildStatus,
@@ -34,6 +36,12 @@ import { reloadTree } from "./ui/tree.ts";
 const KEY = "buildOptions";
 const results = new Map<string, BuildResult>();
 export const buildLogs = createBuildLogs();
+
+/** G07139 with the line and character of its first unplaced character, read from the source the build used (docs/adr/0239). */
+const locateOverflows = (project: string, items: Diagnostic[]): Promise<Diagnostic[]> =>
+  Promise.all(items.map(async (d) => d.overflow?.first && d.span
+    ? { ...d, overflow: withFirstAt(await api.readText(`${project}/${d.span.file}`).catch(() => ""), d.overflow) }
+    : d));
 
 /** The last build's diagnostics of a project, for the bottom panel. */
 export const buildProblems = (project: string): Problem[] => fromGolem(project, "build", results.get(project)?.items ?? []);
@@ -140,7 +148,8 @@ export const mountProjectBuild = (ctx: Ctx) => {
     const pending = buildLogs.run(project, args, () => withBuildDir(project, () => golem(ctx, project, args)));
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
-    const r: BuildResult = { ...readBuildResult(o.code, o.stderr, o.stdout), seconds: (performance.now() - started) / 1000 };
+    const read = readBuildResult(o.code, o.stderr, o.stdout);
+    const r: BuildResult = { ...read, items: await locateOverflows(project, read.items), seconds: (performance.now() - started) / 1000 };
     results.set(project, r);
     // the outputs show in the tree's build/ (docs/adr/0077)
     await reloadTree(ctx);

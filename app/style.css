@@ -1190,6 +1190,11 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .gutter-band { position: absolute; inset-block: 0; pointer-events: none; background: #f6a13c38; }
 .gutter-band[data-edge="left"] { left: 0; border-right: 1px solid #bc5900; }
 .gutter-band[data-edge="right"] { right: 0; border-left: 1px solid #bc5900; }
+/* the frames of an overflowing chain, numbered in order; the last has the overflow mark (docs/adr/0239) */
+.frame-mark { position: absolute; box-sizing: border-box; pointer-events: none; border: 1.5px dashed #1f6fd1; background: #1f6fd114; }
+.frame-mark b { position: absolute; left: 0; top: 0; transform: translateY(-100%); padding: 0 3px; font: 600 10px/1.4 system-ui, sans-serif; color: #fff; background: #1f6fd1; white-space: nowrap; }
+.frame-mark.overflow { border: 2px solid #c62828; background: #c6282818; }
+.frame-mark.overflow b { background: #c62828; }
 .book-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .book-controls button, .book-controls select, .book-controls input {
   background: var(--bg);

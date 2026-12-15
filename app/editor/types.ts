@@ -110,6 +110,8 @@ export type Editor = {
   /** The selection, and a replacement of it that applies only while the text and the selection stay as they were (docs/adr/0192). */
   selection?: () => EditorSelection | null;
   goto: (line: number, col?: number, focus?: boolean) => void;
+  /** Selects a range of UTF-16 offsets and shows it (docs/adr/0239). */
+  select?: (from: number, to: number) => void;
   focus: () => void;
   setWidth: (chars: number) => void;
   setInvisibles: (on: boolean) => void;

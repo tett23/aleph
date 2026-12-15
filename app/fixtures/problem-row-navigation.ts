@@ -77,6 +77,9 @@ try {
         { code: "G01234", severity: "warning", message: "Only a line", span: { file: "one.gm", line: 2 } },
         { code: "", severity: "warning", message: "Only a file", span: { file: "two.gm" } },
         { code: "", severity: "warning", message: "No file" },
+        // Golem root ADR 0674's facts, as Golem main writes them
+        { code: "G07139", severity: "warning", message: "Overflow", span: { file: "one.gm", start: 0, end: 13, line: 1, column: 1 },
+          facts: { origin: "lead", frames: ["lead", "end"], pages: [1, 2], rects: [0, 0, 65536, 65536, 0, 0, 65536, 65536], remaining: 2, first: [4, 5], last: [5, 6] } },
       ]) };
   mountBottomPanel(ctx);
   await runDiag(ctx, project, "lint");
@@ -150,6 +153,20 @@ try {
   await waitOutClick();
   check("ADR 0239 I3: the diagnostic with just a file opens and focuses it without an explicit position",
     calls.length === 4 && focusedEditor === second && JSON.stringify(calls.at(-1)) === JSON.stringify({ path: second }));
+
+  const overflowRow = () => clicked("Overflow").closest<HTMLElement>(".pr")!;
+  const frames = overflowRow().querySelector<HTMLButtonElement>("[data-overflow-frames]")!;
+  check("ADR 0239 I5: the overflow row names its frames in order, their pages and what is left",
+    overflowRow().querySelector(".overflow-chain")?.textContent?.startsWith("lead（1 ページ）→end（2 ページ）、残り 2 書記素") === true
+    && frames?.type === "button");
+  mouseClick(frames);
+  await waitOutClick();
+  check("ADR 0239 I5: showing the frames turns to the page preview and never opens the row's place",
+    calls.length === 4 && store.get().previewMode === "pages");
+  mouseClick(overflowRow().querySelector<HTMLButtonElement>("[data-overflow-rest]")!);
+  await waitOutClick();
+  check("ADR 0239 I5: opening the rest selects the first unplaced character, once and without the row's navigation",
+    calls.length === 5 && JSON.stringify(calls.at(-1)) === JSON.stringify({ path: first, at: { line: 2, col: 0, select: { from: 4, to: 5 } } }));
   report({ ok: true, cases, hitBox, nativeKeys: !!probe.webkit?.messageHandlers.key });
 } catch (error) {
   report({ ok: false, error: String(error), cases, hitBox });

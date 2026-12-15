@@ -135,6 +135,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let deferredFocus = false;
   let invisibles = ctx.config.showInvisibles;
   let pendingCaret: number | undefined;
+  let pendingSelection: { anchor: number; head: number } | undefined;
   let timer = 0;
   // the text's version, one more at each change (docs/adr/0236)
   let revision = 0;
@@ -752,6 +753,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       else pendingCaret = offset;
       if (focus) editor.focus();
     },
+    select(from, to) {
+      // the first unplaced character of an overflowing frame (docs/adr/0239)
+      if (mounted) mounted.select(from, to);
+      else { pendingCaret = from; pendingSelection = { anchor: from, head: to }; }
+      editor.focus();
+    },
     focus() { deferredFocus = true; mounted?.focus(); },
     setWidth(chars) { width = chars; mounted?.setTypography(typography()); },
     setInvisibles: (on) => { invisibles = on; mounted?.setInvisibles(on); },
@@ -894,6 +901,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);
+    if (pendingSelection) mounted.select(pendingSelection.anchor, pendingSelection.head);
+    pendingSelection = undefined;
     pendingCaret = undefined;
     if (deferredFocus) mounted.focus();
     root.dataset.canvasReady = "true";

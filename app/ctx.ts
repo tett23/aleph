@@ -89,8 +89,8 @@ export type LibraryFontRequest = { origin: string; path: string; language: strin
 
 export type OpenOpts = { newTab?: boolean; otherPane?: boolean };
 
-/** Where to put the caret after opening (1-based line, 0-based column). */
-export type At = { line: number; col?: number; columnUnits?: "codePoint" };
+/** Where to put the caret after opening (1-based line, 0-based column); with select, the UTF-16 range to select there (docs/adr/0239). */
+export type At = { line: number; col?: number; columnUnits?: "codePoint"; select?: { from: number; to: number } };
 
 export type Ctx = {
   store: Store;
