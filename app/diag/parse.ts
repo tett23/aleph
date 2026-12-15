@@ -1,6 +1,7 @@
 // golem check, lint and preflight with --format json (docs/adr/0015): the
 // diagnostics array they write to standard error, its order, and the status
 // bar's colour.
+import { overflowOf, type Overflow } from "../frame-overflow.ts";
 
 export type Severity = "error" | "warning" | "notice" | "info";
 export type Diagnostic = {
@@ -11,6 +12,8 @@ export type Diagnostic = {
   fileLocation?: { file: string; line?: number };
   related?: { message?: string; span?: { file: string; line: number; column: number } }[];
   facts?: Record<string, string>;
+  /** G07139's frames, read from its facts apart from the strings above (docs/adr/0239). */
+  overflow?: Overflow;
 };
 
 /** The items, or the output itself (raw) when it is not a JSON array. */
@@ -53,6 +56,7 @@ const diagnosticOf = (v: unknown): Diagnostic | null => {
   const facts = isObject(v.facts)
     ? Object.fromEntries(Object.entries(v.facts).filter((e): e is [string, string] => typeof e[1] === "string"))
     : undefined;
+  const overflow = overflowOf(String(v.code), v.facts);
   return {
     code: typeof v.code === "string" ? v.code : String(v.code),
     severity: SEVERITIES.includes(v.severity as Severity) ? (v.severity as Severity) : "info",
@@ -61,6 +65,7 @@ const diagnosticOf = (v: unknown): Diagnostic | null => {
     ...(fileLocation ? { fileLocation } : {}),
     ...(related ? { related } : {}),
     ...(facts ? { facts } : {}),
+    ...(overflow ? { overflow } : {}),
   };
 };
 

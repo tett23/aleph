@@ -16,6 +16,8 @@ import { esc } from "./esc.ts";
 import { markdownHtml } from "./md.ts";
 import { explainer, keptOpen, problemKey, problemRows, toggleOpen, type ProblemRow } from "./problem-explain.ts";
 import { openProblem, problemClickDelay, problemLocation } from "./problem-navigation.ts";
+import { overflowSummary, problemActions, restLocation } from "./frame-overflow.ts";
+import { setFrameFocus } from "./preview/frame-marks.ts";
 import { icon } from "./icons.ts";
 import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
@@ -73,13 +75,41 @@ const toggleHtml = (r: ProblemRow) => {
   return `<button type="button" class="ptoggle" data-toggle="${esc(r.key)}" aria-expanded="${expanded}" aria-label="${label}" title="${label}"><span aria-hidden="true">${expanded ? "▾" : "▸"}</span></button>`;
 };
 
+/** "Show the following frames": the page preview marks this chain from its own typesetting (docs/adr/0239 I5). */
+const showFrames = (ctx: Ctx, problem: Problem) => {
+  const project = focused(ctx.store.get())?.project;
+  if (!project || !problem.overflow || !problem.file?.startsWith(project + "/")) return;
+  setFrameFocus(project, { file: problem.file.slice(project.length + 1), origin: problem.overflow.origin });
+  ctx.store.dispatch({ type: "showPreview", mode: "pages" });
+  ctx.refresh(["previewTab"]);
+};
+
+/** "Open the rest": the first unplaced character selected, read from the source as it is on disk. */
+const openRest = async (ctx: Ctx, problem: Problem) => {
+  if (!problem.file || !problem.overflow) return;
+  const at = restLocation(await api.readText(problem.file).catch(() => ""), problem.overflow);
+  if (!at) return ctx.toast("残りの文字が今の原稿にありません。組みなおしてください");
+  await openProblem(ctx, { file: problem.file, at });
+};
+
+/** G07139's chain, what is left and its buttons; only when its facts are all there (docs/adr/0239, docs/adr/0262 I2). */
+const overflowHtml = (x: Problem) => {
+  const o = x.overflow;
+  const actions = problemActions(x);
+  if (!o || !actions.frames) return "";
+  const at = o.firstAt ? `、未配置の先頭は ${o.firstAt.line} 行 ${o.firstAt.char} 字目` : "";
+  return `<small class="overflow-chain">${esc(overflowSummary(o) + at)}</small><button type="button" class="btn small" data-overflow-frames>続きの枠を確認</button>${
+    actions.rest ? `<button type="button" class="btn small" data-overflow-rest>残りを開く</button>` : ""
+  }`;
+};
+
 const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null) => {
   const x = r.problem;
   const location = problemLocation(x);
   const open = location?.at ? "診断の位置へ移動" : "診断のファイルを開く";
   return `<div class="pr sev-${x.severity}" data-g="${g}" data-i="${i}" title="${problemSeverityLabel[x.severity]}">${toggleHtml(r)}${icon(SEV[x.severity], 13)}<span class="msg">${esc(x.message)}</span><small>${esc(
     [x.source, x.code].filter(Boolean).join(" "),
-  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
+  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${overflowHtml(x)}${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
     r.explain ? `<div class="pexp" data-explain>${explanation ?? `<div class="pexp-loading">${LOADING}</div>`}</div>` : ""
   }`;
 };
@@ -276,6 +306,11 @@ export const mountBottomPanel = (ctx: Ctx) => {
       const row = rowAt(t);
       if (!row || e.button !== 0) return;
       const problem = shownGroups[Number(row.dataset.g)]?.items[Number(row.dataset.i)];
+      // the frame buttons do their own work and never the row's (docs/adr/0239)
+      if (problem && t.closest("[data-overflow-frames], [data-overflow-rest]")) {
+        cancelSingleClick?.();
+        return void (t.closest("[data-overflow-frames]") ? showFrames(ctx, problem) : openRest(ctx, problem));
+      }
       const location = problem && problemLocation(problem);
       if (!location) return;
       if (t.closest("[data-problem-open]")) {

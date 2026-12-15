@@ -1,6 +1,7 @@
 // The problems tab of the bottom panel (docs/adr/0055): the editors' diagnostics and golem's
 // check, lint and preflight, grouped by file under the editor.
 import type { Diagnostic } from "./diag/parse.ts";
+import type { Overflow } from "./frame-overflow.ts";
 import { rel } from "./path.ts";
 
 /** One diagnostic, from any source; the line and column are 1-based, null when it has no place. */
@@ -13,6 +14,8 @@ export type Problem = {
   message: string;
   source: string;
   code: string;
+  /** G07139's frames, for the row's frame buttons (docs/adr/0239). */
+  overflow?: Overflow;
 };
 
 export type Group = { file: string | null; label: string; items: Problem[] };
@@ -32,6 +35,7 @@ export const fromGolem = (project: string, source: string, items: Diagnostic[]):
       message: d.message,
       source,
       code: d.code,
+      ...(d.overflow ? { overflow: d.overflow } : {}),
     };
   });
 

@@ -52,6 +52,8 @@ import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { createProjectInputWatch, previewInput, type InputChange, type InputContent } from "./project-inputs.ts";
 import { mountIsolatedError } from "./error-frame.ts";
 import { withCause } from "../messages.ts";
+import { frameMarks, type GenerationOverflow } from "../frame-overflow.ts";
+import { applyFrameMarks, frameFocus, readPagesBuild } from "./frame-marks.ts";
 
 // ---- builds ----
 
@@ -65,6 +67,8 @@ export type Pages = Rasterized & {
   binding: ReturnType<typeof pdfPreviewInput>["binding"];
   trim: PageSize;
   trimmed?: Rasterized;
+  /** The G07139 with frames of the typesetting that made this PDF (docs/adr/0239). */
+  overflows?: GenerationOverflow[];
 };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
@@ -215,6 +219,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       let height = prior?.pages.height ?? pageHeightInches("");
       let binding = prior?.pages.binding ?? null;
       let trimSize = prior?.pages.trim ?? { inches, height };
+      let overflows = prior?.pages.overflows ?? [];
       if (prior && (pdf || (onlyChanged && !inputs.changed()))) {
         target.paths = prior.target.paths;
         target.vertical = prior.target.vertical;
@@ -238,8 +243,11 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         trimSize = metadata.trim;
         notify({});
         snapshot = inputs.snapshot();
-        const o = await golem(ctx, project, ["build", "--target", "pdf"]);
-        if (o.code !== 0) throw new Error(out(o) || "golem build に失敗しました");
+        // the diagnostics come with the PDF, so its overflowing frames are of this very typesetting (docs/adr/0239)
+        const o = await golem(ctx, project, ["build", "--target", "pdf", "--format", "json"]);
+        const built = readPagesBuild(o.code, o.stderr, o.stdout);
+        if (built.error !== null) throw new Error(built.error);
+        overflows = built.overflows;
         if (!current()) return;
         const [afterManifest, afterStyle] = await readSettings();
         if (afterManifest !== manifest || afterStyle !== style) throw new Error("組版中にマニフェストかスタイルが変わりました");
@@ -260,7 +268,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       if (!current()) return;
       const matching = trimmed && trimmed.pngs.length !== result.pngs.length
         ? { ...trimmed, ok: false, pngs: [] } : trimmed;
-      const rendered = { ...result, inches, height, binding, trim: trimSize, trimmed: matching };
+      const rendered = { ...result, inches, height, binding, trim: trimSize, trimmed: matching, overflows };
       lastGoodPages.set(project, { pages: rendered, slot, target: { ...target } });
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
@@ -483,12 +491,28 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const isTrimmed = view.trim && !!data?.trimmed?.ok;
   const size = isTrimmed ? data!.trim : data;
   if (data) layoutBookPages(body, { settings: tab.book, binding }, data.trim.inches);
+  // the focused chain's frames, from this typesetting's own G07139 (docs/adr/0239 I5)
+  const stamp = `${notice.generation}/${isTrimmed}`;
+  const marks = () => data
+    ? frameMarks(data.overflows ?? [], frameFocus(project), { media: { inches: data.inches, height: data.height }, trim: data.trim, trimmed: isTrimmed })
+    : [];
   updateTab(tab, target, JSON.stringify([notice.generation, notice.error, !!data, isTrimmed]), notice.error || data ? async () => {
     if (notice.error) throw new Error(notice.error);
-    return preparePages(body, isTrimmed ? data!.trimmed!.pngs : data!.pngs, () => zoom, size!, {
+    const prepared = await preparePages(body, isTrimmed ? data!.trimmed!.pngs : data!.pngs, () => zoom, size!, {
       settings: tab.book, binding, trimmed: isTrimmed,
     });
+    return {
+      ...prepared,
+      mount: () => {
+        const mounted = prepared.mount();
+        const root = body.querySelector<HTMLElement>(".pview.pages");
+        if (root) root.dataset.generation = stamp;
+        applyFrameMarks(body, stamp, marks());
+        return mounted;
+      },
+    };
   } : undefined, head);
+  applyFrameMarks(body, stamp, marks());
   if (!body.firstElementChild) renderHint(body, "組んでいます…");
 };
 
