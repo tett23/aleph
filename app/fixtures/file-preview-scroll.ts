@@ -46,7 +46,7 @@ const tauri = { transformCallback: () => 1, invoke: async () => 1 };
 if (!("__TAURI_INTERNALS__" in window)) Object.defineProperty(window, "__TAURI_INTERNALS__", { value: tauri });
 const store = createStore();
 const ctx = {
-  store, view: {}, config: { dpi: 72 }, kindViews: {}, settings: [], commands: [],
+  store, view: {}, config: { dpi: 72 }, kindViews: {}, settings: [], commands: [], editorPlugins: [],
   editors: new Map(), titles: new Map(), refresh: () => {},
 } as unknown as Ctx;
 const checks: { file: string; top: number; client: number; content: number; overflow: string }[] = [];

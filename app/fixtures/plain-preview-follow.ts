@@ -97,7 +97,7 @@ const checkWindow = async () => {
     throw Error("The separate window must read and decode only the image inside its workspace");
   expectPosition("ADR 0238 I1: Markdown in a separate window starts at the top", frame.scrollTop, 0);
   const store = createStore();
-  mountPreview({ store, view: {}, kindViews: {}, settings: [] } as unknown as Ctx);
+  mountPreview({ store, view: {}, kindViews: {}, settings: [], commands: [], editorPlugins: [] } as unknown as Ctx);
   const sendContent = () => new Promise<PlainNotice>((resolve) => {
     sent = (notice) => { if (notice.markdownHtml !== undefined) resolve(notice); };
   });
