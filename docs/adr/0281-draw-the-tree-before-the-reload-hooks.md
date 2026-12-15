@@ -1,6 +1,6 @@
 # ADR 0281: ツリーの一段めを、読み込みの後の処理を待たずに描く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
