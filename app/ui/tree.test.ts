@@ -245,7 +245,8 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     assert.equal(fakeDocument.body.children.some((child) => child.innerHTML.includes('class="dim"')), false);
 
     await t.test("ADR 0265 I1: both ordinary rename commands stop before any write without a complete plan", async () => {
-      const { notifications } = await server.ssrLoadModule("/app/ui/notices.ts");
+      const messages: string[] = [];
+      (ctx as unknown as { notify: (notice: { message: string }) => void }).notify = (notice) => { messages.push(notice.message); };
       const writes: string[] = [];
       ctx.save = async () => { writes.push("save"); return new Set<string>(); };
       ctx.beforeRename.push(() => { writes.push("beforeRename"); });
@@ -263,7 +264,8 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
       await new Promise((resolve) => setTimeout(resolve, 0));
       assert.deepEqual(renamed, []);
       assert.deepEqual(writes, []);
-      assert.ok(notifications().history().some((notice: { message: string }) => notice.message.includes("すべての参照")));
+      // the bundled Golem, or none, announces no contract 2: both commands end with the same notice
+      assert.equal(messages.filter((message) => message.includes("すべての参照")).length, 2, messages.join("\n"));
     });
 
     await t.test("ADR 0199 I5: a folder's and a project's rows show the writer's section", () => {

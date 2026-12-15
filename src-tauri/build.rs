@@ -112,6 +112,7 @@ const COMMANDS: &[&str] = &[
     "tree_move_read",
     "tree_move_apply",
     "tree_move_write",
+    "tree_move_recover",
     "copy_file",
     "initialize_workspace_project",
     "copy_dropped",

@@ -1325,7 +1325,24 @@ async fn tree_move_apply(app: AppHandle, plan: tree_move::Plan) -> R<tree_move::
         for write in &plan.writes {
             may(&app, &write.path.to_string_lossy(), WR)?;
         }
-        tree_move::apply(&plan, &editing_roots(&app))
+        tree_move::apply(&plan, &editing_roots(&app), Some(&tree_move_records(&app)?))
+    })
+    .await
+}
+
+/// Where the records of unfinished moves and renames stay until they are complete (docs/adr/0265).
+fn tree_move_records(app: &AppHandle) -> R<PathBuf> {
+    Ok(config_dir(app)?.join("rename-recovery"))
+}
+
+/// Puts back a move or rename of the workspace that a terminated process left unfinished; true when one
+/// was put back (docs/adr/0265 I2).
+#[tauri::command]
+async fn tree_move_recover(app: AppHandle, workspace: PathBuf) -> R<bool> {
+    blocking(move || {
+        tree_move_root(&app, &workspace)?;
+        may(&app, &workspace.to_string_lossy(), WR)?;
+        tree_move::recover_held(&tree_move_records(&app)?, &workspace)
     })
     .await
 }
@@ -1339,7 +1356,7 @@ async fn tree_move_write(app: AppHandle, plan: tree_move::WritePlan) -> R<tree_m
         for write in &plan.writes {
             may(&app, &write.path.to_string_lossy(), WR)?;
         }
-        tree_move::apply_writes(&plan, &editing_roots(&app))
+        tree_move::apply_writes(&plan, &editing_roots(&app), Some(&tree_move_records(&app)?))
     })
     .await
 }
@@ -3581,6 +3598,7 @@ pub fn run_app() {
             tree_move_read,
             tree_move_apply,
             tree_move_write,
+            tree_move_recover,
             copy_file,
             initialize_workspace_project,
             copy_dropped,

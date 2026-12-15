@@ -10,7 +10,7 @@ const deferred = <T>() => {
 };
 
 type Handler = (event: { payload: string }) => void;
-const bridge = (t: TestContext) => {
+const bridge = (t: TestContext, capabilities: (params: Record<string, unknown>) => object = () => ({})) => {
   const listeners = new Map<number, { event: string; handle: Handler }>();
   const late = new Map<string, Handler>();
   const calls: { command: string; id?: string }[] = [];
@@ -40,7 +40,7 @@ const bridge = (t: TestContext) => {
         if (command === "lsp_send") {
           const request = JSON.parse(args.message!);
           if (request.method === "initialize") {
-            late.get("lsp-" + args.id)?.({ payload: JSON.stringify({ id: request.id, result: { capabilities: {} } }) });
+            late.get("lsp-" + args.id)?.({ payload: JSON.stringify({ id: request.id, result: { capabilities: capabilities(request.params) } }) });
           }
         }
       },
@@ -107,4 +107,22 @@ test("ADR 0177 I2, I3: a replacement waits for old startup and stop, while stale
   assert.equal(startsBeforeStop, 1);
   assert.equal(events, 0);
   assert.equal(ipc.listeners.size, 0);
+});
+
+test("ADR 0265 I1: a rename client asks for contract 2 and accepts only a server that announces 2", async t => {
+  const asked: unknown[] = [];
+  bridge(t, (params) => {
+    const golem = (params.initializationOptions as { golem?: { fileMove?: { version: number } } } | undefined)?.golem;
+    asked.push(golem?.fileMove?.version);
+    // a server of contract 1 announces 1 whatever the client asks for
+    return { experimental: { golem: { planFileMove: asked.length === 1 ? 2 : 1 } } };
+  });
+  const complete = startClient("/w", handlers, undefined, "/w", 2);
+  assert.equal(await complete.ready, true);
+  assert.equal(complete.supportsFileMove(), true);
+  const older = startClient("/w", handlers, undefined, "/w", 2);
+  assert.equal(await older.ready, true);
+  assert.equal(older.supportsFileMove(), false);
+  assert.deepEqual(asked, [2, 2]);
+  await Promise.all([complete.stop(), older.stop()]);
 });

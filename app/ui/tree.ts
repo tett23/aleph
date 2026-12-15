@@ -24,7 +24,8 @@ import { ask, choiceDialog, toast, type MenuItem } from "./dom.ts";
 import { keepScroll } from "./scroll.ts";
 import { item, toggle } from "./settings.ts";
 import { revealItems } from "../reveal.ts";
-import { canRenameTreeItem } from "../tree-rename.ts";
+import { canRenameTreeItem, renameTarget } from "../tree-rename.ts";
+import { renameTreeItemOnDisk } from "../tree-move-flow.ts";
 import { titleOrder, treeLoader } from "../tree-load.ts";
 import { createdPath, SHEET_KINDS } from "../tree-create.ts";
 import { moveProject, orderProjectEntries, projectNeighbors } from "../project-order.ts";
@@ -285,11 +286,14 @@ const targetDir = (ctx: Ctx) => {
   return d ? dirname(d.path) : ctx.store.get().workspace;
 };
 
-/** Both rename entry points apply the same admission rule (ADR 0265). */
-const renameTreeItem = (ctx: Ctx, from: string) => {
+/** Both rename entry points ask for the new name and rename with every reference of the workspace (ADR 0071, ADR 0265). */
+const renameTreeItem = async (ctx: Ctx, from: string) => {
   if (!canRenameTreeItem(from, editingWorkspaces(ctx.store.get()), ctx.projects)) return;
-  // Aleph has no verified contract for a complete workspace reference plan yet.
-  notifyError(`${basename(from)} の名前を変えられませんでした。改名には、ワークスペース内のすべての参照を更新できる計画が必要です`);
+  const name = await ask("名前を変える", basename(from));
+  if (name === null) return;
+  const to = renameTarget(from, name);
+  if (!to) return;
+  await renameTreeItemOnDisk(ctx, from, to, reloadTree);
 };
 
 /** Creates exactly one child of the row that opened the menu. */

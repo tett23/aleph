@@ -28,6 +28,9 @@ pub struct Plan {
     pub workspace: PathBuf,
     pub from: PathBuf,
     pub to: PathBuf,
+    /// A rename in the same folder (docs/adr/0071) instead of a move into another folder (docs/adr/0100).
+    #[serde(default)]
+    pub rename: bool,
     pub documents: Vec<Document>,
     pub directories: Vec<Directory>,
     pub writes: Vec<DiskWrite>,
@@ -60,7 +63,7 @@ pub struct DirectoryEntry {
     pub kind: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct DiskWrite {
     pub path: PathBuf,
     pub before: Option<String>,
@@ -219,7 +222,15 @@ fn validate(plan: &Plan, registered: &[PathBuf]) -> Result<()> {
     {
         return Err(at(workspace, "通常のフォルダではありません"));
     }
-    if from == workspace
+    if plan.rename {
+        if from == workspace
+            || from.parent() != Some(to_parent)
+            || to.file_name().is_none()
+            || from.file_name() == to.file_name()
+        {
+            return Err(at(to, "同じフォルダの中で別の名前を付けてください"));
+        }
+    } else if from == workspace
         || from.file_name() != to.file_name()
         || from.parent() == Some(to_parent)
         || to.starts_with(from)
@@ -237,14 +248,22 @@ fn validate(plan: &Plan, registered: &[PathBuf]) -> Result<()> {
         Err(e) => return Err(at(to, e)),
     }
     let projects = inventory(workspace)?.projects;
-    if owner(from, &projects).is_some_and(|root| from.parent() == Some(root))
-        && from.file_name().is_some_and(|n| {
-            ["manifest.toml", "style.toml", "plot.csv"]
-                .iter()
-                .any(|p| n == *p)
-        })
-    {
+    let setting = |path: &Path| {
+        owner(path, &projects).is_some_and(|root| path.parent() == Some(root))
+            && path.file_name().is_some_and(|n| {
+                ["manifest.toml", "style.toml", "plot.csv"]
+                    .iter()
+                    .any(|p| n == *p)
+            })
+    };
+    if setting(from) {
         return Err(at(from, "プロジェクト直下の設定ファイルは移動できません"));
+    }
+    if plan.rename && setting(to) {
+        return Err(at(
+            to,
+            "プロジェクト直下の設定ファイルの名前には変えられません",
+        ));
     }
     if owner(to_parent, &projects).is_some() && projects.iter().any(|p| p.starts_with(from)) {
         return Err(at(to, "プロジェクトを入れ子にできません"));
@@ -513,6 +532,7 @@ fn check_after_relocation(plan: &Plan, identity: &fs::Metadata, dirs: &[PathBuf]
 fn stages(
     plan: &Plan,
     registered: &[PathBuf],
+    records: Option<&Path>,
     mut before_write: impl FnMut(&Path) -> Result<()>,
 ) -> Result<Outcome> {
     validate(plan, registered)?;
@@ -539,7 +559,29 @@ fn stages(
         }
     }
     let identity = fs::symlink_metadata(&plan.from).map_err(|e| at(&plan.from, e))?;
-    relocate(&plan.from, &plan.to)?;
+    let journal = records
+        .map(|dir| {
+            recovery::Journal::begin(
+                dir,
+                &recovery::Record {
+                    workspace: plan.workspace.clone(),
+                    relocation: Some(recovery::Relocation {
+                        from: plan.from.clone(),
+                        to: plan.to.clone(),
+                        identity: recovery::Identity::of(&identity),
+                    }),
+                    writes: plan.writes.clone(),
+                    folders: recovery::missing_folders(&plan.writes),
+                },
+            )
+        })
+        .transpose()?;
+    if let Err(error) = relocate(&plan.from, &plan.to) {
+        return Err(match recovery::settle(journal) {
+            Ok(()) => error,
+            Err(left) => format!("{error}\n{left}"),
+        });
+    }
     let mut applied = Vec::new();
     let mut dirs = Vec::new();
     let edit = (|| {
@@ -573,7 +615,7 @@ fn stages(
     let Err(error) = edit else {
         return Ok(Outcome {
             moved: true,
-            error: None,
+            error: recovery::settle(journal).err(),
             remaining_writes: Vec::new(),
         });
     };
@@ -615,6 +657,12 @@ fn stages(
             plan.to.display()
         ));
     }
+    // Only an operation put back in full drops its record; otherwise the next one recovers from it.
+    if errors.len() == 1 {
+        if let Err(left) = recovery::settle(journal) {
+            errors.push(left);
+        }
+    }
     Ok(Outcome {
         moved,
         error: Some(errors.join("\n")),
@@ -627,6 +675,7 @@ fn stages(
 fn write_stages(
     plan: &WritePlan,
     registered: &[PathBuf],
+    records: Option<&Path>,
     mut before_write: impl FnMut(&Path) -> Result<()>,
 ) -> Result<Outcome> {
     if !registered.contains(&plan.workspace)
@@ -656,6 +705,19 @@ fn write_stages(
             return Err(at(&edit.path, "計画取得後に本文が変わりました"));
         }
     }
+    let journal = records
+        .map(|dir| {
+            recovery::Journal::begin(
+                dir,
+                &recovery::Record {
+                    workspace: plan.workspace.clone(),
+                    relocation: None,
+                    writes: plan.writes.clone(),
+                    folders: recovery::missing_folders(&plan.writes),
+                },
+            )
+        })
+        .transpose()?;
     let mut applied: Vec<&DiskWrite> = Vec::new();
     let mut dirs = Vec::new();
     let edit = (|| {
@@ -690,7 +752,7 @@ fn write_stages(
     let Err(error) = edit else {
         return Ok(Outcome {
             moved: false,
-            error: None,
+            error: recovery::settle(journal).err(),
             remaining_writes: Vec::new(),
         });
     };
@@ -711,6 +773,11 @@ fn write_stages(
             errors.push(at(&dir, e));
         }
     }
+    if errors.len() == 1 {
+        if let Err(left) = recovery::settle(journal) {
+            errors.push(left);
+        }
+    }
     Ok(Outcome {
         moved: false,
         error: Some(errors.join("\n")),
@@ -718,12 +785,9 @@ fn write_stages(
     })
 }
 
-/// Writes the reference edits of a move made outside Aleph (docs/adr/0108), one workspace at a time.
-pub fn apply_writes(plan: &WritePlan, registered: &[PathBuf]) -> Result<Outcome> {
-    let root = plan
-        .workspace
-        .canonicalize()
-        .map_err(|e| at(&plan.workspace, e))?;
+/// Holds the workspace for one move, rename or recovery at a time.
+fn hold(workspace: &Path) -> Result<Active> {
+    let root = workspace.canonicalize().map_err(|e| at(workspace, e))?;
     let mut active = ACTIVE
         .get_or_init(Mutex::default)
         .lock()
@@ -731,27 +795,41 @@ pub fn apply_writes(plan: &WritePlan, registered: &[PathBuf]) -> Result<Outcome>
     if !active.insert(root.clone()) {
         return Err(at(&root, "ワークスペースで移動を実行中です"));
     }
-    drop(active);
-    let _active = Active(root);
-    write_stages(plan, registered, |_| Ok(()))
+    Ok(Active(root))
 }
 
-pub fn apply(plan: &Plan, registered: &[PathBuf]) -> Result<Outcome> {
-    let root = plan
-        .workspace
-        .canonicalize()
-        .map_err(|e| at(&plan.workspace, e))?;
-    let mut active = ACTIVE
-        .get_or_init(Mutex::default)
-        .lock()
-        .map_err(|e| e.to_string())?;
-    if !active.insert(root.clone()) {
-        return Err(at(&root, "ワークスペースで移動を実行中です"));
-    }
-    drop(active);
-    let _active = Active(root);
-    stages(plan, registered, |_| Ok(()))
+/// Puts back what a terminated process left unfinished in the workspace (docs/adr/0265 I2).
+pub fn recover_held(records: &Path, workspace: &Path) -> Result<bool> {
+    let _active = hold(workspace)?;
+    recover(records, workspace)
 }
+
+/// Writes the reference edits of a move made outside Aleph (docs/adr/0108), one workspace at a time.
+/// With `records`, an operation left unfinished goes back first and this one is recorded until it is
+/// complete (docs/adr/0265).
+pub fn apply_writes(
+    plan: &WritePlan,
+    registered: &[PathBuf],
+    records: Option<&Path>,
+) -> Result<Outcome> {
+    let _active = hold(&plan.workspace)?;
+    if let Some(dir) = records {
+        recover(dir, &plan.workspace)?;
+    }
+    write_stages(plan, registered, records, |_| Ok(()))
+}
+
+/// A move (docs/adr/0100) or a rename (docs/adr/0071), recorded with `records` as `apply_writes` is.
+pub fn apply(plan: &Plan, registered: &[PathBuf], records: Option<&Path>) -> Result<Outcome> {
+    let _active = hold(&plan.workspace)?;
+    if let Some(dir) = records {
+        recover(dir, &plan.workspace)?;
+    }
+    stages(plan, registered, records, |_| Ok(()))
+}
+
+mod recovery;
+pub use recovery::recover;
 
 #[cfg(test)]
 mod tests;
