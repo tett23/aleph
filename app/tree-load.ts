@@ -41,6 +41,8 @@ export type TreeLoad<S> = {
   setTitle: (path: string, title: string | null) => boolean;
   /** The treeReloaded hooks. */
   reloaded: () => Promise<void>;
+  /** Told when the hooks reject; the reload goes on (docs/adr/0281). */
+  failed?: (error: unknown) => void;
   /** Drops the tree shown, when a workspace is opened. */
   forget: () => void;
   redraw: () => void;
@@ -105,7 +107,9 @@ export const treeLoader = <S>(io: TreeLoad<S>): TreeLoader => {
     clearTimeout(mark);
     state = "idle";
     io.apply(structure);
-    await io.reloaded();
+    // the tree is drawn before the hooks run, so a slow hook does not hold it back (docs/adr/0281)
+    io.redraw();
+    await io.reloaded().catch((error) => io.failed?.(error));
     if (!current()) return;
     io.redraw();
     titles = readTitles(structure, current);

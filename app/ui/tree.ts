@@ -133,6 +133,7 @@ const loader = treeLoader<Structure>({
   reloaded: async () => {
     for (const f of treeReloaded) await f(loaderCtx!);
   },
+  failed: (error) => notifyError(withCause("ツリーの読み込みの後の処理に失敗しました。ツリーの「読みなおす」を選んでください", error)),
   forget: () => {
     baseEntries = [];
     entries = [];
