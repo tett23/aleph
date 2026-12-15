@@ -1,0 +1,86 @@
+// The settings of the soft proof and the generations of its pixels (docs/adr/0243).
+// Display changes only advance the generation; the separation is keyed by what makes it.
+
+export type DisplaySpace = "srgb" | "display-p3";
+/** A percentage as num / den, so 287.5 % is compared without rounding. */
+export type Rational = { num: number; den: number };
+
+export type Proof = {
+  generation: number;
+  profileSha256: string;
+  visible: boolean[];
+  limitPercent: Rational | null;
+  paper: boolean;
+  black: boolean;
+  finish: boolean;
+  space: DisplaySpace;
+  /** The black-ink choice before paper white fixed it on; null while paper white is off. */
+  blackBeforePaper: boolean | null;
+};
+
+export type Pixels =
+  | { kind: "preview"; generation: number }
+  | { kind: "confirmed"; generation: number; bytes: Uint8Array }
+  | { kind: "failed"; generation: number; message: string };
+
+export type SeparationInput = { pdfSha256: string; page: number; dpi: number; profileSha256: string };
+
+export type Session = { key: string; proof: Proof; pixels: Pixels };
+
+/** The separation is the same exactly when the PDF, the page, the dpi and the print condition are (I1). */
+export const separationKey = (k: SeparationInput): string => JSON.stringify([k.pdfSha256, k.page, k.dpi, k.profileSha256]);
+
+export const initialProof = (plates: number, profileSha256: string): Proof => ({
+  generation: 1,
+  profileSha256,
+  visible: Array.from({ length: plates }, () => true),
+  limitPercent: null,
+  paper: false,
+  black: false,
+  finish: false,
+  space: "srgb",
+  blackBeforePaper: null,
+});
+
+const next = (p: Proof, change: Partial<Proof>): Proof => ({ ...p, ...change, generation: p.generation + 1 });
+
+export const toggle = (p: Proof, plate: number): Proof => next(p, { visible: p.visible.map((v, i) => (i === plate ? !v : v)) });
+export const solo = (p: Proof, plate: number): Proof => next(p, { visible: p.visible.map((_, i) => i === plate) });
+export const showAll = (p: Proof): Proof => next(p, { visible: p.visible.map(() => true) });
+export const setSpace = (p: Proof, space: DisplaySpace): Proof => (p.space === space ? p : next(p, { space }));
+
+/** Paper white fixes black ink on; turning it off brings back the choice made before. */
+export const setPaper = (p: Proof, on: boolean): Proof => {
+  if (on === p.paper) return p;
+  return on
+    ? next(p, { paper: true, black: true, blackBeforePaper: p.black })
+    : next(p, { paper: false, black: p.blackBeforePaper ?? p.black, blackBeforePaper: null });
+};
+
+export const setBlack = (p: Proof, on: boolean): Proof => (p.paper || p.black === on ? p : next(p, { black: on }));
+
+/** The warning and the finish surface are drawn apart from shem's pixels, so they keep the generation. */
+export const setLimit = (p: Proof, limitPercent: Rational | null): Proof => ({ ...p, limitPercent });
+export const setFinish = (p: Proof, finish: boolean): Proof => ({ ...p, finish });
+
+export const startSession = (input: SeparationInput, plates: number): Session => {
+  const proof = initialProof(plates, input.profileSha256);
+  return { key: separationKey(input), proof, pixels: { kind: "preview", generation: proof.generation } };
+};
+
+/** A display change: the pixels are an approximation until shem confirms this generation. */
+export const changed = (s: Session, proof: Proof): Session =>
+  proof.generation === s.proof.generation ? { ...s, proof } : { ...s, proof, pixels: { kind: "preview", generation: proof.generation } };
+
+/** Takes pixels only of the current generation; an earlier one's notice changes nothing (I2). */
+export const receive = (s: Session, pixels: Pixels): Session => (pixels.generation === s.proof.generation ? { ...s, pixels } : s);
+
+/** The GPU context was lost: the confirmed frame no longer stands, and a new generation is drawn. */
+export const contextLost = (s: Session): Session => {
+  const proof = next(s.proof, {});
+  return { ...s, proof, pixels: { kind: "preview", generation: proof.generation } };
+};
+
+/** The PNG of the current generation once shem confirmed it, else nothing (I2). */
+export const saveable = (s: Session): Uint8Array | null =>
+  s.pixels.kind === "confirmed" && s.pixels.generation === s.proof.generation ? s.pixels.bytes : null;

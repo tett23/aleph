@@ -26,6 +26,7 @@ import { createPageSaves } from "./page-saves.ts";
 import { createWaiter } from "./wait.ts";
 import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
 import { withBuildDir } from "../buildlock.ts";
+import { showProof } from "./proof/view.ts";
 import {
   layoutBookPages,
   loadZoom,
@@ -456,7 +457,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
   head.innerHTML = `${headLeft(s, ctx, doc)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><span class="sp"></span>${bookControls(
     tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
-  )}${zoomControls(zoom)}<span class="iconbtn" data-act="build" title="組みなおす">${icon(
+  )}${zoomControls(zoom)}<span class="iconbtn" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</span><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;
@@ -468,6 +469,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     const z = zoomByClick(t, zoom);
     if (z !== null) return setZoom(ctx, project, z);
     if (t.closest("[data-act=build]")) return buildPages(ctx, project);
+    // the proof separates the built PDF itself, at the pages' dpi (docs/adr/0243)
+    if (t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.parentElement, { pdf: data.pdf, dpi: data.dpi, pages: data.pngs.length });
     if (t.closest("[data-win]")) void openWindow(ctx, "pages", project);
   };
   const detach = onWheelZoom(body, () => zoom, (z) => setZoom(ctx, project, z));
