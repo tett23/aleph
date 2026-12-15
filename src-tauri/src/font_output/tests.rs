@@ -871,3 +871,22 @@ fn adr0189_i2_a_project_that_cannot_be_opened_puts_the_os_text_after_alephs() {
     );
     assert!(error.ends_with('）'), "{error}");
 }
+
+// ADR 0238, ADR 0242: the layout map of Golem root ADR 0663 is asked for as given, and takes no value
+#[test]
+fn the_source_map_option_goes_to_golem() {
+    let args = ["build", "--target", "pdf", "--source-map"].map(str::to_owned);
+    assert_eq!(
+        super::build_args(&args).unwrap().args,
+        [
+            "build",
+            "--format",
+            "json",
+            "--target",
+            "pdf",
+            "--source-map"
+        ]
+    );
+    let valued = ["build", "--source-map=yes"].map(str::to_owned);
+    assert!(super::build_args(&valued).is_err());
+}

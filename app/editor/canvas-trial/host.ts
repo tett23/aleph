@@ -10,6 +10,7 @@ import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { createEditorHover } from "./hover.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
+import type { BreakMark } from "./break-marks.ts";
 import { CANVAS_ORDER, checkProblems, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
 import { api } from "../../api.ts";
 import { DEPS_LOADING, fillHover, noteHtml, requestLineDeps, withDeps, type DepsCall } from "../../panini-deps.ts";
@@ -161,6 +162,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let lint = new Map<number, Diagnostic[]>();
   // the Wiki links' missing targets, dotted (docs/adr/0236)
   let links: readonly { from: number; to: number }[] = [];
+  // the page and column breaks of the last build (docs/adr/0242): drawn only on the text they were found in
+  let breaks: { marks: readonly BreakMark[]; revision: number } = { marks: [], revision: -1 };
   // the sheet checks' diagnostics by source, and every line's diagnostics with lint's (docs/adr/0227)
   const textListeners = new Set<() => void>();
   let lines = new Map<number, LineDiagnostic[]>();
@@ -661,6 +664,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     completionVisible: () => completion.visible(),
     contains: (node) => !!node && (root === node || root.contains(node)),
     setLayer: (name, ranges) => {
+      if (name === "breaks") {
+        breaks = { marks: ranges.map(r => ({ offset: r.from, kind: r.cls === "column" ? "column" : "page" })), revision };
+        mounted?.repaint();
+        return;
+      }
       if (name !== "link") return;
       links = ranges;
       mounted?.repaint();
@@ -875,6 +883,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         completion.afterSelection();
         const line = documentText.lineAt(offset);
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
+        if (ctx.canvasCaret?.length) {
+          const range = editor.range();
+          const path = editorPath(ctx.editors, editor, doc.path);
+          ctx.canvasCaret.forEach(moved => moved({ path, from: range.from, to: range.to }));
+        }
       },
       onKey: event => {
         // the completion list takes ↑ ↓ Enter Tab first (docs/adr/0236)
@@ -897,7 +910,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          marks, lines, gutter, links);
+          marks, lines, gutter, links, breaks.revision === revision ? breaks.marks : []);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);

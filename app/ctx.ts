@@ -156,6 +156,8 @@ export type Ctx = {
   sheetChecks: SheetCheckRegistration[];
   /** The Canvas editor's ⌘-press of the left button, asked in order before the selection; the first that returns true takes it (docs/adr/0231). */
   canvasMetaPointer: ((at: { path: string; kind: string; text: string; pos: number }) => boolean)[];
+  /** The Canvas editor's caret moves, with the selection in UTF-16 offsets (docs/adr/0238). */
+  canvasCaret?: ((at: { path: string; from: number; to: number }) => void)[];
   /** Views that replace the editor for a kind (pdf, images, tables), drawing one sheet. */
   kindViews: Record<string, (el: HTMLElement, doc: Doc, ctx: Ctx) => Editor>;
   /** Saves the open sheets (those given, or all with changes). */

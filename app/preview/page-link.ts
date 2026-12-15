@@ -1,0 +1,62 @@
+// The layout map of each project's last page build (docs/adr/0238, docs/adr/0242). Golem writes it with
+// --source-map from Golem root ADR 0663 on; an older Golem refuses the option, and Aleph then builds
+// without it, asks no more, and has no table: the jumps and the breaks do nothing.
+import { api } from "../api.ts";
+import { parsePagesJson, type PageStartEntry } from "../editor/page-breaks.ts";
+import { dirname } from "../path.ts";
+import { LAYOUT_MAP, mapForPdf, parseLayoutMap, sha256Hex, type LayoutMap } from "./layout-map.ts";
+
+export type PageLayout = {
+  /** the table of the PDF shown, or null */
+  map: LayoutMap | null;
+  /** the page starts of the same build (Golem root ADR 0195) */
+  pagesJson: PageStartEntry[];
+};
+
+type Out = { code: number; stdout: string; stderr: string };
+
+/** Whether golem refused the option as unknown: a Golem before Golem root ADR 0663. */
+const refused = (o: Out) => o.code !== 0 && (o.stderr + "\n" + o.stdout).includes("--source-map");
+
+/**
+ * Runs `golem build` with --source-map unless this Golem (`key`, its path) refused it before; when it
+ * refuses now, runs it again without and remembers that.
+ */
+export const createSourceMapBuild = () => {
+  const old = new Set<string>();
+  return async (key: string, args: readonly string[], run: (args: string[]) => Promise<Out>): Promise<Out> => {
+    if (!old.has(key)) {
+      // Aleph's font check may turn golem's refusal into an error that quotes it
+      const tried = await run([...args, "--source-map"]).then((out) => ({ out }), (error: unknown) => ({ error }));
+      if ("out" in tried && !refused(tried.out)) return tried.out;
+      if ("error" in tried && !String(tried.error).includes("--source-map")) throw tried.error;
+      old.add(key);
+    }
+    return run([...args]);
+  };
+};
+
+/** The tables next to a built PDF: the layout map only when it names this PDF's bytes (docs/adr/0238 I4). */
+export const readLayout = async (pdf: string, read: {
+  text: (path: string) => Promise<string>; bytes: (path: string) => Promise<ArrayBuffer>;
+} = { text: api.readText, bytes: api.readBytes }): Promise<PageLayout> => {
+  const dir = dirname(pdf);
+  const [mapText, pagesText] = await Promise.all([read.text(`${dir}/${LAYOUT_MAP}`).catch(() => ""), read.text(`${dir}/pages.json`).catch(() => "")]);
+  const parsed = mapText ? parseLayoutMap(mapText) : null;
+  const map = parsed ? mapForPdf(parsed, await sha256Hex(await read.bytes(pdf))) : null;
+  return { map, pagesJson: parsePagesJson(pagesText) };
+};
+
+/** The layout of each project's pages shown, and those that wait for it. */
+const layouts = new Map<string, PageLayout>();
+const listeners = new Set<(project: string) => void>();
+export const layoutOf = (project: string) => layouts.get(project);
+export const setLayout = (project: string, layout: PageLayout | undefined) => {
+  if (layout) layouts.set(project, layout);
+  else layouts.delete(project);
+  listeners.forEach((f) => f(project));
+};
+export const onLayout = (f: (project: string) => void) => {
+  listeners.add(f);
+  return () => listeners.delete(f);
+};

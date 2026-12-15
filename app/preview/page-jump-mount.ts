@@ -1,0 +1,158 @@
+// The page preview's jumps between a manuscript and its pages (docs/adr/0238): the commands ページへ and
+// 原稿へ, a click with ⌥ on a page, and, while 自動で追従 is on, every caret move and click. They use the
+// layout map of the pages shown (Golem root ADR 0663) and the geometry of shem ADR 0088; without a map
+// they say why and do not move.
+import type { Ctx } from "../ctx.ts";
+import { addCommands } from "../commands.ts";
+import { showContextMenu } from "../ui/context-menu.ts";
+import { focused } from "../store.ts";
+import { basename } from "../path.ts";
+import { manuscriptSha256, mapFileOf, sha256Hex, type LayoutMap, type Run } from "./layout-map.ts";
+import { geometryFor } from "./page-geometry.ts";
+import { byteAt, clickSources, createJumpLink, firstRunOf, offsetOf, pagePlace, runAtCaret, type Jump, type Target } from "./page-jump.ts";
+import { layoutOf } from "./page-link.ts";
+import { pagePosition, type PageLocation } from "./render.ts";
+
+/** The pages drawn in the preview tab: what a jump needs to place a run on them. */
+export type ShownPages = {
+  project: string; generation: number; dpi: number; trimmed: boolean; pane: HTMLElement;
+  /** scrolls the pane to a place, as a user's scroll (it cancels a pending restoration) */
+  scrollTo: (at: { x: number; y: number }) => void;
+  read: () => { x: number; y: number };
+};
+
+let shown: ShownPages | null = null;
+let follow = false;
+let lastClick: { project: string; generation: number; page: number; x: number; y: number; width: number } | null = null;
+const link = createJumpLink("preview");
+
+export const setShownPages = (pages: ShownPages | null) => { shown = pages; };
+
+const geometryOf = (map: LayoutMap, page: number, dpi: number, trimmed: boolean) =>
+  geometryFor({ pdfSha256: map.pdfSha256, page, box: trimmed ? map.pages[page - 1].trimBox : map.pages[page - 1].mediaBox, dpi });
+
+const locationOf = (map: LayoutMap, run: Run, dpi: number, trimmed: boolean): PageLocation =>
+  ({ page: run.page, place: (width) => pagePlace(run, geometryOf(map, run.page, dpi, trimmed), { width }) });
+
+/** The first line of a sheet on the pages of a project, for the preview's following (docs/adr/0238 I1). */
+export const pageLocator = (project: string, dpi: number, trimmed: boolean) => (path: string): PageLocation | null => {
+  const map = layoutOf(project)?.map;
+  const file = mapFileOf(project, path);
+  const run = map && file !== null ? firstRunOf(map, file) : null;
+  return map && run ? locationOf(map, run, dpi, trimmed) : null;
+};
+
+const NO_MAP = "このページには原稿との対応表がありません。対応表を出せる Golem で組みなおしてください";
+const CHANGED = "原稿が組んだときから変わっています。組みなおしてから移動してください";
+
+const sameText = async (map: LayoutMap, file: string, text: string) =>
+  manuscriptSha256(map, file) === await sha256Hex(new TextEncoder().encode(text));
+
+/** The page the pane shows most of, for choosing among a repeated text. */
+const pageInView = (pane: HTMLElement): number | null => {
+  const view = pane.getBoundingClientRect();
+  let best: [number, number] | null = null;
+  for (const figure of pane.querySelectorAll<HTMLElement>("figure.page")) {
+    const r = figure.getBoundingClientRect();
+    const seen = Math.max(0, Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top));
+    if (seen > 0 && (!best || seen > best[1])) best = [Number(figure.dataset.page) + 1, seen];
+  }
+  return best?.[0] ?? null;
+};
+
+/** From the caret of a sheet to its place on the pages shown. */
+const toPage = async (ctx: Ctx, path: string, from: number, to: number, explicit: boolean) => {
+  const pages = shown;
+  if (!pages) return explicit && ctx.toast("ページのプレビューを開いてから使ってください");
+  const map = layoutOf(pages.project)?.map;
+  const file = mapFileOf(pages.project, path);
+  const editor = ctx.editors.get(path);
+  if (!map || file === null || !editor) return explicit && ctx.toast(NO_MAP);
+  const text = editor.text();
+  if (!await sameText(map, file, text)) return explicit && ctx.toast(CHANGED);
+  const run = runAtCaret(map, file, byteAt(text, from), { shownPage: pageInView(pages.pane), fileEnd: from === text.length });
+  if (!run) return explicit && ctx.toast("この位置の文字はページにありません");
+  const jump = link.issue("editor", pages.generation, { kind: "source", file, from, to });
+  if (!jump || shown !== pages) return;
+  const location = locationOf(map, run, pages.dpi, pages.trimmed);
+  const at = pagePosition(pages.pane, location, pages.read());
+  if (!at) return;
+  const box = location.place(1);
+  link.apply(jump, pages.generation, { kind: "page", page: run.page, x: box.left, y: box.top }, () => pages.scrollTo(at));
+};
+
+/** From a click on the pages to its manuscript: the only source, or one chosen among several. */
+const toSource = async (ctx: Ctx, click: NonNullable<typeof lastClick>, explicit: boolean, event?: MouseEvent) => {
+  const pages = shown;
+  const map = layoutOf(click.project)?.map;
+  if (!pages || pages.generation !== click.generation || !map) return explicit && ctx.toast(NO_MAP);
+  const g = geometryOf(map, click.page, pages.dpi, pages.trimmed);
+  const sources = clickSources(map, g, { width: click.width }, click.page, click);
+  if (!sources.length) return explicit && ctx.toast("この位置には原稿の文字がありません");
+  const jump = link.issue("preview", pages.generation, { kind: "page", page: click.page, x: click.x, y: click.y });
+  if (!jump) return;
+  const go = (index: number) => void open(ctx, click.project, sources[index], jump);
+  if (sources.length === 1 || !event) return go(0);
+  showContextMenu(event, pages.pane, sources.map((s, i) => ({ label: `${basename(s.file)} ${s.start.line + 1} 行`, run: () => go(i) })));
+};
+
+const open = async (ctx: Ctx, project: string, source: { file: string; start: Parameters<typeof offsetOf>[1]; end: Parameters<typeof offsetOf>[1] }, jump: Jump) => {
+  const map = layoutOf(project)?.map;
+  if (!map) return;
+  const path = `${project}/${source.file}`;
+  await ctx.open([path], { line: source.start.line + 1, col: source.start.column });
+  const editor = ctx.editors.get(path);
+  if (!editor) return;
+  const text = editor.text();
+  if (!await sameText(map, source.file, text)) return ctx.toast(CHANGED);
+  const from = offsetOf(text, source.start);
+  const to = offsetOf(text, source.end);
+  if (from === null || to === null) return;
+  const landed: Target = { kind: "source", file: source.file, from, to };
+  link.apply(jump, shown?.generation ?? -1, landed, () => editor.select ? editor.select(from, to) : editor.goto(source.start.line + 1, source.start.column));
+};
+
+/** Takes the clicks on the pages of a preview pane; returns a remover. */
+export const bindPageClicks = (ctx: Ctx, pane: HTMLElement) => {
+  const click = (event: MouseEvent) => {
+    const pages = shown;
+    const img = (event.target as HTMLElement).closest?.("figure.page")?.querySelector("img");
+    if (!pages || pages.pane !== pane || !img) return;
+    const frame = img.getBoundingClientRect();
+    const figure = img.closest<HTMLElement>("figure.page")!;
+    lastClick = {
+      project: pages.project, generation: pages.generation, page: Number(figure.dataset.page) + 1,
+      x: event.clientX - frame.left, y: event.clientY - frame.top, width: frame.width,
+    };
+    if (event.altKey || follow) void toSource(ctx, lastClick, event.altKey, event);
+  };
+  pane.addEventListener("click", click);
+  return () => pane.removeEventListener("click", click);
+};
+
+export const mountPageJumps = (ctx: Ctx) => {
+  // a caret move of a .gm sheet, while following: after the caret has rested a moment
+  let timer = 0;
+  (ctx.canvasCaret ??= []).push(({ path, from, to }) => {
+    if (!follow || !path.endsWith(".gm")) return;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => void toPage(ctx, path, from, to, false), 150);
+  });
+  const gm = (s: ReturnType<typeof ctx.store.get>) => focused(s)?.kind === "gm";
+  addCommands(ctx.commands,
+    {
+      id: "preview.toPage", label: "ページへ", icon: "book-open", when: gm,
+      run: (c) => {
+        const doc = focused(c.store.get());
+        const range = doc ? c.editors.get(doc.path)?.range() : undefined;
+        if (doc && range) void toPage(c, doc.path, range.from, range.to, true);
+      },
+    },
+    {
+      id: "preview.toSource", label: "原稿へ", icon: "file-text", when: () => shown !== null,
+      run: (c) => lastClick ? void toSource(c, lastClick, true) : c.toast("ページの位置をクリックしてから使ってください"),
+    },
+    { id: "preview.follow.on", label: "原稿とページを自動で追従", icon: "book-open", when: () => !follow, run: () => { follow = true; } },
+    { id: "preview.follow.off", label: "原稿とページの自動の追従をやめる", icon: "book-open", when: () => follow, run: () => { follow = false; } },
+  );
+};

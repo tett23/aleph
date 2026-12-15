@@ -277,6 +277,8 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
             &[
                 FORMAT_JSON,
                 ("--no-notices", Takes::Nothing),
+                // the layout map of Golem root ADR 0663 (docs/adr/0238, docs/adr/0242)
+                ("--source-map", Takes::Nothing),
                 ("--profile", Takes::OneOf(&["dev", "prod"])),
                 (
                     "--target",
@@ -798,7 +800,7 @@ mod tests {
         let out = d.join("cache/pdf-1");
         let out = out.to_str().unwrap();
         let project = cwd.to_str().unwrap();
-        let golem: [&[&str]; 16] = [
+        let golem: [&[&str]; 17] = [
             &["preflight", "--format", "json"],
             &["check", "--format", "json", "-v"],
             &["lint", "--format", "json", "-v"],
@@ -850,6 +852,7 @@ mod tests {
             &["build", "--target", "epub"],
             &["build", "--target", "text"],
             &["build", "--target", "pdf-screen"],
+            &["build", "--target", "pdf", "--source-map"],
             &["fmt", "./a.gm"],
             &["new", "book", "--no-fonts"],
             &["kinsoku", project],
