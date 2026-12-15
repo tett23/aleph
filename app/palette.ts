@@ -171,6 +171,7 @@ const RIGHT_SIDEBAR: [RightSidebarPanelId, string, string][] = [
   ["outline", "アウトライン", "list"],
   ["links", "リンク", "link"],
   ["library", "このプロジェクトの共有ライブラリ", "library-big"],
+  ["style", "スタイル", "type"],
 ];
 /** preview.plain and preview.pages: set previewMode and show the preview tab (docs/adr/0087). */
 const PREVIEW: [PreviewMode, string, (s: State) => boolean][] = [

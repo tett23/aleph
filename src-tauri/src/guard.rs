@@ -283,6 +283,8 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
                     Takes::OneOf(&["html", "epub", "text", "pdf", "pdf-screen"]),
                 ),
                 ("--marks", Takes::OneOf(&["japanese", "western", "none"])),
+                // the style panel's trial (docs/adr/0254, Golem root ADR 0674)
+                ("--snapshot-stdin", Takes::Nothing),
             ],
             &[],
         )),
@@ -290,8 +292,14 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
         ("golem", "preflight") => Some((&[FORMAT_JSON], &[])),
         ("golem", "fmt") => Some((&[], &[Positional::Path(Access::Write)])),
         ("golem", "new") => Some((&[("--no-fonts", Takes::Nothing)], &[Positional::NewName])),
-        // the resolved kinsoku and hanging of a project (docs/adr/0090)
-        ("golem", "kinsoku") => Some((&[], &[Positional::Path(Access::Read)])),
+        // the resolved kinsoku and hanging of a project (docs/adr/0090), and its sets of an unsaved style.toml (docs/adr/0254, Golem root ADR 0675)
+        ("golem", "kinsoku") => Some((
+            &[
+                ("--schema", Takes::OneOf(&["1", "2"])),
+                ("--snapshot-stdin", Takes::Nothing),
+            ],
+            &[Positional::Path(Access::Read)],
+        )),
         ("shem", "render") => Some((
             &[("--dpi", Takes::Dpi), ("--box", Takes::OneOf(&["trim"]))],
             &[
@@ -1001,6 +1009,39 @@ mod tests {
         assert!(tool_ok("golem", &["new", "book", "--no-fonts"], &cfg, &r).is_err());
         let e = tool_ok("golem", &["fmt", outside], &cwd, &r).unwrap_err();
         assert!(e.contains("Aleph の扱う範囲の外です"), "{e}");
+    }
+
+    // ADR 0254: the style panel's trial passes the options of Golem root ADR 0674 and 0675
+    #[test]
+    fn the_style_panel_trial_options_pass_and_others_are_refused() {
+        let (_, cwd, r) = tool_setup("adr0254-trial");
+        let p = cwd.to_str().unwrap();
+        let passed: [&[&str]; 4] = [
+            &["kinsoku", "--schema", "2", "--snapshot-stdin", p],
+            &["kinsoku", "--schema", "1", p],
+            &[
+                "build",
+                "--target",
+                "pdf",
+                "--profile",
+                "dev",
+                "--format",
+                "json",
+                "--snapshot-stdin",
+            ],
+            &["kinsoku", p],
+        ];
+        for a in passed {
+            assert!(tool_ok("golem", a, &cwd, &r).is_ok(), "{a:?}");
+        }
+        let refused: [&[&str]; 3] = [
+            &["kinsoku", "--schema", "3", p],
+            &["kinsoku", "--snapshot-stdin", "--snapshot-stdin", p],
+            &["check", "--snapshot-stdin"],
+        ];
+        for a in refused {
+            assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
+        }
     }
 
     #[test]

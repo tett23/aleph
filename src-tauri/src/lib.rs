@@ -2940,6 +2940,29 @@ async fn tool(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R
     blocking(move || tool_now(app, name, cwd, args)).await
 }
 
+/// Runs golem with the style panel's unsaved files on its standard input (docs/adr/0254); a build writes the project's build/.
+#[tauri::command]
+async fn tool_input(
+    app: AppHandle,
+    cwd: String,
+    args: Vec<String>,
+    input: String,
+) -> R<process::Out> {
+    blocking(move || {
+        let reach = reach(&app)?;
+        let project = Path::new(&cwd);
+        guard::allowed("golem", &args, project, &reach)?;
+        let access = if args.first().is_some_and(|a| a == "build") {
+            WR
+        } else {
+            RD
+        };
+        reach.check(project, access)?;
+        process::run_input(&tool_path(&app, "golem")?, project, &args, &input)
+    })
+    .await
+}
+
 fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<process::Out> {
     // every argument, and the paths in them, against the reach (docs/adr/0203)
     let reach = reach(&app)?;
@@ -3628,6 +3651,7 @@ pub fn run_app() {
             git_global_identity,
             git_save_global_identity,
             tool,
+            tool_input,
             review_output_fonts,
             remember_output_fonts,
             add_output_font_permission,
