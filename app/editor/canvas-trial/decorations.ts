@@ -5,6 +5,7 @@ import type { LineDiagnostic } from "./check-diagnostics.ts";
 import { gutterOf, type VisualStart } from "./gutter-marks.ts";
 import type { Frame, Typography, View } from "./view.ts";
 import { layerSegments } from "./plugins.ts";
+import { breakLabel, breakPlaces, type BreakMark } from "./break-marks.ts";
 
 type Marks = ReadonlyMap<number, LineMark>;
 type Lint = ReadonlyMap<number, readonly LineDiagnostic[]>;
@@ -35,6 +36,7 @@ export function drawDecorations(
   lint: Lint,
   gutter: Gutter,
   links: readonly { from: number; to: number }[] = [],
+  breaks: readonly BreakMark[] = [],
 ) {
   const ctx = canvas.getContext("2d")!;
   const theme = getComputedStyle(layer);
@@ -94,6 +96,33 @@ export function drawDecorations(
       ctx.stroke();
       ctx.restore();
     }
+  }
+  // the page and column breaks (docs/adr/0242): a bar before the character across the line, and its label
+  // outside the line's band; drawn over the text, so the text and its wrapping stay as they are (I4)
+  const visible = frame.lines.filter(isVisible);
+  for (const place of breakPlaces(breaks, visible)) {
+    const half = typography.fontSize / 2 + 1;
+    const x = place.x - port.x;
+    const y = place.y - port.y;
+    const lineX = place.line.x - port.x;
+    const lineY = place.line.y - port.y;
+    ctx.save();
+    ctx.strokeStyle = ctx.fillStyle = cssVar(place.mark.kind === "page" ? "--accent" : "--mod") || cssVar("--text");
+    ctx.lineWidth = place.mark.kind === "page" ? 2 : 1;
+    ctx.beginPath();
+    if (frame.vertical) {
+      ctx.moveTo(lineX - half, y);
+      ctx.lineTo(lineX + half, y);
+    } else {
+      ctx.moveTo(x, lineY - half);
+      ctx.lineTo(x, lineY + half);
+    }
+    ctx.stroke();
+    ctx.font = `${Math.max(8, Math.round(typography.fontSize * 0.45))}px ${cssVar("--ui") || "sans-serif"}`;
+    ctx.textBaseline = "bottom";
+    if (frame.vertical) ctx.fillText(breakLabel(place.mark), lineX + half + 1, y);
+    else ctx.fillText(breakLabel(place.mark), x + 1, lineY - half);
+    ctx.restore();
   }
   // Wrapped lines carry the gutter on their first visual line only.
   const { rows, marks: placed } = gutterOf(starts, offset => doc.lineAt(offset), typography.lineStep, marks, lint, cssVar);
