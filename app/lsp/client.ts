@@ -23,6 +23,7 @@ export type Client = {
   symbolCapabilities?: () => SymbolCapabilities;
   /** Whether the server answers textDocument/inlayHint (docs/adr/0277 I9). */
   supportsInlayHints?: () => boolean;
+  /** The server announced the contract version of golem/planFileMove that the client asked for: 1 for moves (docs/adr/0100), 2 for renames (docs/adr/0265). */
   supportsFileMove: () => boolean;
   /** Golem root ADR 0426: the reference edits after a move made outside (docs/adr/0108). */
   supportsMovedReferences: () => boolean;
@@ -44,7 +45,7 @@ const TOKEN_MODIFIERS = ["declaration", "definition", "readonly", "static", "dep
 
 const stoppingEditors = new Map<string, Promise<void>>();
 
-export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string; workspaceUri?: string; wikiSheets?: { uri: string; title: string | null }[] }, fileMoveWorkspace?: string): Client => {
+export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string; workspaceUri?: string; wikiSheets?: { uri: string; title: string | null }[] }, fileMoveWorkspace?: string, fileMoveVersion: 1 | 2 = 1): Client => {
   // Keep old bridge events separate even when the webview reloads.
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, "0")).join("");
   const temporary = fileMoveWorkspace !== undefined;
@@ -163,7 +164,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
       workspaceFolders: [{ uri: uriOf(root), name: root.split("/").pop() }],
       initializationOptions: aleph || fileMoveWorkspace ? {
         ...(aleph ? { aleph } : {}),
-        ...(fileMoveWorkspace ? { golem: { fileMove: { version: 1, workspaceUri: uriOf(fileMoveWorkspace) } } } : {}),
+        ...(fileMoveWorkspace ? { golem: { fileMove: { version: fileMoveVersion, workspaceUri: uriOf(fileMoveWorkspace) } } } : {}),
       } : undefined,
       capabilities: {
         general: { positionEncodings: ["utf-16"] },
@@ -197,7 +198,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
       hover: !!init.capabilities.hoverProvider,
     };
     supportsInlayHints = !!init.capabilities.inlayHintProvider;
-    supportsFileMove = init.capabilities.experimental?.golem?.planFileMove === 1;
+    supportsFileMove = init.capabilities.experimental?.golem?.planFileMove === fileMoveVersion;
     supportsMovedReferences = init.capabilities.experimental?.golem?.planMovedReferences === 1;
     state = "ready";
     void send({ method: "initialized", params: {} }).catch(() => {});

@@ -114,6 +114,7 @@ permissions = [
   "allow-tree-move-read",
   "allow-tree-move-apply",
   "allow-tree-move-write",
+  "allow-tree-move-recover",
   "allow-copy-file",
   "allow-initialize-workspace-project",
   "allow-copy-dropped",

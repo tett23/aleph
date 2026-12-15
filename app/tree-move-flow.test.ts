@@ -56,6 +56,7 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
     api.readText = async (path: string) => disk.get(path) ?? "";
     api.treeMoveRead = async (_root: string, path: string) => disk.get(path) ?? null;
     api.exists = async (path: string) => disk.has(path);
+    api.treeMoveRecover = async () => false;
     const errors: string[] = [];
     let expected = "ok";
     let chapterText = "saved chapter";

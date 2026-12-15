@@ -35,6 +35,8 @@ export type PluginOpenApp = { plugin: string; extension: string; app: string };
 export type TreeMoveInventory = { entries: Entry[]; projects: string[] };
 export type TreeMoveDiskPlan = {
   workspace: string; from: string; to: string;
+  /** A rename in the same folder (docs/adr/0071) rather than a move into another folder. */
+  rename?: boolean;
   documents: { path: string; text: string }[];
   directories: { path: string; entries: { path: string; kind: "file" | "directory" | "symlink" }[] }[];
   writes: { path: string; before: string | null; after: string }[];
@@ -155,6 +157,8 @@ export const api = {
   treeMoveRead: (workspace: string, path: string) => invoke<string | null>("tree_move_read", { workspace, path }),
   treeMoveApply: (plan: TreeMoveDiskPlan) => invoke<TreeMoveOutcome>("tree_move_apply", { plan }),
   treeMoveWrite: (plan: TreeMoveWritePlan) => invoke<TreeMoveOutcome>("tree_move_write", { plan }),
+  /** Puts back a move or rename that a terminated process left unfinished; true when one was put back (docs/adr/0265). */
+  treeMoveRecover: (workspace: string) => invoke<boolean>("tree_move_recover", { workspace }),
   copyFile: (from: string, to: string, newIn?: string) => invoke<void>("copy_file", { from, to, newIn }),
   /** Copies what was dropped on the tree into `target` (docs/adr/0078); progress comes as `aleph:copy-progress` with `id`. */
   copyDropped: (id: number, target: string, paths: string[]) => invoke<Outcome[]>("copy_dropped", { id, target, paths }),
