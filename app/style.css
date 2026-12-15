@@ -1216,3 +1216,16 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
   background: var(--bg);
   font: 12px var(--ui);
 }
+
+/* the style panel of the right sidebar (docs/adr/0254) */
+.stylepanel .sec { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.stylepanel .style-keys { width: 100%; border-collapse: collapse; font-size: 12px; }
+.stylepanel .style-keys td, .stylepanel .style-keys th { padding: 2px 4px; text-align: left; }
+.stylepanel .style-keys input { width: 6em; }
+.stylepanel .kset { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.stylepanel .kset > small { width: 100%; color: var(--faint); }
+.stylepanel .kset .x { cursor: pointer; margin-left: 2px; }
+.stylepanel .addchar { width: 3em; }
+.stylepanel .keff, .stylepanel .chain { font-size: 12px; }
+.stylepanel .style-actions { flex-direction: row; align-items: center; gap: 8px; }
+.stylepanel .style-actions .muted { flex: 1; }

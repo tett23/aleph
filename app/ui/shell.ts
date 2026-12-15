@@ -36,6 +36,7 @@ const RIGHT_SIDEBAR: [RightSidebarPanelId, string, string][] = [
   ["outline", "list", "アウトライン"],
   ["links", "link", "リンク（このシートを指すリンク、このシートから出るリンク）"],
   ["library", "library-big", "このプロジェクトの共有ライブラリ"],
+  ["style", "type", "スタイル（禁則、フレームの続き、試し組み）"],
 ];
 
 export type Shell = {

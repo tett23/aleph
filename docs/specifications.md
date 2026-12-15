@@ -131,12 +131,12 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 
   | サブコマンド | オプション | 位置引数 |
   | --- | --- | --- |
-  | `golem build` | `--format json`、`--no-notices`、`--profile dev\|prod`、`--target html\|epub\|text\|pdf\|pdf-screen`、`--marks japanese\|western\|none` | なし |
+  | `golem build` | `--format json`、`--no-notices`、`--profile dev\|prod`、`--target html\|epub\|text\|pdf\|pdf-screen`、`--marks japanese\|western\|none`、`--snapshot-stdin`（[ADR 0254](adr/0254-style-panel.md)） | なし |
   | `golem check`、`golem lint` | `--format json`、`-v` | なし |
   | `golem preflight` | `--format json` | なし |
   | `golem fmt` | なし | 書けるファイルのパスを一つ |
   | `golem new` | `--no-fonts` | 作業ディレクトリの直下に作る名前を一つ |
-  | `golem kinsoku`（[ADR 0090](adr/0090-editor-composition-settings.md)） | なし | 読めるパスを一つ |
+  | `golem kinsoku`（[ADR 0090](adr/0090-editor-composition-settings.md)、[ADR 0254](adr/0254-style-panel.md)） | `--schema 1\|2`、`--snapshot-stdin` | 読めるパスを一つ |
   | `golem explain`（[ADR 0190](adr/0190-fold-problems-to-show-golem-explain.md)） | なし | 診断のコードを一つ |
   | `shem render` | `--dpi <36 から 1200 の整数>` | 読める PDF のパスと、書けるディレクトリのパスの二つ |
 
@@ -189,7 +189,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 - **サイドバー**：上の **ワークスペースバー** に、ワークスペースの名前とブランチを出す。名前を押すと、ワークスペースを切り替えるメニューが出る。その下に、リボンで選んだパネルを出す。
 - **中央**：上に **ツールバー**、その下に **エディタの領域**、その下に **下部パネル**、いちばん下に **ステータスバー** を置く。エディタの領域には、一つか二つの **ペイン** を並べる。ツールバーは、既定では、エディタに効く「縦」「横」を左に、プレビューのタブを開く「プレビュー」のボタンを右に置き、その右に Golem のプロジェクトのシートならビルドのボタンを置く（[ADR 0058](adr/0058-build-from-aleph.md)、[ADR 0087](adr/0087-preview-in-a-tab.md)）。形式が持たない切り替えは出さない。並びは、設定の[ツールバーとメニュー](#ツールバーとメニューの設定)で変えられる。
   デバッグのビルド（`tauri dev` と `tauri build --debug`）では、ツールバーのタイトルの左に「dev」の印を出し、設定の見出しの版に「(dev)」を添える（[ADR 0052](adr/0052-show-the-debug-build.md)）。判定は Rust の `cfg!(debug_assertions)` による。リリースのビルドでは出さない。
-- **右サイドバー**：添付、アウトライン、リンク、そのプロジェクトの共有ライブラリのパネルを、上のアイコンで切り替える。ツールバーの右端のアイコン（ツールチップは「右サイドバー」）で畳む。
+- **右サイドバー**：添付、アウトライン、リンク、そのプロジェクトの共有ライブラリ、スタイル（[ADR 0254](adr/0254-style-panel.md)、「[スタイルパネル](#スタイルパネル)」）のパネルを、上のアイコンで切り替える。ツールバーの右端のアイコン（ツールチップは「右サイドバー」）で畳む。
 
 macOS のウインドウの左上にある閉じる、しまう、全画面のボタン（以下、ウインドウのボタン）は、タイトルバーを隠したウインドウの中身に重ねて出る。ツールバーとリボンは、このボタンを避けて置く（[ADR 0188](adr/0188-keep-the-toolbar-clear-of-window-buttons.md)）。
 メインのウインドウは、`tauri.conf.json` の `trafficLightPosition` を `{ x: 13, y: 22 }` に固定し、ボタンの縦の中心をツールバーの縦の中心（上端から 20px）にそろえる。
@@ -1578,6 +1578,22 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 - ktav が個別確認を認めた用途では、「出力フォントを確認…」から個別許可を追加、確認、取消できる。許可と共有用の根拠は、Git で追跡するプロジェクトの `.ktav/font-permissions.json` に保存する。同じフォントと文書があれば、別のチェックアウトでも再登録せずに使える。公開前に、利用した許可が取り消されていないことを再確認する。[ADR 0179](adr/0179-confirm-output-permission-for-one-font-edition.md)
 - ステータスバーの lint と preflight の右に「● build」を出す。走っているあいだは薄く、終わったらエラーか失敗で赤、警告で黄、それ以外は緑とし、かかった秒数を添える。押すと下部パネルの「ビルドログ」のタブに、そのプロジェクトの最新の手動ビルドのログを開く。実行中は引数と実行中の表示を出し、終了後は終了コード、標準出力、標準エラー出力を分けて表示する。起動に失敗した場合は理由を表示する（[ADR 0069](adr/0069-build-log-and-reveal.md)）。一度もビルドしていなければ出さない。
 - 診断は出どころ `build` として下部パネルに出す。標準エラー出力が JSON の配列として読めないときは失敗とし、出力の先頭の 20 行を位置のない診断にする。成功したら「ビルドしました（n 秒）」、エラーがあれば「ビルドでエラーが n 件あります」、失敗したら「ビルドできませんでした」と通知し、エラーか失敗のときは下部パネルを開く。成功通知の「Finder で表示」は、そのビルドの出力先 `build/` を Finder で選択する。
+
+## スタイルパネル
+
+右サイドバーの「スタイル」は、選んでいるシートのプロジェクトの `style.toml` を、保存する前に Golem で試しながら編集するパネルである（[ADR 0254](adr/0254-style-panel.md)）。
+このパネルは、[Golem root ADR 0674](https://github.com/tett23/golem/blob/main/docs/adr/0674-frame-overflow-severity.md) の `golem build --snapshot-stdin` と、[Golem root ADR 0675](https://github.com/tett23/golem/blob/main/docs/adr/0675-custom-kinsoku.md) の `golem kinsoku --schema 2 --snapshot-stdin` を持つ Golem が要る。
+二つは Golem の main にだけあり、Golem のリリースされた版（v0.1.0-rc4 まで）は持たない。
+Aleph に同梱する Golem も v0.1.0-rc4 なので、同梱の Golem では、パネルは次に書く理由の文を出し、試し組みと集合の編集をしない。
+
+- **対象**：上の切り替えで、本全体、段落スタイル、文字スタイル、フレームから選ぶ。`.gm` のシートでは、キャレットのある段落の `@style` の段落スタイル、`[style …]` の文字スタイル、`@frame` のフレームに追従する。「固定」を入れると追従しない。「定義に移動」は `style.toml` のその表の見出しの行を開く。キャレットの段落の `@style` の行に名前付き引数（[Golem root ADR 0467](https://github.com/tett23/golem/blob/main/docs/adr/0467-override-paragraph-style-keys-with-style-arguments.md)）があれば、原稿の上書きとしてその行を示し、押すとその行を開く。
+- **文字サイズ、行送り、トラッキング**：本全体は `[page.grid]` の `font-size` と `line-pitch` を、段落スタイルは `size`、`line-pitch`、`tracking` を、文字スタイルは `size`、`tracking` を示す。行ごとに、その表に書いた指定値、指定が無いときに値を書いている `based-on` の鎖の最も近いスタイル（継承元）、既定に戻す操作を出す。解決値の欄には、Golem がこれらの値を返さないことを示し、Aleph が推定した値は出さない。
+- **禁則**：本全体では、`[composition]` の `kinsoku`（strict と loose）、`hanging-punctuation`、`kinsoku-set` を編集する。段落スタイルでは `kinsoku-set` を、本全体に従う（キーを消す）、`none`、名前付きの集合から選ぶ。選ばない段落スタイルには、継承元として本全体の選択を示す。名前付きの集合を選ぶと、`[kinsoku-sets.<名前>]` の行頭と行末の追加と解除を、字と符号位置を並べて示し、字の追加と削除ができる。字は拡張書記素ごとに分けて足す。Golem が解決した追加と解除は、`golem kinsoku --schema 2` の答えのまま示す。同じ側の追加と解除に同じ字を書いたときは、Golem の G03396 を競合として、字、符号位置、行とともに示す。
+- **続き**：フレームを選ぶと、`[frame-links]` の `next` をたどった列の全体を、同じページと次のページを区別して順に示す。次の枠は「続きなし」と名前の付いた枠から選び、ページの差（同じページか次のページ）を選ぶ。候補からは、その枠自身、`image` を持つ枠、マスターページの `frames` と `body-frame` に挙げた枠、ほかの枠から流れ込む枠、選ぶと循環する枠を除く。「続きなし」は、その枠の `[frame-links.<名前>]` の表だけを消す。試し組みが返した G03390 から G03394 は、理由としてそのまま示す。
+- **試し組み**：パネルで変えるたびに版（revision）を一つ進め、同じ版と同じファイルの表を、`golem kinsoku --schema 2 --snapshot-stdin <プロジェクト>` と `golem build --target pdf --profile dev --format json --snapshot-stdin` の標準入力に渡す。表には、パネルの下書きの `style.toml` と、そのプロジェクトの開いているシートのうち保存していないものの全文を、プロジェクトからの相対パスで入れる。両方の答えがその版のものでそろってから表示を変え、ほかの版の答えは捨てる。試し組みの `golem build` はプロジェクトの `build/` に書くので、ほかのビルドと一つずつ走らせる。試し組みの G07139 は、出どころ「試し組み」として下部パネルの問題に出し、その行の続きの枠と残りの操作は [ADR 0239](adr/0239-open-editor-locations-from-problem-rows.md) のとおりである。パネルには、選んだ枠を通る G07139 の列と残りの書記素数を出す。
+- **適用と破棄**：パネルの変更は下書きであり、「適用」で `style.toml` のエディタに一回の変更として入れる（⌘Z で一度に戻る）。エディタで開いていなければ開いてから入れる。変更する範囲の外は、コメント、Aleph の知らないキー、ほかの表を含めてバイト単位で保つ。値を置き換えるときは値だけを、キーを足すときは表の最後のキーの後に一行を、表が無ければファイルの末尾に表を足す。インラインの表やドットのキーで書いた表と、TOML として読めない `style.toml` は編集せず、変更を適用しない。両方の答えが今の版でそろい、`golem kinsoku` が誤りを返さず、試し組みに `style.toml` のエラーが無いときだけ「適用」を押せる。「破棄」はパネルの変更を捨て、エディタのバッファには触れない。
+- **外部の変更**：パネルを描きなおすときと「適用」を押したときに、エディタのバッファ（開いていなければディスクの `style.toml`）が前に読んだテキストと違えば、パネルの変更を新しいテキストにもう一度当て、版を進めて試し組みしなおす。「適用」は、その試し組みの答えがそろうまで待つ。
+- **Golem が対応しないとき**：`golem kinsoku` が `--schema` を知らないとき（終了コード 2 と「未知のオプションです: --schema」）は、`golem kinsoku <プロジェクト>`（schema 1）で強さとぶら下げだけを示し、集合の編集を止めて「この Golem の golem kinsoku は --schema 2 に対応しないので、集合ごとの追加と解除を編集できません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください」と示す。`golem build` が `--snapshot-stdin` を知らないときは、「この Golem の golem build は --snapshot-stdin に対応しないので、保存前の設定で試し組みできません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0674 と 0675 を含む Golem を選んでください」と示し、「適用」を押せない。
 
 ## 診断と検索
 

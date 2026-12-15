@@ -19,6 +19,39 @@ pub fn run(program: &Path, cwd: &Path, args: &[String]) -> Result<Out, String> {
     output(Command::new(program).args(args).current_dir(cwd), program)
 }
 
+/// Runs a program with a text on its standard input (docs/adr/0254: golem's `--snapshot-stdin`).
+/// The text is written from another thread, so a long input and a long output never wait on each other.
+pub fn run_input(program: &Path, cwd: &Path, args: &[String], input: &str) -> Result<Out, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| not_started(program, e))?;
+    let writer = child.stdin.take().map(|mut stdin| {
+        let bytes = input.as_bytes().to_vec();
+        // a program that exits without reading all of it closes the pipe; its answer still counts
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        })
+    });
+    let o = child
+        .wait_with_output()
+        .map_err(|e| not_started(program, e))?;
+    if let Some(w) = writer {
+        let _ = w.join();
+    }
+    Ok(Out {
+        code: o.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&o.stdout).into(),
+        stderr: String::from_utf8_lossy(&o.stderr).into(),
+    })
+}
+
 /// A program that could not be started, with the OS's reason after Aleph's text (docs/adr/0189).
 pub fn not_started(program: &Path, cause: impl std::fmt::Display) -> String {
     messages::with_cause(
@@ -166,6 +199,28 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, format!("#!/bin/sh\necho {version}\n")).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    // ADR 0254: the style panel gives golem its unsaved files on standard input
+    #[test]
+    fn run_input_gives_the_text_on_standard_input() {
+        let d = testdir::fresh("process-input");
+        let program = d.join("cat-it");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&program, "#!/bin/sh\ncat\necho done >&2\nexit 3\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // larger than a pipe's buffer, so writing and reading must not wait on each other
+        let input = format!(
+            "{{\"revision\":7,\"files\":{{\"a.gm\":\"{}\"}}}}",
+            "あ".repeat(100_000)
+        );
+        let out = run_input(&program, &d, &[], &input).unwrap();
+        assert_eq!(out.stdout, input);
+        assert_eq!(out.stderr, "done\n");
+        assert_eq!(out.code, 3);
+        assert!(run_input(&d.join("missing"), &d, &[], "").is_err());
     }
 
     fn roots(d: &Path) -> Roots {

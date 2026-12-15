@@ -17,7 +17,7 @@ export type Doc = {
 };
 
 export type SidebarPanelId = "files" | "bookmarks" | "keywords" | "search" | "git" | "diagnostics" | "library" | "fonts" | "trash";
-export type RightSidebarPanelId = "attach" | "outline" | "links" | "library";
+export type RightSidebarPanelId = "attach" | "outline" | "links" | "library" | "style";
 export type PreviewMode = "plain" | "pages";
 
 /**
