@@ -95,11 +95,19 @@ pub(crate) fn path_text(path: &Path) -> Result<String> {
 }
 
 pub(crate) fn run(shared: &Path, ktav: &Path, args: &[String]) -> Result<Value> {
-    let _access = locked(&STATE_ACCESS)?;
-    let state = state_root(shared)?;
-    let mut command = vec!["--state-dir".into(), path_text(&state)?, "--json".into()];
+    run_state(shared, ktav, args).map_err(Failure::text)
+}
+
+fn run_state(shared: &Path, ktav: &Path, args: &[String]) -> std::result::Result<Value, Failure> {
+    let _access = locked(&STATE_ACCESS).map_err(Failure::Aleph)?;
+    let state = state_root(shared).map_err(Failure::Aleph)?;
+    let mut command = vec![
+        "--state-dir".into(),
+        path_text(&state).map_err(Failure::Aleph)?,
+        "--json".into(),
+    ];
     command.extend_from_slice(args);
-    run_json(ktav, shared, &command)
+    run_value(ktav, shared, &command)
 }
 
 pub(crate) fn run_project(ktav: &Path, project: &Path, args: &[String]) -> Result<Value> {
@@ -109,34 +117,66 @@ pub(crate) fn run_project(ktav: &Path, project: &Path, args: &[String]) -> Resul
 }
 
 fn run_json(ktav: &Path, cwd: &Path, args: &[String]) -> Result<Value> {
-    let out = crate::process::run(ktav, cwd, args)?;
+    run_value(ktav, cwd, args).map_err(Failure::text)
+}
+
+/// Why a ktav call gave no value: ktav refused with a nonzero exit, or Aleph could not
+/// start it or read its result.
+enum Failure {
+    Refused {
+        code: i32,
+        message: String,
+        path: Option<String>,
+    },
+    Aleph(String),
+}
+
+impl Failure {
+    fn text(self) -> String {
+        match self {
+            Failure::Refused {
+                code,
+                message,
+                path,
+            } => {
+                // ktav's own text is the lower layer's: it follows Aleph's in parentheses (ADR 0189 I2).
+                let cause = match path {
+                    Some(path) => format!("{path}: {message}"),
+                    None => message,
+                };
+                match cause.is_empty() {
+                    false => with_cause("ktav が操作を終えられませんでした。括弧の中の ktav の理由を確かめてから、もう一度操作してください", cause),
+                    true => format!("ktav が終了コード {code} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください"),
+                }
+            }
+            Failure::Aleph(text) => text,
+        }
+    }
+}
+
+fn run_value(ktav: &Path, cwd: &Path, args: &[String]) -> std::result::Result<Value, Failure> {
+    let out = crate::process::run(ktav, cwd, args).map_err(Failure::Aleph)?;
     if out.code != 0 {
         let raw = out.stderr.trim();
         let details = serde_json::from_str::<Value>(raw).ok();
-        let message = details
-            .as_ref()
-            .and_then(|value| value.get("message"))
-            .and_then(Value::as_str)
-            .unwrap_or(raw);
-        let path = details
-            .as_ref()
-            .and_then(|value| value.get("path"))
-            .and_then(Value::as_str);
-        // ktav's own text is the lower layer's: it follows Aleph's in parentheses (ADR 0189 I2).
-        let cause = match path {
-            Some(path) => format!("{path}: {message}"),
-            None => message.to_owned(),
+        let text = |key: &str| {
+            details
+                .as_ref()
+                .and_then(|value| value.get(key))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
         };
-        return Err(match cause.is_empty() {
-            false => with_cause("ktav が操作を終えられませんでした。括弧の中の ktav の理由を確かめてから、もう一度操作してください", cause),
-            true => format!("ktav が終了コード {} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください", out.code),
+        return Err(Failure::Refused {
+            code: out.code,
+            message: text("message").unwrap_or_else(|| raw.to_owned()),
+            path: text("path"),
         });
     }
     serde_json::from_str(&out.stdout).map_err(|err| {
-        with_cause(
+        Failure::Aleph(with_cause(
             "ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
             err,
-        )
+        ))
     })
 }
 
@@ -716,9 +756,55 @@ pub(crate) fn inspect(shared: &Path, ktav: &Path, path: &str, face: u32) -> Resu
     first_face(run(shared, ktav, &args)?)
 }
 
+/// The text for a configured ktav that has no `font batch` (ktav ADR 0061), such as the
+/// bundled 1.0.0-rc7 (ADR 0269).
+pub(crate) const BATCH_UNSUPPORTED: &str = "設定の ktav はフォントの一括編集（font batch）を持たないため、字形を開けず、別名でも保存できません。設定の「Golem・shem・ktav・Sofel」で、font batch を持つ ktav を選んでから、もう一度操作してください";
+
+static BATCH_FILE: AtomicU64 = AtomicU64::new(0);
+
+/// The text of a failed `font batch` call. A ktav that does not know the subcommand
+/// gets `BATCH_UNSUPPORTED`; a refused operation is named by its number (ADR 0269 I3).
+/// `edits` is the batch file Aleph wrote, which ktav names but the user never saw.
+fn batch_failure(failure: Failure, edits: Option<&str>) -> String {
+    let Failure::Refused {
+        code,
+        message,
+        path,
+    } = failure
+    else {
+        return failure.text();
+    };
+    if let Some(line) = message
+        .lines()
+        .find(|line| line.contains("unrecognized subcommand 'batch'"))
+    {
+        return with_cause(BATCH_UNSUPPORTED, line.trim());
+    }
+    let path = path.filter(|path| Some(path.as_str()) != edits);
+    let operation = message
+        .strip_prefix("Operation ")
+        .and_then(|rest| rest.split_once(':'))
+        .and_then(|(number, _)| number.parse::<u64>().ok());
+    match (operation, edits) {
+        (Some(number), Some(_)) => with_cause(
+            &format!("ktav が変更列の操作 {number} を拒んだため、別名で保存しませんでした。試し組みで操作 {number} を直してから、もう一度保存してください"),
+            match path {
+                Some(path) => format!("{path}: {message}"),
+                None => message,
+            },
+        ),
+        _ => Failure::Refused {
+            code,
+            message,
+            path,
+        }
+        .text(),
+    }
+}
+
 /// Read the exact edition and face by ID without fetching a specimen or applying edits.
 pub(crate) fn inspect_batch(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
-    run(
+    run_state(
         shared,
         ktav,
         &[
@@ -729,6 +815,68 @@ pub(crate) fn inspect_batch(shared: &Path, ktav: &Path, id: &str) -> Result<Valu
             id.into(),
         ],
     )
+    .map_err(|failure| batch_failure(failure, None))
+}
+
+/// Whether `batch` has the shape of a version-one batch (ktav ADR 0055); ktav checks
+/// the operations.
+fn version_one(batch: &Value) -> bool {
+    batch["version"] == 1
+        && batch["sha256"].is_string()
+        && batch["face"].is_u64()
+        && batch["edits"].is_array()
+}
+
+/// Write the tried version-one batch to a file and publish the edited face of `id` into
+/// `to` with `ktav font batch apply` (ADR 0269). The result names ktav's font and record.
+pub(crate) fn apply_batch(
+    shared: &Path,
+    ktav: &Path,
+    id: &str,
+    batch: &Value,
+    to: &Path,
+) -> Result<Value> {
+    if !version_one(batch) {
+        return Err(internal("版 1 でない変更列を保存しようとしました"));
+    }
+    if !to.is_absolute() {
+        return Err(internal("保存先に相対パスを渡しました"));
+    }
+    let to = path_text(to)?;
+    let file = std::env::temp_dir().join(format!(
+        "aleph-font-batch-{}-{}.json",
+        std::process::id(),
+        BATCH_FILE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let edits = path_text(&file)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&file)
+        .and_then(|mut out| io::Write::write_all(&mut out, batch.to_string().as_bytes()))
+        .map_err(|err| {
+            with_cause(&format!("変更列を一時ファイル {edits} に書けませんでした。一時フォルダに書く権限と空きがあるかを確かめてから、もう一度保存してください"), err)
+        })?;
+    let result = run_state(
+        shared,
+        ktav,
+        &[
+            "font".into(),
+            "batch".into(),
+            "apply".into(),
+            "--to".into(),
+            to,
+            "--".into(),
+            id.into(),
+            edits.clone(),
+        ],
+    );
+    let _ = fs::remove_file(&file);
+    let saved = result.map_err(|failure| batch_failure(failure, Some(&edits)))?;
+    match (saved["font"].is_string(), saved["record"].is_string()) {
+        (true, true) => Ok(saved),
+        _ => Err("ktav の保存の結果にフォントか記録のパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into()),
+    }
 }
 
 /// Serializes catalog specimen fetches, so that concurrent openings share one extraction.
@@ -1622,6 +1770,109 @@ esac
         );
         assert!(!shared.join("fonts").exists());
         assert_eq!(fs::read_dir(shared.join(".ktav")).unwrap().count(), 0);
+    }
+
+    /// A ktav that follows ktav main's `font batch apply` (ktav ADR 0061): the font and
+    /// record paths on success, the JSON diagnostic with the operation number on a
+    /// refusal, and the rc7 parse error for a ktav without `font batch`.
+    fn batch_apply_ktav(sandbox: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+
+        let ktav = sandbox.join("ktav");
+        fs::write(&ktav, r#"#!/bin/sh
+test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--json" || exit 2
+shift 3
+printf '%s\n' "$*" >> "$PWD/../calls"
+case "$1 $2 $3" in
+    "font batch inspect") test "$5" = old || exit 4 ;;
+    "font batch apply") test "$#" = 8 && test "$4 $6" = "--to --" || exit 3
+        cp "$8" "$PWD/../edits.json" ;;
+    *) exit 4 ;;
+esac
+case "${7:-$5}" in
+    import-font:2) printf '{"font":"%s/Edited.otf","record":"%s/edit.json"}\n' "$5" "$5" ;;
+    conflict) printf '{"code":"invalid_batch","message":"Operation 2: The advance is set more than once.","path":"%s"}\n' "$8" >&2; exit 1 ;;
+    old) printf "error: unrecognized subcommand 'batch'\n\nUsage: ktav font [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n" >&2; exit 2 ;;
+    *) exit 5 ;;
+esac
+"#)
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        ktav
+    }
+
+    #[test]
+    fn adr0269_i1_i2_i3_apply_passes_the_tried_batch_and_reports_the_operation() {
+        let sandbox = testdir::fresh("ktav-batch-apply");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let ktav = batch_apply_ktav(&sandbox);
+        let calls = || fs::read_to_string(sandbox.join("calls")).unwrap_or_default();
+        let out = sandbox.join("Saved");
+        let batch = json!({
+            "version": 1, "sha256": "c".repeat(64), "face": 2,
+            "edits": [
+                {"op": "setAdvance", "glyph": {"existing": 1}, "value": 480},
+                {"op": "setPair", "left": {"existing": 1}, "right": {"existing": 2}, "value": -40},
+            ],
+        });
+
+        // I1: ktav receives the same batch, in the same order, as a file, and the
+        // result names ktav's font and record.
+        let saved = apply_batch(&shared, &ktav, "import-font:2", &batch, &out).unwrap();
+        let to = path_text(&out).unwrap();
+        assert_eq!(saved["font"], format!("{to}/Edited.otf"));
+        assert_eq!(saved["record"], format!("{to}/edit.json"));
+        let passed: Value =
+            serde_json::from_slice(&fs::read(sandbox.join("edits.json")).unwrap()).unwrap();
+        assert_eq!(passed, batch);
+        let call = calls();
+        let words: Vec<&str> = call.trim().split(' ').collect();
+        assert_eq!(words[..6], ["font", "batch", "apply", "--to", &to, "--"]);
+        assert_eq!(words[6], "import-font:2");
+        assert!(!Path::new(words[7]).exists(), "the batch file is removed");
+
+        // I3: a refusal names the operation, keeps ktav's text, and hides the batch file.
+        let error = apply_batch(&shared, &ktav, "conflict", &batch, &out).unwrap_err();
+        assert!(error.contains("操作 2"), "{error}");
+        assert!(
+            error.ends_with("（Operation 2: The advance is set more than once.）"),
+            "{error}"
+        );
+        assert!(!error.contains(".json"), "{error}");
+
+        // I2: a batch that is not version 1 is refused without invoking ktav.
+        let before = calls();
+        for wrong in [
+            json!({"version": 2, "sha256": "c".repeat(64), "face": 2, "edits": []}),
+            json!({"version": 1, "face": 2, "edits": []}),
+            json!({"version": 1, "sha256": "c".repeat(64), "face": 2}),
+            json!([]),
+        ] {
+            assert!(apply_batch(&shared, &ktav, "import-font:2", &wrong, &out).is_err());
+        }
+        assert!(apply_batch(&shared, &ktav, "import-font:2", &batch, Path::new("Saved")).is_err());
+        assert_eq!(calls(), before);
+    }
+
+    #[test]
+    fn adr0269_i3_a_ktav_without_font_batch_says_what_to_do() {
+        let sandbox = testdir::fresh("ktav-batch-old");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let ktav = batch_apply_ktav(&sandbox);
+        let batch = json!({"version": 1, "sha256": "c".repeat(64), "face": 0, "edits": []});
+
+        let inspected = inspect_batch(&shared, &ktav, "old").unwrap_err();
+        let applied =
+            apply_batch(&shared, &ktav, "old", &batch, &sandbox.join("Saved")).unwrap_err();
+        for error in [inspected, applied] {
+            assert!(error.starts_with(BATCH_UNSUPPORTED), "{error}");
+            assert!(
+                error.ends_with("（error: unrecognized subcommand 'batch'）"),
+                "{error}"
+            );
+        }
     }
 
     #[test]
