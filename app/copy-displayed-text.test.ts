@@ -29,6 +29,6 @@ test("ADR 0114 I5: write once and notify once for each completed copy", async ()
   assert.deepEqual(texts, ["本文", "不可"]);
   assert.deepEqual(notices, [
     { level: "info", message: "コピーしました" },
-    { level: "error", message: "コピーできませんでした" },
+    { level: "error", message: "クリップボードにコピーできませんでした。もう一度コピーしてください（pasteboard）" },
   ]);
 });

@@ -16,6 +16,22 @@ pub mod trash;
 
 type Result<T> = std::result::Result<T, String>;
 
+/// A library operation asked for before the shared library's folder was set.
+pub fn not_set() -> String {
+    "共有ライブラリのフォルダが設定されていません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で設定してから、もう一度操作してください".to_owned()
+}
+
+/// 「フォルダを作る…」 could not make the shared library in the folder chosen.
+pub fn make_failed(dir: &Path, cause: impl std::fmt::Display) -> String {
+    with_cause(
+        &format!(
+            "{} に共有ライブラリを作れませんでした。選んだ場所に書く権限があるかを確かめてから、もう一度「フォルダを作る…」を押してください",
+            dir.display()
+        ),
+        cause,
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {

@@ -20,7 +20,7 @@ pub struct Spec {
 pub fn spec(debug: bool, main_exists: bool) -> Spec {
     Spec {
         id: ID,
-        label: "画面を再読み込み",
+        label: "画面を再読み込み", // ADR 0189: not an error text
         enabled: main_exists,
         accelerator: debug.then_some("CmdOrCtrl+R"),
     }

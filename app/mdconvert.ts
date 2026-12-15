@@ -9,6 +9,7 @@ import { projectOf } from "./workspace.ts";
 import { reloadTree, treeMenus } from "./ui/tree.ts";
 import { icon } from "./icons.ts";
 import { confirmDialog } from "./ui/dom.ts";
+import { withCause } from "./messages.ts";
 
 export const convertToGm = async (ctx: Ctx, sourcePath?: string) => {
   try {
@@ -27,7 +28,7 @@ export const convertToGm = async (ctx: Ctx, sourcePath?: string) => {
     const result = await runDiag(ctx, project, "check");
     if (result && (result.raw !== null || result.items.some((x) => x.severity === "error" && x.span?.file === rel(project, to)))) showDiag(ctx, project, "check");
   } catch (error) {
-    ctx.notify({ message: String(error), level: "error", sticky: true });
+    ctx.notify({ message: withCause("Markdown を gm に変換できませんでした。括弧の中の理由を確かめてから、もう一度「gm に変換」を選んでください", error), level: "error", sticky: true });
   }
 };
 export const mountMdConvert = (ctx: Ctx) => {

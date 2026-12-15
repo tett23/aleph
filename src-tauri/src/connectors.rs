@@ -67,6 +67,11 @@ fn schema_line() -> String {
     crate::llama::answer_schema(false).to_string()
 }
 
+/// The reason given when the program of a connector is not found.
+pub fn not_found(c: Connector) -> String {
+    format!("{} が見つかりません", c.name())
+}
+
 /// The arguments of `claude` (docs/adr/0081): no tools, the answer bound to
 /// the schema, no session kept. The request comes on the standard input.
 pub fn claude_args(schema: &str) -> Vec<String> {
@@ -549,7 +554,7 @@ pub fn ask_with_material(
     if !approved {
         return Err(format!("{} の利用は承認されていません", c.name()));
     }
-    let bin = bin.ok_or_else(|| format!("{} が見つかりません", c.name()))?;
+    let bin = bin.ok_or_else(|| not_found(c))?;
     let external = crate::llama::external_messages(messages, sections);
     let overflows = |failure: &Failure| {
         let text = failure.message.to_ascii_lowercase();

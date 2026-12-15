@@ -5,6 +5,7 @@ import type { Ctx } from "./ctx.ts";
 import { holdModal, modalKey } from "./difftab/modal.ts";
 import { mountVisualComparison } from "./visual-regression-view.ts";
 import type { Comparison } from "./visual-regression.ts";
+import { withCause } from "./messages.ts";
 
 const open = (ctx: Ctx) => {
   const dim = document.createElement("div");
@@ -48,7 +49,7 @@ const open = (ctx: Ctx) => {
       destroy = mountVisualComparison(body, result, api.readBytes);
       status.textContent = "";
     } catch (error) {
-      if (dim.isConnected) status.textContent = String(error);
+      if (dim.isConnected) status.textContent = withCause("見た目を比べられませんでした。括弧の中の理由を確かめてから、もう一度「visual-diff フォルダを開く」か「二つの PDF を比較」を押してください", error);
     } finally {
       loading = pickReport.disabled = pickPdf.disabled = false;
     }

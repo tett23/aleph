@@ -54,10 +54,33 @@ pub fn choose<'a>(
         .or_else(|| default_of(list))
 }
 
+/// The reason given for a model that is not in the list.
+pub fn unknown(id: &str) -> String {
+    format!("一覧に無いモデルです：{id}")
+}
+
+/// The reason given for a model that is not one to download.
+pub fn not_downloadable(id: &str) -> String {
+    format!("ダウンロードできるモデルではありません：{id}")
+}
+
+/// The reason given while another model is being downloaded.
+pub fn busy(other: &str) -> String {
+    format!("{other} をダウンロードしている途中です")
+}
+
+/// The reason given when the list names no default model.
+pub const NO_DEFAULT: &str = "モデルの一覧に既定のモデルがありません";
+
+/// The reason given when the folder of the models cannot be found.
+pub fn folder_failed(cause: impl std::fmt::Display) -> String {
+    format!("モデルのフォルダの場所を得られません：{cause}")
+}
+
 /// The model a writer may delete: one of the list, never the default (I10).
 pub fn deletable<'a>(list: &'a [Model], id: &str) -> Result<&'a Model, String> {
     match list.iter().find(|m| m.id == id) {
-        None => Err(format!("一覧に無いモデルです：{id}")),
+        None => Err(unknown(id)),
         Some(m) if m.default => Err(format!("既定のモデル {} は消せません", m.name)),
         Some(m) => Ok(m),
     }

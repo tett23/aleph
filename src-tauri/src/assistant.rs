@@ -7,6 +7,19 @@
 use crate::process::Out;
 use std::path::{Component, Path, PathBuf};
 
+/// The reason given for a file outside the project.
+pub fn outside(file: &impl std::fmt::Display) -> String {
+    format!("プロジェクトの外のファイルです：{file}")
+}
+
+/// The reason given for a chapter of the manual that is not one of those bundled.
+pub fn not_a_chapter(chapter: &str) -> String {
+    format!("マニュアルの章ではありません：{chapter}")
+}
+
+/// The reason given when the app's resources folder cannot be found.
+pub const NO_RESOURCES: &str = "アプリのリソースのフォルダがありません";
+
 /// The bundled file of a chapter of the material (`resources/manual/<file>`).
 pub fn manual_file(chapter: &str) -> Option<&'static str> {
     match chapter {
@@ -61,7 +74,7 @@ pub fn check_texts(
     let dir = work.join("project");
     let file = relative(&dir, &dir.join(rel))
         .map(|r| dir.join(r))
-        .ok_or_else(|| format!("プロジェクトの外のファイルです：{}", rel.display()))?;
+        .ok_or_else(|| outside(&rel.display()))?;
     copy_project(project, &dir).map_err(|e| e.to_string())?;
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;

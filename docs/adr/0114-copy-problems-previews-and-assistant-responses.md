@@ -1,6 +1,6 @@
 # ADR 0114: 問題、プレビュー、アシスタントの応答をコピーする
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"実装すること の ペーストボードへの書き込み の、失敗したときの通知の文","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"}]
 
 ## 文脈
 

@@ -7,6 +7,9 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
+/// The reason given when the sheet asked about is in no Golem project.
+pub const NO_PROJECT: &str = "対象シートに Golem プロジェクトがありません";
+
 type Result<T> = std::result::Result<T, String>;
 const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SHORT_REFERENCE_BYTES: usize = 8 * 1024;

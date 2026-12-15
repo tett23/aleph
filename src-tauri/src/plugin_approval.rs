@@ -82,6 +82,19 @@ impl Permission {
     }
 }
 
+/// A plugin the library asked to turn on or off that is not in the plugins folder.
+pub fn not_installed(name: &str) -> String {
+    format!("{name} は入っていないプラグインです。ライブラリを開きなおして、プラグインの一覧を確かめてください")
+}
+
+/// The plugins folder in the settings folder could not be made.
+pub fn folder_failed(cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "プラグインのフォルダを作れませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度操作してください",
+        cause,
+    )
+}
+
 /// `<target>.<operation>`: each part starts with a lowercase ASCII letter and
 /// uses lowercase ASCII letters, digits and hyphens.
 pub fn well_formed(id: &str) -> bool {

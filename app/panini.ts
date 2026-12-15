@@ -4,6 +4,11 @@
 // diagnostics of the source "panini" when the text is still the one checked.
 // Apart from the app (api.ts, the settings) so that it can be tested with node --test.
 import type { Diag } from "./ed/diag.ts";
+import { withCause } from "./messages.ts";
+
+/** The section's error when a check or a reload fails, with Rust's reason after it (docs/adr/0189). */
+const checkFailed = (error: unknown) =>
+  withCause("panini で検査できませんでした。設定の「実験的な機能」の「panini」で、panini の場所と版を確かめてください", error);
 
 export const PANINI_KINDS = ["gm", "md", "txt"];
 /** Longer sheets are not checked, as the writing checks of docs/adr/0030. */
@@ -60,7 +65,7 @@ export const createPanini = (deps: PaniniDeps) => {
         (error: unknown) => {
           if (!detached && deps.enabled()) {
             clear();
-            deps.failed(String(error));
+            deps.failed(checkFailed(error));
           }
           finish();
         },
@@ -110,7 +115,7 @@ export const reloadPanini = async (deps: ReloadDeps): Promise<void> => {
     (error: unknown) => ({ error: String(error) }),
   );
   if ("error" in found) {
-    deps.failed(deps.enabled() ? found.error : null);
+    deps.failed(deps.enabled() ? checkFailed(found.error) : null);
     deps.notify({
       message: `panini を読み込みなおせませんでした。設定の「実験的な機能」の「panini」で、panini の場所を確かめてください（${found.error}）`,
       level: "error",

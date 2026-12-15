@@ -1,5 +1,6 @@
 //! Which window may call a command, judged by its labels, and the random IDs
 //! of plugin channels and grants (docs/adr/0222).
+use crate::messages::{internal, internal_with_cause};
 use crate::R;
 use std::fs::File;
 use std::io::Read;
@@ -7,7 +8,13 @@ use tauri::Webview;
 
 const MAIN: &str = "main";
 const LIBRARY: &str = "library";
-const REFUSED: &str = "このコマンドはメイン画面が中継するメッセージ専用です";
+
+/// A command asked for by a window it is not for: the windows' command sets keep the screen from it.
+fn refused(window: &str) -> String {
+    internal(&format!(
+        "このウィンドウからは使えないコマンドを頼まれました。ウィンドウ：{window}"
+    ))
+}
 
 /// The windows a command accepts.
 #[derive(Clone, Copy, Debug)]
@@ -29,7 +36,7 @@ pub(crate) fn admit(callers: Callers, webview: &str, window: &str) -> R<()> {
     if admitted {
         Ok(())
     } else {
-        Err(REFUSED.into())
+        Err(refused(window))
     }
 }
 
@@ -56,6 +63,14 @@ pub(crate) fn approval_manager(webview: &Webview) -> R<()> {
     )
 }
 
+/// Whether the window named `label` shows the library: the main window's tab or its own window.
+pub(crate) fn library(label: &str) -> R<()> {
+    match label {
+        MAIN | LIBRARY => Ok(()),
+        _ => Err(refused(label)),
+    }
+}
+
 /// The window check of `assistant_ask`.
 pub(crate) fn ask(referenced: bool, webview: &Webview) -> R<()> {
     admit_ask(referenced, webview.label(), webview.window().label())
@@ -66,13 +81,27 @@ pub(crate) fn id() -> R<String> {
     let mut random = [0u8; 16];
     File::open("/dev/urandom")
         .and_then(|mut source| source.read_exact(&mut random))
-        .map_err(|e| format!("通信路の識別子を作れません：{e}"))?;
+        .map_err(|e| internal_with_cause("プラグインの通信路の識別子を作れませんでした", e))?;
     Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adr0189_i3_a_command_from_a_window_it_is_not_for_carries_the_url_to_report() {
+        let error = admit(Callers::Main, "tab-1", "tab-1").unwrap_err();
+        assert!(
+            error.starts_with("このウィンドウからは使えないコマンドを頼まれました。"),
+            "{error}"
+        );
+        assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+        assert!(library("tab-1")
+            .unwrap_err()
+            .contains(crate::messages::INTERNAL_REPORT));
+        assert!(library("main").is_ok() && library("library").is_ok());
+    }
 
     const OTHERS: [(&str, &str); 6] = [
         ("library", "library"),

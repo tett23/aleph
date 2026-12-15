@@ -204,6 +204,11 @@ fn matching_file(file: &str) -> (&str, &str) {
     }
 }
 
+/// The reason given for a chapter of the bundled Golem manual that cannot be read.
+pub fn unreadable(label: &str, error: impl std::fmt::Display) -> String {
+    format!("Golem マニュアルの {label} を読めません。{error}")
+}
+
 impl Manual {
     pub fn load(resources: &Path) -> Result<Self, String> {
         let dir = resources.join("manual/labels");
@@ -215,7 +220,7 @@ impl Manual {
             .map(|label| {
                 std::fs::read_to_string(dir.join(format!("{label}.gm")))
                     .map(|text| (label, text))
-                    .map_err(|error| format!("Golem マニュアルの {label} を読めません。{error}"))
+                    .map_err(|error| unreadable(label, error))
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self::from_sources(

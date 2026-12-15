@@ -8,6 +8,17 @@ pub struct Inventory {
     files: Vec<String>,
 }
 
+/// The project whose specimens could not be listed; `cause` is the OS's text.
+pub fn unreadable(root: &Path, cause: io::Error) -> String {
+    crate::messages::with_cause(
+        &format!(
+            "{} のフォントの見本の一覧を読めませんでした。プロジェクトの manifest.toml があるかを確かめてから、フォントのパネルを開きなおしてください",
+            root.display()
+        ),
+        cause,
+    )
+}
+
 pub fn inventory(root: &Path) -> io::Result<Inventory> {
     let manifest = root.join("manifest.toml");
     if !std::fs::symlink_metadata(&manifest)?.file_type().is_file() {
