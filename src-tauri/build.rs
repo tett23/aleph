@@ -55,6 +55,7 @@ const COMMANDS: &[&str] = &[
     "library_ktav_specimen",
     "library_ktav_inspect",
     "library_ktav_batch_inspect",
+    "library_ktav_batch_apply",
     "library_ktav_specimen_cache_size",
     "library_ktav_clear_specimen_cache",
     "library_ktav_import",

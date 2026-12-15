@@ -594,6 +594,23 @@ async fn library_ktav_batch_inspect(
     .await
 }
 
+/// Save the tried version-one batch of a managed font ID into a new folder `to` (ADR 0269).
+#[tauri::command]
+async fn library_ktav_batch_apply(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    batch: serde_json::Value,
+    to: PathBuf,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::apply_batch(&shared, &ktav, &id, &batch, &to)
+    })
+    .await
+}
+
 /// The bytes of the current shared library's specimen cache (docs/adr/0171).
 #[tauri::command]
 async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
@@ -3584,6 +3601,7 @@ pub fn run_app() {
             library_ktav_specimen,
             library_ktav_inspect,
             library_ktav_batch_inspect,
+            library_ktav_batch_apply,
             library_ktav_specimen_cache_size,
             library_ktav_clear_specimen_cache,
             library_ktav_import,
