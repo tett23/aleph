@@ -49,6 +49,7 @@ mod resource_library;
 mod search;
 mod sha256;
 mod sofel_specimen;
+mod soft_proof;
 mod spell;
 mod stall;
 mod tree_move;
@@ -3077,6 +3078,71 @@ async fn initialize_workspace_project(app: AppHandle, root: String) -> R<()> {
     .await
 }
 
+// ---- the soft proof of the pages (docs/adr/0243) ----
+
+/// shem.wasm with the soft-proof API: by `ALEPH_SHEM_WASM`, else beside the shem binary.
+#[tauri::command]
+async fn proof_wasm(app: AppHandle) -> R<tauri::ipc::Response> {
+    let shem = resolve_tool_path(&app, "shem").ok();
+    let env = std::env::var_os("ALEPH_SHEM_WASM").map(PathBuf::from);
+    blocking(move || {
+        soft_proof::read_wasm(&soft_proof::wasm_candidates(env, shem.as_deref()))
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+/// The CMYK profile the writer picks, read and checked here; empty when the writer stopped.
+#[tauri::command]
+async fn proof_pick_profile(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<tauri::ipc::Response> {
+    let Some(path) = picked(
+        app.dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("印刷条件の ICC プロファイルを選ぶ") // ADR 0189: not an error text
+            .add_filter("ICC profile", &["icc", "icm"])
+            .blocking_pick_file(),
+    ) else {
+        return Ok(tauri::ipc::Response::new(Vec::new()));
+    };
+    blocking(move || soft_proof::read_profile(&path).map(tauri::ipc::Response::new)).await
+}
+
+/// Writes a confirmed proof PNG where the writer picks; the path, or none when the writer stopped.
+#[tauri::command]
+async fn proof_save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> R<Option<String>> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(fsops::bytes_request_broken());
+    };
+    soft_proof::check_png(bytes)?;
+    let name = request
+        .headers()
+        .get("name")
+        .and_then(|v| v.to_str().ok())
+        .and_then(fsops::percent_decode)
+        .unwrap_or_else(|| "proof.png".into());
+    let bytes = bytes.clone();
+    let Some(dest) = picked(
+        app.dialog()
+            .file()
+            .set_title("分版の画像を保存する") // ADR 0189: not an error text
+            .set_file_name(name)
+            .add_filter("PNG", &["png"])
+            .blocking_save_file(),
+    ) else {
+        return Ok(None);
+    };
+    blocking(move || {
+        let shown = dest.to_string_lossy().into_owned();
+        fsops::write_bytes(&dest, &bytes).map_err(fsops::write_failed(&shown))?;
+        Ok(Some(shown))
+    })
+    .await
+}
+
 // ---- search (docs/adr/0015) ----
 
 #[derive(serde::Deserialize)]
@@ -3600,6 +3666,9 @@ pub fn run_app() {
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,
             read_bytes,
+            proof_wasm,
+            proof_pick_profile,
+            proof_save_png,
             epub_open,
             epub_update,
             epub_close,

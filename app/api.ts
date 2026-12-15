@@ -148,6 +148,10 @@ export const api = {
   paniniDeps: (text: string, kind: string, from: number, to: number) => invoke<DepsFound | null>("panini_deps", { text, kind, from, to }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
+  /** The soft proof (docs/adr/0243): shem.wasm, a CMYK profile the writer picks (empty when stopped), saving a PNG. */
+  proofWasm: () => invoke<ArrayBuffer>("proof_wasm"),
+  proofPickProfile: () => invoke<ArrayBuffer>("proof_pick_profile"),
+  proofSavePng: (bytes: Uint8Array, name: string) => invoke<string | null>("proof_save_png", bytes, { headers: { name: encodeURIComponent(name) } }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),
   exists: (path: string) => invoke<boolean>("exists", { path }),
   initializeWorkspaceProject: (root: string) => invoke<void>("initialize_workspace_project", { root }),
