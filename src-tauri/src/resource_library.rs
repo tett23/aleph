@@ -42,6 +42,24 @@ pub enum Kind {
     Aleph,
 }
 
+fn is_virtual_composite(workspace: &Path, path: &Path) -> bool {
+    let Ok(rel) = path.strip_prefix(workspace) else {
+        return false;
+    };
+    let comps: Vec<_> = rel.components().collect();
+    matches!(
+        comps.as_slice(),
+        [
+            Component::Normal(fonts),
+            Component::Normal(composites),
+            Component::Normal(_family),
+            Component::Normal(file),
+        ] if *fonts == std::ffi::OsStr::new("fonts")
+            && *composites == std::ffi::OsStr::new("composites")
+            && *file == std::ffi::OsStr::new("virtual-composite.toml")
+    )
+}
+
 impl Kind {
     fn of(path: &Path) -> Option<Self> {
         Some(
@@ -240,7 +258,8 @@ fn scan(
                 scan(&path, workspace, project, shared, catalog);
             }
         } else if ty.is_file() {
-            if let Some(kind) = Kind::of(&path) {
+            let virtual_composite = shared && is_virtual_composite(workspace, &path);
+            if let Some(kind) = Kind::of(&path).or(virtual_composite.then_some(Kind::Font)) {
                 if shared
                     && path
                         .strip_prefix(workspace)
@@ -263,7 +282,7 @@ fn scan(
                         project: project.map(Path::to_owned),
                         shared,
                         declaration: None,
-                        copyable: true,
+                        copyable: !virtual_composite,
                         disabled: false,
                     });
                 }

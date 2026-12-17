@@ -16,6 +16,20 @@ fn hundred() -> f64 {
     100.0
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum CompositeKind {
+    #[default]
+    Materialized,
+    Virtual,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct ComposeOutcome {
+    pub kind: CompositeKind,
+    pub path: PathBuf,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(super) struct Adjustment {
@@ -32,6 +46,8 @@ pub(super) struct Adjustment {
     pub horizontal_scale: f64,
     #[serde(default)]
     pub scale_from_center: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub axes: std::collections::BTreeMap<String, f64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -110,6 +126,16 @@ fn validate_adjustment(
     if adjustment.scale_from_center && (!center_allowed || adjustment.baseline != 0.0) {
         return Err("合成設定に「中央を基準に伸縮」を使えない行があります。中央を基準に伸縮できるのは、かなと特例文字でベースラインが 0 のときだけです。ベースラインを 0 にするか、「中央を基準に伸縮」を外してください".into());
     }
+    for (tag, value) in &adjustment.axes {
+        if tag.trim().is_empty() || tag.chars().any(char::is_control) {
+            return Err("合成設定の可変軸タグが空か、制御文字を含んでいます。正しい軸タグを入力してください".into());
+        }
+        if !value.is_finite() {
+            return Err(
+                "合成設定の可変軸の値が数値ではありません。有限の数値を入力してください".into(),
+            );
+        }
+    }
     if special {
         if adjustment.characters.as_deref().is_none_or(str::is_empty) {
             return Err(
@@ -169,16 +195,55 @@ impl Drop for Temporary {
     }
 }
 
-fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, String> {
+fn output(
+    stage: &Path,
+    result: &Value,
+    recipe: &Recipe,
+    kind: CompositeKind,
+) -> Result<PathBuf, String> {
     let directory = relative::directory(stage).map_err(|error| unread_output(stage, error))?;
-    let font = result
-        .get("font")
-        .and_then(Value::as_str)
-        .map(Path::new)
-        .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
-    if font != stage.join("font.ttf") && font != stage.join("font.otf") {
-        return Err("ktav が合成フォントを、指定した生成先の外に置きました。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
-    }
+    let reported_kind = result.get("kind").and_then(Value::as_str);
+    let leaf: &OsStr = match kind {
+        CompositeKind::Materialized => {
+            if matches!(reported_kind, Some(other) if other != "materialized") {
+                return Err("ktav の結果が実体合成フォントではありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+            }
+            let font = result
+                .get("font")
+                .and_then(Value::as_str)
+                .map(Path::new)
+                .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+            if font != stage.join("font.ttf") && font != stage.join("font.otf") {
+                return Err("ktav が合成フォントを、指定した生成先の外に置きました。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+            }
+            font.file_name().unwrap()
+        }
+        CompositeKind::Virtual => {
+            if reported_kind != Some("virtual") {
+                return Err("ktav の結果が仮想合成フォントではありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+            }
+            let virtual_config = result
+                .get("virtual_config")
+                .and_then(Value::as_str)
+                .map(Path::new)
+                .ok_or("ktav の結果に仮想合成設定ファイルのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+            if virtual_config != stage.join("virtual-composite.toml") {
+                return Err("ktav が仮想合成設定ファイルを、指定した生成先の外に置きました。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+            }
+            for forbidden in ["font.ttf", "font.otf"] {
+                match relative::entry_kind(&directory, OsStr::new(forbidden)) {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                    Ok(_) => {
+                        return Err(format!(
+                            "仮想合成の生成先に実体フォント {forbidden} が作られました。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください"
+                        ));
+                    }
+                    Err(error) => return Err(unread_output(&stage.join(forbidden), error)),
+                }
+            }
+            OsStr::new("virtual-composite.toml")
+        }
+    };
     let composition = result
         .get("composition")
         .and_then(Value::as_str)
@@ -187,7 +252,7 @@ fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, Stri
     if composition != stage.join("composition.json") {
         return Err("ktav が出典情報を、指定した生成先の外に置きました。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
-    for name in [font.file_name().unwrap(), OsStr::new("composition.json")] {
+    for name in [leaf, OsStr::new("composition.json")] {
         let file = relative::open_entry(&directory, name)
             .map_err(|error| unread_output(&stage.join(name), error))?;
         if !file
@@ -201,20 +266,27 @@ fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, Stri
             ));
         }
     }
-    let notices = relative::open_dir(&directory, OsStr::new("notices"))
-        .map_err(|error| unread_output(&stage.join("notices"), error))?;
-    let mut count = 0;
-    let mut valid = true;
-    relative::names(&notices, |name| {
-        count += 1;
-        valid = relative::open_entry(&notices, name)
-            .is_ok_and(|file| file.metadata().is_ok_and(|meta| meta.is_file()));
-        valid
-    })
-    .map_err(|error| unread_output(&stage.join("notices"), error))?;
-    if count == 0 || !valid {
-        return Err("ktav が作ったライセンス文書のフォルダが空か、通常のファイルでない項目を含んでいます。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
-    }
+    let notices = match relative::open_dir(&directory, OsStr::new("notices")) {
+        Ok(dir) => {
+            let mut count = 0;
+            let mut valid = true;
+            relative::names(&dir, |name| {
+                count += 1;
+                valid = relative::open_entry(&dir, name)
+                    .is_ok_and(|file| file.metadata().is_ok_and(|meta| meta.is_file()));
+                valid
+            })
+            .map_err(|error| unread_output(&stage.join("notices"), error))?;
+            if !valid || (kind == CompositeKind::Materialized && count == 0) {
+                return Err("ktav が作ったライセンス文書のフォルダが空か、通常のファイルでない項目を含んでいます。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+            }
+            Some(dir)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound && kind == CompositeKind::Virtual => {
+            None
+        }
+        Err(error) => return Err(unread_output(&stage.join("notices"), error)),
+    };
     let saved: Value = serde_json::from_reader(
         relative::open_entry(&directory, OsStr::new("composition.json"))
             .map_err(|error| unread_output(&stage.join("composition.json"), error))?,
@@ -246,7 +318,7 @@ fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, Stri
         .get("notices")
         .and_then(Value::as_object)
         .ok_or("ktav の出典情報にライセンス文書がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
-    if documented.is_empty() {
+    if kind == CompositeKind::Materialized && documented.is_empty() {
         return Err("ktav の出典情報にライセンス文書がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     for path in documented.values() {
@@ -260,7 +332,13 @@ fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, Stri
         let name = relative_path
             .file_name()
             .ok_or("ktav の出典情報のライセンス文書のパスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
-        if !relative::open_entry(&notices, name)
+        let Some(notices_dir) = notices.as_ref() else {
+            return Err(format!(
+                "ktav の出典情報が挙げたライセンス文書 {} がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                stage.join(path).display()
+            ));
+        };
+        if !relative::open_entry(notices_dir, name)
             .is_ok_and(|file| file.metadata().is_ok_and(|meta| meta.is_file()))
         {
             return Err(format!(
@@ -269,14 +347,15 @@ fn output(stage: &Path, result: &Value, recipe: &Recipe) -> Result<PathBuf, Stri
             ));
         }
     }
-    Ok(PathBuf::from(font.file_name().unwrap()))
+    Ok(PathBuf::from(leaf))
 }
 
 fn compose_with(
     shared: &Path,
     recipe: &Recipe,
+    kind: CompositeKind,
     run: impl FnOnce(&Path, &Path) -> Result<Value, String>,
-) -> Result<PathBuf, String> {
+) -> Result<ComposeOutcome, String> {
     let name = folder(recipe)?;
     let fonts = crate::ktav_library::fonts_root(shared)?;
     let font_directory =
@@ -342,12 +421,15 @@ fn compose_with(
         directory: true,
     };
     let result = run(&recipe_path, &stage)?;
-    let leaf = output(&stage, &result, recipe)?;
+    let leaf = output(&stage, &result, recipe, kind)?;
     crate::fsops::rename_without_replacing(&stage, &destination)
         .map_err(|error| {
             with_cause(&format!("合成フォントを {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度「共有ライブラリに作成」を押してください", destination.display()), error)
         })?;
-    Ok(destination.join(leaf))
+    Ok(ComposeOutcome {
+        kind,
+        path: destination.join(leaf),
+    })
 }
 
 /// Candidates for monochrome composition and for local-only Core Text preview.
@@ -470,7 +552,22 @@ pub(super) fn render_emoji_preview(
     })
 }
 
-pub(super) fn compose(shared: &Path, ktav: &Path, recipe: Recipe) -> Result<PathBuf, String> {
+fn unsupported_ktav_error(error: String) -> String {
+    if error.contains("--virtual") || (error.contains("unknown field") && error.contains("axes")) {
+        return with_cause(
+            "設定した ktav は仮想合成や可変軸の指定に対応していません。設定の「Golem・shem・ktav・Sofel」で、新しい版の ktav を選んでください",
+            error,
+        );
+    }
+    error
+}
+
+pub(super) fn compose(
+    shared: &Path,
+    ktav: &Path,
+    recipe: Recipe,
+    kind: CompositeKind,
+) -> Result<ComposeOutcome, String> {
     if let Some(emoji) = &recipe.emoji {
         if !emoji_candidates(&emoji_face(shared, ktav, &emoji.font)?).0 {
             return Err(
@@ -479,19 +576,19 @@ pub(super) fn compose(shared: &Path, ktav: &Path, recipe: Recipe) -> Result<Path
         }
     }
     // ktav compose runs its license and source preflight before exporting.
-    compose_with(shared, &recipe, |recipe_path, stage| {
+    compose_with(shared, &recipe, kind, |recipe_path, stage| {
         let recipe_path = recipe_path.to_str().ok_or_else(|| not_utf8(recipe_path))?;
         let stage = stage.to_str().ok_or_else(|| not_utf8(stage))?;
-        crate::ktav_library::run(
-            shared,
-            ktav,
-            &[
-                "compose".into(),
-                recipe_path.into(),
-                "--to".into(),
-                stage.into(),
-            ],
-        )
+        let mut args = vec![
+            "compose".into(),
+            recipe_path.into(),
+            "--to".into(),
+            stage.into(),
+        ];
+        if kind == CompositeKind::Virtual {
+            args.push("--virtual".into());
+        }
+        crate::ktav_library::run(shared, ktav, &args).map_err(unsupported_ktav_error)
     })
 }
 
@@ -512,7 +609,9 @@ pub(super) fn inspect_recipe(shared: &Path, source: &Path) -> Result<Recipe, Str
     };
     if *fonts != OsStr::new("fonts")
         || *category != OsStr::new(COMPOSITES)
-        || (*font != OsStr::new("font.ttf") && *font != OsStr::new("font.otf"))
+        || (*font != OsStr::new("font.ttf")
+            && *font != OsStr::new("font.otf")
+            && *font != OsStr::new("virtual-composite.toml"))
     {
         return Err(not_composite());
     }
@@ -595,7 +694,7 @@ mod tests {
     fn adr0155_i1_i2_adr0158_i1_publishes_into_composites_and_refuses_a_collision() {
         let shared = testdir::fresh("ktav-compose-output");
         let recipe = recipe();
-        let target = compose_with(&shared, &recipe, |recipe_path, stage| {
+        let outcome = compose_with(&shared, &recipe, CompositeKind::Materialized, |recipe_path, stage| {
             let text = fs::read_to_string(recipe_path).unwrap();
             let sent: toml::Table = toml::from_str(&text).unwrap();
             assert_eq!(sent["kana"]["size"].as_float(), Some(95.0));
@@ -609,6 +708,8 @@ mod tests {
             })).unwrap()).unwrap();
             Ok(serde_json::json!({ "font": stage.join("font.ttf"), "composition": stage.join("composition.json") }))
         }).unwrap();
+        assert_eq!(outcome.kind, CompositeKind::Materialized);
+        let target = outcome.path;
         assert_eq!(
             target,
             shared.join("fonts/composites/Example Composite/font.ttf")
@@ -618,9 +719,12 @@ mod tests {
             fs::read(target.parent().unwrap().join("notices/LICENSE.txt")).unwrap(),
             b"license"
         );
-        assert!(compose_with(&shared, &recipe, |_, _| panic!(
-            "existing folder must not be replaced"
-        ))
+        assert!(compose_with(
+            &shared,
+            &recipe,
+            CompositeKind::Materialized,
+            |_, _| panic!("existing folder must not be replaced")
+        )
         .is_err());
         assert!(fs::read(target.parent().unwrap().join("composition.json")).is_ok());
     }
@@ -630,9 +734,15 @@ mod tests {
         let shared = testdir::fresh("ktav-compose-invalid");
         let mut recipe = recipe();
         recipe.family = "../escape".into();
-        assert!(compose_with(&shared, &recipe, |_, _| panic!("invalid family")).is_err());
+        assert!(compose_with(
+            &shared,
+            &recipe,
+            CompositeKind::Materialized,
+            |_, _| panic!("invalid family")
+        )
+        .is_err());
         recipe.family = "Refused Composite".into();
-        let failure = compose_with(&shared, &recipe, |_, stage| {
+        let failure = compose_with(&shared, &recipe, CompositeKind::Materialized, |_, stage| {
             fs::create_dir(stage).unwrap();
             fs::write(stage.join("partial.ttf"), b"partial").unwrap();
             Err("license refused".into())
@@ -646,7 +756,13 @@ mod tests {
             let outside = testdir::fresh("ktav-compose-outside");
             fs::remove_dir(shared.join("fonts/composites")).unwrap();
             std::os::unix::fs::symlink(&outside, shared.join("fonts/composites")).unwrap();
-            assert!(compose_with(&shared, &recipe, |_, _| panic!("linked category")).is_err());
+            assert!(compose_with(
+                &shared,
+                &recipe,
+                CompositeKind::Materialized,
+                |_, _| panic!("linked category")
+            )
+            .is_err());
             assert!(fs::read_dir(&outside).unwrap().next().is_none());
         }
     }
@@ -718,7 +834,10 @@ mod tests {
         let shared = testdir::fresh("adr0189-compose-family");
         let mut recipe = recipe();
         recipe.family = "../escape".into();
-        let error = compose_with(&shared, &recipe, |_, _| panic!("invalid family")).unwrap_err();
+        let error = compose_with(&shared, &recipe, CompositeKind::Materialized, |_, _| {
+            panic!("invalid family")
+        })
+        .unwrap_err();
         assert!(error.starts_with("ファミリー名が空か、"), "{error}");
         assert!(error.ends_with("ファミリー名を入力してください"), "{error}");
     }
@@ -727,7 +846,10 @@ mod tests {
     fn adr0189_i1_a_composite_of_the_same_name_says_to_change_the_family_name() {
         let shared = testdir::fresh("adr0189-compose-collision");
         fs::create_dir_all(shared.join("fonts/composites/Example Composite")).unwrap();
-        let error = compose_with(&shared, &recipe(), |_, _| panic!("collision")).unwrap_err();
+        let error = compose_with(&shared, &recipe(), CompositeKind::Materialized, |_, _| {
+            panic!("collision")
+        })
+        .unwrap_err();
         assert!(error.contains("ファミリー名を変えてから"), "{error}");
         assert!(error.contains("「共有ライブラリに作成」"), "{error}");
     }
@@ -735,7 +857,7 @@ mod tests {
     #[test]
     fn adr0189_i1_ktav_output_outside_the_stage_says_to_update_ktav() {
         let shared = testdir::fresh("adr0189-compose-outside");
-        let error = compose_with(&shared, &recipe(), |_, stage| {
+        let error = compose_with(&shared, &recipe(), CompositeKind::Materialized, |_, stage| {
             fs::create_dir(stage).unwrap();
             Ok(serde_json::json!({ "font": "/elsewhere/font.ttf", "composition": stage.join("composition.json") }))
         })
@@ -765,6 +887,136 @@ mod tests {
         let shared = testdir::fresh("adr0189-compose-not-composite");
         let error = inspect_recipe(&shared, &shared.join("fonts/regular/x/font.ttf")).unwrap_err();
         assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+    }
+
+    #[test]
+    fn adr0295_i1_recipe_omits_empty_axes_and_serializes_given_axes() {
+        let plain = recipe();
+        let plain_text = toml::to_string(&plain).unwrap();
+        let plain_parsed: toml::Table = toml::from_str(&plain_text).unwrap();
+        assert!(!plain_parsed["kanji"]
+            .as_table()
+            .unwrap()
+            .contains_key("axes"));
+
+        let mut with_axes = recipe();
+        with_axes.kanji.axes.insert("wght".into(), 600.0);
+        with_axes.kanji.axes.insert("wdth".into(), 100.0);
+        let axes_text = toml::to_string(&with_axes).unwrap();
+        let axes_parsed: toml::Table = toml::from_str(&axes_text).unwrap();
+        let axes = axes_parsed["kanji"]["axes"].as_table().unwrap();
+        assert_eq!(axes["wght"].as_float(), Some(600.0));
+        assert_eq!(axes["wdth"].as_float(), Some(100.0));
+    }
+
+    #[test]
+    fn adr0295_i1_validate_adjustment_rejects_empty_or_non_finite_axes() {
+        let mut adj = recipe().kanji;
+        adj.axes.insert("  ".into(), 400.0);
+        assert!(validate_adjustment(&adj, false, false).is_err());
+
+        let mut adj = recipe().kanji;
+        adj.axes.insert("wght".into(), f64::NAN);
+        assert!(validate_adjustment(&adj, false, false).is_err());
+    }
+
+    #[test]
+    fn adr0295_i2_i3_virtual_compose_validates_config_and_allows_empty_notices() {
+        let shared = testdir::fresh("adr0295-virtual-compose");
+        let mut recipe = recipe();
+        recipe.family = "Virtual Composite".into();
+        let outcome = compose_with(&shared, &recipe, CompositeKind::Virtual, |_, stage| {
+            fs::create_dir(stage).unwrap();
+            fs::create_dir(stage.join("notices")).unwrap();
+            fs::write(
+                stage.join("virtual-composite.toml"),
+                b"family = \"Virtual Composite\"\n",
+            )
+            .unwrap();
+            fs::write(
+                stage.join("composition.json"),
+                serde_json::to_vec(&serde_json::json!({
+                    "recipe": recipe,
+                    "preflight": {"fonts": [{"id": "system:hiragino"}]},
+                    "notices": {}
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            Ok(serde_json::json!({
+                "kind": "virtual",
+                "virtual_config": stage.join("virtual-composite.toml"),
+                "composition": stage.join("composition.json")
+            }))
+        })
+        .unwrap();
+        assert_eq!(outcome.kind, CompositeKind::Virtual);
+        assert_eq!(
+            outcome.path,
+            shared.join("fonts/composites/Virtual Composite/virtual-composite.toml")
+        );
+        assert!(outcome.path.is_file());
+        assert!(!outcome.path.with_file_name("font.ttf").exists());
+        assert!(!outcome.path.with_file_name("font.otf").exists());
+    }
+
+    #[test]
+    fn adr0295_i3_virtual_compose_rejects_outside_virtual_config() {
+        let shared = testdir::fresh("adr0295-virtual-outside");
+        let outside = testdir::fresh("adr0295-outside-target");
+        let mut recipe = recipe();
+        recipe.family = "Escaped Virtual".into();
+        let error = compose_with(&shared, &recipe, CompositeKind::Virtual, |_, stage| {
+            fs::create_dir(stage).unwrap();
+            fs::write(outside.join("virtual-composite.toml"), b"family = \"x\"\n").unwrap();
+            fs::write(
+                stage.join("composition.json"),
+                serde_json::to_vec(&serde_json::json!({
+                    "recipe": recipe,
+                    "preflight": {"fonts": []},
+                    "notices": {}
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+            Ok(serde_json::json!({
+                "kind": "virtual",
+                "virtual_config": outside.join("virtual-composite.toml"),
+                "composition": stage.join("composition.json")
+            }))
+        })
+        .unwrap_err();
+        assert!(error.contains("指定した生成先の外"), "{error}");
+        assert!(!shared.join("fonts/composites/Escaped Virtual").exists());
+    }
+
+    #[test]
+    fn adr0295_i2_old_ktav_rejection_suggests_updating_ktav() {
+        let guided = unsupported_ktav_error("unexpected argument '--virtual' found".into());
+        assert!(guided.contains("「Golem・shem・ktav・Sofel」"), "{guided}");
+        let guided_axes = unsupported_ktav_error("unknown field `axes`, expected one of...".into());
+        assert!(
+            guided_axes.contains("「Golem・shem・ktav・Sofel」"),
+            "{guided_axes}"
+        );
+    }
+
+    #[test]
+    fn adr0295_i4_inspect_recipe_reads_virtual_composite_toml() {
+        let shared = testdir::fresh("adr0295-inspect-virtual");
+        let saved = recipe();
+        let family = shared.join("fonts/composites/Virtual Folder");
+        fs::create_dir_all(&family).unwrap();
+        let config = family.join("virtual-composite.toml");
+        fs::write(&config, b"family = \"Example Composite\"\n").unwrap();
+        fs::write(
+            family.join("composition.json"),
+            serde_json::to_vec(&serde_json::json!({ "recipe": saved, "notices": {} })).unwrap(),
+        )
+        .unwrap();
+        let read = serde_json::to_value(inspect_recipe(&shared, &config).unwrap()).unwrap();
+        assert_eq!(read, serde_json::to_value(&saved).unwrap());
+        assert!(inspect_recipe(&shared, &family.join("other.toml")).is_err());
     }
 }
 

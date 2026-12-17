@@ -65,7 +65,7 @@ export function panel({root, port}: {root: HTMLElement; port: MessagePort}) {
     searchEmoji: (query, origin) => call("searchEmoji", {query, source: origin === "local" ? "import" : origin}),
     searchEmojiPreview: () => call("searchEmoji", {query: "", source: "local-preview"}),
     renderEmojiPreview: (id, text) => call("render", {id, text}),
-    compose: async recipe => ({font: await call("compose", {recipe})}),
+    compose: (recipe, kind) => call("compose", {recipe, kind}),
     onCreated: path => { root.querySelector("[data-composed-font]")!.textContent = path; },
   });
 }

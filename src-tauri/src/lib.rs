@@ -785,11 +785,12 @@ async fn library_ktav_compose(
     app: AppHandle,
     window: tauri::WebviewWindow,
     recipe: ktav_compose::Recipe,
-) -> R<PathBuf> {
+    kind: Option<ktav_compose::CompositeKind>,
+) -> R<ktav_compose::ComposeOutcome> {
     library_window(&window)?;
     blocking(move || {
         let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_compose::compose(&shared, &ktav, recipe)
+        ktav_compose::compose(&shared, &ktav, recipe, kind.unwrap_or_default())
     })
     .await
 }
