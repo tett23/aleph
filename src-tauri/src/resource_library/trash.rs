@@ -154,9 +154,9 @@ fn font_folder(library: &Path, asset: &Path) -> Option<PathBuf> {
     let catalog =
         crate::ktav_library::is_catalog_package(parent) && parent.parent() == Some(&fonts);
     let composite = parent.parent() == Some(&fonts.join("composites"))
-        && asset
-            .file_name()
-            .is_some_and(|name| name == "font.ttf" || name == "font.otf");
+        && asset.file_name().is_some_and(|name| {
+            name == "font.ttf" || name == "font.otf" || name == "virtual-composite.toml"
+        });
     (catalog || composite).then(|| parent.to_owned())
 }
 

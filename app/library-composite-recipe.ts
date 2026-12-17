@@ -6,15 +6,18 @@ export function isCompositeFont(relative: string): boolean {
   return fonts === "fonts"
     && category === "composites"
     && !!family && family !== "." && family !== ".."
-    && (file === "font.ttf" || file === "font.otf")
+    && (file === "font.ttf" || file === "font.otf" || file === "virtual-composite.toml")
     && extra === undefined;
 }
 
 function adjustmentHtml(value: Recipe["kanji"]): string {
+  const axes = value.axes && Object.keys(value.axes).length > 0
+    ? ` · 可変軸 ${Object.entries(value.axes).map(([tag, val]) => `${esc(tag)}=${val}`).join(", ")}`
+    : "";
   return `<code>${esc(value.font)}</code>
     <small>サイズ ${value.size}% · ベースライン ${value.baseline}% ·
     垂直比率 ${value["vertical-scale"]}% · 水平比率 ${value["horizontal-scale"]}% ·
-    中央を基準に伸縮 ${value["scale-from-center"] ? "あり" : "なし"}</small>`;
+    中央を基準に伸縮 ${value["scale-from-center"] ? "あり" : "なし"}${axes}</small>`;
 }
 
 export function renderCompositeRecipe(recipe: Recipe): string {

@@ -21,6 +21,12 @@ test("ADR 0158 I2: only generated font names under fonts/composites have recipes
   assert.equal(isCompositeFont("fonts/regular/font.ttf"), false);
 });
 
+test("ADR 0295 I4: isCompositeFont accepts virtual-composite.toml under fonts/composites", () => {
+  assert.equal(isCompositeFont("fonts/composites/Virtual A/virtual-composite.toml"), true);
+  assert.equal(isCompositeFont("fonts/composites/Virtual A/other.toml"), false);
+  assert.equal(isCompositeFont("fonts/regular/virtual-composite.toml"), false);
+});
+
 test("ADR 0158 A1: the saved family, all role adjustments and special characters are displayed as text", () => {
   const html = renderCompositeRecipe(recipe);
   for (const part of [

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRecipe, type AdjustmentSelection } from "./library-ktav-compose.ts";
+import {
+  buildRecipe,
+  composeSourceOptions,
+  parseAxesInput,
+  type AdjustmentSelection,
+} from "./library-ktav-compose.ts";
 
 const chosen = (font: string, changes: Partial<AdjustmentSelection> = {}): AdjustmentSelection => ({
   font, size: 100, baseline: 0, verticalScale: 100, horizontalScale: 100, scaleFromCenter: false, ...changes,
@@ -49,4 +54,33 @@ test("ADR 0268 I1: only the optional composition selection adds an emoji recipe 
       "horizontal-scale": 100, "scale-from-center": false,
     },
   });
+});
+
+test("ADR 0295 I1: buildRecipe omits empty axes and includes given variable axes", () => {
+  const roles = {
+    kanji: chosen("a", { axes: { wght: 600, wdth: 100 } }),
+    kana: chosen("a", { axes: {} }),
+    "fullwidth-punctuation": chosen("a"),
+    "fullwidth-symbols": chosen("a"),
+    "halfwidth-latin": chosen("a"),
+    "halfwidth-digits": chosen("a"),
+  };
+  const recipe = buildRecipe("Variable", roles, []);
+  assert.deepEqual(recipe.kanji.axes, { wght: 600, wdth: 100 });
+  assert.equal(Object.hasOwn(recipe.kana, "axes"), false);
+  assert.equal(Object.hasOwn(recipe["fullwidth-punctuation"], "axes"), false);
+  assert.deepEqual(parseAxesInput("wght=600, wdth=100"), { wght: 600, wdth: 100 });
+  assert.equal(parseAxesInput("   "), undefined);
+  assert.throws(() => parseAxesInput("wght=abc"), /軸/);
+});
+
+test("ADR 0295 I2: composeSourceOptions exposes system source only in virtual mode", () => {
+  assert.deepEqual(
+    composeSourceOptions(false).map(option => option.value),
+    ["catalog", "local"],
+  );
+  assert.deepEqual(
+    composeSourceOptions(true).map(option => option.value),
+    ["catalog", "local", "system"],
+  );
 });

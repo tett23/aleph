@@ -22,7 +22,7 @@ import type { LoadResult } from "./plugins/host.ts";
 import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
 import { createSpecimenCacheControl, isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
-import { mountKtavCompose, type Recipe } from "./library-ktav-compose.ts";
+import { mountKtavCompose, type ComposeOutcome, type Recipe } from "./library-ktav-compose.ts";
 import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "./ui/select-menu.ts";
 import { notify } from "./ui/notices.ts";
 import { showContextMenu } from "./ui/context-menu.ts";
@@ -253,7 +253,7 @@ export function mountLibraryView(
         }),
         searchEmojiPreview: () => invoke("library_ktav_emoji_search", {query: "", source: "local-preview"}),
         renderEmojiPreview: (id, text) => invoke<ArrayBuffer>("library_ktav_emoji_render", {id, text}),
-        compose: recipe => writeKtav(async () => ({font: await invoke<string>("library_ktav_compose", {recipe})})),
+        compose: (recipe, kind) => writeKtav(() => invoke<ComposeOutcome>("library_ktav_compose", {recipe, kind})),
         onCreated: (path) => {
           options.onAssetsChanged?.();
           state.fontMode = "assets";
