@@ -1,6 +1,6 @@
 # ADR 0296: ktav の一括編集版 2 と拡張ライセンス種別に追従する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
