@@ -1,6 +1,6 @@
 # ADR 0262: 問題の行からの移動と診断別の操作を段階に分ける
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
