@@ -1,6 +1,6 @@
 # ADR 0275: 配布元の無いフォントも出力フォントの版の候補にする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
