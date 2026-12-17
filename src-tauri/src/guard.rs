@@ -256,6 +256,8 @@ enum Takes {
     Dpi,
     /// A path checked against `Reach` with the given access mode.
     Path(Access),
+    /// 規則名 (`^[a-z0-9][a-z0-9-]*$`) を受け取り、複数回指定できる。
+    RuleName,
 }
 
 /// What a positional argument names.
@@ -335,12 +337,19 @@ fn dpi(s: &str) -> bool {
         && s.parse::<u32>().is_ok_and(|n| (36..=1200).contains(&n))
 }
 
+fn rule_name(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    matches!(bytes.next(), Some(b) if b.is_ascii_lowercase() || b.is_ascii_digit())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 fn takes(t: Takes, v: &str) -> bool {
     match t {
         Takes::Nothing => true,
         Takes::OneOf(list) => list.contains(&v),
         Takes::Dpi => dpi(v),
         Takes::Path(_) => !v.is_empty() && !v.starts_with('-'),
+        Takes::RuleName => rule_name(v),
     }
 }
 
@@ -361,7 +370,7 @@ fn positionals<'a>(
                     "{what} の引数 {a} は Aleph から使えません"
                 )));
             };
-            if seen.contains(&name) {
+            if !matches!(t, Takes::RuleName) && seen.contains(&name) {
                 return Err(messages::internal(&format!(
                     "{what} の引数 {a} が二度あります"
                 )));
@@ -423,6 +432,30 @@ fn positional(
     }
 }
 
+fn migrate_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> {
+    const OPTIONS: Options = &[
+        ("--list", Takes::Nothing),
+        ("--check", Takes::Nothing),
+        ("--rule", Takes::RuleName),
+    ];
+    let what = "golem migrate";
+    let mut opt_paths = Vec::new();
+    let found = positionals(what, OPTIONS, rest, &[], &mut opt_paths)?;
+    if rest.iter().any(|a| a == "--list") && (rest.len() > 1 || !found.is_empty()) {
+        return Err(messages::internal(&format!(
+            "{what} の --list は単独で指定してください"
+        )));
+    }
+    let access = if rest.iter().any(|a| a == "--check") {
+        Access::Read
+    } else {
+        Access::Write
+    };
+    found
+        .into_iter()
+        .try_for_each(|a| positional(what, Positional::Path(access), a, cwd, reach))
+}
+
 /// Whether `args` are an argument list Aleph passes to `program` run in `cwd`: the
 /// subcommand, its options and their values, and its positional arguments, whose
 /// paths `reach` must let be read or written (docs/adr/0042, docs/adr/0190, docs/adr/0203).
@@ -434,6 +467,9 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
     };
     if program == "golem" && sub == "explain" {
         return explain_args(rest);
+    }
+    if program == "golem" && sub == "migrate" {
+        return migrate_args(rest, cwd, reach);
     }
     let what = format!("{program} {sub}");
     let Some((options, kinds)) = shape(program, sub) else {
@@ -895,6 +931,61 @@ mod tests {
         for a in shem {
             assert_eq!(tool_ok("shem", a, &cwd, &r), Ok(()), "{a:?}");
         }
+    }
+
+    #[test]
+    fn adr0289_i1_golem_migrate_allows_valid_forms_and_refuses_invalid_ones() {
+        let (_, cwd, r) = tool_setup("adr0289-i1");
+        let allowed_cases: [&[&str]; 6] = [
+            &["migrate"],
+            &["migrate", "--list"],
+            &["migrate", "--check"],
+            &["migrate", "--check", "./a.gm"],
+            &[
+                "migrate",
+                "--rule",
+                "ruby-0511",
+                "--rule",
+                "import-star-0451",
+                "--check",
+                "./a.gm",
+            ],
+            &["migrate", "--rule", "index-levels-0511", "./a.gm"],
+        ];
+        for a in allowed_cases {
+            assert_eq!(tool_ok("golem", a, &cwd, &r), Ok(()), "{a:?}");
+        }
+
+        let refused_cases: [&[&str]; 11] = [
+            &["migrate", "--list", "--check"],
+            &["migrate", "--list", "--rule", "ruby-0511"],
+            &["migrate", "--list", "./a.gm"],
+            &["migrate", "--list", "--list"],
+            &["migrate", "--check", "--check"],
+            &["migrate", "--rule"],
+            &["migrate", "--rule", "../bad"],
+            &["migrate", "--rule", ""],
+            &["migrate", "--rule", "-ruby"],
+            &["migrate", "--rule", "Ruby_0511"],
+            &["migrate", "--check", "../../outside.gm"],
+        ];
+        for a in refused_cases {
+            assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
+        }
+
+        let ro_reach = Reach {
+            dropped: vec![cwd.canonicalize().unwrap()],
+            ..Default::default()
+        };
+        assert_eq!(
+            tool_ok("golem", &["migrate", "--list"], &cwd, &ro_reach),
+            Ok(())
+        );
+        assert_eq!(
+            tool_ok("golem", &["migrate", "--check", "./a.gm"], &cwd, &ro_reach),
+            Ok(())
+        );
+        assert!(tool_ok("golem", &["migrate", "./a.gm"], &cwd, &ro_reach).is_err());
     }
 
     #[test]

@@ -65,6 +65,7 @@ import { mountSearch } from "./searchpanel.ts";
 import { mountBottomPanel } from "./problemsmount.ts";
 import { mountAssistant } from "./assistant/mount.ts";
 import { mountProjectBuild } from "./projectbuildmount.ts";
+import { mountMigrate } from "./migratemount.ts";
 import { mountMdConvert } from "./mdconvert.ts";
 import { mountPlugins } from "./plugins/mount.ts";
 import { currentBranch, mountGit } from "./gitpanel.ts";
@@ -235,6 +236,7 @@ const start = async () => {
   mountJson(ctx);
   mountDiagnostics(ctx); // lint and preflight sit beside the LSP in the status bar
   mountProjectBuild(ctx); // after lint and preflight: its status item sits right of them (docs/adr/0058)
+  mountMigrate(ctx);
   mountPreview(ctx);
   mountGit(ctx);
   // the Window menu's 画面を再読み込み: save, write the kept tabs, then reload this page once (docs/adr/0135)
