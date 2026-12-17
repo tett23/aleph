@@ -289,10 +289,9 @@ export function prepareApproximation(
     if (settings.visible.length !== count) {
       throw new Error("One visibility setting is needed per plate.");
     }
-    const paper = calibrate.subarray(3, 6);
-    if (settings.paperWhite && !paper.every((point) => point > 0)) {
-      throw new Error("The proof ICC profile has no usable media white.");
-    }
+    const paper = proof.paperColorXyzD50 ? Float32Array.from(proof.paperColorXyzD50) : calibrate.subarray(3, 6);
+    const hasPaper = paper.every((point) => point > 0);
+    const simulatePaper = settings.paperWhite && hasPaper;
     gl.useProgram(draw);
     gl.disable(gl.DITHER);
     gl.viewport(0, 0, width, height);
@@ -306,10 +305,10 @@ export function prepareApproximation(
     gl.uniform1i(uniform("spots"), count - 4);
     gl.uniform1i(
       uniform("simulation"),
-      (settings.paperWhite ? 1 : 0) + (settings.blackInk ? 2 : 0),
+      (simulatePaper ? 1 : 0) + (settings.blackInk ? 2 : 0),
     );
     gl.uniform3fv(uniform("blackPoint"), calibrate.subarray(0, 3));
-    gl.uniform3fv(uniform("paper"), paper);
+    gl.uniform3fv(uniform("paper"), hasPaper ? paper : Float32Array.of(1, 1, 1));
     gl.uniform3fv(uniform("white"), calibrate.subarray(6, 9));
     gl.uniformMatrix3fv(
       uniform("display"),

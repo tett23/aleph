@@ -1,5 +1,8 @@
-// The settings of the soft proof and the generations of its pixels (docs/adr/0243).
+// The settings of the soft proof and the generations of its pixels (docs/adr/0243, 0284).
 // Display changes only advance the generation; the separation is keyed by what makes it.
+import { validatePaperColorXyz, type PaperColorXyz } from "./paper.ts";
+
+export type { PaperColorSource, PaperColorXyz } from "./paper.ts";
 
 export type DisplaySpace = "srgb" | "display-p3";
 /** A percentage as num / den, so 287.5 % is compared without rounding. */
@@ -11,6 +14,7 @@ export type Proof = {
   visible: boolean[];
   limitPercent: Rational | null;
   paper: boolean;
+  paperColorXyzD50: PaperColorXyz | null;
   black: boolean;
   finish: boolean;
   space: DisplaySpace;
@@ -36,6 +40,7 @@ export const initialProof = (plates: number, profileSha256: string): Proof => ({
   visible: Array.from({ length: plates }, () => true),
   limitPercent: null,
   paper: false,
+  paperColorXyzD50: null,
   black: false,
   finish: false,
   space: "srgb",
@@ -58,6 +63,15 @@ export const setPaper = (p: Proof, on: boolean): Proof => {
 };
 
 export const setBlack = (p: Proof, on: boolean): Proof => (p.paper || p.black === on ? p : next(p, { black: on }));
+
+const sameXyz = (a: PaperColorXyz | null, b: PaperColorXyz | null): boolean =>
+  a === b || (a !== null && b !== null && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
+
+/** Sets an explicit CIE XYZ (D50) paper white, or null to use the output profile's media white. */
+export const setPaperColor = (p: Proof, color: PaperColorXyz | null): Proof => {
+  const nextColor = color === null ? null : validatePaperColorXyz(color);
+  return sameXyz(p.paperColorXyzD50, nextColor) ? p : next(p, { paperColorXyzD50: nextColor });
+};
 
 /** The warning and the finish surface are drawn apart from shem's pixels, so they keep the generation. */
 export const setLimit = (p: Proof, limitPercent: Rational | null): Proof => ({ ...p, limitPercent });
