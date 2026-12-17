@@ -28,5 +28,15 @@ export const COLOR_BOOK = "名前は色見本帳のものですが、公式の�
 
 export const APPROXIMATE_SPOT = "特色は代替色による近似表示です";
 
+/** shem.wasm lacks the 3D book preview API (shem ADR 0111, Aleph ADR 0285). */
+export const BOOK_3D_UNAVAILABLE =
+  "製本 3D を表示できません。使っている shem.wasm に製本プレビューの API（shem ADR 0111）がありません。shem ADR 0111 に対応した shem.wasm を、shem のバイナリと同じフォルダーに置いてから、もう一度「製本 3D」を押してください";
+
+export const book3dMissing = (names: string[]) =>
+  `${BOOK_3D_UNAVAILABLE}（足りない関数：${names.slice(0, 3).join("、")}${names.length > 3 ? " ほか" : ""}）`;
+
+export const BOOK_3D_NOT_WASM =
+  "製本 3D を表示できません。shem.wasm を WebAssembly として読めませんでした。shem.wasm を置きなおしてから、もう一度「製本 3D」を押してください";
+
 export const PAPER_COLOR_UNAVAILABLE =
   "明示の紙白指定を使えません。使っている shem.wasm に用紙色拡張がありません。shem ADR 0110 に対応した shem.wasm に置き換えてください";

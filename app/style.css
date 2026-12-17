@@ -1222,6 +1222,21 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
   background: var(--bg);
   font: 12px var(--ui);
 }
+.book3d-host { padding: 8px 12px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+.book3d { display: grid; grid-template-rows: auto auto 1fr auto; gap: 8px; flex: 1; min-height: 0; font: 12px var(--ui); }
+.book3d-controls, .book3d-papers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.book3d-controls label, .book3d-paper label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.book3d select, .book3d input[type="number"] {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 2px 5px;
+  font: inherit;
+}
+.book3d-scene { position: relative; perspective: 950px; overflow: hidden; min-height: 320px; background: #e9e6df; border-radius: 4px; touch-action: none; }
+.book3d-status { font-size: 11px; color: var(--text-2); }
+.book3d-status.ng { color: var(--ng, #c00); }
 
 /* the style panel of the right sidebar (docs/adr/0254) */
 .stylepanel .sec { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; overflow-x: auto; }

@@ -1,6 +1,6 @@
-// shem.wasm's soft-proof ABI (tett23/shem ADR 0086, 0110), used only when the module has it
-// (docs/adr/0243, 0284). shem's releases up to v0.1.0-rc12 do not.
-import { PAPER_COLOR_UNAVAILABLE, PROOF_NOT_WASM, proofMissing } from "./messages.ts";
+// shem.wasm's soft-proof ABI (tett23/shem ADR 0086, 0110, 0111), used only when the module has it
+// (docs/adr/0243, 0284, 0285). shem's releases up to v0.1.0-rc12 do not.
+import { BOOK_3D_NOT_WASM, PAPER_COLOR_UNAVAILABLE, PROOF_NOT_WASM, book3dMissing, proofMissing } from "./messages.ts";
 import { paperXyzBytes } from "./paper.ts";
 import { parseManifest, type Manifest } from "./plates.ts";
 import type { Proof } from "./state.ts";
@@ -63,6 +63,49 @@ export const instantiateProof = async (bytes: Uint8Array): Promise<{ exports: Pr
   }
   const missing = missingProofExports(exports);
   return missing.length ? { error: proofMissing(missing) } : { exports: exports as unknown as ProofExports };
+};
+
+/** Optional shem.wasm exports for the 3D book preview (shem ADR 0111, Aleph ADR 0285). */
+export type BookPdfExports = {
+  memory: WebAssembly.Memory;
+  shem_alloc(len: number): number;
+  shem_free(ptr: number): void;
+  shem_open_book(ptr: number, len: number, dpi: number): number;
+  shem_page_count(doc: number): number;
+  shem_book_page_geometry(doc: number, page: number): number;
+  shem_book_geometry_ptr(doc: number): number;
+  shem_book_geometry_len(doc: number): number;
+  shem_render(doc: number, page: number): number;
+  shem_image_ptr(doc: number): number;
+  shem_image_width(doc: number): number;
+  shem_image_height(doc: number): number;
+  shem_error_ptr(): number;
+  shem_error_len(): number;
+  shem_close(doc: number): void;
+};
+
+export const BOOK_PDF_EXPORTS = [
+  "shem_alloc", "shem_free", "shem_open_book", "shem_page_count",
+  "shem_book_page_geometry", "shem_book_geometry_ptr", "shem_book_geometry_len",
+  "shem_render", "shem_image_ptr", "shem_image_width", "shem_image_height",
+  "shem_error_ptr", "shem_error_len", "shem_close",
+] as const;
+
+/** The functions of the 3D book preview ABI that `exports` lacks. */
+export const missingBookPdfExports = (exports: WebAssembly.Exports): string[] => [
+  ...(exports.memory instanceof WebAssembly.Memory ? [] : ["memory"]),
+  ...BOOK_PDF_EXPORTS.filter((name) => typeof exports[name] !== "function"),
+];
+
+export const instantiateBookPdf = async (bytes: Uint8Array): Promise<{ exports: BookPdfExports } | { error: string }> => {
+  let exports: WebAssembly.Exports;
+  try {
+    exports = (await WebAssembly.instantiate(bytes.slice(), {})).instance.exports;
+  } catch {
+    return { error: BOOK_3D_NOT_WASM };
+  }
+  const missing = missingBookPdfExports(exports);
+  return missing.length ? { error: book3dMissing(missing) } : { exports: exports as unknown as BookPdfExports };
 };
 
 export type ConfirmedFrame = { rgba: Uint8Array; png: Uint8Array };

@@ -6,6 +6,7 @@ import { normalize } from "../config.ts";
 import { applyTheme, mountAppearance } from "../theme.ts";
 import { setUiState, windowUiState } from "../uistate.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "./book.ts";
+import { prepareBook3d } from "./book3d-host.ts";
 import { autoDpi } from "./pages.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { layoutBookPages, loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
@@ -37,7 +38,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const mode = bookView(book, binding);
     const trimFailed = mode.trim && got?.trimmed && !got.trimmed.ok;
     const bookIssue = trimFailed ? "仕上がり表示を取得できませんでした" + (mode.status ? "。 " + mode.status : "") : "";
-    head.innerHTML = `<span>${view === "pages" ? "ページ" : "本文"}</span><small data-preview-status></small><span class="sp"></span>${view === "pages" ? bookControls(book, binding, bookIssue) + zoomControls(zoom) : previewCopyButton}`;
+    head.innerHTML = `<span>${view === "pages" ? "ページ" : "本文"}</span><small data-preview-status></small><span class="sp"></span>${view === "pages" ? bookControls(book, binding, bookIssue, { allow3d: true }) + (mode.book3d ? "" : zoomControls(zoom)) : previewCopyButton}`;
     const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
     status.classList.toggle("ng", !!error);
     status.title = error;
@@ -110,11 +111,29 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const { data, target, generation } = received;
     const view = bookView(book, data.binding);
     const isTrimmed = view.trim && !!data.trimmed?.ok;
-    layoutBookPages(body, { settings: book, binding: data.binding }, data.trim.inches);
-    const key = JSON.stringify([generation, isTrimmed]);
+    if (!view.book3d) layoutBookPages(body, { settings: book, binding: data.binding }, data.trim.inches);
+    const key = JSON.stringify([generation, isTrimmed, view.book3d]);
     if (key === requested) return;
     requested = key;
     void updates.request(target, ++localGeneration, async () => {
+      if (view.book3d) {
+        const content = await prepareBook3d(body, {
+          project,
+          pdfPath: data.pdf,
+          dpi: data.dpi,
+          binding: view.binding ?? "left",
+          gutterWidth: book.gutterWidth,
+        });
+        return {
+          ...content,
+          mount: () => {
+            content.mount();
+            got = data;
+            busy = false;
+            drawHead();
+          },
+        };
+      }
       const content = await preparePages(body, isTrimmed ? data.trimmed!.pngs : data.pngs, () => zoom,
         isTrimmed ? data.trim : data, { settings: book, binding: data.binding, trimmed: isTrimmed });
       return {
