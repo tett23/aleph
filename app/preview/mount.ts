@@ -278,11 +278,8 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         const outDir = pdfOutputDir(project, pdfTarget);
         pdf = (await api.listDir(outDir).catch(() => [] as string[])).find((p) => p.endsWith(".pdf"));
         if (!pdf) {
-          throw new Error(
-            pdfTarget === "pdf"
-              ? "build/pdf に PDF がありません"
-              : `build/pdf-outputs/${pdfTarget.slice(4)} に PDF がまだ生成されていません`,
-          );
+          if (pdfTarget === "pdf") throw new Error("build/pdf に PDF がありません");
+          throw new Error(`build/pdf-outputs/${pdfTarget.slice(4)} に PDF がまだ生成されていません`);
         }
         // the layout map of the same build, when this Golem writes one (docs/adr/0238, docs/adr/0242)
         layout = await readLayout(pdf).catch((): PageLayout => ({ map: null, pagesJson: [] }));
