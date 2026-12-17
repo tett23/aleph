@@ -170,10 +170,7 @@ fn read_options(r: &mut Reader<'_>) -> Result<Options, JsonError> {
     })
 }
 
-fn read_viewport_entries(
-    r: &mut Reader<'_>,
-    ignore_op: bool,
-) -> Result<Viewport, JsonError> {
+fn read_viewport_entries(r: &mut Reader<'_>, ignore_op: bool) -> Result<Viewport, JsonError> {
     let mut x = None;
     let mut y = None;
     let mut width = None;

@@ -217,10 +217,7 @@ impl<'a> Reader<'a> {
                 self.pos += 1;
             } else {
                 let rest = &self.input[self.pos..];
-                let end = rest
-                    .iter()
-                    .position(|&x| x < 0x80)
-                    .unwrap_or(rest.len());
+                let end = rest.iter().position(|&x| x < 0x80).unwrap_or(rest.len());
                 let chunk = std::str::from_utf8(&rest[..end])
                     .map_err(|_| JsonError::new("invalid UTF-8 in JSON string"))?;
                 out.push_str(chunk);
