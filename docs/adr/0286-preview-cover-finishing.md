@@ -1,6 +1,6 @@
 # ADR 0286: 表紙とブックカバーの断裁と折り線と PP 加工を確認する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
