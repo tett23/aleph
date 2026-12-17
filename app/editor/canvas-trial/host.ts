@@ -847,7 +847,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       .find(token => token.from <= at && at < token.to)?.cls;
     const semanticClass = semantic && tokenAt(semantic, offset)?.cls;
     const className = lexical ?? "";
-    const colorClass = semanticClass ? "t-" + semanticClass : semantic ? "" : className;
+    const colorClass = semanticClass ? "t-" + semanticClass : doc.kind === "emet" || !semantic?.length ? className : "";
     const color = colorFor[colorClass] ? theme.getPropertyValue(colorFor[colorClass]).trim() : undefined;
     if (className === "t-code-block") requestCodeBlockFont();
     const font = glyphFont({
