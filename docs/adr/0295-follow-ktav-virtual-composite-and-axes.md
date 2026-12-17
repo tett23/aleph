@@ -1,6 +1,6 @@
 # ADR 0295: ktav の仮想合成フォントと可変フォント軸対応に追従する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
