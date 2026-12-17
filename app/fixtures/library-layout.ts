@@ -63,7 +63,7 @@ const reachable = (el: HTMLElement) => {
     && box.left >= area.left && box.right <= area.right && !!hit && (hit === el || el.contains(hit));
 };
 /** The outer heights of the visible selects and single-line inputs in `group`. */
-const heights = (group: Element) => [...group.querySelectorAll<HTMLElement>("select, input")]
+const heights = (group: Element) => [...group.querySelectorAll<HTMLElement>("select, .select-trigger, input")]
   .filter(el => !(el instanceof HTMLInputElement && ["checkbox", "radio", "hidden"].includes(el.type)))
   .filter(el => el.getClientRects().length > 0)
   .map(el => Math.round(el.getBoundingClientRect().height * 2) / 2);

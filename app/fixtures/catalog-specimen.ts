@@ -326,18 +326,22 @@ async function typeLayout() {
     !folded.open && folded.getBoundingClientRect().height > 0
     && before(sample(), find("[data-ktav-style]")!) && before(find("[data-ktav-style]")!, preview())
     && before(preview(), folded) && before(folded, info) && info.parentElement!.textContent!.includes("https://example.org"));
-  const style = find<HTMLSelectElement>("[data-ktav-style]")!;
-  const option = (label: string) => [...style.options].find(item => item.textContent === label)!;
+  const style = find<HTMLButtonElement>("[data-ktav-style]")!;
+  style.click();
+  const options = [...document.querySelectorAll<HTMLElement>(".select-menu [role='option']")];
+  const option = (label: string) => options.find(item => item.querySelector(".select-option-label")?.textContent === label)!;
   check("ADR 0198 I5: a style without a real face cannot be chosen",
-    option("Italic").disabled && option("Bold Italic").disabled && !option("Bold").disabled && option("Regular").selected);
+    option("Italic").getAttribute("aria-disabled") === "true"
+    && option("Bold Italic").getAttribute("aria-disabled") === "true"
+    && option("Bold").getAttribute("aria-disabled") !== "true"
+    && option("Regular").getAttribute("aria-selected") === "true");
   sample().value = "AV";
   sample().dispatchEvent(new InputEvent("input", {bubbles: true}));
-  style.value = option("Bold").value;
-  style.dispatchEvent(new Event("change", {bubbles: true}));
+  option("Bold").dispatchEvent(new MouseEvent("mouseup", {bubbles: true, button: 0}));
   await until(() => calls.at(-1)?.path === "/specimens/bold.ttf");
   check("ADR 0169 I2: choosing Bold draws the Bold face with the same text",
     calls.at(-1)?.text === "AV" && find("[data-ktav-font='1']")?.getAttribute("aria-pressed") === "true"
-    && find<HTMLSelectElement>("[data-ktav-style]")?.selectedOptions[0].textContent === "Bold");
+    && find("[data-ktav-style] .select-label")?.textContent === "Bold");
   view.destroy();
   await detailHead();
   await fontScroll("narrow");

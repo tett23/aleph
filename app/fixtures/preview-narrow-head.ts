@@ -146,12 +146,12 @@ const main = async () => {
 
   run("ADR 0283 I2: preview header text buttons and short labels stay on one line", () => {
     const targets1 = [
-      ...case1.querySelectorAll<HTMLElement>(".seg span, .book-controls button, [data-preview-status], [data-act='proof']"),
+      ...case1.querySelectorAll<HTMLElement>(".seg span, .book-controls button:not(.select-trigger), .book-controls .select-label, [data-preview-status], [data-act='proof']"),
     ];
     for (const el of targets1) checkNoWrap(el, `case1 ${el.textContent?.trim()}`);
 
     const targets2 = [
-      ...case2.querySelectorAll<HTMLElement>(".phead > span:first-child, .book-controls button, [data-preview-status]"),
+      ...case2.querySelectorAll<HTMLElement>(".phead > span:first-child, .book-controls button:not(.select-trigger), .book-controls .select-label, [data-preview-status]"),
     ];
     for (const el of targets2) checkNoWrap(el, `case2 ${el.textContent?.trim()}`);
 
