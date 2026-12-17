@@ -5,6 +5,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "../api.ts";
 import { DELIMITED_UNAVAILABLE, delimitedCodecReady } from "../csv.ts";
+import { plotTableEmptyText } from "../empty-states.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
 import { basename, underRoot } from "../path.ts";
@@ -242,6 +243,7 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
                     .join("")}</tr>`,
               )
               .join("")}</tbody></table>
+          ${visible.length ? "" : `<div class="muted plot-empty">${esc(plotTableEmptyText({ total: rows.length, shown: visible.length, filter })!)}</div>`}
           <div class="addrow" data-act="add">${icon("plus", 13)}シーンを足す</div>
           <div class="insline" hidden><span class="insplus" title="ここにシーンを足す">${icon("plus", 12)}</span></div></div>`
           : ""

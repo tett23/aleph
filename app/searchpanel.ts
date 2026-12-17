@@ -6,6 +6,7 @@
 import { addCommands } from "./commands.ts";
 import { api, type Found } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
+import { searchEmptyText } from "./empty-states.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
 import { rel } from "./path.ts";
@@ -52,13 +53,15 @@ const hitHtml = (h: Found["hits"][number], i: number, after: string | null) => {
 const drawResults = async (box: HTMLElement, ctx: Ctx, found: Found | string | null) => {
   if (typeof found !== "string" && found !== last) unchosen = new Set();
   last = typeof found === "string" ? null : found;
-  if (found === null) return void (box.innerHTML = "");
+  if (found === null) return void (box.innerHTML = `<div class="muted">${searchEmptyText("", 0)}</div>`);
   if (typeof found === "string") return void (box.innerHTML = `<div class="muted">${esc(found)}</div>`);
   const ws = editingWorkspaces(ctx.store.get());
   const label = (p: string) => {
     const w = workspaceOf(p, ws);
     return w ? rel(w, p) : p;
   };
+  const none = searchEmptyText(opts.query, found.hits.length);
+  if (none !== null) return void (box.innerHTML = `<div class="muted">${esc(none)}</div>`);
   const files = [...new Set(found.hits.map((h) => h.path))];
   // with a replacement, each line shows what it becomes (the Rust regex's expansion)
   const afters = opts.with
