@@ -1,0 +1,16 @@
+{
+  "small": {
+    "rows": 10,
+    "redrawMsMedian": 0.033,
+    "parseMsMedian": 0.087,
+    "writeMsMedian": 0.058,
+    "ipcCalls": 0
+  },
+  "large": {
+    "rows": 1000,
+    "redrawMsMedian": 1.113,
+    "parseMsMedian": 9.812,
+    "writeMsMedian": 4.702,
+    "ipcCalls": 0
+  }
+}
