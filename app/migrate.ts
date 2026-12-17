@@ -28,8 +28,8 @@ export type MigrateApplyDeps = {
   reloadTree: () => Promise<void>;
 };
 
-const LOCATED_DIAG = /^(.+?):(\d+):(\d+):\s*(error|warning|notice|info)\[([A-Za-z0-9]+)\]:\s*(.+)$/;
-const UNLOCATED_DIAG = /^(error|warning|notice|info)\[([A-Za-z0-9]+)\]:\s*(.+)$/;
+const LOCATED_DIAG = /^(.+?):(\d+):(\d+):\s*(error|warning|notice|info)\[([A-Za-z0-9]+(?:\/[A-Za-z0-9_.-]+)?)\]:\s*(.+)$/;
+const UNLOCATED_DIAG = /^(error|warning|notice|info)\[([A-Za-z0-9]+(?:\/[A-Za-z0-9_.-]+)?)\]:\s*(.+)$/;
 
 /** Parses tab-separated rows from `golem migrate --list`. */
 export const parseMigrateList = (stdout: string): MigrateRule[] =>

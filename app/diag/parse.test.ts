@@ -78,3 +78,18 @@ test("ADR 0208 I1: facts keep only string values, related messages only strings,
 test("ADR 0208 I1: elements that are not objects are dropped", () => {
   assert.deepEqual(parseDiagnostics(JSON.stringify([1, "x", null, [base], base])).items.map((x) => x.code), ["G0"]);
 });
+
+test("ADR 0293: parseDiagnostics preserves emet/E0xxxx codes in JSON diagnostics", () => {
+  const [diag] = one({
+    code: "emet/E01001",
+    severity: "error",
+    message: "型が合いません",
+    span: { file: "lib/helper.emet", line: 4, column: 2 },
+  });
+  assert.deepEqual(diag, {
+    code: "emet/E01001",
+    severity: "error",
+    message: "型が合いません",
+    span: { file: "lib/helper.emet", line: 4, column: 2 },
+  });
+});

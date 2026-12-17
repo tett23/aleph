@@ -152,3 +152,68 @@ test("ADR 0289 A1: applyMigration reloads open docs and notifies format hint on 
   assert.deepEqual(problemsSet, { project, count: 1 });
   assert.equal(problemsOpened, true);
 });
+
+test("ADR 0293 I1: parseMigrateDiagnostics extracts emet/E0xxxx codes from located and unlocated lines", () => {
+  const stderr = [
+    "src/main.emet:3:1: error[emet/E01001]: 自動移行できません",
+    "error[emet/E03009]: 未対応の構文です",
+  ].join("\n");
+  assert.deepEqual(parseMigrateDiagnostics(stderr), [
+    {
+      code: "emet/E01001",
+      severity: "error",
+      message: "自動移行できません",
+      span: { file: "src/main.emet", line: 3, column: 1 },
+    },
+    {
+      code: "emet/E03009",
+      severity: "error",
+      message: "未対応の構文です",
+    },
+  ]);
+});
+
+test("ADR 0293 I2: applyMigration refuses to run golem migrate when an open .emet file has unsaved edits", async () => {
+  const project = "/ws/book";
+  let ran = false;
+  let prompted = false;
+  const deps: MigrateApplyDeps = {
+    docs: () => [doc(`${project}/lib/helper.emet`, project, "old", "unsaved")],
+    promptSave: async () => {
+      prompted = true;
+      return false;
+    },
+    runGolem: async () => {
+      ran = true;
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    readText: async () => "",
+    reloadDoc: () => {},
+    setProblems: () => {},
+    openProblems: () => {},
+    notify: () => {},
+    reloadTree: async () => {},
+  };
+  assert.equal(unsavedProjectDocs(deps.docs(), project).length, 1);
+  assert.equal(await applyMigration(deps, project, ["emet-syntax"]), false);
+  assert.equal(prompted, true);
+  assert.equal(ran, false);
+});
+
+test("ADR 0293 I3: applyMigration reloads open .emet docs modified by golem migrate", async () => {
+  const project = "/ws/book";
+  const reloaded: { path: string; text: string }[] = [];
+  const deps: MigrateApplyDeps = {
+    docs: () => [doc(`${project}/lib/helper.emet`, project, "old")],
+    promptSave: async () => true,
+    runGolem: async () => ({ code: 0, stdout: "lib/helper.emet\n", stderr: "" }),
+    readText: async () => "migrated emet",
+    reloadDoc: (path, text) => reloaded.push({ path, text }),
+    setProblems: () => {},
+    openProblems: () => {},
+    notify: () => {},
+    reloadTree: async () => {},
+  };
+  assert.equal(await applyMigration(deps, project, ["emet-syntax"]), true);
+  assert.deepEqual(reloaded, [{ path: `${project}/lib/helper.emet`, text: "migrated emet" }]);
+});
