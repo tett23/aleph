@@ -9,10 +9,14 @@ import { prepareApproximation, linkProgram, setDrawingSpace } from "./gpu.ts";
 import { profileName } from "./icc.ts";
 import { densityAt, inkWarnings, parseLimit, warningLayer, type PlateRole } from "./ink.ts";
 import {
-  APPROXIMATE_SPOT, COLOR_BOOK, CONTEXT_LOST, P3_UNAVAILABLE, SAVE_UNCONFIRMED, WEBGL_UNAVAILABLE, intentFailed, profileFailed,
+  APPROXIMATE_SPOT, COLOR_BOOK, CONTEXT_LOST, P3_UNAVAILABLE, PAPER_COLOR_UNAVAILABLE, SAVE_UNCONFIRMED, WEBGL_UNAVAILABLE, intentFailed, profileFailed,
 } from "./messages.ts";
+import {
+  PAPER_COLOR_SOURCE_LABEL, formatThickness, initialPaperForm, paperColorStatus, validatePaperForm,
+  type PaperFormValues, type PaperStock, type PaperThickness,
+} from "./paper.ts";
 import { colorBookName, platesJson, ROLE_LABEL, type Manifest, type PlateUse } from "./plates.ts";
-import { setBlack, setFinish, setLimit, setPaper, setSpace, showAll, solo, toggle, type Proof } from "./state.ts";
+import { setBlack, setFinish, setLimit, setPaper, setPaperColor, setSpace, showAll, solo, toggle, type Proof } from "./state.ts";
 import { createShemBackend, instantiateProof, type Backend } from "./wasm.ts";
 
 export type ProofTarget = { pdf: string; dpi: number; pages: number };
@@ -74,6 +78,10 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   let light = { azimuth: 315, elevation: 45 };
   let limitText = "";
   let limitError = "";
+  let paperForm: PaperFormValues = initialPaperForm();
+  let paperStock: PaperStock = {};
+  let paperThickness: PaperThickness = { micrometers: null, source: "unset" };
+  let paperError = "";
   let notice = "";
   let gpu: { gl: WebGL2RenderingContext; approx: ReturnType<typeof prepareApproximation> | null } | null = null;
 
@@ -165,6 +173,10 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     const status = s.pixels.kind === "confirmed" ? "確定" : s.pixels.kind === "failed" ? `描けませんでした（${s.pixels.message}）。設定を変えるか「通常表示に戻る」を押してください` : "概算";
     const intent = !profile;
     const name = intent ? "PDF の出力インテント（名前は shem から受け取りません）" : profileName(profile!) ?? "（名前のないプロファイル）";
+    const supportsPaper = backend?.supportsPaperColor() ?? false;
+    const mediaWhite = backend?.hasMediaWhite() ?? true;
+    const colorState = paperColorStatus(proof.paper, proof.paperColorXyzD50, mediaWhite);
+    const colorLabel = PAPER_COLOR_SOURCE_LABEL[colorState.source];
     const p3ok = p3();
     const side = root.querySelector<HTMLElement>(".proof-side")!;
     side.innerHTML = `
@@ -175,12 +187,30 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
  <div>SHA-256：<span class="hash">${esc(manifest.profileSha256)}</span></div>
  <button data-act="pick">印刷条件を選ぶ</button>${intent ? "" : ` <button data-act="intent">出力インテントに戻す</button>`}
  ${profileError ? `<p class="msg ng">${esc(profileError)}</p>` : ""}</section>
+<section><h4>用紙設定</h4>
+ <div><label>用紙名 <input data-paper="name" value="${esc(paperForm.name)}" placeholder="（未指定）" style="width:12em"></label></div>
+ <div>出力 ICC：${esc(intent ? "PDF の出力インテント" : name)}</div>
+ <div><label>紙白の指定 <select data-paper="colorMode">
+  <option value="profile" ${paperForm.colorMode === "profile" ? "selected" : ""}>出力 ICC の媒体白点（wtpt）</option>
+  <option value="explicit" ${paperForm.colorMode === "explicit" ? "selected" : ""} ${supportsPaper ? "" : "disabled"}>明示色 CIE XYZ (D50)</option>
+ </select></label></div>
+ ${supportsPaper ? "" : `<div class="ng">${esc(PAPER_COLOR_UNAVAILABLE)}</div>`}
+ ${paperForm.colorMode === "explicit" && supportsPaper ? `<div><label>X <input data-paper="xyzX" value="${esc(paperForm.xyzX)}" style="width:4.5em"></label> <label>Y <input data-paper="xyzY" value="${esc(paperForm.xyzY)}" style="width:4.5em"></label> <label>Z <input data-paper="xyzZ" value="${esc(paperForm.xyzZ)}" style="width:4.5em"></label></div>` : ""}
+ <div><label>紙厚 <input data-paper="thicknessUm" value="${esc(paperForm.thicknessUm)}" placeholder="未設定" style="width:5em"> µm</label>
+  <select data-paper="thicknessSource"><option value="manufacturer" ${paperForm.thicknessSource === "manufacturer" ? "selected" : ""}>製品仕様</option><option value="measured" ${paperForm.thicknessSource === "measured" ? "selected" : ""}>実測</option></select></div>
+ <div><label>坪量 <input data-paper="grammageGsm" value="${esc(paperForm.grammageGsm)}" placeholder="未設定" style="width:4.5em"> g/m²</label>
+  <label>かさ <input data-paper="bulkCm3PerG" value="${esc(paperForm.bulkCm3PerG)}" placeholder="1.0" style="width:4em"> cm³/g</label></div>
+ <div><label>連量 <input data-paper="reamKg" value="${esc(paperForm.reamKg)}" placeholder="未設定" style="width:4.5em"> kg</label>
+  <label>原紙 <input data-paper="reamWidthMm" value="${esc(paperForm.reamWidthMm)}" placeholder="幅" style="width:4em"> × <input data-paper="reamHeightMm" value="${esc(paperForm.reamHeightMm)}" placeholder="高さ" style="width:4em"> mm</label></div>
+ <div>解決した紙厚：${esc(formatThickness(paperThickness))}</div>
+ ${paperError ? `<div class="ng">${esc(paperError)}</div>` : ""}</section>
 <section><h4>版</h4><button data-act="all">全版を表示</button>
  ${manifest.plates.map((_, i) => plateRow(i, proof)).join("")}
  ${manifest.plates.length > 4 ? `<div>${esc(APPROXIMATE_SPOT)}</div>` : ""}${rolesNote ? `<div class="ng">${esc(rolesNote)}</div>` : ""}</section>
 <section><h4>表示</h4>
  <label><input type="checkbox" data-act="paper" ${proof.paper ? "checked" : ""}> 紙白</label>
  <label><input type="checkbox" data-act="black" ${proof.black ? "checked" : ""} ${proof.paper ? "disabled title=\"紙白の間は黒インキをオンに固定します\"" : ""}> 黒インキ</label>
+ <div>紙白の状態：${esc(colorLabel)}</div>
  <div><label>表示色空間 <select data-act="space"><option value="srgb" ${proof.space === "srgb" ? "selected" : ""}>sRGB</option>
  <option value="display-p3" ${proof.space === "display-p3" ? "selected" : ""} ${p3ok ? "" : "disabled"}>Display P3</option></select></label>
  ${p3ok ? "" : `<div>${esc(P3_UNAVAILABLE)}</div>`}</div></section>
@@ -193,7 +223,8 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
  <div><label>光源の方位 <input type="range" data-act="azimuth" min="0" max="359" value="${light.azimuth}"></label></div>
  <div><label>光源の高さ <input type="range" data-act="elevation" min="5" max="90" value="${light.elevation}"></label></div>
  <div>校正 PNG、分版、警告には含めません</div></section>
-<section><h4>状態：${esc(status)}</h4>${notice ? `<p class="msg">${esc(notice)}</p>` : ""}
+<section><h4>状態：${esc(status)}</h4>
+ <div>紙白：${esc(colorLabel)}</div>${notice ? `<p class="msg">${esc(notice)}</p>` : ""}
  <button data-act="save" ${controller?.save() ? "" : `disabled title="${esc(SAVE_UNCONFIRMED)}"`}>PNG を保存</button></section>
 <section><h4>指した画素</h4><div class="msg">${esc(readout())}</div></section>`;
     drawExact();
@@ -232,6 +263,10 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     const r = text === null ? null : platesJson(text, manifest.pdfSha256);
     roles = r && "roles" in r ? r.roles : new Map();
     rolesNote = r && "error" in r ? r.error : "";
+    paperStock = { ...paperStock, ...(profile ? { outputIcc: profile } : {}) };
+    if (paperForm.colorMode === "explicit" && backend.supportsPaperColor() && paperStock.colorXyzD50) {
+      controller.update((p) => setPaperColor(p, paperStock.colorXyzD50 ?? null));
+    }
     approximate(controller.state()!.proof);
     render();
   };
@@ -274,6 +309,20 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
 
   const update = (f: (p: Proof) => Proof) => controller?.update(f);
 
+  const applyPaperForm = () => {
+    const res = validatePaperForm(paperForm, profile);
+    if ("error" in res) {
+      paperError = res.error;
+      render();
+      return;
+    }
+    paperError = "";
+    paperStock = res.stock;
+    paperThickness = res.thickness;
+    const color = paperForm.colorMode === "explicit" && backend?.supportsPaperColor() ? (res.stock.colorXyzD50 ?? null) : null;
+    update((p) => setPaperColor(p, color));
+  };
+
   root.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
@@ -304,13 +353,19 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   });
 
   root.addEventListener("change", (e) => {
-    const t = e.target as HTMLInputElement;
+    const t = e.target as HTMLInputElement | HTMLSelectElement;
     const act = t.dataset.act;
+    const paperField = t.dataset.paper as keyof PaperFormValues | undefined;
+    if (paperField) {
+      paperForm = { ...paperForm, [paperField]: t.value };
+      applyPaperForm();
+      return;
+    }
     if (t.dataset.plate !== undefined) return update((p) => toggle(p, Number(t.dataset.plate)));
-    if (act === "paper") return update((p) => setPaper(p, t.checked));
-    if (act === "black") return update((p) => setBlack(p, t.checked));
+    if (act === "paper") return update((p) => setPaper(p, (t as HTMLInputElement).checked));
+    if (act === "black") return update((p) => setBlack(p, (t as HTMLInputElement).checked));
     if (act === "space") return update((p) => setSpace(p, t.value === "display-p3" ? "display-p3" : "srgb"));
-    if (act === "finish") return update((p) => setFinish(p, t.checked));
+    if (act === "finish") return update((p) => setFinish(p, (t as HTMLInputElement).checked));
     if (act === "page") {
       page = Math.min(target.pages, Math.max(1, Number(t.value) || 1)) - 1;
       void separate();
