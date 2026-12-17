@@ -1,6 +1,6 @@
 # ADR 0271: ページプレビューに見開きとノドの警告を出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
