@@ -1,6 +1,6 @@
 # ADR 0293: golem migrate の .emet 移行と emet/E0xxxx 診断に対応する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
