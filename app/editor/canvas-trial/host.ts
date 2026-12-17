@@ -85,7 +85,7 @@ function tokenAt(tokens: TokenRange[], offset: number) {
 const colorFor: Record<string, string> = Object.fromEntries([
   ...["t-mark", "t-comment", "t-escape", "t-meta", "t-punct"].map(token => [token, "--faint"]),
   ...["t-cmd", "t-keyword", "t-operator", "t-attr", "t-tag"].map(token => [token, "--cmd"]),
-  ...["t-expr", "t-string", "t-type", "t-number"].map(token => [token, "--expr"]),
+  ...["t-expr", "t-string", "t-type", "t-number", "t-constant"].map(token => [token, "--expr"]),
   ["t-quote", "--text-2"], ["t-link", "--text-2"], ["t-wikilink", "--accent"],
 ]);
 
