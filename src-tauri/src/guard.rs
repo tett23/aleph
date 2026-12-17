@@ -254,6 +254,8 @@ enum Takes {
     OneOf(&'static [&'static str]),
     /// A whole dpi from 36 to 1200, written without a sign or leading zeros.
     Dpi,
+    /// A path checked against `Reach` with the given access mode.
+    Path(Access),
 }
 
 /// What a positional argument names.
@@ -309,6 +311,19 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
                 Positional::Path(Access::Write),
             ],
         )),
+        ("shem", "cover-preview") => Some((
+            &[
+                ("--finishing", Takes::Path(Access::Read)),
+                ("--box", Takes::OneOf(&["trim", "bleed"])),
+                ("--dpi", Takes::Dpi),
+                ("--guides", Takes::Nothing),
+                ("--pp", Takes::Nothing),
+            ],
+            &[
+                Positional::Path(Access::Read),
+                Positional::Path(Access::Write),
+            ],
+        )),
         _ => None,
     }
 }
@@ -325,6 +340,7 @@ fn takes(t: Takes, v: &str) -> bool {
         Takes::Nothing => true,
         Takes::OneOf(list) => list.contains(&v),
         Takes::Dpi => dpi(v),
+        Takes::Path(_) => !v.is_empty() && !v.starts_with('-'),
     }
 }
 
@@ -335,6 +351,7 @@ fn positionals<'a>(
     options: Options,
     rest: &'a [String],
     seen: &[&str],
+    opt_paths: &mut Vec<(Access, &'a str)>,
 ) -> Result<Vec<&'a str>, String> {
     match rest {
         [] => Ok(vec![]),
@@ -351,6 +368,10 @@ fn positionals<'a>(
             }
             let tail = match (t, tail) {
                 (Takes::Nothing, _) => tail,
+                (Takes::Path(access), [v, after @ ..]) if takes(t, v) => {
+                    opt_paths.push((access, v));
+                    after
+                }
                 (_, [v, after @ ..]) if takes(t, v) => after,
                 (_, [v, ..]) => {
                     return Err(messages::internal(&format!(
@@ -363,9 +384,9 @@ fn positionals<'a>(
                     )))
                 }
             };
-            positionals(what, options, tail, &[seen, &[name]].concat())
+            positionals(what, options, tail, &[seen, &[name]].concat(), opt_paths)
         }
-        [a, tail @ ..] => positionals(what, options, tail, seen)
+        [a, tail @ ..] => positionals(what, options, tail, seen, opt_paths)
             .map(|later| std::iter::once(a.as_str()).chain(later).collect()),
     }
 }
@@ -420,7 +441,8 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
             "{program} の {sub} は Aleph から使えません"
         )));
     };
-    let found = positionals(&what, options, rest, &[])?;
+    let mut opt_paths = Vec::new();
+    let found = positionals(&what, options, rest, &[], &mut opt_paths)?;
     if found.len() != kinds.len() {
         return Err(messages::internal(&format!(
             "{what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
@@ -431,7 +453,10 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
     kinds
         .iter()
         .zip(found)
-        .try_for_each(|(&kind, a)| positional(&what, kind, a, cwd, reach))
+        .try_for_each(|(&kind, a)| positional(&what, kind, a, cwd, reach))?;
+    opt_paths
+        .into_iter()
+        .try_for_each(|(access, a)| positional(&what, Positional::Path(access), a, cwd, reach))
 }
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
@@ -1119,6 +1144,82 @@ mod tests {
     fn adr0090_i1_golem_kinsoku_passes() {
         let (_, cwd, r) = tool_setup("adr0090-kinsoku");
         assert!(tool_ok("golem", &["kinsoku", cwd.to_str().unwrap()], &cwd, &r).is_ok());
+    }
+
+    #[test]
+    fn adr0286_i1_guard_allows_cover_preview_and_rejects_extras() {
+        let (d, cwd, r) = tool_setup("adr0286-cover-preview");
+        let config = d.join("cfg/config.json");
+        std::fs::write(&config, "{}").unwrap();
+        let config = config.to_str().unwrap();
+        let outside = d.join("out/finishing.json");
+        let outside = outside.to_str().unwrap();
+        let plugins = d.join("cfg/plugins");
+        let plugins = plugins.to_str().unwrap();
+
+        let allowed_cases: [&[&str]; 4] = [
+            &[
+                "cover-preview",
+                "--finishing",
+                "./finishing.json",
+                "--box",
+                "bleed",
+                "--dpi",
+                "150",
+                "--guides",
+                "--pp",
+                "./in.pdf",
+                "./out.png",
+            ],
+            &[
+                "cover-preview",
+                "--finishing",
+                "./finishing.json",
+                "--box",
+                "trim",
+                "./in.pdf",
+                "./out.png",
+            ],
+            &[
+                "cover-preview",
+                "--finishing",
+                config,
+                "./in.pdf",
+                "./out.png",
+            ],
+            &[
+                "cover-preview",
+                "--finishing",
+                "./finishing.json",
+                "--dpi",
+                "36",
+                "./in.pdf",
+                "./out.png",
+            ],
+        ];
+        for args in allowed_cases {
+            assert_eq!(tool_ok("shem", args, &cwd, &r), Ok(()), "{args:?}");
+        }
+
+        let refused_cases: [&[&str]; 14] = [
+            &["cover-preview", "--finishing", "./finishing.json", "--dpi", "35", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "--dpi", "1201", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "--dpi", "0150", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "/etc/passwd", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", outside, "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "-finishing.json", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "--format", "png", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "--box", "media", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "--guides", "--guides", "./in.pdf", "./out.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "./in.pdf"],
+            &["cover-preview", "--finishing", "./finishing.json", "./in.pdf", "./out.png", "./extra.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "/etc/hosts", "./out.png"],
+            &["cover-preview", "--finishing", "./finishing.json", "./in.pdf", plugins],
+        ];
+        for args in refused_cases {
+            assert!(tool_ok("shem", args, &cwd, &r).is_err(), "{args:?}");
+        }
     }
 
     #[test]
