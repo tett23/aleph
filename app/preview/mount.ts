@@ -473,7 +473,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
   head.innerHTML = `${headLeft(s, ctx, doc)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><span class="sp"></span>${bookControls(
     tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
-  )}${zoomControls(zoom)}<span class="iconbtn" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</span><span class="iconbtn" data-act="build" title="組みなおす">${icon(
+  )}${zoomControls(zoom)}<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;

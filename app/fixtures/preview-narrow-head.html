@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Narrow pane header and style panel tests (ADR 0283)</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  body { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 16px; }
+  #stage { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .case-box { border: 1px solid var(--border); background: var(--bg); }
+  .case-box .editor-area { height: 220px; }
+  .case-box .pwin { height: 200px; }
+  .case-box .right-sidebar { height: 260px; }
+  #result { white-space: pre-wrap; font: 12px/1.5 monospace; margin: 0; }
+</style>
+<pre id="result"></pre>
+<div id="stage"></div>
+<script>
+  window.addEventListener("error", (event) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: event.message, line: event.lineno, column: event.colno }));
+  });
+</script>
+<script type="module" src="./preview-narrow-head.ts"></script>

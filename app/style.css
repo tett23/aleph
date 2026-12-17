@@ -180,13 +180,13 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .toolbar .tbtext:hover:not(:disabled), .toolbar button.iconbtn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .toolbar button.iconbtn:disabled, .toolbar .tbtext:disabled { color: var(--faint); background: transparent; }
 .toolbar .devmark { display: inline-block; margin-right: 8px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-size: 10px; line-height: 15px; vertical-align: 1px; letter-spacing: .04em; }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-.seg span { padding: 2px 9px; font-size: 12px; color: var(--text-2); cursor: default; }
+.seg { display: inline-flex; flex: none; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg span { padding: 2px 9px; font-size: 12px; color: var(--text-2); cursor: default; white-space: nowrap; flex: none; }
 .seg span.on { background: var(--bg-3); color: var(--text); }
 .split { flex: 1; display: flex; min-height: 0; }
 .editor-area { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-.editor-area .phead { height: 32px; display: flex; align-items: center; padding: 0 12px; gap: 8px; color: var(--text-2); font-size: 12px; border-bottom: 1px solid var(--border); flex: none; }
-.editor-area .phead .sp { flex: 1; }
+.editor-area .phead { min-height: 32px; height: auto; display: flex; flex-wrap: wrap; align-items: center; padding: 4px 12px; gap: 8px; color: var(--text-2); font-size: 12px; border-bottom: 1px solid var(--border); flex: none; }
+.editor-area .phead .sp { flex: 1; min-width: 0; }
 .editor-area .pbody { flex: 1; overflow: auto; min-height: 0; }
 .welcome { margin: auto; text-align: center; color: var(--text-2); line-height: 2; }
 .welcome img { width: 96px; margin-bottom: 8px; }
@@ -517,7 +517,7 @@ table.grid td:has(.chips) .cell { height: auto; font-size: 11px; color: var(--fa
 .item input.field.num { flex: 0 0 72px; width: 72px; min-width: 0; }
 
 /* the zoom of the page preview */
-.zoom { display: inline-flex; align-items: center; gap: 2px; }
+.zoom { display: inline-flex; flex: none; align-items: center; gap: 2px; }
 .zoomv { font-size: 11.5px; min-width: 40px; text-align: center; cursor: default; }
 /* several chapters in one pane of the editor area */
 /* in vertical writing the chapters go from right to left, each heading at its right edge (docs/adr/0019) */
@@ -656,8 +656,11 @@ table.grid tr.dragged td { opacity: 0.45; }
 .pbody.from-right > .pview { direction: ltr; }
 .pview { min-height: 100%; }
 .pnote { font: 11.5px var(--ui); color: var(--del); white-space: pre-wrap; padding: 8px 14px; }
-.phead small { color: var(--faint); }
+.phead .pname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.phead small { color: var(--faint); white-space: nowrap; flex: none; }
 .phead small.ng { color: var(--del); }
+.phead [data-preview-status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: 0 1 auto; }
+.phead .copy-text, .phead [data-act="proof"], .pwin .phead > span:first-child { white-space: nowrap; flex: none; }
 .pview .hint { color: var(--faint); font: 12px var(--ui); padding: 24px; text-align: center; }
 .pview pre.error { color: var(--del); font: 12px/1.6 var(--mono); white-space: pre-wrap; padding: 16px; margin: 0; user-select: text; -webkit-user-select: text; }
 .plain.evaluated .number { margin-right: 0.3em; }
@@ -688,8 +691,8 @@ table.grid tr.dragged td { opacity: 0.45; }
 .epub-details { max-height: 35%; overflow: auto; border-top: 1px solid var(--border); }
 /* the window's whole width, whatever it shows: as a flex item of #app it would shrink to an error message's longest line */
 .pwin { height: 100vh; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-2); }
-.pwin .phead { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--text-2); font-size: 12px; border-bottom: 1px solid var(--border); flex: none; }
-.pwin .phead .sp { flex: 1; }
+.pwin .phead { min-height: 34px; height: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 12px; color: var(--text-2); font-size: 12px; border-bottom: 1px solid var(--border); flex: none; }
+.pwin .phead .sp { flex: 1; min-width: 0; }
 .pwin .pbody { flex: 1; overflow: auto; min-height: 0; }
 .plotwin .pbody { overflow: hidden; }
 /* a tab moved to its own window gives it back from this bar (docs/adr/0175) */
@@ -1206,10 +1209,11 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
   padding: 2px 5px;
   font: inherit;
 }
+.book-controls button { white-space: nowrap; flex: none; }
 .book-controls button[aria-pressed="true"] { background: var(--sel); }
 .book-width { white-space: nowrap; }
 .book-width input { width: 4em; }
-.book-status { font-size: 11px; color: var(--text-2); }
+.book-controls .book-status { font-size: 11px; color: var(--text-2); white-space: normal; flex: 0 1 auto; overflow-wrap: break-word; max-width: 100%; }
 .book-file-head {
   position: sticky;
   top: 0;
@@ -1220,10 +1224,11 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 }
 
 /* the style panel of the right sidebar (docs/adr/0254) */
-.stylepanel .sec { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.stylepanel .sec { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; overflow-x: auto; }
 .stylepanel .style-keys { width: 100%; border-collapse: collapse; font-size: 12px; }
 .stylepanel .style-keys td, .stylepanel .style-keys th { padding: 2px 4px; text-align: left; }
-.stylepanel .style-keys input { width: 6em; }
+.stylepanel .style-keys th, .stylepanel .style-keys .btn { white-space: nowrap; }
+.stylepanel .style-keys input { width: 4.5em; }
 .stylepanel .kset { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .stylepanel .kset > small { width: 100%; color: var(--faint); }
 .stylepanel .kset .x { cursor: pointer; margin-left: 2px; }
