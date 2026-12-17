@@ -1,6 +1,6 @@
 # ADR 0283: 狭いペイン幅でもプレビューヘッダーとサイドバーの操作表示を読みやすく保つ
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
