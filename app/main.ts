@@ -65,6 +65,7 @@ import { mountSearch } from "./searchpanel.ts";
 import { mountBottomPanel } from "./problemsmount.ts";
 import { mountAssistant } from "./assistant/mount.ts";
 import { mountProjectBuild } from "./projectbuildmount.ts";
+import { mountCover } from "./covermount.ts";
 import { mountMdConvert } from "./mdconvert.ts";
 import { mountPlugins } from "./plugins/mount.ts";
 import { currentBranch, mountGit } from "./gitpanel.ts";
@@ -271,6 +272,7 @@ const start = async () => {
   mountDragOut(ctx);
   mountSearch(ctx);
   mountMdConvert(ctx);
+  mountCover(ctx);
   mountBookmarks(ctx);
   mountRecent(ctx);
   mountQuickOpen(ctx);

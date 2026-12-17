@@ -304,6 +304,13 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
             ],
             &[Positional::Path(Access::Read)],
         )),
+        ("golem", "cover") => Some((
+            &[
+                ("--plan", Takes::Nothing),
+                ("--output", Takes::Path(Access::Write)),
+            ],
+            &[Positional::Path(Access::Read)],
+        )),
         ("shem", "render") => Some((
             &[("--dpi", Takes::Dpi), ("--box", Takes::OneOf(&["trim"]))],
             &[
@@ -443,6 +450,23 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
     };
     let mut opt_paths = Vec::new();
     let found = positionals(&what, options, rest, &[], &mut opt_paths)?;
+    if program == "golem" && sub == "cover" {
+        let has_plan = rest.iter().any(|a| a == "--plan");
+        let has_output = rest.iter().any(|a| a == "--output");
+        match (has_plan, has_output) {
+            (true, false) | (false, true) => {}
+            (true, true) => {
+                return Err(messages::internal(
+                    "golem cover に --plan と --output は同時に渡せません",
+                ))
+            }
+            (false, false) => {
+                return Err(messages::internal(
+                    "golem cover には --plan か --output のどちらかが必要です",
+                ))
+            }
+        }
+    }
     if found.len() != kinds.len() {
         return Err(messages::internal(&format!(
             "{what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
@@ -1219,6 +1243,43 @@ mod tests {
         ];
         for args in refused_cases {
             assert!(tool_ok("shem", args, &cwd, &r).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn adr0288_i1_guard_allows_cover_and_rejects_invalid() {
+        let (d, cwd, r) = tool_setup("adr0288-cover");
+        let outside_read = "/etc/passwd";
+        let outside_write = d.join("out/cover");
+        let outside_write = outside_write.to_str().unwrap();
+        let plugins = d.join("cfg/plugins");
+        let plugins = plugins.to_str().unwrap();
+
+        let allowed_cases: [&[&str]; 4] = [
+            &["cover", "./cover.json", "--plan"],
+            &["cover", "--plan", "./cover.json"],
+            &["cover", "./cover.json", "--output", "./build/cover"],
+            &["cover", "--output", "./build/cover", "./cover.json"],
+        ];
+        for args in allowed_cases {
+            assert_eq!(tool_ok("golem", args, &cwd, &r), Ok(()), "{args:?}");
+        }
+
+        let refused_cases: [&[&str]; 11] = [
+            &["cover", "./cover.json"],
+            &["cover", "./cover.json", "--plan", "--output", "./build/cover"],
+            &["cover", "--plan", "--output", "./build/cover", "./cover.json"],
+            &["cover", "./cover.json", "--plan", "--plan"],
+            &["cover", "./cover.json", "--output", "./build/cover", "--output", "./build/other"],
+            &["cover", "--plan"],
+            &["cover", "./cover.json", "./extra.json", "--plan"],
+            &["cover", outside_read, "--plan"],
+            &["cover", "./cover.json", "--output", outside_write],
+            &["cover", "./cover.json", "--output", plugins],
+            &["cover", "./cover.json", "--unknown", "--plan"],
+        ];
+        for args in refused_cases {
+            assert!(tool_ok("golem", args, &cwd, &r).is_err(), "{args:?}");
         }
     }
 
