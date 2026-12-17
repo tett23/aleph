@@ -1,5 +1,6 @@
 // ADR 0159 prototype. Each rendered line arrives as a binary PGM.
 import { invoke } from "@tauri-apps/api/core";
+import { internalError, withCause } from "./messages.ts";
 
 type SpecimenLine = { width: number; height: number; gray: Uint8Array };
 export type SpecimenFrame =
@@ -30,11 +31,11 @@ export function decodeSpecimenLine(encoded: string): SpecimenLine {
   const size = width * height;
   if (magic !== "P5" || max !== "255" || !Number.isSafeInteger(width) || width < 1 ||
       !Number.isSafeInteger(height) || height < 1 || !Number.isSafeInteger(size) || !whitespace(binary[offset])) {
-    throw new Error("P5 のヘッダーが正しくありません。");
+    throw new Error(internalError("確かめ済みの見本の P5 のヘッダーを読めませんでした"));
   }
   // Consume only the header separator. The first pixel may itself be whitespace or #.
   offset += binary[offset] === "\r" && binary[offset + 1] === "\n" && binary.length - offset === size + 2 ? 2 : 1;
-  if (binary.length - offset !== size) throw new Error("P5 の画素数が合いません。");
+  if (binary.length - offset !== size) throw new Error(internalError("確かめ済みの見本の P5 の画素数が合いませんでした"));
   const gray = new Uint8Array(size);
   for (let i = 0; i < size; i++) gray[i] = binary.charCodeAt(offset + i);
   return { width, height, gray };
@@ -111,7 +112,7 @@ export function lineCanvas(doc: Document, line: SpecimenLine, ratio: number) {
   canvas.style.height = `${line.height / ratio}px`;
   canvas.setAttribute("aria-hidden", "true");
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas を利用できません。");
+  if (!ctx) throw new Error("見本を描く Canvas を使えませんでした。ウィンドウを開きなおしてください");
   const pixels = ctx.createImageData(line.width, line.height);
   for (let i = 0; i < line.gray.length; i++) pixels.data[i * 4 + 3] = 255 - line.gray[i];
   ctx.putImageData(pixels, 0, 0);
@@ -143,7 +144,7 @@ export function mountSofelSpecimen(root: HTMLElement, status: HTMLElement, path:
       root.replaceChildren();
       status.hidden = frame.kind !== "busy" && frame.kind !== "failed";
       if (frame.kind === "busy") status.textContent = "フォント見本を描画しています…";
-      if (frame.kind === "failed") status.textContent = "フォント見本を描画できませんでした。 " + frame.message;
+      if (frame.kind === "failed") status.textContent = withCause("フォント見本を描けませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", frame.message);
       if (frame.kind !== "ready") return;
       const rows = doc.createDocumentFragment();
       for (const line of frame.lines) {

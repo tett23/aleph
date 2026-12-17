@@ -13,11 +13,13 @@ import { mountPreview } from "./preview/mount.ts";
 import { startPreviewWindow } from "./preview/window.ts";
 import { mountPlotFeature, startPlotWindow } from "./plot/mount.ts";
 import { mountVariants } from "./variants-panel.ts";
+import { mountDictionary } from "./dictionary-panel.ts";
 import { emit, listen } from "@tauri-apps/api/event";
 import type { Ctx } from "./ctx.ts";
 import { allDocs, templateWorkspacePath, workspaceSettings, createStore, initialState, readPreviewMode, type State } from "./store.ts";
 import { confirmDialog, toast } from "./ui/dom.ts";
 import { notify, notifyError } from "./ui/notices.ts";
+import { withCause } from "./messages.ts";
 import { finishWrite, mayWrite, mountWatch } from "./watchmount.ts";
 import { guardLinks } from "./links.ts";
 import { item } from "./ui/settings.ts";
@@ -48,9 +50,10 @@ import { mountComposition } from "./compositionmount.ts";
 import { mountTrash } from "./trashpanel.ts";
 import { mountRecent, reopenLast } from "./recentpanel.ts";
 import { keepTabs, restoreTabs } from "./tabsui.ts";
-import { mountLsp } from "./lsp/mount.ts";
+import { mountLsp, mountLspMetaPointer } from "./lsp/mount.ts";
 import { mountAttach } from "./attach.ts";
 import { mountLibrary } from "./libpanel.ts";
+import { mountStylePanel } from "./stylepanel.ts";
 import { mountLibraryWindow, startLibraryWindow } from "./library-window.ts";
 import { mountTabWindows } from "./tab-window.ts";
 import { mountSheetWindows, startSheetWindow } from "./sheet-window.ts";
@@ -187,7 +190,7 @@ const start = async () => {
         look.receive({ theme });
         await emit(THEME_EVENT, { theme });
       });
-      if (!r.ok) notifyError(`外観を保存できませんでした: ${r.error instanceof Error ? r.error.message : String(r.error)}`);
+      if (!r.ok) notifyError(withCause("外観を保存できませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度外観を選んでください", r.error));
       return true;
     },
   });
@@ -257,11 +260,13 @@ const start = async () => {
   void mountFullscreenMark(getCurrentWindow(), document.documentElement).catch(() => {});
   mountPlotFeature(ctx);
   mountVariants(ctx);
+  mountDictionary();
   mountAttach(ctx);
   mountLibraryWindow(ctx);
   mountTabWindows(ctx);
   const sheetWindowsStarted = mountSheetWindows(ctx);
   mountLibrary(ctx);
+  mountStylePanel(ctx);
   mountFontPanel(ctx);
   mountDragOut(ctx);
   mountSearch(ctx);
@@ -270,6 +275,8 @@ const start = async () => {
   mountRecent(ctx);
   mountQuickOpen(ctx);
   mountWikilinks(ctx);
+  // the LSP's ⌘-press after the Wiki links' (docs/adr/0277)
+  mountLspMetaPointer(ctx);
   mountKeywords(ctx);
   mountProofread(ctx);
   mountPanini(ctx);

@@ -11,6 +11,8 @@ export type MoveRequest = MoveInventory & {
 };
 export type MoveResponse = {
   complete: boolean;
+  /** The contract version of the plan: 2 for a plan of every reference (Golem root ADR 0687), absent or null for 1. */
+  version?: number | null;
   groups: { projectUri: string | null; edits: TextDocumentEdit[] }[];
   snapshot: MoveInventory & { documents: MoveDocument[]; directories: MoveDirectory[] };
   chapters: { oldUri: string; newUri: string; sourceProjectUri: string; destinationProjectUri: string | null; sourceIndices: number[] }[];

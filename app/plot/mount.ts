@@ -108,7 +108,7 @@ export const mountPlotFeature = (ctx: Ctx) => {
       await emit("aleph:flush-plots", { request, from });
       await Promise.race([
         replies,
-        new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("プロットの保存が終わりませんでした")), 5000)),
+        new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("プロットのウィンドウの保存が 5 秒で終わりませんでした")), 5000)),
       ]);
     } finally {
       off();

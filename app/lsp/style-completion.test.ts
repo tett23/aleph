@@ -268,10 +268,12 @@ test("ADR 0128 I1, I2, I3, I4: style completion through the Golem connection and
       assert.equal((await plugin?.complete?.(10, true))?.items[0].label, "price");
       fixtures.symbolResponse = async method => method === "textDocument/hover" ? { contents: "price : Nat" } : null;
       assert.equal(await plugin?.hover?.(10), "price : Nat");
-      assert.deepEqual(sent.slice(-3).map(x => [x.method, x.params]), [
+      // the hover asks for the definition with it (docs/adr/0277)
+      assert.deepEqual(sent.slice(-4).map(x => [x.method, x.params]), [
         ["textDocument/didChange", { textDocument: { uri: uriOf(manifest), version: 2 }, contentChanges: [{ text: manifestCore.text() }] }],
         ["textDocument/completion", { textDocument: { uri: uriOf(manifest) }, position: { line: 1, character: 3 } }],
         ["textDocument/hover", { textDocument: { uri: uriOf(manifest) }, position: { line: 1, character: 3 } }],
+        ["textDocument/definition", { textDocument: { uri: uriOf(manifest) }, position: { line: 1, character: 3 } }],
       ]);
       sendEditsToStore = true;
     });

@@ -149,7 +149,7 @@ fn layout(
         .collect();
     let has_bars = !bars.is_empty();
     let lanes = if subplots.is_empty() {
-        vec![packed("（なし）", bars)]
+        vec![packed("（なし）", bars)] // ADR 0189: not an error text
     } else {
         subplots
             .iter()

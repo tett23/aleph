@@ -1,3 +1,4 @@
+use crate::messages::{internal, with_cause};
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -59,14 +60,14 @@ fn given(value: &Option<String>) -> Option<&str> {
 fn shaping_args(shaping: &Shaping) -> Result<Vec<String>, String> {
     let features = match given(&shaping.features) {
         Some(value) if value.split(',').all(valid_feature) => vec![format!("--features={value}")],
-        Some(_) => return Err("OpenType の機能の指定が正しくありません".to_owned()),
+        Some(_) => return Err(internal("Sofel に渡す OpenType の機能の指定の形が違います")),
         None => Vec::new(),
     };
     let variations = match given(&shaping.variations) {
         Some(value) if value.split(',').all(valid_variation) => {
             vec!["--variations".to_owned(), value.to_owned()]
         }
-        Some(_) => return Err("可変軸の指定が正しくありません".to_owned()),
+        Some(_) => return Err(internal("Sofel に渡す可変軸の指定の形が違います")),
         None => Vec::new(),
     };
     Ok([features, variations].concat())
@@ -83,14 +84,22 @@ fn check_font(path: &Path) -> Result<(), String> {
                 .any(|ext| extension.eq_ignore_ascii_case(ext))
         })
     {
-        return Err("対応するフォントファイルを指定してください".to_owned());
+        return Err(format!(
+            "{} は Sofel で見本を描けるフォントファイルではありません。拡張子が ttf、otf、ttc、otc、woff、woff2 のフォントを選んでください",
+            path.display()
+        ));
     }
     if !path
         .metadata()
-        .map_err(|error| error.to_string())?
+        .map_err(|error| {
+            with_cause(&format!("フォント {} を読めませんでした。ファイルがあるかを確かめてから、フォントを選びなおしてください", path.display()), error)
+        })?
         .is_file()
     {
-        return Err("フォントのパスにファイルがありません".to_owned());
+        return Err(format!(
+            "フォント {} が通常のファイルではありません。フォントを選びなおしてください",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -102,14 +111,16 @@ fn render_lines(
 ) -> Result<Vec<Option<String>>, String> {
     if text.len() > MAX_TEXT_BYTES || text.split('\n').count() > MAX_LINES {
         return Err(format!(
-            "見本文字列はUTF-8で {MAX_TEXT_BYTES} バイト、{MAX_LINES} 行までです"
+            "見本文字列が長すぎるため、見本を描けません。見本文字列を UTF-8 で {MAX_TEXT_BYTES} バイト、{MAX_LINES} 行までに縮めてください"
         ));
     }
     if text.contains('\0') {
-        return Err("見本文字列にヌル文字が含まれています".to_owned());
+        return Err("見本文字列がヌル文字を含むため、見本を描けません。見本文字列からヌル文字を消してください".to_owned());
     }
     if !(1..=MAX_PPEM).contains(&ppem) {
-        return Err(format!("見本の文字サイズは 1〜{MAX_PPEM} ppem です"));
+        return Err(internal(&format!(
+            "見本の文字サイズ {ppem} ppem が 1〜{MAX_PPEM} ppem の外です"
+        )));
     }
 
     let mut total = 0;
@@ -120,14 +131,16 @@ fn render_lines(
             if line.is_empty() {
                 return Ok(None);
             }
-            let image = run(line)
-                .map_err(|error| format!("見本の {} 行目を描画できません（{error}）", index + 1))?;
+            // The line's number goes before the text of why it was not drawn.
+            let image = run(line).map_err(|error| format!("見本の {} 行目：{error}", index + 1))?;
             total += image.len();
             if total > MAX_TOTAL_IMAGE_BYTES {
-                return Err("見本全体の画像が大きすぎます".to_owned());
+                return Err(format!(
+                    "Sofel が描いた見本全体の画像が {MAX_TOTAL_IMAGE_BYTES} バイトを超えました。見本文字列の行を減らしてください"
+                ));
             }
             if !valid_pgm(&image) {
-                return Err("Sofel が有効な P5 画像を返しませんでした".to_owned());
+                return Err("Sofel が描いた見本を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel を新しい版にしてください".to_owned());
             }
             Ok(Some(base64(&image)))
         })
@@ -157,7 +170,9 @@ fn render_line(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            with_cause(&format!("Sofel {} を起動できませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel のバイナリを選びなおしてください", sofel.display()), error)
+        })?;
 
     let mut stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
@@ -174,19 +189,33 @@ fn render_line(
         if read.is_err() || image.len() > MAX_LINE_IMAGE_BYTES {
             let _ = child.kill();
         }
-        let status = child.wait().map_err(|error| error.to_string())?;
+        let unread = |error: std::io::Error| {
+            with_cause(
+                "Sofel の出力を読めませんでした。フォントを選びなおしてください",
+                error,
+            )
+        };
+        let status = child.wait().map_err(unread)?;
         let diagnostics = diagnostics.join().unwrap_or_default();
-        read.map_err(|error| error.to_string())?;
+        read.map_err(unread)?;
         if image.len() > MAX_LINE_IMAGE_BYTES {
-            return Err("見本の1行の画像が大きすぎます".to_owned());
+            return Err(format!(
+                "Sofel が描いた見本の 1 行の画像が {MAX_LINE_IMAGE_BYTES} バイトを超えました。見本文字列の行を短くしてください"
+            ));
         }
         if !status.success() {
             let message = String::from_utf8_lossy(&diagnostics);
             let message = message.trim();
+            // Sofel's own text is the lower layer's: it follows Aleph's in parentheses (ADR 0189 I2).
             return if message.is_empty() {
-                Err(format!("Sofel が終了しました（{status}）"))
+                Err(format!(
+                    "Sofel が {status} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel を新しい版にしてください"
+                ))
             } else {
-                Err(message.to_owned())
+                Err(with_cause(
+                    "Sofel が見本を描けませんでした。括弧の中の Sofel の理由を確かめてから、フォントか見本文字列を変えてください",
+                    message,
+                ))
             };
         }
         Ok(image)
@@ -352,5 +381,64 @@ mod tests {
         for path in [file, directory, root.join("missing.ttf")] {
             assert!(check_font(&path).is_err());
         }
+    }
+
+    /// A fake Sofel that writes `stderr` and exits with `code`.
+    fn failing_sofel(root: &Path, stderr: &str, code: i32) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sofel = root.join("sofel");
+        std::fs::write(
+            &sofel,
+            format!("#!/bin/sh\nprintf '%s' '{stderr}' >&2\nexit {code}\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&sofel, std::fs::Permissions::from_mode(0o755)).unwrap();
+        sofel
+    }
+
+    #[test]
+    fn adr0189_i2_sofels_own_text_follows_alephs_in_parentheses() {
+        let root = crate::fsops::testdir::fresh("adr0189-sofel-text");
+        let font = root.join("font.ttf");
+        let sofel = failing_sofel(&root, "bad font", 1);
+        let error = render_line(&sofel, &font, "office", 48, 0, &[]).unwrap_err();
+        assert!(
+            error.starts_with("Sofel が見本を描けませんでした。"),
+            "{error}"
+        );
+        assert!(error.ends_with("ください（bad font）"), "{error}");
+        let silent = failing_sofel(&root, "", 3);
+        let error = render_line(&silent, &font, "office", 48, 0, &[]).unwrap_err();
+        assert!(error.contains("「Golem・shem・ktav・Sofel」"), "{error}");
+    }
+
+    #[test]
+    fn adr0189_i1_a_line_that_cannot_be_drawn_is_named_before_the_text() {
+        let error = render_lines("one\ntwo", 48, |line| match line {
+            "two" => Err("Sofel が見本を描けませんでした。".into()),
+            _ => Ok(PGM.to_vec()),
+        })
+        .unwrap_err();
+        assert_eq!(error, "見本の 2 行目：Sofel が見本を描けませんでした。");
+    }
+
+    #[test]
+    fn adr0189_i1_a_long_specimen_text_says_how_far_to_shorten_it() {
+        let error = render_lines(&"x".repeat(4097), 48, |_| panic!("called Sofel")).unwrap_err();
+        assert!(
+            error.contains("4096 バイト、32 行までに縮めてください"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn adr0189_i3_shaping_the_page_could_not_have_built_asks_for_a_report() {
+        let shaping = Shaping {
+            features: Some("li\nga".into()),
+            variations: None,
+        };
+        let error = shaping_args(&shaping).unwrap_err();
+        assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
     }
 }

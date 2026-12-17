@@ -1,3 +1,4 @@
+import { withCause } from "../messages.ts";
 export const displayedSections = (sections: readonly string[]) =>
   sections.filter((section) => section.trim() !== "").join("\n\n");
 
@@ -11,8 +12,8 @@ export const copyDisplayedText = async (
   if (text.trim() === "") return;
   try {
     await write(text);
-  } catch {
-    report({ level: "error", message: "コピーできませんでした" });
+  } catch (error) {
+    report({ level: "error", message: withCause("クリップボードにコピーできませんでした。もう一度コピーしてください", error) });
     return;
   }
   report({ level: "info", message: "コピーしました" });

@@ -5,6 +5,7 @@ import type { Ctx } from "./ctx.ts";
 import type { TreeMoveDiskPlan } from "./api.ts";
 import type { MoveRequest, MoveResponse } from "./lsp/file-move.ts";
 import type { Doc, Store } from "./store.ts";
+import { fakeProjectSettings } from "./project-settings-fake.ts";
 
 test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and failed-plan rollback", async () => {
   const server = await createServer({
@@ -25,6 +26,7 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
   const globals = globalThis as typeof globalThis & { moveFlowConfirmed?: boolean; moveFlowClient?: unknown };
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { createUndoText: createCore } = await server.ssrLoadModule("/app/editor/undo-text.ts");
     const { moveTreeItem } = await server.ssrLoadModule("/app/tree-move-flow.ts");
     const { createStore, initialState } = await server.ssrLoadModule("/app/store.ts");
@@ -54,6 +56,7 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
     api.readText = async (path: string) => disk.get(path) ?? "";
     api.treeMoveRead = async (_root: string, path: string) => disk.get(path) ?? null;
     api.exists = async (path: string) => disk.has(path);
+    api.treeMoveRecover = async () => false;
     const errors: string[] = [];
     let expected = "ok";
     let chapterText = "saved chapter";

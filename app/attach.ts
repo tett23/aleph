@@ -53,7 +53,7 @@ export const loadMeta = (root: string): Promise<Meta> => {
 
 /** Replaces a root's metadata and writes it. */
 export const putMeta = async (root: string, m: Meta) => {
-  if (frozenMeta.has(root)) throw new Error(`移動中のためノートを変更できません：${root}`);
+  if (frozenMeta.has(root)) throw new Error(`ファイルの移動の途中のため、ノートを変えられません：${root}。移動が終わってから、もう一度操作してください`);
   readingMeta.delete(root);
   metas.set(root, m);
   await saveMeta(root);
@@ -94,7 +94,7 @@ const flushMeta = async (roots: string[]) => {
 };
 
 export const freezeMetaForMove = async (roots: string[]) => {
-  if (roots.some((root) => frozenMeta.has(root))) throw new Error("ノートの移動を実行中です");
+  if (roots.some((root) => frozenMeta.has(root))) throw new Error("ほかのファイルの移動の途中のため、ノートを移せません。移動が終わってから、もう一度操作してください");
   roots.forEach((root) => frozenMeta.add(root));
   const done = () => { roots.forEach((root) => frozenMeta.delete(root)); };
   try { await flushMeta(roots); }

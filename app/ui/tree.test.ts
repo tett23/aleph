@@ -4,6 +4,7 @@ import { createServer } from "vite";
 import type { Entry } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { normalize } from "../config.ts";
+import { fakeProjectSettings } from "../project-settings-fake.ts";
 
 test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on the clicked row", async (t) => {
   const listeners = new Map<string, (event: unknown) => void>();
@@ -78,6 +79,7 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { mountTree, treeMenus } = await server.ssrLoadModule("/app/ui/tree.ts");
     const renamed: [string, string][] = [];
     api.listTree = async () => [{ path: "/w/book", name: "book", dir: true, children: [{ path: "/w/book/manifest.toml", name: "manifest.toml", dir: false, children: [] }] }];
@@ -243,7 +245,8 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
     assert.equal(fakeDocument.body.children.some((child) => child.innerHTML.includes('class="dim"')), false);
 
     await t.test("ADR 0265 I1: both ordinary rename commands stop before any write without a complete plan", async () => {
-      const { notifications } = await server.ssrLoadModule("/app/ui/notices.ts");
+      const messages: string[] = [];
+      (ctx as unknown as { notify: (notice: { message: string }) => void }).notify = (notice) => { messages.push(notice.message); };
       const writes: string[] = [];
       ctx.save = async () => { writes.push("save"); return new Set<string>(); };
       ctx.beforeRename.push(() => { writes.push("beforeRename"); });
@@ -261,7 +264,8 @@ test("ADR 0070 I1, I2, I3, ADR 0066 I1, I2, ADR 0074 I1: tree handlers act on th
       await new Promise((resolve) => setTimeout(resolve, 0));
       assert.deepEqual(renamed, []);
       assert.deepEqual(writes, []);
-      assert.ok(notifications().history().some((notice: { message: string }) => notice.message.includes("すべての参照")));
+      // the bundled Golem, or none, announces no contract 2: both commands end with the same notice
+      assert.equal(messages.filter((message) => message.includes("すべての参照")).length, 2, messages.join("\n"));
     });
 
     await t.test("ADR 0199 I5: a folder's and a project's rows show the writer's section", () => {
@@ -361,6 +365,7 @@ test("ADR 0067 I2: display filters do not change the base tree used by search an
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { reloadTree, treeEntries, treeTitlesRead } = await server.ssrLoadModule("/app/ui/tree.ts");
     const sheet = (path: string) => ({ path, name: path.split("/").at(-1)!, dir: false, children: [] });
     api.listTree = async (_root: string, options?: { showHidden: boolean; showIgnored: boolean }) =>
@@ -387,6 +392,7 @@ test("ADR 0067 I2: trash identifies a visible hidden folder and all its descenda
   const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { entryForTrash, filesUnder } = await server.ssrLoadModule("/app/trashpanel.ts");
     api.listTree = async (root: string) => root === "/w"
       ? [{ path: "/w/.draft", name: ".draft", dir: true, children: [] }]

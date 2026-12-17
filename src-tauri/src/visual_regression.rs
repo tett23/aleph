@@ -13,6 +13,16 @@ use tempfile::TempDir;
 
 type Result<T> = std::result::Result<T, String>;
 type Key = (String, u32);
+
+/// 「見た目の回帰」 asked for by a window other than the main one.
+pub fn main_only() -> String {
+    "見た目の回帰は、メインのウィンドウでだけ開けます。メインのウィンドウのコマンドパレットで、もう一度「見た目の回帰」を選んでください".to_owned()
+}
+
+/// The folder of a comparison could not be made in the cache.
+pub fn workspace_failed(cause: impl std::fmt::Display) -> String {
+    messages::with_cause("比べる画像を置く一時のフォルダを作れませんでした", cause)
+}
 type BoxPixels = [u32; 4];
 const DISPLAY_DPI: u32 = 150;
 const REPORT_DPI: u32 = 72;
@@ -42,7 +52,7 @@ impl Sessions {
     }
 
     pub fn install(&self, id: u64, dir: TempDir) -> Result<()> {
-        let mut open = self.open.lock().map_err(|e| e.to_string())?;
+        let mut open = self.open.lock().map_err(messages::locked)?;
         if self.next.load(Ordering::SeqCst) != id {
             return Err("新しい比較が始まりました".into());
         }
@@ -317,7 +327,7 @@ pub fn import(root: &Path, cache: &Path) -> Result<Comparison> {
     let root = relative::directory(root).map_err(|e| e.to_string())?;
     let report = read_text(&root, OsStr::new("summary.md")).unwrap_or_default();
     let reported_page_count = report.lines().find_map(|line| {
-        line.strip_prefix("### 変わったページ（")?
+        line.strip_prefix("### 変わったページ（")? // ADR 0189: not an error text
             .strip_suffix('）')?
             .parse()
             .ok()
@@ -363,8 +373,8 @@ pub fn import(root: &Path, cache: &Path) -> Result<Comparison> {
     Ok(Comparison {
         id: 0,
         source: "report",
-        before_name: "基準".into(),
-        after_name: "比較先".into(),
+        before_name: "基準".into(),  // ADR 0189: not an error text
+        after_name: "比較先".into(), // ADR 0189: not an error text
         before_hash: None,
         after_hash: None,
         condition: Condition::default(),

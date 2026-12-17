@@ -20,6 +20,7 @@ import { confirmDialog } from "./ui/dom.ts";
 import { item } from "./ui/settings.ts";
 import { reloadTree } from "./ui/tree.ts";
 import { workspaceOf } from "./workspace.ts";
+import { withCause } from "./messages.ts";
 
 const fs: Fs = {
   exists: api.exists,
@@ -104,7 +105,7 @@ const fontsFor = async (ctx: Ctx, project: string, quiet = false, reportMissing 
   if (!ctx.config.libraryDir && !reportMissing) return;
   const exclusive: Fs = { ...fs, copyFile: (from, to) => api.copyFile(from, to, project) };
   const copied = ctx.config.libraryDir ? await copyFonts(exclusive, ctx.config.libraryDir, project).catch((error) => {
-    if (reportMissing) ctx.notify({ message: `共有ライブラリのフォントをコピーできませんでした：${String(error)}`, level: "warning" });
+    if (reportMissing) ctx.notify({ message: withCause("共有ライブラリのフォントをコピーできませんでした。プロジェクトのフォルダに書く権限があるかを確かめてから、もう一度操作してください", error), level: "warning" });
     return [];
   }) : [];
   if (copied.length) ctx.toast(`共有ライブラリからフォントをコピーしました：${copied.map(basename).join("、")}`);
@@ -114,7 +115,7 @@ const fontsFor = async (ctx: Ctx, project: string, quiet = false, reportMissing 
     const present = await Promise.all(wanted.map((font) => fs.exists(`${project}/${font}`)));
     const missing = wanted.filter((_, i) => !present[i]);
     if (missing.length)
-      ctx.notify({ message: `用意できなかったフォント：${missing.join("、")}`, level: "warning", sticky: true });
+      ctx.notify({ message: `style.toml のフォントのうち、プロジェクトにも共有ライブラリにも無いものがあります：${missing.join("、")}。ライブラリでフォントを取り込むか、style.toml のフォントを変えてください`, level: "warning", sticky: true });
   } else if (!copied.length && !quiet) ctx.toast("足りないフォントはありません");
 };
 

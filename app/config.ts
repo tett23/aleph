@@ -29,6 +29,8 @@ export type Config = {
   codeFontSize: number;
   lineHeight: number;
   showInvisibles: boolean;
+  /** Emet's inferred types between the characters of the Canvas editor (docs/adr/0277). */
+  emetInlayHints: boolean;
   /** The formatting toolbar above the panes of Golem sheets (docs/adr/0191). */
   formatToolbar: boolean;
   /** Whether the Canvas editor mirrors the lines around the caret and describes its marks for a screen reader (docs/adr/0197). */
@@ -78,6 +80,7 @@ export const defaults = (): Config => ({
   codeFontSize: 13,
   lineHeight: 1.75,
   showInvisibles: false,
+  emetInlayHints: true,
   formatToolbar: true,
   screenReader: false,
   showHiddenFiles: false,
@@ -139,6 +142,7 @@ export const normalize = (raw: unknown): Config => {
     codeFontSize: clamp(r.codeFontSize, 9, 28, d.codeFontSize),
     lineHeight: clamp(r.lineHeight, 1, 3, d.lineHeight),
     showInvisibles: bool(r.showInvisibles, d.showInvisibles),
+    emetInlayHints: bool(r.emetInlayHints, d.emetInlayHints),
     formatToolbar: bool(r.formatToolbar, d.formatToolbar),
     screenReader: bool(r.screenReader, d.screenReader),
     showHiddenFiles: bool(r.showHiddenFiles, d.showHiddenFiles),

@@ -21,6 +21,9 @@ export type Client = {
   legend: () => Legend | null;
   supportsCodeActions?: () => boolean;
   symbolCapabilities?: () => SymbolCapabilities;
+  /** Whether the server answers textDocument/inlayHint (docs/adr/0277 I9). */
+  supportsInlayHints?: () => boolean;
+  /** The server announced the contract version of golem/planFileMove that the client asked for: 1 for moves (docs/adr/0100), 2 for renames (docs/adr/0265). */
   supportsFileMove: () => boolean;
   /** Golem root ADR 0426: the reference edits after a move made outside (docs/adr/0108). */
   supportsMovedReferences: () => boolean;
@@ -33,6 +36,8 @@ export type Client = {
 export type Handlers = {
   onDiagnostics: (uri: string, d: LspDiagnostic[]) => void;
   onExit: (c: Client) => void;
+  /** The server's workspace/inlayHint/refresh: the hints of the open documents are asked for again (docs/adr/0277). */
+  onInlayHintRefresh?: () => void;
 };
 
 const TOKEN_TYPES = ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"];
@@ -40,7 +45,7 @@ const TOKEN_MODIFIERS = ["declaration", "definition", "readonly", "static", "dep
 
 const stoppingEditors = new Map<string, Promise<void>>();
 
-export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string; workspaceUri?: string; wikiSheets?: { uri: string; title: string | null }[] }, fileMoveWorkspace?: string): Client => {
+export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string; workspaceUri?: string; wikiSheets?: { uri: string; title: string | null }[] }, fileMoveWorkspace?: string, fileMoveVersion: 1 | 2 = 1): Client => {
   // Keep old bridge events separate even when the webview reloads.
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, "0")).join("");
   const temporary = fileMoveWorkspace !== undefined;
@@ -52,6 +57,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
   let legend: Legend | null = null;
   let supportsCodeActions = false;
   let symbols: SymbolCapabilities = { definition: false, typeDefinition: false, references: false, rename: false, prepareRename: false, hover: false };
+  let supportsInlayHints = false;
   let supportsFileMove = false;
   let supportsMovedReferences = false;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
@@ -115,6 +121,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     legend: () => legend,
     supportsCodeActions: () => supportsCodeActions,
     symbolCapabilities: () => symbols,
+    supportsInlayHints: () => supportsInlayHints,
     supportsFileMove: () => supportsFileMove,
     supportsMovedReferences: () => supportsMovedReferences,
     request,
@@ -138,7 +145,10 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
           if (msg.error) p?.reject(msg.error);
           else p?.resolve(msg.result);
         } else if (msg.method === "textDocument/publishDiagnostics") h.onDiagnostics(msg.params.uri, msg.params.diagnostics ?? []);
-        else if (msg.id !== undefined && msg.method) void send({ id: msg.id, result: null }).catch(() => {}); // server requests get an empty answer
+        else if (msg.id !== undefined && msg.method) {
+          void send({ id: msg.id, result: null }).catch(() => {}); // server requests get an empty answer
+          if (msg.method === "workspace/inlayHint/refresh") h.onInlayHintRefresh?.();
+        }
       }))) return false;
     if (!keepListener(await listen(`lsp-${id}-exit`, () => {
         if (inactive()) return;
@@ -148,17 +158,17 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     starting = api.lspStart(id, root, temporary);
     await starting;
     if (inactive()) return false;
-    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; typeDefinitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | { prepareProvider?: boolean }; hoverProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
+    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; typeDefinitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | { prepareProvider?: boolean }; hoverProvider?: boolean | object; inlayHintProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
       processId: null,
       rootUri: uriOf(root),
       workspaceFolders: [{ uri: uriOf(root), name: root.split("/").pop() }],
       initializationOptions: aleph || fileMoveWorkspace ? {
         ...(aleph ? { aleph } : {}),
-        ...(fileMoveWorkspace ? { golem: { fileMove: { version: 1, workspaceUri: uriOf(fileMoveWorkspace) } } } : {}),
+        ...(fileMoveWorkspace ? { golem: { fileMove: { version: fileMoveVersion, workspaceUri: uriOf(fileMoveWorkspace) } } } : {}),
       } : undefined,
       capabilities: {
         general: { positionEncodings: ["utf-16"] },
-        workspace: { fileOperations: { willRename: true, didRename: true }, workspaceEdit: { documentChanges: true } },
+        workspace: { fileOperations: { willRename: true, didRename: true }, workspaceEdit: { documentChanges: true }, inlayHint: { refreshSupport: true } },
         textDocument: {
           synchronization: { didSave: true, dynamicRegistration: false },
           publishDiagnostics: {},
@@ -171,6 +181,8 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
           formatting: {},
           codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ["", "quickfix", "refactor", "refactor.rewrite"] } } },
           semanticTokens: { requests: { full: true }, tokenTypes: TOKEN_TYPES, tokenModifiers: TOKEN_MODIFIERS, formats: ["relative"] },
+          // Emet's types between the characters (docs/adr/0277); no resolve, no edits, no label locations
+          inlayHint: { dynamicRegistration: false },
         },
       },
     });
@@ -185,7 +197,8 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
       prepareRename: typeof init.capabilities.renameProvider === "object" && init.capabilities.renameProvider?.prepareProvider === true,
       hover: !!init.capabilities.hoverProvider,
     };
-    supportsFileMove = init.capabilities.experimental?.golem?.planFileMove === 1;
+    supportsInlayHints = !!init.capabilities.inlayHintProvider;
+    supportsFileMove = init.capabilities.experimental?.golem?.planFileMove === fileMoveVersion;
     supportsMovedReferences = init.capabilities.experimental?.golem?.planMovedReferences === 1;
     state = "ready";
     void send({ method: "initialized", params: {} }).catch(() => {});

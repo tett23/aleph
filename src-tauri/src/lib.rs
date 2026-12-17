@@ -1,6 +1,7 @@
 //! Aleph's Rust side: files, external processes and the bridges the frontend
 //! needs (docs/adr/0003). Each concern is a module with its own tests.
 
+mod app_config;
 mod assistant;
 mod assistant_manual;
 mod assistant_project;
@@ -10,6 +11,7 @@ mod chapter_export;
 mod cmap;
 mod connectors;
 mod crash;
+mod dictionary;
 mod dropcopy;
 mod epub;
 mod font_import;
@@ -31,6 +33,7 @@ mod messages;
 mod models;
 mod nav;
 mod panini;
+mod pdf_open;
 mod plot_data;
 mod plot_timeline;
 mod plugin_approval;
@@ -38,6 +41,7 @@ mod plugin_approval;
 mod plugin_approval_tests;
 mod process;
 mod project_init;
+mod project_settings;
 mod proofread_numbers;
 mod reload_menu;
 mod replace;
@@ -45,6 +49,7 @@ mod resource_library;
 mod search;
 mod sha256;
 mod sofel_specimen;
+mod soft_proof;
 mod spell;
 mod stall;
 mod tree_move;
@@ -61,19 +66,21 @@ use tauri::{AppHandle, Emitter, Manager};
 
 type R<T> = Result<T, String>;
 
-fn err<E: std::fmt::Display>(e: E) -> String {
-    e.to_string()
-}
-
 fn config_dir(app: &AppHandle) -> R<PathBuf> {
-    let dir = app.path().app_config_dir().map_err(err)?;
-    std::fs::create_dir_all(&dir).map_err(err)?;
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(app_config::config_dir_failed)?;
+    std::fs::create_dir_all(&dir).map_err(app_config::config_dir_failed)?;
     Ok(dir)
 }
 
 fn cache_dir(app: &AppHandle) -> R<PathBuf> {
-    let dir = app.path().app_cache_dir().map_err(err)?;
-    std::fs::create_dir_all(&dir).map_err(err)?;
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(app_config::cache_dir_failed)?;
+    std::fs::create_dir_all(&dir).map_err(app_config::cache_dir_failed)?;
     Ok(dir)
 }
 
@@ -152,7 +159,7 @@ async fn watch_roots(app: AppHandle) -> R<bool> {
         let roots = watch_roots_of(&config);
         let workspaces = watched_workspaces_of(&config);
         let state = app.state::<Watching>();
-        let mut w = state.0.lock().map_err(|e| e.to_string())?;
+        let mut w = state.0.lock().map_err(messages::locked)?;
         // the old stream stops before the new one starts
         *w = None;
         if roots.is_empty() {
@@ -201,8 +208,8 @@ async fn watch_roots(app: AppHandle) -> R<bool> {
 
 /// Writes the settings and keeps them; returns the JSON written.
 fn write_config(app: &AppHandle, v: serde_json::Value) -> R<String> {
-    let json = serde_json::to_string_pretty(&v).map_err(err)?;
-    std::fs::write(config_dir(app)?.join("config.json"), &json).map_err(err)?;
+    let json = serde_json::to_string_pretty(&v).map_err(app_config::not_json)?;
+    std::fs::write(config_dir(app)?.join("config.json"), &json).map_err(app_config::not_saved)?;
     if let Ok(mut c) = app.state::<Kept>().config.lock() {
         *c = v;
     }
@@ -247,7 +254,8 @@ fn config_load(app: AppHandle) -> R<String> {
 /// The webview's settings, without adding workspaces or changing paths (docs/adr/0050).
 #[tauri::command]
 fn config_save(app: AppHandle, json: String) -> R<()> {
-    let incoming: serde_json::Value = serde_json::from_str(&json).map_err(err)?;
+    let incoming: serde_json::Value =
+        serde_json::from_str(&json).map_err(app_config::from_screen)?;
     write_config(&app, guard::merge(&kept_config(&app), incoming)).map(|_| ())
 }
 
@@ -256,7 +264,7 @@ fn config_save(app: AppHandle, json: String) -> R<()> {
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T> {
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(messages::stopped)?
 }
 
 #[tauri::command]
@@ -295,7 +303,8 @@ fn tree_now(
 async fn project_font_specimens(app: AppHandle, project: String) -> R<font_specimens::Inventory> {
     blocking(move || {
         may(&app, &project, RD)?;
-        font_specimens::inventory(Path::new(&project)).map_err(err)
+        font_specimens::inventory(Path::new(&project))
+            .map_err(|e| font_specimens::unreadable(Path::new(&project), e))
     })
     .await
 }
@@ -307,10 +316,7 @@ fn library_window(window: &tauri::WebviewWindow) -> R<()> {
 
 /// Whether the window named `label` shows the library: the main window's tab or its own window.
 fn library_label(label: &str) -> R<()> {
-    match label {
-        "main" | "library" => Ok(()),
-        _ => Err("ライブラリの操作はライブラリ画面に限ります".to_owned()),
-    }
+    window_guard::library(label)
 }
 
 /// The plan of a copy asked for by the window `label`. The tab and the dedicated window go
@@ -401,8 +407,8 @@ async fn library_prepare_template_workspace(
     blocking(move || {
         let reach = reach(&app)?;
         let kept = app.state::<Kept>();
-        let config = kept.config.lock().map_err(err)?;
-        let shared = guard::shared_library(&config).ok_or("共有ライブラリが設定されていません")?;
+        let config = kept.config.lock().map_err(messages::locked)?;
+        let shared = guard::shared_library(&config).ok_or_else(resource_library::not_set)?;
         reach.check(shared, WR)?;
         resource_library::templates::ensure_workspace(shared)
     })
@@ -422,7 +428,7 @@ async fn library_register_template(
         let shared = roots
             .shared
             .as_deref()
-            .ok_or("共有ライブラリが設定されていません")?;
+            .ok_or_else(resource_library::not_set)?;
         let reach = reach(&app)?;
         reach.check(&source, RD)?;
         reach.check(shared, WR)?;
@@ -456,13 +462,13 @@ async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) ->
     let shared = config_paths(&kept_config(&app), "libraryDir")
         .into_iter()
         .next()
-        .ok_or("先に「選ぶ…」か「作る…」で共有ライブラリを設定してください。")?;
+        .ok_or_else(resource_library::not_set)?;
     reach(&app)?.check(&shared, WR)?;
     let Some(source) = picked(
         app.dialog()
             .file()
             .set_parent(&window)
-            .set_title("Golem 用 Wasm を選ぶ")
+            .set_title("Golem 用 Wasm を選ぶ") // ADR 0189: not an error text
             .add_filter("WebAssembly", &["wasm"])
             .blocking_pick_file(),
     ) else {
@@ -470,7 +476,7 @@ async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) ->
     };
     blocking(move || {
         let kept = app.state::<Kept>();
-        let config = kept.config.lock().map_err(err)?;
+        let config = kept.config.lock().map_err(messages::locked)?;
         let current = config_paths(&config, "libraryDir").into_iter().next();
         resource_library::add_golem_wasm(&shared, current.as_deref(), &source).map(Some)
     })
@@ -479,8 +485,7 @@ async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) ->
 
 fn library_ktav_paths(app: &AppHandle) -> R<(PathBuf, PathBuf)> {
     let config = kept_config(app);
-    let shared =
-        guard::shared_library(&config).ok_or("先に共有ライブラリのフォルダを設定してください")?;
+    let shared = guard::shared_library(&config).ok_or_else(resource_library::not_set)?;
     reach(app)?.check(shared, WR)?;
     let ktav = resolve_tool_path(app, "ktav")?;
     Ok((shared.to_owned(), ktav))
@@ -590,6 +595,23 @@ async fn library_ktav_batch_inspect(
     .await
 }
 
+/// Save the tried version-one batch of a managed font ID into a new folder `to` (ADR 0269).
+#[tauri::command]
+async fn library_ktav_batch_apply(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    batch: serde_json::Value,
+    to: PathBuf,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::apply_batch(&shared, &ktav, &id, &batch, &to)
+    })
+    .await
+}
+
 /// The bytes of the current shared library's specimen cache (docs/adr/0171).
 #[tauri::command]
 async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
@@ -623,7 +645,7 @@ async fn library_ktav_import(
     blocking(move || {
         let path = {
             let kept = app.state::<Kept>();
-            let dropped = kept.ktav_dropped.lock().map_err(err)?;
+            let dropped = kept.ktav_dropped.lock().map_err(messages::locked)?;
             ktav_library::approved_font_drop(
                 &path,
                 dropped.get(&label).map(Vec::as_slice).unwrap_or_default(),
@@ -659,20 +681,11 @@ fn import_approved_fonts(
         for (flag, documents) in [("--license", licenses), ("--notice", notices)] {
             for document in documents {
                 args.push(flag.to_owned());
-                args.push(
-                    document
-                        .to_str()
-                        .ok_or("パスを文字列として読めません")?
-                        .to_owned(),
-                );
+                args.push(ktav_library::path_text(document)?);
             }
         }
         args.push("--".to_owned());
-        args.push(
-            font.to_str()
-                .ok_or("パスを文字列として読めません")?
-                .to_owned(),
-        );
+        args.push(ktav_library::path_text(font)?);
         ktav_library::run(&shared, &ktav, &args).map(|_| ())
     });
     report.errors.append(&mut rejected.errors);
@@ -691,7 +704,7 @@ async fn library_ktav_import_batch(
         .state::<Kept>()
         .ktav_dropped
         .lock()
-        .map_err(err)?
+        .map_err(messages::locked)?
         .get(&label)
         .cloned()
         .unwrap_or_default();
@@ -708,15 +721,15 @@ async fn library_ktav_pick_imports(
         .dialog()
         .file()
         .set_parent(&window)
-        .set_title("取り込むフォントまたは ZIP を選ぶ")
-        .add_filter("フォントと ZIP", &["ttf", "otf", "ttc", "otc", "zip"])
+        .set_title("取り込むフォントまたは ZIP を選ぶ") // ADR 0189: not an error text
+        .add_filter("フォントと ZIP", &["ttf", "otf", "ttc", "otc", "zip"]) // ADR 0189: not an error text
         .blocking_pick_files()
     else {
         return Ok(None);
     };
     let paths = files
         .into_iter()
-        .map(|file| file.into_path().map_err(err))
+        .map(|file| file.into_path().map_err(messages::not_a_path))
         .collect::<R<Vec<_>>>()?;
     blocking(move || import_approved_fonts(&app, &paths, &paths).map(Some)).await
 }
@@ -790,7 +803,7 @@ async fn library_ktav_recipe(
     library_window(&window)?;
     blocking(move || {
         let config = kept_config(&app);
-        let shared = guard::shared_library(&config).ok_or("共有ライブラリが設定されていません")?;
+        let shared = guard::shared_library(&config).ok_or_else(resource_library::not_set)?;
         reach(&app)?.check(shared, RD)?;
         ktav_compose::inspect_recipe(shared, &source)
     })
@@ -930,7 +943,7 @@ fn library_set_plugin_enabled(
     library_window(&window)?;
     let path = guard::plugin_file(&plugins_path(&app)?, &name)?;
     if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
-        return Err("インストールされたプラグインがありません".to_owned());
+        return Err(plugin_approval::not_installed(&name));
     }
     let mut config = kept_config(&app);
     let mut disabled = library_roots(&app)?.disabled;
@@ -966,11 +979,7 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
 /// Only the application windows which can own a book tab may invoke its reader.
 fn epub_window(window: &tauri::WebviewWindow) -> R<String> {
     let label = window.label();
-    if label == "main" {
-        Ok(label.to_owned())
-    } else {
-        Err("このウィンドウでは EPUB を確認できません".into())
-    }
+    epub::check_window(label).map(|()| label.to_owned())
 }
 
 #[tauri::command]
@@ -987,7 +996,7 @@ async fn epub_open(
         let snapshot = readers.open(&label, book)?;
         if app.get_webview_window(&label).is_none() {
             readers.close_window(&label);
-            return Err("EPUB のウィンドウが閉じられています".into());
+            return Err(epub::window_closed());
         }
         Ok(snapshot)
     })
@@ -1054,7 +1063,7 @@ async fn find_variants(app: AppHandle, project: Option<String>, base: String) ->
     blocking(move || {
         let mut chars = base.chars();
         let (Some(base), None) = (chars.next(), chars.next()) else {
-            return Err("一字を選んでください".to_owned());
+            return Err(variants::one_char());
         };
         let font = match project {
             Some(project) => {
@@ -1072,7 +1081,9 @@ async fn find_variants(app: AppHandle, project: Option<String>, base: String) ->
         let map = match &font {
             Some(font) => {
                 may(&app, font, RD)?;
-                Some(cmap::parse(std::fs::read(font).map_err(err)?)?)
+                let unreadable = |e: String| variants::font_unreadable(Path::new(font), e);
+                let data = std::fs::read(font).map_err(|e| unreadable(e.to_string()))?;
+                Some(cmap::parse(data).map_err(unreadable)?)
             }
             None => None,
         };
@@ -1084,6 +1095,137 @@ async fn find_variants(app: AppHandle, project: Option<String>, base: String) ->
         Ok(VariantsFound { font, candidates })
     })
     .await
+}
+
+/// The bundled dictionaries' directory (docs/adr/0256).
+fn dictionaries_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .resource_dir()
+        .map(|d| d.join("resources").join("dictionaries"))
+        .unwrap_or_default()
+}
+
+/// Looks the selected word up in a bundled dictionary, without any call out of the app (docs/adr/0256).
+#[tauri::command]
+async fn dictionary_lookup(
+    app: AppHandle,
+    word: String,
+    manual: Option<String>,
+    selection_language: Option<String>,
+    document_language: Option<String>,
+) -> R<dictionary::Lookup> {
+    let root = dictionaries_dir(&app);
+    blocking(move || {
+        Ok(dictionary::lookup(
+            &root,
+            &word,
+            manual.as_deref(),
+            selection_language.as_deref(),
+            document_language.as_deref(),
+        ))
+    })
+    .await
+}
+
+#[cfg(target_os = "macos")]
+fn outside(window: &tauri::WebviewWindow) -> dictionary::mac::Mac {
+    dictionary::mac::Mac {
+        ns_window: window.ns_window().unwrap_or(std::ptr::null_mut()),
+        launched: None,
+    }
+}
+
+/// Off macOS no external dictionary is called (docs/adr/0256).
+#[cfg(not(target_os = "macos"))]
+struct NoOutside;
+
+#[cfg(not(target_os = "macos"))]
+impl dictionary::Outside for NoOutside {
+    fn monokakido(&self) -> Option<String> {
+        None
+    }
+    fn open_with(&mut self, _app: &str, _url: &str) -> Result<(), String> {
+        Err(dictionary::NO_MONOKAKIDO.to_owned())
+    }
+    fn system_unavailable(&self) -> Option<String> {
+        Some(dictionary::NO_SYSTEM.to_owned())
+    }
+    fn show_definition(
+        &mut self,
+        _word: &str,
+        _len: usize,
+        _at: dictionary::Point,
+    ) -> Result<(), String> {
+        Err(dictionary::NO_SYSTEM.to_owned())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn outside(_window: &tauri::WebviewWindow) -> NoOutside {
+    NoOutside
+}
+
+/// Where the launch of 辞書 by 物書堂 is reported, if it was asked for.
+#[cfg(target_os = "macos")]
+fn launched(outside: dictionary::mac::Mac) -> Option<std::sync::mpsc::Receiver<R<()>>> {
+    outside.launched
+}
+
+#[cfg(not(target_os = "macos"))]
+fn launched(_outside: NoOutside) -> Option<std::sync::mpsc::Receiver<R<()>>> {
+    None
+}
+
+/// Whether 辞書 by 物書堂 and the dictionary of the OS can be called (docs/adr/0256).
+#[tauri::command]
+async fn dictionary_external_status(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<std::collections::BTreeMap<String, dictionary::Availability>> {
+    on_main(&app, move || {
+        let outside = outside(&window);
+        Ok([
+            ("monokakido", dictionary::External::Monokakido),
+            ("system", dictionary::External::System),
+        ]
+        .into_iter()
+        .map(|(name, external)| {
+            (
+                name.to_owned(),
+                dictionary::availability(&outside, external),
+            )
+        })
+        .collect())
+    })
+    .await
+}
+
+/// Hands the selected word, and nothing else, to one external dictionary (docs/adr/0256).
+#[tauri::command]
+async fn dictionary_open_external(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    external: dictionary::External,
+    word: String,
+    at: dictionary::Point,
+) -> R<()> {
+    let launched = on_main(&app, move || {
+        let mut outside = outside(&window);
+        dictionary::open_external(&mut outside, external, &word, at)?;
+        Ok(launched(outside))
+    })
+    .await?;
+    match launched {
+        Some(rx) => {
+            blocking(move || {
+                rx.recv_timeout(std::time::Duration::from_secs(10))
+                    .map_err(|_| dictionary::launch_unknown())?
+                    .map_err(dictionary::launch_failed)
+            })
+            .await
+        }
+        None => Ok(()),
+    }
 }
 
 /// The specimens of variants, one line each, by Sofel in the specimen font (docs/adr/0192).
@@ -1141,9 +1283,10 @@ fn create_entry(app: AppHandle, path: String, dir: bool) -> R<()> {
 // A raw rename cannot prove the workspace references are covered (ADR 0265).
 #[tauri::command]
 fn rename_path() -> R<()> {
-    Err("改名には、ワークスペース内のすべての参照を更新できる計画が必要です".into())
+    Err(tree_move::rename_without_plan())
 }
 
+#[cfg(test)]
 #[test]
 fn adr0265_i1_direct_rename_rejects_without_a_complete_plan() {
     assert!(rename_path().unwrap_err().contains("すべての参照"));
@@ -1159,10 +1302,7 @@ fn editing_roots(app: &AppHandle) -> Vec<PathBuf> {
 
 fn tree_move_root(app: &AppHandle, workspace: &Path) -> R<()> {
     if !editing_roots(app).contains(&workspace.to_owned()) {
-        return Err(format!(
-            "登録済みのワークスペースではありません：{}",
-            workspace.display()
-        ));
+        return Err(guard::not_registered(workspace));
     }
     may(app, &workspace.to_string_lossy(), RD)
 }
@@ -1195,7 +1335,24 @@ async fn tree_move_apply(app: AppHandle, plan: tree_move::Plan) -> R<tree_move::
         for write in &plan.writes {
             may(&app, &write.path.to_string_lossy(), WR)?;
         }
-        tree_move::apply(&plan, &editing_roots(&app))
+        tree_move::apply(&plan, &editing_roots(&app), Some(&tree_move_records(&app)?))
+    })
+    .await
+}
+
+/// Where the records of unfinished moves and renames stay until they are complete (docs/adr/0265).
+fn tree_move_records(app: &AppHandle) -> R<PathBuf> {
+    Ok(config_dir(app)?.join("rename-recovery"))
+}
+
+/// Puts back a move or rename of the workspace that a terminated process left unfinished; true when one
+/// was put back (docs/adr/0265 I2).
+#[tauri::command]
+async fn tree_move_recover(app: AppHandle, workspace: PathBuf) -> R<bool> {
+    blocking(move || {
+        tree_move_root(&app, &workspace)?;
+        may(&app, &workspace.to_string_lossy(), WR)?;
+        tree_move::recover_held(&tree_move_records(&app)?, &workspace)
     })
     .await
 }
@@ -1209,7 +1366,7 @@ async fn tree_move_write(app: AppHandle, plan: tree_move::WritePlan) -> R<tree_m
         for write in &plan.writes {
             may(&app, &write.path.to_string_lossy(), WR)?;
         }
-        tree_move::apply_writes(&plan, &editing_roots(&app))
+        tree_move::apply_writes(&plan, &editing_roots(&app), Some(&tree_move_records(&app)?))
     })
     .await
 }
@@ -1461,7 +1618,7 @@ fn temp_dir(app: AppHandle, name: String) -> R<String> {
 
 fn plugins_path(app: &AppHandle) -> R<PathBuf> {
     let d = config_dir(app)?.join("plugins");
-    std::fs::create_dir_all(&d).map_err(err)?;
+    std::fs::create_dir_all(&d).map_err(plugin_approval::folder_failed)?;
     Ok(d)
 }
 
@@ -1480,16 +1637,14 @@ struct ExportPart {
 /// The save panel grants exactly one write outside the registered workspaces.
 #[tauri::command]
 async fn export_chapters(app: AppHandle, parts: Vec<ExportPart>) -> R<bool> {
-    if parts.is_empty() {
-        return Err("書き出す章を選んでください".into());
-    }
+    chapter_export::check_parts(&parts)?;
     for part in &parts {
         may(&app, &part.path, RD)?;
     }
     let chosen = picked(
         app.dialog()
             .file()
-            .set_title("選択した原稿を書き出す")
+            .set_title("選択した原稿を書き出す") // ADR 0189: not an error text
             .add_filter("Golem document", &["gm"])
             .blocking_save_file(),
     );
@@ -1503,7 +1658,7 @@ async fn export_chapters(app: AppHandle, parts: Vec<ExportPart>) -> R<bool> {
             live: part.live,
         })
         .collect::<Vec<_>>();
-    chapter_export::write_selection(Some(&destination), &inputs).map_err(err)?;
+    chapter_export::write_selection(Some(&destination), &inputs)?;
     Ok(true)
 }
 
@@ -1536,7 +1691,7 @@ async fn zip_folder(
     let dialog = app
         .dialog()
         .file()
-        .set_title("zip で書き出す")
+        .set_title("zip で書き出す") // ADR 0189: not an error text
         .set_file_name(format!("{name}.zip"))
         .add_filter("zip", &["zip"]);
     let dialog = match root.parent() {
@@ -1562,8 +1717,8 @@ async fn on_main<T: Send + 'static>(
     app.run_on_main_thread(move || {
         let _ = tx.send(f());
     })
-    .map_err(err)?;
-    blocking(move || rx.recv().map_err(err)?).await
+    .map_err(messages::main_thread)?;
+    blocking(move || rx.recv().map_err(messages::stopped)?).await
 }
 
 fn readable(app: &AppHandle, paths: Vec<String>) -> R<Vec<PathBuf>> {
@@ -1588,26 +1743,8 @@ async fn paste_text(app: AppHandle) -> R<Option<String>> {
 #[tauri::command]
 async fn open_pdf(app: AppHandle, path: String) -> R<()> {
     may(&app, &path, RD)?;
-    if !Path::new(&path).is_absolute()
-        || !Path::new(&path).is_file()
-        || !Path::new(&path)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-    {
-        return Err("PDF の絶対パスが必要です".into());
-    }
-    blocking(move || {
-        let status = std::process::Command::new("/usr/bin/open")
-            .arg(path)
-            .status()
-            .map_err(err)?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err("PDF を開けませんでした".into())
-        }
-    })
-    .await
+    pdf_open::check(Path::new(&path))?;
+    blocking(move || pdf_open::open(Path::new(&path))).await
 }
 
 #[tauri::command]
@@ -1628,7 +1765,9 @@ async fn drag_out(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<Strin
 
 #[cfg(target_os = "macos")]
 fn native_window(window: &tauri::WebviewWindow) -> R<*mut std::ffi::c_void> {
-    window.ns_window().map_err(err)
+    window
+        .ns_window()
+        .map_err(|e| messages::internal_with_cause("ウィンドウの NSWindow を得られませんでした", e))
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -1647,7 +1786,7 @@ fn confirm(app: &AppHandle, title: &str, message: &str, ok: &str) -> bool {
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             ok.into(),
-            "やめる".into(),
+            "やめる".into(), // ADR 0189: not an error text
         ))
         .blocking_show()
 }
@@ -1656,6 +1795,7 @@ fn picked(p: Option<tauri_plugin_dialog::FilePath>) -> Option<PathBuf> {
     p.and_then(|f| f.into_path().ok())
 }
 
+// ADR 0189: not an error text
 const PLUGIN_WARNING: &str = "プラグインは隔離した画面で動きます。コマンド、ステータス、保存の処理には、対象のシートの情報と本文を渡します。";
 
 /// Asks for a `.js` and copies it into the plugins folder after the writer agrees;
@@ -1665,7 +1805,7 @@ async fn install_plugin(app: AppHandle) -> R<Option<String>> {
     let Some(src) = picked(
         app.dialog()
             .file()
-            .set_title("追加する Aleph プラグイン")
+            .set_title("追加する Aleph プラグイン") // ADR 0189: not an error text
             .add_filter("JavaScript", &["js"])
             .blocking_pick_file(),
     ) else {
@@ -1678,9 +1818,9 @@ async fn install_plugin(app: AppHandle) -> R<Option<String>> {
         .unwrap_or_default();
     if !confirm(
         &app,
-        "Aleph プラグインを追加する",
-        &format!("{name} を入れますか。\n\n{PLUGIN_WARNING}"),
-        "入れる",
+        "Aleph プラグインを追加する", // ADR 0189: not an error text
+        &format!("{name} を入れますか。\n\n{PLUGIN_WARNING}"), // ADR 0189: not an error text
+        "入れる",                     // ADR 0189: not an error text
     ) {
         return Ok(None);
     }
@@ -1689,9 +1829,9 @@ async fn install_plugin(app: AppHandle) -> R<Option<String>> {
         guard::Install::Exists(n) => {
             if !confirm(
                 &app,
-                "Aleph プラグインを追加する",
-                &format!("{n} はもう入っています。置き換えますか。"),
-                "置き換える",
+                "Aleph プラグインを追加する", // ADR 0189: not an error text
+                &format!("{n} はもう入っています。置き換えますか。"), // ADR 0189: not an error text
+                "置き換える",                 // ADR 0189: not an error text
             ) {
                 return Ok(None);
             }
@@ -1709,9 +1849,9 @@ async fn remove_plugin(app: AppHandle, name: String) -> R<bool> {
     guard::plugin_file(&dir, &name)?;
     if !confirm(
         &app,
-        "プラグインを外す",
-        &format!("{name} を外しますか。プラグインのフォルダから消します。"),
-        "外す",
+        "プラグインを外す", // ADR 0189: not an error text
+        &format!("{name} を外しますか。プラグインのフォルダから消します。"), // ADR 0189: not an error text
+        "外す", // ADR 0189: not an error text
     ) {
         return Ok(false);
     }
@@ -1721,13 +1861,19 @@ async fn remove_plugin(app: AppHandle, name: String) -> R<bool> {
 /// Opens an http(s) link from a preview in the default browser (docs/adr/0044).
 #[tauri::command]
 fn open_url(url: String) -> R<()> {
-    let u = nav::web_url(&url)
-        .ok_or_else(|| format!("ブラウザで開けるのは http と https だけです：{url}"))?;
+    let u = nav::web_url(&url).ok_or_else(|| {
+        format!("http と https のほかのリンクはブラウザで開けません：{url}。リンクの先を http か https で始まる URL にしてください")
+    })?;
     std::process::Command::new("/usr/bin/open")
         .arg(u)
         .status()
         .map(|_| ())
-        .map_err(err)
+        .map_err(|e| {
+            messages::with_cause(
+                &format!("ブラウザで {url} を開けませんでした。もう一度リンクを押してください"),
+                e,
+            )
+        })
 }
 
 /// Opens the plugins folder in Finder.
@@ -1737,7 +1883,12 @@ fn open_plugins_folder(app: AppHandle) -> R<()> {
         .arg(plugins_path(&app)?)
         .status()
         .map(|_| ())
-        .map_err(err)
+        .map_err(|e| {
+            messages::with_cause(
+                "プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください",
+                e,
+            )
+        })
 }
 
 /// The arguments of `open` that select `path` in Finder; only for an absolute path.
@@ -1750,12 +1901,21 @@ fn reveal_args(path: &Path) -> Option<Vec<String>> {
 #[tauri::command]
 fn reveal_path(app: AppHandle, path: String) -> R<()> {
     may(&app, &path, RD)?;
-    let args = reveal_args(Path::new(&path)).ok_or_else(|| err("not an absolute path"))?;
+    let args = reveal_args(Path::new(&path)).ok_or_else(|| {
+        messages::internal(&format!(
+            "絶対パスでない項目を Finder で表示しようとしました：{path}"
+        ))
+    })?;
     std::process::Command::new("/usr/bin/open")
         .args(args)
         .status()
         .map(|_| ())
-        .map_err(err)
+        .map_err(|e| {
+            messages::with_cause(
+                &format!("{path} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください"),
+                e,
+            )
+        })
 }
 
 /// Adds a folder the writer picks as a workspace; the settings written, or none.
@@ -1764,7 +1924,7 @@ async fn add_workspace(app: AppHandle) -> R<Option<String>> {
     let Some(dir) = picked(
         app.dialog()
             .file()
-            .set_title("ワークスペースにするフォルダ")
+            .set_title("ワークスペースにするフォルダ") // ADR 0189: not an error text
             .blocking_pick_folder(),
     ) else {
         return Ok(None);
@@ -1773,7 +1933,7 @@ async fn add_workspace(app: AppHandle) -> R<Option<String>> {
     if guard::shared_library(&config)
         .is_some_and(|shared| guard::matches_template_workspace(shared, &dir))
     {
-        return Err("テンプレートワークスペースはライブラリから開いてください".to_owned());
+        return Err(resource_library::templates::not_a_workspace());
     }
     write_config(&app, guard::add_workspace(&config, &dir.to_string_lossy())).map(Some)
 }
@@ -1786,7 +1946,7 @@ async fn visual_regression_open(
     source: visual_regression::Source,
 ) -> R<Option<visual_regression::Comparison>> {
     if window.label() != "main" {
-        return Err("見た目の回帰はメインウィンドウから開いてください".into());
+        return Err(visual_regression::main_only());
     }
     let pick_pdf = |title: &str| {
         picked(
@@ -1801,13 +1961,18 @@ async fn visual_regression_open(
         visual_regression::Source::Report => picked(
             app.dialog()
                 .file()
-                .set_title("visual-diff フォルダ")
+                .set_title("visual-diff フォルダ") // ADR 0189: not an error text
                 .blocking_pick_folder(),
         )
         .map(visual_regression::Selection::Report),
-        visual_regression::Source::Pdf => pick_pdf("基準の PDF").and_then(|before| {
-            pick_pdf("比較先の PDF").map(|after| visual_regression::Selection::Pdf(before, after))
-        }),
+        visual_regression::Source::Pdf => {
+            // ADR 0189: not an error text
+            pick_pdf("基準の PDF").and_then(|before| {
+                // ADR 0189: not an error text
+                pick_pdf("比較先の PDF")
+                    .map(|after| visual_regression::Selection::Pdf(before, after))
+            })
+        }
     };
     let Some(chosen) = chosen else {
         return Ok(None);
@@ -1817,7 +1982,7 @@ async fn visual_regression_open(
         let dir = tempfile::Builder::new()
             .prefix("visual-regression-")
             .tempdir_in(cache_dir(&app)?)
-            .map_err(err)?;
+            .map_err(visual_regression::workspace_failed)?;
         let mut result = match chosen {
             visual_regression::Selection::Report(path) => {
                 visual_regression::import(&path, dir.path())?
@@ -1845,15 +2010,15 @@ fn visual_regression_close(app: AppHandle, window: tauri::WebviewWindow, id: u64
 #[tauri::command]
 async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
     let title = if make {
-        "共有ライブラリを作る場所"
+        "共有ライブラリを作る場所" // ADR 0189: not an error text
     } else {
-        "共有ライブラリのフォルダ"
+        "共有ライブラリのフォルダ" // ADR 0189: not an error text
     };
     let Some(dir) = picked(app.dialog().file().set_title(title).blocking_pick_folder()) else {
         return Ok(None);
     };
     let lib = if make {
-        guard::make_library(&dir).map_err(err)?
+        guard::make_library(&dir).map_err(|e| resource_library::make_failed(&dir, e))?
     } else {
         dir
     };
@@ -1862,7 +2027,7 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
         .iter()
         .any(|workspace| guard::matches_template_workspace(&lib, workspace))
     {
-        return Err("テンプレートフォルダの通常ワークスペース登録を外してから共有ライブラリを設定してください".to_owned());
+        return Err(resource_library::templates::registered_as_workspace());
     }
     write_config(
         &app,
@@ -1878,7 +2043,7 @@ async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
     let Some(p) = picked(
         app.dialog()
             .file()
-            .set_title(format!("{name} のバイナリ"))
+            .set_title(format!("{name} のバイナリ")) // ADR 0189: not an error text
             .blocking_pick_file(),
     ) else {
         return Ok(None);
@@ -1899,9 +2064,9 @@ async fn set_binary(app: AppHandle, name: String, path: String) -> R<Option<Stri
     if !path.is_empty()
         && !confirm(
             &app,
-            "バイナリを変える",
-            &format!("{name} として {path} を使いますか。"),
-            "使う",
+            "バイナリを変える", // ADR 0189: not an error text
+            &format!("{name} として {path} を使いますか。"), // ADR 0189: not an error text
+            "使う",             // ADR 0189: not an error text
         )
     {
         return Ok(None);
@@ -1964,9 +2129,9 @@ async fn git_save_global_identity(
 ) -> Result<Option<git::Identity>, git::Error> {
     let agreed = confirm(
         &app,
-        "Git のグローバルの設定を変える",
+        "Git のグローバルの設定を変える", // ADR 0189: not an error text
         &git::global_identity_question(&target, &name, &email),
-        "保存する",
+        "保存する", // ADR 0189: not an error text
     );
     git_blocking(move || git::save_global_identity_answered(agreed, target, name, email)).await
 }
@@ -1975,7 +2140,11 @@ async fn git_save_global_identity(
 
 /// The folder of the downloaded models, which only Rust reads and writes.
 fn models_dir(app: &AppHandle) -> R<PathBuf> {
-    Ok(app.path().app_data_dir().map_err(err)?.join("models"))
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(models::folder_failed)?
+        .join("models"))
 }
 
 /// The bundled default model's folder.
@@ -1989,7 +2158,7 @@ fn model_path(app: &AppHandle, m: &models::Model) -> R<PathBuf> {
     if m.default {
         bundled_models(app)
             .map(|d| d.join(&m.file))
-            .ok_or_else(|| "アプリのリソースのフォルダがありません".into())
+            .ok_or_else(|| assistant::NO_RESOURCES.into())
     } else {
         Ok(models_dir(app)?.join(&m.file))
     }
@@ -2003,7 +2172,7 @@ fn model_in_use(app: &AppHandle) -> R<models::Model> {
     let downloaded = models::downloaded(&models_dir(app)?, &list);
     models::choose(&list, chosen, &downloaded)
         .cloned()
-        .ok_or_else(|| "モデルの一覧に既定のモデルがありません".into())
+        .ok_or_else(|| models::NO_DEFAULT.into())
 }
 
 /// The model being downloaded, one at a time.
@@ -2061,13 +2230,13 @@ async fn assistant_download_model(app: AppHandle, id: String) -> R<()> {
     blocking(move || {
         let list = models::list();
         let m = models::deletable(&list, &id)
-            .map_err(|_| format!("ダウンロードできるモデルではありません：{id}"))?
+            .map_err(|_| models::not_downloadable(&id))?
             .clone();
         {
             let state = app.state::<Downloading>();
-            let mut d = state.0.lock().map_err(err)?;
+            let mut d = state.0.lock().map_err(messages::locked)?;
             if let Some(other) = d.as_ref() {
-                return Err(format!("{other} をダウンロードしている途中です"));
+                return Err(models::busy(other));
             }
             *d = Some(m.id.clone());
         }
@@ -2096,9 +2265,9 @@ async fn assistant_delete_model(app: AppHandle, id: String) -> R<bool> {
         let m = models::deletable(&list, &id)?.clone();
         if !confirm(
             &app,
-            "モデルを消す",
-            &format!("ダウンロードした {} を消しますか。", m.name),
-            "消す",
+            "モデルを消す", // ADR 0189: not an error text
+            &format!("ダウンロードした {} を消しますか。", m.name), // ADR 0189: not an error text
+            "消す",         // ADR 0189: not an error text
         ) {
             return Ok(false);
         }
@@ -2114,7 +2283,7 @@ async fn assistant_delete_model(app: AppHandle, id: String) -> R<bool> {
 #[tauri::command]
 fn assistant_choose_model(app: AppHandle, id: String) -> R<String> {
     if !models::list().iter().any(|m| m.id == id) {
-        return Err(format!("一覧に無いモデルです：{id}"));
+        return Err(models::unknown(&id));
     }
     write_config(
         &app,
@@ -2129,7 +2298,7 @@ fn local_paths(app: &AppHandle) -> R<(models::Model, PathBuf, PathBuf)> {
     let bin = roots(app)
         .resources
         .map(|r| r.join("llama.cpp").join("llama-server"))
-        .ok_or("アプリのリソースのフォルダがありません")?;
+        .ok_or(assistant::NO_RESOURCES)?;
     Ok((m, model, bin))
 }
 
@@ -2191,18 +2360,15 @@ fn assistant_local_context(app: AppHandle) -> llama::ContextStatus {
 /// 04-manifest or 05-style; read by Rust from the resources (docs/adr/0042).
 #[tauri::command]
 fn assistant_manual(app: AppHandle, chapter: String) -> R<String> {
-    let file = assistant::manual_file(&chapter)
-        .ok_or_else(|| format!("マニュアルの章ではありません：{chapter}"))?;
-    let dir = roots(&app)
-        .resources
-        .ok_or("アプリのリソースのフォルダがありません")?;
-    std::fs::read_to_string(dir.join("manual").join(file)).map_err(err)
+    let file =
+        assistant::manual_file(&chapter).ok_or_else(|| assistant::not_a_chapter(&chapter))?;
+    let dir = roots(&app).resources.ok_or(assistant::NO_RESOURCES)?;
+    std::fs::read_to_string(dir.join("manual").join(file))
+        .map_err(|e| assistant_manual::unreadable(&chapter, e))
 }
 
 fn local_manual(app: &AppHandle) -> R<assistant_manual::Manual> {
-    let resources = roots(app)
-        .resources
-        .ok_or("アプリのリソースのフォルダがありません")?;
+    let resources = roots(app).resources.ok_or(assistant::NO_RESOURCES)?;
     assistant_manual::Manual::load(&resources)
 }
 
@@ -2243,7 +2409,7 @@ async fn assistant_project_source(
     window_guard::host(&webview)?;
     blocking(move || {
         assistant_project_for(&app, &target, snapshots)?
-            .ok_or("対象シートに Golem プロジェクトがありません")?
+            .ok_or(assistant_project::NO_PROJECT)?
             .read_source(&name)
     })
     .await
@@ -2264,7 +2430,7 @@ async fn assistant_golem_check(
         may(&app, &project, RD)?;
         let project = PathBuf::from(project);
         let rel = assistant::relative(&project, Path::new(&file))
-            .ok_or_else(|| format!("プロジェクトの外のファイルです：{file}"))?;
+            .ok_or_else(|| assistant::outside(&file))?;
         let golem = tool_path(&app, "golem")?;
         let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let work = cache_dir(&app)?.join(format!("assistant-check-{n}"));
@@ -2309,9 +2475,9 @@ fn connector_approved(app: &AppHandle, c: connectors::Connector) -> R<bool> {
     }
     if !confirm(
         app,
-        &format!("{} を使う", c.name()),
+        &format!("{} を使う", c.name()), // ADR 0189: not an error text
         &connectors::notice(c),
-        "使う",
+        "使う", // ADR 0189: not an error text
     ) {
         return Ok(false);
     }
@@ -2408,7 +2574,7 @@ async fn assistant_ask(
     blocking(move || {
         let bin = connector_path(&app, connector);
         if connector != connectors::Connector::Local && bin.is_none() {
-            return Err(format!("{} が見つかりません", connector.name()));
+            return Err(connectors::not_found(connector));
         }
         let approved = connector_approved(&app, connector)?;
         let sections = material.unwrap_or_default();
@@ -2441,6 +2607,7 @@ async fn assistant_ask(
                         Ok(manual) => Some(manual),
                         Err(error) => {
                             manual_note = Some(format!(
+                                // ADR 0189: not an error text
                                 "Golem の先読み資料を開けませんでした。利用できる資料で回答しました。 {error}"
                             ));
                             None
@@ -2459,6 +2626,7 @@ async fn assistant_ask(
                     Ok(project) => project.flatten(),
                     Err(error) => {
                         reference_notes.push(format!(
+                            // ADR 0189: not an error text
                             "対象プロジェクトの資料を開けませんでした。 {error}"
                         ));
                         None
@@ -2790,6 +2958,29 @@ async fn tool(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R
     blocking(move || tool_now(app, name, cwd, args)).await
 }
 
+/// Runs golem with the style panel's unsaved files on its standard input (docs/adr/0254); a build writes the project's build/.
+#[tauri::command]
+async fn tool_input(
+    app: AppHandle,
+    cwd: String,
+    args: Vec<String>,
+    input: String,
+) -> R<process::Out> {
+    blocking(move || {
+        let reach = reach(&app)?;
+        let project = Path::new(&cwd);
+        guard::allowed("golem", &args, project, &reach)?;
+        let access = if args.first().is_some_and(|a| a == "build") {
+            WR
+        } else {
+            RD
+        };
+        reach.check(project, access)?;
+        process::run_input(&tool_path(&app, "golem")?, project, &args, &input)
+    })
+    .await
+}
+
 fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<process::Out> {
     // every argument, and the paths in them, against the reach (docs/adr/0203)
     let reach = reach(&app)?;
@@ -2905,10 +3096,7 @@ async fn initialize_workspace_project(app: AppHandle, root: String) -> R<()> {
         if guard::shared_library(&config)
             .is_some_and(|shared| guard::matches_template_workspace(shared, Path::new(&root)))
         {
-            return Err(
-                "テンプレートワークスペースでは子フォルダにプロジェクトを作成してください"
-                    .to_owned(),
-            );
+            return Err(resource_library::templates::project_at_root());
         }
         let registered = config
             .get("workspaces")
@@ -2919,13 +3107,78 @@ async fn initialize_workspace_project(app: AppHandle, root: String) -> R<()> {
                     .any(|path| path.as_str() == Some(root.as_str()))
             });
         if !registered {
-            return Err(format!("{root}: 登録済みのワークスペースではありません"));
+            return Err(guard::not_registered(Path::new(&root)));
         }
         may(&app, &root, WR)?;
         let golem = tool_path(&app, "golem")?;
         project_init::initialize(Path::new(&root), &cache_dir(&app)?, |cwd, args| {
             process::run(&golem, cwd, args)
         })
+    })
+    .await
+}
+
+// ---- the soft proof of the pages (docs/adr/0243) ----
+
+/// shem.wasm with the soft-proof API: by `ALEPH_SHEM_WASM`, else beside the shem binary.
+#[tauri::command]
+async fn proof_wasm(app: AppHandle) -> R<tauri::ipc::Response> {
+    let shem = resolve_tool_path(&app, "shem").ok();
+    let env = std::env::var_os("ALEPH_SHEM_WASM").map(PathBuf::from);
+    blocking(move || {
+        soft_proof::read_wasm(&soft_proof::wasm_candidates(env, shem.as_deref()))
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+/// The CMYK profile the writer picks, read and checked here; empty when the writer stopped.
+#[tauri::command]
+async fn proof_pick_profile(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> R<tauri::ipc::Response> {
+    let Some(path) = picked(
+        app.dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("印刷条件の ICC プロファイルを選ぶ") // ADR 0189: not an error text
+            .add_filter("ICC profile", &["icc", "icm"])
+            .blocking_pick_file(),
+    ) else {
+        return Ok(tauri::ipc::Response::new(Vec::new()));
+    };
+    blocking(move || soft_proof::read_profile(&path).map(tauri::ipc::Response::new)).await
+}
+
+/// Writes a confirmed proof PNG where the writer picks; the path, or none when the writer stopped.
+#[tauri::command]
+async fn proof_save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> R<Option<String>> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(fsops::bytes_request_broken());
+    };
+    soft_proof::check_png(bytes)?;
+    let name = request
+        .headers()
+        .get("name")
+        .and_then(|v| v.to_str().ok())
+        .and_then(fsops::percent_decode)
+        .unwrap_or_else(|| "proof.png".into());
+    let bytes = bytes.clone();
+    let Some(dest) = picked(
+        app.dialog()
+            .file()
+            .set_title("分版の画像を保存する") // ADR 0189: not an error text
+            .set_file_name(name)
+            .add_filter("PNG", &["png"])
+            .blocking_save_file(),
+    ) else {
+        return Ok(None);
+    };
+    blocking(move || {
+        let shown = dest.to_string_lossy().into_owned();
+        fsops::write_bytes(&dest, &bytes).map_err(fsops::write_failed(&shown))?;
+        Ok(Some(shown))
     })
     .await
 }
@@ -2980,7 +3233,7 @@ async fn replace_files(app: AppHandle, args: ReplaceArgs) -> R<Vec<replace::File
         )
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(messages::stopped)?
 }
 
 /// An open sheet's text with its matches replaced by the same rules as the files.
@@ -3037,7 +3290,7 @@ async fn search_files(app: AppHandle, args: SearchArgs) -> R<search::Found> {
         )
     })
     .await
-    .map_err(err)?
+    .map_err(messages::stopped)?
 }
 
 // ---- golem lsp (docs/adr/0009) ----
@@ -3103,13 +3356,13 @@ fn sync_reload_item(app: &AppHandle, main_exists: bool) {
 /// The menu bar: the default items, with Quit going through `request_quit` and Close Window on ⇧⌘W.
 fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as P, Submenu};
-    let quit = MenuItem::with_id(app, "quit", "Aleph を終了", true, Some("CmdOrCtrl+Q"))?;
-    let library = MenuItem::with_id(app, "open-library", "ライブラリを開く", true, None::<&str>)?;
-    // ⌘W closes a tab in the page (docs/adr/0024); the window closes with ⇧⌘W
+    let quit = MenuItem::with_id(app, "quit", "Aleph を終了", true, Some("CmdOrCtrl+Q"))?; // ADR 0189: not an error text
+    let library = MenuItem::with_id(app, "open-library", "ライブラリを開く", true, None::<&str>)?; // ADR 0189: not an error text
+                                                                                                   // ⌘W closes a tab in the page (docs/adr/0024); the window closes with ⇧⌘W
     let close = MenuItem::with_id(
         app,
         "close_window",
-        "ウインドウを閉じる",
+        "ウインドウを閉じる", // ADR 0189: not an error text
         true,
         Some("CmdOrCtrl+Shift+W"),
     )?;
@@ -3137,7 +3390,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     )?;
     let edit = Submenu::with_items(
         app,
-        "編集",
+        "編集", // ADR 0189: not an error text
         true,
         &[
             &P::undo(app, None)?,
@@ -3151,7 +3404,7 @@ fn menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
     )?;
     let window = Submenu::with_items(
         app,
-        "ウインドウ",
+        "ウインドウ", // ADR 0189: not an error text
         true,
         &[
             &P::minimize(app, None)?,
@@ -3213,7 +3466,7 @@ fn tool_info_now(app: AppHandle, name: String) -> R<ToolInfo> {
             if bundled.as_deref() == Some(path.as_path()) {
                 bundled_version("sofel")
             } else {
-                "版情報なし".into()
+                "版情報なし".into() // ADR 0189: not an error text
             }
         } else {
             version.into()
@@ -3414,6 +3667,7 @@ pub fn run_app() {
             library_ktav_specimen,
             library_ktav_inspect,
             library_ktav_batch_inspect,
+            library_ktav_batch_apply,
             library_ktav_specimen_cache_size,
             library_ktav_clear_specimen_cache,
             library_ktav_import,
@@ -3446,16 +3700,25 @@ pub fn run_app() {
             mdgm::count_markdown,
             merge3::merge_three_way,
             merge3::resolve_merge,
+            project_settings::manifest_settings,
+            project_settings::remove_manifest_chapters,
+            project_settings::restore_manifest_chapters,
             mdconvert::plan_markdown_conversion,
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,
             read_bytes,
+            proof_wasm,
+            proof_pick_profile,
+            proof_save_png,
             epub_open,
             epub_update,
             epub_close,
             render_font_specimen,
             find_variants,
             render_variant_specimens,
+            dictionary_lookup,
+            dictionary_external_status,
+            dictionary_open_external,
             write_text,
             exists,
             make_dir,
@@ -3465,6 +3728,7 @@ pub fn run_app() {
             tree_move_read,
             tree_move_apply,
             tree_move_write,
+            tree_move_recover,
             copy_file,
             initialize_workspace_project,
             copy_dropped,
@@ -3474,6 +3738,7 @@ pub fn run_app() {
             git_global_identity,
             git_save_global_identity,
             tool,
+            tool_input,
             review_output_fonts,
             remember_output_fonts,
             add_output_font_permission,

@@ -254,6 +254,12 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 /* the gutter mark's popup lists its line's diagnostics, which can be read and copied (docs/adr/0054) */
 .ed-popup .hover-diag + .hover-diag { border-top: 1px solid var(--border); }
 .ed-hover { user-select: text; -webkit-user-select: text; }
+/* a symbol's hover lists its definitions, the first with an excerpt in the plain color (docs/adr/0277) */
+.ed-popup .hover-definitions { display: flex; flex-direction: column; padding: 4px 0; }
+.ed-popup .hover + .hover-definitions, .ed-popup .hover-diag + .hover-definitions { border-top: 1px solid var(--border); }
+.ed-popup .hover-definition { all: unset; padding: 2px 10px; font: 12px/1.6 var(--mono); color: var(--accent); cursor: pointer; }
+.ed-popup .hover-definition:hover, .ed-popup .hover-definition:focus-visible { background: var(--hover); text-decoration: underline; }
+.ed-popup .hover-excerpt { margin: 2px 10px 6px; padding: 6px 8px; font: 12px/1.5 var(--mono); color: var(--text); background: var(--bg-2); border-radius: 4px; white-space: pre; overflow-x: auto; }
 /* a hover opened from the keyboard holds the focus (docs/adr/0197) */
 .ed-hover:focus-visible, .ed-diff-hover:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* read by a screen reader, not shown: the line marks' description and the commands' status region (docs/adr/0197) */
@@ -604,6 +610,15 @@ table.grid tr.dragged td { opacity: 0.45; }
 .dialog.font-permission { width: min(540px, 92vw); max-height: 88vh; color: var(--text); border: 0; overflow: auto; }
 .dialog.font-permission::backdrop { background: rgba(0, 0, 0, 0.32); }
 .dialog.font-permission code { overflow-wrap: anywhere; }
+/* the panel of the selection dictionary, near the selection (docs/adr/0256) */
+.dictionary-panel { position: fixed; z-index: 60; width: min(420px, 92vw); max-height: 60vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
+.dictionary-panel .mtitle { font-weight: 600; }
+.dictionary-panel .mbuttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.dictionary-senses { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; }
+.dictionary-lemma { font-weight: 600; }
+.dictionary-part, .dictionary-synonyms, .dictionary-source { font-size: 11px; color: var(--text-2); }
+.dictionary-gloss { line-height: 1.6; }
+
 /* the panel of variant characters (docs/adr/0192) */
 .dialog.variants-panel { width: min(560px, 92vw); height: auto; max-height: 80vh; flex-direction: column; padding: 18px 20px; gap: 12px; }
 .dialog.variants-panel .mtitle { font-weight: 600; line-height: 1.6; }
@@ -1010,6 +1025,9 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .dialog.merge .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
 .dialog.small.choice { width: 560px; }
 .dialog.small.choice .mbuttons { flex-wrap: wrap; }
+/* the options, all alike, then the cancel on its own row (docs/adr/0278) */
+.dialog.small.choice .mbuttons.choices { justify-content: flex-start; }
+.dialog.small.choice .mbuttons.cancel { border-top: 1px solid var(--border); padding-top: 12px; }
 .dialog.small .mbuttons .btn { white-space: nowrap; }
 .dialog.small .mmsg { font-size: 12.5px; color: var(--text-2); line-height: 1.6; white-space: pre-wrap; }
 
@@ -1173,6 +1191,11 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .gutter-band { position: absolute; inset-block: 0; pointer-events: none; background: #f6a13c38; }
 .gutter-band[data-edge="left"] { left: 0; border-right: 1px solid #bc5900; }
 .gutter-band[data-edge="right"] { right: 0; border-left: 1px solid #bc5900; }
+/* the frames of an overflowing chain, numbered in order; the last has the overflow mark (docs/adr/0239) */
+.frame-mark { position: absolute; box-sizing: border-box; pointer-events: none; border: 1.5px dashed #1f6fd1; background: #1f6fd114; }
+.frame-mark b { position: absolute; left: 0; top: 0; transform: translateY(-100%); padding: 0 3px; font: 600 10px/1.4 system-ui, sans-serif; color: #fff; background: #1f6fd1; white-space: nowrap; }
+.frame-mark.overflow { border: 2px solid #c62828; background: #c6282818; }
+.frame-mark.overflow b { background: #c62828; }
 .book-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .book-controls button, .book-controls select, .book-controls input {
   background: var(--bg);
@@ -1194,3 +1217,16 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
   background: var(--bg);
   font: 12px var(--ui);
 }
+
+/* the style panel of the right sidebar (docs/adr/0254) */
+.stylepanel .sec { padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.stylepanel .style-keys { width: 100%; border-collapse: collapse; font-size: 12px; }
+.stylepanel .style-keys td, .stylepanel .style-keys th { padding: 2px 4px; text-align: left; }
+.stylepanel .style-keys input { width: 6em; }
+.stylepanel .kset { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.stylepanel .kset > small { width: 100%; color: var(--faint); }
+.stylepanel .kset .x { cursor: pointer; margin-left: 2px; }
+.stylepanel .addchar { width: 3em; }
+.stylepanel .keff, .stylepanel .chain { font-size: 12px; }
+.stylepanel .style-actions { flex-direction: row; align-items: center; gap: 8px; }
+.stylepanel .style-actions .muted { flex: 1; }

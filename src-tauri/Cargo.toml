@@ -36,8 +36,12 @@ zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate
 # the tree through Tauri
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# the blocks of NSWorkspace's completion and NSView's showDefinition for the
+# selection dictionary (docs/adr/0256); already in the tree through objc2-app-kit
+block2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
+  "block2",
   "NSSpellChecker",
   "NSApplication",
   "NSDragging",
@@ -49,6 +53,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSPasteboard",
   "NSPasteboardItem",
   "NSResponder",
+  "NSRunningApplication",
   "NSView",
   "NSWindow",
   "NSWorkspace",
@@ -58,6 +63,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSString",
   "NSRange",
   "NSArray",
+  "NSAttributedString",
+  "NSError",
   "NSGeometry",
   "NSURL",
 ] }

@@ -3,6 +3,7 @@ import test from "node:test";
 import { createServer } from "vite";
 import type { Ctx } from "../ctx.ts";
 import { normalize } from "../config.ts";
+import { fakeProjectSettings } from "../project-settings-fake.ts";
 
 // docs/adr/0217: a new project in the right-clicked folder, and the failures of golem new.
 
@@ -58,6 +59,7 @@ test("ADR 0217 I1, I2, I3, I4, I5, I6, I7: a new project in a folder from the tr
   const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
   try {
     const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
     const { mountTree, treeMenus, runTreeAct } = await server.ssrLoadModule("/app/ui/tree.ts");
     const file = (path: string) => ({ path, name: path.slice(path.lastIndexOf("/") + 1), dir: false, children: [] });
     const folder = (path: string, children: unknown[] = []) => ({ path, name: path.slice(path.lastIndexOf("/") + 1), dir: true, children });

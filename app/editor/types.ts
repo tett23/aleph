@@ -9,11 +9,39 @@ export type { Diag };
 
 export type CompletionItem = { label: string; detail?: string; apply: string; filterText?: string };
 
+/** A definition listed in a symbol's hover (docs/adr/0277). */
+export type HoverDefinition = {
+  /** The file to open. */
+  path: string;
+  /** 0-based. */
+  line: number;
+  /** In UTF-16 units. */
+  character: number;
+  /** The path from the project and the 1-based line, as "fn/lib.emet:18". */
+  label: string;
+};
+
+/** The lines of a definition from its first line, at most eight (docs/adr/0277 I3). */
+export type DefinitionExcerpt = {
+  lines: string[];
+  /** Whether the lines after the eighth were cut; shown as a last line "…". */
+  truncated: boolean;
+};
+
+/** A hover with the LSP's text and the definitions of the name (docs/adr/0277). */
+export type SymbolHover = {
+  text: string | null;
+  definitions: HoverDefinition[];
+  /** The first definition's excerpt; null when it cannot be read or there is no definition. */
+  excerpt: DefinitionExcerpt | null;
+};
+
 /** What a plugin (the LSP, JSON, Wiki links) adds to an editor. */
 export type EditorPlugin = {
   /** Keys tried before the editor's own. */
   keys?: { id?: string; key: string; run: () => boolean }[];
-  hover?: (pos: number) => Promise<string | null>;
+  /** A text, or the LSP's text with the definitions of the name (docs/adr/0277). */
+  hover?: (pos: number) => Promise<string | SymbolHover | null>;
   /** Completion at a position; `explicit` when asked for with Ctrl-Space. */
   complete?: (pos: number, explicit: boolean) => Promise<{ from: number; items: CompletionItem[] } | null>;
   /** Called with the editor once made; returns a cleanup. */
@@ -82,6 +110,8 @@ export type Editor = {
   /** The selection, and a replacement of it that applies only while the text and the selection stay as they were (docs/adr/0192). */
   selection?: () => EditorSelection | null;
   goto: (line: number, col?: number, focus?: boolean) => void;
+  /** Selects a range of UTF-16 offsets and shows it (docs/adr/0239). */
+  select?: (from: number, to: number) => void;
   focus: () => void;
   setWidth: (chars: number) => void;
   setInvisibles: (on: boolean) => void;

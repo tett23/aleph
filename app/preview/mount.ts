@@ -14,8 +14,7 @@ import { stubEditor } from "../editor/stub.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
 import { basename, dirname, stem } from "../path.ts";
-import { manifestChapters } from "../manifest.ts";
-import { plainFocus, previewKey, type PreviewTarget } from "./update.ts";
+import { followedPath, previewKey, type PreviewTarget } from "./update.ts";
 import { allDocs, shown, shownDoc, type Doc, type PreviewMode, type State } from "../store.ts";
 import { previewLabel, previewsFor, verticalOn } from "../toolbar.ts";
 import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
@@ -27,6 +26,7 @@ import { createPageSaves } from "./page-saves.ts";
 import { createWaiter } from "./wait.ts";
 import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
 import { withBuildDir } from "../buildlock.ts";
+import { showProof } from "./proof/view.ts";
 import {
   layoutBookPages,
   loadZoom,
@@ -45,6 +45,7 @@ import {
   saveZoom,
   zoomByClick,
   zoomControls,
+  type PageLocation,
   type PageSize,
 } from "./render.ts";
 import { readChapterXhtml, xhtmlPath } from "./xhtml.ts";
@@ -52,7 +53,12 @@ import { chapterBody } from "./xhtmldom.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { createProjectInputWatch, previewInput, type InputChange, type InputContent } from "./project-inputs.ts";
 import { mountIsolatedError } from "./error-frame.ts";
+import { createSourceMapBuild, readLayout, setLayout, type PageLayout } from "./page-link.ts";
+import { bindPageClicks, mountPageJumps, pageLocator, setShownPages } from "./page-jump-mount.ts";
+import { mountPageBreaks } from "../editor/page-breaks-mount.ts";
 import { withCause } from "../messages.ts";
+import { frameMarks, type GenerationOverflow } from "../frame-overflow.ts";
+import { applyFrameMarks, frameFocus, readPagesBuild } from "./frame-marks.ts";
 
 // ---- builds ----
 
@@ -66,6 +72,8 @@ export type Pages = Rasterized & {
   binding: ReturnType<typeof pdfPreviewInput>["binding"];
   trim: PageSize;
   trimmed?: Rasterized;
+  /** The G07139 with frames of the typesetting that made this PDF (docs/adr/0239). */
+  overflows?: GenerationOverflow[];
 };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
@@ -122,7 +130,7 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[]) => {
       const manifest = await api.readText(`${project}/manifest.toml`);
       const o = await golem(ctx, project, ["build", "--target", "html"]);
       if (o.code !== 0) throw new Error(out(o) || "golem build に失敗しました");
-      const chapters = new Set(manifestChapters(manifest).map((path) => `${project}/${path}`));
+      const chapters = new Set((await api.manifestSettings(manifest)).chapters.map((path) => `${project}/${path}`));
       // Golem builds the index and the chapters into the same freshly generated site.
       const extension = await api.exists(`${project}/build/html/index.html`) ? "html" : "xhtml";
       return Promise.all(paths.map(async (p) => {
@@ -164,6 +172,8 @@ const publishPages = (ctx: Ctx, notice: PagesNotice) => {
 // builds after a save wait until the input has stopped for 5 s (docs/adr/0056)
 const waiter = createWaiter({ now: () => Date.now(), set: (fn, ms) => window.setTimeout(fn, ms), clear: (id) => clearTimeout(id) });
 const pageSaves = createPageSaves(waiter);
+// --source-map for the layout map (Golem root ADR 0663); a Golem without it builds as before
+const sourceMapBuild = createSourceMapBuild();
 
 /** golem build --target pdf, then shem; with redraw, only shem on the last built PDF. */
 const buildPages = (ctx: Ctx, project: string, redraw = false, dpi?: number, onlyChanged = false, workspace = "", viewport?: PagesWant["viewport"], trim = false) => {
@@ -210,12 +220,14 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
     await withBuildDir(project, async () => {
       if (!current()) return;
       let snapshot: Map<string, InputContent> | undefined;
+      let layout: PageLayout | undefined;
       const prior = lastGoodPages.get(project);
       let pdf = redraw ? prior?.pages.pdf : undefined;
       let inches = prior?.pages.inches ?? pageInches("");
       let height = prior?.pages.height ?? pageHeightInches("");
       let binding = prior?.pages.binding ?? null;
       let trimSize = prior?.pages.trim ?? { inches, height };
+      let overflows = prior?.pages.overflows ?? [];
       if (prior && (pdf || (onlyChanged && !inputs.changed()))) {
         target.paths = prior.target.paths;
         target.vertical = prior.target.vertical;
@@ -230,7 +242,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         if (!current()) return;
         const readSettings = () => Promise.all([api.readText(`${project}/manifest.toml`), api.readText(`${project}/style.toml`).catch(() => "")]);
         const [manifest, style] = await readSettings();
-        const metadata = pdfPreviewInput(project, manifest, style);
+        const metadata = pdfPreviewInput(project, (await api.manifestSettings(manifest)).chapters, style);
         target.paths = metadata.paths;
         target.vertical = metadata.vertical;
         inches = metadata.inches;
@@ -239,13 +251,18 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         trimSize = metadata.trim;
         notify({});
         snapshot = inputs.snapshot();
-        const o = await golem(ctx, project, ["build", "--target", "pdf"]);
-        if (o.code !== 0) throw new Error(out(o) || "golem build に失敗しました");
+        // the diagnostics come with the PDF, so its overflowing frames are of this very typesetting (docs/adr/0239)
+        const o = await sourceMapBuild(ctx.config.golemPath || "golem", ["build", "--target", "pdf", "--format", "json"], (args) => golem(ctx, project, args));
+        const built = readPagesBuild(o.code, o.stderr, o.stdout);
+        if (built.error !== null) throw new Error(built.error);
+        overflows = built.overflows;
         if (!current()) return;
         const [afterManifest, afterStyle] = await readSettings();
         if (afterManifest !== manifest || afterStyle !== style) throw new Error("組版中にマニフェストかスタイルが変わりました");
         pdf = (await api.listDir(`${project}/build/pdf`)).find((p) => p.endsWith(".pdf"));
         if (!pdf) throw new Error("build/pdf に PDF がありません");
+        // the layout map of the same build, when this Golem writes one (docs/adr/0238, docs/adr/0242)
+        layout = await readLayout(pdf).catch((): PageLayout => ({ map: null, pagesJson: [] }));
       }
       if (!current()) return;
       const keepMedia = trim && redraw && dpi === undefined && prior && !prior.pages.trimmed;
@@ -261,8 +278,9 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       if (!current()) return;
       const matching = trimmed && trimmed.pngs.length !== result.pngs.length
         ? { ...trimmed, ok: false, pngs: [] } : trimmed;
-      const rendered = { ...result, inches, height, binding, trim: trimSize, trimmed: matching };
+      const rendered = { ...result, inches, height, binding, trim: trimSize, trimmed: matching, overflows };
       lastGoodPages.set(project, { pages: rendered, slot, target: { ...target } });
+      if (layout) setLayout(project, layout);
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
     });
@@ -291,6 +309,9 @@ type TabPreview = {
   errorFrame: (() => void) | null;
   book: BookSettings;
   bookProject: string;
+  // the first line of a sheet on the pages shown, and the clicks on them (docs/adr/0238)
+  locate: ((path: string) => PageLocation | null) | null;
+  stopClicks: () => void;
 };
 const tabs = new WeakMap<HTMLElement, TabPreview>();
 const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview => {
@@ -298,6 +319,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
   if (existing) return existing;
   const tab: TabPreview = {
     revision: "", focusPath: null, controls: null, error: "", errorFrame: null, book: newBookSettings(), bookProject: "", stopCopy: bindPreviewCopy(head, body),
+    locate: null, stopClicks: bindPageClicks(ctx, body),
     updates: previewPane(body, (error, empty) => {
       tab.error = String(error);
       if (empty) {
@@ -310,7 +332,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
         status.textContent = "更新できませんでした";
         status.classList.add("ng");
       }
-    }),
+    }, (path) => tab.locate?.(path) ?? null),
   };
   tabs.set(body, tab);
   return tab;
@@ -350,6 +372,8 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   const what = previewShows(doc, s.previewMode);
   const tab = tabPreview(head, body, ctx);
   if (what !== "pages") {
+    tab.locate = null;
+    setShownPages(null);
     tab.controls?.();
     tab.controls = null;
   }
@@ -414,7 +438,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
 type PreviewLoad = Parameters<ReturnType<typeof previewPane>["request"]>[2];
 const updateTab = (tab: TabPreview, target: PreviewTarget, content: string, load: PreviewLoad | undefined, head: HTMLElement) => {
   const revision = JSON.stringify([previewKey(target), content]);
-  const focusPath = plainFocus(target);
+  const focusPath = followedPath(target);
   const sameContent = revision === tab.revision;
   if (sameContent && focusPath === tab.focusPath) return;
   tab.focusPath = focusPath;
@@ -449,7 +473,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
   head.innerHTML = `${headLeft(s, ctx, doc)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><span class="sp"></span>${bookControls(
     tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
-  )}${zoomControls(zoom)}<span class="iconbtn" data-act="build" title="組みなおす">${icon(
+  )}${zoomControls(zoom)}<span class="iconbtn" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</span><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;
@@ -461,6 +485,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     const z = zoomByClick(t, zoom);
     if (z !== null) return setZoom(ctx, project, z);
     if (t.closest("[data-act=build]")) return buildPages(ctx, project);
+    // the proof separates the built PDF itself, at the pages' dpi (docs/adr/0243)
+    if (t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.parentElement, { pdf: data.pdf, dpi: data.dpi, pages: data.pngs.length });
     if (t.closest("[data-win]")) void openWindow(ctx, "pages", project);
   };
   const detach = onWheelZoom(body, () => zoom, (z) => setZoom(ctx, project, z));
@@ -469,7 +495,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   tab.controls = () => { detach(); unwatch(); head.onchange = null; };
   head.onchange = (e) => { if (bookChange(e.target as HTMLElement, tab.book)) refreshBook(); };
   body.querySelector<HTMLElement>(".pview.pages")?.style.setProperty("--zoom", String(zoom));
-  const target = notice?.target ?? { workspace, project, paths: [], mode: "pages", vertical: false };
+  const target: PreviewTarget = { ...(notice?.target ?? { workspace, project, paths: [], mode: "pages", vertical: false }), focusPath: doc.path };
   const building = pageBuilds.get(project);
   if (!notice || (building?.published !== building?.generation && busy)) {
     updateTab(tab, target, "pending", undefined, head);
@@ -483,13 +509,35 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   }
   const isTrimmed = view.trim && !!data?.trimmed?.ok;
   const size = isTrimmed ? data!.trim : data;
+  tab.locate = data ? pageLocator(project, data.dpi, isTrimmed) : null;
+  setShownPages(data && !notice.error ? {
+    project, generation: notice.generation, dpi: data.dpi, trimmed: isTrimmed, pane: body,
+    read: () => ({ x: body.scrollLeft, y: body.scrollTop }),
+    scrollTo: (at) => { tab.updates.moved(); body.scrollLeft = at.x; body.scrollTop = at.y; },
+  } : null);
   if (data) layoutBookPages(body, { settings: tab.book, binding }, data.trim.inches);
+  // the focused chain's frames, from this typesetting's own G07139 (docs/adr/0239 I5)
+  const stamp = `${notice.generation}/${isTrimmed}`;
+  const marks = () => data
+    ? frameMarks(data.overflows ?? [], frameFocus(project), { media: { inches: data.inches, height: data.height }, trim: data.trim, trimmed: isTrimmed })
+    : [];
   updateTab(tab, target, JSON.stringify([notice.generation, notice.error, !!data, isTrimmed]), notice.error || data ? async () => {
     if (notice.error) throw new Error(notice.error);
-    return preparePages(body, isTrimmed ? data!.trimmed!.pngs : data!.pngs, () => zoom, size!, {
+    const prepared = await preparePages(body, isTrimmed ? data!.trimmed!.pngs : data!.pngs, () => zoom, size!, {
       settings: tab.book, binding, trimmed: isTrimmed,
     });
+    return {
+      ...prepared,
+      mount: () => {
+        const mounted = prepared.mount();
+        const root = body.querySelector<HTMLElement>(".pview.pages");
+        if (root) root.dataset.generation = stamp;
+        applyFrameMarks(body, stamp, marks());
+        return mounted;
+      },
+    };
   } : undefined, head);
+  applyFrameMarks(body, stamp, marks());
   if (!body.firstElementChild) renderHint(body, "組んでいます…");
 };
 
@@ -606,11 +654,15 @@ export const mountPreview = (ctx: Ctx) => {
   ctx.view.closePreviewTab = (body) => {
     const tab = tabs.get(body);
     tab?.stopCopy();
+    tab?.stopClicks();
+    setShownPages(null);
     tab?.errorFrame?.();
     tab?.updates.close();
     tab?.controls?.();
     tabs.delete(body);
   };
+  mountPageJumps(ctx);
+  mountPageBreaks(ctx);
   ctx.kindViews.pdf = pdfView;
   ctx.kindViews.epub = (el, doc) => mountEpubReader(el, () => doc.path, {
     open: api.epubOpen, update: api.epubUpdate, close: api.epubClose,

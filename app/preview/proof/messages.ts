@@ -1,0 +1,29 @@
+// The texts of the soft proof (docs/adr/0243): what happened, then what to do (docs/adr/0189).
+
+/** Neither the setting nor a shem.wasm beside the shem binary has the soft-proof API. */
+export const PROOF_UNAVAILABLE =
+  "分版を表示できません。使っている shem.wasm に分版の API（shem ADR 0086）がありません。shem ADR 0086 を含む shem の shem.wasm を、shem のバイナリと同じフォルダーに置いてから、もう一度「分版」を押してください";
+
+export const proofMissing = (names: string[]) =>
+  `${PROOF_UNAVAILABLE}（足りない関数：${names.slice(0, 3).join("、")}${names.length > 3 ? " ほか" : ""}）`;
+
+export const PROOF_NOT_WASM = "分版を表示できません。shem.wasm を WebAssembly として読めませんでした。shem.wasm を置きなおしてから、もう一度「分版」を押してください";
+
+/** shem could not separate with the PDF's output intent; the reason comes from shem. */
+export const intentFailed = (reason: string) =>
+  `PDF の出力インテントで分版できませんでした（${reason}）。「印刷条件を選ぶ」で ICC プロファイルを選ぶか、「通常表示に戻る」を押してください`;
+
+export const profileFailed = (reason: string) =>
+  `選んだ印刷条件で分版できませんでした（${reason}）。別の CMYK の ICC プロファイルを選ぶか、「通常表示に戻る」を押してください`;
+
+export const P3_UNAVAILABLE = "この画面では Display P3 を使えません（画面かブラウザーの描画が P3 に対応していません）。sRGB で確かめてください";
+
+export const WEBGL_UNAVAILABLE = "WebGL2 を使えないため概算の表示を出せません。確定の表示が出るまでお待ちください";
+
+export const SAVE_UNCONFIRMED = "まだ確定していないため保存できません。「確定」と出てから保存してください";
+
+export const CONTEXT_LOST = "GPU の描画が途切れたため、もう一度描いています。「確定」と出てから保存してください";
+
+export const COLOR_BOOK = "名前は色見本帳のものですが、公式の色票とは照合していません";
+
+export const APPROXIMATE_SPOT = "特色は代替色による近似表示です";

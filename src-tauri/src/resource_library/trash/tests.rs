@@ -327,3 +327,19 @@ fn adr0173_i6_across_volumes_the_copy_is_whole_before_the_source_goes() {
     assert_eq!(fs::read_to_string(font.join("A.otf")).unwrap(), "font a");
     assert_eq!(bin_items(&f), 0);
 }
+
+#[test]
+fn adr0189_i2_a_failed_move_to_the_trash_puts_the_os_text_after_alephs() {
+    let f = fixture("adr0189-trash-record");
+    let font = f.library.join(format!("fonts/ktav-{DIGEST_A}"));
+    let io = Io {
+        write: failing_write,
+        ..REAL
+    };
+    let error = move_one(&f, &font.join("A.otf"), &io).unwrap_err();
+    assert!(error.contains("元の場所にあります。"), "{error}");
+    assert!(
+        error.ends_with("ゴミ箱に移してください（disk full）"),
+        "{error}"
+    );
+}

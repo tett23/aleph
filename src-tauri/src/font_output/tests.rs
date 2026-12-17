@@ -847,3 +847,46 @@ fn adr0275_i2_a_candidate_without_a_source_can_be_remembered() {
         Some("local:null")
     );
 }
+
+#[test]
+fn adr0189_i3_an_empty_permission_id_asks_for_a_report() {
+    let error = super::revoke_permission(Path::new("/"), "", |_| unreachable!()).unwrap_err();
+    assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+}
+
+#[test]
+fn adr0189_i2_a_project_that_cannot_be_opened_puts_the_os_text_after_alephs() {
+    let error = super::review(
+        Path::new("/nonexistent/golem"),
+        Path::new("/nonexistent/project"),
+        &["build".to_owned()],
+        false,
+        |_| unreachable!(),
+    )
+    .err()
+    .unwrap();
+    assert!(
+        error.starts_with("プロジェクト /nonexistent/project を開けませんでした。"),
+        "{error}"
+    );
+    assert!(error.ends_with('）'), "{error}");
+}
+
+// ADR 0238, ADR 0242: the layout map of Golem root ADR 0663 is asked for as given, and takes no value
+#[test]
+fn the_source_map_option_goes_to_golem() {
+    let args = ["build", "--target", "pdf", "--source-map"].map(str::to_owned);
+    assert_eq!(
+        super::build_args(&args).unwrap().args,
+        [
+            "build",
+            "--format",
+            "json",
+            "--target",
+            "pdf",
+            "--source-map"
+        ]
+    );
+    let valued = ["build", "--source-map=yes"].map(str::to_owned);
+    assert!(super::build_args(&valued).is_err());
+}

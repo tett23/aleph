@@ -1,5 +1,6 @@
 // The app-wide library and copy inspection (ADR 0136).
 import { invoke } from "@tauri-apps/api/core";
+import { withCause } from "./messages.ts";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
@@ -201,7 +202,7 @@ export function mountLibraryView(
   }
 
   async function writeKtav<T>(write: () => Promise<T>): Promise<T> {
-    if (busy) throw new Error("フォントの操作が終わるまでお待ちください。");
+    if (busy) throw new Error("ほかのフォントの操作の途中のため、始められません。今の操作が終わってから、もう一度押してください。");
     setBusy(true);
     try { return await write(); }
     finally { setBusy(false); }
@@ -448,7 +449,7 @@ export function mountLibraryView(
         if (mounted && detailRequests.current(epoch)) content.innerHTML = renderCompositeRecipe(saved);
       }).catch(error => {
         requested = false;
-        if (mounted && detailRequests.current(epoch)) content.textContent = "レシピを読み込めませんでした。 " + String(error);
+        if (mounted && detailRequests.current(epoch)) content.textContent = withCause("レシピを読み込めませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", error);
       });
     };
   }

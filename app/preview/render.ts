@@ -302,8 +302,31 @@ export const preparePages = async (pane: HTMLElement, paths: string[], zoom: () 
   };
 };
 
-/** Tracks the scroll frame independently of the content being loaded for it. */
-export const previewPane = (pane: HTMLElement, failed: (error: unknown, empty: boolean) => void) => {
+/** A place on a page frame: the page (1-based), and the rectangle for the image's width in CSS pixels. */
+export type PageLocation = { page: number; place: (width: number) => { left: number; top: number; right: number; bottom: number } };
+
+/**
+ * The scroll that brings a place on the pages into view (docs/adr/0238): its top a third of the way
+ * down the pane, and across only when it is out of view; null while its page has no frame.
+ */
+export const pagePosition = (pane: HTMLElement, found: PageLocation, at: { x: number; y: number }) => {
+  const img = pane.querySelector<HTMLElement>(`:scope > .pview figure.page[data-page="${found.page - 1}"] img`);
+  const frame = img?.getBoundingClientRect();
+  if (!frame?.width) return null;
+  const place = found.place(frame.width);
+  const view = pane.getBoundingClientRect();
+  const left = frame.left + place.left - view.left - pane.clientLeft;
+  const right = frame.left + place.right - view.left - pane.clientLeft;
+  const top = frame.top + place.top - view.top - pane.clientTop;
+  const inside = left >= 0 && right <= pane.clientWidth;
+  return {
+    x: inside ? at.x : Math.max(0, at.x + left - pane.clientWidth / 3),
+    y: Math.max(0, at.y + top - pane.clientHeight / 3),
+  };
+};
+
+/** Tracks the scroll frame independently of the content being loaded for it; `locate` places a sheet on the pages. */
+export const previewPane = (pane: HTMLElement, failed: (error: unknown, empty: boolean) => void, locate?: (path: string) => PageLocation | null) => {
   const max = () => ({ x: Math.max(0, pane.scrollWidth - pane.clientWidth), y: Math.max(0, pane.scrollHeight - pane.clientHeight) });
   const fromRight = (target: PreviewTarget) => target.mode === "plain" && target.vertical;
   const read = (target: PreviewTarget) => limitPosition(positionOf(pane.scrollLeft, pane.scrollTop, fromRight(target)), max());
@@ -322,6 +345,10 @@ export const previewPane = (pane: HTMLElement, failed: (error: unknown, empty: b
       };
     },
     start: (path, target) => {
+      if (target.mode === "pages") {
+        const found = locate?.(path);
+        return found ? pagePosition(pane, found, read(target)) : null;
+      }
       const root = pane.querySelector<HTMLElement>(":scope > .pview");
       if (!root) return null;
       const candidates = root.classList.contains("plain-stack") ? [...root.children] : [root];

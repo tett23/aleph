@@ -155,9 +155,28 @@ test("ADR 0238 I1, I2: a full path selects its section once in each writing dire
     assert.deepEqual(v.position(), { x: 140, y: 160 });
     await v.updates.request({ ...b, mode: "pages" }, 4, async () => v.loaded("pages"));
     await v.updates.request(b, 5, async () => v.loaded("plain again"));
-    assert.deepEqual(visits, [a.focusPath, b.focusPath, b.focusPath]);
+    // the pages follow the sheet too
+    assert.deepEqual(visits, [a.focusPath, b.focusPath, b.focusPath, b.focusPath]);
     assert.deepEqual(v.position(), vertical ? { x: 300, y: 0 } : { x: 0, y: 300 });
   }
+});
+
+test("ADR 0238 I1, I2: the pages move to a sheet the table places, and keep the place read when no table does", async () => {
+  const placed = new Map([["/w/book/b/chapter.gm", { x: 0, y: 900 }]]);
+  const v = view((path, t) => t.mode === "pages" ? placed.get(path) ?? null : null);
+  const pages = (path: string) => ({ ...followTarget(path, false), mode: "pages" as const });
+  await v.updates.request(pages("/w/book/a/chapter.gm"), 1, async () => v.loaded("pages", { x: 0, y: 2000 }));
+  assert.deepEqual(v.position(), { x: 0, y: 0 });
+  v.scroll(0, 120);
+  assert.equal(v.updates.followDisplayed(pages("/w/book/b/chapter.gm"), 2), true);
+  assert.deepEqual(v.position(), { x: 0, y: 900 });
+  // no table for c: the page read stays
+  v.scroll(0, 950);
+  assert.equal(v.updates.followDisplayed(pages("/w/book/c.gm"), 3), true);
+  assert.deepEqual(v.position(), { x: 0, y: 950 });
+  // a rebuild of the same pages keeps the place read
+  await v.updates.request(pages("/w/book/c.gm"), 4, async () => v.loaded("rebuilt", { x: 0, y: 2000 }));
+  assert.deepEqual(v.position(), { x: 0, y: 950 });
 });
 
 test("ADR 0238 I3: later layouts win, and scrolling before or after mounting cancels a pending jump", async () => {

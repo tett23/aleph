@@ -7,7 +7,7 @@ type Dialog = {
   handlers: Map<string, (event: unknown) => void>;
 };
 
-test("ADR 0093 I1, I2, I3, I4: new-file resolves a name before creating a sheet or registering a chapter", async () => {
+test("ADR 0093 I1, I2, I3, I4, ADR 0278 I4, I6: new-file resolves a name before creating a sheet or registering a chapter", async () => {
   const previousDocument = globalThis.document;
   const previousWindow = globalThis.window;
   const root = "/w";
@@ -39,6 +39,7 @@ test("ADR 0093 I1, I2, I3, I4: new-file resolves a name before creating a sheet 
       }) },
     };
   };
+  const fakeWindow = Object.assign(new EventTarget(), { setTimeout: () => 1 });
   const append = (dialog: Dialog) => {
     const title = /class="mtitle">([^<]*)</.exec(dialog.innerHTML)?.[1];
     if (!title) return;
@@ -48,6 +49,9 @@ test("ADR 0093 I1, I2, I3, I4: new-file resolves a name before creating a sheet 
       if (choice) {
         beforeChoice();
         const options = Array.from(dialog.innerHTML.matchAll(/data-i="(\d+)">([^<]+)</g));
+        if (title === "シートの形式") assert.deepEqual(options.map(([, , label]) => label), ["Markdown (.md)", "Golem (.gm)"], dialog.innerHTML);
+        if (format === "やめる") return choice({ button: 0, target: { closest: (s: string) => s === "[data-x]" ? {} : null } });
+        if (format === "Esc") return void fakeWindow.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", keyCode: 27, isComposing: false }));
         const index = options.find(([, , label]) => label === format)?.[1];
         assert.notEqual(index, undefined, dialog.innerHTML);
         choice({ button: 0, target: { closest: (s: string) => s === "[data-i]" ? { dataset: { i: index } } : null } });
@@ -56,10 +60,10 @@ test("ADR 0093 I1, I2, I3, I4: new-file resolves a name before creating a sheet 
       }
     });
   };
-  Object.assign(globalThis, { document: { createElement, body: { append }, querySelector: () => null, addEventListener() {}, removeEventListener() {} }, window: { setTimeout: () => 1 } });
+  Object.assign(globalThis, { document: { createElement, body: { append }, querySelector: () => null, addEventListener() {}, removeEventListener() {} }, window: fakeWindow });
   const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
   try {
-    const { runTreeAct } = await server.ssrLoadModule("/app/ui/tree.ts");
+    const { runTreeAct, createAt } = await server.ssrLoadModule("/app/ui/tree.ts");
     const { api } = await server.ssrLoadModule("/app/api.ts");
     api.exists = async (path: string) => files.has(path);
     api.readText = async (path: string) => files.get(path) ?? "";
@@ -111,6 +115,17 @@ test("ADR 0093 I1, I2, I3, I4: new-file resolves a name before creating a sheet 
     for (const input of ["", ".", "..", "...", "nested/.", "nested/.."]) await unchanged(input);
     await unchanged("メモ", "Markdown (.md)");
     await unchanged("取消", "やめる");
+    await unchanged("取消", "Esc");
+    {
+      answer = "種類";
+      format = "Esc";
+      questions.length = 0;
+      const snapshot = [...files];
+      beforeChoice = () => {};
+      await createAt(ctx, root, false);
+      assert.deepEqual(questions, ["新しいシートの名前", "シートの種類"]);
+      assert.deepEqual([...files], snapshot);
+    }
 
     state.open = [{ path: project + "/old.gm", project }];
     await created("chapters/下書き", "Markdown (.md)", project + "/chapters/下書き.md");

@@ -234,3 +234,11 @@ fn adr0261_i1_i2_legacy_report_preserves_missing_metadata_and_ambiguous_images()
         assert!(page.before.is_none());
     }
 }
+
+#[test]
+fn adr0189_i1_the_comparison_outside_the_main_window_says_where_to_open_it() {
+    assert_eq!(
+        main_only(),
+        "見た目の回帰は、メインのウィンドウでだけ開けます。メインのウィンドウのコマンドパレットで、もう一度「見た目の回帰」を選んでください"
+    );
+}

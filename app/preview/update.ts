@@ -13,8 +13,9 @@ export const previewKey = (target: PreviewTarget): string =>
 
 type Position = { x: number; y: number };
 
-export const plainFocus = (target: PreviewTarget): string | null =>
-  target.mode === "plain" && target.focusPath && target.paths.includes(target.focusPath) ? target.focusPath : null;
+// the sheet the text and the pages follow (docs/adr/0238)
+export const followedPath = (target: PreviewTarget): string | null =>
+  (target.mode === "plain" || target.mode === "pages") && target.focusPath && target.paths.includes(target.focusPath) ? target.focusPath : null;
 
 export const positionOf = (left: number, top: number, fromRight: boolean): Position =>
   ({ x: Math.max(0, fromRight ? -left : left), y: Math.max(0, top) });
@@ -67,7 +68,7 @@ export const createPreviewUpdates = (port: PreviewPort) => {
   const select = (target: PreviewTarget, generation: number) => {
     if (closed || generation < latest) return false;
     const key = previewKey(target);
-    const path = plainFocus(target);
+    const path = followedPath(target);
     if (generation === latest && (key !== current || path !== focus)) return false;
     if (generation > latest) {
       restoring = null;
@@ -156,7 +157,7 @@ export const createPreviewFeed = (matches: (target: PreviewTarget) => boolean) =
   let finished = false;
   return (target: PreviewTarget, generation: number, ready: boolean) => {
     if (!matches(target) || generation < latest) return false;
-    const next = JSON.stringify([previewKey(target), plainFocus(target)]);
+    const next = JSON.stringify([previewKey(target), followedPath(target)]);
     if (generation === latest && (next !== key || finished || !ready)) return false;
     latest = generation;
     key = next;

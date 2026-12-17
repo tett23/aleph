@@ -1,4 +1,5 @@
 import { esc } from "../esc.ts";
+import { internalError } from "../messages.ts";
 
 /** A separate, scriptless document keeps error-text selection inside the preview tab. */
 export const errorFrameHtml = (text: string, color = "#d25544") => `<!doctype html>
@@ -9,7 +10,7 @@ export const errorFrameHtml = (text: string, color = "#d25544") => `<!doctype ht
 
 export const mountIsolatedError = (pane: HTMLElement, text: string): (() => void) => {
   const frame = document.createElement("iframe");
-  if (!frame.sandbox?.supports("allow-scripts")) throw new Error("プレビューの隔離に対応していません");
+  if (!frame.sandbox?.supports("allow-scripts")) throw new Error(internalError("プレビューを隔離する iframe を作れません"));
   frame.setAttribute("sandbox", "");
   frame.setAttribute("title", "プレビューのエラー");
   frame.style.cssText = "display:block;width:100%;height:100%;min-height:320px;border:0;background:transparent";

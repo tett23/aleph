@@ -12,6 +12,8 @@ import { moveMetadataRoots, planMoveMetadata } from "./notes-move.ts";
 import { forgetManifest, loadManifest } from "./separator.ts";
 import { editingWorkspaces, allDocs, type Doc, type Grid } from "./store.ts";
 import { movedPath, treeDrop, withinMove } from "./tree-move.ts";
+import { canRenameTreeItem } from "./tree-rename.ts";
+import { basename, dirname } from "./path.ts";
 import { confirmDialog } from "./ui/dom.ts";
 import { projectOf } from "./workspace.ts";
 import { withCause } from "./messages.ts";
@@ -21,42 +23,84 @@ const active = new Set<string>();
 export const movingTree = () => active.size > 0;
 
 type Follow = (ctx: Ctx) => Promise<void>;
+type Target = { kind: "noop" } | { kind: "invalid"; reason: string } | { kind: "move"; to: string };
+
+/** What differs between a move into another folder (docs/adr/0100) and a rename in its folder (docs/adr/0071). */
+type Way = {
+  rename: boolean;
+  target: (workspace: string, workspaces: string[], projects: string[]) => Target;
+  busy: (workspace: string) => Parameters<Ctx["notify"]>[0];
+  unsupported: () => Error;
+  failed: (cause: string) => string;
+  done: (to: string) => string;
+};
 
 /** Moves `from` into `dir`; true when the path moved on disk (docs/adr/0109), false otherwise. */
-export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshTree: Follow): Promise<boolean> => {
+export const moveTreeItem = (ctx: Ctx, from: string, dir: string, refreshTree: Follow): Promise<boolean> =>
+  relocateTreeItem(ctx, from, refreshTree, {
+    rename: false,
+    target: (workspace, workspaces, projects) => treeDrop(from, dir, workspace, workspaces, projects),
+    busy: (workspace) => ({ message: `${workspace} でほかの移動を実行しているため、移せません。終わってから、もう一度ドラッグしてください`, level: "warning" }),
+    unsupported: () => new Error("Golem LSP が移動計画の契約版 1 に対応していません"),
+    failed: (cause) => withCause("移動を完了できませんでした。理由を確かめてから、もう一度ドラッグしてください", cause),
+    done: (to) => `${to} に移動しました`,
+  });
+
+/**
+ * Renames `from` to `to` in the same folder and updates every reference of the workspace in the same
+ * transaction (docs/adr/0071), only with a Golem that announces contract 2 of golem/planFileMove
+ * (docs/adr/0265 I1); true when the path changed on disk.
+ */
+export const renameTreeItemOnDisk = (ctx: Ctx, from: string, to: string, refreshTree: Follow): Promise<boolean> =>
+  relocateTreeItem(ctx, from, refreshTree, {
+    rename: true,
+    target: (_workspace, workspaces, projects) =>
+      canRenameTreeItem(from, workspaces, projects) && to !== from && dirname(to) === dirname(from)
+        ? { kind: "move", to }
+        : { kind: "invalid", reason: `${basename(from)} の名前は変えられません` },
+    busy: (workspace) => ({ message: `${workspace} でほかの移動か改名を実行しているため、名前を変えられません。終わってから、もう一度「名前を変える」を選んでください`, level: "warning" }),
+    unsupported: () => new Error("Golem LSP が、ワークスペース内のすべての参照を調べる改名計画（契約版 2）に対応していません。対応する Golem に替えてから、もう一度「名前を変える」を選んでください"),
+    failed: (cause) => withCause(`${basename(from)} の名前を変えられませんでした。理由を確かめてから、もう一度「名前を変える」を選んでください`, cause),
+    done: (to) => `${basename(to)} に名前を変えました`,
+  });
+
+const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way: Way): Promise<boolean> => {
   let moved = false;
   const initial = ctx.store.get();
   const workspace = initial.workspace;
   if (!workspace) return false;
-  const target = treeDrop(from, dir, workspace, editingWorkspaces(initial), ctx.projects);
+  const target = way.target(workspace, editingWorkspaces(initial), ctx.projects);
   if (target.kind === "noop") return false;
   if (target.kind === "invalid") { ctx.notify({ message: target.reason, level: "warning" }); return false; }
-  if (active.size) { ctx.notify({ message: `${workspace} でほかの移動を実行しているため、移せません。終わってから、もう一度ドラッグしてください`, level: "warning" }); return false; }
+  if (active.size) { ctx.notify(way.busy(workspace)); return false; }
   active.add(workspace);
   const { to } = target;
   try {
-    const tree = await api.treeMoveInventory(workspace);
-    const current = treeDrop(from, dir, workspace, editingWorkspaces(ctx.store.get()), tree.projects);
-    if (current.kind !== "move") {
-      if (current.kind === "invalid") throw new Error(current.reason);
-      return false;
-    }
-    if (await api.exists(to)) throw new Error(`同じ名前の項目があります：${to}`);
-    const save = allDocs(ctx.store.get()).filter((d) => withinMove(d.path, from));
-    if (save.some((d) => ctx.editors.get(d.path)?.composing()))
-      throw new Error("日本語の変換を確定してから移動してください");
-    const dirty = (d: Doc) => (ctx.editors.get(d.path)?.text() ?? d.text) !== d.saved;
-    const changed = save.filter(dirty).map((d) => d.path);
-    if (changed.length) {
-      const written = await ctx.save(changed, { explicit: true });
-      if (changed.some((p) => !written.has(p)) || allDocs(ctx.store.get()).some((d) => withinMove(d.path, from) && dirty(d))) return false;
-    }
-    for (const before of ctx.beforeRename) await before(from, to, ctx);
-
-    const client = startClient(workspace, { onDiagnostics() {}, onExit() {} }, undefined, workspace);
+    // The contract comes first: without it nothing is saved or written (docs/adr/0265 I1).
+    const client = startClient(workspace, { onDiagnostics() {}, onExit() {} }, undefined, workspace, way.rename ? 2 : 1);
     try {
-      if (!(await client.ready) || !client.supportsFileMove())
-        throw new Error("Golem LSP が移動計画の契約版 1 に対応していません");
+      if (!(await client.ready) || !client.supportsFileMove()) throw way.unsupported();
+      // An operation that a terminated process left unfinished goes back before this one is planned (docs/adr/0265 I2).
+      if (await api.treeMoveRecover(workspace))
+        ctx.notify({ message: "前回中断した移動か改名を、記録から元に戻しました", level: "warning", sticky: true });
+      const tree = await api.treeMoveInventory(workspace);
+      const current = way.target(workspace, editingWorkspaces(ctx.store.get()), tree.projects);
+      if (current.kind !== "move") {
+        if (current.kind === "invalid") throw new Error(current.reason);
+        return false;
+      }
+      if (await api.exists(to)) throw new Error(`同じ名前の項目があります：${to}`);
+      const save = allDocs(ctx.store.get()).filter((d) => withinMove(d.path, from));
+      if (save.some((d) => ctx.editors.get(d.path)?.composing()))
+        throw new Error("日本語の変換を確定してから移動してください");
+      const dirty = (d: Doc) => (ctx.editors.get(d.path)?.text() ?? d.text) !== d.saved;
+      const changed = save.filter(dirty).map((d) => d.path);
+      if (changed.length) {
+        const written = await ctx.save(changed, { explicit: true });
+        if (changed.some((p) => !written.has(p)) || allDocs(ctx.store.get()).some((d) => withinMove(d.path, from) && dirty(d))) return false;
+      }
+      for (const before of ctx.beforeRename) await before(from, to, ctx);
+
       for (let attempt = 0; attempt < 3; attempt++) {
         const updated = allDocs(ctx.store.get()).filter((d) => withinMove(d.path, from) && dirty(d));
         if (updated.length) {
@@ -74,9 +118,11 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
           documents: [...live].map(([path, { text, version }]) => ({ uri: uriOf(path), text, version })),
         };
         const response = await client.request<MoveResponse>("golem/planFileMove", request);
+        // a plan of an older contract is not taken for one of every reference (docs/adr/0265 I1)
+        if (way.rename && response.version !== 2) throw way.unsupported();
         const edits = allowedEdits(workspace, response);
         if (!sameInventory(inventory, response.snapshot)) throw new Error("Golem LSP の検査対象が一致しません");
-        const disk: TreeMoveDiskPlan = { workspace, from, to, documents: [], directories: [], writes: [] };
+        const disk: TreeMoveDiskPlan = { workspace, from, to, rename: way.rename, documents: [], directories: [], writes: [] };
         const latest = () => liveDocuments(ctx, workspace);
         const stable = () => {
           const now = latest();
@@ -204,7 +250,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
               }
             }
             if (receipt.error) throw new Error(receipt.error + rollbackError);
-            ctx.toast(`${to} に移動しました`);
+            ctx.toast(way.done(to));
             return true;
           } finally {
             delete ctx.moveLocked;
@@ -218,7 +264,7 @@ export const moveTreeItem = async (ctx: Ctx, from: string, dir: string, refreshT
       await client.stop();
     }
   } catch (error) {
-    ctx.notify({ message: withCause("移動を完了できませんでした。理由を確かめてから、もう一度ドラッグしてください", describe(error)), level: "error", sticky: true });
+    ctx.notify({ message: way.failed(describe(error)), level: "error", sticky: true });
   } finally {
     active.delete(workspace);
   }

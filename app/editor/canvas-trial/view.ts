@@ -1,7 +1,6 @@
 import { loadCore } from "./core.ts";
 export { loadCore } from "./core.ts";
 import { createEditorHover, type EditorHover } from "./hover.ts";
-import { esc } from "../../esc.ts";
 import { isContextMenuKey } from "../../ui/context-menu-model.ts";
 import { isPostCompositionInput, nativeLineEdit } from "./composition-context.ts";
 import {
@@ -26,6 +25,10 @@ import { textOf } from "../../ed/text.ts";
 import { mapThrough, oneEdit } from "./apply-changes.ts";
 import { invisibleMarks, type InvisibleMark } from "./invisibles.ts";
 import { embeddedScrollPort, ownScrollPort, type ScrollPort } from "./scroll-port.ts";
+import { hoverHtml, pressedDefinition } from "./hover-content.ts";
+import { editBetween, shiftHints, type InlayHint } from "../../lsp/inlay-hints.ts";
+import { hintGaps, hintPlaces } from "./inlay-draw.ts";
+import type { HoverDefinition, SymbolHover } from "../types.ts";
 
 type SelectionRange = { anchor: number; head: number };
 type Position = { x: number; y: number; offset: number };
@@ -64,7 +67,9 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     onChange(text: string): void;
     onContextMenu(snapshot: ContextSelection): void;
     hover?: EditorHover;
-    onHover(text: string, at: number): Promise<string | null>;
+    onHover(text: string, at: number): Promise<string | SymbolHover | null>;
+    /** A press on a definition's row of a hover asked at the text's `revision` (docs/adr/0277). */
+    onDefinition?(definition: HoverDefinition, revision: number): void;
     onFocus(): void;
     onCaret(offset: number): void;
     onSave(): void;
@@ -144,6 +149,46 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   let committedText: string | null = null;
   // the marks of the invisible characters, drawn over the text without laying it out again (docs/adr/0236 I8)
   let invisibles = initialView.invisibles ?? false;
+  // Emet's inlay hints (docs/adr/0277): drawn in gaps the engine lays out, moved along with the edits
+  let hints: InlayHint[] = [];
+  let hintKey = "";
+
+  function hintFont() {
+    return `${Math.round(options.font_size * .85)}px ${typography.family}`;
+  }
+
+  /** Sends the gaps of the hints drawn now: the engine drops them at each edit and undo (docs/adr/0277 I6). */
+  function sendGaps() {
+    const gaps = state.vertical ? [] : hintGaps(hints, (text) => widthIn(hintFont(), text));
+    const key = JSON.stringify(gaps);
+    if (!gaps.length && !hintKey) return;
+    core.request<StateReply>("gaps", { widths: gaps });
+    hintKey = gaps.length ? key : "";
+    glyphLayer = null;
+  }
+
+  /** The hints after the text changed from `before`: those the edit covers go until the next reply (docs/adr/0277 I8). */
+  function moveHints(before: string) {
+    if (!hints.length) return;
+    hints = shiftHints(hints, editBetween(before, state.text));
+    hintKey = "";
+    sendGaps();
+  }
+
+  function drawHints(port: View, style: CSSStyleDeclaration) {
+    if (!hints.length || frame.vertical) return;
+    ctx.save();
+    ctx.font = hintFont();
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = style.getPropertyValue("--faint").trim() || "#a1a1aa";
+    const measure = (text: string) => widthIn(hintFont(), text);
+    const space = measure(" ");
+    for (const place of hintPlaces(hints, frame.lines, measure)) {
+      ctx.fillText(place.hint.label, place.x - port.x + (place.hint.paddingLeft ? space : 0), place.y - port.y);
+    }
+    ctx.restore();
+  }
 
   function drawInvisibles(port: View, style: CSSStyleDeclaration) {
     const marks = invisibles ? invisibleMarks(state.text, frame.lines) : [];
@@ -221,7 +266,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const w = Math.round(port.width * scale);
     const h = Math.round(port.height * scale);
     const theme = getComputedStyle(container);
-    const glyphKey = (p: View) => JSON.stringify([state.revision, state.vertical, p.x, p.y, w, h, scale, theme.getPropertyValue("--text")]);
+    const glyphKey = (p: View) => JSON.stringify([state.revision, state.vertical, p.x, p.y, w, h, scale, theme.getPropertyValue("--text"), hintKey]);
     const overlayOnly = glyphLayer?.key === glyphKey(port);
     let nextFrame = readFrame(port, overlayOnly);
     let runs: GlyphRun[] = [];
@@ -314,6 +359,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       if (found.current >= 0) marks([found.matches[found.current]], .55);
     }
     ctx.drawImage(glyphLayer.canvas, 0, 0, port.width, port.height);
+    drawHints(port, style);
     drawInvisibles(port, style);
     const matches = findSelectionMatches(state.text, state.selection.anchor, state.selection.head);
     const outlines = visibleMatchRects(matches, frame.lines, port, frame.vertical, options.font_size + 2);
@@ -508,8 +554,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   /** Runs an operation of the core; `reveal` brings the caret into view when the writer changed the text (docs/adr/0183). */
   function apply(op: string, fields: Record<string, unknown> = {}, reveal = false, kind: EditKind = "other") {
     const oldRevision = state.revision;
+    const before = state.text;
     state = { ...state, ...core.request<StateReply>(op, fields) };
     if (state.revision !== oldRevision) {
+      moveHints(before);
       styledAdvances = {};
       affinity = null;
       preferredInline = null;
@@ -771,9 +819,14 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       const description = await callbacks.onHover(state.text, offset).catch(() => null);
       if (!description || request !== hoverRequest || generation !== hover.generation() ||
           state.revision !== revision || state.composing) return;
-      hover.open({
+      const shown = hover.open({
         owner: hoverOwner, label: HOVER_LABEL.lsp, anchor: () => rectAt(offset),
-        vertical: frame.vertical, content: `<div class="hover">${esc(description)}</div>`,
+        vertical: frame.vertical, content: hoverHtml(description),
+      });
+      // a definition's row opens it (docs/adr/0277)
+      shown?.el.addEventListener("click", (event) => {
+        const definition = pressedDefinition(description, event.target);
+        if (definition) callbacks.onDefinition?.(definition, revision);
       });
     }, 350);
   }, { signal });
@@ -976,7 +1029,12 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     }
     queuedText = null;
     if (text === state.text) return;
+    const before = state.text;
     state = { text, ...core.request<StateReply>("open", { text }) };
+    // the engine opened anew without gaps
+    hintKey = "";
+    hints = shiftHints(hints, editBetween(before, text));
+    sendGaps();
     glyphLayer = null;
     measuredGlyphs.clear();
     updateMetrics();
@@ -1078,6 +1136,13 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     },
     /** Takes the sheet's kinsoku and hanging (docs/adr/0229). */
     setComposition: compositionSetting.set,
+    /** Replaces the inlay hints drawn, for the text shown now (docs/adr/0277). */
+    setInlayHints(next: readonly InlayHint[]) {
+      if (!hints.length && !next.length) return;
+      hints = [...next];
+      sendGaps();
+      paint();
+    },
     setTypography(next: Typography) {
       if (state.composing) return;
       const nextFont = next.fontSize + "px " + next.family;
@@ -1093,6 +1158,9 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       }
       styledAdvances = {};
       state = { ...state, ...core.request<StateReply>("options", { options }) };
+      // the hints' widths follow the font
+      hintKey = "";
+      sendGaps();
       glyphLayer = null;
       paint();
     },

@@ -13,7 +13,6 @@ import { forgetGrid, gridOf } from "../docs.ts";
 import { forgetManifest, loadManifest } from "../separator.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
-import { manifestChapters } from "../manifest.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
@@ -25,7 +24,8 @@ import { ask, choiceDialog, toast, type MenuItem } from "./dom.ts";
 import { keepScroll } from "./scroll.ts";
 import { item, toggle } from "./settings.ts";
 import { revealItems } from "../reveal.ts";
-import { canRenameTreeItem } from "../tree-rename.ts";
+import { canRenameTreeItem, renameTarget } from "../tree-rename.ts";
+import { renameTreeItemOnDisk } from "../tree-move-flow.ts";
 import { titleOrder, treeLoader } from "../tree-load.ts";
 import { createdPath, SHEET_KINDS } from "../tree-create.ts";
 import { moveProject, orderProjectEntries, projectNeighbors } from "../project-order.ts";
@@ -93,7 +93,7 @@ const readStructure = async (ctx: Ctx): Promise<Structure> => {
   if (templateWorkspace) projects.delete(templateWorkspace);
   for (const [root, stage] of initializing) if (stage === 'placing') projects.delete(root);
   const read = await Promise.all(
-    [...projects].map(async (p) => [p, manifestChapters(await api.readText(`${p}/manifest.toml`).catch(() => "")).map((r) => `${p}/${r}`)] as const),
+    [...projects].map(async (p) => [p, (await api.manifestSettings(await api.readText(`${p}/manifest.toml`).catch(() => ""))).chapters.map((r) => `${p}/${r}`)] as const),
   );
   return { base, shown, projects: [...projects], chapters: new Map(read) };
 };
@@ -133,6 +133,7 @@ const loader = treeLoader<Structure>({
   reloaded: async () => {
     for (const f of treeReloaded) await f(loaderCtx!);
   },
+  failed: (error) => notifyError(withCause("ツリーの読み込みの後の処理に失敗しました。ツリーの「読みなおす」を選んでください", error)),
   forget: () => {
     baseEntries = [];
     entries = [];
@@ -286,18 +287,22 @@ const targetDir = (ctx: Ctx) => {
   return d ? dirname(d.path) : ctx.store.get().workspace;
 };
 
-/** Both rename entry points apply the same admission rule (ADR 0265). */
-const renameTreeItem = (ctx: Ctx, from: string) => {
+/** Both rename entry points ask for the new name and rename with every reference of the workspace (ADR 0071, ADR 0265). */
+const renameTreeItem = async (ctx: Ctx, from: string) => {
   if (!canRenameTreeItem(from, editingWorkspaces(ctx.store.get()), ctx.projects)) return;
-  // Aleph has no verified contract for a complete workspace reference plan yet.
-  notifyError(`${basename(from)} の名前を変えられませんでした。改名には、ワークスペース内のすべての参照を更新できる計画が必要です`);
+  const name = await ask("名前を変える", basename(from));
+  if (name === null) return;
+  const to = renameTarget(from, name);
+  if (!to) return;
+  await renameTreeItemOnDisk(ctx, from, to, reloadTree);
 };
 
 /** Creates exactly one child of the row that opened the menu. */
-const createAt = async (ctx: Ctx, parent: string, dir: boolean) => {
+export const createAt = async (ctx: Ctx, parent: string, dir: boolean) => {
   const name = await ask(dir ? "新しいフォルダの名前" : "新しいシートの名前");
   if (name === null) return;
-  const kindIndex = dir ? null : await choiceDialog("シートの種類", "", [...SHEET_KINDS]);
+  // the sheet and folder dialogs may be closed with Esc (docs/adr/0278)
+  const kindIndex = dir ? null : await choiceDialog("シートの種類", "", [...SHEET_KINDS], { escape: true });
   if (!dir && kindIndex === null) return;
   const path = createdPath(parent, name, kindIndex === null ? null : SHEET_KINDS[kindIndex]);
   if (!path) return toast("名前には一つの名前だけを指定してください");
@@ -329,12 +334,12 @@ const newSheetName = async (input: string): Promise<string | null> => {
   if (ext(leaf)) return input;
   const name = input.replace(/\.+$/, "");
   if (!basename(name)) return toast("シートの名前を指定してください"), null;
+  // the dialog's own やめる cancels (docs/adr/0278)
   const formats = [
-    { label: "やめる", extension: "" },
     { label: "Markdown (.md)", extension: ".md" },
     { label: "Golem (.gm)", extension: ".gm" },
   ];
-  const choice = await choiceDialog("シートの形式", "", formats.map(({ label }) => label));
+  const choice = await choiceDialog("シートの形式", "", formats.map(({ label }) => label), { escape: true });
   const extension = choice === null ? "" : formats[choice].extension;
   return extension ? name + extension : null;
 };
@@ -685,7 +690,7 @@ export const mountTree = (ctx: Ctx) => {
   treeMenus.push((path, dir, c) => !dir && kindOf(path) === "epub"
     ? [{ label: "EPUB を確認", icon: icon("book-open", 14), run: () => void c.open([path]) }]
     : []);
-  treeMenus.push((p) => revealItems(p, (x) => void api.revealPath(x).catch((e) => notifyError(withCause("Finder で表示できませんでした。項目がまだあるかを、ツリーの「読みなおす」で確かめてください", e))), icon("folder", 14)));
+  treeMenus.push((p) => revealItems(p, (x) => void api.revealPath(x).catch((e) => notifyError(String(e))), icon("folder", 14)));
   // the files' URLs on the pasteboard, and a folder's zip (docs/adr/0077)
   treeMenus.push((p, dir) => [
     // cut and paste (docs/adr/0109): one movable item is cut; folders and projects take a paste
@@ -703,7 +708,7 @@ export const mountTree = (ctx: Ctx) => {
   treeMenus.push((p, dir, c) => offersSharedCopy(p, dir, c.config.libraryDir)
     ? [{ id: "file:copy-library", label: "共有ライブラリにコピー", icon: icon("copy", 14), run: () => void copyTreeAsset(
         p, c.config.libraryDir, invoke,
-        (message, level) => level === "error" ? notifyError(message) : c.toast(message),
+        ({ message, level }) => level === "error" ? notifyError(message) : c.toast(message),
       )}]
     : []);
   treeMenus.push((p) =>

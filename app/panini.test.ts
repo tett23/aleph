@@ -105,7 +105,7 @@ test("ADR 0223 I6: a failure clears panini's diagnostics alone and reports the m
   await flush();
   assert.deepEqual(s.view.by.get(PANINI_SOURCE), []);
   assert.deepEqual(s.view.by.get("lsp"), [lsp]);
-  assert.deepEqual(messages, ["panini が見つかりません。パスを選んでください。"]);
+  assert.deepEqual(messages, ["panini で検査できませんでした。設定の「実験的な機能」の「panini」で、panini の場所と版を確かめてください（panini が見つかりません。パスを選んでください。）"]);
 });
 
 test("panini runs on gm, md and txt only, and not on a sheet over the limit", async () => {
@@ -186,7 +186,7 @@ test("ADR 0227 I5: found with the toggle off, the error is cleared and no sheet 
 test("ADR 0227 I6: not found with the toggle on, the error is shown, one error notification, no check", async () => {
   const { seen, deps } = reloadDeps({ found: false, enabled: true, kinds: ["gm"] });
   await reloadPanini(deps);
-  assert.equal(seen.error, "panini が見つかりません。パスを選んでください。");
+  assert.equal(seen.error, "panini で検査できませんでした。設定の「実験的な機能」の「panini」で、panini の場所と版を確かめてください（panini が見つかりません。パスを選んでください。）");
   assert.deepEqual(seen.runs, []);
   assert.deepEqual(seen.notes, [
     {

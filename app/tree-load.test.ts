@@ -18,7 +18,8 @@ type Structure = { ws: string; sheets: string[] };
 const harness = () => {
   const reads: { ws: string; done: ReturnType<typeof deferred<Structure>> }[] = [];
   const titleReads = new Map<string, ReturnType<typeof deferred<string | null>>>();
-  const log = { applied: [] as string[], titles: new Map<string, string | null>(), reloaded: 0, states: [] as string[], forgot: 0 };
+  const log = { applied: [] as string[], titles: new Map<string, string | null>(), reloaded: 0, states: [] as string[], forgot: 0, events: [] as string[], failures: [] as unknown[] };
+  let hook: () => Promise<void> = async () => {};
   let ws = "/a";
   const io: TreeLoad<Structure> = {
     read: () => {
@@ -26,7 +27,7 @@ const harness = () => {
       reads.push({ ws, done });
       return done.promise;
     },
-    apply: (s) => void log.applied.push(s.ws),
+    apply: (s) => void (log.applied.push(s.ws), log.events.push("apply")),
     titles: (s) => s.sheets,
     readTitle: (path) => {
       const d = deferred<string | null>();
@@ -38,12 +39,18 @@ const harness = () => {
       log.titles.set(path, title);
       return changed;
     },
-    reloaded: async () => void log.reloaded++,
+    reloaded: async () => {
+      log.reloaded++;
+      log.events.push("hooks");
+      await hook();
+      log.events.push("hooks-done");
+    },
+    failed: (error) => void log.failures.push(error),
     forget: () => void log.forgot++,
-    redraw: () => void log.states.push(loader.state()),
+    redraw: () => void (log.states.push(loader.state()), log.events.push("redraw")),
   };
   const loader = treeLoader(io);
-  return { loader, reads, titleReads, log, use: (next: string) => (ws = next) };
+  return { loader, reads, titleReads, log, use: (next: string) => (ws = next), hooks: (f: () => Promise<void>) => (hook = f) };
 };
 
 test("ADR 0186 I2: an empty workspace is drawn at once, without the loading mark", async () => {
@@ -224,4 +231,69 @@ test("ADR 0186 I1: the window's frame is drawn before the tree has been read", a
   tree.resolve();
   await opened;
   assert.deepEqual(order, ["frame", "tree"]);
+});
+
+test("ADR 0281 I1, I4: with no hooks the tree is drawn after apply, and again after the hooks", async () => {
+  const h = harness();
+  const loaded = h.loader.reload(false);
+  h.reads[0].done.resolve({ ws: "/a", sheets: [] });
+  await loaded;
+  assert.deepEqual(h.log.events, ["apply", "redraw", "hooks", "hooks-done", "redraw"]);
+});
+
+test("ADR 0281 I1: the tree is drawn once after apply while the hooks have not ended", async () => {
+  const h = harness();
+  const hooks = deferred<void>();
+  h.hooks(() => hooks.promise);
+  const loaded = h.loader.reload(false);
+  h.reads[0].done.resolve({ ws: "/a", sheets: ["/a/1.gm"] });
+  await settle();
+  assert.deepEqual(h.log.events, ["apply", "redraw", "hooks"]);
+  hooks.resolve();
+  await loaded;
+  assert.deepEqual(h.log.events, ["apply", "redraw", "hooks", "hooks-done", "redraw"]);
+});
+
+test("ADR 0281 I2: a hook that throws does not reject reload; the tree is drawn and the headings are read", async () => {
+  const h = harness();
+  const boom = new Error("boom");
+  h.hooks(() => Promise.reject(boom));
+  const loaded = h.loader.reload(false);
+  h.reads[0].done.resolve({ ws: "/a", sheets: ["/a/1.gm"] });
+  await loaded;
+  assert.deepEqual(h.log.events.slice(0, 3), ["apply", "redraw", "hooks"]);
+  assert.deepEqual(h.log.failures, [boom]);
+  await settle();
+  assert.equal(h.titleReads.has("/a/1.gm"), true);
+});
+
+test("ADR 0281 I3: a reload superseded during the first stage neither applies nor draws", async () => {
+  const h = harness();
+  const first = h.loader.reload(true);
+  h.use("/b");
+  const second = h.loader.reload(true);
+  const before = h.log.events.length;
+  h.reads[0].done.resolve({ ws: "/a", sheets: [] });
+  await first;
+  assert.deepEqual(h.log.events.slice(before), []);
+  h.reads[1].done.resolve({ ws: "/b", sheets: [] });
+  await second;
+});
+
+test("ADR 0281 I4: a reload superseded during the hooks does not draw after them", async () => {
+  const h = harness();
+  const hooks = deferred<void>();
+  h.hooks(() => hooks.promise);
+  const first = h.loader.reload(false);
+  h.reads[0].done.resolve({ ws: "/a", sheets: ["/a/1.gm"] });
+  await settle();
+  h.hooks(async () => {});
+  const second = h.loader.reload(false);
+  const before = h.log.events.length;
+  hooks.resolve();
+  await first;
+  assert.deepEqual(h.log.events.slice(before), ["hooks-done"]);
+  assert.equal(h.titleReads.has("/a/1.gm"), false);
+  h.reads[1].done.resolve({ ws: "/a", sheets: [] });
+  await second;
 });

@@ -10,6 +10,7 @@ import { attachGutterDiffHover } from "../../ed/diff-hover.ts";
 import type { GutterSnapshot } from "../../difftab/snapshot.ts";
 import { createEditorHover } from "./hover.ts";
 import { attachDiagnosticHover } from "./diagnostic-hover.ts";
+import type { BreakMark } from "./break-marks.ts";
 import { CANVAS_ORDER, checkProblems, createCheckDiagnostics, editorDiagnostics, lineDiagnostics, type LineDiagnostic } from "./check-diagnostics.ts";
 import { api } from "../../api.ts";
 import { DEPS_LOADING, fillHover, noteHtml, requestLineDeps, withDeps, type DepsCall } from "../../panini-deps.ts";
@@ -18,11 +19,12 @@ import { editorPath, startSheetChecks } from "../../sheet-checks.ts";
 import { watchComposition } from "../../compositionmount.ts";
 import type { Composition } from "../../composition.ts";
 import { createDiffSource } from "../../ed/diff-source.ts";
-import type { Editor, EditorPlugin, TextChange } from "../types.ts";
+import type { Editor, EditorPlugin, HoverDefinition, TextChange } from "../types.ts";
 import { canvasCommands, joinHovers } from "./plugins.ts";
 import { createHighlighter, languageOf } from "../../ed/lang.ts";
 import { textOf } from "../../ed/text.ts";
-import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, semanticTokensFor, subscribeSemanticTokens } from "../../lsp/mount.ts";
+import { attachCanvasLspDiagnostics, contextActionsAt, contextSymbolsAt, inlayHintsFor, semanticTokensFor, subscribeInlayHints, subscribeSemanticTokens } from "../../lsp/mount.ts";
+import { hoverHtml, pressedDefinition } from "./hover-content.ts";
 import { applyChanges, type Change, type TokenRange } from "../../lsp/protocol.ts";
 import { applyOnce, oneEdit } from "./apply-changes.ts";
 import { bindingsOf, dispatchKey, keyContextChanged } from "../../keybind.ts";
@@ -39,6 +41,7 @@ import type { Doc } from "../../store.ts";
 import { canVertical, PROSE } from "../../toolbar.ts";
 import { textMenu } from "../../ui/context-menu.ts";
 import { variantsMenuItem } from "../../variants-panel.ts";
+import { dictionaryGroup } from "../../dictionary-panel.ts";
 import { drillMenu, menu } from "../../ui/dom.ts";
 import { drillGroup } from "../../ui/drill-menu-model.ts";
 import { placeItems } from "../../ui/place-menus.ts";
@@ -133,6 +136,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let deferredFocus = false;
   let invisibles = ctx.config.showInvisibles;
   let pendingCaret: number | undefined;
+  let pendingSelection: { anchor: number; head: number } | undefined;
   let timer = 0;
   // the text's version, one more at each change (docs/adr/0236)
   let revision = 0;
@@ -146,9 +150,20 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   const offSemantic = subscribeSemanticTokens(path => {
     if (path === doc.path) updateSemantic();
   });
+  // Emet's inlay hints (docs/adr/0277): a reply for the text shown replaces them; the view moves them along with the edits
+  const updateInlayHints = () => {
+    const path = editorPath(ctx.editors, editor, doc.path);
+    const found = inlayHintsFor(path, mounted?.text() ?? text);
+    if (found) mounted?.setInlayHints(found);
+  };
+  const offInlayHints = sheet || doc.kind !== "emet" ? () => {} : subscribeInlayHints(path => {
+    if (path === editorPath(ctx.editors, editor, doc.path)) updateInlayHints();
+  });
   let lint = new Map<number, Diagnostic[]>();
   // the Wiki links' missing targets, dotted (docs/adr/0236)
   let links: readonly { from: number; to: number }[] = [];
+  // the page and column breaks of the last build (docs/adr/0242): drawn only on the text they were found in
+  let breaks: { marks: readonly BreakMark[]; revision: number } = { marks: [], revision: -1 };
   // the sheet checks' diagnostics by source, and every line's diagnostics with lint's (docs/adr/0227)
   const textListeners = new Set<() => void>();
   let lines = new Map<number, LineDiagnostic[]>();
@@ -313,6 +328,14 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     // a sheet window has the plain text menu only, as its editor had (docs/adr/0236 9)
     if (sheet) return void menu(canvas, items, { x: snapshot.x, y: snapshot.y });
     const typography = drillGroup("editor:typography", "文字と組版", [variantsMenuItem(ctx)]);
+    // the selection dictionary reads the selection and gives the focus back to it (docs/adr/0256)
+    const start = mounted?.rectAt(from);
+    let session: ReturnType<typeof drillMenu> | undefined;
+    const dictionary = dictionaryGroup({
+      selected: picked, current,
+      at: start ? { x: start.left, y: start.bottom } : { x: snapshot.x, y: snapshot.y },
+      restore: () => { if (current()) mounted?.focus(); },
+    }, (group, children) => session?.update(group, children));
     const ruby = doc.kind === "gm" ? rubyExamples.get(picked) : undefined;
     if (ruby) typography.children.push({ id: "editor:ruby", label: picked === "五月雨" ? "グループルビを適用（試験用）" : "ルビ記法を適用（試験用）", run: () => {
       if (current()) mounted?.applyEdit({ from, to, insert: ruby }, snapshot.revision, true);
@@ -325,11 +348,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const symbols = drillGroup("editor:symbols", "シンボル", []);
     const actions = drillGroup("editor:actions", "コードアクション", []);
     const extensions = drillGroup("plugins:editor", "プラグイン", placeItems("editor", path, current));
-    const session = drillMenu(canvas, withUserSection(ctx, "editor", [...items, typography, checks, symbols, actions, extensions]),
+    const opened = drillMenu(canvas, withUserSection(ctx, "editor", [...items, ...(dictionary ? [dictionary] : []), typography, checks, symbols, actions, extensions]),
       { x: snapshot.x, y: snapshot.y }, { name: "本文のメニュー", current, watch: watchContextMenu });
+    session = opened;
     void contextSymbolsAt(ctx, path, snapshot.text, snapshot.at, current)
-      .then(items => session.update(symbols, items));
-    void actionsFor(path, snapshot.text, from, to, current).then(items => session.update(actions, items));
+      .then(items => opened.update(symbols, items));
+    void actionsFor(path, snapshot.text, from, to, current).then(items => opened.update(actions, items));
   }
 
   /** Whether the saved text is the text shown: only then are the diagnostics the text's (docs/adr/0197). */
@@ -418,12 +442,24 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         root.closest("[hidden]") || view.revision() !== revision || view.selection().head !== at || view.composing()) return;
     if (!description && !here.length) return announce(NO_HOVER_HERE);
     const html = withDeps(here, problem => `<div class="hover-diag sev-${esc(problem.severity)}">${esc(problem.message)}</div>`)
-      + (description ? `<div class="hover">${esc(description)}</div>` : "");
+      + (description ? hoverHtml(description) : "");
     const shown = hover.open({
       owner: keyboardHoverOwner, label: combinedHoverLabel(here.length > 0),
       anchor: () => view.rectAt(at), vertical, content: html, explicit: true, restore,
     });
     if (shown) fillHover(shown.el, here, depsCall, depsText, shown.place);
+    // the same definitions as the pointer's hover (docs/adr/0277)
+    shown?.el.addEventListener("click", event => {
+      const definition = description && pressedDefinition(description, event.target);
+      if (definition) openDefinition(definition, revision);
+    });
+  }
+
+  /** Opens a definition of a hover, unless the text changed since the hover asked (docs/adr/0277, docs/adr/0132 I3). */
+  function openDefinition(definition: HoverDefinition, asked: number) {
+    if (sheet || signal.aborted || !mounted || mounted.revision() !== asked) return;
+    hover.close();
+    void ctx.open([definition.path], { line: definition.line + 1, col: definition.character });
   }
 
   const dependencyOwner = Symbol();
@@ -628,6 +664,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     completionVisible: () => completion.visible(),
     contains: (node) => !!node && (root === node || root.contains(node)),
     setLayer: (name, ranges) => {
+      if (name === "breaks") {
+        breaks = { marks: ranges.map(r => ({ offset: r.from, kind: r.cls === "column" ? "column" : "page" })), revision };
+        mounted?.repaint();
+        return;
+      }
       if (name !== "link") return;
       links = ranges;
       mounted?.repaint();
@@ -720,6 +761,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       else pendingCaret = offset;
       if (focus) editor.focus();
     },
+    select(from, to) {
+      // the first unplaced character of an overflowing frame (docs/adr/0239)
+      if (mounted) mounted.select(from, to);
+      else { pendingCaret = from; pendingSelection = { anchor: from, head: to }; }
+      editor.focus();
+    },
     focus() { deferredFocus = true; mounted?.focus(); },
     setWidth(chars) { width = chars; mounted?.setTypography(typography()); },
     setInvisibles: (on) => { invisibles = on; mounted?.setInvisibles(on); },
@@ -748,6 +795,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       search = null;
       offLint();
       offSemantic();
+      offInlayHints();
       gutter.destroy();
       source.invalidate();
       clearTimeout(timer);
@@ -821,6 +869,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       onContextMenu: showMenu,
       hover,
       onHover: (_text, at) => root.closest("[hidden]") ? Promise.resolve(null) : joinHovers(plugins, at),
+      onDefinition: openDefinition,
       ...handlers,
       onFocus() {
         if (sheet) return sheet.onFocus();
@@ -834,6 +883,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         completion.afterSelection();
         const line = documentText.lineAt(offset);
         root.dataset.caret = `${line.number}:${offset - line.from + 1}`;
+        if (ctx.canvasCaret?.length) {
+          const range = editor.range();
+          const path = editorPath(ctx.editors, editor, doc.path);
+          ctx.canvasCaret.forEach(moved => moved({ path, from: range.from, to: range.to }));
+        }
       },
       onKey: event => {
         // the completion list takes ↑ ↓ Enter Tab first (docs/adr/0236)
@@ -856,10 +910,12 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          marks, lines, gutter, links);
+          marks, lines, gutter, links, breaks.revision === revision ? breaks.marks : []);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);
+    if (pendingSelection) mounted.select(pendingSelection.anchor, pendingSelection.head);
+    pendingSelection = undefined;
     pendingCaret = undefined;
     if (deferredFocus) mounted.focus();
     root.dataset.canvasReady = "true";
@@ -868,6 +924,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     void editor.refreshMarks();
     updateLint();
     updateSemantic();
+    if (doc.kind === "emet" && !sheet) updateInlayHints();
   }).catch(error => {
     if (!signal.aborted) root.textContent = "Canvas エディタの起動に失敗しました。 " + String(error);
   });

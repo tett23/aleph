@@ -1,5 +1,6 @@
 //! Shared library assets moved to Aleph's trash and back (ADR 0173).
-use super::{failure, scan, templates, Inventory, Kind, Roots};
+use super::{locked, scan, templates, Inventory, Kind, Roots};
+use crate::messages::{internal, internal_with_cause, with_cause};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -80,6 +81,23 @@ struct Unit {
     template: bool,
 }
 
+fn unread(path: &Path, error: io::Error) -> String {
+    with_cause(
+        &format!(
+            "{} を読めませんでした。読む権限を確かめてから、もう一度選んでください",
+            path.display()
+        ),
+        error,
+    )
+}
+
+fn linked(path: &Path) -> String {
+    format!(
+        "{} はシンボリックリンクを含むため移しません。リンクを実体に置き換えてから、もう一度選んでください",
+        path.display()
+    )
+}
+
 fn exdev(error: &io::Error) -> bool {
     error.raw_os_error() == Some(libc::EXDEV)
 }
@@ -97,31 +115,23 @@ fn no_links(library: &Path, relative: &Path) -> Result<()> {
     for part in relative.components() {
         path.push(part);
         match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(failure(
-                    &path,
-                    "シンボリックリンクを含むため移しません。リンクを実体に置き換えてから、もう一度選んでください",
-                ))
-            }
+            Ok(meta) if meta.file_type().is_symlink() => return Err(linked(&path)),
             Ok(_) => (),
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(failure(&path, error)),
+            Err(error) => return Err(unread(&path, error)),
         }
     }
     fn inside(path: &Path) -> Result<()> {
-        let meta = fs::symlink_metadata(path).map_err(|e| failure(path, e))?;
+        let meta = fs::symlink_metadata(path).map_err(|e| unread(path, e))?;
         if meta.file_type().is_symlink() {
-            return Err(failure(
-                path,
-                "シンボリックリンクを含むため移しません。リンクを実体に置き換えてから、もう一度選んでください",
-            ));
+            return Err(linked(path));
         }
         if !meta.is_dir() {
             return Ok(());
         }
         fs::read_dir(path)
-            .map_err(|e| failure(path, e))?
-            .try_for_each(|entry| inside(&entry.map_err(|e| failure(path, e))?.path()))
+            .map_err(|e| unread(path, e))?
+            .try_for_each(|entry| inside(&entry.map_err(|e| unread(path, e))?.path()))
     }
     inside(&path)
 }
@@ -162,9 +172,9 @@ fn resolve(roots: &Roots, library: &Path, asset: &Path) -> Result<Unit> {
         .iter()
         .find(|a| a.shared && a.kind != Kind::Aleph && a.path == asset);
     if !template && item.is_none() {
-        return Err(failure(
-            asset,
-            "共有ライブラリのアセットとして確認できません。一覧を更新してから、もう一度選んでください",
+        return Err(format!(
+            "{} を共有ライブラリのアセットとして確かめられません。ライブラリの「更新」を押してから、もう一度選んでください",
+            asset.display()
         ));
     }
     let path = item
@@ -173,16 +183,24 @@ fn resolve(roots: &Roots, library: &Path, asset: &Path) -> Result<Unit> {
         .unwrap_or_else(|| asset.to_owned());
     let relative = path
         .strip_prefix(shared)
-        .map_err(|e| failure(&path, e))?
+        .map_err(|_| {
+            internal(&format!(
+                "{} が共有ライブラリの外にあります",
+                path.display()
+            ))
+        })?
         .to_owned();
     if !normal(&relative) {
-        return Err(failure(&path, "共有ライブラリの中の項目を選んでください"));
+        return Err(format!(
+            "{} は共有ライブラリの中の項目ではありません。共有ライブラリの中の項目を選んでください",
+            path.display()
+        ));
     }
     no_links(shared, &relative)?;
     let name = asset
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .ok_or_else(|| failure(asset, "名前を読み取れません"))?;
+        .ok_or_else(|| nameless(asset))?;
     Ok(Unit {
         library: shared.to_owned(),
         path,
@@ -192,13 +210,17 @@ fn resolve(roots: &Roots, library: &Path, asset: &Path) -> Result<Unit> {
     })
 }
 
+fn nameless(path: &Path) -> String {
+    internal(&format!("{} の名前を読み取れません", path.display()))
+}
+
 /// Every file in a unit, by its path inside it, sorted.
 fn files(path: &Path) -> Result<Vec<PathBuf>> {
     fn walk(root: &Path, path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
-        let meta = fs::symlink_metadata(path).map_err(|e| failure(path, e))?;
+        let meta = fs::symlink_metadata(path).map_err(|e| unread(path, e))?;
         if meta.is_dir() {
-            for entry in fs::read_dir(path).map_err(|e| failure(path, e))? {
-                walk(root, &entry.map_err(|e| failure(path, e))?.path(), out)?;
+            for entry in fs::read_dir(path).map_err(|e| unread(path, e))? {
+                walk(root, &entry.map_err(|e| unread(path, e))?.path(), out)?;
             }
         } else {
             out.push(path.strip_prefix(root).unwrap_or(path).to_owned());
@@ -223,7 +245,7 @@ fn revision(unit: &Unit) -> Result<(usize, String)> {
             false => unit.path.join(file),
         };
         fs::read(&path)
-            .map_err(|e| failure(&path, e))?
+            .map_err(|e| unread(&path, e))?
             .hash(&mut hash);
     }
     Ok((list.len(), format!("{:016x}", hash.finish())))
@@ -271,23 +293,30 @@ pub(super) fn trash_with(
     now: u64,
     io: &Io,
 ) -> Result<Entry> {
-    let _guard = MOVING.lock().map_err(|e| e.to_string())?;
+    let _guard = locked(&MOVING)?;
     let unit = resolve(roots, library, asset)?;
     closed(&unit, open)?;
     if self::revision(&unit)?.1 != revision {
-        return Err(failure(
-            asset,
-            "確認の後に変わりました。一覧を更新してから、もう一度選んでください",
+        return Err(format!(
+            "{} が確認の後に変わりました。ライブラリの「更新」を押してから、もう一度選んでください",
+            asset.display()
         ));
     }
-    fs::create_dir_all(bin).map_err(|e| failure(bin, e))?;
+    fs::create_dir_all(bin).map_err(|e| {
+        with_cause(&format!("ゴミ箱のフォルダ {} を作れませんでした。書く権限と空き容量を確かめてから、もう一度ゴミ箱に移してください", bin.display()), e)
+    })?;
     let (id, dir) = (0..64)
         .map(|_| format!("{now}-asset-{}", SEQ.fetch_add(1, Ordering::Relaxed)))
         .find_map(|id| {
             let dir = bin.join(&id);
             fs::create_dir(&dir).ok().map(|_| (id, dir))
         })
-        .ok_or_else(|| failure(bin, "ゴミ箱に項目を作れません"))?;
+        .ok_or_else(|| {
+            format!(
+                "ゴミ箱 {} に項目を作れませんでした。書く権限を確かめてから、もう一度ゴミ箱に移してください",
+                bin.display()
+            )
+        })?;
     let entry = Entry {
         id,
         original: unit.path.clone(),
@@ -302,31 +331,25 @@ pub(super) fn trash_with(
             name: unit.name.clone(),
         },
     };
-    let record = serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?;
-    let leaf = unit
-        .path
-        .file_name()
-        .ok_or_else(|| failure(&unit.path, "名前を読み取れません"))?;
+    let record = serde_json::to_vec_pretty(&entry)
+        .map_err(|e| internal_with_cause("ゴミ箱の記録を作れませんでした", e))?;
+    let leaf = unit.path.file_name().ok_or_else(|| nameless(&unit.path))?;
     let payload = dir.join(leaf);
     let abandon = |error: String| {
         let _ = fs::remove_dir_all(&dir);
         Err(error)
     };
     let fail = |error: io::Error| {
-        format!(
-            "{} をゴミ箱に移せませんでした。アセットは元の場所にあります: {error}",
-            unit.relative.display()
-        )
+        with_cause(&format!("{} をゴミ箱に移せませんでした。アセットは元の場所にあります。書く権限と空き容量を確かめてから、もう一度ゴミ箱に移してください", unit.relative.display()), error)
     };
     match (io.rename)(&unit.path, &payload) {
         Ok(()) => {
             if let Err(error) = (io.write)(&dir.join(RECORD), &record) {
                 return match (io.rename)(&payload, &unit.path) {
                     Ok(()) => abandon(fail(error)),
-                    Err(back) => Err(format!(
-                        "{} をゴミ箱に記録できず、元の場所にも戻せませんでした。{} から手で戻してください: {error}; {back}",
-                        unit.relative.display(),
-                        payload.display()
+                    Err(back) => Err(with_cause(
+                        &format!("{} をゴミ箱に記録できず、元の場所にも戻せませんでした。{} から元の場所へ手で戻してください", unit.relative.display(), payload.display()),
+                        format!("{error}; {back}"),
                     )),
                 };
             }
@@ -339,10 +362,7 @@ pub(super) fn trash_with(
                 return abandon(fail(error));
             }
             if let Err(error) = (io.remove)(&unit.path) {
-                return Err(format!(
-                    "{} の写しをゴミ箱に置きましたが、元の場所から除けませんでした。ゴミ箱の項目を完全に消すか、元の場所の残りを手で除いてください: {error}",
-                    unit.relative.display()
-                ));
+                return Err(with_cause(&format!("{} の写しをゴミ箱に置きましたが、元の場所から除けませんでした。ゴミ箱の項目を完全に消すか、元の場所の残りを手で除いてください", unit.relative.display()), error));
             }
         }
         Err(error) => return abandon(fail(error)),
@@ -364,19 +384,32 @@ pub fn trash(
 
 fn read_entry(bin: &Path, id: &str) -> Result<(PathBuf, Entry)> {
     if !normal(Path::new(id)) || Path::new(id).components().count() != 1 {
-        return Err("ゴミ箱の項目を選び直してください".to_owned());
+        return Err(internal("ゴミ箱の項目の ID の形が違います"));
     }
     let dir = bin.join(id);
-    let text = fs::read(dir.join(RECORD)).map_err(|e| failure(&dir, e))?;
-    let entry: Entry = serde_json::from_slice(&text).map_err(|e| failure(&dir, e))?;
+    let text = fs::read(dir.join(RECORD)).map_err(|e| {
+        with_cause(&format!("ゴミ箱の項目 {} を読めませんでした。ゴミ箱を開きなおして、項目を選びなおしてください", dir.display()), e)
+    })?;
+    let entry: Entry = serde_json::from_slice(&text).map_err(|e| {
+        with_cause(
+            &format!(
+                "ゴミ箱の項目 {} の記録が壊れています。ゴミ箱の項目の中身を手で戻してください",
+                dir.display()
+            ),
+            e,
+        )
+    })?;
     if entry.kind != "asset" || entry.id != id {
-        return Err(failure(&dir, "共有アセットの項目ではありません"));
+        return Err(format!(
+            "ゴミ箱の項目 {} は共有アセットの項目ではありません。ゴミ箱を開きなおして、項目を選びなおしてください",
+            dir.display()
+        ));
     }
     Ok((dir, entry))
 }
 
 pub(super) fn restore_with(roots: &Roots, bin: &Path, id: &str, io: &Io) -> Result<Entry> {
-    let _guard = MOVING.lock().map_err(|e| e.to_string())?;
+    let _guard = locked(&MOVING)?;
     let (dir, entry) = read_entry(bin, id)?;
     let origin = &entry.asset;
     if roots.shared.as_deref() != Some(origin.library.as_path()) {
@@ -387,9 +420,9 @@ pub(super) fn restore_with(roots: &Roots, bin: &Path, id: &str, io: &Io) -> Resu
         ));
     }
     if !normal(&origin.relative) {
-        return Err(failure(
-            &origin.relative,
-            "元の場所が共有ライブラリの外です",
+        return Err(format!(
+            "{} の元の場所が共有ライブラリの外のため、戻せません。ゴミ箱の項目の中身を手で戻してください",
+            origin.relative.display()
         ));
     }
     no_links(&origin.library, &origin.relative)?;
@@ -402,23 +435,35 @@ pub(super) fn restore_with(roots: &Roots, bin: &Path, id: &str, io: &Io) -> Resu
                 origin.relative.display()
             ))
         }
-        Err(error) => return Err(failure(&dest, error)),
+        Err(error) => {
+            return Err(with_cause(&format!("{} の元の場所を確かめられませんでした。共有ライブラリのフォルダを読む権限を確かめてから、もう一度戻してください", origin.relative.display()), error))
+        }
     }
     let leaf = origin
         .relative
         .file_name()
-        .ok_or_else(|| failure(&origin.relative, "名前を読み取れません"))?;
+        .ok_or_else(|| nameless(&origin.relative))?;
     let payload = dir.join(leaf);
-    fs::symlink_metadata(&payload).map_err(|e| failure(&payload, e))?;
-    let parent = dest
-        .parent()
-        .ok_or_else(|| failure(&dest, "元のフォルダがありません"))?;
-    fs::create_dir_all(parent).map_err(|e| failure(parent, e))?;
-    let fail = |error: io::Error| {
-        format!(
-            "{} を戻せませんでした。アセットはゴミ箱に残っています: {error}",
-            origin.relative.display()
+    fs::symlink_metadata(&payload).map_err(|e| {
+        with_cause(
+            &format!(
+                "ゴミ箱の {} がありません。ゴミ箱を開きなおして、項目を選びなおしてください",
+                payload.display()
+            ),
+            e,
         )
+    })?;
+    let parent = dest.parent().ok_or_else(|| {
+        internal(&format!(
+            "元の場所 {} に親のフォルダがありません",
+            dest.display()
+        ))
+    })?;
+    fs::create_dir_all(parent).map_err(|e| {
+        with_cause(&format!("{} を作れませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度戻してください", parent.display()), e)
+    })?;
+    let fail = |error: io::Error| {
+        with_cause(&format!("{} を戻せませんでした。アセットはゴミ箱に残っています。書く権限と空き容量を確かめてから、もう一度戻してください", origin.relative.display()), error)
     };
     match (io.rename)(&payload, &dest) {
         Ok(()) => (),

@@ -12,21 +12,32 @@ const projectTextPath = (root: string, uri: string) => {
   return path;
 };
 
-export const lspLocations = (root: string, response: unknown): SymbolLocation[] => {
-  const found = new Map<string, SymbolLocation>();
+const validPoint = (p: Position | undefined): p is Position =>
+  !!p && Number.isInteger(p.line) && Number.isInteger(p.character) && p.line >= 0 && p.character >= 0;
+
+/**
+ * The places of a Location or LocationLink reply in the project's text files, once each, with the
+ * range of the name (`targetSelectionRange`, or `range`); a range without a valid end ends at its start.
+ */
+export const lspTargets = (root: string, response: unknown): { path: string; range: Range }[] => {
+  const found = new Map<string, { path: string; range: Range }>();
   for (const item of Array.isArray(response) ? response : [response]) {
     if (!item || typeof item !== "object") continue;
     const uri = item.targetUri ?? item.uri;
-    const position = (item.targetSelectionRange ?? item.range)?.start as Position | undefined;
-    if (typeof uri !== "string" || !position || !Number.isInteger(position.line) || !Number.isInteger(position.character)
-      || position.line < 0 || position.character < 0) continue;
+    const range = (item.targetSelectionRange ?? item.range) as Partial<Range> | undefined;
+    const start = range?.start;
+    if (typeof uri !== "string" || !validPoint(start)) continue;
     try {
       const path = projectTextPath(root, uri);
-      found.set(JSON.stringify([path, position.line, position.character]), { path, position });
+      const key = JSON.stringify([path, start.line, start.character]);
+      if (!found.has(key)) found.set(key, { path, range: { start, end: validPoint(range?.end) ? range.end : start } });
     } catch { continue; }
   }
   return [...found.values()];
 };
+
+export const lspLocations = (root: string, response: unknown): SymbolLocation[] =>
+  lspTargets(root, response).map(({ path, range }) => ({ path, position: range.start }));
 
 export const preparedRenameName = (text: string, response: unknown): string | undefined => {
   if (!response || typeof response !== "object") return;

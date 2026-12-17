@@ -9,7 +9,7 @@ type LayoutTable = {status: "missing" | "unreadable" | "present"; complete: bool
 export type InspectFace = {axes: InspectAxis[]; gsub: LayoutTable | null; gpos: LayoutTable | null};
 export type FeatureChoice = "default" | "on" | "off";
 
-const unreadable = () => new Error("ktav の結果を読めません");
+const unreadable = () => new Error("ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください");
 const record = (value: unknown): Record<string, unknown> => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw unreadable();
   return value as Record<string, unknown>;

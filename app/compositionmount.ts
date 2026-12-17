@@ -6,6 +6,7 @@
 // without a notice, since nothing the writer wrote is wrong. The Canvas
 // editor takes the same values through watchComposition (docs/adr/0229).
 import { api } from "./api.ts";
+import { withCause } from "./messages.ts";
 import type { Ctx } from "./ctx.ts";
 import { initialComposition, openProjects, parseKinsoku, resolveComposition, sheetComposition, targetOf, type Composition } from "./composition.ts";
 import { allDocs, type Doc } from "./store.ts";
@@ -16,7 +17,7 @@ const watchers = new Set<{ project: string; apply: (c: Composition) => void }>()
 const read = async (ctx: Ctx, project: string): Promise<Composition> => {
   const out = await api.tool("golem", project, ["kinsoku", project]).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
   const r = parseKinsoku(out);
-  if ("error" in r && out.code === 1) ctx.notify({ message: `禁則とぶら下げの設定を読めませんでした：${r.error}`, level: "error", key: `kinsoku:${project}` });
+  if ("error" in r && out.code === 1) ctx.notify({ message: withCause("禁則とぶら下げの設定を読めませんでした。プロジェクトの style.toml の禁則とぶら下げの設定を確かめてください", r.error), level: "error", key: `kinsoku:${project}` });
   const c = resolveComposition(last.get(project), r);
   last.set(project, c);
   return c;

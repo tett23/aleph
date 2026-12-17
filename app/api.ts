@@ -35,6 +35,8 @@ export type PluginOpenApp = { plugin: string; extension: string; app: string };
 export type TreeMoveInventory = { entries: Entry[]; projects: string[] };
 export type TreeMoveDiskPlan = {
   workspace: string; from: string; to: string;
+  /** A rename in the same folder (docs/adr/0071) rather than a move into another folder. */
+  rename?: boolean;
   documents: { path: string; text: string }[];
   directories: { path: string; entries: { path: string; kind: "file" | "directory" | "symlink" }[] }[];
   writes: { path: string; before: string | null; after: string }[];
@@ -49,6 +51,15 @@ export type MergeChunk = { t: "ok"; lines: string[] } | { t: "conflict"; base: s
 export type MergeChoice = "ours" | "theirs" | "both";
 /** `text`: every conflict taken as ours, the merged text when there is no conflict. */
 export type Merge = { chunks: MergeChunk[]; conflicts: number; text: string };
+/** How paragraphs of a file are separated (Golem's paragraph-separator). */
+export type Separator = "blank-line" | "line";
+/**
+ * A manifest's chapter files in order, the separators their items in `chapters` name, and the
+ * separator of every other file (`[source]`, else blank-line) (docs/adr/0004, docs/adr/0116).
+ */
+export type ManifestSettings = { chapters: string[]; separators: { file: string; separator: Separator }[]; fallback: Separator };
+/** A chapter taken out of `chapters` for the trash: its place (`[k]`, or `[k, j]` in a nested array) and its text (docs/adr/0033). */
+export type RemovedChapter = { index: number[]; text: string };
 
 export type Hit = { path: string; line: number; column: number; text: string; start: number; end: number };
 export type Found = { hits: Hit[]; truncated: boolean };
@@ -112,6 +123,13 @@ export const api = {
   mergeThreeWay: (base: string, ours: string, theirs: string) => invoke<Merge>("merge_three_way", { base, ours, theirs }),
   /** The text with each conflict settled by its choice (ours when none is given). */
   resolveMerge: (chunks: MergeChunk[], choices: MergeChoice[]) => invoke<string>("resolve_merge", { chunks, choices }),
+  /** The chapters of a manifest's text and the paragraph separators it gives, by Rust (docs/adr/0116). */
+  manifestSettings: (manifest: string) => invoke<ManifestSettings>("manifest_settings", { manifest }),
+  /** The manifest with the chapters `rels` taken out (nested arrays too), and what was taken (docs/adr/0033). */
+  removeManifestChapters: (manifest: string, rels: string[]) => invoke<{ src: string; removed: RemovedChapter[] }>("remove_manifest_chapters", { manifest, rels }),
+  /** The manifest with removed chapters put back at their places; `moved`: every quoted path starting with `from` starts with `to`. */
+  restoreManifestChapters: (manifest: string, removed: RemovedChapter[], moved?: { from: string; to: string }) =>
+    invoke<string>("restore_manifest_chapters", { manifest, removed, moved: moved ?? null }),
   planMarkdownConversion: (source: string, project: string | null) => invoke<{ destination: string; overwrite: boolean; revision: string }>("plan_markdown_conversion", { source, project }),
   finishMarkdownConversion: (source: string, project: string | null, revision: string, overwrite: boolean, text: string | null) =>
     invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>("finish_markdown_conversion", { source, project, revision, overwrite, text }),
@@ -130,6 +148,10 @@ export const api = {
   paniniDeps: (text: string, kind: string, from: number, to: number) => invoke<DepsFound | null>("panini_deps", { text, kind, from, to }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
+  /** The soft proof (docs/adr/0243): shem.wasm, a CMYK profile the writer picks (empty when stopped), saving a PNG. */
+  proofWasm: () => invoke<ArrayBuffer>("proof_wasm"),
+  proofPickProfile: () => invoke<ArrayBuffer>("proof_pick_profile"),
+  proofSavePng: (bytes: Uint8Array, name: string) => invoke<string | null>("proof_save_png", bytes, { headers: { name: encodeURIComponent(name) } }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),
   exists: (path: string) => invoke<boolean>("exists", { path }),
   initializeWorkspaceProject: (root: string) => invoke<void>("initialize_workspace_project", { root }),
@@ -139,6 +161,8 @@ export const api = {
   treeMoveRead: (workspace: string, path: string) => invoke<string | null>("tree_move_read", { workspace, path }),
   treeMoveApply: (plan: TreeMoveDiskPlan) => invoke<TreeMoveOutcome>("tree_move_apply", { plan }),
   treeMoveWrite: (plan: TreeMoveWritePlan) => invoke<TreeMoveOutcome>("tree_move_write", { plan }),
+  /** Puts back a move or rename that a terminated process left unfinished; true when one was put back (docs/adr/0265). */
+  treeMoveRecover: (workspace: string) => invoke<boolean>("tree_move_recover", { workspace }),
   copyFile: (from: string, to: string, newIn?: string) => invoke<void>("copy_file", { from, to, newIn }),
   /** Copies what was dropped on the tree into `target` (docs/adr/0078); progress comes as `aleph:copy-progress` with `id`. */
   copyDropped: (id: number, target: string, paths: string[]) => invoke<Outcome[]>("copy_dropped", { id, target, paths }),
@@ -158,6 +182,8 @@ export const api = {
   webviewHeartbeat: () => invoke<void>("webview_heartbeat"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
+  /** golem with a text on its standard input: the style panel's unsaved files (docs/adr/0254). */
+  toolInput: (cwd: string, args: string[], input: string) => invoke<Out>("tool_input", { cwd, args, input }),
   reviewOutputFonts: (cwd: string, args: string[], includeEditions = false) =>
     invoke<OutputFontReview[]>("review_output_fonts", { cwd, args, includeEditions }),
   rememberOutputFonts: (cwd: string, args: string[], selections: OutputFontChoice[]) =>

@@ -21,6 +21,7 @@ dependencies = [
 name = "aleph"
 version = "1.0.0-rc7"
 dependencies = [
+ "block2",
  "git2",
  "ignore",
  "libc",

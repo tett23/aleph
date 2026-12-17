@@ -180,7 +180,7 @@ fn prepare(
 }
 
 fn write(roots: &[PathBuf], plan: WritePlan) -> Result<()> {
-    let result = tree_move::apply_writes(&plan, roots)?;
+    let result = tree_move::apply_writes(&plan, roots, None)?;
     match result.error {
         None => Ok(()),
         Some(error) if result.remaining_writes.is_empty() => Err(error),

@@ -1,7 +1,7 @@
 //! Process-local approval of plugin permissions (ADR 0120). Only this module
 //! judges permission IDs (docs/adr/0222), `file.open-external` included
 //! (docs/adr/0119).
-use crate::{guard, sha256, window_guard, R};
+use crate::{guard, messages, sha256, window_guard, R};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -9,11 +9,11 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::async_runtime::{channel, Receiver, Sender};
 use tauri::{AppHandle, Emitter, Manager, Webview};
 
+// ADR 0189: not an error text
 const SHEET_READ: &str = "シートの本文やパスを読む";
 const CHANGED: &str = "plugin-approval-changed";
-const INACTIVE: &str = "プラグインの通信路は無効です";
-const DENIED: &str = "この通信路には操作の許可がありません";
-const STALE: &str = "選んだファイルが動いたか名前が変わったため、別のアプリで開きません";
+const INACTIVE: &str =
+    "プラグインの通信路が閉じています。設定の「Aleph プラグイン」で「読みなおす」を押してください";
 /// The references a channel keeps at most; the oldest is dropped first.
 const TARGETS: usize = 32;
 
@@ -82,6 +82,19 @@ impl Permission {
     }
 }
 
+/// A plugin the library asked to turn on or off that is not in the plugins folder.
+pub fn not_installed(name: &str) -> String {
+    format!("{name} は入っていないプラグインです。ライブラリを開きなおして、プラグインの一覧を確かめてください")
+}
+
+/// The plugins folder in the settings folder could not be made.
+pub fn folder_failed(cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "プラグインのフォルダを作れませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度操作してください",
+        cause,
+    )
+}
+
 /// `<target>.<operation>`: each part starts with a lowercase ASCII letter and
 /// uses lowercase ASCII letters, digits and hyphens.
 pub fn well_formed(id: &str) -> bool {
@@ -100,14 +113,24 @@ pub fn requested(id: &str) -> R<Permission> {
         .iter()
         .copied()
         .find(|p| well_formed(id) && !RETIRED.contains(&id) && p.id() == id)
-        .ok_or_else(|| format!("知らない権限 ID です：「{id}」"))
+        .ok_or_else(|| {
+            format!("知らない権限 ID です：「{id}」。プラグインの作者に、仕様書の権限 ID の一覧にある ID を使うよう知らせてください")
+        })
 }
 
 fn denied(permission: Permission, target: &Path) -> String {
     format!(
-        "{DENIED}（権限 ID：{}、対象：{}）",
+        "この通信路には操作の許可がありません。拒否した権限は、ライブラリの「Aleph プラグイン」で取り消してから、もう一度操作してください（権限 ID：{}、対象：{}）",
         permission.id(),
         target.display()
+    )
+}
+
+/// The chosen file moved or was renamed since the writer chose it.
+fn stale(path: &Path) -> String {
+    format!(
+        "選んだファイルが動いたか名前が変わったため、別のアプリで開けません。ファイルツリーでファイルを選びなおしてから、右クリックのメニューでもう一度開いてください（対象：{}）",
+        path.display()
     )
 }
 
@@ -148,9 +171,10 @@ struct Binding {
 /// the same name is not the same.
 fn file_id(path: &Path) -> R<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::symlink_metadata(path).map_err(crate::err)?;
+    let meta =
+        std::fs::symlink_metadata(path).map_err(|e| messages::with_cause(&stale(path), e))?;
     if !meta.is_file() {
-        return Err(format!("{STALE}（対象：{}）", path.display()));
+        return Err(stale(path));
     }
     Ok((meta.dev(), meta.ino()))
 }
@@ -184,7 +208,7 @@ pub fn app_for<'a>(apps: &'a [OpenApp], plugin: &str, path: &Path) -> R<&'a Path
         .and_then(open_extension)
         .ok_or_else(|| {
             format!(
-                "拡張子の無いファイルは別のアプリで開けません（対象：{}）",
+                "拡張子の無いファイルは別のアプリで開けません。拡張子の付いたファイルを選んでください（対象：{}）",
                 path.display()
             )
         })?;
@@ -192,7 +216,7 @@ pub fn app_for<'a>(apps: &'a [OpenApp], plugin: &str, path: &Path) -> R<&'a Path
         .find(|a| a.plugin == plugin && a.extension == extension)
         .map(|a| a.app.as_path())
         .ok_or_else(|| {
-            format!("プラグイン {plugin} の {extension} を開くアプリを、設定の「Aleph プラグイン」で選んでください")
+            format!("プラグイン {plugin} の {extension} を開くアプリが決まっていません。設定の「Aleph プラグイン」の「アプリを選ぶ…」で選んでください")
         })
 }
 
@@ -314,7 +338,9 @@ impl Session {
 
     pub(super) fn reply(&mut self, id: &str, allowed: bool, scope_valid: bool) -> R<()> {
         if self.pending.front().is_none_or(|p| p.id != id) {
-            return Err("この承認要求は終了しています".into());
+            return Err(
+                "この承認の要求はもう終わっています。承認が要るときは、プラグインの操作をもう一度してください".into(),
+            );
         }
         let pending = self.pending.pop_front().expect("checked queue head");
         if scope_valid {
@@ -395,7 +421,7 @@ impl Session {
             .ok_or_else(|| denied(Permission::FileOpenExternal, Path::new(reference)))?;
         let (_, target) = binding.targets.remove(at).expect("found above");
         if file_id(&target.path).ok() != Some(target.file) {
-            return Err(format!("{STALE}（対象：{}）", target.path.display()));
+            return Err(stale(&target.path));
         }
         Ok((binding.plugin.name.clone(), target.path))
     }
@@ -443,7 +469,9 @@ pub struct Registry(Mutex<Session>);
 
 impl Registry {
     fn lock(&self) -> R<MutexGuard<'_, Session>> {
-        self.0.lock().map_err(|_| INACTIVE.into())
+        self.0
+            .lock()
+            .map_err(|_| messages::internal("プラグインの承認の状態を読めません"))
     }
 }
 
@@ -453,28 +481,47 @@ fn refresh(app: &AppHandle) {
 }
 
 fn sheet(app: &AppHandle, path: &Path) -> R<PathBuf> {
-    let path = path.canonicalize().map_err(crate::err)?;
+    let missing = || {
+        format!(
+            "対象のシート {} が見つかりません。ファイルツリーでシートを開きなおしてから、もう一度操作してください",
+            path.display()
+        )
+    };
+    let path = path
+        .canonicalize()
+        .map_err(|e| messages::with_cause(&missing(), e))?;
     crate::reach(app)?.check(&path, guard::Access::Read)?;
     if !path.is_file() {
-        return Err("対象のシートを確認できません".into());
+        return Err(missing());
     }
     Ok(path)
+}
+
+/// The source of the plugin file `name` in the plugins folder `dir`.
+pub fn plugin_source(dir: &Path, name: &str) -> R<String> {
+    let unreadable = |e: std::io::Error| {
+        messages::with_cause(
+            &format!("プラグイン {name} のファイルを読めませんでした。設定の「Aleph プラグイン」で「読みなおす」を押してください"),
+            e,
+        )
+    };
+    let dir = dir.canonicalize().map_err(unreadable)?;
+    let path = guard::plugin_file(&dir, name)?
+        .canonicalize()
+        .map_err(unreadable)?;
+    if !path.starts_with(&dir) || !path.is_file() {
+        return Err(format!(
+            "プラグイン {name} のファイルが、プラグインのフォルダに見つかりません。設定の「Aleph プラグイン」で「読みなおす」を押してください"
+        ));
+    }
+    std::fs::read_to_string(path).map_err(unreadable)
 }
 
 #[tauri::command]
 pub async fn plugin_session_open(app: AppHandle, webview: Webview, name: String) -> R<Opened> {
     window_guard::host(&webview)?;
     crate::blocking(move || {
-        let dir = crate::plugins_path(&app)?
-            .canonicalize()
-            .map_err(crate::err)?;
-        let path = guard::plugin_file(&dir, &name)?
-            .canonicalize()
-            .map_err(crate::err)?;
-        if !path.starts_with(&dir) || !path.is_file() {
-            return Err("プラグインのファイルを確認できません".into());
-        }
-        let source = std::fs::read_to_string(path).map_err(crate::err)?;
+        let source = plugin_source(&crate::plugins_path(&app)?, &name)?;
         app.state::<Registry>().lock()?.open(&name, &source)
     })
     .await
@@ -606,22 +653,51 @@ fn apps_path(app: &AppHandle) -> R<PathBuf> {
 }
 
 fn read_apps(app: &AppHandle) -> R<Vec<OpenApp>> {
-    match std::fs::read_to_string(apps_path(app)?) {
-        Ok(text) => serde_json::from_str(&text).map_err(crate::err),
+    let path = apps_path(app)?;
+    let broken = |e: &dyn std::fmt::Display| {
+        messages::with_cause(
+            &format!(
+                "プラグインのアプリの設定 {} を読めませんでした。このファイルを消してから、設定の「Aleph プラグイン」の「アプリを選ぶ…」で選びなおしてください",
+                path.display()
+            ),
+            e,
+        )
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| broken(&e)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(crate::err(e)),
+        Err(e) => Err(broken(&e)),
     }
 }
 
 fn write_apps(app: &AppHandle, apps: &[OpenApp]) -> R<()> {
-    let text = serde_json::to_string_pretty(apps).map_err(crate::err)?;
-    std::fs::write(apps_path(app)?, text).map_err(crate::err)
+    let path = apps_path(app)?;
+    let text = serde_json::to_string_pretty(apps).map_err(|e| {
+        messages::internal_with_cause("プラグインのアプリの設定を JSON にできません", e)
+    })?;
+    std::fs::write(&path, text).map_err(|e| {
+        messages::with_cause(
+            &format!(
+                "プラグインのアプリの設定 {} に書けませんでした。書く権限と空き容量を確かめてから、もう一度選んでください",
+                path.display()
+            ),
+            e,
+        )
+    })
+}
+
+/// An extension of a setting. The webview passes only extensions that
+/// plugins registered, so a malformed one is Aleph's own inconsistency.
+pub fn extension_setting(extension: &str) -> R<String> {
+    open_extension(extension).ok_or_else(|| {
+        messages::internal(&format!("拡張子の形が正しくありません：「{extension}」"))
+    })
 }
 
 /// The plugin name and extension of a setting, checked before they are kept.
 fn setting(app: &AppHandle, plugin: &str, extension: &str) -> R<String> {
     guard::plugin_file(&crate::plugins_path(app)?, plugin)?;
-    open_extension(extension).ok_or_else(|| format!("拡張子の形が不正です：「{extension}」"))
+    extension_setting(extension)
 }
 
 #[tauri::command]
@@ -654,22 +730,25 @@ pub async fn plugin_open_external(
         let opener = app_for(&apps, &plugin, &path)?;
         if !opener.is_dir() {
             return Err(format!(
-                "設定したアプリが見つかりません：{}",
+                "設定したアプリ {} が見つかりません。設定の「Aleph プラグイン」の「アプリを選ぶ…」で選びなおしてください",
                 opener.display()
             ));
         }
+        let failed = || {
+            format!(
+                "{} を {} で開けませんでした。そのアプリが動くかを確かめてから、もう一度開いてください",
+                path.display(),
+                opener.display()
+            )
+        };
         let status = std::process::Command::new("/usr/bin/open")
             .arg("-a")
             .arg(opener)
             .arg(&path)
             .status()
-            .map_err(crate::err)?;
+            .map_err(|e| messages::with_cause(&failed(), e))?;
         if !status.success() {
-            return Err(format!(
-                "{} で開けませんでした：{}",
-                opener.display(),
-                path.display()
-            ));
+            return Err(failed());
         }
         Ok(())
     })
@@ -697,20 +776,27 @@ pub async fn plugin_open_app_choose(
     let picked = app
         .dialog()
         .file()
+        // ADR 0189: not an error text
         .set_title(format!("{extension} を開くアプリ（{plugin}）"))
         .set_directory("/Applications")
+        // ADR 0189: not an error text
         .add_filter("アプリケーション", &["app"])
         .blocking_pick_file()
         .and_then(|f| f.into_path().ok());
     let Some(chosen) = picked else {
         return Ok(None);
     };
-    let chosen = chosen.canonicalize().map_err(crate::err)?;
-    if chosen.extension().and_then(|e| e.to_str()) != Some("app") || !chosen.is_dir() {
-        return Err(format!(
-            "アプリケーション（.app）を選んでください：{}",
+    let not_an_app = |chosen: &Path| {
+        format!(
+            "{} はアプリケーションではありません。「アプリを選ぶ…」で、名前が .app で終わるアプリケーションを選んでください",
             chosen.display()
-        ));
+        )
+    };
+    let chosen = chosen
+        .canonicalize()
+        .map_err(|e| messages::with_cause(&not_an_app(&chosen), e))?;
+    if chosen.extension().and_then(|e| e.to_str()) != Some("app") || !chosen.is_dir() {
+        return Err(not_an_app(&chosen));
     }
     let set = OpenApp {
         plugin,

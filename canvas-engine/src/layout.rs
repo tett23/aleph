@@ -48,6 +48,24 @@ impl Options {
     }
 }
 
+/// The widths set by position in place of the measured ones: the styled advances, and the gaps
+/// (docs/adr/0277), a width before a position's character that is no character of the text.
+#[derive(Clone, Copy)]
+pub(crate) struct Spacing<'a> {
+    pub(crate) advances: &'a HashMap<usize, f32>,
+    pub(crate) gaps: &'a HashMap<usize, f32>,
+}
+
+impl Spacing<'_> {
+    fn gap(&self, offset: usize) -> f32 {
+        self.gaps
+            .get(&offset)
+            .copied()
+            .filter(|width| width.is_finite() && *width > 0.0)
+            .unwrap_or(0.0)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Unit<'a> {
     text: &'a str,
@@ -55,6 +73,8 @@ struct Unit<'a> {
     start: usize,
     advance: f32,
     sideways: bool,
+    /// The gap before the character (docs/adr/0277).
+    gap: f32,
 }
 
 #[derive(Clone, Serialize)]
@@ -71,6 +91,17 @@ pub(crate) struct Line {
     pub(crate) stops: Vec<(f32, usize)>,
     glyphs: Vec<Glyph>,
     block: f32,
+    /// The gaps on the line, by the position they stand before, after the stop of that position (docs/adr/0277).
+    gaps: Vec<(usize, f32)>,
+}
+
+impl Line {
+    fn gap(&self, offset: usize) -> f32 {
+        self.gaps
+            .iter()
+            .find(|gap| gap.0 == offset)
+            .map_or(0.0, |gap| gap.1)
+    }
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -172,14 +203,19 @@ pub(crate) struct Layout {
 impl Layout {
     #[cfg(test)]
     pub(crate) fn new(text: &str, options: Options, widths: &HashMap<String, f32>) -> Self {
-        Self::with_advances(text, options, widths, (&HashMap::new(), 0))
+        let none = HashMap::new();
+        let spacing = Spacing {
+            advances: &none,
+            gaps: &none,
+        };
+        Self::with_advances(text, options, widths, (spacing, 0))
     }
 
     pub(crate) fn with_advances(
         text: &str,
         options: Options,
         widths: &HashMap<String, f32>,
-        (advances, origin): (&HashMap<usize, f32>, usize),
+        (spacing, origin): (Spacing<'_>, usize),
     ) -> Self {
         let mut layout = Self {
             text: text.to_owned(),
@@ -194,11 +230,12 @@ impl Layout {
         for (byte, grapheme) in text.grapheme_indices(true) {
             layout.boundaries.push((utf16, byte));
             if grapheme.contains(['\r', '\n']) {
-                layout.paragraph(&units, utf16);
+                layout.paragraph(&units, utf16, spacing.gap(origin + utf16));
                 units.clear();
             } else {
                 let sideways = options.vertical && rotate(grapheme);
-                let measured = advances
+                let measured = spacing
+                    .advances
                     .get(&(origin + utf16))
                     .or_else(|| widths.get(grapheme))
                     .copied()
@@ -216,18 +253,20 @@ impl Layout {
                     start: utf16,
                     advance,
                     sideways,
+                    gap: spacing.gap(origin + utf16),
                 });
             }
             utf16 += grapheme.encode_utf16().count();
         }
         layout.boundaries.push((utf16, text.len()));
-        layout.paragraph(&units, utf16);
+        layout.paragraph(&units, utf16, spacing.gap(origin + utf16));
         layout
     }
 
-    fn paragraph(&mut self, units: &[Unit<'_>], end: usize) {
+    /// Lays out a paragraph; `trailing` is the gap at its end, after its last character (docs/adr/0277).
+    fn paragraph(&mut self, units: &[Unit<'_>], end: usize, trailing: f32) {
         if units.is_empty() {
-            self.add_line(&[], end);
+            self.add_line(&[], end, trailing);
             return;
         }
         let mut remaining = units;
@@ -236,7 +275,7 @@ impl Layout {
             let mut count = remaining
                 .iter()
                 .take_while(|unit| {
-                    advance += unit.advance;
+                    advance += unit.gap + unit.advance;
                     advance <= self.options.inline_limit
                 })
                 .count()
@@ -261,17 +300,28 @@ impl Layout {
                 }
             }
             let boundary = remaining.get(count).map_or(end, |unit| unit.start);
-            self.add_line(&remaining[..count], boundary);
+            let last = count >= remaining.len();
+            self.add_line(
+                &remaining[..count],
+                boundary,
+                if last { trailing } else { 0.0 },
+            );
             remaining = &remaining[count..];
         }
     }
 
-    fn add_line(&mut self, units: &[Unit<'_>], end: usize) {
+    fn add_line(&mut self, units: &[Unit<'_>], end: usize, trailing: f32) {
         let mut advance = 0.0;
         let mut stops = Vec::with_capacity(units.len() + 1);
         let mut glyphs = Vec::with_capacity(units.len());
+        let mut gaps = Vec::new();
         for unit in units {
             stops.push((advance, unit.start));
+            // the caret stops before the gap, never inside it (docs/adr/0277 I7)
+            if unit.gap > 0.0 {
+                gaps.push((unit.start, unit.gap));
+                advance += unit.gap;
+            }
             if unit.text != "\t" {
                 glyphs.push(Glyph {
                     bytes: unit.byte..unit.byte + unit.text.len(),
@@ -284,6 +334,10 @@ impl Layout {
             advance += unit.advance;
         }
         stops.push((advance, end));
+        if trailing > 0.0 {
+            gaps.push((end, trailing));
+            advance += trailing;
+        }
         self.longest = self.longest.max(advance);
         let block = self.block;
         self.block += self.options.line_step;
@@ -291,6 +345,7 @@ impl Layout {
             stops,
             glyphs,
             block,
+            gaps,
         });
     }
 
@@ -379,12 +434,19 @@ impl Layout {
             .get(next_line)
             .filter(|next| (next.block - block).abs() < (previous_line.block - block).abs())
             .unwrap_or(previous_line);
-        let index = line.stops.partition_point(|(at, _)| *at < inline);
-        let previous = line.stops[index.saturating_sub(1)];
+        // A stop with a gap after it spans the gap: a point in the gap is that stop's (docs/adr/0277 I7).
+        let distance = |&(at, offset): &(f32, usize)| {
+            let end = at + line.gap(offset);
+            if inline < at {
+                at - inline
+            } else {
+                (inline - end).max(0.0)
+            }
+        };
         line.stops
-            .get(index)
-            .filter(|next| (next.0 - inline).abs() < (previous.0 - inline).abs())
-            .map_or(previous.1, |point| point.1)
+            .iter()
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+            .map_or(0, |stop| stop.1)
     }
 
     fn block_range(&self, x: f32, y: f32, w: f32, h: f32) -> Range<usize> {

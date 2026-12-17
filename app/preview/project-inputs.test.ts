@@ -105,9 +105,9 @@ test("ADR 0113 I3, I4: promote a pending external update and coalesce saved inpu
 });
 
 test("ADR 0113 I5: chapter order, orientation, and width use the current manifest and style", () => {
-  const manifest = 'chapters = ["b.gm", "a.gm"]';
+  // the chapters as Rust reads them from the manifest (src-tauri/src/project_settings)
   const style = '[page]\nsize = "A4"\nwriting-mode = "vertical"';
-  const inputs = pdfPreviewInput(project, manifest, style);
+  const inputs = pdfPreviewInput(project, ["b.gm", "a.gm"], style);
   assert.deepEqual(inputs.paths, [project + "/b.gm", project + "/a.gm"]);
   assert.equal(inputs.vertical, true);
   assert.equal(inputs.inches, 210 / 25.4);

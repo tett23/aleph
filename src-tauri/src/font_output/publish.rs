@@ -1,6 +1,6 @@
 //! Publish a verified output batch with one directory rename.
-use super::{failure, io, local_path, Result};
-use crate::project_init::relative;
+use super::{local_path, Result};
+use crate::{messages, project_init::relative};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -12,8 +12,43 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) struct Lock(File);
 
+/// The project folder that could not be locked: Aleph's text, then the OS's (docs/adr/0189).
+fn unlocked(cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "プロジェクトのフォルダをロックできませんでした。もう一度操作してください",
+        cause,
+    )
+}
+
+/// An output that could not be copied or put in place.
+fn unplaced(path: &Path, cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        &format!(
+            "成果物 {} を build フォルダに置けませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
+            path.display()
+        ),
+        cause,
+    )
+}
+
+/// The staged outputs that could not be read.
+fn unstaged(cause: impl std::fmt::Display) -> String {
+    messages::with_cause(
+        "Golem の成果物を一時フォルダから読めませんでした。もう一度ビルドしてください",
+        cause,
+    )
+}
+
+/// An output Golem named that does not match the checked plan.
+fn unplanned(path: &Path) -> String {
+    format!(
+        "Golem の成果物 {} が、確かめた出力の形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+        path.display()
+    )
+}
+
 pub(super) fn lock(root: &File) -> Result<Lock> {
-    let root = io(root.try_clone())?;
+    let root = root.try_clone().map_err(unlocked)?;
     loop {
         // SAFETY: root owns the descriptor.
         if unsafe { libc::flock(root.as_raw_fd(), libc::LOCK_EX) } == 0 {
@@ -21,7 +56,7 @@ pub(super) fn lock(root: &File) -> Result<Lock> {
         }
         let error = std_io::Error::last_os_error();
         if error.kind() != std_io::ErrorKind::Interrupted {
-            return Err(error.to_string());
+            return Err(unlocked(error));
         }
     }
 }
@@ -67,7 +102,7 @@ fn copy_entry_with(
     path: &Path,
     regular: &mut impl FnMut(&Path) -> Result<()>,
 ) -> Result<()> {
-    let err = |error| failure(path, error);
+    let err = |error| unplaced(path, error);
     match relative::entry_kind(from, name).map_err(err)? {
         libc::S_IFDIR => {
             let source = relative::open_dir(from, name).map_err(err)?;
@@ -81,12 +116,17 @@ fn copy_entry_with(
             regular(path)?;
             let mut source = relative::open_entry(from, name).map_err(err)?;
             if !source.metadata().map_err(err)?.is_file() {
-                return Err(failure(path, "通常のファイルではありません"));
+                return Err(unplaced(path, "通常のファイルではありません"));
             }
             let mut target = relative::new_file(to, name, 0o644).map_err(err)?;
             std_io::copy(&mut source, &mut target).map_err(err)?;
         }
-        _ => return Err(failure(path, "出力先に通常でない項目があります")),
+        _ => {
+            return Err(format!(
+                "{} は通常のファイルでもフォルダでもないため、build フォルダに置けません。この項目を消してから、もう一度ビルドしてください",
+                path.display()
+            ))
+        }
     }
     Ok(())
 }
@@ -101,40 +141,58 @@ pub(super) fn outputs(
 ) -> Result<()> {
     let mut expected = BTreeSet::new();
     for path in files {
-        local_path(path)?;
         let Ok(relative) = path.strip_prefix("build") else {
-            return Err(failure(path, "ビルドの成果物ではありません"));
+            return Err(unplanned(path));
         };
+        if local_path(path).is_err() {
+            return Err(unplanned(path));
+        }
         let mut components = relative.iter();
         let target = components.next().and_then(OsStr::to_str);
         if !target.is_some_and(|target| targets.contains(target))
             || components.next().is_none()
             || !expected.insert(path.clone())
         {
-            return Err(failure(path, "検査した出力先と一致しません"));
+            return Err(unplanned(path));
         }
     }
     let build = OsStr::new("build");
-    let staged = io(relative::directory(stage))?;
-    let from = optional_directory(&staged, build).map_err(|error| failure(stage, error))?;
+    let staged = relative::directory(stage).map_err(unstaged)?;
+    let from = optional_directory(&staged, build).map_err(unstaged)?;
     let Some(from) = from else {
         return if expected.is_empty() {
             recheck()
         } else {
-            Err("Golem の成果物が生成されていません".into())
+            Err("Golem が成果物を作りませんでした。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください".into())
         };
     };
 
     let _lock = lock(root)?;
-    let scratch = io(tempfile::Builder::new()
+    let unscratched = |error: std_io::Error| {
+        messages::with_cause(
+            &format!(
+                "プロジェクト {} の中に一時フォルダを作れませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
+                project.display()
+            ),
+            error,
+        )
+    };
+    let scratch = tempfile::Builder::new()
         .prefix(".aleph-output-")
-        .tempdir_in(project))?;
-    let scratch_name = local_path(Path::new(scratch.path().file_name().unwrap()))?;
-    let combined = io(relative::open_dir(root, scratch_name))?;
-    let previous =
-        optional_directory(root, build).map_err(|error| failure(Path::new(build), error))?;
+        .tempdir_in(project)
+        .map_err(unscratched)?;
+    let scratch_name = local_path(Path::new(scratch.path().file_name().unwrap()))
+        .map_err(|error| messages::internal_with_cause("一時フォルダの名前を扱えません", error))?;
+    let combined = relative::open_dir(root, scratch_name).map_err(unscratched)?;
+    let unread = |error: std_io::Error| {
+        messages::with_cause(
+            "前の成果物の build フォルダを読めませんでした。読む権限を確かめてから、もう一度ビルドしてください",
+            error,
+        )
+    };
+    let previous = optional_directory(root, build).map_err(unread)?;
     if let Some(previous) = &previous {
-        for entry in io(names(previous))? {
+        for entry in names(previous).map_err(unread)? {
             if !entry.to_str().is_some_and(|name| targets.contains(name)) {
                 copy_entry(
                     previous,
@@ -147,47 +205,66 @@ pub(super) fn outputs(
         }
     }
 
-    for entry in io(names(&from))? {
+    for entry in names(&from).map_err(unstaged)? {
         let path = Path::new(build).join(&entry);
         if !entry.to_str().is_some_and(|name| targets.contains(name)) {
-            return Err(failure(&path, "検査した出力先と一致しません"));
+            return Err(unplanned(&path));
         }
         copy_entry(&from, &combined, &entry, &path, |file| {
             if !expected.remove(file) {
-                return Err(failure(file, "Golem の完了通知にない成果物です"));
+                return Err(format!(
+                    "Golem の成果物 {} が、完了の知らせにありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+                    file.display()
+                ));
             }
             Ok(())
         })?;
     }
     if let Some(missing) = expected.first() {
-        return Err(failure(missing, "Golem の成果物が見つかりません"));
+        return Err(format!(
+            "Golem が完了を知らせた成果物 {} が見つかりません。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください",
+            missing.display()
+        ));
     }
-    if let Some(previous) = &previous {
-        io(combined.set_permissions(io(previous.metadata())?.permissions()))?;
-    } else {
-        io(combined.set_permissions(std::fs::Permissions::from_mode(0o755)))?;
-    }
+    let output = Path::new(build);
+    let permissions = match &previous {
+        Some(previous) => previous.metadata().map_err(unread)?.permissions(),
+        None => std::fs::Permissions::from_mode(0o755),
+    };
+    combined
+        .set_permissions(permissions)
+        .map_err(|error| unplaced(output, error))?;
     recheck()?;
     if previous.is_some() {
-        io(relative::exchange(root, scratch_name, build))
+        relative::exchange(root, scratch_name, build)
     } else {
-        io(relative::rename_new(root, scratch_name, build))
+        relative::rename_new(root, scratch_name, build)
     }
+    .map_err(|error| unplaced(output, error))
 }
 
 pub(super) fn save_choices(root: &File, bytes: &[u8]) -> Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
+    let unsaved = |error: std_io::Error| {
+        messages::with_cause(
+            &format!(
+                "出力フォントの選択を {} に書けませんでした。書く権限と空き容量を確かめてから、もう一度版を選んでください",
+                super::RECORD
+            ),
+            error,
+        )
+    };
     let directory = OsStr::new(".aleph");
     match relative::new_dir(root, directory, 0o700) {
         Ok(()) => (),
         Err(error) if error.kind() == std_io::ErrorKind::AlreadyExists => (),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(unsaved(error)),
     }
-    let directory = io(relative::open_dir(root, directory))?;
+    let directory = relative::open_dir(root, directory).map_err(unsaved)?;
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let name = format!(".font-approvals.{}.{n}.tmp", std::process::id());
     let name = OsStr::new(&name);
-    let mut file = io(relative::new_file(&directory, name, 0o600))?;
+    let mut file = relative::new_file(&directory, name, 0o600).map_err(unsaved)?;
     let written = file
         .write_all(bytes)
         .and_then(|_| file.sync_all())
@@ -197,5 +274,5 @@ pub(super) fn save_choices(root: &File, bytes: &[u8]) -> Result<()> {
     if written.is_err() {
         let _ = relative::remove(&directory, name, false);
     }
-    io(written)
+    written.map_err(unsaved)
 }

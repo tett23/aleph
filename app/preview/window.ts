@@ -9,7 +9,7 @@ import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "
 import { autoDpi } from "./pages.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { layoutBookPages, loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
-import { createPreviewFeed, plainFocus, previewKey, type PreviewTarget } from "./update.ts";
+import { createPreviewFeed, followedPath, previewKey, type PreviewTarget } from "./update.ts";
 import { recheckedHtml } from "./xhtmldom.ts";
 import { joinTabWindow } from "../tab-window.ts";
 import type { PagesNotice, PlainNotice } from "./mount.ts";
@@ -84,7 +84,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
       void updates.request(target, generation, async () => {
         if (problem !== undefined) throw new Error(problem);
         if (typeof markdownHtml === "string") {
-          const path = plainFocus(target);
+          const path = followedPath(target);
           if (path) return prepareMarkdownHtml(body, () => recheckedHtml(markdownHtml, workspace), target.vertical, path);
         }
         // Another window sent the HTML: checked again before it is drawn (docs/adr/0208).

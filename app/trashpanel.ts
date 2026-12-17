@@ -11,7 +11,6 @@ import { closeTab } from "./editor/panes.ts";
 import { esc } from "./esc.ts";
 import { h, icon } from "./icons.ts";
 import { freeName } from "./library.ts";
-import { removeChapters, restoreChapters } from "./manifest.ts";
 import { basename, dirname, rel, underRoot } from "./path.ts";
 import { entryId, expired, parseEntry, removeNotes, restoreNotes, type Entry } from "./trash.ts";
 import { confirmDialog } from "./ui/dom.ts";
@@ -80,7 +79,7 @@ export const moveToTrash = async (ctx: Ctx, path: string): Promise<boolean> => {
     const mf = `${project}/manifest.toml`;
     const src = await api.readText(mf).catch(() => null);
     if (src !== null) {
-      const r = removeChapters(src, files.map((f) => rel(project, f)));
+      const r = await api.removeManifestChapters(src, files.map((f) => rel(project, f)));
       if (r.removed.length) {
         await api.writeText(mf, r.src);
         entry.chapters = { project, removed: r.removed };
@@ -122,12 +121,7 @@ export const restore = async (ctx: Ctx, entry: Entry) => {
       const project = entry.chapters.project;
       const renamed = to === entry.original ? undefined : { from: rel(project, entry.original), to: rel(project, to) };
       // a renamed folder: each chapter under it gets its new path
-      let next = src;
-      for (const r of entry.chapters.removed) {
-        const text = renamed ? r.text.split(`"${renamed.from}`).join(`"${renamed.to}`) : r.text;
-        next = restoreChapters(next, [{ ...r, text }]);
-      }
-      await api.writeText(mf, next);
+      await api.writeText(mf, await api.restoreManifestChapters(src, entry.chapters.removed, renamed));
     }
   }
   if (entry.notes) {

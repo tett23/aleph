@@ -7,6 +7,23 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+/// 「異体字を探す」 with a selection that is not one character.
+pub(crate) fn one_char() -> String {
+    "異体字は一字ずつ探します。本文で一字だけを選んでから、もう一度「異体字を探す」を選んでください"
+        .to_owned()
+}
+
+/// The body font whose character table could not be read; `cause` says why (src-tauri/src/cmap.rs or the OS).
+pub(crate) fn font_unreadable(font: &Path, cause: impl std::fmt::Display) -> String {
+    crate::messages::with_cause(
+        &format!(
+            "本文のフォント {} の文字の表を読めないため、異体字を探せません。プロジェクトの style.toml で本文のフォントを確かめてください",
+            font.display()
+        ),
+        cause,
+    )
+}
+
 /// The variants of one base character in the table.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Entry {
@@ -113,6 +130,18 @@ pub(crate) fn body_ja_font(project: &Path, style: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adr0189_i1_i2_a_selection_of_more_than_one_character_says_to_select_one() {
+        assert_eq!(
+            one_char(),
+            "異体字は一字ずつ探します。本文で一字だけを選んでから、もう一度「異体字を探す」を選んでください"
+        );
+        assert_eq!(
+            font_unreadable(Path::new("/p/fonts/a.otf"), "no cmap"),
+            "本文のフォント /p/fonts/a.otf の文字の表を読めないため、異体字を探せません。プロジェクトの style.toml で本文のフォントを確かめてください（no cmap）"
+        );
+    }
 
     struct Font {
         chars: Vec<u32>,

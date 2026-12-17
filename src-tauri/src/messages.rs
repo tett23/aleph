@@ -25,9 +25,45 @@ pub fn internal_with_cause(what: &str, cause: impl std::fmt::Display) -> String 
     with_cause(&internal(what), cause)
 }
 
+/// A lock another thread left poisoned when it panicked.
+pub fn locked(cause: impl std::fmt::Display) -> String {
+    internal_with_cause("Aleph の内部の状態を読めませんでした", cause)
+}
+
+/// Work on another thread that stopped before it answered.
+pub fn stopped(cause: impl std::fmt::Display) -> String {
+    internal_with_cause("Aleph の裏の処理が、答えを返す前に止まりました", cause)
+}
+
+/// Work that could not be handed to the main thread, which AppKit needs.
+pub fn main_thread(cause: impl std::fmt::Display) -> String {
+    internal_with_cause("メインスレッドに処理を渡せませんでした", cause)
+}
+
+/// A file dialog that answered with an item that is not a path.
+pub fn not_a_path(cause: impl std::fmt::Display) -> String {
+    internal_with_cause(
+        "ファイルを選ぶダイアログが、パスでない項目を返しました",
+        cause,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adr0189_i2_i3_a_lock_or_a_thread_that_stopped_carries_the_url_and_the_lower_text() {
+        for (text, cause) in [
+            (locked("poisoned"), "poisoned"),
+            (stopped("cancelled"), "cancelled"),
+            (main_thread("closed"), "closed"),
+            (not_a_path("file:"), "file:"),
+        ] {
+            assert!(text.contains(INTERNAL_REPORT), "{text}");
+            assert!(text.ends_with(&format!("（{cause}）")), "{text}");
+        }
+    }
 
     #[test]
     fn adr0189_i2_the_lower_text_follows_alephs_in_parentheses() {
