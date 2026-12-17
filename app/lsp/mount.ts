@@ -20,7 +20,7 @@ import { sheetsOf } from "../quickopen.ts";
 import { IMAGE_KINDS, kindOf, projectOf, TEXT_KINDS, workspaceOf } from "../workspace.ts";
 import { chooseSymbolLocation } from "./symbol-locations.ts";
 import { lspLocations, preparedRenameName, renameEdits, symbolMenuItems, type SymbolLocation } from "./symbol-menu-model.ts";
-import { definitionChoice, definitionExcerpt, hoverDefinitions, takesMetaPress } from "./symbol-hover.ts";
+import { definitionChoice, definitionExcerpt, highlightTextLines, hoverDefinitions, takesMetaPress } from "./symbol-hover.ts";
 import { inlayHints, type InlayHint } from "./inlay-hints.ts";
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
 import { passToCanvas, type Exchange } from "./canvas-diagnostics.ts";
@@ -454,13 +454,21 @@ export const symbolHoverAt = async (ctx: Ctx, path: string, text: string, positi
   };
   if (!current()) return null;
   const description = hoverText(result?.contents).trim() || null;
+  const highlightedText = description && kindOf(path) === "emet"
+    ? [...highlightTextLines(description, "emet", 0, 1), ...description.split("\n").slice(1).map((line) => [{ text: line }])]
+    : undefined;
   const rows = hoverDefinitions(state.project, definitions, { path, position });
-  if (!rows.length) return description;
+  if (!rows.length) return highlightedText ? { text: description, highlightedText, definitions: [], excerpt: null } : description;
   // the open editor's text, or the disk's
   const first = rows[0];
   const source = ctx.editors.get(first.path)?.text() ?? await api.readText(first.path).catch(() => null);
   if (!current()) return null;
-  return { text: description, definitions: rows, excerpt: source == null ? null : definitionExcerpt(source, first.line) };
+  return {
+    text: description,
+    ...(highlightedText ? { highlightedText } : {}),
+    definitions: rows,
+    excerpt: source == null ? null : definitionExcerpt(source, first.line, kindOf(first.path)),
+  };
 };
 
 /**

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { definitionChoice, definitionExcerpt, hoverDefinitions, takesMetaPress } from "./symbol-hover.ts";
+import { definitionChoice, definitionExcerpt, highlightTextLines, hoverDefinitions, takesMetaPress } from "./symbol-hover.ts";
 import { createMetaPointer } from "../editor/canvas-trial/meta-pointer.ts";
 import { uriOf } from "./protocol.ts";
 
@@ -71,6 +71,48 @@ test("ADR 0277 I3: the signature and the equation of a declaration, and no line 
   // CRLF ends no line in the excerpt
   assert.deepEqual(definitionExcerpt("a :: Int\r\na = 1\r\n\r\nb", 0), { lines: ["a :: Int", "a = 1"], truncated: false });
   assert.equal(definitionExcerpt("a", 3), null);
+});
+
+test("ADR 0282 I1, I4: emet excerpt highlights tokens, preserves text and escapes nothing here", () => {
+  const source = "pub pairs :: String -> List (String, String)\npairs <x> & y = x\n\nnext = 1";
+  const excerpt = definitionExcerpt(source, 0, "emet");
+  assert.ok(excerpt?.highlightedLines);
+  assert.equal(excerpt.highlightedLines.length, 2);
+  assert.equal(excerpt.highlightedLines[0].map((s) => s.text).join(""), "pub pairs :: String -> List (String, String)");
+  assert.equal(excerpt.highlightedLines[1].map((s) => s.text).join(""), "pairs <x> & y = x");
+  assert.ok(excerpt.highlightedLines[0].some((s) => s.className?.startsWith("t-")));
+});
+
+test("ADR 0282 I2: unknown or txt language keeps plain spans without token classes", () => {
+  const source = "pub pairs :: String -> Int\n";
+  for (const kind of ["txt", "", "unknown"]) {
+    const excerpt = definitionExcerpt(source, 0, kind);
+    assert.deepEqual(excerpt?.highlightedLines, [[{ text: "pub pairs :: String -> Int" }]]);
+  }
+});
+
+test("ADR 0282 I3: state from lines before the definition is carried into the excerpt", () => {
+  const source = "{-\ncomment before\n-}\npub x :: Int\nx = 1";
+  const inComment = "{-\ncomment\npub x :: Int\n-}";
+  const inside = definitionExcerpt(inComment, 2, "emet");
+  assert.ok(inside?.highlightedLines?.[0].every((s) => s.className === "t-comment"));
+  const outside = definitionExcerpt(source, 3, "emet");
+  assert.ok(outside?.highlightedLines?.[0].some((s) => s.className === "t-keyword"));
+});
+
+test("ADR 0282 I4: truncated excerpt highlights only the first 8 lines", () => {
+  const source = Array.from({ length: 9 }, (_, i) => `f${i} :: Int`).join("\n");
+  const excerpt = definitionExcerpt(source, 0, "emet");
+  assert.equal(excerpt?.truncated, true);
+  assert.equal(excerpt?.highlightedLines?.length, 8);
+});
+
+test("ADR 0282 I5: highlightTextLines highlights emet hover signatures without losing characters", () => {
+  const line = "pairs :: String -> List (String, String)";
+  const rows = highlightTextLines(line, "emet");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].map((s) => s.text).join(""), line);
+  assert.ok(rows[0].some((s) => s.className?.startsWith("t-")));
 });
 
 const pairs = "  xs = pairs text -> y  ";
