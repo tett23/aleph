@@ -11,6 +11,7 @@ import {
 } from "./book-layout.ts";
 import type { PreviewPage } from "./book-pdf.ts";
 import type { PaperColorXyz, PaperStock, PaperThicknessSource } from "./paper.ts";
+import { createSelectMenu } from "../ui/select-menu.ts";
 
 export type CoverCandidate = Readonly<{ label: string; path: string }>;
 
@@ -212,12 +213,16 @@ function createPaperInputs(title: string, initial?: PaperStock): PaperInputs {
   const bulk = numberInput("cm³/g", "0", initial?.bulkCm3PerG ? String(initial.bulkCm3PerG) : "");
   bulk.setAttribute("aria-label", `${title} かさ（cm³/g）`);
 
-  const whitePreset = document.createElement("select");
-  whitePreset.setAttribute("aria-label", `${title} 紙白`);
-  whitePreset.add(new Option("紙白: 未指定", "unset"));
-  whitePreset.add(new Option("紙白: クリーム紙", "cream"));
-  whitePreset.add(new Option("紙白: 上質白", "white"));
-  whitePreset.add(new Option("紙白: 明示 XYZ", "custom"));
+  const whitePreset = createSelectMenu({
+    ariaLabel: `${title} 紙白`,
+    value: initial?.colorXyzD50 ? "custom" : "unset",
+    options: [
+      { value: "unset", label: "紙白: 未指定" },
+      { value: "cream", label: "紙白: クリーム紙" },
+      { value: "white", label: "紙白: 上質白" },
+      { value: "custom", label: "紙白: 明示 XYZ" },
+    ],
+  });
 
   const xyzInputs = div({ display: "inline-flex", gap: "3px", alignItems: "center" });
   const xIn = numberInput("X", "0", initial?.colorXyzD50 ? String(initial.colorXyzD50[0]) : "0.92");
@@ -225,11 +230,7 @@ function createPaperInputs(title: string, initial?: PaperStock): PaperInputs {
   const zIn = numberInput("Z", "0", initial?.colorXyzD50 ? String(initial.colorXyzD50[2]) : "0.72");
   xIn.style.width = yIn.style.width = zIn.style.width = "3.6em";
   xyzInputs.append("X", xIn, "Y", yIn, "Z", zIn);
-  xyzInputs.hidden = true;
-  if (initial?.colorXyzD50) {
-    whitePreset.value = "custom";
-    xyzInputs.hidden = false;
-  }
+  xyzInputs.hidden = !initial?.colorXyzD50;
 
   whitePreset.addEventListener("change", () => {
     xyzInputs.hidden = whitePreset.value !== "custom";
@@ -286,22 +287,24 @@ export function mountBookPreview(host: HTMLElement, input: BookPreviewInput) {
   const controls = div({}, "book3d-controls");
   const paperControls = div({}, "book3d-papers");
 
-  const selector = document.createElement("select");
-  selector.setAttribute("aria-label", "視点");
-  for (const [value, text] of [
-    ["closed", "閉じた本"],
-    ["open", "開いた本"],
-    ["cover", "展開表紙"],
-    ["spread", "平面見開き"],
-  ] as const) {
-    selector.add(new Option(text, value));
-  }
+  const selector = createSelectMenu({
+    ariaLabel: "視点",
+    options: [
+      { value: "closed", label: "閉じた本" },
+      { value: "open", label: "開いた本" },
+      { value: "cover", label: "展開表紙" },
+      { value: "spread", label: "平面見開き" },
+    ],
+  });
 
-  const direction = document.createElement("select");
-  direction.setAttribute("aria-label", "綴じ方向");
-  direction.add(new Option("左綴じ", "left"));
-  direction.add(new Option("右綴じ", "right"));
-  direction.value = binding;
+  const direction = createSelectMenu({
+    ariaLabel: "綴じ方向",
+    value: binding,
+    options: [
+      { value: "left", label: "左綴じ" },
+      { value: "right", label: "右綴じ" },
+    ],
+  });
 
   const yaw = range(-180, 180, binding === "left" ? -35 : 35);
   const angle = range(0, 180, input.openingDegrees ?? 110);
@@ -316,12 +319,13 @@ export function mountBookPreview(host: HTMLElement, input: BookPreviewInput) {
   const rightGutterInput = numberInput("mm", "0", input.gutterMm?.right !== undefined ? String(input.gutterMm.right) : "");
 
   // Cover PDF selector (project candidates + file picker + clear).
-  const coverSelect = document.createElement("select");
-  coverSelect.setAttribute("aria-label", "表紙 PDF");
-  coverSelect.add(new Option("展開表紙: なし", ""));
-  for (const c of input.coverCandidates ?? []) {
-    coverSelect.add(new Option(`プロジェクト: ${c.label}`, c.path));
-  }
+  const coverSelect = createSelectMenu({
+    ariaLabel: "表紙 PDF",
+    options: [
+      { value: "", label: "展開表紙: なし" },
+      ...(input.coverCandidates ?? []).map((c) => ({ value: c.path, label: `プロジェクト: ${c.label}` })),
+    ],
+  });
   const coverFile = document.createElement("input");
   coverFile.type = "file";
   coverFile.accept = ".pdf,application/pdf";

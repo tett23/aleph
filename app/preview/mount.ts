@@ -5,6 +5,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "../api.ts";
 import { rememberShown } from "../docs.ts";
+import { mountSelectMenus } from "../ui/select-menu.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings, type BookSettings } from "./book.ts";
 import { prepareBook3d } from "./book3d-host.ts";
 import { mountEpubReader } from "./epub.ts";
@@ -479,6 +480,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;
+  mountSelectMenus(head);
   const refreshBook = () => ctx.refresh(["previewTab"]);
   head.onclick = (e) => {
     if (modeClick(ctx, e)) return;

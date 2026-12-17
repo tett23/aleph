@@ -8,6 +8,7 @@ import { api, type Found } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { searchEmptyText } from "./empty-states.ts";
 import { esc } from "./esc.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "./ui/select-menu.ts";
 import { icon } from "./icons.ts";
 import { rel } from "./path.ts";
 import { editingWorkspaces, allDocs, focused } from "./store.ts";
@@ -46,7 +47,7 @@ const hitHtml = (h: Found["hits"][number], i: number, after: string | null) => {
     after === null
       ? `${esc(cs.slice(0, h.start).join(""))}<mark>${esc(cs.slice(h.start, h.end).join(""))}</mark>${esc(cs.slice(h.end).join(""))}`
       : afterHtml(h.text, h.start, h.end, after);
-  const pick = after === null ? "" : `<input type="checkbox" data-pick="${i}" ${unchosen.has(i) ? "" : "checked"}>`;
+  const pick = after === null ? "" : `<label class="check-hit"><input type="checkbox" data-pick="${i}" ${unchosen.has(i) ? "" : "checked"}></label>`;
   return `<div class="hit" data-h="${i}">${pick}<span class="ln">${h.line}</span><span class="tx">${line}</span></div>`;
 };
 
@@ -72,7 +73,7 @@ const drawResults = async (box: HTMLElement, ctx: Ctx, found: Found | string | n
     files
       .map(
         (f) =>
-          `<div class="hitfile"><div class="hf">${afters ? `<input type="checkbox" data-pickfile="${esc(f)}" ${found.hits.some((h, i) => h.path === f && unchosen.has(i)) ? "" : "checked"}>` : ""}${icon("file-text", 13)}<span>${esc(label(f))}</span></div>${found.hits
+          `<div class="hitfile"><div class="hf">${afters ? `<label class="check-hit"><input type="checkbox" data-pickfile="${esc(f)}" ${found.hits.some((h, i) => h.path === f && unchosen.has(i)) ? "" : "checked"}></label>` : ""}${icon("file-text", 13)}<span>${esc(label(f))}</span></div>${found.hits
             .map((h, i) => (h.path === f ? hitHtml(h, i, afters ? afters[i] : null) : ""))
             .join("")}</div>`,
       )
@@ -166,21 +167,22 @@ export const mountSearch = (ctx: Ctx) => {
       el.innerHTML = `<div class="search">
         <input class="field wide" data-q placeholder="検索" value="${esc(opts.query)}" spellcheck="false">
         <div class="row">
-          <select class="field" data-scope>${(
-            [
-              ["project", "このプロジェクト"],
-              ["workspace", "このワークスペース"],
-              ["all", "すべてのワークスペース"],
-            ] as const
-          )
-            .map(([k, l]) => `<option value="${k}" ${opts.scope === k ? "selected" : ""}>${l}</option>`)
-            .join("")}</select>
+          ${selectMenuHtml({
+            attrs: "data-scope",
+            value: opts.scope,
+            options: [
+              { value: "project", label: "このプロジェクト" },
+              { value: "workspace", label: "このワークスペース" },
+              { value: "all", label: "すべてのワークスペース" },
+            ],
+          })}
           <span class="btn ${opts.regex ? "pri" : ""}" data-opt="regex" title="正規表現">.*</span>
           <span class="btn ${opts.caseSensitive ? "pri" : ""}" data-opt="case" title="大文字と小文字を区別する">Aa</span>
         </div>
         <input class="field wide" data-with placeholder="置換（正規表現では $1、\${name}、$$）" value="${esc(opts.with)}" spellcheck="false">
         <div class="row reprow"><span class="btn" data-rep="chosen">選んだものを置換</span><span class="btn" data-rep="all">すべて置換</span></div>
         <div class="results"></div></div>`;
+      mountSelectMenus(el);
       built = el.querySelector<HTMLElement>(".search");
       const input = el.querySelector<HTMLInputElement>("[data-q]")!;
       const box = el.querySelector<HTMLElement>(".results")!;
@@ -215,8 +217,8 @@ export const mountSearch = (ctx: Ctx) => {
         opts.query = input.value;
         run();
       });
-      el.querySelector<HTMLSelectElement>("[data-scope]")!.addEventListener("change", (e) => {
-        opts.scope = (e.target as HTMLSelectElement).value as Scope;
+      el.querySelector<SelectTriggerElement>("[data-scope]")!.addEventListener("change", (e) => {
+        opts.scope = (e.target as SelectTriggerElement).value as Scope;
         run();
       });
       el.querySelectorAll<HTMLElement>("[data-opt]").forEach((b) =>

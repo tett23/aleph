@@ -1,9 +1,10 @@
 import type { KtavFont } from "./library-ktav-compose.ts";
+import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "./ui/select-menu.ts";
 
 export const emojiPreviewMarkup = `<details class="ktav-compose-row" data-emoji-preview>
   <summary>この Mac でプレビュー</summary>
   <div class="ktav-compose-font">
-    <label>書体 <select data-emoji-preview-font disabled></select></label>
+    <label>書体 ${selectMenuHtml({ attrs: "data-emoji-preview-font", disabled: true })}</label>
     <label>見本の文字列 <input type="text" data-emoji-preview-text value="👩🏽‍💻"></label>
     <button type="button" data-emoji-preview-render disabled>描画</button>
   </div>
@@ -16,7 +17,8 @@ export function mountKtavEmojiPreview(root: HTMLDetailsElement, options: {
   render: (font: string, text: string) => Promise<ArrayBuffer>;
   describeError: (error: unknown) => string;
 }): () => void {
-  const font = root.querySelector<HTMLSelectElement>("[data-emoji-preview-font]")!;
+  mountSelectMenus(root);
+  const font = root.querySelector<SelectTriggerElement>("[data-emoji-preview-font]")!;
   const input = root.querySelector<HTMLInputElement>("[data-emoji-preview-text]")!;
   const button = root.querySelector<HTMLButtonElement>("[data-emoji-preview-render]")!;
   const status = root.querySelector<HTMLElement>("[data-emoji-preview-status]")!;
@@ -87,8 +89,10 @@ export function mountKtavEmojiPreview(root: HTMLDetailsElement, options: {
         setStatus("この Mac で絵文字の見本を描ける書体がありません。");
         return;
       }
-      font.replaceChildren(new Option("書体を選択", ""));
-      for (const face of fonts) font.add(new Option(`${face.family} ${face.style}`, face.id));
+      setSelectOptions(font, [
+        { value: "", label: "書体を選択" },
+        ...fonts.map((face) => ({ value: face.id, label: `${face.family} ${face.style}` })),
+      ], "");
       font.disabled = false;
       setStatus("");
     }).catch(error => {

@@ -182,7 +182,8 @@ test("ADR 0198 I8, ADR 0169 I1: the fold lists features with names and axes with
   assert.match(markup, /機能の一覧は途中までです/);
   assert.match(markup, /aria-label="liga 標準の合字"/);
   assert.match(markup, /aria-label="ss02 スタイルセット 2"/);
-  assert.match(markup, /<option value="default" selected>既定<\/option>/);
+  assert.match(markup, /data-select-value="default"/);
+  assert.match(markup, /&quot;value&quot;:&quot;default&quot;,&quot;label&quot;:&quot;既定&quot;,&quot;selected&quot;:true/);
   assert.match(markup, /wght 太さ/);
   assert.match(markup, /最小 100 · 既定 400 · 最大 900/);
   assert.match(markup, /aria-label="XHGT"/);

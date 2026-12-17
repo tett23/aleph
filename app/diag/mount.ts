@@ -2,6 +2,7 @@
 // sidebar's panel, the status bar items, and the runs after opening and saving.
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { icon } from "../icons.ts";
 import { basename } from "../path.ts";
 import { allDocs, focused, shownDoc } from "../store.ts";
@@ -49,7 +50,12 @@ const drawPanel = (el: HTMLElement, ctx: Ctx) => {
   const items = r ? sortDiagnostics(r.result.items) : [];
   const files = [...new Set(items.map((d) => d.span?.file ?? ""))];
   el.innerHTML = `<div class="diag">
-    <div class="sec"><select class="field wide" data-project>${ctx.projects.map((p) => `<option value="${esc(p)}" ${p === project ? "selected" : ""}>${esc(basename(p))}</option>`).join("")}</select>
+    <div class="sec">${selectMenuHtml({
+      className: "wide",
+      attrs: "data-project",
+      options: ctx.projects.map((p) => ({ value: p, label: basename(p), selected: p === project })),
+      value: project,
+    })}
       <div class="row">${KINDS.map((x) => `<span class="btn ${x === shown.kind ? "pri" : ""}" data-kind="${x}">${x}${running.has(key(project, x)) ? "…" : ""}</span>`).join("")}<span class="btn" data-run title="もう一度実行する">${icon("refresh-cw", 12)}</span></div>
       <div class="muted">${running.has(k) ? "実行しています…" : r ? `${r.at} に実行 · ${items.length} 件` : "まだ実行していません"}</div></div>
     ${
@@ -59,8 +65,9 @@ const drawPanel = (el: HTMLElement, ctx: Ctx) => {
             .map((f) => `<div class="sec"><h5>${esc(f || "（位置のない診断）")}</h5>${items.map((d, i) => ((d.span?.file ?? "") === f ? diagItemHtml(d, i, icon) : "")).join("")}</div>`)
             .join("")
     }</div>`;
+  mountSelectMenus(el);
   el.onchange = (e) => {
-    const t = e.target as HTMLSelectElement;
+    const t = e.target as SelectTriggerElement;
     if (t.dataset.project === undefined) return;
     shown.project = t.value;
     drawPanel(el, ctx);
