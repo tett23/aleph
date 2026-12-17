@@ -1,6 +1,6 @@
 # ADR 0241: エディタの URL 文字列を等幅フォントで表示する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
