@@ -818,17 +818,28 @@ pub(crate) fn inspect_batch(shared: &Path, ktav: &Path, id: &str) -> Result<Valu
     .map_err(|failure| batch_failure(failure, None))
 }
 
-/// Whether `batch` has the shape of a version-one batch (ktav ADR 0055); ktav checks
-/// the operations.
-fn version_one(batch: &Value) -> bool {
-    batch["version"] == 1
-        && batch["sha256"].is_string()
-        && batch["face"].is_u64()
-        && batch["edits"].is_array()
+/// Whether `batch` has the shape of a version-one (ktav ADR 0055) or version-two
+/// (ktav ADR 0077) batch; ktav checks the operations.
+fn supported_batch(batch: &Value) -> bool {
+    if !batch["sha256"].is_string() || !batch["face"].is_u64() || !batch["edits"].is_array() {
+        return false;
+    }
+    match batch["version"].as_u64() {
+        Some(1) => batch.get("axes").is_none(),
+        Some(2) => match batch.get("axes") {
+            None | Some(Value::Null) => true,
+            Some(Value::Object(axes)) => axes
+                .values()
+                .all(|value| value.as_f64().is_some_and(f64::is_finite)),
+            Some(_) => false,
+        },
+        _ => false,
+    }
 }
 
-/// Write the tried version-one batch to a file and publish the edited face of `id` into
-/// `to` with `ktav font batch apply` (ADR 0269). The result names ktav's font and record.
+/// Write the tried batch (version 1 or 2) to a file and publish the edited face of `id`
+/// into `to` with `ktav font batch apply` (ADR 0269, ADR 0296). The result names ktav's
+/// font and record.
 pub(crate) fn apply_batch(
     shared: &Path,
     ktav: &Path,
@@ -836,8 +847,10 @@ pub(crate) fn apply_batch(
     batch: &Value,
     to: &Path,
 ) -> Result<Value> {
-    if !version_one(batch) {
-        return Err(internal("版 1 でない変更列を保存しようとしました"));
+    if !supported_batch(batch) {
+        return Err(internal(
+            "版 1 または版 2 の形式でない変更列を保存しようとしました",
+        ));
     }
     if !to.is_absolute() {
         return Err(internal("保存先に相対パスを渡しました"));
@@ -1841,10 +1854,10 @@ esac
         );
         assert!(!error.contains(".json"), "{error}");
 
-        // I2: a batch that is not version 1 is refused without invoking ktav.
+        // I2: a batch that is not a supported version is refused without invoking ktav.
         let before = calls();
         for wrong in [
-            json!({"version": 2, "sha256": "c".repeat(64), "face": 2, "edits": []}),
+            json!({"version": 3, "sha256": "c".repeat(64), "face": 2, "edits": []}),
             json!({"version": 1, "face": 2, "edits": []}),
             json!({"version": 1, "sha256": "c".repeat(64), "face": 2}),
             json!([]),
@@ -1873,6 +1886,65 @@ esac
                 "{error}"
             );
         }
+    }
+
+    #[test]
+    fn adr0296_i1_i2_apply_batch_accepts_v2_and_rejects_v1_with_axes() {
+        let sandbox = testdir::fresh("ktav-batch-v2");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let ktav = batch_apply_ktav(&sandbox);
+        let calls = || fs::read_to_string(sandbox.join("calls")).unwrap_or_default();
+        let out = sandbox.join("Saved");
+
+        let v2_with_axes = json!({
+            "version": 2,
+            "sha256": "c".repeat(64),
+            "face": 0,
+            "axes": {"wght": 500.0},
+            "edits": [
+                {"op": "setVerticalAdvance", "glyph": {"existing": 1}, "value": 1000},
+                {"op": "setVerticalPair", "left": {"existing": 1}, "right": {"existing": 2}, "value": -30},
+            ],
+        });
+        let saved = apply_batch(&shared, &ktav, "import-font:2", &v2_with_axes, &out).unwrap();
+        let to = path_text(&out).unwrap();
+        assert_eq!(saved["font"], format!("{to}/Edited.otf"));
+        let passed: Value =
+            serde_json::from_slice(&fs::read(sandbox.join("edits.json")).unwrap()).unwrap();
+        assert_eq!(passed, v2_with_axes);
+
+        let v2_without_axes = json!({
+            "version": 2,
+            "sha256": "c".repeat(64),
+            "face": 0,
+            "edits": [{"op": "setVerticalAdvance", "glyph": {"existing": 1}, "value": 1000}],
+        });
+        assert!(apply_batch(&shared, &ktav, "import-font:2", &v2_without_axes, &out).is_ok());
+
+        // I2: Operation N: error from ktav includes the operation number and hides the temp path.
+        let error = apply_batch(&shared, &ktav, "conflict", &v2_with_axes, &out).unwrap_err();
+        assert!(error.contains("操作 2"), "{error}");
+        assert!(
+            error.ends_with("（Operation 2: The advance is set more than once.）"),
+            "{error}"
+        );
+        assert!(!error.contains(".json"), "{error}");
+
+        // I1: version 1 with axes, version 3, and non-finite/invalid axes are rejected before invoking ktav.
+        let before = calls();
+        for wrong in [
+            json!({"version": 1, "sha256": "c".repeat(64), "face": 0, "axes": {"wght": 500}, "edits": []}),
+            json!({"version": 3, "sha256": "c".repeat(64), "face": 0, "edits": []}),
+            json!({"version": 2, "sha256": "c".repeat(64), "face": 0, "axes": {"wght": "500"}, "edits": []}),
+            json!({"version": 2, "sha256": "c".repeat(64), "face": 0, "axes": [], "edits": []}),
+        ] {
+            assert!(
+                apply_batch(&shared, &ktav, "import-font:2", &wrong, &out).is_err(),
+                "{wrong}"
+            );
+        }
+        assert_eq!(calls(), before);
     }
 
     #[test]

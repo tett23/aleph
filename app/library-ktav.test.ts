@@ -293,3 +293,10 @@ test("ADR 0220 I2: a style switch on a shown specimen still fetches an unacquire
   await selection.select(catalogRow("bold", []));
   assert.deepEqual(selection.fetched, ["shown", "bold"]);
 });
+
+test("ADR 0296 I4: ktavLicenseText displays extended SPDX identifiers", () => {
+  for (const spdx of ["CC-BY-4.0", "CC-BY-ND-4.0", "CC0-1.0", "BSD-2-Clause", "BSD-3-Clause", "MPL-2.0", "UFL-1.0"]) {
+    assert.equal(ktavLicenseText({license_unconfirmed: false, license_kind: spdx}), spdx);
+    assert.equal(ktavLicenseText({license_unconfirmed: true, license_kind: spdx}), "未確認");
+  }
+});
