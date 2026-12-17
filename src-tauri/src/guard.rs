@@ -231,10 +231,16 @@ fn plugin_code(s: &str) -> bool {
         .is_some_and(|(p, c)| plugin_word(p, b"_-") && plugin_word(c, b"_.-"))
 }
 
-/// `golem explain` takes exactly one diagnostic code (docs/adr/0190, I4).
+/// An Emet diagnostic code, `^emet/E[0-9]{5}$` (docs/adr/0293).
+fn emet_code(s: &str) -> bool {
+    s.strip_prefix("emet/E")
+        .is_some_and(|digits| digits.len() == 5 && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `golem explain` takes exactly one diagnostic code (docs/adr/0190, I4; docs/adr/0293, I4).
 fn explain_args(rest: &[String]) -> Result<(), String> {
     match rest {
-        [code] if golem_code(code) || plugin_code(code) => Ok(()),
+        [code] if golem_code(code) || plugin_code(code) || emet_code(code) => Ok(()),
         [code] => Err(format!(
             "診断のコード {code} は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください"
         )),
@@ -1361,6 +1367,31 @@ mod tests {
             assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
         }
         assert!(tool_ok("shem", &["explain", "G01001"], &cwd, &r).is_err());
+    }
+
+    #[test]
+    fn adr0293_i4_golem_explain_allows_emet_codes_and_refuses_invalid_forms() {
+        let (_, cwd, r) = tool_setup("adr0293-explain");
+        for code in ["emet/E00000", "emet/E01001", "emet/E09999"] {
+            assert!(
+                tool_ok("golem", &["explain", code], &cwd, &r).is_ok(),
+                "{code}"
+            );
+        }
+        for bad in [
+            "Myplug/foo",
+            "Emet/E01001",
+            "emet/E0100",
+            "emet/E010011",
+            "emet/G01001",
+            "emet/E0100a",
+            "emet/E",
+        ] {
+            assert!(
+                tool_ok("golem", &["explain", bad], &cwd, &r).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

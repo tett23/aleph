@@ -37,7 +37,7 @@ const promptSaveUnsaved = async (ctx: Ctx, project: string): Promise<boolean> =>
   if (unsaved.length === 0) return true;
   const choice = await choiceDialog(
     "未保存の変更があります",
-    "ディスク上の原稿を書き換える前に、開いているファイルの変更を保存してください。",
+    "ディスク上のファイルを書き換える前に、開いているファイルの変更を保存してください。",
     ["保存して続ける"],
     { escape: true },
   );

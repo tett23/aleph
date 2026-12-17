@@ -114,3 +114,25 @@ test("ADR 0190 I5: a failure to find golem gives its message and is not kept", a
   fail = false;
   assert.deepEqual(await e.explain("G01001"), { ok: true, text: "ok" });
 });
+
+test("ADR 0293 A2: emet/E0xxxx row enables toggle and explainer passes the code to golem explain", async () => {
+  const row = p({ file: "/w/p/lib/helper.emet", source: "migrate", code: "emet/E01001" });
+  const rows = problemRows([row], new Set());
+  assert.equal(rows[0]!.toggle, "closed");
+
+  const g = fakeGolem();
+  assert.deepEqual(await g.e.explain("emet/E01001"), {
+    ok: true,
+    text: "emet/E01001: プラグインの診断のコードです。",
+  });
+  assert.deepEqual(g.calls, ["emet/E01001"]);
+
+  const unsupported = explainer({
+    info: async () => ({ path: "/bin/golem", version: "golem 0.1.0" }),
+    run: async (code) => ({ code: 2, stdout: "", stderr: `未知の診断のコードです: ${code}` }),
+  });
+  assert.deepEqual(await unsupported.explain("emet/E01001"), {
+    ok: false,
+    text: "未知の診断のコードです: emet/E01001",
+  });
+});
