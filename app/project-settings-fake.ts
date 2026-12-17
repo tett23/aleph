@@ -10,5 +10,6 @@ export const fakeProjectSettings = (api: SettingsApi) => {
     chapters: [.../^[ \t]*chapters[ \t]*=[ \t]*\[([^\]]*)\]/m.exec(manifest)?.[1].matchAll(/"([^"]*)"/g) ?? []].map((m) => m[1]),
     separators: [],
     fallback: "blank-line",
+    pdfOutputs: [],
   });
 };

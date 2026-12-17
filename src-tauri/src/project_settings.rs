@@ -46,6 +46,8 @@ pub struct Settings {
     pub chapters: Vec<String>,
     pub separators: Vec<ChapterSeparator>,
     pub fallback: Separator,
+    #[serde(rename = "pdfOutputs")]
+    pub pdf_outputs: Vec<String>,
 }
 
 // ---- JavaScript's whitespace and line ends ----
@@ -314,6 +316,20 @@ pub fn source_separator(src: &str) -> Option<Separator> {
 }
 
 /// The chapters, the separators their items name, and the separator of every other file.
+fn pdf_outputs(src: &str) -> Vec<String> {
+    let Ok(table) = toml::from_str::<toml::Table>(src) else {
+        return Vec::new();
+    };
+    let Some(outputs) = table.get("pdf-outputs").and_then(toml::Value::as_table) else {
+        return Vec::new();
+    };
+    outputs
+        .keys()
+        .filter(|name| crate::guard::is_named_pdf_name(name))
+        .cloned()
+        .collect()
+}
+
 pub fn settings(src: &str) -> Settings {
     let chapters = chapters(src);
     let mut separators: Vec<ChapterSeparator> = Vec::new();
@@ -332,6 +348,7 @@ pub fn settings(src: &str) -> Settings {
         chapters,
         separators,
         fallback: source_separator(src).unwrap_or(Separator::BlankLine),
+        pdf_outputs: pdf_outputs(src),
     }
 }
 

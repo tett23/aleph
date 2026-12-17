@@ -256,6 +256,8 @@ enum Takes {
     Dpi,
     /// A path checked against `Reach` with the given access mode.
     Path(Access),
+    /// `OneOf` に加えて `pdf:<name>` を許可する。
+    TargetOrNamedPdf(&'static [&'static str]),
 }
 
 /// What a positional argument names.
@@ -284,7 +286,7 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
                 ("--profile", Takes::OneOf(&["dev", "prod"])),
                 (
                     "--target",
-                    Takes::OneOf(&["html", "epub", "text", "pdf", "pdf-screen"]),
+                    Takes::TargetOrNamedPdf(&["html", "epub", "text", "pdf", "pdf-screen"]),
                 ),
                 ("--marks", Takes::OneOf(&["japanese", "western", "none"])),
                 // the style panel's trial (docs/adr/0254, Golem root ADR 0674)
@@ -293,7 +295,10 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
             &[],
         )),
         ("golem", "check" | "lint") => Some((&[FORMAT_JSON, VERBOSE], &[])),
-        ("golem", "preflight") => Some((&[FORMAT_JSON], &[])),
+        ("golem", "preflight") => Some((
+            &[FORMAT_JSON, ("--target", Takes::TargetOrNamedPdf(&[]))],
+            &[],
+        )),
         ("golem", "fmt") => Some((&[], &[Positional::Path(Access::Write)])),
         ("golem", "new") => Some((&[("--no-fonts", Takes::Nothing)], &[Positional::NewName])),
         // the resolved kinsoku and hanging of a project (docs/adr/0090), and its sets of an unsaved style.toml (docs/adr/0254, Golem root ADR 0675)
@@ -328,6 +333,48 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
     }
 }
 
+fn is_windows_reserved_name(name: &str) -> bool {
+    matches!(
+        name,
+        "con"
+            | "prn"
+            | "aux"
+            | "nul"
+            | "com1"
+            | "com2"
+            | "com3"
+            | "com4"
+            | "com5"
+            | "com6"
+            | "com7"
+            | "com8"
+            | "com9"
+            | "lpt1"
+            | "lpt2"
+            | "lpt3"
+            | "lpt4"
+            | "lpt5"
+            | "lpt6"
+            | "lpt7"
+            | "lpt8"
+            | "lpt9"
+    )
+}
+
+pub(crate) fn is_named_pdf_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes[0].is_ascii_lowercase()
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        && !is_windows_reserved_name(name)
+}
+
+pub(crate) fn is_named_pdf_target(v: &str) -> bool {
+    v.strip_prefix("pdf:").is_some_and(is_named_pdf_name)
+}
+
 fn dpi(s: &str) -> bool {
     !s.starts_with('0')
         && !s.is_empty()
@@ -341,6 +388,7 @@ fn takes(t: Takes, v: &str) -> bool {
         Takes::OneOf(list) => list.contains(&v),
         Takes::Dpi => dpi(v),
         Takes::Path(_) => !v.is_empty() && !v.starts_with('-'),
+        Takes::TargetOrNamedPdf(list) => list.contains(&v) || is_named_pdf_target(v),
     }
 }
 
@@ -817,6 +865,66 @@ mod tests {
         assert!(tool_ok("golem", &["serve"], &cwd, &r).is_err());
         assert!(tool_ok("golem", &[], &cwd, &r).is_err());
         assert!(tool_ok("sh", &["-c"], &cwd, &r).is_err());
+    }
+
+    #[test]
+    fn adr0287_i1_named_pdf_targets_are_checked() {
+        let (_, cwd, r) = tool_setup("adr0287-i1");
+        assert_eq!(
+            tool_ok("golem", &["build", "--target", "pdf:bunko"], &cwd, &r),
+            Ok(())
+        );
+        assert_eq!(
+            tool_ok("golem", &["build", "--target", "pdf:a1-2"], &cwd, &r),
+            Ok(())
+        );
+        assert_eq!(
+            tool_ok(
+                "golem",
+                &["preflight", "--target", "pdf:bunko", "--format", "json"],
+                &cwd,
+                &r
+            ),
+            Ok(())
+        );
+        for bad_preflight in ["html", "pdf", "pdf-screen", "epub", "text"] {
+            assert!(
+                tool_ok("golem", &["preflight", "--target", bad_preflight], &cwd, &r).is_err(),
+                "{bad_preflight}"
+            );
+        }
+        for bad_name in [
+            "pdf:",
+            "pdf:con",
+            "pdf:prn",
+            "pdf:aux",
+            "pdf:nul",
+            "pdf:com1",
+            "pdf:com9",
+            "pdf:lpt1",
+            "pdf:lpt9",
+            "pdf:Bunko",
+            "pdf:1bunko",
+            "pdf:-bunko",
+            "pdf:../evil",
+            "pdf:a/b",
+            "pdf:a_b",
+        ] {
+            assert!(
+                tool_ok("golem", &["build", "--target", bad_name], &cwd, &r).is_err(),
+                "build {bad_name}"
+            );
+            assert!(
+                tool_ok(
+                    "golem",
+                    &["preflight", "--target", bad_name, "--format", "json"],
+                    &cwd,
+                    &r
+                )
+                .is_err(),
+                "preflight {bad_name}"
+            );
+        }
     }
 
     #[test]
