@@ -153,6 +153,7 @@ try {
   let maxInFlight = 0;
   let finishFirst!: () => void;
   const firstDraw = new Promise<void>((resolve) => { finishFirst = resolve; });
+  api.readText = async () => { throw new Error("not found"); };
   api.tempDir = async (name) => { directories.push(name); return "/images/" + name; };
   api.listDir = async (path) => [path + "/page-0001.png", path + "/page-0002.png"];
   let supportsTrim = false;
