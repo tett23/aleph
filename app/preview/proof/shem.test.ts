@@ -172,7 +172,7 @@ const createMockExports = (withPaperExt: boolean, hasMediaWhite = 1): ProofExpor
   });
 };
 
-test("ADR 0284: older shem.wasm without paper extension still runs and disables explicit paper white with reason", () => {
+test("ADR 0284 I1, I2: older shem.wasm without paper extension still runs and disables explicit paper white with reason", () => {
   const oldExports = createMockExports(false);
   assert.equal(hasPaperProofExtension(oldExports), false);
   assert.match(PAPER_COLOR_UNAVAILABLE, /shem ADR 0110/);
@@ -219,7 +219,7 @@ test("ADR 0284 I1: 用紙色の変更で分版を再利用する", async () => {
   assert.equal(c.key(), keyBefore);
 });
 
-test("ADR 0284: shem_proof_has_media_white == 0 falls back to no-paper-white mode unless explicit color is set", () => {
+test("ADR 0284 I1: shem_proof_has_media_white == 0 falls back to no-paper-white mode unless explicit color is set", () => {
   const ex = createMockExports(true, 0);
   const backend = createShemBackend(ex, Uint8Array.of(1, 2, 3));
   const manifest = backend.separate({ page: 0, dpi: 72, profile: null });

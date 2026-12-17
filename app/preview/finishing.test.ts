@@ -42,7 +42,7 @@ const sampleFinishing = (overrides: Partial<FinishingV1> = {}): FinishingV1 => (
 
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
-test("ADR 0286: finishingJsonPath and parseFinishing validate FinishingV1", () => {
+test("ADR 0286 I2: finishingJsonPath and parseFinishing validate FinishingV1", () => {
   assert.equal(finishingJsonPath("/out/cover.pdf"), "/out/finishing.json");
   assert.equal(finishingJsonPath("cover.pdf"), "finishing.json");
   assert.equal(finishingJsonPath("/cover.pdf"), "/finishing.json");
@@ -61,7 +61,7 @@ test("ADR 0286: finishingJsonPath and parseFinishing validate FinishingV1", () =
   assert.equal(badJson.ok, false);
 });
 
-test("ADR 0286: coverPreviewArgs and coverControls reflect independent toggles, status, and template notice", () => {
+test("ADR 0286 I3, A1, A2: coverPreviewArgs and coverControls reflect independent toggles, status, and template notice", () => {
   const settings = newCoverPreviewSettings();
   assert.deepEqual(settings, { box: "trim", guides: false, pp: false });
 

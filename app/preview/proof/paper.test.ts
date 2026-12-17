@@ -112,7 +112,7 @@ test("ADR 0284 I4: validatePaperColorXyz and parsePaperXyz reject non-finite or 
   assert.ok("error" in nanParsed);
 });
 
-test("ADR 0284: paperColorStatus reports profile, explicit, unset, and disabled", () => {
+test("ADR 0284 I1, A1: paperColorStatus reports profile, explicit, unset, and disabled", () => {
   assert.deepEqual(paperColorStatus(false, null, true), { source: "disabled", approximate: false });
   assert.deepEqual(paperColorStatus(false, [0.95, 0.92, 0.72], true), { source: "disabled", approximate: false });
   assert.deepEqual(paperColorStatus(true, null, true), { source: "profile", approximate: false });

@@ -177,7 +177,7 @@ test("ADR 0285 I4: 製本プレビュー操作で入力ファイルが変わら�
   }
 });
 
-test("ADR 0285: Wasm 拡張欠如の検出とツールバーの製本 3D 切り替え", () => {
+test("ADR 0285 A1, A2: Wasm 拡張欠如の検出とツールバーの製本 3D 切り替え", () => {
   const missing = missingBookPdfExports({ memory: new WebAssembly.Memory({ initial: 1 }) });
   assert.ok(missing.includes("shem_open_book"));
   assert.ok(missing.includes("shem_book_page_geometry"));
