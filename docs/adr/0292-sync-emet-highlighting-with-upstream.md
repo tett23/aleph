@@ -1,6 +1,6 @@
 # ADR 0292: Emet の字句ハイライト定義を tett23/emet と同期し差分を自動検査する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
