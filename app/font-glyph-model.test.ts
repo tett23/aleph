@@ -195,3 +195,31 @@ test("canvas hits reach the menus, toolbar, glyph list, outline and pairs", () =
   assert.deepEqual(hitTarget(state, layout, [layout.panel.x + 4, layout.panel.y + 8 + pairLine * 20 + 2]),
     {kind: "action", action: {type: "pair", index: 0}});
 });
+
+test("ADR 0296 I3: glyphProperties includes vertical metrics when present", () => {
+  const view: FontBatchView = {
+    ...font(),
+    axes: [{tag: "wght", min: 100, default: 400, max: 900}],
+    names: [{id: 1, platform: 3, encoding: 1, language: 1033, text: "Sample"}],
+    pairs: [{left: 1, right: 2, x_advance: -40, y_advance: 15, lookup: 0, subtable: 1, features: ["vkrn"]}],
+  };
+  view.glyphs[1] = {...view.glyphs[1]!, vertical: [1000, 120]};
+  view.glyphs[2] = {...view.glyphs[2]!, vertical: null};
+
+  const withVertical = glyphProperties(view, view.glyphs[1]!);
+  assert.equal(withVertical.verticalAdvance, 1000);
+  assert.equal(withVertical.topSideBearing, 120);
+
+  const stateWithVertical = step(initialState(view, 900, 520), {type: "glyph", index: 1});
+  const lines = browserLayout(900, 520).panelLines(stateWithVertical).map(line => line.text);
+  assert.ok(lines.includes("垂直送り 1000"));
+  assert.ok(lines.includes("上側サイドベアリング 120"));
+
+  const withNull = glyphProperties(view, view.glyphs[2]!);
+  assert.equal("verticalAdvance" in withNull, false);
+  assert.equal("topSideBearing" in withNull, false);
+
+  const withoutVertical = glyphProperties(view, view.glyphs[0]!);
+  assert.equal("verticalAdvance" in withoutVertical, false);
+  assert.equal("topSideBearing" in withoutVertical, false);
+});

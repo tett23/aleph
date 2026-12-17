@@ -15,15 +15,34 @@ export type Outline =
   | {kind: "quadratic"; contours: QuadPoint[][]}
   | {kind: "cubic"; contours: PathCommand[][]}
   | {kind: "composite"; components: Component[]};
-export type Glyph = {id: number; name: string | null; advance: number; left_side_bearing: number; outline: Outline};
-export type Pair = {left: number; right: number; x_advance: number; lookup: number; subtable: number; features: string[]};
+export type InspectAxis = {tag: string; min: number; default: number; max: number};
+export type NameView = {id: number; platform: number; encoding: number; language: number; text: string};
+export type Glyph = {
+  id: number;
+  name: string | null;
+  advance: number;
+  left_side_bearing: number;
+  vertical?: [number, number] | null;
+  outline: Outline;
+};
+export type Pair = {
+  left: number;
+  right: number;
+  x_advance: number;
+  y_advance?: number;
+  lookup: number;
+  subtable: number;
+  features: string[];
+};
 
 export type FontBatchView = {
   sha256: string;
   face: number;
   units_per_em: number;
+  names?: NameView[];
   characters: Record<string, number>;
   glyphs: Glyph[];
+  axes?: InspectAxis[];
   pairs: Pair[];
   conditional_pairs: {kind: "class" | "context" | "featureVariation"}[];
   positioning_unavailable: string | null;
@@ -231,6 +250,7 @@ export function glyphProperties(view: FontBatchView, glyph: Glyph) {
     advance: glyph.advance,
     leftSideBearing: glyph.left_side_bearing,
     rightSideBearing: bounds ? Math.round((glyph.advance - bounds.xMax) * 1e6) / 1e6 : null,
+    ...(glyph.vertical ? {verticalAdvance: glyph.vertical[0], topSideBearing: glyph.vertical[1]} : {}),
     bounds,
     format: fontFormat(view),
     outline: glyph.outline.kind,
@@ -393,6 +413,10 @@ export function panelLines(state: BrowserState): PanelLine[] {
     {text: `送り幅 ${p.advance}`},
     {text: `左サイドベアリング ${p.leftSideBearing}`},
     {text: `右サイドベアリング ${p.rightSideBearing ?? "なし"}`},
+    ...(p.verticalAdvance !== undefined ? [
+      {text: `垂直送り ${p.verticalAdvance}`},
+      {text: `上側サイドベアリング ${p.topSideBearing}`},
+    ] : []),
     {text: `形式 ${p.format}`},
   ];
   const mark = state.point === null ? undefined : glyphMarks(state.view, glyph)[state.point];
@@ -537,6 +561,7 @@ export function describeState(state: BrowserState): string {
   const parts = [
     `グリフ ${p.id}`, p.name ?? "", p.codes.join("、"), `送り幅 ${p.advance}`,
     `左サイドベアリング ${p.leftSideBearing}`, p.rightSideBearing === null ? "" : `右サイドベアリング ${p.rightSideBearing}`,
+    ...(p.verticalAdvance !== undefined ? [`垂直送り ${p.verticalAdvance}`, `上側サイドベアリング ${p.topSideBearing}`] : []),
   ];
   if (p.outline === "empty") parts.push("輪郭なし", `形式 ${p.format}`);
   if (p.outline === "unavailable") parts.push("この形式の輪郭を表示できません");

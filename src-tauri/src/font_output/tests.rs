@@ -890,3 +890,57 @@ fn the_source_map_option_goes_to_golem() {
     let valued = ["build", "--source-map=yes"].map(str::to_owned);
     assert!(super::build_args(&valued).is_err());
 }
+
+#[test]
+fn adr0296_i4_spdx_licenses_and_document_free_cc0_pass() {
+    let f = Fixture::new();
+    let html_out = "build/html/index.html";
+    f.set_golem(&f.plan(&[("html", "html-bundle")], false), html_out, "");
+    f.build(Some("html"), |args| {
+        assert!(
+            args.windows(2).any(|w| w == ["--font-use", "bundled"]),
+            "{args:?}"
+        );
+        Ok(f.report(
+            "html",
+            "bundled",
+            "none",
+            json!({
+                "status": "enabled",
+                "license_kind": "CC0-1.0",
+            }),
+            vec![],
+        ))
+    })
+    .unwrap();
+    assert!(f.approved());
+    assert!(f.root.join(html_out).exists());
+
+    let f_pdf = Fixture::new();
+    let pdf_out = "build/pdf/book.pdf";
+    f_pdf.set_golem(&f_pdf.plan(&[("pdf", "pdf-subset")], true), pdf_out, "");
+    f_pdf
+        .build(Some("pdf"), |args| {
+            assert!(
+                args.windows(2).any(|w| w == ["--font-use", "embedded"]),
+                "{args:?}"
+            );
+            Ok(f_pdf.report(
+                "pdf",
+                "embedded",
+                "required",
+                json!({
+                    "status": "enabled",
+                    "license_kind": "CC-BY-ND-4.0",
+                }),
+                vec![json!({
+                    "path": LICENSE,
+                    "sha256": f_pdf.license_digest,
+                    "required": true,
+                })],
+            ))
+        })
+        .unwrap();
+    assert!(f_pdf.approved());
+    assert!(f_pdf.root.join(pdf_out).exists());
+}
