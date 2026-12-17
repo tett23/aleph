@@ -2,6 +2,7 @@
 // items as the dialog shows them, in its .dialog > .mbody > .msec.
 import { modelsHtml, type ModelInfo } from "../assistant/models.ts";
 import { item } from "../ui/item.ts";
+import { mountSelectMenus } from "../ui/select-menu.ts";
 
 const output = document.querySelector<HTMLOutputElement>("output")!;
 const checks: string[] = [];
@@ -22,10 +23,10 @@ const number = (key: string, value: number) =>
   `<input class="field num" type="number" min="5" max="200" data-num="${key}" value="${value}">`;
 
 document.querySelector("#settings")!.innerHTML = `<div class="dim"><div class="dialog"><div class="mbody"><div class="msec">
-  ${item("配色", "アプリの明るさ", '<select class="field" data-theme><option>自動</option><option>明るい</option><option>暗い</option></select>')}
+  ${item("配色", "アプリの明るさ", '<button type="button" class="select-trigger field" aria-haspopup="listbox" aria-expanded="false" data-select-trigger data-theme data-select-value="auto" data-select-options=\'[{"value":"auto","label":"自動"},{"value":"light","label":"明るい"},{"value":"dark","label":"暗い"}]\'><span class="select-label">自動</span><span class="select-chevron" aria-hidden="true"></span></button>')}
   ${item("1 行の字数", "空なら style.toml の [page.grid] characters", number("charsOverride", 40))}
   ${item("本文の文字サイズ", "gm、md、txt のエディタ", number("fontSize", 16) + " px")}
-  ${item("短い選択肢", "一字の選択肢だけのセレクト", '<select class="field" data-short><option>A</option><option>B</option></select>')}
+  ${item("短い選択肢", "一字の選択肢だけのセレクト", '<button type="button" class="select-trigger field" aria-haspopup="listbox" aria-expanded="false" data-select-trigger data-short data-select-value="A" data-select-options=\'[{"value":"A","label":"A"},{"value":"B","label":"B"}]\'><span class="select-label">A</span><span class="select-chevron" aria-hidden="true"></span></button>')}
 </div><div class="msec">
   ${modelsHtml([
     model("q", "Qwen3.5-4B", true),
@@ -33,8 +34,10 @@ document.querySelector("#settings")!.innerHTML = `<div class="dim"><div class="d
   ])}
 </div></div></div></div>`;
 
-const fields = [...document.querySelectorAll<HTMLElement>(".msec .item > select.field, .msec .item > input.field[type=number]")];
-const selects = fields.filter((el): el is HTMLSelectElement => el instanceof HTMLSelectElement);
+mountSelectMenus(document);
+
+const fields = [...document.querySelectorAll<HTMLElement>(".msec .item > .select-trigger, .msec .item > input.field[type=number]")];
+const selects = fields.filter((el) => el.classList.contains("select-trigger"));
 const numbers = fields.filter(el => el instanceof HTMLInputElement);
 const box = (el: HTMLElement) => el.getBoundingClientRect();
 

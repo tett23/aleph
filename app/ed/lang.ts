@@ -68,7 +68,8 @@ const gm: Language<LineState> = {
 
 // ---- .emet (Haskell-like) ----
 
-const EMET_KEYWORDS = /(pub|inline|block|filter|fn|import|as|where|case|of|let|in|if|then|else|data|type|otherwise)\b/;
+const EMET_KEYWORDS =
+  /(pub|inline|block|filter|fn|import|as|where|case|of|let|in|if|then|else|data|type|otherwise|newtype|deriving|via|with|forall|class|instance|default|effect|perform|handle|resume|assume|lazy)\b/;
 
 const emet: Language<{ comment: boolean }> = {
   start: () => ({ comment: false }),

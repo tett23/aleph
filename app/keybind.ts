@@ -15,6 +15,7 @@ import {
 import { runCommand } from "./palette.ts";
 import { focused } from "./store.ts";
 import { choiceDialog, confirmDialog } from "./ui/dom.ts";
+import { selectMenuHtml } from "./ui/select-menu.ts";
 import { item } from "./ui/settings.ts";
 
 let pending: Pending = null;
@@ -209,8 +210,16 @@ const row = (ctx: Ctx, c: Command, over: Map<string, string[]>) => {
   };
   const scopes = allowedContexts(c);
   const selector = (b: Binding, i: number) =>
-    `<select aria-label="有効範囲" data-kb-context="${esc(c.id)}" data-kb-i="${i}">${scopes.map((scope) =>
-      `<option value="${scope}"${bindingContext(b) === scope ? " selected" : ""}>${contextLabels[scope]}</option>`).join("")}</select>`;
+    selectMenuHtml({
+      ariaLabel: "有効範囲",
+      attrs: `data-kb-context="${esc(c.id)}" data-kb-i="${i}"`,
+      value: bindingContext(b),
+      options: scopes.map((scope) => ({
+        value: scope,
+        label: contextLabels[scope],
+        selected: bindingContext(b) === scope,
+      })),
+    });
   const hasEscape = bindingsOf(ctx, c).some((b) => readBinding(b, ctx.config.leaderKey)?.join(" ") === "Escape");
   const keys = bindingsOf(ctx, c)
     .map((b, i) => `<span class="kb"><kbd>${esc(labelOf(ctx, b))}</kbd>${mark(b)}${selector(b, i)}<span class="iconbtn" data-kb-rm="${esc(c.id)}" data-kb-i="${i}" title="外す">${icon("x", 11)}</span></span>`)

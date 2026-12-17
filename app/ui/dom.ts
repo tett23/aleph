@@ -7,6 +7,7 @@ import type { DrillItem } from "./drill-menu-model.ts";
 import { menuBounds, menuPosition } from "./menu-position.ts";
 import { notify } from "./notices.ts";
 import { swallowLatePress } from "./press.ts";
+import { dismissSelectMenu, setBeforeSelectMenuOpen } from "./select-menu.ts";
 
 /** An information that goes after a while (docs/adr/0064). */
 export const toast = (msg: string) => void notify({ message: msg });
@@ -61,17 +62,22 @@ export const onPress = (el: HTMLElement, f: (e: MouseEvent) => void) =>
 
 let closeMenu: (() => void) | undefined;
 
-export const dismissMenu = () => closeMenu?.();
+export const dismissMenu = () => {
+  closeMenu?.();
+  dismissSelectMenu();
+};
+
+setBeforeSelectMenuOpen(() => closeMenu?.());
 
 export const drillMenu = (anchor: HTMLElement, items: DrillItem[], point: { x: number; y: number } | true, options: DrillMenuOptions) => {
-  closeMenu?.();
+  dismissMenu();
   const session = openDrillMenu(anchor, items, point, options, () => { closeMenu = undefined; });
   if (session.open()) closeMenu = session.close;
   return session;
 };
 
 export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: number; y: number } | true) => {
-  closeMenu?.();
+  dismissMenu();
   const m = h(`<div class="menu"${context ? ' role="menu"' : ""}></div>`);
   if (context) m.style.width = "260px";
   const previousFocus = document.activeElement;

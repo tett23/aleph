@@ -3,6 +3,7 @@
 // the finish surface. Without a shem.wasm that has the API, it says so and what to do.
 import { api } from "../../api.ts";
 import { esc } from "../../esc.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../../ui/select-menu.ts";
 import { createProofController, type ProofController } from "./controller.ts";
 import { finishLayer, lightVector } from "./finish.ts";
 import { prepareApproximation, linkProgram, setDrawingSpace } from "./gpu.ts";
@@ -22,11 +23,11 @@ import { createShemBackend, instantiateProof, type Backend } from "./wasm.ts";
 export type ProofTarget = { pdf: string; dpi: number; pages: number };
 
 const STYLE = `
-.proof{position:absolute;inset:0;z-index:5;display:flex;background:var(--bg,#fff);color:inherit;overflow:hidden}
-.proof .proof-side{width:300px;flex:none;overflow:auto;padding:8px;border-right:1px solid var(--line,#ccc);font-size:12px}
+.proof{position:absolute;inset:0;z-index:5;display:flex;background:var(--bg,#fff);color:var(--text,#222);overflow:hidden}
+.proof .proof-side{width:300px;flex:none;overflow:auto;padding:10px;border-right:1px solid var(--border,#e3e3e3);background:var(--lib,#f5f5f4);font-size:12px}
 .proof .proof-side section{margin-bottom:10px}
 .proof .proof-side h4{margin:0 0 4px;font-size:12px}
-.proof .plate{display:flex;gap:4px;align-items:center}
+.proof .plate{display:flex;gap:6px;align-items:center}
 .proof .plate details{flex:1;min-width:0}
 .proof .plate summary{white-space:pre;overflow:hidden;text-overflow:ellipsis}
 .proof .proof-stage{flex:1;overflow:auto;position:relative}
@@ -99,7 +100,7 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   };
 
   const fail = (text: string, pickProfile = false) => {
-    root.innerHTML = `<div class="proof-side"><p class="msg ng">${esc(text)}</p>${pickProfile ? `<p><button data-act="pick">印刷条件を選ぶ</button></p>` : ""}<p><button data-act="close">通常表示に戻る</button></p></div>`;
+    root.innerHTML = `<div class="proof-side"><p class="msg ng">${esc(text)}</p>${pickProfile ? `<p><button type="button" class="btn" data-act="pick">印刷条件を選ぶ</button></p>` : ""}<p><button type="button" class="btn" data-act="close">通常表示に戻る</button></p></div>`;
   };
 
   const role = (i: number): PlateRole | null => (i < 4 ? null : roles.get(manifest!.plates[i].hex)?.role ?? "spot");
@@ -149,9 +150,9 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     const r = role(i);
     const kind = r === null ? "プロセス" : r === "spot" ? `特色（近似表示）` : r === "white" ? "白インク（近似表示）" : `加工：${ROLE_LABEL[r]}`;
     const book = colorBookName(p.label) ? `<div class="ng">${esc(COLOR_BOOK)}</div>` : "";
-    return `<div class="plate"><input type="checkbox" data-plate="${i}" ${proof.visible[i] ? "checked" : ""}>`
+    return `<div class="plate"><label class="check-hit"><input type="checkbox" data-plate="${i}" ${proof.visible[i] ? "checked" : ""}></label>`
       + `<details><summary>${esc(p.label)}</summary><div>${esc(kind)}</div><div class="hash">${esc(p.detail)}</div>${book}</details>`
-      + `<button data-solo="${i}" title="この版だけを表示する">単独</button></div>`;
+      + `<button type="button" class="btn small" data-solo="${i}" title="この版だけを表示する">単独</button></div>`;
   };
 
   const readout = () => {
@@ -180,42 +181,59 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     const p3ok = p3();
     const side = root.querySelector<HTMLElement>(".proof-side")!;
     side.innerHTML = `
-<section><button data-act="close">通常表示に戻る</button>
- <label>ページ <input type="number" data-act="page" min="1" max="${target.pages}" value="${page + 1}" style="width:4em"></label></section>
+<section><button type="button" class="btn" data-act="close">通常表示に戻る</button>
+ <label>ページ <input type="number" class="field" data-act="page" min="1" max="${target.pages}" value="${page + 1}" style="width:4em"></label></section>
 <section><h4>印刷条件</h4>
  <div>選択元：${intent ? "PDF の出力インテント" : "選んだファイル"}</div><div>名前：${esc(name)}</div>
  <div>SHA-256：<span class="hash">${esc(manifest.profileSha256)}</span></div>
- <button data-act="pick">印刷条件を選ぶ</button>${intent ? "" : ` <button data-act="intent">出力インテントに戻す</button>`}
+ <button type="button" class="btn" data-act="pick">印刷条件を選ぶ</button>${intent ? "" : ` <button type="button" class="btn" data-act="intent">出力インテントに戻す</button>`}
  ${profileError ? `<p class="msg ng">${esc(profileError)}</p>` : ""}</section>
 <section><h4>用紙設定</h4>
- <div><label>用紙名 <input data-paper="name" value="${esc(paperForm.name)}" placeholder="（未指定）" style="width:12em"></label></div>
+ <div><label>用紙名 <input class="field" data-paper="name" value="${esc(paperForm.name)}" placeholder="（未指定）" style="width:12em"></label></div>
  <div>出力 ICC：${esc(intent ? "PDF の出力インテント" : name)}</div>
- <div><label>紙白の指定 <select data-paper="colorMode">
-  <option value="profile" ${paperForm.colorMode === "profile" ? "selected" : ""}>出力 ICC の媒体白点（wtpt）</option>
-  <option value="explicit" ${paperForm.colorMode === "explicit" ? "selected" : ""} ${supportsPaper ? "" : "disabled"}>明示色 CIE XYZ (D50)</option>
- </select></label></div>
+ <div><label>紙白の指定 ${selectMenuHtml({
+   attrs: 'data-paper="colorMode"',
+   value: paperForm.colorMode,
+   options: [
+     { value: "profile", label: "出力 ICC の媒体白点（wtpt）", selected: paperForm.colorMode === "profile" },
+     { value: "explicit", label: "明示色 CIE XYZ (D50)", selected: paperForm.colorMode === "explicit", disabled: !supportsPaper },
+   ],
+ })}</label></div>
  ${supportsPaper ? "" : `<div class="ng">${esc(PAPER_COLOR_UNAVAILABLE)}</div>`}
- ${paperForm.colorMode === "explicit" && supportsPaper ? `<div><label>X <input data-paper="xyzX" value="${esc(paperForm.xyzX)}" style="width:4.5em"></label> <label>Y <input data-paper="xyzY" value="${esc(paperForm.xyzY)}" style="width:4.5em"></label> <label>Z <input data-paper="xyzZ" value="${esc(paperForm.xyzZ)}" style="width:4.5em"></label></div>` : ""}
- <div><label>紙厚 <input data-paper="thicknessUm" value="${esc(paperForm.thicknessUm)}" placeholder="未設定" style="width:5em"> µm</label>
-  <select data-paper="thicknessSource"><option value="manufacturer" ${paperForm.thicknessSource === "manufacturer" ? "selected" : ""}>製品仕様</option><option value="measured" ${paperForm.thicknessSource === "measured" ? "selected" : ""}>実測</option></select></div>
- <div><label>坪量 <input data-paper="grammageGsm" value="${esc(paperForm.grammageGsm)}" placeholder="未設定" style="width:4.5em"> g/m²</label>
-  <label>かさ <input data-paper="bulkCm3PerG" value="${esc(paperForm.bulkCm3PerG)}" placeholder="1.0" style="width:4em"> cm³/g</label></div>
- <div><label>連量 <input data-paper="reamKg" value="${esc(paperForm.reamKg)}" placeholder="未設定" style="width:4.5em"> kg</label>
-  <label>原紙 <input data-paper="reamWidthMm" value="${esc(paperForm.reamWidthMm)}" placeholder="幅" style="width:4em"> × <input data-paper="reamHeightMm" value="${esc(paperForm.reamHeightMm)}" placeholder="高さ" style="width:4em"> mm</label></div>
+ ${paperForm.colorMode === "explicit" && supportsPaper ? `<div><label>X <input class="field" data-paper="xyzX" value="${esc(paperForm.xyzX)}" style="width:4.5em"></label> <label>Y <input class="field" data-paper="xyzY" value="${esc(paperForm.xyzY)}" style="width:4.5em"></label> <label>Z <input class="field" data-paper="xyzZ" value="${esc(paperForm.xyzZ)}" style="width:4.5em"></label></div>` : ""}
+ <div><label>紙厚 <input class="field" data-paper="thicknessUm" value="${esc(paperForm.thicknessUm)}" placeholder="未設定" style="width:5em"> µm</label>
+  ${selectMenuHtml({
+    attrs: 'data-paper="thicknessSource"',
+    value: paperForm.thicknessSource,
+    options: [
+      { value: "manufacturer", label: "製品仕様", selected: paperForm.thicknessSource === "manufacturer" },
+      { value: "measured", label: "実測", selected: paperForm.thicknessSource === "measured" },
+    ],
+  })}</div>
+ <div><label>坪量 <input class="field" data-paper="grammageGsm" value="${esc(paperForm.grammageGsm)}" placeholder="未設定" style="width:4.5em"> g/m²</label>
+  <label>かさ <input class="field" data-paper="bulkCm3PerG" value="${esc(paperForm.bulkCm3PerG)}" placeholder="1.0" style="width:4em"> cm³/g</label></div>
+ <div><label>連量 <input class="field" data-paper="reamKg" value="${esc(paperForm.reamKg)}" placeholder="未設定" style="width:4.5em"> kg</label>
+  <label>原紙 <input class="field" data-paper="reamWidthMm" value="${esc(paperForm.reamWidthMm)}" placeholder="幅" style="width:4em"> × <input class="field" data-paper="reamHeightMm" value="${esc(paperForm.reamHeightMm)}" placeholder="高さ" style="width:4em"> mm</label></div>
  <div>解決した紙厚：${esc(formatThickness(paperThickness))}</div>
  ${paperError ? `<div class="ng">${esc(paperError)}</div>` : ""}</section>
-<section><h4>版</h4><button data-act="all">全版を表示</button>
+<section><h4>版</h4><button type="button" class="btn" data-act="all">全版を表示</button>
  ${manifest.plates.map((_, i) => plateRow(i, proof)).join("")}
  ${manifest.plates.length > 4 ? `<div>${esc(APPROXIMATE_SPOT)}</div>` : ""}${rolesNote ? `<div class="ng">${esc(rolesNote)}</div>` : ""}</section>
 <section><h4>表示</h4>
  <label><input type="checkbox" data-act="paper" ${proof.paper ? "checked" : ""}> 紙白</label>
  <label><input type="checkbox" data-act="black" ${proof.black ? "checked" : ""} ${proof.paper ? "disabled title=\"紙白の間は黒インキをオンに固定します\"" : ""}> 黒インキ</label>
  <div>紙白の状態：${esc(colorLabel)}</div>
- <div><label>表示色空間 <select data-act="space"><option value="srgb" ${proof.space === "srgb" ? "selected" : ""}>sRGB</option>
- <option value="display-p3" ${proof.space === "display-p3" ? "selected" : ""} ${p3ok ? "" : "disabled"}>Display P3</option></select></label>
+ <div><label>表示色空間 ${selectMenuHtml({
+   attrs: 'data-act="space"',
+   value: proof.space,
+   options: [
+     { value: "srgb", label: "sRGB", selected: proof.space === "srgb" },
+     { value: "display-p3", label: "Display P3", selected: proof.space === "display-p3", disabled: !p3ok },
+   ],
+ })}</label>
  ${p3ok ? "" : `<div>${esc(P3_UNAVAILABLE)}</div>`}</div></section>
 <section><h4>総インキ量</h4>
- <label>上限 <input data-act="limit" value="${esc(limitText)}" placeholder="なし" style="width:5em"> %</label>
+ <label>上限 <input class="field" data-act="limit" value="${esc(limitText)}" placeholder="なし" style="width:5em"> %</label>
  <div>${proof.limitPercent ? "上限を超える画素を斜線で示します（版の表示によらず元の版で数えます）" : "上限を書くと、超える画素を斜線で示します"}</div>
  ${limitError ? `<div class="ng">${esc(limitError)}</div>` : ""}</section>
 <section><h4>加工面（概算）</h4>
@@ -225,8 +243,9 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
  <div>校正 PNG、分版、警告には含めません</div></section>
 <section><h4>状態：${esc(status)}</h4>
  <div>紙白：${esc(colorLabel)}</div>${notice ? `<p class="msg">${esc(notice)}</p>` : ""}
- <button data-act="save" ${controller?.save() ? "" : `disabled title="${esc(SAVE_UNCONFIRMED)}"`}>PNG を保存</button></section>
+ <button type="button" class="btn" data-act="save" ${controller?.save() ? "" : `disabled title="${esc(SAVE_UNCONFIRMED)}"`}>PNG を保存</button></section>
 <section><h4>指した画素</h4><div class="msg">${esc(readout())}</div></section>`;
+    mountSelectMenus(side);
     drawExact();
     drawOverlay();
   };
@@ -272,7 +291,7 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   };
 
   const start = async () => {
-    root.innerHTML = `<div class="proof-side"><p>分版を準備しています…</p><p><button data-act="close">通常表示に戻る</button></p></div>`;
+    root.innerHTML = `<div class="proof-side"><p>分版を準備しています…</p><p><button type="button" class="btn" data-act="close">通常表示に戻る</button></p></div>`;
     let wasm: Uint8Array;
     try {
       wasm = new Uint8Array(await api.proofWasm());
@@ -353,7 +372,7 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   });
 
   root.addEventListener("change", (e) => {
-    const t = e.target as HTMLInputElement | HTMLSelectElement;
+    const t = e.target as HTMLInputElement | SelectTriggerElement;
     const act = t.dataset.act;
     const paperField = t.dataset.paper as keyof PaperFormValues | undefined;
     if (paperField) {

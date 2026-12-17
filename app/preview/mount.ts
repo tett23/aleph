@@ -5,6 +5,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "../api.ts";
 import { rememberShown } from "../docs.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings, type BookSettings } from "./book.ts";
 import { prepareBook3d } from "./book3d-host.ts";
 import { mountEpubReader } from "./epub.ts";
@@ -22,7 +23,9 @@ import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
 import { golem } from "../tools.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS } from "../workspace.ts";
-import { autoDpi, pageHeightInches, pageInches, pdfPreviewInput, type DpiInput } from "./pages.ts";
+import { autoDpi, pageHeightInches, pageInches, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, type DpiInput, type PdfPreviewTarget } from "./pages.ts";
+import { readBuildOptions } from "../projectbuild.ts";
+import { uiState } from "../uistate.ts";
 import { createPageSaves } from "./page-saves.ts";
 import { createWaiter } from "./wait.ts";
 import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
@@ -78,11 +81,20 @@ export type Pages = Rasterized & {
 };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
-export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string };
+export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string; pdfTarget?: PdfPreviewTarget };
 const pages = new Map<string, PagesNotice>();
-const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; slot: number; target: PreviewTarget }>();
+const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; slot: number; target: PreviewTarget; pdfTarget: PdfPreviewTarget }>();
+const selectedPdfOutput = new Map<string, PdfPreviewTarget>();
+const projectPdfOutputs = new Map<string, string[]>();
+const activePdfTarget = (project: string): PdfPreviewTarget => {
+  const outputs = projectPdfOutputs.get(project) ?? [];
+  const picked = selectedPdfOutput.get(project);
+  if (picked && (picked === "pdf" || (picked.startsWith("pdf:") && outputs.includes(picked.slice(4))))) return picked;
+  const opt = readBuildOptions(uiState().get<unknown>("buildOptions", {}), outputs).target;
+  return opt.startsWith("pdf:") ? (opt as PdfPreviewTarget) : "pdf";
+};
 export type PagesWant = { project: string; workspace: string; viewport: Omit<DpiInput, "inches" | "fixed">; trim?: boolean };
-type PageRequest = { redraw: boolean; dpi?: number; onlyChanged: boolean; generation: number; workspace: string; viewport?: PagesWant["viewport"]; trim: boolean };
+type PageRequest = { redraw: boolean; dpi?: number; onlyChanged: boolean; generation: number; workspace: string; viewport?: PagesWant["viewport"]; trim: boolean; pdfTarget: PdfPreviewTarget };
 type PageBuild = { running: boolean; queued: PageRequest | null; generation: number; published: number };
 const pageBuilds = new Map<string, PageBuild>();
 let generation = 0;
@@ -176,15 +188,15 @@ const pageSaves = createPageSaves(waiter);
 // --source-map for the layout map (Golem root ADR 0663); a Golem without it builds as before
 const sourceMapBuild = createSourceMapBuild();
 
-/** golem build --target pdf, then shem; with redraw, only shem on the last built PDF. */
-const buildPages = (ctx: Ctx, project: string, redraw = false, dpi?: number, onlyChanged = false, workspace = "", viewport?: PagesWant["viewport"], trim = false) => {
+/** golem build --target pdf (or pdf:<name>), then shem; with redraw, only shem on the last built PDF. */
+const buildPages = (ctx: Ctx, project: string, redraw = false, dpi?: number, onlyChanged = false, workspace = "", viewport?: PagesWant["viewport"], trim = false, pdfTarget = activePdfTarget(project)) => {
   if (!redraw) waiter.cancel(project);
   const existing = pageBuilds.get(project);
   if (existing?.running && redraw) return;
   if (existing?.queued && !existing.queued.redraw && onlyChanged) return;
   if (onlyChanged && !pageSaves.inputsFor(project).changed()) return;
   const request: PageRequest = {
-    redraw, dpi, onlyChanged, viewport, trim, generation: nextGeneration(),
+    redraw, dpi, onlyChanged, viewport, trim, pdfTarget, generation: nextGeneration(),
     workspace: workspace || allDocs(ctx.store.get()).find((doc) => doc.project === project)?.workspace || ctx.store.get().workspace || "",
   };
   const b = existing ?? { running: false, queued: null, generation: 0, published: 0 };
@@ -206,7 +218,7 @@ const buildPages = (ctx: Ctx, project: string, redraw = false, dpi?: number, onl
 const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRequest) => {
   b.running = true;
   ctx.refresh(["previewTab"]);
-  const { workspace, generation, redraw, dpi, onlyChanged, viewport, trim } = request;
+  const { workspace, generation, redraw, dpi, onlyChanged, viewport, trim, pdfTarget } = request;
   const target: PreviewTarget = { workspace, project, paths: [], mode: "pages", vertical: false };
   const current = () => b.generation === generation;
   let noticeGeneration: number | undefined;
@@ -214,7 +226,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
     if (!current()) return;
     b.published = generation;
     noticeGeneration ??= nextGeneration();
-    publishPages(ctx, { target: { ...target }, generation: noticeGeneration, ...result });
+    publishPages(ctx, { target: { ...target }, generation: noticeGeneration, pdfTarget, ...result });
   };
   const inputs = pageSaves.inputsFor(project);
   try {
@@ -222,7 +234,8 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       if (!current()) return;
       let snapshot: Map<string, InputContent> | undefined;
       let layout: PageLayout | undefined;
-      const prior = lastGoodPages.get(project);
+      const priorGood = lastGoodPages.get(project);
+      const prior = priorGood?.pdfTarget === pdfTarget ? priorGood : undefined;
       let pdf = redraw ? prior?.pages.pdf : undefined;
       let inches = prior?.pages.inches ?? pageInches("");
       let height = prior?.pages.height ?? pageHeightInches("");
@@ -243,7 +256,9 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         if (!current()) return;
         const readSettings = () => Promise.all([api.readText(`${project}/manifest.toml`), api.readText(`${project}/style.toml`).catch(() => "")]);
         const [manifest, style] = await readSettings();
-        const metadata = pdfPreviewInput(project, (await api.manifestSettings(manifest)).chapters, style);
+        const settings = await api.manifestSettings(manifest);
+        projectPdfOutputs.set(project, settings.pdfOutputs ?? []);
+        const metadata = pdfPreviewInput(project, settings.chapters, style);
         target.paths = metadata.paths;
         target.vertical = metadata.vertical;
         inches = metadata.inches;
@@ -253,15 +268,22 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         notify({});
         snapshot = inputs.snapshot();
         // the diagnostics come with the PDF, so its overflowing frames are of this very typesetting (docs/adr/0239)
-        const o = await sourceMapBuild(ctx.config.golemPath || "golem", ["build", "--target", "pdf", "--format", "json"], (args) => golem(ctx, project, args));
+        const o = await sourceMapBuild(ctx.config.golemPath || "golem", pdfBuildArgs(pdfTarget), (args) => golem(ctx, project, args));
         const built = readPagesBuild(o.code, o.stderr, o.stdout);
         if (built.error !== null) throw new Error(built.error);
         overflows = built.overflows;
         if (!current()) return;
         const [afterManifest, afterStyle] = await readSettings();
         if (afterManifest !== manifest || afterStyle !== style) throw new Error("組版中にマニフェストかスタイルが変わりました");
-        pdf = (await api.listDir(`${project}/build/pdf`)).find((p) => p.endsWith(".pdf"));
-        if (!pdf) throw new Error("build/pdf に PDF がありません");
+        const outDir = pdfOutputDir(project, pdfTarget);
+        pdf = (await api.listDir(outDir).catch(() => [] as string[])).find((p) => p.endsWith(".pdf"));
+        if (!pdf) {
+          throw new Error(
+            pdfTarget === "pdf"
+              ? "build/pdf に PDF がありません"
+              : `build/pdf-outputs/${pdfTarget.slice(4)} に PDF がまだ生成されていません`,
+          );
+        }
         // the layout map of the same build, when this Golem writes one (docs/adr/0238, docs/adr/0242)
         layout = await readLayout(pdf).catch((): PageLayout => ({ map: null, pagesJson: [] }));
       }
@@ -280,7 +302,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       const matching = trimmed && trimmed.pngs.length !== result.pngs.length
         ? { ...trimmed, ok: false, pngs: [] } : trimmed;
       const rendered = { ...result, inches, height, binding, trim: trimSize, trimmed: matching, overflows };
-      lastGoodPages.set(project, { pages: rendered, slot, target: { ...target } });
+      lastGoodPages.set(project, { pages: rendered, slot, target: { ...target }, pdfTarget });
       if (layout) setLayout(project, layout);
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
@@ -471,14 +493,28 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const binding = data?.binding ?? null;
   const view = bookView(tab.book, binding);
   const busy = pageBuilds.get(project)?.running ?? false;
+  const outputs = projectPdfOutputs.get(project) ?? [];
+  const pdfTarget = activePdfTarget(project);
+  const outputSelect = outputs.length > 0
+    ? selectMenuHtml({
+        className: "small",
+        attrs: 'data-preview-pdf-output title="表示する PDF 出力"',
+        options: [
+          { value: "pdf", label: "標準 PDF", selected: pdfTarget === "pdf" },
+          ...outputs.map((n) => ({ value: `pdf:${n}`, label: `pdf:${n}`, selected: pdfTarget === `pdf:${n}` })),
+        ],
+        value: pdfTarget,
+      })
+    : "";
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
-  head.innerHTML = `${headLeft(s, ctx, doc)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><span class="sp"></span>${bookControls(
+  head.innerHTML = `${headLeft(s, ctx, doc)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><span class="sp"></span>${outputSelect}${bookControls(
     tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
     { allow3d: true },
   )}${view.book3d ? "" : zoomControls(zoom)}<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;
+  mountSelectMenus(head);
   const refreshBook = () => ctx.refresh(["previewTab"]);
   head.onclick = (e) => {
     if (modeClick(ctx, e)) return;
@@ -495,14 +531,23 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const unwatch = watchWidth(ctx, body, project);
   tab.controls?.();
   tab.controls = () => { detach(); unwatch(); head.onchange = null; };
-  head.onchange = (e) => { if (bookChange(e.target as HTMLElement, tab.book)) refreshBook(); };
+  head.onchange = (e) => {
+    const el = e.target as HTMLElement;
+    if (el instanceof HTMLButtonElement && el.dataset.previewPdfOutput !== undefined) {
+      const next = (el as SelectTriggerElement).value as PdfPreviewTarget;
+      selectedPdfOutput.set(project, next);
+      buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim, next);
+      return;
+    }
+    if (bookChange(el, tab.book)) refreshBook();
+  };
   body.querySelector<HTMLElement>(".pview.pages")?.style.setProperty("--zoom", String(zoom));
   const target: PreviewTarget = { ...(notice?.target ?? { workspace, project, paths: [], mode: "pages", vertical: false }), focusPath: doc.path };
   const building = pageBuilds.get(project);
-  if (!notice || (building?.published !== building?.generation && busy)) {
+  if (!notice || (notice.pdfTarget ?? "pdf") !== pdfTarget || (building?.published !== building?.generation && busy)) {
     updateTab(tab, target, "pending", undefined, head);
     if (!body.firstElementChild) renderHint(body, "組んでいます…");
-    if (!busy) buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim);
+    if (!busy) buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim, pdfTarget);
     return;
   }
   if (view.trim && data && !data.trimmed && !busy) {

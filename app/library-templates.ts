@@ -1,4 +1,5 @@
 import { esc } from "./esc.ts";
+import { selectMenuHtml, type SelectOption } from "./ui/select-menu.ts";
 
 type Template = { name: string; path: string };
 type Project = { path: string; workspace: string };
@@ -9,8 +10,8 @@ export function filterLibraryTemplates(templates: readonly Template[], query: st
     name.toLocaleLowerCase().includes(search) || path.toLocaleLowerCase().includes(search));
 }
 
-const paths = (choices: readonly string[]) =>
-  choices.map(path => `<option value="${esc(path)}">${esc(path)}</option>`).join("");
+const paths = (choices: readonly string[]): SelectOption[] =>
+  choices.map(path => ({ value: path, label: path }));
 
 const namePattern = String.raw`(?!\.{1,2}$)[^\/\\]+`;
 
@@ -25,10 +26,15 @@ export function templateRegistrationForm(projects: readonly Project[], shared: s
   return `${heading}
     <form data-template-action="register">
       <label class="resource-library-sample-label">コピー元のプロジェクト
-        <select name="source" style="max-inline-size: 100%" required>
-          <option value="">プロジェクトを選択</option>
-          ${paths(projects.map(project => project.path))}
-        </select>
+        ${selectMenuHtml({
+          name: "source",
+          required: true,
+          attrs: 'style="max-inline-size: 100%"',
+          options: [
+            { value: "", label: "プロジェクトを選択" },
+            ...paths(projects.map(project => project.path)),
+          ],
+        })}
       </label>
       ${nameInput("テンプレート名")}
       <p><button type="submit">テンプレートを登録</button></p>
@@ -43,10 +49,15 @@ export function templateCreationForm(template: Template | null, workspaces: read
   return `${heading}
     <form data-template-action="create">
       <label class="resource-library-sample-label">作成先のワークスペース
-        <select name="workspace" style="max-inline-size: 100%" required>
-          <option value="">ワークスペースを選択</option>
-          ${paths(workspaces)}
-        </select>
+        ${selectMenuHtml({
+          name: "workspace",
+          required: true,
+          attrs: 'style="max-inline-size: 100%"',
+          options: [
+            { value: "", label: "ワークスペースを選択" },
+            ...paths(workspaces),
+          ],
+        })}
       </label>
       ${nameInput("新しいフォルダ名")}
       <p><button type="submit">プロジェクトを作成</button></p>

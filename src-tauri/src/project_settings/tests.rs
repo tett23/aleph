@@ -278,3 +278,23 @@ fn adr0116_i2_removal_and_restoration_match_the_removed_typescript() {
         );
     }
 }
+
+#[test]
+fn adr0287_i3_manifest_pdf_outputs_are_listed_only_when_valid() {
+    let without = settings("chapters = [\"a.gm\"]\n");
+    assert!(without.pdf_outputs.is_empty());
+    let with = settings(
+        r#"
+chapters = ["a.gm"]
+[pdf-outputs.bunko]
+size = "A6"
+[pdf-outputs.con]
+size = "A6"
+[pdf-outputs."../evil"]
+size = "A6"
+[pdf-outputs.shinsho]
+size = "B6"
+"#,
+    );
+    assert_eq!(with.pdf_outputs, vec!["bunko", "shinsho"]);
+}

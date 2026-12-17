@@ -131,18 +131,19 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 
   | サブコマンド | オプション | 位置引数 |
   | --- | --- | --- |
-  | `golem build` | `--format json`、`--no-notices`、`--profile dev\|prod`、`--target html\|epub\|text\|pdf\|pdf-screen`、`--marks japanese\|western\|none`、`--snapshot-stdin`（[ADR 0254](adr/0254-style-panel.md)） | なし |
+  | `golem build` | `--format json`、`--no-notices`、`--profile dev\|prod`、`--target html\|epub\|text\|pdf\|pdf-screen\|pdf:<name>`（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）、`--marks japanese\|western\|none`、`--snapshot-stdin`（[ADR 0254](adr/0254-style-panel.md)） | なし |
   | `golem check`、`golem lint` | `--format json`、`-v` | なし |
-  | `golem preflight` | `--format json` | なし |
+  | `golem preflight` | `--format json`、`--target pdf:<name>`（[ADR 0287](adr/0287-support-named-pdf-outputs.md)） | なし |
   | `golem fmt` | なし | 書けるファイルのパスを一つ |
   | `golem migrate`（[ADR 0289](adr/0289-migrate-legacy-manuscripts-with-golem-migrate.md)） | `--list`（単独のみ）、`--check`、`--rule <規則名>`（複数回指定可） | `--list` 時はなし、それ以外は任意の数のパス（`--check` 時は読めるパス、それ以外は書けるパス） |
   | `golem new` | `--no-fonts` | 作業ディレクトリの直下に作る名前を一つ |
   | `golem kinsoku`（[ADR 0090](adr/0090-editor-composition-settings.md)、[ADR 0254](adr/0254-style-panel.md)） | `--schema 1\|2`、`--snapshot-stdin` | 読めるパスを一つ |
   | `golem explain`（[ADR 0190](adr/0190-fold-problems-to-show-golem-explain.md)） | なし | 診断のコードを一つ |
+  | `golem cover`（[ADR 0288](adr/0288-generate-covers-with-golem-cover.md)） | `--plan`、`--output <書けるディレクトリのパス>`（どちらか一方のみ必須） | 読める設定ファイルのパスを一つ |
   | `shem render` | `--dpi <36 から 1200 の整数>` | 読める PDF のパスと、書けるディレクトリのパスの二つ |
   | `shem cover-preview`（[ADR 0286](adr/0286-preview-cover-finishing.md)） | `--finishing <読めるパス>`、`--box trim\|bleed`、`--dpi <36 から 1200 の整数>`、`--guides`、`--pp` | 読める PDF のパスと、書ける出力 PNG のパスの二つ |
 
-  位置引数のパスは、絶対のパスならそのまま、相対のパスなら作業ディレクトリとつないで解き、画面から読み書きできる範囲（ワークスペース、共有ライブラリ、アプリの一時のディレクトリなど）と照らす。`golem migrate` の `--rule` には英小文字と数字で始まり英小文字、数字、ハイフンのみからなる規則名を複数回指定でき、`--list` は他のオプションや位置引数と併用できない。`golem new` の名前は、`/` を含まず、空でも `.` でも `..` でもない一つの名前に限り、作業ディレクトリとつないだ先に書けることを求める。`golem explain` の診断のコードは、Golem のコード（`^G[0-9]{5}$`）かプラグインのコード（`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$`）に限る。画面は、`shem render` に渡す dpi を四捨五入して整数にしてから渡す。
+  位置引数のパスは、絶対のパスならそのまま、相対のパスなら作業ディレクトリとつないで解き、画面から読み書きできる範囲（ワークスペース、共有ライブラリ、アプリの一時のディレクトリなど）と照らす。`golem migrate` の `--rule` には英小文字と数字で始まり英小文字、数字、ハイフンのみからなる規則名を複数回指定でき、`--list` は他のオプションや位置引数と併用できない。`golem new` の名前は、`/` を含まず、空でも `.` でも `..` でもない一つの名前に限り、作業ディレクトリとつないだ先に書けることを求める。`golem explain` の診断のコードは、Golem のコード（`^G[0-9]{5}$`）かプラグインのコード（`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$`）に限る。`pdf:<name>` の `<name>` は、小文字の ASCII 英字で始まり、残りが小文字の ASCII 英字、数字、ハイフンだけから成り、Windows の予約名（`con`、`prn`、`aux`、`nul`、`com1` から `com9`、`lpt1` から `lpt9`）に一致しない名前に限る（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。画面は、`shem render` に渡す dpi を四捨五入して整数にしてから渡す。
 - 画面から渡すパスは、Rust の側で正規化してから、読み取りと書き込みの許可範囲と照らす。
 - 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath`、`paniniPath`（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)）は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`tab-*`、`sheet-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で、タブを移した独立ウィンドウの `tab-*` は [ADR 0175](adr/0175-open-any-tab-in-a-separate-window.md) で、シートのタブを移したウィンドウの `sheet-*` は [ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md) で決めた。`sheet-*` と `tab-*` は同じ基本の権限を共有する（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。
@@ -273,7 +274,13 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 本番版も開発版も Canvas のエンジンの Wasm を同梱し、`npm run dev` と `npm run build` は先に `scripts/build-canvas.sh` で Wasm を作る（[ADR 0139](adr/0139-offer-canvas-editor-in-production.md)、[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 エンジンがビルドに入っていないときは、エディタの場所に「Canvas エディタのエンジンがビルドに入っていません」と出す。
 
-設定のセレクトと数値入力は、枠の高さを 24 CSS px にそろえる。セレクトの最小幅は 120 CSS px とする。[ADR 0141](adr/0141-size-settings-selects.md)
+設定のセレクトと数値入力は、枠の高さを 24 CSS px にそろえる。
+セレクトの最小幅は 120 CSS px とする（[ADR 0141](adr/0141-size-settings-selects.md)）。
+
+すべての画面の操作部品（`<button>`、`<input>`、`<textarea>`、`.btn`、`.iconbtn`、`.toggle`、`.seg span`、カスタム選択メニュー）は、OS や WebView の既定外観のままにせず、共通のスタイル（`appearance: none`、テーマ変数による前景色と背景色と境界線色、`:focus-visible` のフォーカス表示）を持つ（[ADR 0291](adr/0291-style-all-ui-controls-and-enforce-minimum-target-size.md)）。
+選択肢を開く UI にはネイティブの `<select>` を使わず、トリガーボタン（`type="button"`、`aria-haspopup="listbox"`、`aria-expanded`）と `role="listbox"` および `role="option"` のポップアップメニューからなるカスタム選択メニューを使う。
+カスタム選択メニューのポップアップは、上下矢印キー、Home、End、Enter、Space、Escape、および画面端での位置補正に対応する。
+すべての有効な対話的 UI 要素（文章中のインラインリンクを除く）は、要素自身または結び付いた `<label>` のヒット領域を幅 24 CSS px 以上かつ高さ 24 CSS px 以上とし、操作ラベルと補助テキストの文字サイズは 11 CSS px 以上とする。
 
 ## コンテキストメニュー
 
@@ -897,6 +904,7 @@ Rust の側がバンドル ID `jp.monokakido.Dictionaries` でインストール
 - ガーターには、HEAD からの変更の印（追加、変更、削除）、行番号、診断の印を並べる。横書きでは行の左に、縦書きでは行の上に出す。折り返した行では、最初の折り返しにそろえる。HEAD にないファイルでは、空でない本文の各行を追加とする。
 - 設定で、半角スペース（·）、全角スペース（□）、タブ（→）、改行（↵）を出せる。ゼロ幅の文字と制御文字は、設定によらず出す。
 - `.gm`、`.emet`、`.md`、`.toml`、`.svg`、Mermaid に色付けを持つ。字句の読み方は形式ごとに行の状態を引き継ぎ、変わった行から状態が元と同じになる行まで読み直す。サーバー（[ADR 0009](adr/0009-lsp-and-formatting.md)）が応えるまでのあいだの `.gm` の色付けは、角括弧の入れ子を追う簡単な字句の読み方で行う。
+  `.emet` の字句の読み方は、Emet 文法の予約語（`pub`、`data`、`newtype`、`type`、`import`、`where`、`case`、`of`、`otherwise`、`class`、`instance`、`deriving`、`via`、`default`、`effect`、`perform`、`handle`、`with`、`resume`、`assume`、`in`、`lazy`、`forall`）と既存の拡張キーワード（`inline`、`block`、`filter`、`fn`、`as`、`let`、`if`、`then`、`else`）をキーワードとして色付けし、キーワードで始まる識別子は変数として扱う（[ADR 0290](adr/0290-highlight-new-emet-keywords.md)）。
   `.toml` の字句の読み方は、閉じていない配列とインラインの表の並びを行をまたいで引き継ぐ。配列の中の文字列、数、真偽値は、何番目でも、入れ子の配列の中でも、複数行に書いた配列の字下げした行でも、値の色で塗る。インラインの表の `,` の後はキーとして読む。字下げの無い行で表の見出しの形に合う行は、閉じていない括弧があっても表の見出しとして読み、次の行はキーから読む（[ADR 0219](adr/0219-color-toml-array-values-as-values.md)）。
 - 文字の入力、削除、改行、貼り付けは、エンジンが一つの編集として文書へ当て、編集ごとに一つの取り消しとする。整形、置換、`@figure` の差し込みも、それぞれ一つの取り消しとする。⌘Z と ⇧⌘Z は、コマンドの「取り消す」と「やり直す」として動く（[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 - 縦書きの矢印キーは、エディタが受け持ち、見た目の向きに合わせる（[ADR 0059](adr/0059-arrow-keys-in-vertical-writing.md)）。↓↑ で行の中を次の字と前の字へ、←→ で次の行と前の行へ動く。⌥ を足すと ↓↑ は語、←→ は段落の端へ、⌘ を足すと ↓↑ は行の端、← は文書の末尾、→ は文書の頭へ動く。⇧ を足すと選択を伸ばす。変換中のキーと、補完のウィンドウが開いているあいだの ↑↓、⌃ を含むキーは、これまでどおりに扱う。
@@ -1243,6 +1251,7 @@ Megillah の固定版が EPUB を読み、SHA-256、目次、章の表示と診�
 
 - **本文**：`.gm` を開いたときと保存したときに `golem build --target html` を実行し、Golem が出力した章の HTML または XHTML の `body` の中身を出す。本文は、Golem が書く要素（見出し、段落、ルビ、強調、リスト、引用、表、図、`details` と `summary` の折りたたみなど）と属性（`class`、`id`、`lang`、`title`、`alt` など）だけで組み立て直し、ほかの要素は中の文字だけを、`script` や `iframe` などは中身ごと捨てる（[ADR 0043](adr/0043-golem-html-sanitizer.md)）。リンクは `#`、相対のパス、`http`、`https` だけを残す。画像は `build/html` の下を指すものだけを読み、外を指すものは代替テキストを出す。組んでいるあいだは表示中の内容を保つ。プロジェクトに属さないシートや、章に登録されておらず XHTML が生成されないシートでは、記号を取り除いた本文を出す。縦と横の切り替えに従い、まとめて開いた章は並べて出す。
 - **ページ**：`golem build --target pdf --source-map` のあと `shem render --dpi N` で各ページを PNG にする。`--source-map` を「未知のオプション」として拒む Golem には、最初の一度だけ渡して断られたあと、付けずに組む（[ADR 0238](adr/0238-scroll-preview-to-the-selected-source-file.md)）。既定の単ページ表示では縦に並べる。「ページ」を選んでいて組んだ結果がなければ、すぐ組む。`.gm` を保存したあとは、設定の「保存したらページを組みなおす」（既定はオン）がオンで、そのプロジェクトに前のページの結果があるか、プレビューのタブがあってモードがページのときに組み直す。⌘S で保存内容が変わったら、保存時の整形を終えてからすぐにページを組む（[ADR 0072](adr/0072-refresh-pages-on-explicit-save.md)）。保存内容が同じなら、組版も既存の待ち時間の変更もしない。待機満了時や組版完了後に最新の保存内容がすでに表示に反映されていれば、追加の組版と描画を省く。自動保存では、そのプロジェクトのシートの最後の編集から 5 秒たつまで待ち、待っているあいだに編集があれば数え直し、重なった保存は一回の組み直しにまとめる（[ADR 0056](adr/0056-wait-before-building-pages.md)）。待っているあいだは、見出しに「入力が止まったら組みなおします」と出す。見出しのボタンと、組んだ結果がないときの最初の組み立て、解像度の変更による描き直しは待たない。見出しのボタンで組み直せる。
+  - `manifest.toml` に `[pdf-outputs.<name>]` がある場合、ビルド対象またはプレビューの出力切り替えで `pdf:<name>` を選んだページプレビューは、`golem build --target pdf:<name>` を実行し、`build/pdf-outputs/<name>/` の下の PDF と `layout-map.json` と `pages.json` を読む（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。該当ディレクトリに PDF がまだない場合は未生成である旨を表示し、`build/pdf/` の PDF を表示しない。
 - **見開きとノド**：ページプレビューのタブと別ウィンドウ、および直接開いた PDF のプレビューでは、「単ページ」と「見開き」を切り替えられる。左綴じでは先頭を右に置き、以後は 2 ページ目を左、3 ページ目を右に置く。右綴じでは左右を反転する。最後のページに相方がない場合は、そのページの側だけを使う。ページ番号と移動の順序は PDF の物理ページの順とする。[ADR 0271](adr/0271-show-facing-pages-and-gutter-warnings.md)
   - 綴じ方向は、取得できる場合はプロジェクトの値を初期値にし、プレビュー内でも選べる。見開きとノドの注意帯は、仕上がりの紙面を描く。仕上がり表示を取得できなければ、その旨を示し、単ページの描画を使う。
   - 「ノドの警告」で、指定した mm 幅の注意帯を紙面の綴じ側に重ねる。要素の配置データがなければ「未検査」と示す。見開きや注意帯の操作は、原稿、プロジェクトの設定と PDF を変更しない。
@@ -1254,6 +1263,9 @@ Megillah の固定版が EPUB を読み、SHA-256、目次、章の表示と診�
 - **表紙とブックカバーの仕上がり確認**：直接開いた一ページ PDF と同じディレクトリに `finishing.json` がある場合、`shem cover-preview` を用いて加工確認の操作を表示する（[ADR 0286](adr/0286-preview-cover-finishing.md)）。
   - 操作では、表示範囲（`trim` または `bleed`、既定は `trim`）、断裁と折り線ガイド（`--guides`）、および外面 PP 加工の概算表示（`--pp`）を独立して切り替えられる。状態欄には種別（本体表紙またはブックカバー）、背幅と算出モード（明示または自動）、本文と表紙の用紙、および PP 加工種別を表示し、`template` が真のときは設計用テンプレートである旨を案内する。
   - `finishing.json` の検証エラーで `shem cover-preview` が非ゼロ終了したときは、その診断を表示し、古い画像を誤認させない。使用中の `shem` が `cover-preview` に対応していないときは、`shem ADR 0112` に対応した `shem` が必要である旨を案内し、通常の `shem render` 表示へ切り替えられるようにする。いずれの切り替えも入力 PDF と `finishing.json` を変更しない。
+- **表紙とブックカバーの生成**：表紙設定 JSON ファイルまたはコマンドパレットの「表紙を生成…」から、`golem cover` を実行して本体表紙（`cover.pdf`）またはブックカバー（`jacket.pdf`）と `finishing.json` を生成できる（[ADR 0288](adr/0288-generate-covers-with-golem-cover.md)）。
+  - まず `golem cover <config> --plan` を実行して種別、綴じ方向、背幅、および出力用紙への収まりを確認する。この段階ではプロジェクト内のどのファイルも作成または変更しない。
+  - 続いて出力先ディレクトリを指定して `golem cover <config> --output <dir>` を実行し、成功した場合は生成された PDF を上記の加工確認付きプレビューで開く。非ゼロ終了した場合は Golem のエラー診断をそのまま通知し、既存の成果物を上書きせず、プレビューを開かない。
 - **解像度**：設定の「ページの解像度」が空なら自動とし、`(プレビューのタブの中身の幅 − 36) × 画面の倍率 × max(1, 拡大率) ÷ ページの幅（インチ）` を切り上げ、72 から 1200 のあいだに収める。ページの幅は `style.toml` の `[page]` の `size`（Golem の判型の名前か `width`）に、`bleed` の 2 倍を足したものとする（Golem の PDF のページは塗り足しを含む）。書かれていなければ A5 とする。幅が取れないとき（プレビューのタブが無いか隠れているとき）は、幅を 500 px として計算する。拡大や中身の幅の広がりで足りなくなったら、PDF を組み直さず、shem で描き直す。
 - **ページの読み込み**：Golem の組版結果のプレビューは、すべてのページの枠を、画像を読む前に並べる（[ADR 0187](adr/0187-light-page-previews-and-recover-from-webview-crashes.md)）。枠の幅はプレビューの中身の幅に拡大率を掛けたもの、縦横の比はページの幅と高さ（`style.toml` の `[page]` の `size` の名前か `width` と `height` に、`bleed` の 2 倍を足したもの。書かれていなければ A5）の比とし、画像を読んでも手放しても変えない。そのため、画像の出入りでスクロールの位置は動かない。プレビューの見えている領域に一部でも入っているページを **見える範囲** とし、見える範囲とその前後の 2 ページずつの画像を読む。見える範囲からの距離（間にあるページの数）が 10 ページ以上のページは、画像の Blob の URL を手放して `<img>` を空にし、枠だけを残す。タブが隠れるなどして見えるページが無いあいだは、最後に見えていた範囲を保つ。
   - 新しい版のページは、見える範囲の画像の取得とデコードが揃った時点で差し替え、範囲の外のページは差し替えた後に読む。見える範囲は、前の版の表示で見えていたページとし、前の表示が無いときは、プレビューの大きさと拡大率から先頭の何ページが見えるかを見積もる。
@@ -1630,9 +1642,9 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 
 選んでいるシートの Golem のプロジェクトを、Aleph から `golem build` でビルドする（[ADR 0058](adr/0058-build-from-aleph.md)）。
 
-- ツールバーのビルドのボタン（金槌）か `project.buildOptions`（「ビルドの設定」）で、ポップアップを開く。ターゲット（すべて、pdf、html、epub、text、既定はすべて）、プロファイル（dev、prod、既定は dev）、トンボ（なし、日本式、西洋式、既定はなし。ターゲットがすべてか pdf のときだけ出す）を選び、「ビルド」で走らせる。「build/ を Finder で表示」で出力のフォルダを開く。Esc かポップアップの外を押すと閉じる。
-- 選んだものは `ui` の `buildOptions` に残し、形の違う値は既定に戻す。`project.build`（「ビルド」、⇧⌘B）は、ポップアップを開かずに残した選択でビルドする。
-- 引数は `golem build --format json --no-notices --profile <p>` に、すべて以外なら `--target <t>`、トンボがなし以外でターゲットがすべてか pdf なら `--marks <m>` を足す。
+- ツールバーのビルドのボタン（金槌）か `project.buildOptions`（「ビルドの設定」）で、ポップアップを開く。ターゲット（すべて、pdf、html、epub、text、および `manifest.toml` の `[pdf-outputs.<name>]` が定める `pdf:<name>`、既定はすべて）、プロファイル（dev、prod、既定は dev）、トンボ（なし、日本式、西洋式、既定はなし。ターゲットがすべてか pdf か `pdf:<name>` のときだけ出す）を選び、「ビルド」で走らせる。「build/ を Finder で表示」で出力のフォルダを開く。Esc かポップアップの外を押すと閉じる（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。
+- 選んだものは `ui` の `buildOptions` に残し、形の違う値と `manifest.toml` から消えた `pdf:<name>` は既定の `all` に戻す。`project.build`（「ビルド」、⇧⌘B）は、ポップアップを開かずに残した選択でビルドする。
+- 引数は `golem build --format json --no-notices --profile <p>` に、すべて以外なら `--target <t>`、トンボがなし以外でターゲットがすべてか pdf か `pdf:<name>` なら `--marks <m>` を足す。
 - 同じプロジェクトのビルドは一つずつ走らせ、走っているあいだの頼みは、終わったあとの一回にまとめる。プレビューの `golem build`（本文とページ）を含め、プロジェクトの `build/` に書く golem は一つずつ走らせる。
 - PDF、HTML、EPUB のビルドでは、Golem が提示したフォントの実体、フェイス、用途について、Rust が ktav の判定とファイルの SHA-256 を照合する。ビルド設定の「出力フォントを確認…」では、使用する版を確定してプロジェクトに記録する。明示的に確定した版が変わった場合は、再び確定するまで停止する。[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)
 - 版の候補には、ktav の `search` が配布元（`source`）を返さないフォント（ローカルの索引のフォントなど）も含める。候補の説明では、配布元の位置に「配布元: 記録なし」と書く（例：「Example · Regular · 配布元: 記録なし」）。配布元が無いことは、候補から外す理由にも出力を止める理由にもならず、出力してよいかは ktav の判定と個別許可の照合で決まる。[ADR 0275](adr/0275-accept-fonts-without-a-source-as-output-candidates.md)
@@ -1661,7 +1673,7 @@ Aleph に同梱する Golem も v0.1.0-rc4 なので、同梱の Golem では、
 
 check、lint、preflight の診断と検索は [ADR 0015](adr/0015-diagnostics-and-search.md) に従う。
 
-- サイドバーの「診断」で、プロジェクトを選び、check、lint、preflight のどれかを実行する。`golem <種類> --format json` の JSON を標準エラー出力から読み、check と lint には `-v` を付ける（preflight には付けない）。JSON の配列として読めないときは、出力をそのまま出す。
+- サイドバーの「診断」で、プロジェクトを選び、check、lint、preflight のどれかを実行する。`golem <種類> --format json` の JSON を標準エラー出力から読み、check と lint には `-v` を付ける（preflight には付けない）。`manifest.toml` に `[pdf-outputs.<name>]` があるプロジェクトでは、preflight の対象として `pdf:<name>` を選び、`--target pdf:<name>` を渡せる（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。JSON の配列として読めないときは、出力をそのまま出す。
 - 配列の要素は、値を確かめてから使う（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。オブジェクトでない要素は除く。重大度が四つの値のどれでもなければ info とみる。コードと文言は文字列にする。位置は、ファイルが文字列で、行と列が 0 以上の整数のときだけ使う。`facts` は値が文字列の項目だけを、関連の情報の文言は文字列のときだけを使う。アシスタントの golem check も、同じく確かめた診断を使う。
 - 結果はファイルごとにまとめ、重大度（error、warning、notice、info）、ファイル、行、列の順に並べる。各項目に重大度の印、文言、コード、行と列、`facts`、関連の情報を出し、押すとその位置を開く。
 - ステータスバーの LSP の隣に lint と preflight を出す。色は、エラーがあれば赤、警告があれば黄、notice があれば青、それ以外は緑とし、実行できなかったときは赤とする。件数は error、warning、notice の合計で、info は数えない。実行していないときは色を付けず、実行中は薄くする。押すと、下部パネルを開く（[ADR 0055](adr/0055-problems-panel.md)）。サイドバーの「診断」は、プロジェクトを選んで実行し、結果を読む場所として残す。

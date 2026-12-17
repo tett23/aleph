@@ -23,6 +23,7 @@ import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
 import { createSpecimenCacheControl, isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
 import { mountKtavCompose, type Recipe } from "./library-ktav-compose.ts";
+import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "./ui/select-menu.ts";
 import { notify } from "./ui/notices.ts";
 import { showContextMenu } from "./ui/context-menu.ts";
 import { confirmDialog } from "./ui/dom.ts";
@@ -63,7 +64,6 @@ type Plan = {
 type Inspection = { target: string; plan?: Plan; error?: string };
 
 const states = { same: "同じ内容", changed: "中身が違う", absent: "未配置", manifest: "宣言を追加" };
-const option = (value: string, label: string) => `<option value="${esc(value)}">${esc(label)}</option>`;
 const displayPath = (path: string | null, fallback: string) => path ? basename(path) : fallback;
 const origin = (item: LibraryEntry, catalog: LibraryCatalog) => item.project ?? item.workspace ?? catalog.shared ?? "";
 const owner = (item: LibraryEntry) => item.kind === "aleph" ? "Aleph 本体" : item.shared ? "共有ライブラリ"
@@ -109,7 +109,7 @@ export function mountLibraryView(
         <button type="button" data-act="clear-specimen-cache">キャッシュを削除</button>
       </div>
       <div class="resource-library-filters">
-        <select data-library-scope aria-label="検索範囲"></select>
+        ${selectMenuHtml({ attrs: "data-library-scope", ariaLabel: "検索範囲" })}
         <input type="search" data-library-query aria-label="アセットを検索" placeholder="名前・パス・プロジェクトで検索">
         <button type="button" data-act="refresh">更新</button>
       </div>
@@ -130,9 +130,15 @@ export function mountLibraryView(
     <div class="resource-library-layout">
       <section class="resource-library-catalog" aria-label="一覧">
         <div class="resource-library-toolbar"><span data-library-count></span>
-          <div data-library-plugin-tools><select data-library-plugin-kind aria-label="プラグインの種類">
-            <option value="all">すべて</option><option value="aleph">Aleph プラグイン</option><option value="golem">Golem 用</option>
-          </select> <button type="button" data-act="install-plugin">Aleph プラグインを追加…</button>
+          <div data-library-plugin-tools>${selectMenuHtml({
+            attrs: "data-library-plugin-kind",
+            ariaLabel: "プラグインの種類",
+            options: [
+              { value: "all", label: "すべて" },
+              { value: "aleph", label: "Aleph プラグイン" },
+              { value: "golem", label: "Golem 用" },
+            ],
+          })} <button type="button" data-act="install-plugin">Aleph プラグインを追加…</button>
             <button type="button" data-act="add-golem-wasm">Golem 用 Wasm を追加…</button></div>
         </div>
         <div data-library-rows></div>
@@ -147,10 +153,11 @@ export function mountLibraryView(
       </div>
       <p data-library-note role="status" aria-live="polite" hidden></p>
     </footer>`;
+  mountSelectMenus(root);
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const scope = q<HTMLSelectElement>("[data-library-scope]");
+  const scope = q<SelectTriggerElement>("[data-library-scope]");
   const query = q<HTMLInputElement>("[data-library-query]");
-  const pluginKind = q<HTMLSelectElement>("[data-library-plugin-kind]");
+  const pluginKind = q<SelectTriggerElement>("[data-library-plugin-kind]");
   const detail = q<HTMLElement>("[data-library-detail]");
   const ktavRoot = q<HTMLElement>("[data-ktav-pane]");
   const searchKtav = ktavSearch(invoke);
@@ -180,13 +187,14 @@ export function mountLibraryView(
   }
 
   function controls() {
-    scope.innerHTML = [
-      option("all", "Aleph 全体"),
-      option("common", "Aleph 共通"),
-      ...catalog.workspaces.map(path => option("workspace:" + path, basename(path))),
-      ...catalog.projects.map(project => option("project:" + project.path, `${basename(project.workspace)} / ${basename(project.path)}`)),
-    ].join("");
-    scope.value = [...scope.options].some(o => o.value === state.scope) ? state.scope : "all";
+    const scopeOptions = [
+      { value: "all", label: "Aleph 全体" },
+      { value: "common", label: "Aleph 共通" },
+      ...catalog.workspaces.map(path => ({ value: "workspace:" + path, label: basename(path) })),
+      ...catalog.projects.map(project => ({ value: "project:" + project.path, label: `${basename(project.workspace)} / ${basename(project.path)}` })),
+    ];
+    const nextScope = scopeOptions.some(o => o.value === state.scope) ? state.scope : "all";
+    setSelectOptions(scope, scopeOptions, nextScope);
     query.value = state.query;
     pluginKind.value = state.pluginKind;
     root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach(button => {
@@ -312,6 +320,7 @@ export function mountLibraryView(
       ? '<div class="resource-library-actions"><button type="button" data-act="open-template-workspace">テンプレートワークスペースを開く</button></div>' : "";
     detail.innerHTML = open + templateCreationForm(selected, catalog.workspaces)
       + templateRegistrationForm(catalog.projects, catalog.shared);
+    mountSelectMenus(detail);
   }
 
   function drawRows(reset = true) {
@@ -350,14 +359,20 @@ export function mountLibraryView(
     const sample = fontSample(item);
     const pane = detail.querySelector<HTMLElement>("[data-library-font]")!;
     pane.innerHTML = `<h4>フォント見本</h4>
-      <label>言語 <select aria-label="見本の言語" data-library-language>${Object.entries(specimenLanguages).map(([id,[label]]) => option(id,label)).join("")}</select></label>
+      <label>言語 ${selectMenuHtml({
+        ariaLabel: "見本の言語",
+        attrs: "data-library-language",
+        value: sample.language,
+        options: Object.entries(specimenLanguages).map(([id, [label]]) => ({ value: id, label, selected: id === sample.language })),
+      })}</label>
       <button type="button" data-act="reset-font">既定に戻す</button>
       <label class="resource-library-sample-label">見本文字列<textarea spellcheck="false" rows="3" data-library-sample></textarea></label>
       <p data-library-font-status role="status" hidden></p>
       <div class="resource-library-sample" data-library-specimen-text></div>
       <div><button type="button" data-act="expand-font">大きく表示</button></div>`;
+    mountSelectMenus(pane);
     const input = pane.querySelector<HTMLTextAreaElement>("textarea")!;
-    const language = pane.querySelector<HTMLSelectElement>("select")!;
+    const language = pane.querySelector<SelectTriggerElement>("[data-library-language]")!;
     const preview = pane.querySelector<HTMLElement>("[data-library-specimen-text]")!;
     const status = pane.querySelector<HTMLElement>("[data-library-font-status]")!;
     input.value = sample.text;

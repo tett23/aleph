@@ -7,15 +7,15 @@
 .ktav-compose h3 { font-size: 17px; }
 .ktav-compose h4 { font-size: 14px; }
 .ktav-compose label { display: grid; gap: 4px; min-width: 0; color: var(--text-2); font-size: 12px; }
-.ktav-compose button,.ktav-compose input,.ktav-compose select {
+.ktav-compose button,.ktav-compose input,.ktav-compose .select-trigger {
   box-sizing: border-box; min-width: 0; border: 1px solid var(--border); border-radius: 5px;
   background-color: var(--bg); color: var(--text); font: inherit; padding: 5px 8px;
 }
-.ktav-compose input:not([type=checkbox]),.ktav-compose select,.ktav-compose button {
-  appearance: none; height: var(--library-control-height); font-family: inherit; font-size: 13px;
+.ktav-compose input:not([type=checkbox]),.ktav-compose .select-trigger,.ktav-compose button {
+  appearance: none; height: var(--library-control-height); min-height: 24px; font-family: inherit; font-size: 13px;
 }
-.ktav-compose input:not([type=checkbox]),.ktav-compose select { width: 100%; }
-.ktav-compose input:focus-visible,.ktav-compose select:focus-visible,.ktav-compose button:focus-visible {
+.ktav-compose input:not([type=checkbox]),.ktav-compose .select-trigger { width: 100%; }
+.ktav-compose input:focus-visible,.ktav-compose .select-trigger:focus-visible,.ktav-compose button:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
 .ktav-compose button:hover:not(:disabled) { background: var(--hover); }
@@ -44,7 +44,7 @@
 .ktav-compose [data-search-status]:empty,.ktav-compose [data-compose-status]:empty { display: none; }
 .ktav-compose [data-compose-status] { flex: 1 1 170px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ktav-compose [data-state=error] { color: var(--del); }
-.ktav-compose select { padding-right: 25px; }
+.ktav-compose .select-trigger { padding-right: 8px; }
 .ktav-compose-emoji-rows { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
 .ktav-compose [data-emoji-preview-status] { font-size: 11px; overflow-wrap: anywhere; }
 .ktav-compose [data-emoji-preview-image] img { display: block; max-width: 100%; height: auto; }

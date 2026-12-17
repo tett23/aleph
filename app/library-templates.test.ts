@@ -18,7 +18,7 @@ test("ADR 0150 A1: registration exposes only eligible project paths and escapes 
   assert.match(form, /data-template-action="register"/);
   assert.match(form, /name="source"/);
   assert.match(form, /name="name"[^>]*required/);
-  assert.match(form, /value="\/works\/one\/&lt;project&gt; &quot;00&quot;"/);
+  assert.match(form, /\/works\/one\/&lt;project&gt; \\&quot;00\\&quot;/);
   assert.doesNotMatch(form, /<project>/);
   assert.doesNotMatch(templateRegistrationForm([], "/shared"), /<form\b/);
   assert.doesNotMatch(templateRegistrationForm([{ path: source, workspace: "/works/one" }], null), /<form\b/);
@@ -29,7 +29,7 @@ test("ADR 0150 A1: project creation requires a selected template and a registere
   assert.match(form, /data-template-action="create"/);
   assert.match(form, /name="workspace"/);
   assert.match(form, /name="name"[^>]*required/);
-  assert.match(form, /value="\/works\/one&lt;two&gt;"/);
+  assert.match(form, /\/works\/one&lt;two&gt;/);
   assert.match(form, /原稿 &lt;A&gt; &quot;test&quot;/);
   assert.doesNotMatch(templateCreationForm(null, ["/works/one"]), /<form\b/);
   assert.doesNotMatch(templateCreationForm(template, []), /<form\b/);

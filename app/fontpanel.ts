@@ -10,6 +10,7 @@ import {
 } from "./font-specimens.ts";
 import { basename } from "./path.ts";
 import { shownDoc, type FontSpecimen } from "./store.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "./ui/select-menu.ts";
 
 type Samples = ReturnType<typeof createSpecimenSamples>;
 
@@ -100,23 +101,30 @@ export const mountFontPanel = (ctx: Ctx) => {
       if (!s.showSidebar) return;
       const projects = ctx.projects.filter(p => p === s.workspace || p.startsWith(s.workspace + "/"));
       if (view && root.contains(view)) {
-        const choices = view.querySelector<HTMLSelectElement>("[data-project]");
-        if (choices && Array.from(choices.options).slice(1).map(option => option.value).join("\0") === projects.join("\0")) return;
+        const choices = view.querySelector<SelectTriggerElement>("[data-project]");
+        if (choices && choices.dataset.projects === projects.join("\0")) return;
       }
       workspace = s.workspace;
       project = project && projects.includes(project) ? project : specimenProject(projects, shownDoc(s)?.project ?? null);
       root.innerHTML = `<section class="font-specimens">
         <h2>フォント見本</h2>
         <label>プロジェクト
-          <select data-project aria-label="プロジェクト" ${projects.length < 2 ? "disabled" : ""}>
-            <option value="">選択してください</option>
-            ${projects.map(p => `<option value="${esc(p)}">${esc(basename(p))}</option>`).join("")}
-          </select>
+          ${selectMenuHtml({
+            attrs: `data-project data-projects="${esc(projects.join("\0"))}"`,
+            ariaLabel: "プロジェクト",
+            disabled: projects.length < 2,
+            value: project ?? "",
+            options: [
+              { value: "", label: "選択してください" },
+              ...projects.map((p) => ({ value: p, label: basename(p), selected: p === project })),
+            ],
+          })}
         </label>
         <div data-specimens></div>
       </section>`;
+      mountSelectMenus(root);
       view = root.firstElementChild as HTMLElement;
-      const select = view.querySelector<HTMLSelectElement>("[data-project]")!;
+      const select = view.querySelector<SelectTriggerElement>("[data-project]")!;
       const body = view.querySelector<HTMLElement>("[data-specimens]")!;
       const renderProject = async (target: string | null) => {
         loading?.abort();
@@ -134,15 +142,19 @@ export const mountFontPanel = (ctx: Ctx) => {
           const sample = samples.ensure(target, specimenLanguage(inventory.language));
           body.innerHTML = `
             <div class="font-specimen-controls">
-              <select data-language aria-label="見本文の言語">
-                ${Object.entries(specimenLanguages).map(([id, [name]]) => `<option value="${id}">${esc(name)}</option>`).join("")}
-              </select>
+              ${selectMenuHtml({
+                attrs: "data-language",
+                ariaLabel: "見本文の言語",
+                value: sample.language,
+                options: Object.entries(specimenLanguages).map(([id, [name]]) => ({ value: id, label: name, selected: id === sample.language })),
+              })}
               <button type="button" data-reset>既定に戻す</button>
             </div>
             <button type="button" data-all-fonts>全フォントを並べる</button>
             <label>見本文字列<textarea rows="4" spellcheck="false"></textarea></label>
             <div data-font-list class="font-specimen-list"></div>`;
-          const language = body.querySelector<HTMLSelectElement>("[data-language]")!;
+          mountSelectMenus(body);
+          const language = body.querySelector<SelectTriggerElement>("[data-language]")!;
           const input = body.querySelector<HTMLTextAreaElement>("textarea")!;
           const list = body.querySelector<HTMLElement>("[data-font-list]")!;
           language.value = sample.language;

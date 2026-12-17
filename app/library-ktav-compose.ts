@@ -2,6 +2,7 @@
 
 import { emojiPreviewMarkup, mountKtavEmojiPreview } from "./library-ktav-emoji-preview.ts";
 import { withCause } from "./messages.ts";
+import { getSelectLabel, mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "./ui/select-menu.ts";
 
 export type KtavFont = {
   id: string;
@@ -91,9 +92,20 @@ const rowMarkup = (label: string, role?: Role | "emoji") => `<fieldset class="kt
   <legend>${label}</legend>
   ${role ? "" : '<div class="ktav-compose-special-controls"><label>対象文字 <input data-characters type="text" required placeholder="例：『』"></label><button type="button" data-remove-special>削除</button></div>'}
   <div class="ktav-compose-font">
-    <label>検索元 <select data-source><option value="catalog">公式カタログ</option><option value="local">手元のフォント</option></select></label>
+    <label>検索元 ${selectMenuHtml({
+      attrs: "data-source",
+      value: "catalog",
+      options: [
+        { value: "catalog", label: "公式カタログ" },
+        { value: "local", label: "手元のフォント" },
+      ],
+    })}</label>
     <label>書体を探す <input data-query type="search" placeholder="${role === "emoji" ? "例：Noto Emoji" : "ファミリー名など"}"></label>
-    <label>書体 <select data-font ${role === "emoji" ? "" : "required"}><option value="">${role === "emoji" ? "使わない" : "検索して選択"}</option></select></label>
+    <label>書体 ${selectMenuHtml({
+      attrs: "data-font",
+      required: role !== "emoji",
+      options: [{ value: "", label: role === "emoji" ? "使わない" : "検索して選択" }],
+    })}</label>
   </div>
   <div class="ktav-compose-adjustments">
     <label>サイズ % <input data-size type="number" min="0.1" step="any" value="100" ${role === "emoji" ? "disabled" : "required"}></label>
@@ -108,7 +120,7 @@ const rowMarkup = (label: string, role?: Role | "emoji") => `<fieldset class="kt
 const field = <T extends HTMLElement>(row: HTMLElement, selector: string) => row.querySelector<T>(selector)!;
 
 const readRow = (row: HTMLElement): AdjustmentSelection => ({
-  font: field<HTMLSelectElement>(row, "[data-font]").value,
+  font: field<SelectTriggerElement>(row, "[data-font]").value,
   size: Number(field<HTMLInputElement>(row, "[data-size]").value),
   baseline: Number(field<HTMLInputElement>(row, "[data-baseline]").value),
   verticalScale: Number(field<HTMLInputElement>(row, "[data-vertical-scale]").value),
@@ -158,6 +170,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
       <p data-compose-status role="status" aria-live="polite"></p>
     </footer>
   </form>`;
+  mountSelectMenus(root);
   const form = root.querySelector<HTMLFormElement>("[data-ktav-compose]")!;
   const status = field<HTMLElement>(form, "[data-compose-status]");
   const submit = field<HTMLButtonElement>(form, "[data-submit]");
@@ -169,7 +182,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
   });
 
   function updateEmojiAdjustments() {
-    const selected = !!field<HTMLSelectElement>(emojiRow, "[data-font]").value;
+    const selected = !!field<SelectTriggerElement>(emojiRow, "[data-font]").value;
     for (const input of emojiRow.querySelectorAll<HTMLInputElement>(".ktav-compose-adjustments input")) {
       input.disabled = !selected;
       input.required = selected;
@@ -177,7 +190,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
   }
 
   function lookup(row: HTMLElement) {
-    const source = field<HTMLSelectElement>(row, "[data-source]").value as "catalog" | "local";
+    const source = field<SelectTriggerElement>(row, "[data-source]").value as "catalog" | "local";
     const query = field<HTMLInputElement>(row, "[data-query]").value.trim();
     const key = `${source}\0${query}`;
     const emoji = row === emojiRow;
@@ -197,16 +210,18 @@ export function mountKtavCompose(root: HTMLElement, options: {
     const search = emoji ? options.searchEmoji : options.search;
     void search(query, source).then(fonts => {
       if (!mounted || !root.contains(row) || requests.get(row) !== token) return;
-      const select = field<HTMLSelectElement>(row, "[data-font]");
+      const select = field<SelectTriggerElement>(row, "[data-font]");
       const old = select.value;
-      const oldLabel = select.selectedOptions[0]?.textContent ?? old;
-      select.replaceChildren(new Option(emoji ? "使わない" : "検索して選択", ""));
-      for (const font of fonts) {
-        const version = font.version ? ` · ${font.version}` : "";
-        select.add(new Option(`${font.family} ${font.style}${version}`, font.id));
-      }
-      if (old && !fonts.some(font => font.id === old)) select.add(new Option(oldLabel, old));
-      select.value = old;
+      const oldLabel = getSelectLabel(select) || old;
+      const nextOptions = [
+        { value: "", label: emoji ? "使わない" : "検索して選択" },
+        ...fonts.map((font) => {
+          const version = font.version ? ` · ${font.version}` : "";
+          return { value: font.id, label: `${font.family} ${font.style}${version}` };
+        }),
+        ...(old && !fonts.some(font => font.id === old) ? [{ value: old, label: oldLabel }] : []),
+      ];
+      setSelectOptions(select, nextOptions, old);
       if (emoji) updateEmojiAdjustments();
       message.dataset.state = "ready";
       message.textContent = `${fonts.length} 件の候補`;
@@ -242,10 +257,10 @@ export function mountKtavCompose(root: HTMLElement, options: {
     const row = target.closest<HTMLElement>(".ktav-compose-row");
     if (!row) return;
     if (target.matches("[data-source]")) {
-      const select = field<HTMLSelectElement>(row, "[data-font]");
+      const select = field<SelectTriggerElement>(row, "[data-font]");
       select.value = "";
       if (row === emojiRow) {
-        select.replaceChildren(new Option("使わない", ""));
+        setSelectOptions(select, [{ value: "", label: "使わない" }], "");
         updateEmojiAdjustments();
       }
       lookup(row);
@@ -260,7 +275,9 @@ export function mountKtavCompose(root: HTMLElement, options: {
   const onClick = (event: MouseEvent) => {
     const target = event.target as HTMLElement;
     if (target.closest("[data-add-special]")) {
-      field<HTMLElement>(form, "[data-special-rows]").insertAdjacentHTML("beforeend", rowMarkup("特例文字"));
+      const specialRows = field<HTMLElement>(form, "[data-special-rows]");
+      specialRows.insertAdjacentHTML("beforeend", rowMarkup("特例文字"));
+      mountSelectMenus(specialRows);
     } else {
       const remove = target.closest("[data-remove-special]");
       if (!remove) return;
