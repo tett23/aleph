@@ -21,7 +21,7 @@ const doc = (path: string, project: string | null, saved: string, text = saved):
   saved,
 });
 
-test("ADR 0289: parseMigrateList parses tab-separated rules from golem migrate --list", () => {
+test("ADR 0289 I1, I2: parseMigrateList parses tab-separated rules from golem migrate --list", () => {
   const stdout = [
     "index-levels-0511\t既定で当てない\t旧記法の索引の段を、名前付きの段に書き換える\troot ADR 0511",
     "import-star-0451\t既定で当てる\t* の無い「@import パス as 名前空間」を「@import パス * as 名前空間」に書き換える\troot ADR 0451",
@@ -43,7 +43,7 @@ test("ADR 0289: parseMigrateList parses tab-separated rules from golem migrate -
   ]);
 });
 
-test("ADR 0289: parseMigrateDiagnostics extracts located and unlocated diagnostics and ignores helper lines", () => {
+test("ADR 0289 I1, A1: parseMigrateDiagnostics extracts located and unlocated diagnostics and ignores helper lines", () => {
   const stderr = [
     "chapters/01.gm:12:5: error[G03333]: 同じ表に @style もあるので、@table-style を @style に書き換えません",
     "  | @table-style \"a\"",
@@ -65,7 +65,7 @@ test("ADR 0289: parseMigrateDiagnostics extracts located and unlocated diagnosti
   ]);
 });
 
-test("ADR 0289: migrateArgs and parseMigrateChangedFiles format CLI arguments and outputs", () => {
+test("ADR 0289 I1: migrateArgs and parseMigrateChangedFiles format CLI arguments and outputs", () => {
   assert.deepEqual(migrateArgs(["ruby-0511", "import-star-0451"], true, ["ch1.gm"]), [
     "migrate",
     "--rule",

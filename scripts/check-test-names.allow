@@ -12,3 +12,7 @@ scripts/check-ci-coverage.test.ts:test("ADR 0001 I1: x", () => {});\n
 scripts/check-ci-coverage.test.ts:check("ADR 0001 I1: x")
 scripts/check-ci-coverage.test.ts:run(`ADR 0001 I1: x`, f)
 scripts/check-ci-coverage.test.ts:// ADR 0001 I1\nconst x = 1;
+app/migrate.test.ts:index-levels-0511\t既定で当てない\t旧記法の索引の段を、名前付きの段に書き換える\troot ADR 0511
+app/migrate.test.ts:import-star-0451\t既定で当てる\t* の無い「@import パス as 名前空間」を「@import パス * as 名前空間」に書き換える\troot ADR 0451
+app/migrate.test.ts:root ADR 0511
+app/migrate.test.ts:root ADR 0451
