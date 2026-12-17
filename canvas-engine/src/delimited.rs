@@ -51,6 +51,26 @@ pub(crate) fn parse(text: &str, separator: Separator) -> Vec<Vec<String>> {
     rows
 }
 
+pub(crate) fn write_cell(text: &mut String, cell: &str, separator: Separator) {
+    match separator {
+        Separator::Tsv => text.extend(cell.chars().map(|ch| match ch {
+            '\t' | '\r' | '\n' => ' ',
+            _ => ch,
+        })),
+        Separator::Csv if cell.contains(['"', ',', '\r', '\n']) => {
+            text.push('"');
+            for ch in cell.chars() {
+                if ch == '"' {
+                    text.push('"');
+                }
+                text.push(ch);
+            }
+            text.push('"');
+        }
+        Separator::Csv => text.push_str(cell),
+    }
+}
+
 pub(crate) fn write(rows: &[Vec<String>], separator: Separator) -> String {
     let mut text = String::new();
     for (r, row) in rows.iter().enumerate() {
@@ -61,23 +81,7 @@ pub(crate) fn write(rows: &[Vec<String>], separator: Separator) -> String {
             if c > 0 {
                 text.push(separator.character());
             }
-            match separator {
-                Separator::Tsv => text.extend(cell.chars().map(|ch| match ch {
-                    '\t' | '\r' | '\n' => ' ',
-                    _ => ch,
-                })),
-                Separator::Csv if cell.contains(['"', ',', '\r', '\n']) => {
-                    text.push('"');
-                    for ch in cell.chars() {
-                        if ch == '"' {
-                            text.push('"');
-                        }
-                        text.push(ch);
-                    }
-                    text.push('"');
-                }
-                Separator::Csv => text.push_str(cell),
-            }
+            write_cell(&mut text, cell, separator);
         }
     }
     text.push('\n');

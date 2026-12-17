@@ -1,66 +1,55 @@
 // The plot's table data and the types sent across its timeline IPC boundary.
-import { parseDelimited, writeDelimited } from "../csv.ts";
+import { delimitedRequest, onDelimitedCodecReady } from "../csv.ts";
 
-export const PLOT_COLUMNS = [
-  ["scene", "シーン"],
-  ["file", "ファイル"],
-  ["subplots", "サブプロット"],
-  ["pov", "視点人物"],
-  ["characters", "登場人物"],
-  ["place", "場所"],
-  ["must", "書かなくてはいけないこと"],
-  ["flavor", "フレーバー"],
-  ["target", "予定字数"],
-  ["memo", "メモ"],
-  ["fragments", "本文の断片"],
-  ["start", "開始"],
-  ["end", "終了"],
-] as const;
+const LABEL = {
+  scene: "シーン",
+  file: "ファイル",
+  subplots: "サブプロット",
+  pov: "視点人物",
+  characters: "登場人物",
+  place: "場所",
+  must: "書かなくてはいけないこと",
+  flavor: "フレーバー",
+  target: "予定字数",
+  memo: "メモ",
+  fragments: "本文の断片",
+  start: "開始",
+  end: "終了",
+} as const;
+
+export type PlotKey = keyof typeof LABEL;
+export const PLOT_COLUMNS: [PlotKey, string][] = [];
+
+onDelimitedCodecReady(() => {
+  const keys = delimitedRequest<PlotKey[]>("plot_columns");
+  PLOT_COLUMNS.splice(0, PLOT_COLUMNS.length, ...keys.map((k): [PlotKey, string] => [k, LABEL[k]]));
+});
 
 /** Each column's width in pixels: the memo and the fragments get room for longer text. */
-const WIDTH: Record<string, number> = { scene: 130, file: 150, subplots: 130, pov: 90, characters: 130, place: 120, must: 240, flavor: 180, target: 80, memo: 360, fragments: 440, start: 100, end: 100 };
+const WIDTH: Record<PlotKey, number> = { scene: 130, file: 150, subplots: 130, pov: 90, characters: 130, place: 120, must: 240, flavor: 180, target: 80, memo: 360, fragments: 440, start: 100, end: 100 };
 
 /** The widths of the fixed columns, then of the added ones. */
 export const columnWidths = (extras: string[]): number[] => [...PLOT_COLUMNS.map(([k]) => WIDTH[k]), ...extras.map(() => 160)];
 
-export type PlotKey = (typeof PLOT_COLUMNS)[number][0];
 export type PlotRow = Record<PlotKey, string> & Record<string, string>;
 export type Plot = { rows: PlotRow[]; extras: string[] };
-
-const FIXED: string[] = PLOT_COLUMNS.map(([k]) => k);
 
 /** Whether a name can be given to a new column: not a fixed column's key or label, nor an added one. */
 export const freeColumnName = (name: string, extras: string[]) => !!name && !extras.includes(name) && !PLOT_COLUMNS.some(([k, l]) => k === name || l === name);
 
 export const newRow = (extras: string[], init: Partial<PlotRow> = {}): PlotRow =>
-  ({ ...Object.fromEntries([...FIXED, ...extras].map((k) => [k, ""])), ...init }) as PlotRow;
+  ({ ...Object.fromEntries([...PLOT_COLUMNS.map(([k]) => k), ...extras].map((k) => [k, ""])), ...init }) as PlotRow;
 
-export const parsePlot = (csv: string): Plot => {
-  const [head, ...body] = parseDelimited(csv, ",");
-  if (!head) return { rows: [], extras: [] };
-  const names = head.map((h) => h.trim());
-  const extras = names.filter((h) => h && !FIXED.includes(h));
-  const rows = body
-    .filter((r) => r.some((c) => c.trim()))
-    .map((r) => newRow(extras, Object.fromEntries(names.map((h, i) => [h, r[i] ?? ""]).filter(([h]) => h))));
-  return { rows, extras };
-};
+export const parsePlot = (csv: string): Plot => delimitedRequest("parse_plot", { text: csv });
 
-export const writePlot = (rows: PlotRow[], extras: string[]): string => {
-  const keys = [...FIXED, ...extras];
-  return writeDelimited([keys, ...rows.map((r) => keys.map((k) => r[k] ?? ""))], ",");
-};
-
-const split = (re: RegExp) => (s: string) =>
-  s
-    .split(re)
-    .map((x) => x.trim())
-    .filter(Boolean);
+export const writePlot = (rows: PlotRow[], extras: string[]): string => delimitedRequest("write_plot", { rows, extras });
 
 /** subplots, pov, characters, place. */
-export const namesCell = split(/\n|;|；|、|,/);
+export const namesCell = (s: string): string[] => delimitedRequest("split_plot_cell", { text: s, kind: "Names" });
+/** Split multiple name cells in a single Wasm call for table rendering. */
+export const namesCells = (cells: string[]): string[][] => delimitedRequest("split_plot_cells", { texts: cells, kind: "Names" });
 /** must, flavor, fragments. */
-export const linesCell = split(/\n|;|；/);
+export const linesCell = (s: string): string[] => delimitedRequest("split_plot_cell", { text: s, kind: "Lines" });
 
 export type TimelineRow = { start: string; end: string; subplots: string[] };
 export type PlotTimeline = {

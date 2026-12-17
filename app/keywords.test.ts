@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { loadTestDelimitedCodec } from "./test-delimited-codec.ts";
 import { addKeyword, collectKeywords, plotKeywords, plotSheetsWith, removeEverywhere, removeKeyword, renameEverywhere, sheetsWith, suggest, type Root } from "./keywords.ts";
+
+await loadTestDelimitedCodec();
 
 test("adding trims, skips empty and repeated ones, joins NFC and NFD, keeps the order", () => {
   let k = addKeyword([], " 父 ");

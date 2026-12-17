@@ -17,7 +17,7 @@ import {
   freeColumnName,
   insertRow,
   moveRow,
-  namesCell,
+  namesCells,
   newRow,
   parsePlot,
   writePlot,
@@ -150,8 +150,8 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
     : timeline?.failed ? '<div class="hint">ガントチャートを計算できませんでした</div>'
     : '<div class="hint">ガントチャートを計算しています…</div>';
 
-  const refreshTimeline = (visible: number[], subplots: string[]) => {
-    const input = rows.map(row => ({ start: row.start.trim(), end: row.end.trim(), subplots: namesCell(row.subplots) }));
+  const refreshTimeline = (visible: number[], subplots: string[], splitSubplots: string[][]) => {
+    const input = rows.map((row, i) => ({ start: row.start.trim(), end: row.end.trim(), subplots: splitSubplots[i] }));
     const key = JSON.stringify([input, calendarFile, visible, subplots]);
     if (timeline?.key === key && !timeline.failed) return;
     const request: TimelineRequest = {
@@ -173,7 +173,6 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
     timeline = request;
   };
 
-  const subplots = () => [...new Set(rows.flatMap((r) => namesCell(r.subplots)))];
   const writeRows = () => {
     writing = writing.catch(() => {}).then(async () => {
       await api.writeText(csvPath(), writePlot(rows, extras));
@@ -197,10 +196,10 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
 
   // columns written at length grow taller while edited
   const LONG = new Set(["memo", "fragments", "must", "flavor"]);
-  const cell = (r: PlotRow, k: string, subs: string[]) => {
+  const cell = (r: PlotRow, k: string, subs: string[], rowSubplots: string[]) => {
     const v = esc(r[k] ?? "");
     if (k === "subplots")
-      return `<td><div class="cell" contenteditable="plaintext-only" data-k="${k}">${v}</div><div class="chips">${namesCell(r[k])
+      return `<td><div class="cell" contenteditable="plaintext-only" data-k="${k}">${v}</div><div class="chips">${rowSubplots
         .map((s) => `<span class="chip" style="--c:${colorOf(subs, s)}">${esc(s)}</span>`)
         .join("")}</div></td>`;
     if (k === "file" && r[k].trim())
@@ -209,9 +208,10 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
   };
 
   const render = () => {
-    const subs = subplots();
-    const visible = rows.map((_, i) => i).filter((i) => !filter || namesCell(rows[i].subplots).includes(filter));
-    if (showGantt) refreshTimeline(visible, filter ? [filter] : subs);
+    const splitSubplots = namesCells(rows.map((r) => r.subplots));
+    const subs = [...new Set(splitSubplots.flat())];
+    const visible = rows.map((_, i) => i).filter((i) => !filter || splitSubplots[i].includes(filter));
+    if (showGantt) refreshTimeline(visible, filter ? [filter] : subs, splitSubplots);
     const total = rows.reduce((a, r) => a + (Number(r.target) || 0), 0);
     el.innerHTML = `
       <div class="bar2">
@@ -239,7 +239,7 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
                     ...PLOT_COLUMNS.map(([k]) => k as string),
                     ...extras,
                   ]
-                    .map((k) => cell(rows[i], k, subs))
+                    .map((k) => cell(rows[i], k, subs, splitSubplots[i]))
                     .join("")}</tr>`,
               )
               .join("")}</tbody></table>

@@ -1,5 +1,6 @@
 mod delimited;
 mod layout;
+mod plot;
 
 mod virtual_layout;
 mod wasm;

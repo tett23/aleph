@@ -1,0 +1,396 @@
+{
+  "parseCases": [
+    {
+      "csv": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,天気\n霧笛,chapters/01.gm,本筋,私,私、父,岬,\"父が油を量る;母の不在\",霧笛の回数,900,,,冬のはじめ,冬至,霧\n\n帳面,chapters/01.gm,本筋,私,私,台所,油が減る,,400,,,冬至,,\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "chapters/01.gm",
+            "subplots": "本筋",
+            "pov": "私",
+            "characters": "私、父",
+            "place": "岬",
+            "must": "父が油を量る;母の不在",
+            "flavor": "霧笛の回数",
+            "target": "900",
+            "memo": "",
+            "fragments": "",
+            "start": "冬のはじめ",
+            "end": "冬至",
+            "天気": "霧"
+          },
+          {
+            "scene": "帳面",
+            "file": "chapters/01.gm",
+            "subplots": "本筋",
+            "pov": "私",
+            "characters": "私",
+            "place": "台所",
+            "must": "油が減る",
+            "flavor": "",
+            "target": "400",
+            "memo": "",
+            "fragments": "",
+            "start": "冬至",
+            "end": "",
+            "天気": ""
+          }
+        ],
+        "extras": [
+          "天気"
+        ]
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,天気\n霧笛,chapters/01.gm,本筋,私,私、父,岬,父が油を量る;母の不在,霧笛の回数,900,,,冬のはじめ,冬至,霧\n帳面,chapters/01.gm,本筋,私,私,台所,油が減る,,400,,,冬至,,\n"
+    },
+    {
+      "csv": "start,scene,色\n冬,霧笛,青\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "冬",
+            "end": "",
+            "色": "青"
+          }
+        ],
+        "extras": [
+          "色"
+        ]
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,色\n霧笛,,,,,,,,,,,冬,,青\n"
+    },
+    {
+      "csv": "",
+      "plot": {
+        "rows": [],
+        "extras": []
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end\n"
+    },
+    {
+      "csv": "scene,start\n霧笛,冬,余り,もう一つ\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "冬",
+            "end": ""
+          }
+        ],
+        "extras": []
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end\n霧笛,,,,,,,,,,,冬,\n"
+    },
+    {
+      "csv": "scene,start,天気\n",
+      "plot": {
+        "rows": [],
+        "extras": [
+          "天気"
+        ]
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,天気\n"
+    },
+    {
+      "csv": "scene,start\n , \t\n霧笛,冬\n　,﻿\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "冬",
+            "end": ""
+          }
+        ],
+        "extras": []
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end\n霧笛,,,,,,,,,,,冬,\n"
+    },
+    {
+      "csv": "scene,start,end\n霧笛\n霧笛,冬,春,余り\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "",
+            "end": ""
+          },
+          {
+            "scene": "霧笛",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "冬",
+            "end": "春"
+          }
+        ],
+        "extras": []
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end\n霧笛,,,,,,,,,,,,\n霧笛,,,,,,,,,,,冬,春\n"
+    },
+    {
+      "csv": " scene , , start , 天気 \n霧笛,無,冬,晴\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "冬",
+            "end": "",
+            "天気": "晴"
+          }
+        ],
+        "extras": [
+          "天気"
+        ]
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,天気\n霧笛,,,,,,,,,,,冬,,晴\n"
+    },
+    {
+      "csv": "scene,天気,天気,scene\n霧笛,晴,曇,港\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "港",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "",
+            "end": "",
+            "天気": "曇"
+          }
+        ],
+        "extras": [
+          "天気",
+          "天気"
+        ]
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,天気,天気\n港,,,,,,,,,,,,,曇,曇\n"
+    },
+    {
+      "csv": "scene,file,start\n霧笛,01.gm,冬\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "01.gm",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "冬",
+            "end": ""
+          }
+        ],
+        "extras": []
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end\n霧笛,01.gm,,,,,,,,,,冬,\n"
+    },
+    {
+      "csv": "scene,must\n霧笛,\"父が油を量る;\n\"\"引用\"\"\"\n",
+      "plot": {
+        "rows": [
+          {
+            "scene": "霧笛",
+            "file": "",
+            "subplots": "",
+            "pov": "",
+            "characters": "",
+            "place": "",
+            "must": "父が油を量る;\n\"引用\"",
+            "flavor": "",
+            "target": "",
+            "memo": "",
+            "fragments": "",
+            "start": "",
+            "end": ""
+          }
+        ],
+        "extras": []
+      },
+      "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end\n霧笛,,,,,,\"父が油を量る;\n\"\"引用\"\"\",,,,,,\n"
+    }
+  ],
+  "extraDuplicateWrite": {
+    "rows": [
+      {
+        "scene": "霧笛",
+        "file": "",
+        "subplots": "",
+        "pov": "",
+        "characters": "",
+        "place": "",
+        "must": "",
+        "flavor": "",
+        "target": "",
+        "memo": "",
+        "fragments": "",
+        "start": "",
+        "end": "",
+        "天気": "晴"
+      }
+    ],
+    "extras": [
+      "scene",
+      "天気"
+    ],
+    "written": "scene,file,subplots,pov,characters,place,must,flavor,target,memo,fragments,start,end,scene,天気\n霧笛,,,,,,,,,,,,,霧笛,晴\n"
+  },
+  "cellCases": [
+    {
+      "text": "私、父;母；灯台守,  港の青年\n郵便局員",
+      "names": [
+        "私",
+        "父",
+        "母",
+        "灯台守",
+        "港の青年",
+        "郵便局員"
+      ],
+      "lines": [
+        "私、父",
+        "母",
+        "灯台守,  港の青年",
+        "郵便局員"
+      ]
+    },
+    {
+      "text": "油を量る、毎晩;母の不在；\n手紙",
+      "names": [
+        "油を量る",
+        "毎晩",
+        "母の不在",
+        "手紙"
+      ],
+      "lines": [
+        "油を量る、毎晩",
+        "母の不在",
+        "手紙"
+      ]
+    },
+    {
+      "text": "",
+      "names": [],
+      "lines": []
+    },
+    {
+      "text": "山田、佐藤；鈴木",
+      "names": [
+        "山田",
+        "佐藤",
+        "鈴木"
+      ],
+      "lines": [
+        "山田、佐藤",
+        "鈴木"
+      ]
+    },
+    {
+      "text": " ; ； \n 、 , ",
+      "names": [],
+      "lines": [
+        "、 ,"
+      ]
+    },
+    {
+      "text": " ; ； \n ",
+      "names": [],
+      "lines": []
+    },
+    {
+      "text": "　﻿山田﻿　",
+      "names": [
+        "山田"
+      ],
+      "lines": [
+        "山田"
+      ]
+    },
+    {
+      "text": "山田",
+      "names": [
+        "山田"
+      ],
+      "lines": [
+        "山田"
+      ]
+    },
+    {
+      "text": " \t\r\n\u000b\f        　﻿名前﻿ ",
+      "names": [
+        "名前"
+      ],
+      "lines": [
+        "名前"
+      ]
+    }
+  ]
+}

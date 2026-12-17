@@ -1,0 +1,3 @@
+#!/bin/sh
+# The benchmark of the plot data rules (docs/adr/0280). See run.ts for the options.
+exec node "$(dirname "$0")/run.ts" "$@"
