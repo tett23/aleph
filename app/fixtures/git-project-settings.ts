@@ -18,7 +18,7 @@ Object.assign(window, { __TAURI_INTERNALS__: { invoke: async (command: string, a
   if (command === "list_tree") return projects;
   if (command === "read_text") return "";
   // ADR 0116: the tree asks Rust for the chapters of each manifest.toml, which are empty here.
-  if (command === "manifest_settings") return { chapters: [], separators: [], fallback: "blank-line" };
+  if (command === "manifest_settings") return { chapters: [], separators: [], fallback: "blank-line", pdfOutputs: [] };
   if (command === "git_operation" && args.operation.kind === "identity") {
     reads.push(args.cwd);
     return {

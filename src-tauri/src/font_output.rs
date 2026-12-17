@@ -337,11 +337,13 @@ impl Font {
     }
 
     fn usage(&self) -> Result<(&'static str, &'static str, bool)> {
-        match (self.target.as_str(), self.use_.as_str()) {
-            ("pdf" | "pdf-screen", "pdf-subset") => Ok(("pdf", "embedded", false)),
-            ("pdf" | "pdf-screen", "pdf-whole") => Ok(("pdf", "embedded", true)),
-            ("html", "html-bundle") => Ok(("html", "bundled", false)),
-            ("epub", "epub-bundle") => Ok(("epub", "bundled", false)),
+        let is_pdf = matches!(self.target.as_str(), "pdf" | "pdf-screen")
+            || crate::guard::is_named_pdf_target(&self.target);
+        match (is_pdf, self.target.as_str(), self.use_.as_str()) {
+            (true, _, "pdf-subset") => Ok(("pdf", "embedded", false)),
+            (true, _, "pdf-whole") => Ok(("pdf", "embedded", true)),
+            (_, "html", "html-bundle") => Ok(("html", "bundled", false)),
+            (_, "epub", "epub-bundle") => Ok(("epub", "bundled", false)),
             _ => Err(self.deny("Golem が知らせたフォントの用途を、Aleph が扱えません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください")),
         }
     }
@@ -439,6 +441,10 @@ impl Font {
     }
 }
 
+fn is_valid_target(target: &str) -> bool {
+    TARGETS.contains(&target) || crate::guard::is_named_pdf_target(target)
+}
+
 impl Plan {
     fn validate(&self, requested: &BTreeSet<String>) -> Result<()> {
         if self.kind != "font-plan" || self.version != 1 || self.plan_id.is_empty() {
@@ -447,7 +453,7 @@ impl Plan {
         if self
             .targets
             .iter()
-            .any(|target| !TARGETS.contains(&target.as_str()))
+            .any(|target| !is_valid_target(target.as_str()))
             || (!requested.is_empty() && !self.targets.is_subset(requested))
         {
             return Err("Golem が知らせた出力の形式が、指定した形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".to_owned());
@@ -494,7 +500,7 @@ fn build_args(args: &[String]) -> Result<BuildArgs> {
             "--target" | "--profile" | "--marks" | "--format" => {
                 let value = given.or_else(|| tail.next()).ok_or_else(|| invalid(arg))?;
                 let valid = match key {
-                    "--target" => TARGETS.contains(&value) && requested.insert(value.to_owned()),
+                    "--target" => is_valid_target(value) && requested.insert(value.to_owned()),
                     "--profile" => matches!(value, "dev" | "prod"),
                     "--marks" => matches!(value, "none" | "japanese" | "western"),
                     _ => matches!(value, "human" | "json"),

@@ -1,5 +1,6 @@
 // The diagnostics of golem check, lint and preflight (docs/adr/0015): the
 // sidebar's panel, the status bar items, and the runs after opening and saving.
+import { api } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
@@ -23,14 +24,29 @@ export const subscribeGolemResults = (listener: (project: string, kind: Kind) =>
 };
 const key = (project: string, kind: Kind) => `${project}\n${kind}`;
 let shown: { project: string | null; kind: Kind } = { project: null, kind: "check" };
+const preflightTargets = new Map<string, string>();
+const projectPdfOutputs = new Map<string, string[]>();
 
-/** golem <kind> --format json; the JSON is on standard error. check and lint take -v for infos; preflight does not accept it. */
+const readNamedOutputs = async (project: string): Promise<string[]> => {
+  const manifest = await api.readText(`${project}/manifest.toml`).catch(() => "");
+  const list = manifest ? ((await api.manifestSettings(manifest).catch(() => ({ pdfOutputs: [] }))).pdfOutputs ?? []) : [];
+  projectPdfOutputs.set(project, list);
+  const selected = preflightTargets.get(project);
+  if (selected && !list.some((n) => `pdf:${n}` === selected)) preflightTargets.delete(project);
+  return list;
+};
+
+/** golem <kind> --format json; the JSON is on standard error. check and lint take -v for infos; preflight accepts --target pdf:<name>. */
 export const runDiag = async (ctx: Ctx, project: string, kind: Kind) => {
   const k = key(project, kind);
   if (running.has(k)) return;
   running.add(k);
   ctx.refresh(["status", "sidebar", "bottomPanel"]);
-  const args = kind === "preflight" ? ["preflight", "--format", "json"] : [kind, "--format", "json", "-v"];
+  if (kind === "preflight") await readNamedOutputs(project);
+  const target = kind === "preflight" ? preflightTargets.get(project) : undefined;
+  const args = kind === "preflight"
+    ? ["preflight", "--format", "json", ...(target ? ["--target", target] : [])]
+    : [kind, "--format", "json", "-v"];
   const out = await golem(ctx, project, args).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
   const r = parseDiagnostics(out.stderr);
   const done = { result: r.raw === "" && out.code !== 0 ? { items: [], raw: out.stdout.trim() || `終了コード ${out.code}` } : r, at: new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) };
@@ -49,6 +65,13 @@ const drawPanel = (el: HTMLElement, ctx: Ctx) => {
   const r = results.get(k);
   const items = r ? sortDiagnostics(r.result.items) : [];
   const files = [...new Set(items.map((d) => d.span?.file ?? ""))];
+  const outputs = projectPdfOutputs.get(project) ?? [];
+  const selectedTarget = preflightTargets.get(project) ?? "";
+  if (shown.kind === "preflight" && !projectPdfOutputs.has(project)) {
+    void readNamedOutputs(project).then((list) => {
+      if (list.length > 0 && shown.project === project && shown.kind === "preflight") drawPanel(el, ctx);
+    });
+  }
   el.innerHTML = `<div class="diag">
     <div class="sec">${selectMenuHtml({
       className: "wide",
@@ -57,6 +80,15 @@ const drawPanel = (el: HTMLElement, ctx: Ctx) => {
       value: project,
     })}
       <div class="row">${KINDS.map((x) => `<span class="btn ${x === shown.kind ? "pri" : ""}" data-kind="${x}">${x}${running.has(key(project, x)) ? "…" : ""}</span>`).join("")}<span class="btn" data-run title="もう一度実行する">${icon("refresh-cw", 12)}</span></div>
+      ${shown.kind === "preflight" && outputs.length > 0 ? `<div class="row">${selectMenuHtml({
+        className: "wide",
+        attrs: "data-preflight-target",
+        options: [
+          { value: "", label: "既定（標準 PDF）", selected: selectedTarget === "" },
+          ...outputs.map((n) => ({ value: `pdf:${n}`, label: `pdf:${n}`, selected: selectedTarget === `pdf:${n}` })),
+        ],
+        value: selectedTarget,
+      })}</div>` : ""}
       <div class="muted">${running.has(k) ? "実行しています…" : r ? `${r.at} に実行 · ${items.length} 件` : "まだ実行していません"}</div></div>
     ${
       r?.result.raw
@@ -68,9 +100,14 @@ const drawPanel = (el: HTMLElement, ctx: Ctx) => {
   mountSelectMenus(el);
   el.onchange = (e) => {
     const t = e.target as SelectTriggerElement;
-    if (t.dataset.project === undefined) return;
-    shown.project = t.value;
-    drawPanel(el, ctx);
+    if (t.dataset.project !== undefined) {
+      shown.project = t.value;
+      drawPanel(el, ctx);
+    } else if (t.dataset.preflightTarget !== undefined) {
+      if (t.value) preflightTargets.set(project, t.value);
+      else preflightTargets.delete(project);
+      void runDiag(ctx, project, "preflight");
+    }
   };
   el.onclick = (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-kind],[data-run],[data-i]");
