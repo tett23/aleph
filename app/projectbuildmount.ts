@@ -15,6 +15,7 @@ import { withFirstAt } from "./frame-overflow.ts";
 import {
   buildArgs,
   buildStatus,
+  buildTargets,
   createRunner,
   describeVersion,
   marksApply,
@@ -22,7 +23,6 @@ import {
   PROFILES,
   readBuildOptions,
   readBuildResult,
-  TARGETS,
   type BuildOptions,
   type BuildResult,
 } from "./projectbuild.ts";
@@ -79,7 +79,12 @@ const permissionActions = (rows: OutputFontReview[], project: string, args: stri
   }));
 
 export const mountProjectBuild = (ctx: Ctx) => {
-  const options = () => readBuildOptions(uiState().get<unknown>(KEY, {}));
+  const namedPdfOutputs = async (project: string): Promise<string[]> => {
+    const manifest = await api.readText(`${project}/manifest.toml`).catch(() => "");
+    if (!manifest) return [];
+    return (await api.manifestSettings(manifest).catch(() => ({ pdfOutputs: [] }))).pdfOutputs ?? [];
+  };
+  const optionsFor = async (project: string) => readBuildOptions(uiState().get<unknown>(KEY, {}), await namedPdfOutputs(project));
   // the toolbar's build button follows the shown sheet (docs/adr/0087)
   const projectNow = () => shownDoc(ctx.store.get())?.project ?? null;
 
@@ -88,7 +93,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
     if (reviewing.has(project)) return;
     reviewing.add(project);
     const key = `build:fonts:${project}`;
-    const args = buildArgs(options());
+    const args = buildArgs(await optionsFor(project));
     ctx.notify({ message: "出力フォントを照合中…", key, sticky: true });
     try {
       let rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args));
@@ -144,7 +149,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
 
   const run = createRunner(async (project) => {
     const started = performance.now();
-    const args = buildArgs(options());
+    const args = buildArgs(await optionsFor(project));
     const pending = buildLogs.run(project, args, () => withBuildDir(project, () => golem(ctx, project, args)));
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
@@ -186,21 +191,24 @@ export const mountProjectBuild = (ctx: Ctx) => {
     popup?.remove();
     popup = null;
   };
-  const openPopup = () => {
+  const openPopup = async () => {
     const project = projectNow();
     const anchor = document.querySelector<HTMLElement>('.toolbar [data-toolbar="build"]');
     if (!project) return ctx.toast("Golem のプロジェクトのシートを開いてから実行してください");
     closePopup();
+    const named = await namedPdfOutputs(project);
+    const targets = buildTargets(named);
+    const currentOptions = () => readBuildOptions(uiState().get<unknown>(KEY, {}), named);
     const draw = (o: BuildOptions) => {
       popup!.innerHTML = `<h4>ビルド<small>${esc(basename(project))}</small></h4>
-        <div class="row"><label>ターゲット</label>${seg("target", TARGETS, o.target)}</div>
+        <div class="row"><label>ターゲット</label>${seg("target", targets, o.target)}</div>
         <div class="row"><label>プロファイル</label>${seg("profile", PROFILES, o.profile)}</div>
         ${marksApply(o) ? `<div class="row"><label>トンボ</label>${seg("marks", MARKS, o.marks)}</div>` : ""}
         <div class="btns"><span class="btn" data-act="fonts">出力フォントを確認…</span><span class="btn" data-act="reveal">build/ を Finder で表示</span><span class="btn pri" data-act="build">ビルド（⇧⌘B）</span></div>`;
     };
     popup = h(`<div class="buildpop" tabindex="-1"></div>`);
     document.body.append(popup);
-    draw(options());
+    draw(currentOptions());
     const r = anchor?.getBoundingClientRect();
     const w = popup.offsetWidth;
     Object.assign(popup.style, r ? { top: `${r.bottom + 6}px`, left: `${Math.max(8, Math.min(r.right - w, innerWidth - w - 8))}px` } : { top: "48px", right: "16px" });
@@ -217,9 +225,9 @@ export const mountProjectBuild = (ctx: Ctx) => {
       const v = t.closest<HTMLElement>("[data-v]");
       const opt = t.closest<HTMLElement>("[data-opt]")?.dataset.opt;
       if (v && opt) {
-        const next = { ...options(), [opt]: v.dataset.v };
+        const next = { ...currentOptions(), [opt]: v.dataset.v };
         uiState().set(KEY, next);
-        return draw(readBuildOptions(next));
+        return draw(readBuildOptions(next, named));
       }
       const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
       if (act === "reveal") return reveal(`${project}/build`);
@@ -247,7 +255,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
   };
 
   // the toolbar's button (drawn by the shell when the sheet is in a project)
-  ctx.statusActions.buildOptions = () => (popup ? closePopup() : openPopup());
+  ctx.statusActions.buildOptions = () => (popup ? closePopup() : void openPopup());
 
   ctx.status.push((s) => {
     const project = shownDoc(s)?.project;

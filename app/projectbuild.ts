@@ -3,8 +3,11 @@
 import type { OutputFontCandidate } from "./api.ts";
 import { parseDiagnostics, type Diagnostic } from "./diag/parse.ts";
 
+export type NamedPdfTarget = `pdf:${string}`;
+export type BuildTarget = "all" | "pdf" | "html" | "epub" | "text" | NamedPdfTarget;
+
 export type BuildOptions = {
-  target: "all" | "pdf" | "html" | "epub" | "text";
+  target: BuildTarget;
   profile: "dev" | "prod";
   marks: "none" | "japanese" | "western";
 };
@@ -15,8 +18,22 @@ export const MARKS: BuildOptions["marks"][] = ["none", "japanese", "western"];
 
 export const DEFAULT_OPTIONS: BuildOptions = { target: "all", profile: "dev", marks: "none" };
 
+const RESERVED_WINDOWS_NAMES = new Set([
+  "con", "prn", "aux", "nul",
+  "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+  "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+]);
+
+export const isNamedPdfTarget = (v: unknown): v is NamedPdfTarget =>
+  typeof v === "string" && /^pdf:[a-z][a-z0-9-]*$/.test(v) && !RESERVED_WINDOWS_NAMES.has(v.slice(4));
+
+export const buildTargets = (namedPdfOutputs: readonly string[] = []): BuildTarget[] => [
+  ...TARGETS,
+  ...namedPdfOutputs.map((name): NamedPdfTarget => `pdf:${name}`),
+];
+
 /** Whether the marks apply: they are the PDF's. */
-export const marksApply = (o: BuildOptions) => o.target === "all" || o.target === "pdf";
+export const marksApply = (o: BuildOptions) => o.target === "all" || o.target === "pdf" || o.target.startsWith("pdf:");
 
 export const buildArgs = (o: BuildOptions): string[] => [
   "build",
@@ -29,13 +46,16 @@ export const buildArgs = (o: BuildOptions): string[] => [
   ...(o.marks !== "none" && marksApply(o) ? ["--marks", o.marks] : []),
 ];
 
-const pick = <T extends string>(v: unknown, list: T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
+const pick = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d);
 
 /** ui.buildOptions as kept in config.json: unknown or malformed values are the defaults. */
-export const readBuildOptions = (v: unknown): BuildOptions => {
+export const readBuildOptions = (v: unknown, namedPdfOutputs?: readonly string[]): BuildOptions => {
   const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const target = namedPdfOutputs !== undefined
+    ? pick(r.target, buildTargets(namedPdfOutputs), DEFAULT_OPTIONS.target)
+    : isNamedPdfTarget(r.target) ? r.target : pick(r.target, TARGETS, DEFAULT_OPTIONS.target);
   return {
-    target: pick(r.target, TARGETS, DEFAULT_OPTIONS.target),
+    target,
     profile: pick(r.profile, PROFILES, DEFAULT_OPTIONS.profile),
     marks: pick(r.marks, MARKS, DEFAULT_OPTIONS.marks),
   };

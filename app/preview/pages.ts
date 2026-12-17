@@ -100,6 +100,16 @@ export const MAX_DPI = 1200;
 export const autoDpi = ({ width, ratio, zoom, inches, fixed = 0, padding = 36 }: DpiInput): number =>
   fixed > 0 ? fixed : Math.min(MAX_DPI, Math.max(MIN_DPI, Math.ceil(((width - padding) * ratio * Math.max(1, zoom)) / inches)));
 
+export type PdfPreviewTarget = "pdf" | `pdf:${string}`;
+
+/** Where Golem writes the PDF, layout-map.json and pages.json for `target` (docs/adr/0287). */
+export const pdfOutputDir = (project: string, target: PdfPreviewTarget = "pdf"): string =>
+  target === "pdf" ? `${project}/build/pdf` : `${project}/build/pdf-outputs/${target.slice(4)}`;
+
+/** `golem build` arguments for the pages preview's PDF target (docs/adr/0287). */
+export const pdfBuildArgs = (target: PdfPreviewTarget = "pdf"): string[] =>
+  ["build", "--target", target, "--format", "json"];
+
 /** `shem render`'s arguments: Rust takes only a whole dpi (docs/adr/0203), and paths never read as options (docs/adr/0048). */
 export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media"): string[] =>
   ["render", "--dpi", String(Math.round(dpi)), ...(box === "trim" ? ["--box", box] : []), argPath(pdf), argPath(dir)];

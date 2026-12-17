@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildArgs, buildStatus, createRunner, DEFAULT_OPTIONS, describeVersion, readBuildOptions, readBuildResult } from "./projectbuild.ts";
+import { buildArgs, buildStatus, buildTargets, createRunner, DEFAULT_OPTIONS, describeVersion, readBuildOptions, readBuildResult } from "./projectbuild.ts";
 
 // docs/adr/0058: building a project from Aleph
 
@@ -77,4 +77,19 @@ test("ADR 0275 I3: 配布元の無い候補の説明に「配布元: 記録な�
   assert.ok(!withSource.includes("配布元: 記録なし"));
   const local = describeVersion({ ...font, version: null, license_kind: null, source: null });
   assert.equal(local, "Example · Regular · 配布元: 記録なし");
+});
+
+test("ADR 0287 I2, I3: buildArgs and readBuildOptions support pdf:<name> and fall back to all when removed", () => {
+  assert.deepEqual(buildTargets([]), ["all", "pdf", "html", "epub", "text"]);
+  assert.deepEqual(buildTargets(["bunko", "shinsho"]), ["all", "pdf", "html", "epub", "text", "pdf:bunko", "pdf:shinsho"]);
+  assert.deepEqual(buildArgs({ target: "pdf:bunko", profile: "dev", marks: "japanese" }), [
+    "build", "--format", "json", "--no-notices", "--profile", "dev", "--target", "pdf:bunko", "--marks", "japanese",
+  ]);
+  assert.deepEqual(readBuildOptions({ target: "pdf:bunko", profile: "prod", marks: "none" }, ["bunko"]), {
+    target: "pdf:bunko", profile: "prod", marks: "none",
+  });
+  assert.deepEqual(readBuildOptions({ target: "pdf:bunko", profile: "prod", marks: "none" }, []), {
+    target: "all", profile: "prod", marks: "none",
+  });
+  assert.deepEqual(readBuildOptions({ target: "pdf:bunko" }, ["shinsho"]), DEFAULT_OPTIONS);
 });

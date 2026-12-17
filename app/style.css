@@ -1005,6 +1005,7 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .buildpop h4 small { font-weight: 400; color: var(--faint); }
 .buildpop .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
 .buildpop .row label { width: 84px; flex: none; white-space: nowrap; color: var(--text-2); }
+.buildpop .seg { flex-wrap: wrap; max-width: 100%; }
 .buildpop .seg span { padding: 3px 10px; white-space: nowrap; cursor: default; }
 .buildpop .seg span.on { background: var(--sel); color: var(--text); }
 .buildpop .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
