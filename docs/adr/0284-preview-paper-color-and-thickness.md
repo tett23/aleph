@@ -1,6 +1,6 @@
 # ADR 0284: 用紙の色と紙厚を分版プレビューと製本プレビューに反映する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

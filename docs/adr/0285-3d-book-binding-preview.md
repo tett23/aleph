@@ -1,6 +1,6 @@
 # ADR 0285: 3D 製本プレビューで背表紙とノドを確認する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
