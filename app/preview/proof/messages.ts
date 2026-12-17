@@ -27,3 +27,6 @@ export const CONTEXT_LOST = "GPU の描画が途切れたため、もう一度�
 export const COLOR_BOOK = "名前は色見本帳のものですが、公式の色票とは照合していません";
 
 export const APPROXIMATE_SPOT = "特色は代替色による近似表示です";
+
+export const PAPER_COLOR_UNAVAILABLE =
+  "明示の紙白指定を使えません。使っている shem.wasm に用紙色拡張がありません。shem ADR 0110 に対応した shem.wasm に置き換えてください";
