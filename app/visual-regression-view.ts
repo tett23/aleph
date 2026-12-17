@@ -1,4 +1,5 @@
 import { esc } from "./esc.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "./ui/select-menu.ts";
 import { changePage, imageExtent, imagesUncompared, initialView, matches, pageVerdict, regionPosition, type Comparison, type Filter, type Image, type Page, type Verdict, type View } from "./visual-regression.ts";
 import "./visual-regression.css";
 
@@ -24,12 +25,23 @@ const markup = (result: Comparison) => {
     ${result.note ? `<p class="muted">${esc(result.note)}</p>` : ""}
   </div>
   <div class="visual-controls">
-    <label>ページ <select aria-label="ページの絞り込み" data-filter>
-      <option value="all">すべて</option>${Object.entries(labels).map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
-    </select></label>
-    <label>表示 <select aria-label="表示方法" data-mode>
-      <option value="side">左右比較</option><option value="overlay">重ね合わせ</option><option value="diff">差分だけ</option>
-    </select></label>
+    <label>ページ ${selectMenuHtml({
+      ariaLabel: "ページの絞り込み",
+      attrs: "data-filter",
+      options: [
+        { value: "all", label: "すべて" },
+        ...Object.entries(labels).map(([value, label]) => ({ value, label })),
+      ],
+    })}</label>
+    <label>表示 ${selectMenuHtml({
+      ariaLabel: "表示方法",
+      attrs: "data-mode",
+      options: [
+        { value: "side", label: "左右比較" },
+        { value: "overlay", label: "重ね合わせ" },
+        { value: "diff", label: "差分だけ" },
+      ],
+    })}</label>
     <label>倍率 <input type="range" min="25" max="400" step="5" value="100" data-zoom> <output data-scale>100%</output></label>
     <label data-opacity-control hidden>上の画像の不透明度 <input type="range" min="0" max="100" value="50" data-opacity></label>
     <label data-highlight-control hidden><input type="checkbox" data-highlight> 差分を強調</label>
@@ -46,6 +58,7 @@ const markup = (result: Comparison) => {
 
 export const mountVisualComparison = (element: HTMLElement, result: Comparison, read: (path: string) => Promise<ArrayBuffer>) => {
   element.innerHTML = markup(result);
+  mountSelectMenus(element);
   const query = <T extends HTMLElement>(selector: string) => element.querySelector<T>(selector)!;
   const pages = query("[data-pages]");
   const panes = query("[data-panes]");
@@ -223,9 +236,9 @@ export const mountVisualComparison = (element: HTMLElement, result: Comparison, 
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-page]");
     if (button) select(Number(button.dataset.page));
   };
-  const mode = query<HTMLSelectElement>("[data-mode]");
+  const mode = query<SelectTriggerElement>("[data-mode]");
   mode.onchange = () => update({ mode: mode.value as View["mode"] });
-  const filter = query<HTMLSelectElement>("[data-filter]");
+  const filter = query<SelectTriggerElement>("[data-filter]");
   filter.onchange = () => {
     view.filter = filter.value as Filter;
     const page = result.pages[view.index];

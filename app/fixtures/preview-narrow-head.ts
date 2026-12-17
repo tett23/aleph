@@ -1,4 +1,5 @@
 // Checks ADR 0283 I1, I2, I3 and I4 in WKWebView via scripts/check-diff-hover-webkit.sh.
+import { mountSelectMenus } from "../ui/select-menu.ts";
 import { bookControls, newBookSettings } from "../preview/book.ts";
 import { previewCopyButton } from "../preview/copy.ts";
 import { zoomControls } from "../preview/render.ts";
@@ -124,6 +125,7 @@ const mountCases = () => {
   </div></div></div>`;
 
   stage.replaceChildren(case1, case2, case3, case4);
+  mountSelectMenus(stage);
   return { case1, case2, case3, case4 };
 };
 

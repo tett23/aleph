@@ -46,8 +46,9 @@ test("a model not installed can be downloaded, an installed one deleted", () => 
 
 test("ADR 0081 I10: the model to use is chosen from the installed ones, the one in use selected", () => {
   const html = modelsHtml(list);
-  const select = /<select[^>]*data-model[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "";
-  const options = [...select.matchAll(/<option value="([^"]+)"( selected)?/g)].map((x) => [x[1], Boolean(x[2])]);
+  const button = /<button[^>]*data-model[^>]*>/.exec(html)?.[0] ?? "";
+  const raw = /data-select-options="([^"]*)"/.exec(button)?.[1]?.replaceAll("&quot;", '"') ?? "[]";
+  const options = (JSON.parse(raw) as { value: string; selected?: boolean }[]).map((x) => [x.value, Boolean(x.selected)]);
   assert.deepEqual(options, [["mid", false], ["big", true]]);
 });
 

@@ -9,6 +9,7 @@ import { assistantContextLimitOf, assistantContextLimits } from "../config.ts";
 import { esc } from "../esc.ts";
 import { withCause } from "../messages.ts";
 import { item } from "../ui/item.ts";
+import { selectMenuHtml } from "../ui/select-menu.ts";
 import { EXPERIMENTAL_GROUP, EXPERIMENTAL_NOTE } from "../ui/settings-nav.ts";
 
 /** A model of the list as Rust reports it. */
@@ -65,14 +66,21 @@ const contextNote = (status: LocalContextStatus | null) =>
 /** The section's body: the model to use, chosen from the installed ones, each model of the list, then the rows of Claude Code and Codex. */
 export const modelsHtml = (models: readonly ModelInfo[], error = "", connectors: readonly ConnectorInfo[] = [], context: number | null = null, status: LocalContextStatus | null = null) => {
   const busy = models.some((m) => m.downloading);
-  const options = models
+  const modelOptions = models
     .filter((m) => m.installed)
-    .map((m) => `<option value="${esc(m.id)}"${m.inUse ? " selected" : ""}>${esc(m.name)}</option>`)
-    .join("");
+    .map((m) => ({ value: m.id, label: m.name, selected: m.inUse }));
+  const contextOptions = [
+    { value: "", label: "自動", selected: context === null },
+    ...assistantContextLimits.map((limit) => ({
+      value: String(limit),
+      label: limit.toLocaleString("ja-JP"),
+      selected: context === limit,
+    })),
+  ];
   return (
     (error ? `<p class="ng">${esc(error)}</p>` : "") +
-    item("使うモデル", "ローカルのコネクタが使うモデル。選んだモデルが無いときは、既定のモデルを使う", `<select class="field" data-model>${options}</select>`) +
-    item("ローカルのコンテキスト長の上限", `入力と答えが収まる長さを、モデルと設定の上限の範囲で選ぶ${contextNote(status)}`,`<select class="field" data-assistant-context><option value="">自動</option>${assistantContextLimits.map((limit) => `<option value="${limit}"${context === limit ? " selected" : ""}>${limit.toLocaleString("ja-JP")}</option>`).join("")}</select>`) +
+    item("使うモデル", "ローカルのコネクタが使うモデル。選んだモデルが無いときは、既定のモデルを使う", selectMenuHtml({ attrs: "data-model", options: modelOptions })) +
+    item("ローカルのコンテキスト長の上限", `入力と答えが収まる長さを、モデルと設定の上限の範囲で選ぶ${contextNote(status)}`, selectMenuHtml({ attrs: "data-assistant-context", options: contextOptions })) +
     models.map((m) => item(m.name, `${esc(sizeLabel(m.size))}・${esc(m.license)}・${esc(state(m))}`, control(m, busy))).join("") +
     connectors
       .filter((c) => c.id !== "local")

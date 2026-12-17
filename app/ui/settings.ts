@@ -4,6 +4,7 @@ import { versionLabel } from "../build.ts";
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
+import { mountSelectMenus } from "./select-menu.ts";
 import { settingsNav } from "./settings-nav.ts";
 
 export const openSettingsDialog = async (ctx: Ctx, sectionId?: string, focus?: string, opener = document.activeElement as HTMLElement | null) => {
@@ -31,7 +32,9 @@ export const openSettingsDialog = async (ctx: Ctx, sectionId?: string, focus?: s
         <div class="mhead"><img class="app-ico" src="/icon.svg" alt=""><div><h2>Aleph</h2><small class="muted">${esc(versionLabel(version, ctx.debug))}</small></div></div>
         <div class="msec">${sec ? await sec.render(ctx) : ""}</div>
       </div></div>`;
-    sec?.mount?.(dim.querySelector(".msec")!, ctx);
+    const msec = dim.querySelector<HTMLElement>(".msec")!;
+    mountSelectMenus(msec);
+    sec?.mount?.(msec, ctx);
   };
   dim.addEventListener("click", async (e) => {
     const t = e.target as HTMLElement;

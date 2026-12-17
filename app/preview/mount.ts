@@ -5,6 +5,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "../api.ts";
 import { rememberShown } from "../docs.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings, type BookSettings } from "./book.ts";
 import { prepareBook3d } from "./book3d-host.ts";
 import { mountEpubReader } from "./epub.ts";
@@ -495,7 +496,15 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const outputs = projectPdfOutputs.get(project) ?? [];
   const pdfTarget = activePdfTarget(project);
   const outputSelect = outputs.length > 0
-    ? `<select class="btn small" data-preview-pdf-output title="表示する PDF 出力"><option value="pdf" ${pdfTarget === "pdf" ? "selected" : ""}>標準 PDF</option>${outputs.map((n) => `<option value="${esc(`pdf:${n}`)}" ${pdfTarget === `pdf:${n}` ? "selected" : ""}>${esc(`pdf:${n}`)}</option>`).join("")}</select>`
+    ? selectMenuHtml({
+        className: "small",
+        attrs: 'data-preview-pdf-output title="表示する PDF 出力"',
+        options: [
+          { value: "pdf", label: "標準 PDF", selected: pdfTarget === "pdf" },
+          ...outputs.map((n) => ({ value: `pdf:${n}`, label: `pdf:${n}`, selected: pdfTarget === `pdf:${n}` })),
+        ],
+        value: pdfTarget,
+      })
     : "";
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
   head.innerHTML = `${headLeft(s, ctx, doc)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><span class="sp"></span>${outputSelect}${bookControls(
@@ -505,6 +514,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;
+  mountSelectMenus(head);
   const refreshBook = () => ctx.refresh(["previewTab"]);
   head.onclick = (e) => {
     if (modeClick(ctx, e)) return;
@@ -523,8 +533,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   tab.controls = () => { detach(); unwatch(); head.onchange = null; };
   head.onchange = (e) => {
     const el = e.target as HTMLElement;
-    if (el instanceof HTMLSelectElement && el.dataset.previewPdfOutput !== undefined) {
-      const next = el.value as PdfPreviewTarget;
+    if (el instanceof HTMLButtonElement && el.dataset.previewPdfOutput !== undefined) {
+      const next = (el as SelectTriggerElement).value as PdfPreviewTarget;
       selectedPdfOutput.set(project, next);
       buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim, next);
       return;

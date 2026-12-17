@@ -9,7 +9,7 @@ import { addCommands } from "../commands.ts";
 import { TEXT_KINDS } from "../workspace.ts";
 import type { Ctx } from "../ctx.ts";
 import { prepareApply } from "../difftab/mount.ts";
-import { esc } from "../esc.ts";
+import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { allDocs, focused, type Doc } from "../store.ts";
 import { gitOperation } from "../git-ipc.ts";
 import { displayedSections } from "../ui/copy-displayed-text.ts";
@@ -88,11 +88,17 @@ const drawTarget = () => {
 };
 
 const drawForm = () => {
-  const sel = root?.querySelector<HTMLSelectElement>("[data-connector]");
+  const sel = root?.querySelector<SelectTriggerElement>("[data-connector]");
   if (!sel) return;
-  sel.innerHTML = connectorChoices(connectors)
-    .map((c) => `<option value="${c.id}" ${c.id === chosen ? "selected" : ""}>${esc(c.name)}${c.approved ? "" : "（初めて使うときに承認を求めます）"}</option>`)
-    .join("");
+  setSelectOptions(
+    sel,
+    connectorChoices(connectors).map((c) => ({
+      value: c.id,
+      label: `${c.name}${c.approved ? "" : "（初めて使うときに承認を求めます）"}`,
+      selected: c.id === chosen,
+    })),
+    chosen,
+  );
   drawTarget();
 };
 
@@ -287,8 +293,16 @@ const build = (ctx: Ctx) => {
     <div class="as-form">
       <div class="as-target muted"></div>
       <textarea class="field wide" rows="3" placeholder="頼みを書く（⌘↩ で送る）"></textarea>
-      <div class="row"><select class="field" data-assistant-target aria-label="対象"><option value="sheet">選択中のシート</option><option value="manuscript">原稿全体</option></select><span class="muted">コネクタ</span><select class="field" data-connector title="コネクタ"></select><span class="grow"></span><span class="btn pri" data-send title="送る（⌘↩）">送る</span></div>
+      <div class="row">${selectMenuHtml({
+        attrs: "data-assistant-target",
+        ariaLabel: "対象",
+        options: [
+          { value: "sheet", label: "選択中のシート" },
+          { value: "manuscript", label: "原稿全体" },
+        ],
+      })}<span class="muted">コネクタ</span>${selectMenuHtml({ attrs: "data-connector", title: "コネクタ" })}<span class="grow"></span><span class="btn pri" data-send title="送る（⌘↩）">送る</span></div>
     </div>`;
+  mountSelectMenus(el);
   const field = el.querySelector("textarea")!;
   field.addEventListener("keydown", (k) => {
     if (!isSendKey(k)) return;
@@ -298,7 +312,7 @@ const build = (ctx: Ctx) => {
   });
   field.addEventListener("focus", drawTarget);
   el.addEventListener("change", (k) => {
-    const t = k.target as HTMLSelectElement;
+    const t = k.target as SelectTriggerElement;
     if (t.dataset.connector !== undefined) chosen = t.value as ConnectorId;
     if (t.dataset.assistantTarget !== undefined) {
       wholeManuscript = t.value === "manuscript";
@@ -370,7 +384,7 @@ export const mountAssistant = (ctx: Ctx) => {
       run: (c) => {
         wholeManuscript = false;
         open(c);
-        const target = root?.querySelector<HTMLSelectElement>("[data-assistant-target]");
+        const target = root?.querySelector<SelectTriggerElement>("[data-assistant-target]");
         if (target) target.value = "sheet";
       },
     },

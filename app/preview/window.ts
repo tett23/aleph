@@ -5,6 +5,7 @@ import { api } from "../api.ts";
 import { normalize } from "../config.ts";
 import { applyTheme, mountAppearance } from "../theme.ts";
 import { setUiState, windowUiState } from "../uistate.ts";
+import { mountSelectMenus } from "../ui/select-menu.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "./book.ts";
 import { prepareBook3d } from "./book3d-host.ts";
 import { autoDpi } from "./pages.ts";
@@ -39,6 +40,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const trimFailed = mode.trim && got?.trimmed && !got.trimmed.ok;
     const bookIssue = trimFailed ? "仕上がり表示を取得できませんでした" + (mode.status ? "。 " + mode.status : "") : "";
     head.innerHTML = `<span>${view === "pages" ? "ページ" : "本文"}</span><small data-preview-status></small><span class="sp"></span>${view === "pages" ? bookControls(book, binding, bookIssue, { allow3d: true }) + (mode.book3d ? "" : zoomControls(zoom)) : previewCopyButton}`;
+    mountSelectMenus(head);
     const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
     status.classList.toggle("ng", !!error);
     status.title = error;

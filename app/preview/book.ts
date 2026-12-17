@@ -1,5 +1,7 @@
 // The physical layout and gutter guide of the page preview (ADR 0271, ADR 0285).
 
+import { selectMenuHtml, type SelectOption, type SelectTriggerElement } from "../ui/select-menu.ts";
+
 export type Binding = "left" | "right";
 export type BookMode = "single" | "facing" | "book3d";
 export type BookSettings = {
@@ -51,15 +53,23 @@ export const bookControls = (
 ) => {
   const view = bookView(settings, projectBinding);
   const binding = view.binding;
-  const option = (value: Binding, title: string) => '<option value="' + value + '"' + (binding === value ? " selected" : "") + ">" + title + "</option>";
+  const option = (value: Binding, title: string): SelectOption => ({ value, label: title, selected: binding === value });
   const is3d = settings.mode === "book3d" && !!options?.allow3d;
+  const bindingOptions: SelectOption[] = [
+    ...(binding === null ? [{ value: "", label: "綴じ方向", disabled: true, selected: true }] : []),
+    option("left", "左綴じ"),
+    option("right", "右綴じ"),
+  ];
   return '<span class="book-controls" aria-label="ページの表示">'
     + '<button type="button" data-book-mode="single" aria-pressed="' + (settings.mode === "single") + '">単ページ</button>'
     + '<button type="button" data-book-mode="facing" aria-pressed="' + (settings.mode === "facing") + '">見開き</button>'
     + (options?.allow3d ? '<button type="button" data-book-mode="book3d" aria-pressed="' + (settings.mode === "book3d") + '">製本 3D</button>' : "")
-    + (!is3d && (settings.mode === "facing" || settings.gutter) ? '<select data-book-binding aria-label="綴じ方向">'
-      + (binding === null ? '<option value="" selected disabled>綴じ方向</option>' : "")
-      + option("left", "左綴じ") + option("right", "右綴じ") + '</select>' : "")
+    + (!is3d && (settings.mode === "facing" || settings.gutter) ? selectMenuHtml({
+      attrs: "data-book-binding",
+      ariaLabel: "綴じ方向",
+      value: binding ?? "",
+      options: bindingOptions,
+    }) : "")
     + (!is3d ? '<button type="button" data-book-gutter aria-pressed="' + settings.gutter + '">ノドの警告</button>' : "")
     + (!is3d && settings.gutter ? '<label class="book-width"><input type="number" aria-label="ノドの幅（mm）" placeholder="幅" min="0" step="any" data-book-width value="'
       + (settings.gutterWidth ?? "") + '"> mm</label>' : "")
@@ -79,7 +89,7 @@ export const bookClick = (target: Element, settings: BookSettings): boolean => {
 
 export const bookChange = (target: HTMLElement, settings: BookSettings): boolean => {
   if (target.hasAttribute("data-book-binding")) {
-    const value = (target as HTMLSelectElement).value;
+    const value = (target as SelectTriggerElement).value;
     if (value !== "left" && value !== "right") return false;
     settings.binding = value;
     return true;

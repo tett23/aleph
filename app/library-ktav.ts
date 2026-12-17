@@ -3,6 +3,7 @@ import { mountFontBatchInspector, type FontBatchView } from "./font-batch-inspec
 import { decodeSpecimenLine, lineCanvas, mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import { defaultSample } from "./font-specimens.ts";
 import { createTypeControls, debounceRedraw, formatAxisValue, typeControlsMarkup, type FeatureChoice, type InspectAxis } from "./library-ktav-type-controls.ts";
+import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectOption, type SelectTriggerElement } from "./ui/select-menu.ts";
 
 const originLabels = {
   catalog: "カタログ",
@@ -173,6 +174,13 @@ export function familyStyles(fonts: KtavFontEntry[], selected: KtavFontEntry, ax
 export const styleOptionsMarkup = (styles: FamilyStyle[], chosen?: number) => styles.map((style, i) =>
   `<option value="${i}"${(chosen === undefined ? style.current : i === chosen) ? " selected" : ""}${style.font ? "" : " disabled"}>${esc(style.label)}</option>`).join("");
 
+const styleSelectOptions = (styles: FamilyStyle[], chosen?: number): SelectOption[] => styles.map((style, i) => ({
+  value: String(i),
+  label: style.label,
+  selected: chosen === undefined ? style.current : i === chosen,
+  disabled: !style.font,
+}));
+
 // ADR 0171: the size of the shared library's specimen cache, in the 共有アセット header.
 export function formatCacheSize(bytes: number) {
   if (bytes < 1024) return `${bytes.toLocaleString("en-US")} B`;
@@ -293,9 +301,12 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   root.innerHTML = `<div class="ktav-font-layout" ${searchView ? "data-ktav-search" : ""}>
     <section class="ktav-font-results" aria-label="${searchView ? "フォント検索" : "取り込み"}">
       <form class="ktav-search">
-      ${searchView ? `<select aria-label="検索対象" data-ktav-source>
-        ${searchSources.map(([value, label]) => `<option value="${value}" ${value === "catalog" ? "selected" : ""}>${label}</option>`).join("")}
-      </select>` : ""}
+      ${searchView ? selectMenuHtml({
+        ariaLabel: "検索対象",
+        attrs: "data-ktav-source",
+        value: "catalog",
+        options: searchSources.map(([value, label]) => ({ value, label, selected: value === "catalog" })),
+      }) : ""}
       <input type="search" aria-label="フォントを検索" placeholder="ファミリー名・スタイルで検索">
         <button type="submit">検索</button>${searchView ? '<button type="button" data-ktav-update>カタログを取得</button>' : ""}</form>
       <div data-ktav-rows></div>
@@ -303,11 +314,12 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     </section>
     <section class="ktav-font-detail" aria-label="フォントの詳細" data-ktav-detail></section>
   </div>`;
+  mountSelectMenus(root);
   const glyphs = actions.inspectBatch && mountFontBatchInspector(root, actions.inspectBatch);
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const form = q<HTMLFormElement>("form");
   const query = q<HTMLInputElement>("input");
-  const sourceSelect = root.querySelector<HTMLSelectElement>("[data-ktav-source]");
+  const sourceSelect = root.querySelector<SelectTriggerElement>("[data-ktav-source]");
   const updateButton = root.querySelector<HTMLButtonElement>("[data-ktav-update]");
   const searchSource = (): KtavSource => sourceSelect ? sourceSelect.value as KtavSource : "import";
   const rows = q<HTMLElement>("[data-ktav-rows]");
@@ -371,7 +383,10 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
 
   // ADR 0169: the style choice sits in the 見本 section, between the text and the drawing.
   const styleMarkup = (font: KtavFontEntry) => `<label class="ktav-style-label">スタイル
-        <select data-ktav-style>${styleOptionsMarkup(familyStyles(fonts, font, readAxes()), types.style())}</select>
+        ${selectMenuHtml({
+          attrs: "data-ktav-style",
+          options: styleSelectOptions(familyStyles(fonts, font, readAxes()), types.style()),
+        })}
       </label>`;
 
   function specimenMarkup(frame: SpecimenState, catalogFont: boolean, font: KtavFontEntry) {
@@ -428,9 +443,15 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   // Only the fold and the style choice change when the list of the face arrives.
   function renderTypes() {
     const body = detail.querySelector<HTMLElement>("[data-ktav-types]");
-    if (body) body.innerHTML = typeControlsMarkup(specimen.state().kind === "ready", types);
-    const style = detail.querySelector<HTMLSelectElement>("[data-ktav-style]");
-    if (style && selected) style.innerHTML = styleOptionsMarkup(familyStyles(fonts, selected, readAxes()), types.style());
+    if (body) {
+      body.innerHTML = typeControlsMarkup(specimen.state().kind === "ready", types);
+      mountSelectMenus(body);
+    }
+    const style = detail.querySelector<SelectTriggerElement>("[data-ktav-style]");
+    if (style && selected) {
+      const chosen = types.style();
+      setSelectOptions(style, styleSelectOptions(familyStyles(fonts, selected, readAxes()), chosen), chosen !== undefined ? String(chosen) : undefined);
+    }
   }
 
   function bindTypeControls() {
@@ -449,8 +470,8 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       if (target.dataset.ktavAxisRange) setAxis(target.dataset.ktavAxisRange, target.value, target);
     };
     folded.onchange = event => {
-      const target = event.target as HTMLInputElement | HTMLSelectElement;
-      if (target.tagName === "SELECT" && target.dataset.ktavFeature) {
+      const target = event.target as HTMLInputElement | SelectTriggerElement;
+      if (target.dataset.ktavFeature) {
         types.choose(target.dataset.ktavFeature, target.value as FeatureChoice);
         redraw.schedule();
       } else if (target.dataset.ktavAxisNumber) setAxis(target.dataset.ktavAxisNumber, target.value);
@@ -465,8 +486,9 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     redraw.cancel();
     const frame = specimen.state();
     detail.innerHTML = selected ? detailMarkup(selected, frame) : "<p>フォントを選択してください。</p>";
+    mountSelectMenus(detail);
     bindTypeControls();
-    const style = detail.querySelector<HTMLSelectElement>("[data-ktav-style]");
+    const style = detail.querySelector<SelectTriggerElement>("[data-ktav-style]");
     if (style && selected) {
       style.onchange = () => {
         if (!selected) return;

@@ -273,7 +273,13 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 本番版も開発版も Canvas のエンジンの Wasm を同梱し、`npm run dev` と `npm run build` は先に `scripts/build-canvas.sh` で Wasm を作る（[ADR 0139](adr/0139-offer-canvas-editor-in-production.md)、[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
 エンジンがビルドに入っていないときは、エディタの場所に「Canvas エディタのエンジンがビルドに入っていません」と出す。
 
-設定のセレクトと数値入力は、枠の高さを 24 CSS px にそろえる。セレクトの最小幅は 120 CSS px とする。[ADR 0141](adr/0141-size-settings-selects.md)
+設定のセレクトと数値入力は、枠の高さを 24 CSS px にそろえる。
+セレクトの最小幅は 120 CSS px とする（[ADR 0141](adr/0141-size-settings-selects.md)）。
+
+すべての画面の操作部品（`<button>`、`<input>`、`<textarea>`、`.btn`、`.iconbtn`、`.toggle`、`.seg span`、カスタム選択メニュー）は、OS や WebView の既定外観のままにせず、共通のスタイル（`appearance: none`、テーマ変数による前景色と背景色と境界線色、`:focus-visible` のフォーカス表示）を持つ（[ADR 0291](adr/0291-style-all-ui-controls-and-enforce-minimum-target-size.md)）。
+選択肢を開く UI にはネイティブの `<select>` を使わず、トリガーボタン（`type="button"`、`aria-haspopup="listbox"`、`aria-expanded`）と `role="listbox"` および `role="option"` のポップアップメニューからなるカスタム選択メニューを使う。
+カスタム選択メニューのポップアップは、上下矢印キー、Home、End、Enter、Space、Escape、および画面端での位置補正に対応する。
+すべての有効な対話的 UI 要素（文章中のインラインリンクを除く）は、要素自身または結び付いた `<label>` のヒット領域を幅 24 CSS px 以上かつ高さ 24 CSS px 以上とし、操作ラベルと補助テキストの文字サイズは 11 CSS px 以上とする。
 
 ## コンテキストメニュー
 

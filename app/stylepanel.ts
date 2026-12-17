@@ -14,6 +14,7 @@ import { overflowSummary, withFirstAt } from "./frame-overflow.ts";
 import { fromGolem, type Problem } from "./problems.ts";
 import { allDocs, focused } from "./store.ts";
 import { ask } from "./ui/dom.ts";
+import { mountSelectMenus, selectMenuHtml, type SelectOption, type SelectTriggerElement } from "./ui/select-menu.ts";
 import {
   candidates,
   chainOf,
@@ -107,7 +108,7 @@ const trial = async (ctx: Ctx, el: HTMLElement, revision: number) => {
   draw(ctx, el);
 };
 
-const option = (value: string, label: string, on: boolean) => `<option value="${esc(value)}"${on ? " selected" : ""}>${esc(label)}</option>`;
+const option = (value: string, label: string, selected: boolean): SelectOption => ({ value, label, selected });
 const choiceValue = (c: Choice | null) => (c === null ? "" : c.kind === "named" ? `named:${c.name}` : c.kind);
 
 const namesOf = (text: string, scope: Scope): string[] => {
@@ -146,7 +147,14 @@ const kinsokuHtml = (text: string): string => {
     ${v.errors.map((e) => `<div class="ng">${esc(e)}</div>`).join("")}
     ${v.conflicts.map((c) => `<div class="ng">競合：${esc(c.text)}（${esc(c.codes)}）を${c.side === "start" ? "行頭" : "行末"}で追加と解除の両方に書いています（${c.line} 行）</div>`).join("")}
     ${book && v.strength !== null ? `<div>強さ ${["strict", "loose"].map((s) => `<label><input type="radio" name="kstrength" value="${s}"${v.strength === s ? " checked" : ""}>${s}</label>`).join(" ")}　<label><input type="checkbox" data-hanging${v.hanging ? " checked" : ""}>ぶら下げ</label></div>` : ""}
-    ${disabled ? `<div class="muted">${esc(v.setsDisabled!)}</div>` : `<div>集合 <select data-kset>${option("inherit", book ? "なし（強さだけ）" : "本全体に従う", v.choice?.kind === "inherit")}${option("none", "使わない（none）", v.choice?.kind === "none")}${[...new Set([...sets, ...(named ? [named] : [])])].map((n) => option(`named:${n}`, n, choiceValue(v.choice) === `named:${n}`)).join("")}</select> <span class="btn" data-new-set>新しい集合…</span></div>`}
+    ${disabled ? `<div class="muted">${esc(v.setsDisabled!)}</div>` : `<div>集合 ${selectMenuHtml({
+      attrs: "data-kset",
+      options: [
+        option("inherit", book ? "なし（強さだけ）" : "本全体に従う", v.choice?.kind === "inherit"),
+        option("none", "使わない（none）", v.choice?.kind === "none"),
+        ...[...new Set([...sets, ...(named ? [named] : [])])].map((n) => option(`named:${n}`, n, choiceValue(v.choice) === `named:${n}`)),
+      ],
+    })} <span class="btn" data-new-set>新しい集合…</span></div>`}
     ${v.inheritedFrom ? `<div class="muted">継承元：${esc(v.inheritedFrom)}</div>` : ""}
     ${setEditor}
     ${disabled ? "" : `<div class="keff"><small>解決した追加と解除（Golem の答え）</small>${SIDES.map((s) => `<div>${esc(SIDE_LABEL[s])}：${v.effective[s].map((x) => `${esc(x.text)} <small>${esc(x.codes)}</small>`).join("、") || "なし"}</div>`).join("")}</div>`}
@@ -166,8 +174,22 @@ const framesHtml = (text: string): string => {
   const overflows = trial?.kind === "ok" ? trial.overflows.filter((o) => o.origin === name || o.visits.some((v) => v.frame === name)) : [];
   return `<div class="sec"><h5>続き</h5>
     <div class="chain">${chain.frames.map((f, i) => `${i ? (f.offset ? "→（次のページ）" : "→（同じページ）") : ""}${esc(f.name)}`).join("")}${chain.cycle ? "→ …（循環）" : ""}</div>
-    <div>次の枠 <select data-next>${option("", "続きなし", !link)}${cs.map((c) => option(c.name, c.name, link?.next === c.name)).join("")}${link && !cs.some((c) => c.name === link.next) ? option(link.next, `${link.next}（使えない枠）`, true) : ""}</select>
-    <select data-offset${link ? "" : " disabled"}>${option("0", "同じページ", (link?.offset ?? 0) === 0)}${option("1", "次のページ", link?.offset === 1)}</select></div>
+    <div>次の枠 ${selectMenuHtml({
+      attrs: "data-next",
+      options: [
+        option("", "続きなし", !link),
+        ...cs.map((c) => option(c.name, c.name, link?.next === c.name)),
+        ...(link && !cs.some((c) => c.name === link.next) ? [option(link.next, `${link.next}（使えない枠）`, true)] : []),
+      ],
+    })}
+    ${selectMenuHtml({
+      attrs: "data-offset",
+      disabled: !link,
+      options: [
+        option("0", "同じページ", (link?.offset ?? 0) === 0),
+        option("1", "次のページ", link?.offset === 1),
+      ],
+    })}</div>
     ${errors.map((d) => `<div class="ng">${esc(d.message)}（${esc(d.code)}）</div>`).join("")}
   </div>
   <div class="sec"><h5>試し組み</h5>${trial?.kind === "ok" ? overflows.map((o) => `<div class="warn">あふれ：${esc(overflowSummary(o))}（問題タブに表示）</div>`).join("") || `<div class="ok">この枠の列であふれはありません。</div>` : ""}</div>`;
@@ -192,12 +214,16 @@ const draw = (ctx: Ctx, el: HTMLElement) => {
   const names = namesOf(text, st.scope);
   const c = st.caret;
   const head = `<div class="sec"><div class="seg">${SCOPES.map(([k, l]) => `<span data-scope="${k}" class="${st.scope.kind === k ? "on" : ""}">${l}</span>`).join("")}</div>
-    ${st.scope.kind === "book" ? "" : `<select data-name>${names.map((n) => option(n, n, "name" in st.scope && st.scope.name === n)).join("")}</select>`}
+    ${st.scope.kind === "book" ? "" : selectMenuHtml({
+      attrs: "data-name",
+      options: names.map((n) => option(n, n, "name" in st.scope && st.scope.name === n)),
+    })}
     <label><input type="checkbox" data-pin${st.pinned ? " checked" : ""}>固定</label>
     ${c ? `<div class="muted">カーソル：段落 ${esc(c.paragraph)}${c.character ? `・文字 ${esc(c.character)}` : ""}${c.frame ? `・フレーム ${esc(c.frame)}` : ""}</div>` : ""}
     ${c?.line && c.overrides.length ? `<div>原稿の上書き：<span class="link" data-goto-line="${c.line}">${esc(c.path.split("/").pop() ?? "")} ${c.line} 行　${esc(c.overrides.join(" "))}</span></div>` : ""}
     ${st.scope.kind === "book" ? "" : `<span class="btn" data-goto-def>定義に移動</span>`}</div>`;
   el.innerHTML = `<div class="stylepanel">${head}${keysHtml(text)}${kinsokuHtml(text)}${framesHtml(text)}${statusHtml()}</div>`;
+  mountSelectMenus(el);
 };
 
 const scopeFor = (kind: Scope["kind"], text: string): Scope => {
@@ -293,7 +319,7 @@ const render = async (el: HTMLElement, ctx: Ctx) => {
     if (t.closest("[data-goto-def]")) return void ctx.open([stylePath(project)], { line: headerLine(text, tableOf(st.scope)) ?? 1 });
   };
   el.onchange = (ev) => {
-    const t = ev.target as HTMLInputElement | HTMLSelectElement;
+    const t = ev.target as HTMLInputElement | SelectTriggerElement;
     const text = draftText();
     if (!project || text === null) return;
     if (t.matches("[data-pin]")) { st.pinned = (t as HTMLInputElement).checked; return; }
@@ -319,8 +345,8 @@ const render = async (el: HTMLElement, ctx: Ctx) => {
       return change(ctx, el, [{ kind: "set", table: ["kinsoku-sets", v.choice.name], key: side, value: tomlArray([...list, ...added]) }]);
     }
     if (st.scope.kind === "frame" && (t.matches("[data-next]") || t.matches("[data-offset]"))) {
-      const next = (el.querySelector<HTMLSelectElement>("[data-next]")?.value ?? "") || null;
-      const offset = el.querySelector<HTMLSelectElement>("[data-offset]")?.value === "1" ? 1 : 0;
+      const next = (el.querySelector<SelectTriggerElement>("[data-next]")?.value ?? "") || null;
+      const offset = el.querySelector<SelectTriggerElement>("[data-offset]")?.value === "1" ? 1 : 0;
       return change(ctx, el, linkOps(st.scope.name, next, offset));
     }
   };

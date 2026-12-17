@@ -3,6 +3,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { withLock } from "../buildlock.ts";
 import { api } from "../api.ts";
+import { mountSelectMenus } from "../ui/select-menu.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "./book.ts";
 import {
   coverClick,
@@ -79,7 +80,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     let requested: Box | undefined;
     let issue = "";
     let revision = 0;
-    const heading = () => { head.innerHTML = bookControls(settings, null, issue); };
+    const heading = () => { head.innerHTML = bookControls(settings, null, issue); mountSelectMenus(head); };
     const fallback = () => {
       if (painted) return;
       renderHint(pane, "shem で描けない PDF です。");

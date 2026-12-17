@@ -1,6 +1,7 @@
 // ADR 0198: the features and axes of a specimen face, read with `ktav font inspect`,
 // and the Sofel request they make.
 import { esc } from "./esc.ts";
+import { selectMenuHtml } from "./ui/select-menu.ts";
 
 export type InspectAxis = {tag: string; min: number; default: number; max: number};
 type FeatureRef = {tag: string | null};
@@ -242,8 +243,12 @@ export function typeControlsMarkup(specimenReady: boolean, controls: TypeControl
   const reasons = state.reasons.map(reason => `<p>${esc(reason)}</p>`).join("");
   const features = state.features.length ? `<fieldset class="ktav-features"><legend>機能</legend>${state.features.map(tag => {
     const label = esc(featureLabel(tag));
-    return `<label class="ktav-feature"><span>${label}</span><select data-ktav-feature="${esc(tag)}" aria-label="${label}">${
-      choiceLabels.map(([value, text]) => `<option value="${value}"${controls.choice(tag) === value ? " selected" : ""}>${text}</option>`).join("")}</select></label>`;
+    return `<label class="ktav-feature"><span>${label}</span>${selectMenuHtml({
+      attrs: `data-ktav-feature="${esc(tag)}"`,
+      ariaLabel: featureLabel(tag),
+      value: controls.choice(tag),
+      options: choiceLabels.map(([value, text]) => ({ value, label: text, selected: controls.choice(tag) === value })),
+    })}</label>`;
   }).join("")}</fieldset>` : "";
   const axes = state.face.axes.length ? `<fieldset class="ktav-axes"><legend>可変軸</legend>${state.face.axes.map(axis => {
     const label = esc(axisLabel(axis.tag));
