@@ -6,6 +6,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "../api.ts";
 import { rememberShown } from "../docs.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings, type BookSettings } from "./book.ts";
+import { prepareBook3d } from "./book3d-host.ts";
 import { mountEpubReader } from "./epub.ts";
 import { drawingRevision } from "../appearance.ts";
 import type { Ctx } from "../ctx.ts";
@@ -473,7 +474,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
   head.innerHTML = `${headLeft(s, ctx, doc)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><span class="sp"></span>${bookControls(
     tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
-  )}${zoomControls(zoom)}<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button><span class="iconbtn" data-act="build" title="組みなおす">${icon(
+    { allow3d: true },
+  )}${view.book3d ? "" : zoomControls(zoom)}<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;
@@ -509,20 +511,29 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   }
   const isTrimmed = view.trim && !!data?.trimmed?.ok;
   const size = isTrimmed ? data!.trim : data;
-  tab.locate = data ? pageLocator(project, data.dpi, isTrimmed) : null;
-  setShownPages(data && !notice.error ? {
+  tab.locate = !view.book3d && data ? pageLocator(project, data.dpi, isTrimmed) : null;
+  setShownPages(!view.book3d && data && !notice.error ? {
     project, generation: notice.generation, dpi: data.dpi, trimmed: isTrimmed, pane: body,
     read: () => ({ x: body.scrollLeft, y: body.scrollTop }),
     scrollTo: (at) => { tab.updates.moved(); body.scrollLeft = at.x; body.scrollTop = at.y; },
   } : null);
-  if (data) layoutBookPages(body, { settings: tab.book, binding }, data.trim.inches);
+  if (data && !view.book3d) layoutBookPages(body, { settings: tab.book, binding }, data.trim.inches);
   // the focused chain's frames, from this typesetting's own G07139 (docs/adr/0239 I5)
   const stamp = `${notice.generation}/${isTrimmed}`;
-  const marks = () => data
+  const marks = () => !view.book3d && data
     ? frameMarks(data.overflows ?? [], frameFocus(project), { media: { inches: data.inches, height: data.height }, trim: data.trim, trimmed: isTrimmed })
     : [];
-  updateTab(tab, target, JSON.stringify([notice.generation, notice.error, !!data, isTrimmed]), notice.error || data ? async () => {
+  updateTab(tab, target, JSON.stringify([notice.generation, notice.error, !!data, isTrimmed, view.book3d]), notice.error || data ? async () => {
     if (notice.error) throw new Error(notice.error);
+    if (view.book3d) {
+      return prepareBook3d(body, {
+        project,
+        pdfPath: data!.pdf,
+        dpi: data!.dpi,
+        binding: view.binding ?? "left",
+        gutterWidth: tab.book.gutterWidth,
+      });
+    }
     const prepared = await preparePages(body, isTrimmed ? data!.trimmed!.pngs : data!.pngs, () => zoom, size!, {
       settings: tab.book, binding, trimmed: isTrimmed,
     });
@@ -537,7 +548,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       },
     };
   } : undefined, head);
-  applyFrameMarks(body, stamp, marks());
+  if (!view.book3d) applyFrameMarks(body, stamp, marks());
   if (!body.firstElementChild) renderHint(body, "組んでいます…");
 };
 

@@ -1,8 +1,9 @@
-// The physical layout and gutter guide of the page preview (ADR 0271).
+// The physical layout and gutter guide of the page preview (ADR 0271, ADR 0285).
 
 export type Binding = "left" | "right";
+export type BookMode = "single" | "facing" | "book3d";
 export type BookSettings = {
-  mode: "single" | "facing";
+  mode: BookMode;
   binding: Binding | null;
   gutter: boolean;
   gutterWidth: number | null;
@@ -30,36 +31,44 @@ export const gutterBand = (index: number, binding: Binding, width: number | null
 
 export const bookView = (settings: BookSettings, projectBinding: Binding | null) => {
   const binding = settings.binding ?? projectBinding;
-  const facing = settings.mode === "facing" && binding !== null;
-  const guide = settings.gutter && binding !== null && settings.gutterWidth !== null;
-  const status = settings.gutter
+  const book3d = settings.mode === "book3d";
+  const facing = !book3d && settings.mode === "facing" && binding !== null;
+  const guide = !book3d && settings.gutter && binding !== null && settings.gutterWidth !== null;
+  const status = !book3d && settings.gutter
     ? "未検査（要素の配置データがありません）"
       + (!binding ? "。綴じ方向を選んでください。" : settings.gutterWidth === null ? "。ノドの幅を指定してください。" : "")
     : "";
-  return { binding, facing, guide, trim: facing || guide, status };
+  return { binding, facing, guide, book3d, trim: facing || guide, status };
 };
 
 export type BookView = ReturnType<typeof bookView>;
 
-export const bookControls = (settings: BookSettings, projectBinding: Binding | null, issue = "") => {
+export const bookControls = (
+  settings: BookSettings,
+  projectBinding: Binding | null,
+  issue = "",
+  options?: { allow3d?: boolean },
+) => {
   const view = bookView(settings, projectBinding);
   const binding = view.binding;
   const option = (value: Binding, title: string) => '<option value="' + value + '"' + (binding === value ? " selected" : "") + ">" + title + "</option>";
+  const is3d = settings.mode === "book3d" && !!options?.allow3d;
   return '<span class="book-controls" aria-label="ページの表示">'
     + '<button type="button" data-book-mode="single" aria-pressed="' + (settings.mode === "single") + '">単ページ</button>'
     + '<button type="button" data-book-mode="facing" aria-pressed="' + (settings.mode === "facing") + '">見開き</button>'
-    + (settings.mode === "facing" || settings.gutter ? '<select data-book-binding aria-label="綴じ方向">'
+    + (options?.allow3d ? '<button type="button" data-book-mode="book3d" aria-pressed="' + (settings.mode === "book3d") + '">製本 3D</button>' : "")
+    + (!is3d && (settings.mode === "facing" || settings.gutter) ? '<select data-book-binding aria-label="綴じ方向">'
       + (binding === null ? '<option value="" selected disabled>綴じ方向</option>' : "")
       + option("left", "左綴じ") + option("right", "右綴じ") + '</select>' : "")
-    + '<button type="button" data-book-gutter aria-pressed="' + settings.gutter + '">ノドの警告</button>'
-    + (settings.gutter ? '<label class="book-width"><input type="number" aria-label="ノドの幅（mm）" placeholder="幅" min="0" step="any" data-book-width value="'
+    + (!is3d ? '<button type="button" data-book-gutter aria-pressed="' + settings.gutter + '">ノドの警告</button>' : "")
+    + (!is3d && settings.gutter ? '<label class="book-width"><input type="number" aria-label="ノドの幅（mm）" placeholder="幅" min="0" step="any" data-book-width value="'
       + (settings.gutterWidth ?? "") + '"> mm</label>' : "")
     + '<small class="book-status" role="status">' + (issue || view.status) + '</small></span>';
 };
 
 export const bookClick = (target: Element, settings: BookSettings): boolean => {
   const mode = target.closest<HTMLElement>("[data-book-mode]")?.dataset.bookMode;
-  if (mode === "single" || mode === "facing") {
+  if (mode === "single" || mode === "facing" || mode === "book3d") {
     settings.mode = mode;
     return true;
   }
