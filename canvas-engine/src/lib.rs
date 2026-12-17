@@ -1,4 +1,5 @@
 mod delimited;
+mod json;
 mod layout;
 mod plot;
 
@@ -16,11 +17,13 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use layout::{Frame, Layout, Options, Point, Spacing, Viewport};
+#[cfg(any(feature = "prototype", test))]
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 use virtual_layout::{MIN_BYTES, VirtualLayout};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(any(feature = "prototype", test), derive(Deserialize, Serialize))]
 struct Selection {
     anchor: usize,
     head: usize,

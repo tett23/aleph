@@ -1,10 +1,6 @@
-use serde::Deserialize;
-
-#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Separator {
-    #[serde(rename = ",")]
     Csv,
-    #[serde(rename = "\t")]
     Tsv,
 }
 

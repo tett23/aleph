@@ -1,6 +1,6 @@
 # ADR 0294: プロットデータの WebAssembly 境界における JSON 変換と構造体確保を高速化する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

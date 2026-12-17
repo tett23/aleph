@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+#[cfg(any(feature = "prototype", test))]
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -11,7 +12,8 @@ const STEP: f32 = 34.0;
 pub(crate) const PAD: f32 = 24.0;
 pub(crate) const GUTTER: f32 = 64.0;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(feature = "prototype", test), derive(Deserialize))]
 pub(crate) struct Options {
     pub(crate) vertical: bool,
     pub(crate) inline_limit: f32,
@@ -20,7 +22,7 @@ pub(crate) struct Options {
     pub(crate) hanging: bool,
     pub(crate) font_size: f32,
     pub(crate) line_step: f32,
-    #[serde(default)]
+    #[cfg_attr(any(feature = "prototype", test), serde(default))]
     pub(crate) block_tail: f32,
 }
 
@@ -77,7 +79,8 @@ struct Unit<'a> {
     gap: f32,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone)]
+#[cfg_attr(any(feature = "prototype", test), derive(Serialize))]
 pub(crate) struct Glyph {
     bytes: Range<usize>,
     pub(crate) offset: usize,
@@ -86,7 +89,7 @@ pub(crate) struct Glyph {
     sideways: bool,
 }
 
-#[derive(Serialize)]
+#[cfg_attr(any(feature = "prototype", test), derive(Serialize))]
 pub(crate) struct Line {
     pub(crate) stops: Vec<(f32, usize)>,
     glyphs: Vec<Glyph>,
@@ -104,53 +107,53 @@ impl Line {
     }
 }
 
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(feature = "prototype", test), derive(Serialize), serde(rename_all = "camelCase"))]
 pub(crate) struct Point {
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) offset: usize,
 }
 
-#[derive(Serialize)]
+#[cfg_attr(any(feature = "prototype", test), derive(Serialize))]
 pub(crate) struct Rect {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) width: f32,
+    pub(crate) height: f32,
 }
 
-#[derive(Serialize)]
+#[cfg_attr(any(feature = "prototype", test), derive(Serialize))]
 pub(crate) struct DrawGlyph<'a> {
-    text: &'a str,
-    x: f32,
-    y: f32,
-    sideways: bool,
-    offset: usize,
+    pub(crate) text: &'a str,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) sideways: bool,
+    pub(crate) offset: usize,
 }
 
-#[derive(Serialize)]
+#[cfg_attr(any(feature = "prototype", test), derive(Serialize))]
 pub(crate) struct DrawLine<'a> {
-    x: f32,
-    y: f32,
+    pub(crate) x: f32,
+    pub(crate) y: f32,
     pub(crate) stops: Vec<Point>,
-    glyphs: Vec<DrawGlyph<'a>>,
+    pub(crate) glyphs: Vec<DrawGlyph<'a>>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(feature = "prototype", test), derive(Deserialize))]
 pub(crate) struct Viewport {
     pub(crate) x: f32,
     pub(crate) y: f32,
     pub(crate) width: f32,
     pub(crate) height: f32,
     pub(crate) affinity: Option<f32>,
-    #[serde(default)]
+    #[cfg_attr(any(feature = "prototype", test), serde(default))]
     pub(crate) overlay_only: bool,
     pub(crate) from_right: Option<f32>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(any(feature = "prototype", test), derive(Serialize), serde(rename_all = "camelCase"))]
 pub(crate) struct Frame<'a> {
     pub(crate) vertical: bool,
     pub(crate) total_lines: usize,
