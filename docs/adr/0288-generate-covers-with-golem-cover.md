@@ -1,6 +1,6 @@
 # ADR 0288: `golem cover` で本体表紙とブックカバーの PDF と `finishing.json` を生成する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

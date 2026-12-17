@@ -1,6 +1,6 @@
 # ADR 0291: すべての UI パーツをスタイルし WCAG 2.2 SC 2.5.8 以上のサイズを保つ
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

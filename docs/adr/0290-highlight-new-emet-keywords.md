@@ -1,6 +1,6 @@
 # ADR 0290: Emet の新しいキーワードをシンタックスハイライトする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

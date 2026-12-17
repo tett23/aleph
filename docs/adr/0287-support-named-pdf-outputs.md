@@ -1,6 +1,6 @@
 # ADR 0287: 名前付き PDF 出力（`--target pdf:<name>`）をビルド、プリフライト、プレビューで扱う
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
