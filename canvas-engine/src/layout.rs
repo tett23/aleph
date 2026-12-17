@@ -108,7 +108,11 @@ impl Line {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(feature = "prototype", test), derive(Serialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    any(feature = "prototype", test),
+    derive(Serialize),
+    serde(rename_all = "camelCase")
+)]
 pub(crate) struct Point {
     pub(crate) x: f32,
     pub(crate) y: f32,
@@ -153,7 +157,11 @@ pub(crate) struct Viewport {
     pub(crate) from_right: Option<f32>,
 }
 
-#[cfg_attr(any(feature = "prototype", test), derive(Serialize), serde(rename_all = "camelCase"))]
+#[cfg_attr(
+    any(feature = "prototype", test),
+    derive(Serialize),
+    serde(rename_all = "camelCase")
+)]
 pub(crate) struct Frame<'a> {
     pub(crate) vertical: bool,
     pub(crate) total_lines: usize,

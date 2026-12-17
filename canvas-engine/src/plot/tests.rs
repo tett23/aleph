@@ -239,19 +239,17 @@ fn adr0294_i2_write_plot_wasm_boundary_key_and_extras_order() {
     assert_eq!(parsed.extras, vec!["天気", "注記"]);
     assert_eq!(parsed.rows[0].get("scene").unwrap(), "s1");
     assert_eq!(parsed.rows[0].get("end").unwrap(), "e1");
-    assert_eq!(
-        parsed.rows[0].get("注記").unwrap(),
-        "a\"b\\c\nd\te\x1b🌊"
-    );
+    assert_eq!(parsed.rows[0].get("注記").unwrap(), "a\"b\\c\nd\te\x1b🌊");
 }
 
 #[test]
 fn adr0294_i3_split_plot_cells_wasm_boundary() {
     let mut editor = crate::Editor::new(String::new());
 
-    let req_empty =
-        serde_json::to_vec(&serde_json::json!({ "op": "split_plot_cells", "texts": [], "kind": "Names" }))
-            .unwrap();
+    let req_empty = serde_json::to_vec(
+        &serde_json::json!({ "op": "split_plot_cells", "texts": [], "kind": "Names" }),
+    )
+    .unwrap();
     assert_eq!(dispatch_req(&mut editor, &req_empty), serde_json::json!([]));
 
     // kind before texts, whitespace-only, quotes/backslashes/Japanese
@@ -293,10 +291,7 @@ fn adr0294_i3_delimited_editor_and_error_wasm_boundary() {
     );
 
     // Editor operations + Frame output
-    let state = dispatch_req(
-        &mut editor,
-        br#"{"op":"open","text":"Hello\nWorld"}"#,
-    );
+    let state = dispatch_req(&mut editor, br#"{"op":"open","text":"Hello\nWorld"}"#);
     assert_eq!(state["revision"], 0);
     let frame = dispatch_req(
         &mut editor,
