@@ -271,3 +271,35 @@ test("ADR 0241 I1, I3: only URL values are ranged and syntax tokens stay intact"
   assert.deepEqual(toks("md", "[参照](chapter.md)"), [["[参照](chapter.md)", "t-link"]]);
   assert.deepEqual(toks("gm", '[link "chapter.gm": 参照]'), [['[link "chapter.gm":', "t-cmd"], ["]", "t-cmd"]]);
 });
+
+test("ADR 0290 I1, I2: new Emet keywords are highlighted as t-keyword while prefixed identifiers stay t-var", () => {
+  const newKeywords = [
+    "newtype", "deriving", "via", "with", "forall", "class", "instance",
+    "default", "effect", "perform", "handle", "resume", "assume", "lazy",
+  ];
+  const existingKeywords = [
+    "pub", "inline", "block", "filter", "fn", "import", "as", "where",
+    "case", "of", "let", "in", "if", "then", "else", "data", "type", "otherwise",
+  ];
+  for (const kw of [...newKeywords, ...existingKeywords]) {
+    assert.deepEqual(toks("emet", kw), [[kw, "t-keyword"]], `keyword: ${kw}`);
+  }
+  assert.deepEqual(
+    toks("emet", "newtype T = T Int deriving (Eq) via Int").filter(([, c]) => c === "t-keyword").map(([t]) => t),
+    ["newtype", "deriving", "via"],
+  );
+  assert.deepEqual(
+    toks("emet", "forall a. effect E where handle x with resume").filter(([, c]) => c === "t-keyword").map(([t]) => t),
+    ["forall", "effect", "where", "handle", "with", "resume"],
+  );
+  assert.deepEqual(
+    toks("emet", "newtypeFoo withValue newtypeName without lazily"),
+    [
+      ["newtypeFoo", "t-var"],
+      ["withValue", "t-var"],
+      ["newtypeName", "t-var"],
+      ["without", "t-var"],
+      ["lazily", "t-var"],
+    ],
+  );
+});
