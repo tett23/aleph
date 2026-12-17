@@ -1,6 +1,6 @@
 # ADR 0282: Emet などのシンボルホバーと定義の抜き書きにシンタックスハイライトを適用する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
