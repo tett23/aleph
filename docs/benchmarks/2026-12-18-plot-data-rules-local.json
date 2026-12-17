@@ -1,0 +1,39 @@
+{
+  "adr": "docs/adr/0280-run-plot-data-rules-in-the-webview-rust-core.md",
+  "command": "./bench/plot/run",
+  "node": "v26.15.0",
+  "platform": "darwin",
+  "before": {
+    "commit": "6c550b8",
+    "small": {
+      "rows": 10,
+      "redrawMsMedian": 0.045,
+      "parseMsMedian": 0.1,
+      "writeMsMedian": 0.065,
+      "ipcCalls": 0
+    },
+    "large": {
+      "rows": 1000,
+      "redrawMsMedian": 2.257,
+      "parseMsMedian": 140.036,
+      "writeMsMedian": 4.203,
+      "ipcCalls": 0
+    }
+  },
+  "after": {
+    "small": {
+      "rows": 10,
+      "redrawMsMedian": 0.063,
+      "parseMsMedian": 0.511,
+      "writeMsMedian": 0.271,
+      "ipcCalls": 0
+    },
+    "large": {
+      "rows": 1000,
+      "redrawMsMedian": 61.704,
+      "parseMsMedian": 302.396,
+      "writeMsMedian": 179.818,
+      "ipcCalls": 0
+    }
+  }
+}

@@ -7,6 +7,7 @@ use crate::{
     Editor, Selection,
     delimited::{self, Separator},
     layout::{Options, Viewport},
+    plot::{self, PlotCellKind},
 };
 
 #[derive(Deserialize)]
@@ -19,6 +20,22 @@ enum Request {
     WriteDelimited {
         rows: Vec<Vec<String>>,
         separator: Separator,
+    },
+    PlotColumns,
+    ParsePlot {
+        text: String,
+    },
+    WritePlot {
+        rows: Vec<HashMap<String, String>>,
+        extras: Vec<String>,
+    },
+    SplitPlotCell {
+        text: String,
+        kind: PlotCellKind,
+    },
+    SplitPlotCells {
+        texts: Vec<String>,
+        kind: PlotCellKind,
     },
     Open {
         text: String,
@@ -159,6 +176,21 @@ fn execute(editor: &mut Editor, request: Request) -> serde_json::Result<Vec<u8>>
         }
         Request::WriteDelimited { rows, separator } => {
             return serde_json::to_vec(&delimited::write(&rows, separator));
+        }
+        Request::PlotColumns => {
+            return serde_json::to_vec(&plot::PLOT_COLUMNS);
+        }
+        Request::ParsePlot { text } => {
+            return serde_json::to_vec(&plot::parse(&text));
+        }
+        Request::WritePlot { rows, extras } => {
+            return serde_json::to_vec(&plot::write(&rows, &extras));
+        }
+        Request::SplitPlotCell { text, kind } => {
+            return serde_json::to_vec(&plot::split_cell(&text, kind));
+        }
+        Request::SplitPlotCells { texts, kind } => {
+            return serde_json::to_vec(&plot::split_cells(&texts, kind));
         }
         Request::Open { text } => {
             *editor = Editor::new(text);
