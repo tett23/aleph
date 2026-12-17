@@ -133,11 +133,13 @@ test("ADR 0277 I1, I2, I3, I5, I8, I9: the hover's definitions, the move to a de
         : method === "textDocument/definition" ? [link(libPath, 2, 0, 5), link("/elsewhere/x.emet", 0, 0, 1)] : null;
       const before = sent.length;
       const hovered = await book.hover?.(pairsAt);
-      assert.deepEqual(hovered, {
-        text: "pairs :: String -> List (String, String)",
-        definitions: [{ path: libPath, line: 2, character: 0, label: "fn/lib.emet:3" }],
-        excerpt: { lines: ["pairs :: String -> List (String, String)", "pairs text = zip (words text) (words text)"], truncated: false },
-      });
+      assert.ok(hovered && typeof hovered !== "string");
+      assert.equal(hovered.text, "pairs :: String -> List (String, String)");
+      assert.ok(hovered.highlightedText?.[0].some((s) => s.className === "t-type"));
+      assert.deepEqual(hovered.definitions, [{ path: libPath, line: 2, character: 0, label: "fn/lib.emet:3" }]);
+      assert.deepEqual(hovered.excerpt?.lines, ["pairs :: String -> List (String, String)", "pairs text = zip (words text) (words text)"]);
+      assert.equal(hovered.excerpt?.truncated, false);
+      assert.ok(hovered.excerpt?.highlightedLines?.length === 2);
       const position = { line: 2, character: pairsAt - bookText.indexOf("main") };
       assert.deepEqual(sent.slice(before).map((s) => [s.method, s.params]), [
         ["textDocument/hover", { textDocument: { uri: uriOf(bookPath) }, position }],
@@ -149,18 +151,29 @@ test("ADR 0277 I1, I2, I3, I5, I8, I9: the hover's definitions, the move to a de
       const at = libText.indexOf("text =");
       fixture.respond = async (method) => method === "textDocument/hover" ? { contents: "text :: String" }
         : method === "textDocument/definition" ? [link(libPath, 3, 6, 10)] : null;
-      assert.equal(await lib.hover?.(at + 1), "text :: String");
+      const noDef = await lib.hover?.(at + 1);
+      assert.ok(noDef && typeof noDef !== "string");
+      assert.equal(noDef.text, "text :: String");
+      assert.deepEqual(noDef.definitions, []);
+      assert.equal(noDef.excerpt, null);
+      assert.ok(noDef.highlightedText?.[0].some((s) => s.className === "t-type"));
       fixture.respond = async (method) => method === "textDocument/definition" ? [link(libPath, 2, 0, 5)] : null;
       // a definition and no text
-      assert.deepEqual(await book.hover?.(pairsAt), {
-        text: null, definitions: [{ path: libPath, line: 2, character: 0, label: "fn/lib.emet:3" }],
-        excerpt: { lines: ["pairs :: String -> List (String, String)", "pairs text = zip (words text) (words text)"], truncated: false },
-      });
+      const noText = await book.hover?.(pairsAt);
+      assert.ok(noText && typeof noText !== "string");
+      assert.equal(noText.text, null);
+      assert.deepEqual(noText.definitions, [{ path: libPath, line: 2, character: 0, label: "fn/lib.emet:3" }]);
+      assert.deepEqual(noText.excerpt?.lines, ["pairs :: String -> List (String, String)", "pairs text = zip (words text) (words text)"]);
+      assert.equal(noText.excerpt?.truncated, false);
+      assert.ok(noText.excerpt?.highlightedLines?.length === 2);
       // a server without definitions is asked for the hover alone
       fixture.definition = false;
       const before = sent.length;
       fixture.respond = async (method) => method === "textDocument/hover" ? { contents: "pairs :: String" } : null;
-      assert.equal(await book.hover?.(pairsAt), "pairs :: String");
+      const hoverOnly = await book.hover?.(pairsAt);
+      assert.ok(hoverOnly && typeof hoverOnly !== "string");
+      assert.equal(hoverOnly.text, "pairs :: String");
+      assert.deepEqual(hoverOnly.definitions, []);
       assert.deepEqual(sent.slice(before).map((s) => s.method), ["textDocument/hover"]);
       fixture.definition = true;
     });

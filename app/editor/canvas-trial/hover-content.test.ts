@@ -36,3 +36,26 @@ test("a press on a definition's row gives that definition, elsewhere none", () =
   assert.equal(pressedDefinition("text", row("0")), null);
   assert.equal(pressedDefinition(found, null), null);
 });
+
+test("ADR 0282 I1, I4, I5: hoverHtml renders highlighted spans, escapes HTML and leaves ellipsis plain", () => {
+  const highlighted: SymbolHover = {
+    text: "pairs :: String -> List (String, String)",
+    highlightedText: [[
+      { text: "pairs :: " },
+      { text: "String", className: "t-type" },
+      { text: " -> List <A&B>" },
+    ]],
+    definitions: [{ path: "/p/fn/lib.emet", line: 17, character: 4, label: "fn/lib.emet:18" }],
+    excerpt: {
+      lines: ["pub pairs <x> & y"],
+      highlightedLines: [[
+        { text: "pub", className: "t-keyword" },
+        { text: " pairs <x> & y" },
+      ]],
+      truncated: true,
+    },
+  };
+  const html = hoverHtml(highlighted);
+  assert.ok(html.includes('<div class="hover">pairs :: <span class="t-type">String</span> -&gt; List &lt;A&amp;B&gt;</div>'));
+  assert.ok(html.includes('<pre class="hover-excerpt"><span class="t-keyword">pub</span> pairs &lt;x&gt; &amp; y\n…</pre>'));
+});

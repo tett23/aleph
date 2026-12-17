@@ -21,9 +21,17 @@ export type HoverDefinition = {
   label: string;
 };
 
+/** A text span with an optional lexical token class (docs/adr/0282). */
+export type HighlightSpan = {
+  text: string;
+  className?: string;
+};
+
 /** The lines of a definition from its first line, at most eight (docs/adr/0277 I3). */
 export type DefinitionExcerpt = {
   lines: string[];
+  /** Lexical token spans per line when the target language is known (docs/adr/0282). */
+  highlightedLines?: HighlightSpan[][];
   /** Whether the lines after the eighth were cut; shown as a last line "…". */
   truncated: boolean;
 };
@@ -31,6 +39,8 @@ export type DefinitionExcerpt = {
 /** A hover with the LSP's text and the definitions of the name (docs/adr/0277). */
 export type SymbolHover = {
   text: string | null;
+  /** Lexical token spans per line for the hover text when highlighted (docs/adr/0282). */
+  highlightedText?: HighlightSpan[][];
   definitions: HoverDefinition[];
   /** The first definition's excerpt; null when it cannot be read or there is no definition. */
   excerpt: DefinitionExcerpt | null;
