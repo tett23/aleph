@@ -37,3 +37,6 @@ export const book3dMissing = (names: string[]) =>
 
 export const BOOK_3D_NOT_WASM =
   "製本 3D を表示できません。shem.wasm を WebAssembly として読めませんでした。shem.wasm を置きなおしてから、もう一度「製本 3D」を押してください";
+
+export const PAPER_COLOR_UNAVAILABLE =
+  "明示の紙白指定を使えません。使っている shem.wasm に用紙色拡張がありません。shem ADR 0110 に対応した shem.wasm に置き換えてください";

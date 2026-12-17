@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  contextLost, initialProof, receive, saveable, separationKey, setBlack, setPaper, setSpace, showAll, solo, startSession, toggle,
+  contextLost, initialProof, receive, saveable, separationKey, setBlack, setPaper, setPaperColor, setSpace, showAll, solo, startSession, toggle,
 } from "./state.ts";
 
 const key = { pdfSha256: "a".repeat(64), page: 0, dpi: 144, profileSha256: "b".repeat(64) };
@@ -83,4 +83,22 @@ test("ADR 0243 I2: a lost GPU context drops the confirmed frame and asks for a r
   assert.equal(lost.pixels.kind, "preview");
   // the old generation's confirmation is stale after the loss
   assert.equal(saveable(receive(lost, { kind: "confirmed", generation: s.proof.generation, bytes: Uint8Array.of(9) })), null);
+});
+
+test("ADR 0284 I1: changing paperColorXyzD50 advances generation without changing separationKey", () => {
+  const session = startSession(key, 4);
+  assert.equal(session.proof.paperColorXyzD50, null);
+  const withColor = setPaperColor(session.proof, [0.95, 0.92, 0.72]);
+  assert.ok(withColor.generation > session.proof.generation);
+  assert.ok(withColor.paperColorXyzD50 !== null);
+  assert.ok(Math.abs(withColor.paperColorXyzD50[0] - 0.95) < 1e-9);
+  assert.ok(Math.abs(withColor.paperColorXyzD50[1] - 0.92) < 1e-9);
+  assert.ok(Math.abs(withColor.paperColorXyzD50[2] - 0.72) < 1e-9);
+  assert.equal(separationKey(key), session.key);
+  // setting the same color keeps the generation
+  assert.equal(setPaperColor(withColor, [0.95, 0.92, 0.72]).generation, withColor.generation);
+  // resetting to null advances generation
+  const cleared = setPaperColor(withColor, null);
+  assert.ok(cleared.generation > withColor.generation);
+  assert.equal(cleared.paperColorXyzD50, null);
 });
