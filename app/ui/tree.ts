@@ -20,6 +20,7 @@ import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
+import { runMigrateCommand } from "../migratemount.ts";
 import { ask, choiceDialog, toast, type MenuItem } from "./dom.ts";
 import { keepScroll } from "./scroll.ts";
 import { item, toggle } from "./settings.ts";
@@ -737,6 +738,9 @@ export const mountTree = (ctx: Ctx) => {
         // a project in this folder (docs/adr/0217)
         ...(takesNewProject(ctx, p)
           ? [{ id: "folder:new-project", label: "このフォルダに新しいプロジェクト（golem new）…", icon: icon("book-plus", 14), run: () => newProjectIn(ctx, p) }]
+          : []),
+        ...(ctx.projects.includes(p)
+          ? [{ id: "folder:migrate", label: "旧記法を移行…", icon: icon("hammer", 14), run: () => void runMigrateCommand(ctx, p) }]
           : []),
       ]
     : []);

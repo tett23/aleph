@@ -12,6 +12,7 @@ import type { Ctx } from "./ctx.ts";
 import { golemResults } from "./diag/mount.ts";
 import { renderBuildLog } from "./buildlog.ts";
 import { buildLogs, buildProblems } from "./projectbuildmount.ts";
+import { migrateProblems } from "./migratemount.ts";
 import { stylePanelProblems } from "./stylepanel.ts";
 import { esc } from "./esc.ts";
 import { markdownHtml } from "./md.ts";
@@ -54,7 +55,7 @@ const editorProblems = (ctx: Ctx): Problem[] =>
 const allProblems = (ctx: Ctx): Problem[] => {
   const project = focused(ctx.store.get())?.project;
   // the style panel's trial passes its G07139 here (docs/adr/0254, docs/adr/0239)
-  return [...editorProblems(ctx), ...(project ? [...golemResults(project).flatMap((r) => fromGolem(project, r.kind, r.items)), ...buildProblems(project), ...stylePanelProblems(project)] : [])];
+  return [...editorProblems(ctx), ...(project ? [...golemResults(project).flatMap((r) => fromGolem(project, r.kind, r.items)), ...buildProblems(project), ...migrateProblems(project), ...stylePanelProblems(project)] : [])];
 };
 
 // the counts beside the tab narrow the list to their severity, and clear it pressed again (docs/adr/0110)

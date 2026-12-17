@@ -135,6 +135,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
   | `golem check`、`golem lint` | `--format json`、`-v` | なし |
   | `golem preflight` | `--format json`、`--target pdf:<name>`（[ADR 0287](adr/0287-support-named-pdf-outputs.md)） | なし |
   | `golem fmt` | なし | 書けるファイルのパスを一つ |
+  | `golem migrate`（[ADR 0289](adr/0289-migrate-legacy-manuscripts-with-golem-migrate.md)） | `--list`（単独のみ）、`--check`、`--rule <規則名>`（複数回指定可） | `--list` 時はなし、それ以外は任意の数のパス（`--check` 時は読めるパス、それ以外は書けるパス） |
   | `golem new` | `--no-fonts` | 作業ディレクトリの直下に作る名前を一つ |
   | `golem kinsoku`（[ADR 0090](adr/0090-editor-composition-settings.md)、[ADR 0254](adr/0254-style-panel.md)） | `--schema 1\|2`、`--snapshot-stdin` | 読めるパスを一つ |
   | `golem explain`（[ADR 0190](adr/0190-fold-problems-to-show-golem-explain.md)） | なし | 診断のコードを一つ |
@@ -142,7 +143,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
   | `shem render` | `--dpi <36 から 1200 の整数>` | 読める PDF のパスと、書けるディレクトリのパスの二つ |
   | `shem cover-preview`（[ADR 0286](adr/0286-preview-cover-finishing.md)） | `--finishing <読めるパス>`、`--box trim\|bleed`、`--dpi <36 から 1200 の整数>`、`--guides`、`--pp` | 読める PDF のパスと、書ける出力 PNG のパスの二つ |
 
-  位置引数のパスは、絶対のパスならそのまま、相対のパスなら作業ディレクトリとつないで解き、画面から読み書きできる範囲（ワークスペース、共有ライブラリ、アプリの一時のディレクトリなど）と照らす。`golem new` の名前は、`/` を含まず、空でも `.` でも `..` でもない一つの名前に限り、作業ディレクトリとつないだ先に書けることを求める。`golem explain` の診断のコードは、Golem のコード（`^G[0-9]{5}$`）かプラグインのコード（`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$`）に限る。`pdf:<name>` の `<name>` は、小文字の ASCII 英字で始まり、残りが小文字の ASCII 英字、数字、ハイフンだけから成り、Windows の予約名（`con`、`prn`、`aux`、`nul`、`com1` から `com9`、`lpt1` から `lpt9`）に一致しない名前に限る（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。画面は、`shem render` に渡す dpi を四捨五入して整数にしてから渡す。
+  位置引数のパスは、絶対のパスならそのまま、相対のパスなら作業ディレクトリとつないで解き、画面から読み書きできる範囲（ワークスペース、共有ライブラリ、アプリの一時のディレクトリなど）と照らす。`golem migrate` の `--rule` には英小文字と数字で始まり英小文字、数字、ハイフンのみからなる規則名を複数回指定でき、`--list` は他のオプションや位置引数と併用できない。`golem new` の名前は、`/` を含まず、空でも `.` でも `..` でもない一つの名前に限り、作業ディレクトリとつないだ先に書けることを求める。`golem explain` の診断のコードは、Golem のコード（`^G[0-9]{5}$`）かプラグインのコード（`^[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_.-]*$`）に限る。`pdf:<name>` の `<name>` は、小文字の ASCII 英字で始まり、残りが小文字の ASCII 英字、数字、ハイフンだけから成り、Windows の予約名（`con`、`prn`、`aux`、`nul`、`com1` から `com9`、`lpt1` から `lpt9`）に一致しない名前に限る（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。画面は、`shem render` に渡す dpi を四捨五入して整数にしてから渡す。
 - 画面から渡すパスは、Rust の側で正規化してから、読み取りと書き込みの許可範囲と照らす。
 - 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`sofelPath`、`paniniPath`（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)）は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`tab-*`、`sheet-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で、タブを移した独立ウィンドウの `tab-*` は [ADR 0175](adr/0175-open-any-tab-in-a-separate-window.md) で、シートのタブを移したウィンドウの `sheet-*` は [ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md) で決めた。`sheet-*` と `tab-*` は同じ基本の権限を共有する（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。
@@ -427,6 +428,11 @@ Esc で閉じられるのは、シートとフォルダを作るときのダイ�
   - ツリーの上のボタン「新しいプロジェクト（golem new）」と同じ動作のコマンドは、いつもワークスペースのルートの直下に作る。
   - フォルダの行の右クリックの「このフォルダに新しいプロジェクト（golem new）…」は、そのフォルダを作業ディレクトリにして `golem new` を動かし、フォルダの下に作る（[ADR 0217](adr/0217-create-a-project-in-a-folder-from-the-tree-menu.md)）。項目は「シートを追加」の直後にあり、出すのは、フォルダが開いているワークスペースのルートの厳密に下にあり、そのワークスペースがテンプレートワークスペースでなく、フォルダがプロジェクトでもプロジェクトの中でもないときに限る。作った後は、フォントを用意し、ツリーを読みなおし、そのフォルダと新しいプロジェクトを展開して、`chapters/01.gm` を開く。
   - どちらも、名前を尋ねているあいだにワークスペースが変わったら何もせず、`-` で始まる名前は `golem` に渡さずに知らせる。`golem` が 0 でない終了コードで終わったときと、Rust が名前を拒んで呼び出しが失敗したとき（`/` を含む名前、`..` など）は、エラーの消えない通知を出す。拒んだときは、Rust の誤りの文を下層の文として添える。
+- プロジェクトの旧記法は、コマンドパレットとプロジェクトフォルダの右クリックメニューの「旧記法を移行…」から `golem migrate` で移行する（[ADR 0289](adr/0289-migrate-legacy-manuscripts-with-golem-migrate.md)）。
+  - 実行前に対象プロジェクトの開いているシートに未保存の変更があるときは、保存を促し、保存が完了しない限りディスク上の書き換えを行わない。
+  - `golem migrate --list` で取得した規則を提示し、`golem migrate --check` で書き換え対象と診断を確認したうえで、利用者の承認を得てから `golem migrate` を実行する。
+  - 書き換えが成功したら、開いているシートの内容をディスクから読み直し、`golem fmt` による整形案内を通知する。
+  - `golem migrate --check` または `golem migrate` が移行不能の診断（`G03333`、`G03336`、`G03337` など）や構文の誤りで非ゼロ終了したときは、ファイルを変更せず、診断を下部パネルの「問題」タブへ表示する。
 
 アプリの設定は、アプリの設定のディレクトリ（macOS では `~/Library/Application Support/dev.tett23.aleph/`）の `config.json` に置く。
 読み込むとき、形の違う値は既定に戻し、範囲のある値（文字サイズ、行間、自動保存の間隔など）は上限と下限に丸める。
