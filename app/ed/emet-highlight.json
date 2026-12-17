@@ -1,0 +1,268 @@
+{
+  "sourceRepo": "tett23/emet",
+  "sourceRev": "0f7a8ae",
+  "rules": {
+    "AndAnd": {
+      "scope": "keyword.operator.emet",
+      "sample": "&&",
+      "expectedClass": "t-operator"
+    },
+    "Arrow": {
+      "scope": "keyword.operator.emet",
+      "sample": "->",
+      "expectedClass": "t-operator"
+    },
+    "At": {
+      "scope": "keyword.operator.emet",
+      "sample": "@",
+      "expectedClass": "t-operator"
+    },
+    "Backslash": {
+      "scope": "keyword.operator.emet",
+      "sample": "\\",
+      "expectedClass": "t-operator"
+    },
+    "CharLit": {
+      "scope": "string.quoted.emet",
+      "sample": "'a'",
+      "expectedClass": "t-string"
+    },
+    "Colon": {
+      "scope": "punctuation.emet",
+      "sample": ":",
+      "expectedClass": "t-punct"
+    },
+    "ColonColon": {
+      "scope": "punctuation.emet",
+      "sample": "::",
+      "expectedClass": "t-punct"
+    },
+    "ColonEq": {
+      "scope": "keyword.operator.emet",
+      "sample": ":=",
+      "expectedClass": "t-operator"
+    },
+    "Comma": {
+      "scope": "punctuation.emet",
+      "sample": ",",
+      "expectedClass": "t-punct"
+    },
+    "Comment": {
+      "scope": "comment.emet",
+      "sample": "-- comment",
+      "expectedClass": "t-comment"
+    },
+    "Concat": {
+      "scope": "keyword.operator.emet",
+      "sample": "++",
+      "expectedClass": "t-operator"
+    },
+    "Dot": {
+      "scope": "keyword.operator.emet",
+      "sample": ".",
+      "expectedClass": "t-operator"
+    },
+    "Eq": {
+      "scope": "keyword.operator.emet",
+      "sample": "=",
+      "expectedClass": "t-operator"
+    },
+    "EqEq": {
+      "scope": "keyword.operator.emet",
+      "sample": "==",
+      "expectedClass": "t-operator"
+    },
+    "FatArrow": {
+      "scope": "keyword.operator.emet",
+      "sample": "=>",
+      "expectedClass": "t-operator"
+    },
+    "Ge": {
+      "scope": "keyword.operator.emet",
+      "sample": ">=",
+      "expectedClass": "t-operator"
+    },
+    "Gt": {
+      "scope": "keyword.operator.emet",
+      "sample": ">",
+      "expectedClass": "t-operator"
+    },
+    "KwVia": {
+      "scope": "keyword.control.emet",
+      "sample": "via",
+      "expectedClass": "t-keyword"
+    },
+    "LBrace": {
+      "scope": "punctuation.emet",
+      "sample": "{",
+      "expectedClass": "t-punct"
+    },
+    "LBracket": {
+      "scope": "punctuation.emet",
+      "sample": "[",
+      "expectedClass": "t-punct"
+    },
+    "LParen": {
+      "scope": "punctuation.emet",
+      "sample": "(",
+      "expectedClass": "t-punct"
+    },
+    "Le": {
+      "scope": "keyword.operator.emet",
+      "sample": "<=",
+      "expectedClass": "t-operator"
+    },
+    "Lt": {
+      "scope": "keyword.operator.emet",
+      "sample": "<",
+      "expectedClass": "t-operator"
+    },
+    "Minus": {
+      "scope": "keyword.operator.emet",
+      "sample": "-",
+      "expectedClass": "t-operator"
+    },
+    "Neq": {
+      "scope": "keyword.operator.emet",
+      "sample": "/=",
+      "expectedClass": "t-operator"
+    },
+    "Num": {
+      "scope": "constant.numeric.emet",
+      "sample": "1e-3",
+      "expectedClass": "t-number"
+    },
+    "OrOr": {
+      "scope": "keyword.operator.emet",
+      "sample": "||",
+      "expectedClass": "t-operator"
+    },
+    "Percent": {
+      "scope": "keyword.operator.emet",
+      "sample": "%",
+      "expectedClass": "t-operator"
+    },
+    "Pipe": {
+      "scope": "keyword.operator.emet",
+      "sample": "|",
+      "expectedClass": "t-operator"
+    },
+    "Plus": {
+      "scope": "keyword.operator.emet",
+      "sample": "+",
+      "expectedClass": "t-operator"
+    },
+    "Pow": {
+      "scope": "keyword.operator.emet",
+      "sample": "**",
+      "expectedClass": "t-operator"
+    },
+    "Question": {
+      "scope": "keyword.operator.emet",
+      "sample": "?",
+      "expectedClass": "t-operator"
+    },
+    "RBrace": {
+      "scope": "punctuation.emet",
+      "sample": "}",
+      "expectedClass": "t-punct"
+    },
+    "RBracket": {
+      "scope": "punctuation.emet",
+      "sample": "]",
+      "expectedClass": "t-punct"
+    },
+    "RParen": {
+      "scope": "punctuation.emet",
+      "sample": ")",
+      "expectedClass": "t-punct"
+    },
+    "Reserved": {
+      "scope": "keyword.control.emet",
+      "sample": "pub",
+      "expectedClass": "t-keyword"
+    },
+    "RowClose": {
+      "scope": "punctuation.emet",
+      "sample": ">",
+      "expectedClass": "t-punct"
+    },
+    "RowOpen": {
+      "scope": "punctuation.emet",
+      "sample": "<",
+      "expectedClass": "t-punct"
+    },
+    "Semi": {
+      "scope": "punctuation.emet",
+      "sample": ";",
+      "expectedClass": "t-punct"
+    },
+    "Slash": {
+      "scope": "keyword.operator.emet",
+      "sample": "/",
+      "expectedClass": "t-operator"
+    },
+    "Star": {
+      "scope": "keyword.operator.emet",
+      "sample": "*",
+      "expectedClass": "t-operator"
+    },
+    "StrLit": {
+      "scope": "string.quoted.emet",
+      "sample": "\"hello\"",
+      "expectedClass": "t-string"
+    },
+    "SymId": {
+      "scope": "constant.language.emet",
+      "sample": ":sym",
+      "expectedClass": "t-constant"
+    },
+    "SymQ": {
+      "scope": "string.quoted.emet",
+      "sample": ":\"quoted\"",
+      "expectedClass": "t-string"
+    },
+    "Unit": {
+      "scope": "constant.language.emet",
+      "sample": "()",
+      "expectedClass": "t-constant"
+    },
+    "Upper": {
+      "scope": "entity.name.type.emet",
+      "sample": "Int",
+      "expectedClass": "t-type"
+    }
+  },
+  "keywords": [
+    "pub",
+    "data",
+    "newtype",
+    "type",
+    "import",
+    "where",
+    "case",
+    "of",
+    "otherwise",
+    "class",
+    "instance",
+    "deriving",
+    "default",
+    "effect",
+    "perform",
+    "handle",
+    "with",
+    "resume",
+    "assume",
+    "in",
+    "lazy",
+    "forall",
+    "as",
+    "if",
+    "then",
+    "else",
+    "for",
+    "while",
+    "let",
+    "via"
+  ]
+}

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHighlighter, languageOf } from "./lang.ts";
@@ -26,7 +27,7 @@ test(".gm: a comment and a code block span lines", () => {
 
 test(".emet: keywords, types, strings, numbers, operators, comments over lines", () => {
   assert.deepEqual(toks("emet", 'pub fn f :: Int -> "a" 12 -- c'), [
-    ["pub", "t-keyword"], ["fn", "t-keyword"], ["f", "t-var"], ["::", "t-operator"], ["Int", "t-type"], ["->", "t-operator"], ['"a"', "t-string"], ["12", "t-number"], ["-- c", "t-comment"],
+    ["pub", "t-keyword"], ["fn", "t-keyword"], ["f", "t-var"], ["::", "t-punct"], ["Int", "t-type"], ["->", "t-operator"], ['"a"', "t-string"], ["12", "t-number"], ["-- c", "t-comment"],
   ]);
   assert.deepEqual(toks("emet", "{- a\nb -} x", 2), [["b -}", "t-comment"], ["x", "t-var"]]);
 });
@@ -302,4 +303,102 @@ test("ADR 0290 I1, I2: new Emet keywords are highlighted as t-keyword while pref
       ["lazily", "t-var"],
     ],
   );
+});
+
+type EmetHighlightSnapshot = {
+  sourceRepo: "tett23/emet";
+  sourceRev: string;
+  rules: Record<string, {
+    scope: string;
+    sample: string;
+    expectedClass: string;
+  }>;
+  keywords: string[];
+};
+
+const EMET_SHADOWED_RULES = new Set(["RowOpen", "RowClose"]);
+
+const verifyEmetSnapshot = (snapshot: EmetHighlightSnapshot) => {
+  for (const [name, rule] of Object.entries(snapshot.rules)) {
+    if (EMET_SHADOWED_RULES.has(name)) continue;
+    assert.ok(rule.sample.length > 0, `Rule ${name} is missing a representative sample`);
+    assert.ok(rule.expectedClass.length > 0, `Rule ${name} (${rule.scope}) has no mapped Aleph class`);
+    assert.deepEqual(
+      toks("emet", rule.sample),
+      [[rule.sample, rule.expectedClass]],
+      `Rule ${name} (${rule.scope}) mismatch for sample ${JSON.stringify(rule.sample)}`,
+    );
+  }
+  for (const kw of snapshot.keywords) {
+    assert.deepEqual(toks("emet", kw), [[kw, "t-keyword"]], `Snapshot keyword: ${kw}`);
+    assert.deepEqual(toks("emet", `${kw}'`), [[`${kw}'`, "t-var"]], `Snapshot keyword with prime: ${kw}'`);
+    assert.deepEqual(toks("emet", `${kw}x`), [[`${kw}x`, "t-var"]], `Snapshot keyword prefix: ${kw}x`);
+  }
+};
+
+test("ADR 0292 I1, I2, I3: emet tokenizer matches upstream categories, symbol literals, and identifier boundaries", () => {
+  assert.deepEqual(toks("emet", `:sym :"quoted" 'a' ()`), [
+    [":sym", "t-constant"],
+    [':"quoted"', "t-string"],
+    ["'a'", "t-string"],
+    ["()", "t-constant"],
+  ]);
+  assert.deepEqual(toks("emet", "x := a ** b ++ [1e-3, 2]"), [
+    ["x", "t-var"],
+    [":=", "t-operator"],
+    ["a", "t-var"],
+    ["**", "t-operator"],
+    ["b", "t-var"],
+    ["++", "t-operator"],
+    ["[", "t-punct"],
+    ["1e-3", "t-number"],
+    [",", "t-punct"],
+    ["2", "t-number"],
+    ["]", "t-punct"],
+  ]);
+  assert.deepEqual(toks("emet", "for while type' via' forEach"), [
+    ["for", "t-keyword"],
+    ["while", "t-keyword"],
+    ["type'", "t-var"],
+    ["via'", "t-var"],
+    ["forEach", "t-var"],
+  ]);
+  assert.deepEqual(toks("emet", "f :: Int -> Int"), [
+    ["f", "t-var"],
+    ["::", "t-punct"],
+    ["Int", "t-type"],
+    ["->", "t-operator"],
+    ["Int", "t-type"],
+  ]);
+  assert.deepEqual(toks("emet", "% @ ? \\ . ( ) { } : ;"), [
+    ["%", "t-operator"],
+    ["@", "t-operator"],
+    ["?", "t-operator"],
+    ["\\", "t-operator"],
+    [".", "t-operator"],
+    ["(", "t-punct"],
+    [")", "t-punct"],
+    ["{", "t-punct"],
+    ["}", "t-punct"],
+    [":", "t-punct"],
+    [";", "t-punct"],
+  ]);
+});
+
+test("ADR 0292 I4: emet tokenizer matches all upstream snapshot rules and keywords and rejects unmapped diffs", () => {
+  const snapshot = JSON.parse(
+    readFileSync(new URL("./emet-highlight.json", import.meta.url), "utf8"),
+  ) as EmetHighlightSnapshot;
+  assert.equal(snapshot.sourceRepo, "tett23/emet");
+  assert.ok(snapshot.sourceRev.length > 0);
+  verifyEmetSnapshot(snapshot);
+
+  const withUnmapped: EmetHighlightSnapshot = {
+    ...snapshot,
+    rules: {
+      ...snapshot.rules,
+      UnmappedRule: { scope: "keyword.other.emet", sample: "???", expectedClass: "t-keyword" },
+    },
+  };
+  assert.throws(() => verifyEmetSnapshot(withUnmapped));
 });

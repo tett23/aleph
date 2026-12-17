@@ -66,10 +66,10 @@ const gm: Language<LineState> = {
   },
 };
 
-// ---- .emet (Haskell-like) ----
+// ---- .emet (Haskell-like, docs/adr/0290, docs/adr/0292) ----
 
 const EMET_KEYWORDS =
-  /(pub|inline|block|filter|fn|import|as|where|case|of|let|in|if|then|else|data|type|otherwise|newtype|deriving|via|with|forall|class|instance|default|effect|perform|handle|resume|assume|lazy)\b/;
+  /(pub|inline|block|filter|fn|import|as|where|case|of|let|in|if|then|else|for|while|data|type|otherwise|newtype|deriving|via|with|forall|class|instance|default|effect|perform|handle|resume|assume|lazy)(?![A-Za-z0-9_'])/;
 
 const emet: Language<{ comment: boolean }> = {
   start: () => ({ comment: false }),
@@ -88,12 +88,17 @@ const emet: Language<{ comment: boolean }> = {
         continue;
       }
       if (s.match(/--.*/, "t-comment")) continue;
+      if (s.match(/:"(?:[^"\\]|\\.)*"?/, "t-string")) continue;
       if (s.match(/"(?:[^"\\]|\\.)*"?/, "t-string")) continue;
-      if (s.match(/\d+(\.\d+)?/, "t-number")) continue;
+      if (s.match(/'(?:[^'\\]|\\.)*'?/, "t-string")) continue;
+      if (s.match(/:[A-Za-z_][A-Za-z0-9_']*/, "t-constant")) continue;
+      if (s.match(/\(\)/, "t-constant")) continue;
+      if (s.match(/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, "t-number")) continue;
       if (s.match(EMET_KEYWORDS, "t-keyword")) continue;
-      if (s.match(/[A-Z][\w']*/, "t-type")) continue;
-      if (s.match(/::|->|=>|==|\/=|<=|>=|&&|\|\||[=\\|+\-*/<>.]/, "t-operator")) continue;
-      if (s.match(/[a-z_][\w']*/, "t-var")) continue;
+      if (s.match(/[A-Z][A-Za-z0-9_']*/, "t-type")) continue;
+      if (s.match(/->|=>|\*\*|\+\+|==|\/=|<=|>=|&&|\|\||:=|[+\-*/%<>=|@?\\.]/, "t-operator")) continue;
+      if (s.match(/::|[:()[\]{},;]/, "t-punct")) continue;
+      if (s.match(/[a-z_][A-Za-z0-9_']*/, "t-var")) continue;
       s.skip();
     }
     return { tokens: s.tokens(), state: { comment } };
