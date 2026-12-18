@@ -70,6 +70,7 @@ import { mountProjectBuild } from "./projectbuildmount.ts";
 import { mountMigrate } from "./migratemount.ts";
 import { mountCover } from "./covermount.ts";
 import { mountMdConvert } from "./mdconvert.ts";
+import { mountEmetWasm } from "./emet-wasm-mount.ts";
 import { mountPlugins } from "./plugins/mount.ts";
 import { currentBranch, mountGit } from "./gitpanel.ts";
 import { mountDiffTab } from "./difftab/mount.ts";
@@ -278,6 +279,7 @@ const start = async () => {
   mountDragOut(ctx);
   mountSearch(ctx);
   mountMdConvert(ctx);
+  mountEmetWasm(ctx);
   mountCover(ctx);
   mountBookmarks(ctx);
   mountRecent(ctx);

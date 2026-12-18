@@ -13,6 +13,7 @@ mod connectors;
 mod crash;
 mod dictionary;
 mod dropcopy;
+mod emet_wasm;
 mod epub;
 mod font_import;
 mod font_output;
@@ -3215,6 +3216,92 @@ async fn initialize_workspace_project(app: AppHandle, root: String) -> R<()> {
     .await
 }
 
+// ---- building .emet files to WebAssembly (docs/adr/0252) ----
+
+fn registered_workspaces(app: &AppHandle) -> Vec<PathBuf> {
+    kept_config(app)
+        .get("workspaces")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .map(PathBuf::from)
+        .collect()
+}
+
+#[tauri::command]
+async fn plan_emet_wasm(
+    app: AppHandle,
+    source: String,
+    project: Option<String>,
+    destination: Option<String>,
+) -> R<emet_wasm::EmetWasmPlan> {
+    blocking(move || {
+        let reach = reach(&app)?;
+        let workspaces = registered_workspaces(&app);
+        emet_wasm::plan_emet_wasm_with_roots(
+            &workspaces,
+            &reach,
+            Path::new(&source),
+            project.as_deref().map(Path::new),
+            destination.as_deref().map(Path::new),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pick_emet_wasm_destination(app: AppHandle, source: String) -> R<Option<String>> {
+    may(&app, &source, RD)?;
+    let source_path = PathBuf::from(&source);
+    let stem = source_path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "module".to_string());
+    let dialog = app
+        .dialog()
+        .file()
+        .set_title("Wasm の保存先") // ADR 0189: not an error text
+        .set_file_name(format!("{stem}.wasm"))
+        .add_filter("WebAssembly", &["wasm"]);
+    let dialog = match source_path.parent() {
+        Some(parent) => dialog.set_directory(parent),
+        None => dialog,
+    };
+    Ok(picked(dialog.blocking_save_file()).map(|p| p.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+async fn run_emet_wasm(
+    app: AppHandle,
+    source: String,
+    project: Option<String>,
+    destination: Option<String>,
+    revision: String,
+    overwrite: bool,
+) -> R<emet_wasm::EmetWasmOutcome> {
+    blocking(move || {
+        let r = roots(&app);
+        let expected_sha256 = emet_wasm::expected_emet_sha256(r.resources.as_deref())?;
+        let emet_bin =
+            emet_wasm::verify_bundled_emet(r.resources.as_deref(), Some(&expected_sha256))?;
+        let reach = reach(&app)?;
+        let workspaces = registered_workspaces(&app);
+        emet_wasm::run_emet_wasm_with(
+            &emet_bin,
+            &workspaces,
+            &reach,
+            Path::new(&source),
+            project.as_deref().map(Path::new),
+            destination.as_deref().map(Path::new),
+            &revision,
+            overwrite,
+            emet_wasm::active_builds(),
+        )
+    })
+    .await
+}
+
 // ---- the soft proof of the pages (docs/adr/0243) ----
 
 /// shem.wasm with the soft-proof API: by `ALEPH_SHEM_WASM`, else beside the shem binary.
@@ -3810,6 +3897,9 @@ pub fn run_app() {
             mdconvert::plan_markdown_conversion,
             mdconvert::finish_markdown_conversion,
             mdconvert::update_manifest_chapter,
+            plan_emet_wasm,
+            pick_emet_wasm_destination,
+            run_emet_wasm,
             read_bytes,
             proof_wasm,
             proof_pick_profile,
