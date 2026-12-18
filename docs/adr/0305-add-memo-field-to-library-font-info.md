@@ -1,6 +1,6 @@
 # ADR 0305: ライブラリのフォント情報の下にフォントごとのメモ欄を設ける
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
