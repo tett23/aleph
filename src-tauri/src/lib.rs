@@ -43,6 +43,7 @@ mod process;
 mod project_init;
 mod project_settings;
 mod proofread_numbers;
+mod publication_library;
 mod reload_menu;
 mod replace;
 mod resource_library;
@@ -396,6 +397,68 @@ async fn library_inventory(
 ) -> R<resource_library::Inventory> {
     library_window(&window)?;
     blocking(move || Ok(resource_library::inventory(&library_roots(&app)?))).await
+}
+
+#[tauri::command]
+fn library_publication_catalog(
+    window: tauri::WebviewWindow,
+) -> R<Vec<publication_library::Bundle>> {
+    library_window(&window)?;
+    Ok(publication_library::bundled_catalog())
+}
+
+#[tauri::command]
+fn library_publication_recipes(
+    window: tauri::WebviewWindow,
+) -> R<Vec<publication_library::EmetRecipe>> {
+    library_window(&window)?;
+    Ok(publication_library::bundled_recipes())
+}
+
+#[tauri::command]
+async fn library_publication_open_sample(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    bundle_id: String,
+    dest_dir: String,
+) -> R<Vec<PathBuf>> {
+    library_window(&window)?;
+    let dest = PathBuf::from(&dest_dir);
+    reach(&app)?.check(&dest, WR)?;
+    blocking(move || publication_library::open_sample_book(&bundle_id, &dest)).await
+}
+
+#[tauri::command]
+fn library_publication_ci_plan(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    project_dir: String,
+    image: Option<publication_library::DistributionImage>,
+    selected_files: Vec<String>,
+) -> R<publication_library::CiExportPlan> {
+    library_window(&window)?;
+    let dir = PathBuf::from(&project_dir);
+    reach(&app)?.check(&dir, RD)?;
+    publication_library::plan_ci_export(&dir, image.as_ref(), &selected_files)
+}
+
+#[tauri::command]
+fn library_publication_resolve_profile(
+    window: tauri::WebviewWindow,
+    profiles: std::collections::BTreeMap<String, publication_library::ProfileConfig>,
+    selection: publication_library::Selection,
+    previous: Option<publication_library::ResolvedProfile>,
+    available_fonts: Vec<String>,
+    runnable_extensions: Vec<String>,
+) -> R<publication_library::ResolvedProfile> {
+    library_window(&window)?;
+    publication_library::resolve_profile(
+        &profiles,
+        &selection,
+        previous.as_ref(),
+        &available_fonts,
+        &runnable_extensions,
+    )
 }
 
 #[tauri::command]
@@ -3656,6 +3719,11 @@ pub fn run_app() {
             list_tree,
             project_font_specimens,
             library_inventory,
+            library_publication_catalog,
+            library_publication_recipes,
+            library_publication_open_sample,
+            library_publication_ci_plan,
+            library_publication_resolve_profile,
             library_needs_shared_folder,
             library_prepare_template_workspace,
             library_register_template,
