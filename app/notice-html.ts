@@ -36,3 +36,15 @@ export const headHtml = (more: number, dismissAll: boolean) =>
         dismissAll ? '<span class="more dismiss-all" data-dismiss-all>すべて閉じる</span>' : ""
       }</div>`
     : "";
+
+/** A row of the history: keeps the notification's buttons until the user closes it or runs one (docs/adr/0303). */
+export const noteRowHtml = (n: Note, icon: Icon, timeText: string) =>
+  `<div class="nr lv-${esc(n.level)}">${icon(LEVEL_ICON[n.level], 13)}<span class="tm">${esc(timeText)}</span><div class="msg">${esc(n.message)}${
+    n.repeats > 1 ? `<span class="rep">×${n.repeats}</span>` : ""
+  }${
+    n.actions.length
+      ? `<div class="btns">${n.actions
+          .map((a, i) => `<button type="button" class="btn${a.primary ? " pri" : ""}" data-nid="${n.id}" data-na="${i}">${esc(a.label)}</button>`)
+          .join("")}</div>`
+      : ""
+  }</div></div>`;

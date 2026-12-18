@@ -537,3 +537,47 @@ test("ADR 0224 I9: after the stacked notification is closed or timed out, the sa
   n.notify({ message: "t" });
   assert.deepEqual(n.history().filter((x) => x.message === "t").map((x) => [x.repeats, x.live]), [[1, true], [2, false]]);
 });
+
+test("ADR 0303 I1: non-user close keeps actions and press works when not live", () => {
+  const c = fakeClock();
+  const n = createNotifications(c.clock);
+  let ran = 0;
+  let kept = 0;
+  const timed = n.notify({
+    message: "問題あり",
+    actions: [
+      { label: "見る", run: () => kept++, keep: true },
+      { label: "直す", run: () => ran++, primary: true },
+    ],
+  });
+  c.advance(TIMEOUT);
+  const row = n.history().find((x) => x.id === timed.id)!;
+  assert.equal(row.live, false);
+  assert.equal(row.actions.length, 2);
+  n.press(timed.id, 0);
+  assert.equal(kept, 1);
+  assert.equal(row.actions.length, 2);
+  n.press(timed.id, 1);
+  n.press(timed.id, 1);
+  assert.equal(ran, 1);
+  assert.equal(row.actions.length, 0);
+
+  const nonUser = n.notify({ message: "自動消去", sticky: true, actions: [{ label: "直す", run: () => ran++ }] });
+  n.dismiss(nonUser.id);
+  const nonUserRow = n.history().find((x) => x.id === nonUser.id)!;
+  assert.equal(nonUserRow.live, false);
+  assert.equal(nonUserRow.actions.length, 1);
+});
+
+test("ADR 0303 I2: user close clears actions", () => {
+  const c = fakeClock();
+  const n = createNotifications(c.clock);
+  let ran = 0;
+  const h = n.notify({ message: "手動で閉じる", sticky: true, actions: [{ label: "直す", run: () => ran++ }] });
+  n.dismissByUser(h.id);
+  const row = n.history().find((x) => x.id === h.id)!;
+  assert.equal(row.live, false);
+  assert.equal(row.actions.length, 0);
+  n.press(h.id, 0);
+  assert.equal(ran, 0);
+});
