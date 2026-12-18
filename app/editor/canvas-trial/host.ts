@@ -656,9 +656,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     ? { onChange: (next: string) => { changed(next); if (!external) sheet.onChange(next); }, onSave: sheet.onSave }
     : canvasSaveHandlers(ctx, doc.path, changed);
   const editor: Editor = {
+    container: root,
     range: () => {
       const selection = mounted?.selection() ?? { anchor: pendingCaret ?? 0, head: pendingCaret ?? 0 };
       return { from: Math.min(selection.anchor, selection.head), to: Math.max(selection.anchor, selection.head) };
+    },
+    selectionOffsets: () => mounted?.selection() ?? pendingSelection ?? { anchor: pendingCaret ?? 0, head: pendingCaret ?? 0 },
+    onTextChange: (listener) => {
+      textListeners.add(listener);
+      return () => { textListeners.delete(listener); };
     },
     apply: (changes, kind) => applyChangesOnce(changes, kind),
     completionVisible: () => completion.visible(),
