@@ -247,6 +247,18 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: lts/*
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install the packages
+        run: npm ci --no-audit --no-fund
+      - name: Install Rust
+        run: |
+          rustup --version
+          rustup self update || echo "rustup cannot update itself here; using $(rustup --version 2>/dev/null)"
+          rustup toolchain install
+          want=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -F "rustc $want " > /dev/null
       - name: The model the budgets measure
         id: budget
         run: echo "model=$(jq -r .budget.model bench/assistant/sources.json)" >> "$GITHUB_OUTPUT"
