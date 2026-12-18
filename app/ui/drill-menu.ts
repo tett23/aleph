@@ -1,6 +1,6 @@
 import { esc } from "../esc.ts";
-import { drillLevel, isDrillGroup, visibleDrillItems, type DrillGroup, type DrillItem } from "./drill-menu-model.ts";
-import { menuBounds, menuPosition } from "./menu-position.ts";
+import { isDrillGroup, visibleDrillItems, type DrillGroup, type DrillItem } from "./drill-menu-model.ts";
+import { menuBounds, menuPosition, submenuPosition } from "./menu-position.ts";
 
 export type DrillMenuOptions = {
   name: string;
@@ -9,99 +9,150 @@ export type DrillMenuOptions = {
   watch?: (refresh: () => void) => () => void;
 };
 
-type Row = { element: HTMLElement; item: Exclude<DrillItem, "-"> | "back"; key: string | object };
-type Level = { group: string; scroll: number };
+type Row = { element: HTMLElement; item: Exclude<DrillItem, "-">; key: string | object };
+type Panel = {
+  group?: DrillGroup;
+  element: HTMLElement;
+  rows: Row[];
+  opener?: HTMLElement;
+  items: DrillItem[];
+};
+type Point = { x: number; y: number };
+
+const HOVER_DELAY_MS = 150;
+
+const sign = (p1: Point, p2: Point, p3: Point) =>
+  (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
+
+const inTriangle = (p: Point, a: Point, b: Point, c: Point) => {
+  const d1 = sign(p, a, b), d2 = sign(p, b, c), d3 = sign(p, c, a);
+  return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+};
+
+const inSubmenuSafeZone = (prev: Point | undefined, curr: Point, child: DOMRect, parent: DOMRect) => {
+  if (!prev || (prev.x === curr.x && prev.y === curr.y)) return false;
+  if (child.left >= parent.left) {
+    return curr.x > prev.x && inTriangle(curr, prev, { x: child.left, y: child.top }, { x: child.left, y: child.bottom });
+  }
+  return curr.x < prev.x && inTriangle(curr, prev, { x: child.right, y: child.top }, { x: child.right, y: child.bottom });
+};
 
 export function openDrillMenu(
-  anchor: HTMLElement, items: DrillItem[], point: { x: number; y: number } | true,
+  anchor: HTMLElement, items: DrillItem[], point: Point | true,
   options: DrillMenuOptions, closed: () => void,
 ) {
-  const menu = document.createElement("div");
-  menu.className = "menu drill-menu";
-  menu.setAttribute("role", "menu");
-  menu.tabIndex = -1;
   const focusBefore = document.activeElement;
-  const levels: Level[] = [];
+  const panels: Panel[] = [];
   const aborter = new AbortController();
   const { signal } = aborter;
   const viewport = window.visualViewport;
-  let levelItems: DrillItem[] = [];
-  let rows: Row[] = [];
-  let pressed: HTMLElement | undefined;
+  let pressed: { panel: Panel; element: HTMLElement } | undefined;
   let unwatch: (() => void) | undefined;
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingHover: { panelIndex: number; action: () => void } | undefined;
+  let prevPointer: Point | undefined;
+  let currPointer: Point | undefined;
+
+  const clearHover = () => {
+    if (hoverTimer !== undefined) {
+      clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+    }
+    pendingHover = undefined;
+  };
 
   const boundsNow = () => menuBounds(viewport
     ? { left: viewport.offsetLeft, top: viewport.offsetTop, width: viewport.width, height: viewport.height }
     : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
-  const place = () => {
+
+  const placePanel = (index: number) => {
+    const panel = panels[index];
+    if (!panel) return;
     const bounds = boundsNow();
-    menu.style.maxWidth = `${bounds.width}px`;
-    menu.style.maxHeight = `${bounds.height}px`;
-    const { left, top } = menuPosition(point === true ? anchor.getBoundingClientRect()
-      : { left: point.x, top: point.y, bottom: point.y }, menu.getBoundingClientRect(), bounds);
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
+    panel.element.style.maxWidth = `${bounds.width}px`;
+    panel.element.style.maxHeight = `${bounds.height}px`;
+    const measured = panel.element.getBoundingClientRect();
+    const { left, top } = index === 0
+      ? menuPosition(point === true ? anchor.getBoundingClientRect() : { left: point.x, top: point.y, bottom: point.y }, measured, bounds)
+      : submenuPosition(panel.opener!.getBoundingClientRect(), measured, bounds);
+    panel.element.style.left = `${left}px`;
+    panel.element.style.top = `${top}px`;
   };
+
+  const placeAll = () => {
+    for (let i = 0; i < panels.length; i++) placePanel(i);
+  };
+
   const close = () => {
     if (signal.aborted) return;
+    clearHover();
     aborter.abort();
     unwatch?.();
-    menu.remove();
+    for (const panel of panels) panel.element.remove();
+    panels.length = 0;
     closed();
   };
+
   const valid = () => {
     if (signal.aborted) return false;
     if (options.current?.() !== false && (point !== true || anchor.isConnected)) return true;
     close();
     return false;
   };
-  const choose = (key: Row["key"], preventScroll = false) =>
-    rows.find(row => row.key === key)?.element.focus({ preventScroll });
-  const focusChild = () =>
-    (rows.find(row => row.item !== "back")?.element ?? rows[0]?.element ?? menu).focus({ preventScroll: true });
+
   const keyOf = (item: Exclude<DrillItem, "-">) => item.id ?? item;
-  const currentRow = () => rows.find(row => row.element === document.activeElement);
   const sameItem = (left: DrillItem, right: DrillItem) => left === right
     || (isDrillGroup(left) && isDrillGroup(right) && left.id === right.id && left.label === right.label);
+  const sameItems = (left: readonly DrillItem[], right: readonly DrillItem[]) =>
+    left.length === right.length && left.every((item, i) => sameItem(item, right[i]));
+  const currentRow = (panel: Panel) => panel.rows.find(row => row.element === document.activeElement);
 
-  function render(scroll = 0, update = false) {
-    if (!valid()) return;
-    const root = visibleDrillItems(items);
-    if (!root.length) return close();
-    const here = drillLevel(root, levels.map(level => level.group));
-    const fallen = levels.length > here.path.length ? levels[here.path.length] : undefined;
-    const landing = fallen && drillLevel(items, here.path).items;
-    levels.splice(here.path.length);
-    if (update && !fallen && here.items.length === levelItems.length
-      && here.items.every((item, i) => sameItem(item, levelItems[i]))) return;
-    const previous = currentRow();
+  const closeFrom = (depth: number) => {
+    if (depth >= panels.length) return;
+    const removed = panels.splice(depth);
+    for (const panel of removed) {
+      panel.opener?.setAttribute("aria-expanded", "false");
+      panel.element.remove();
+      if (pressed?.panel === panel) pressed = undefined;
+    }
+  };
+
+  const restoreOriginFocus = () => {
+    if (options.restoreFocus) options.restoreFocus();
+    else if (focusBefore instanceof HTMLElement && focusBefore.isConnected) focusBefore.focus({ preventScroll: true });
+    else if (anchor.isConnected) anchor.focus({ preventScroll: true });
+  };
+
+  function renderPanel(panel: Panel, levelItems: DrillItem[], preserve = false) {
+    const previous = preserve ? currentRow(panel) : undefined;
     const previousTop = previous?.element.getBoundingClientRect().top;
-    const previousRows = rows;
+    const previousRows = panel.rows;
     const previousIndex = previous ? previousRows.indexOf(previous) : -1;
-    levelItems = here.items;
-    pressed = undefined;
-    rows = [];
-    const append = (item: Row["item"], key: Row["key"], html: string, extra = "") => {
+    const previousScroll = panel.element.scrollTop;
+    if (pressed?.panel === panel) pressed = undefined;
+    panel.items = levelItems;
+    panel.rows = [];
+    panel.element.replaceChildren();
+
+    const append = (item: Row["item"], key: Row["key"], html: string) => {
       const element = document.createElement("div");
       element.setAttribute("role", "menuitem");
       element.tabIndex = -1;
       element.innerHTML = html;
-      const group = item !== "back" && isDrillGroup(item);
-      if (group) element.setAttribute("aria-haspopup", "menu");
-      if (extra) element.className = extra;
-      const disabled = item !== "back" && !isDrillGroup(item) && item.disabled;
-      if (disabled) element.setAttribute("aria-disabled", "true");
-      else rows.push({ element, item, key });
-      menu.append(element);
+      if (isDrillGroup(item)) {
+        element.setAttribute("aria-haspopup", "menu");
+        element.setAttribute("aria-expanded", "false");
+      }
+      if (!isDrillGroup(item) && item.disabled) element.setAttribute("aria-disabled", "true");
+      else panel.rows.push({ element, item, key });
+      panel.element.append(element);
     };
-    menu.replaceChildren();
-    menu.setAttribute("aria-label", here.group ? `${options.name} — ${here.group.label}` : options.name);
-    if (here.group) append("back", "back", `<span>‹ 戻る</span><span class="drill-heading">${esc(here.group.label)}</span>`, "drill-back");
-    for (const item of here.items) {
+
+    for (const item of levelItems) {
       if (item === "-") {
         const separator = document.createElement("hr");
         separator.setAttribute("role", "separator");
-        menu.append(separator);
+        panel.element.append(separator);
       } else if (isDrillGroup(item)) {
         append(item, keyOf(item), `<span>${esc(item.label)}</span><span class="drill-arrow" aria-hidden="true">›</span>`);
       } else {
@@ -109,94 +160,190 @@ export function openDrillMenu(
           `${item.icon ?? ""}<span>${esc(item.label)}</span>${item.hint ? `<kbd>${esc(item.hint)}</kbd>` : ""}`);
       }
     }
-    place();
-    menu.scrollTop = fallen?.scroll ?? scroll;
 
-    if (fallen && landing) {
-      const index = landing.findIndex(item => item !== "-" && item.id === fallen.group);
-      const near = [...landing.slice(index + 1), ...landing.slice(0, index).reverse()];
-      const candidate = near.find(item => item !== "-" && rows.some(row => row.key === keyOf(item)));
-      if (candidate && candidate !== "-") choose(keyOf(candidate));
-      else if (here.group) choose("back");
-      else focusChild();
-    } else if (update && previous) {
-      const order = [previous, ...previousRows.slice(previousIndex + 1), ...previousRows.slice(0, previousIndex).reverse()];
-      const keep = order.find(old => rows.some(row => row.key === old.key));
-      if (keep) {
-        choose(keep.key, true);
-        const now = currentRow();
-        if (keep === previous && previousTop !== undefined && now) {
-          menu.scrollTop += now.element.getBoundingClientRect().top - previousTop;
-          const rect = menu.getBoundingClientRect();
-          const bounds = boundsNow();
-          const desired = rect.top + previousTop - now.element.getBoundingClientRect().top;
-          menu.style.top = `${Math.max(bounds.top, Math.min(desired, bounds.top + bounds.height - rect.height))}px`;
+    if (preserve) {
+      panel.element.scrollTop = previousScroll;
+      if (previous) {
+        const order = [previous, ...previousRows.slice(previousIndex + 1), ...previousRows.slice(0, previousIndex).reverse()];
+        const keep = order.find(old => panel.rows.some(row => row.key === old.key));
+        if (keep) {
+          const matched = panel.rows.find(row => row.key === keep.key);
+          matched?.element.focus({ preventScroll: true });
+          if (keep === previous && previousTop !== undefined && matched) {
+            panel.element.scrollTop += matched.element.getBoundingClientRect().top - previousTop;
+            const rect = panel.element.getBoundingClientRect();
+            const bounds = boundsNow();
+            const desired = rect.top + previousTop - matched.element.getBoundingClientRect().top;
+            panel.element.style.top = `${Math.max(bounds.top, Math.min(desired, bounds.top + bounds.height - rect.height))}px`;
+          }
+        } else {
+          (panel.rows[0]?.element ?? panel.element).focus({ preventScroll: true });
         }
-      } else focusChild();
-    } else focusChild();
+      }
+    }
   }
 
-  function goBack() {
-    const from = levels.pop();
-    if (!from) return;
-    render(from.scroll);
-    choose(from.group, true);
+  function scheduleHover(panelIndex: number, action: () => void) {
+    clearHover();
+    const run = () => {
+      hoverTimer = undefined;
+      pendingHover = undefined;
+      if (valid()) action();
+    };
+    pendingHover = { panelIndex, action: run };
+    hoverTimer = setTimeout(run, HOVER_DELAY_MS);
   }
 
-  function enter(row: Row, groupOnly = false) {
+  function openSubmenu(panelIndex: number, row: Row, focusChild: boolean) {
+    if (!valid() || !isDrillGroup(row.item)) return;
+    clearHover();
+    const existing = panels[panelIndex + 1];
+    if (existing?.opener === row.element) {
+      if (focusChild) (existing.rows[0]?.element ?? existing.element).focus({ preventScroll: true });
+      return;
+    }
+    closeFrom(panelIndex + 1);
+    const element = document.createElement("div");
+    element.className = "menu drill-menu";
+    element.setAttribute("role", "menu");
+    element.tabIndex = -1;
+    element.style.zIndex = String(80 + panelIndex + 1);
+    element.setAttribute("aria-label", `${options.name} — ${row.item.label}`);
+    const childPanel: Panel = { group: row.item, element, rows: [], opener: row.element, items: [] };
+    panels.push(childPanel);
+    row.element.setAttribute("aria-expanded", "true");
+    attachPanelListeners(childPanel);
+    document.body.append(element);
+    renderPanel(childPanel, row.item.children);
+    placePanel(panelIndex + 1);
+    if (focusChild) (childPanel.rows[0]?.element ?? childPanel.element).focus({ preventScroll: true });
+  }
+
+  function activate(panelIndex: number, row: Row, groupOnly = false) {
     if (!valid()) return;
-    if (row.item === "back") {
-      if (!groupOnly) goBack();
-    } else if (isDrillGroup(row.item)) {
-      levels.push({ group: row.item.id, scroll: menu.scrollTop });
-      render();
+    if (isDrillGroup(row.item)) {
+      openSubmenu(panelIndex, row, true);
     } else if (!groupOnly && !row.item.disabled) {
       close();
       row.item.run();
     }
   }
 
-  menu.addEventListener("pointerdown", event => {
-    if (event.button === 0) pressed = rows.find(row => row.element.contains(event.target as Node))?.element;
-  }, { signal });
-  menu.addEventListener("click", event => {
-    const row = rows.find(row => row.element.contains(event.target as Node));
-    if (row && (event.detail === 0 || row.element === pressed)) enter(row);
-    pressed = undefined;
-  }, { signal });
-  menu.addEventListener("keydown", event => {
-    const key = event.key;
-    if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape"].includes(key)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (!valid()) return;
-    if (key === "Escape") {
-      close();
-      if (options.restoreFocus) options.restoreFocus();
-      else if (focusBefore instanceof HTMLElement && focusBefore.isConnected) focusBefore.focus({ preventScroll: true });
-      else if (anchor.isConnected) anchor.focus({ preventScroll: true });
-    } else if (key === "ArrowLeft") goBack();
-    else if (key === "ArrowUp" || key === "ArrowDown") {
-      const at = rows.indexOf(currentRow()!);
-      const next = at < 0 ? (key === "ArrowDown" ? 0 : rows.length - 1)
-        : (at + rows.length + (key === "ArrowDown" ? 1 : -1)) % rows.length;
-      rows[next]?.element.focus();
-    } else {
-      const row = currentRow();
-      if (row) enter(row, key === "ArrowRight");
+  function attachPanelListeners(panel: Panel) {
+    const el = panel.element;
+    el.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      const target = panel.rows.find(row => row.element.contains(event.target as Node))?.element;
+      pressed = target ? { panel, element: target } : undefined;
+    }, { signal });
+
+    el.addEventListener("click", event => {
+      const panelIndex = panels.indexOf(panel);
+      if (panelIndex < 0) return;
+      const row = panel.rows.find(r => r.element.contains(event.target as Node));
+      if (row && (event.detail === 0 || (pressed?.panel === panel && pressed.element === row.element))) {
+        activate(panelIndex, row);
+      }
+      pressed = undefined;
+    }, { signal });
+
+    el.addEventListener("pointerover", event => {
+      const panelIndex = panels.indexOf(panel);
+      if (panelIndex < 0) return;
+      clearHover();
+      const target = event.target as HTMLElement | null;
+      const menuItem = target?.closest("[role=menuitem]");
+      const child = panels[panelIndex + 1];
+      if (child && menuItem === child.opener) return;
+      const row = panel.rows.find(r => r.element === menuItem);
+      if (row && isDrillGroup(row.item)) {
+        scheduleHover(panelIndex, () => openSubmenu(panelIndex, row, false));
+      } else if (panels.length > panelIndex + 1) {
+        scheduleHover(panelIndex, () => closeFrom(panelIndex + 1));
+      }
+    }, { signal });
+
+    el.addEventListener("pointerleave", () => {
+      const panelIndex = panels.indexOf(panel);
+      if (panelIndex >= 0 && pendingHover?.panelIndex === panelIndex && panels.length <= panelIndex + 1) {
+        clearHover();
+      }
+    }, { signal });
+
+    el.addEventListener("keydown", event => {
+      const key = event.key;
+      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape"].includes(key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!valid()) return;
+      const panelIndex = panels.indexOf(panel);
+      if (panelIndex < 0) return;
+
+      if (key === "Escape") {
+        close();
+        restoreOriginFocus();
+      } else if (key === "ArrowLeft") {
+        if (panelIndex > 0) {
+          const opener = panel.opener;
+          closeFrom(panelIndex);
+          opener?.focus({ preventScroll: true });
+        }
+      } else if (key === "ArrowUp" || key === "ArrowDown") {
+        if (!panel.rows.length) return;
+        const active = currentRow(panel);
+        const at = active ? panel.rows.indexOf(active) : -1;
+        const next = at < 0 ? (key === "ArrowDown" ? 0 : panel.rows.length - 1)
+          : (at + panel.rows.length + (key === "ArrowDown" ? 1 : -1)) % panel.rows.length;
+        panel.rows[next]?.element.focus();
+      } else {
+        const row = currentRow(panel);
+        if (row) activate(panelIndex, row, key === "ArrowRight");
+      }
+    }, { signal });
+  }
+
+  document.addEventListener("pointermove", event => {
+    prevPointer = currPointer;
+    currPointer = { x: event.clientX, y: event.clientY };
+    if (!pendingHover || hoverTimer === undefined) return;
+    const parent = panels[pendingHover.panelIndex];
+    const child = panels[pendingHover.panelIndex + 1];
+    if (!parent || !child) return;
+    if (inSubmenuSafeZone(prevPointer, currPointer, child.element.getBoundingClientRect(), parent.element.getBoundingClientRect())) {
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(pendingHover.action, HOVER_DELAY_MS);
     }
   }, { signal });
+
   document.addEventListener("pointerdown", event => {
-    if (event.button === 0 && !menu.contains(event.target as Node)) close();
+    if (event.button === 0 && !panels.some(panel => panel.element.contains(event.target as Node))) close();
   }, { capture: true, signal });
   document.addEventListener("mouseup", event => {
-    if (event.button === 0 && !menu.contains(event.target as Node)) close();
+    if (event.button === 0 && !panels.some(panel => panel.element.contains(event.target as Node))) close();
   }, { capture: true, signal });
-  window.addEventListener("resize", place, { signal });
-  viewport?.addEventListener("resize", place, { signal });
-  viewport?.addEventListener("scroll", place, { signal });
-  document.body.append(menu);
-  render();
+  window.addEventListener("resize", placeAll, { signal });
+  viewport?.addEventListener("resize", placeAll, { signal });
+  viewport?.addEventListener("scroll", placeAll, { signal });
+
+  const rootItems = visibleDrillItems(items);
+  if (!rootItems.length) {
+    close();
+    return { open: () => false, close, update: () => {} };
+  }
+
+  const rootElement = document.createElement("div");
+  rootElement.className = "menu drill-menu";
+  rootElement.setAttribute("role", "menu");
+  rootElement.tabIndex = -1;
+  rootElement.style.zIndex = "80";
+  rootElement.setAttribute("aria-label", options.name);
+  const rootPanel: Panel = { element: rootElement, rows: [], items: [] };
+  panels.push(rootPanel);
+  attachPanelListeners(rootPanel);
+  document.body.append(rootElement);
+  renderPanel(rootPanel, rootItems);
+  placePanel(0);
+  (rootPanel.rows[0]?.element ?? rootElement).focus({ preventScroll: true });
   if (!signal.aborted) unwatch = options.watch?.(() => { valid(); });
 
   return {
@@ -205,7 +352,38 @@ export function openDrillMenu(
     update: (group: DrillGroup, children: DrillItem[]) => {
       if (!valid()) return;
       group.children = children;
-      render(menu.scrollTop, true);
+      const root = visibleDrillItems(items);
+      if (!root.length) return close();
+      for (let i = 0; i < panels.length; i++) {
+        let nextItems: DrillItem[];
+        if (i === 0) {
+          nextItems = root;
+        } else {
+          const found = panels[i - 1].items.find((item): item is DrillGroup =>
+            isDrillGroup(item) && item.id === panels[i].group!.id);
+          if (!found) {
+            const opener = panels[i].opener;
+            const hadFocus = panels.slice(i).some(p => p.element.contains(document.activeElement));
+            closeFrom(i);
+            if (hadFocus) (opener?.isConnected ? opener : panels[i - 1].rows[0]?.element ?? panels[i - 1].element).focus({ preventScroll: true });
+            break;
+          }
+          panels[i].group = found;
+          nextItems = found.children;
+        }
+        if (!sameItems(panels[i].items, nextItems)) {
+          renderPanel(panels[i], nextItems, true);
+          const child = panels[i + 1];
+          if (child) {
+            const openerRow = panels[i].rows.find(r => isDrillGroup(r.item) && r.item.id === child.group!.id);
+            if (openerRow) {
+              child.opener = openerRow.element;
+              openerRow.element.setAttribute("aria-expanded", "true");
+            }
+          }
+        }
+      }
+      placeAll();
     },
   };
 }

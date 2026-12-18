@@ -1,6 +1,7 @@
 type Size = { width: number; height: number };
 type Origin = { left: number; top: number };
 type Anchor = Origin & { bottom: number };
+type SubmenuAnchor = Origin & { right: number };
 
 const margin = 4;
 const gap = 4;
@@ -29,5 +30,19 @@ export const menuPosition = (anchor: Anchor, measured: Size, bounds: Origin & Si
   return {
     left: clamp(anchor.left, bounds.left, maxLeft),
     top: fits(below) ? below : fits(above) ? above : clamp(below, bounds.top, maxTop),
+  };
+};
+
+export const submenuPosition = (anchor: SubmenuAnchor, measured: Size, bounds: Origin & Size): Origin => {
+  const width = Math.min(measured.width, bounds.width);
+  const height = Math.min(measured.height, bounds.height);
+  const maxLeft = bounds.left + bounds.width - width;
+  const maxTop = bounds.top + bounds.height - height;
+  const right = anchor.right;
+  const left = anchor.left - width;
+  const fitsX = (x: number) => x >= bounds.left && x <= maxLeft;
+  return {
+    left: fitsX(right) ? right : fitsX(left) ? left : clamp(right, bounds.left, maxLeft),
+    top: clamp(anchor.top, bounds.top, maxTop),
   };
 };
