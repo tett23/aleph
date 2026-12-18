@@ -54,6 +54,7 @@ import { mountLsp, mountLspMetaPointer } from "./lsp/mount.ts";
 import { mountAttach } from "./attach.ts";
 import { mountLibrary } from "./libpanel.ts";
 import { mountStylePanel } from "./stylepanel.ts";
+import { mountRegexPanel } from "./regex/inspector-panel.ts";
 import { mountLibraryWindow, startLibraryWindow } from "./library-window.ts";
 import { mountTabWindows } from "./tab-window.ts";
 import { mountSheetWindows, startSheetWindow } from "./sheet-window.ts";
@@ -272,6 +273,7 @@ const start = async () => {
   const sheetWindowsStarted = mountSheetWindows(ctx);
   mountLibrary(ctx);
   mountStylePanel(ctx);
+  mountRegexPanel(ctx);
   mountFontPanel(ctx);
   mountDragOut(ctx);
   mountSearch(ctx);

@@ -1523,3 +1523,38 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .redline-meta, .redline-git { color: var(--muted); font-size: 11px; }
 .redline-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .redline-quarantine { color: var(--error); font-size: 11px; padding: 4px; }
+
+/* regex style inspector (docs/adr/0244) */
+.regex-panel .sec { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--border); }
+.regex-rule-list { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow-y: auto; }
+.regex-rule-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); text-align: left; cursor: pointer; font-size: 12px; }
+.regex-rule-item.active { border-color: var(--accent); background: var(--sel); }
+.regex-rule-pat { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.regex-form label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--text-2); }
+.regex-row { display: grid; grid-template-columns: 1fr 70px 64px; gap: 6px; }
+.regex-actions { display: flex; gap: 6px; }
+.regex-diag-bar { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.regex-diag-bar .grow { flex: 1; }
+.regex-diag-scroll { overflow: auto; max-height: 220px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); padding: 6px; }
+.regex-svg .diag-endpoint { fill: var(--accent); }
+.regex-svg .diag-path { stroke: var(--text-2); stroke-width: 1.5; }
+.regex-svg .diag-loop { stroke: var(--accent); stroke-dasharray: 3 2; }
+.regex-svg .diag-bypass { stroke: var(--faint); stroke-dasharray: 2 2; }
+.regex-svg .diag-edge-label { font-size: 10px; fill: var(--text-2); }
+.regex-svg .diag-box rect { fill: var(--lib); stroke: var(--border); stroke-width: 1.2; }
+.regex-svg .diag-frame rect { fill: none; stroke: var(--border); stroke-dasharray: 4 2; }
+.regex-svg .diag-node.selected rect { stroke: var(--accent); stroke-width: 2; }
+.regex-svg .diag-label { font-family: var(--mono); font-size: 12px; fill: var(--text); }
+.regex-svg .diag-sub, .regex-svg .diag-frame-title { font-size: 10px; fill: var(--text-2); }
+.regex-a11y-tree { font-size: 11.5px; padding-left: 16px; margin: 4px 0 0; }
+.regex-a11y-tree .selected > span { font-weight: 600; color: var(--accent); }
+.regex-match-head { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.regex-match-head .grow { flex: 1; }
+.regex-match-list { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+.regex-match-row { display: flex; flex-direction: column; align-items: stretch; gap: 3px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); text-align: left; cursor: pointer; font-size: 12px; }
+.regex-match-row.active { border-color: var(--accent); background: var(--sel); }
+.regex-match-row:disabled { opacity: 0.6; cursor: not-allowed; }
+.regex-match-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-2); }
+.regex-match-snip { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.regex-match-badges { display: flex; flex-wrap: wrap; gap: 4px; font-size: 11px; }
+.regex-diff pre { font-family: var(--mono); font-size: 11px; background: var(--bg); padding: 6px; border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; margin: 4px 0; }
