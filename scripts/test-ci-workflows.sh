@@ -61,13 +61,17 @@ job_lines() {
   '
 }
 
-# I3: the app job installs Rust by no channel name.
-check_app_rust() {
-  if printf '%s\n' "$1" | job_lines app | grep -E 'rustup.*(stable|nightly)|\+(stable|nightly)' >/dev/null; then
+# I3: a Rust job installs Rust by no channel name.
+check_job_rust() {
+  if printf '%s\n' "$1" | job_lines "$2" | grep -E 'rustup.*(stable|nightly)|\+(stable|nightly)' >/dev/null; then
     echo fail
   else
     echo pass
   fi
+}
+
+check_app_rust() {
+  check_job_rust "$1" app
 }
 
 # I4: a job runs no <script> of the checkout of the pull request. The path read
@@ -149,6 +153,8 @@ fi
 ci=$(cat "$root/.github/workflows/ci.yml")
 expect "ADR 0207 I3: the app job of ci.yml installs Rust by no channel name" pass \
   "$(check_app_rust "$ci")"
+expect "ADR 0250 I1: the app-windows job of ci.yml installs Rust by no channel name" pass \
+  "$(check_job_rust "$ci" app-windows)"
 expect "ADR 0207 I4: the changes job of ci.yml runs no docs-only.sh of the checkout" pass \
   "$(check_runs_no_script "$ci" changes docs-only.sh)"
 expect "ADR 0207 I4: the changes job of ci.yml runs no ci-changes.sh of the checkout" pass \
