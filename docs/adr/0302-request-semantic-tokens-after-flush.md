@@ -1,6 +1,6 @@
 # ADR 0302: flush と flushLatest による変更送信後にも semanticTokens を再取得する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

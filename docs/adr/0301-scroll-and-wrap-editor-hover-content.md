@@ -1,6 +1,6 @@
 # ADR 0301: エディタホバーの内容領域に高さ上限を適用し定義抜粋を折り返す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
