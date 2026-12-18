@@ -336,4 +336,28 @@ export const api = {
   assistantManual: (chapter: string) => invoke<string>("assistant_manual", { chapter }),
   /** golem check --format json of each text in place of `file`, in a copy of `project` in the cache. */
   assistantGolemCheck: (project: string, file: string, texts: string[]) => invoke<Out[]>("assistant_golem_check", { project, file, texts }),
+  // Emet REPL in the bottom panel (docs/adr/0068)
+  emetReplStart: (session: string) => invoke<EmetReplStartStatus>("emet_repl_start", { session }),
+  emetReplReset: (session: string) => invoke<EmetReplStartStatus>("emet_repl_reset", { session }),
+  emetReplEval: (request: EmetReplRequest) => invoke<EmetReplResponse>("emet_repl_eval", { request }),
+  emetReplClose: (session: string) => invoke<void>("emet_repl_close", { session }),
+};
+
+export type EmetReplRequest = {
+  session: string;
+  sequence: number;
+  input: string;
+};
+
+export type EmetReplResponse =
+  | { kind: "Continue" }
+  | { kind: "Value"; text: string }
+  | { kind: "Diagnostic"; text: string }
+  | { kind: "Unavailable"; text: string };
+
+export type EmetReplStartStatus = {
+  ok: boolean;
+  golem_version: string;
+  prelude_version: string;
+  error: string | null;
 };

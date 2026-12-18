@@ -185,6 +185,10 @@ permissions = [
   "allow-assistant-manual",
   "allow-assistant-project-source",
   "allow-assistant-golem-check",
+  "allow-emet-repl-start",
+  "allow-emet-repl-reset",
+  "allow-emet-repl-eval",
+  "allow-emet-repl-close",
 ]
 
 [[set]]
