@@ -24,7 +24,8 @@ import { icon } from "./icons.ts";
 import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
 import { uiState } from "./uistate.ts";
-import { copyText, LEVEL_ICON, notifications } from "./ui/notices.ts";
+import { copyText, notifications } from "./ui/notices.ts";
+import { noteRowHtml } from "./notice-html.ts";
 import { extraPanelTabs } from "./ui/panel-tabs.ts";
 import { badgeText, type Note } from "./notify.ts";
 
@@ -123,11 +124,8 @@ export const forgetExplanations = () => reloads.forEach((f) => f());
 
 const time = (at: number) => new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-/** A row of the history: still on the screen and sticky, it has the notification's buttons. */
-const noteRow = (n: Note) =>
-  `<div class="nr lv-${esc(n.level)}">${icon(LEVEL_ICON[n.level], 13)}<span class="tm">${time(n.at)}</span><div class="msg">${esc(n.message)}${n.repeats > 1 ? `<span class="rep">×${n.repeats}</span>` : ""}${
-    n.live && n.actions.length ? `<div class="btns">${n.actions.map((a, i) => `<span class="btn${a.primary ? " pri" : ""}" data-nid="${n.id}" data-na="${i}">${esc(a.label)}</span>`).join("")}</div>` : ""
-  }</div></div>`;
+/** A row of the history: keeps the notification's buttons until the user closes it or runs one (docs/adr/0303). */
+const noteRow = (n: Note) => noteRowHtml(n, icon, time(n.at));
 
 export const mountBottomPanel = (ctx: Ctx) => {
   let el: HTMLElement | null = null;
@@ -296,6 +294,10 @@ export const mountBottomPanel = (ctx: Ctx) => {
       press = undefined;
       const t = e.target as HTMLElement;
       if (t.closest("[data-copy-problems]")) return void copyText(problemsCopyText(shownGroups));
+      if (e.detail === 0) {
+        const na = t.closest<HTMLElement>("[data-na]");
+        if (na) return void notifications().press(Number(na.dataset.nid), Number(na.dataset.na));
+      }
       // only the toggle opens and closes a row (I2)
       const toggled = t.closest("[data-toggle]")?.closest<HTMLElement>("[data-g]");
       if (toggled) {

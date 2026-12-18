@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { countProblems, fromGolem, groupProblems, panelHeight, type Problem } from "./problems.ts";
+import { noteRowHtml } from "./notice-html.ts";
+import type { Note } from "./notify.ts";
 
 const p = (file: string | null, line: number | null, message: string, severity: Problem["severity"] = "error", source = "golem"): Problem => ({
   file,
@@ -64,4 +66,31 @@ test("the panel's height is kept between its bounds, and a malformed value is th
   assert.equal(panelHeight(Number.NaN, 1000), 220);
   // a short column still gets the minimum
   assert.equal(panelHeight(300, 100), 80);
+});
+
+test("ADR 0303 I1, I2: noteRowHtml renders <button type=\"button\"> when actions exist even if not live, and omits when empty", () => {
+  const icon = (name: string) => `<i data-icon="${name}"></i>`;
+  const base: Note = {
+    id: 7,
+    message: "問題があります",
+    level: "warning",
+    sticky: false,
+    actions: [
+      { label: "直す", run: () => {}, primary: true },
+      { label: "詳細", run: () => {} },
+    ],
+    key: null,
+    at: 0,
+    repeats: 1,
+    live: false,
+    progress: null,
+  };
+  const html = noteRowHtml(base, icon, "12:00:00");
+  assert.match(html, /<button type="button" class="btn pri" data-nid="7" data-na="0">直す<\/button>/);
+  assert.match(html, /<button type="button" class="btn" data-nid="7" data-na="1">詳細<\/button>/);
+  assert.doesNotMatch(html, /<span class="btn/);
+
+  const cleared = noteRowHtml({ ...base, actions: [] }, icon, "12:00:00");
+  assert.doesNotMatch(cleared, /<button/);
+  assert.doesNotMatch(cleared, /class="btns"/);
 });

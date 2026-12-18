@@ -117,9 +117,16 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
 
   const close = (id: number, byUser = false) => {
     const n = notes.find((x) => x.id === id);
-    if (!n || !n.live) return;
+    if (!n) return;
+    if (!n.live) {
+      if (byUser && n.actions.length) {
+        n.actions = [];
+        changed();
+      }
+      return;
+    }
     n.live = false;
-    n.actions = [];
+    if (byUser) n.actions = [];
     if (byUser && n.sticky && !n.progress) {
       const ids = occurrences.get(n) ?? [id];
       for (const occurrence of ids) acknowledge(occurrence);
@@ -276,7 +283,7 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
     },
     press: (id: number, index: number) => {
       const n = notes.find((x) => x.id === id);
-      const a = n?.live ? n.actions[index] : undefined;
+      const a = n?.actions[index];
       if (!n || !a) return;
       if (!a.keep) close(id, true);
       a.run();
