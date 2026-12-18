@@ -21,6 +21,13 @@ const moves: Readonly<Record<string, Position>> = {
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
+export type ScrollMetrics = { scrollTop: number; clientHeight: number; scrollHeight: number };
+
+/** Whether a wheel delta can scroll the hover region further in that direction within a 0.5px subpixel margin (ADR 0301). */
+export const canScrollHoverRegion = (region: ScrollMetrics, deltaY: number): boolean =>
+  (deltaY > 0 && region.scrollTop + region.clientHeight < region.scrollHeight - 0.5) ||
+  (deltaY < 0 && region.scrollTop > 0.5);
+
 /** One dialog per editor, shared by the gutter, keyboard commands and the text's LSP hover. */
 export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, root = scroller) => {
   let current: { owner: symbol; el: HTMLElement; at: Position | null; restore?: () => void; abort: AbortController } | null = null;
@@ -182,9 +189,7 @@ export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, ro
       if (event.ctrlKey) return;
       const section = event.target instanceof Element ? event.target.closest<HTMLElement>(".ed-diff-scroll") : null;
       const region = section && el.classList.contains("canvas-change-hover") && !el.classList.contains("whole-scroll") ? section : body;
-      const forwards = event.deltaY > 0 && region.scrollTop + region.clientHeight < region.scrollHeight - 1;
-      const backwards = event.deltaY < 0 && region.scrollTop > 0;
-      if (!(event.target instanceof Node) || !body.contains(event.target) || !(forwards || backwards)) event.preventDefault();
+      if (!(event.target instanceof Node) || !body.contains(event.target) || !canScrollHoverRegion(region, event.deltaY)) event.preventDefault();
     }, { ...life, passive: false });
     window.addEventListener("resize", place, life);
     window.visualViewport?.addEventListener("resize", place, life);
