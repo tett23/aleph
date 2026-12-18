@@ -29,7 +29,7 @@ test("ADR 0270 I3: unknown commands and malformed requests stay out of Tauri", a
   equal(await forwardFontAcceptance({ id: -1, operation: "search", args: {} }, invoke), null);
   for (const request of [
     { id: 1, operation: "read_text", args: {path: "/etc/hosts"} },
-    { id: 2, operation: "search", args: {query: "test", source: "system"} },
+    { id: 2, operation: "search", args: {query: "test", source: "unknown"} },
     { id: 3, operation: "render", args: {id: 4, text: "😀"} },
     { id: 4, operation: "compose", args: { recipe: { family: "Incomplete" } } },
     { id: 5, operation: "inspect", args: {id: "  "} },
