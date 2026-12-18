@@ -154,3 +154,11 @@ test("ADR 0236 I11: a config with editorRenderer of any value reads, and the sav
     assert.equal("editorRenderer" in JSON.parse(JSON.stringify(read)), false, String(value));
   }
 });
+
+test("ADR 0298 I2: assistantEnabled is false by default and normalized to false for non-booleans", () => {
+  assert.equal(defaults().assistantEnabled, false);
+  assert.equal(normalize({}).assistantEnabled, false);
+  assert.equal(normalize({ assistantEnabled: "yes" }).assistantEnabled, false);
+  assert.equal(normalize({ assistantEnabled: 1 }).assistantEnabled, false);
+  assert.equal(normalize({ assistantEnabled: true }).assistantEnabled, true);
+});

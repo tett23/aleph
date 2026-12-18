@@ -10,6 +10,7 @@ import { TEXT_KINDS } from "../workspace.ts";
 import type { Ctx } from "../ctx.ts";
 import { prepareApply } from "../difftab/mount.ts";
 import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "../ui/select-menu.ts";
+import { openSettingsDialog } from "../ui/settings.ts";
 import { allDocs, focused, type Doc } from "../store.ts";
 import { gitOperation } from "../git-ipc.ts";
 import { displayedSections } from "../ui/copy-displayed-text.ts";
@@ -20,7 +21,17 @@ import { withCause } from "../messages.ts";
 import { rel, within } from "../path.ts";
 import { askInParts, explainRun, overContext, parseManuscriptAnswer, runManuscript, type Finding, type ManuscriptRange } from "./manuscript.ts";
 import { chapterFor, rankSections, splitSections, terms, type Section } from "./material.ts";
-import { connectorsRevoked } from "./models.ts";
+import {
+  assistantBannerHtml,
+  cancelModelDownload,
+  connectorsRevoked,
+  currentDownloadError,
+  currentDownloadProgress,
+  ensureActiveModelDownloaded,
+  ensureDownloadListener,
+  onDownloadStateChange,
+  startModelDownload,
+} from "./models.ts";
 import { commandList, messages } from "./prompt.ts";
 import { askChecked, checkDiagnostics, checkedFile, type Outcome } from "./request.ts";
 import { connectorChoices, isSendKey, promptFile, requestToSend, targetLabel, targetOf, targetText } from "./tab.ts";
@@ -34,6 +45,7 @@ let chosen: ConnectorId = "local";
 let wholeManuscript = false;
 let connectors: ConnectorInfo[] = [];
 let root: HTMLElement | null = null;
+let missingModel: { id: string; name: string } | null = null;
 
 /** The chapters of the manual, split into sections once; none when the chapter is not bundled. */
 const chapters = new Map<string, Promise<Section[]>>();
@@ -85,6 +97,29 @@ const drawTarget = () => {
   const c = current(currentCtx);
   const text = c ? wholeManuscript ? "対象：原稿全体" : `対象：${promptFile(c.doc.path, c.doc.project, c.doc.workspace)} の${targetLabel(c.target)}` : "対象：テキストのシートを開いてください";
   if (el.textContent !== text) el.textContent = text;
+};
+
+const drawBanner = () => {
+  const slot = root?.querySelector<HTMLElement>(".as-banner-slot");
+  if (!slot) return;
+  slot.innerHTML = assistantBannerHtml({
+    enabled: currentCtx?.config.assistantEnabled ?? false,
+    progress: currentDownloadProgress(),
+    error: currentDownloadError(),
+    missingModel,
+  });
+};
+
+const refreshMissingModel = async (ctx: Ctx) => {
+  if (!ctx.config.assistantEnabled) {
+    missingModel = null;
+    drawBanner();
+    return;
+  }
+  const models = await api.assistantModels().catch(() => []);
+  const target = models.find((m) => m.inUse) ?? models.find((m) => m.default);
+  missingModel = target && !target.installed && !target.downloading ? { id: target.id, name: target.name } : null;
+  drawBanner();
 };
 
 const drawForm = () => {
@@ -195,6 +230,9 @@ const answerForManuscript = async (ctx: Ctx, entry: Entry, doc: Doc) => {
 };
 
 const send = async (ctx: Ctx) => {
+  if (!ctx.config.assistantEnabled) {
+    return void ctx.toast("アシスタントが無効です。上の「アシスタントを有効にする」を押してください");
+  }
   const field = root?.querySelector<HTMLTextAreaElement>("textarea");
   // the local model starts only for a request that is sent (docs/adr/0176)
   const request = requestToSend(field?.value ?? "");
@@ -292,6 +330,7 @@ const build = (ctx: Ctx) => {
   el.innerHTML = `<div class="as-history"></div>
     <div class="as-form">
       <div class="as-target muted"></div>
+      <div class="as-banner-slot"></div>
       <textarea class="field wide" rows="3" placeholder="頼みを書く（⌘↩ で送る）"></textarea>
       <div class="row">${selectMenuHtml({
         attrs: "data-assistant-target",
@@ -336,17 +375,44 @@ const build = (ctx: Ctx) => {
       drawHistory();
     },
   });
+  el.addEventListener("click", (ev) => {
+    const t = ev.target as HTMLElement;
+    if (t.closest("[data-enable-assistant]")) {
+      ctx.config.assistantEnabled = true;
+      void ctx.saveConfig();
+      drawBanner();
+      void ensureActiveModelDownloaded(ctx).then(() => refreshMissingModel(ctx));
+      return;
+    }
+    if (t.closest("[data-open-assistant-settings]")) {
+      void openSettingsDialog(ctx, "assistant");
+      return;
+    }
+    if (t.closest("[data-cancel-download]")) {
+      void cancelModelDownload();
+      return;
+    }
+    const retry = t.closest<HTMLElement>("[data-retry-download]")?.dataset.retryDownload;
+    if (retry) {
+      void startModelDownload(retry).then(() => refreshMissingModel(ctx));
+    }
+  });
   return el;
 };
 
 /** The tab's element, made once and kept, so the field keeps what is typed while the panel redraws. */
 export const assistantView = (ctx: Ctx): HTMLElement => {
+  ensureDownloadListener();
   if (!root) {
     root = build(ctx);
     drawHistory();
     void loadConnectors();
   }
   drawTarget();
+  drawBanner();
+  if (ctx.config.assistantEnabled) {
+    void ensureActiveModelDownloaded(ctx).then(() => refreshMissingModel(ctx));
+  }
   return root;
 };
 
@@ -358,6 +424,14 @@ export const assistantTab = { open: (_ctx: Ctx) => {} };
 
 export const mountAssistant = (ctx: Ctx) => {
   currentCtx = ctx;
+  ensureDownloadListener();
+  onDownloadStateChange(() => {
+    drawBanner();
+    if (!currentDownloadProgress()) void refreshMissingModel(ctx);
+  });
+  if (ctx.config.assistantEnabled) {
+    void ensureActiveModelDownloaded(ctx);
+  }
   // a revoke in the settings changes the choices' wording (docs/adr/0089); read them again once the tab is made
   connectorsRevoked.notify = () => {
     if (root) void loadConnectors();

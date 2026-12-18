@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ConnectorInfo } from "../api.ts";
-import { connectorRow, connectorRowHtml, modelsHtml, sizeLabel, type ModelInfo } from "./models.ts";
+import { assistantBannerHtml, connectorRow, connectorRowHtml, ensureActiveModelDownloaded, modelsHtml, progressBarHtml, progressLabel, sizeLabel, type ModelInfo } from "./models.ts";
+import type { Ctx } from "../ctx.ts";
 
 const m = (id: string, o: Partial<ModelInfo> = {}): ModelInfo => ({
   id,
@@ -23,11 +24,15 @@ const list = [
   m("big", { default: true, installed: true, inUse: true }),
 ];
 
-test("ADR 0081 I10: the settings offer no way to delete the default model", () => {
-  const html = modelsHtml(list);
-  assert.doesNotMatch(html, /data-delete="big"/);
-  assert.doesNotMatch(html, /data-download="big"/);
-  assert.match(html, /同梱/);
+test("ADR 0298 I1: the default model can be downloaded when missing and deleted when installed", () => {
+  const installedHtml = modelsHtml(list);
+  assert.match(installedHtml, /data-delete="big"/);
+  assert.doesNotMatch(installedHtml, /data-download="big"/);
+  assert.doesNotMatch(installedHtml, /同梱/);
+  const missingDefault = [m("big", { default: true, installed: false, inUse: true })];
+  const missingHtml = modelsHtml(missingDefault);
+  assert.match(missingHtml, /data-download="big"/);
+  assert.doesNotMatch(missingHtml, /data-delete="big"/);
 });
 
 // ADR 0081
@@ -120,4 +125,87 @@ test("ADR 0117 I1: the settings show the length in use and why a shorter limit a
   assert.match(html, /使える上限は 16,384 トークン（モデルが扱える長さが 16,384 トークンのため）/);
   const plain = modelsHtml(list, "", [], 32_768, { active: null, limit: null, reason: null });
   assert.doesNotMatch(plain, /起動中|使える上限/);
+});
+
+test("ADR 0298 I2: assistantEnabled toggle is rendered, disabled skips download, and banner prompts enabling", async () => {
+  const offHtml = modelsHtml(list, "", [], null, null, false);
+  assert.match(offHtml, /data-toggle="assistantEnabled"/);
+  assert.doesNotMatch(offHtml, /class="toggle on" data-toggle="assistantEnabled"/);
+  const onHtml = modelsHtml(list, "", [], null, null, true);
+  assert.match(onHtml, /class="toggle on" data-toggle="assistantEnabled"/);
+
+  const bannerOff = assistantBannerHtml({
+    enabled: false,
+    progress: null,
+    error: { message: "", modelId: "" },
+    missingModel: null,
+  });
+  assert.match(bannerOff, /data-enable-assistant/);
+  assert.match(bannerOff, /data-open-assistant-settings/);
+
+  const fakeCtx = { config: { assistantEnabled: false } } as unknown as Ctx;
+  await ensureActiveModelDownloaded(fakeCtx);
+});
+
+test("ADR 0298 I6: progressBarHtml and modelsHtml render progress bar percent and size label", () => {
+  const p = {
+    id: "qwen3.5-4b",
+    state: "downloading" as const,
+    receivedBytes: 1_200_000_000,
+    totalBytes: 2_700_000_000,
+    percent: 44.4,
+  };
+  assert.equal(progressLabel(p), "1.2 GB / 2.7 GB (44%)");
+  const bar = progressBarHtml(p);
+  assert.match(bar, /aria-valuenow="44"/);
+  assert.match(bar, /width:44\.4%/);
+  assert.match(bar, /1\.2 GB \/ 2\.7 GB \(44%\)/);
+
+  const verifying = progressLabel({ ...p, state: "verifying", percent: 100 });
+  assert.equal(verifying, "検証中…");
+
+  const settingsHtml = modelsHtml(
+    [m("qwen3.5-4b", { default: true, downloading: true })],
+    "",
+    [],
+    null,
+    null,
+    true,
+    p,
+  );
+  assert.match(settingsHtml, /1\.2 GB \/ 2\.7 GB \(44%\)/);
+  assert.match(settingsHtml, /data-cancel-download="qwen3\.5-4b"/);
+});
+
+test("ADR 0298 I7: progress bar ARIA attributes, cancel button, and retry button on error are rendered", () => {
+  const downloadingBanner = assistantBannerHtml({
+    enabled: true,
+    progress: {
+      id: "qwen3.5-4b",
+      state: "downloading",
+      receivedBytes: 500_000_000,
+      totalBytes: 1_000_000_000,
+      percent: 50,
+    },
+    error: { message: "", modelId: "" },
+    missingModel: null,
+  });
+  assert.match(downloadingBanner, /role="progressbar"/);
+  assert.match(downloadingBanner, /aria-valuemin="0"/);
+  assert.match(downloadingBanner, /aria-valuemax="100"/);
+  assert.match(downloadingBanner, /aria-valuenow="50"/);
+  assert.match(downloadingBanner, /class="btn" data-cancel-download="qwen3\.5-4b">中止<\/span>/);
+  assert.match(downloadingBanner, /class="btn" data-open-assistant-settings>設定を開く<\/span>/);
+
+  const errorBanner = assistantBannerHtml({
+    enabled: true,
+    progress: null,
+    error: {
+      message: "モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「再試行」を押してください（offline）",
+      modelId: "qwen3.5-4b",
+    },
+    missingModel: null,
+  });
+  assert.match(errorBanner, /もう一度「再試行」を押してください/);
+  assert.match(errorBanner, /data-retry-download="qwen3\.5-4b">再試行<\/span>/);
 });

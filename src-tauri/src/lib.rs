@@ -2148,21 +2148,17 @@ fn models_dir(app: &AppHandle) -> R<PathBuf> {
         .join("models"))
 }
 
-/// The bundled default model's folder.
-fn bundled_models(app: &AppHandle) -> Option<PathBuf> {
-    roots(app).resources.map(|r| r.join("models"))
+/// Whether the assistant is enabled in `config.json` (docs/adr/0298).
+fn assistant_enabled(app: &AppHandle) -> bool {
+    kept_config(app)
+        .get("assistantEnabled")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
 }
 
-/// Where a model of the list lives: the bundled default in the resources, the
-/// others in the models folder.
+/// Where a model of the list lives: always in `models_dir` (docs/adr/0298).
 fn model_path(app: &AppHandle, m: &models::Model) -> R<PathBuf> {
-    if m.default {
-        bundled_models(app)
-            .map(|d| d.join(&m.file))
-            .ok_or_else(|| assistant::NO_RESOURCES.into())
-    } else {
-        Ok(models_dir(app)?.join(&m.file))
-    }
+    models::dest_of(&models_dir(app)?, m)
 }
 
 /// The model the local connector uses now (I10).
@@ -2175,10 +2171,6 @@ fn model_in_use(app: &AppHandle) -> R<models::Model> {
         .cloned()
         .ok_or_else(|| models::NO_DEFAULT.into())
 }
-
-/// The model being downloaded, one at a time.
-#[derive(Default)]
-struct Downloading(std::sync::Mutex<Option<String>>);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2199,12 +2191,7 @@ fn assistant_models(app: AppHandle) -> R<Vec<ModelInfo>> {
     let list = models::list();
     let downloaded = models::downloaded(&models_dir(&app)?, &list);
     let in_use = model_in_use(&app)?.id;
-    let loading = app
-        .state::<Downloading>()
-        .0
-        .lock()
-        .map(|d| d.clone())
-        .unwrap_or_default();
+    let loading = app.state::<models::DownloadTracker>().active_id();
     Ok(list
         .iter()
         .map(|m| ModelInfo {
@@ -2213,57 +2200,59 @@ fn assistant_models(app: AppHandle) -> R<Vec<ModelInfo>> {
             size: m.size,
             license: m.license.clone(),
             default: m.default,
-            installed: if m.default {
-                model_path(&app, m).is_ok_and(|p| p.is_file())
-            } else {
-                downloaded.contains(&m.id)
-            },
+            installed: downloaded.contains(&m.id),
             in_use: m.id == in_use,
             downloading: loading.as_deref() == Some(m.id.as_str()),
         })
         .collect())
 }
 
-/// Downloads a model of the list (not the bundled default) with /usr/bin/curl
-/// from its pinned revision, checked against its SHA-256 (I7); off the main thread.
+/// Downloads a model of the list with /usr/bin/curl from its pinned revision,
+/// checked against its SHA-256 (docs/adr/0081, docs/adr/0298); off the main thread.
 #[tauri::command]
 async fn assistant_download_model(app: AppHandle, id: String) -> R<()> {
     blocking(move || {
         let list = models::list();
-        let m = models::deletable(&list, &id)
-            .map_err(|_| models::not_downloadable(&id))?
-            .clone();
-        {
-            let state = app.state::<Downloading>();
-            let mut d = state.0.lock().map_err(messages::locked)?;
-            if let Some(other) = d.as_ref() {
-                return Err(models::busy(other));
-            }
-            *d = Some(m.id.clone());
-        }
-        let out = models_dir(&app).and_then(|dir| {
-            models::download(
+        let m = models::find(&list, &id)?.clone();
+        let cancel = match app.state::<models::DownloadTracker>().try_start(&m.id)? {
+            models::StartDownload::AlreadyInProgress => return Ok(()),
+            models::StartDownload::Started(cancel) => cancel,
+        };
+        let out = (|| -> R<()> {
+            let dir = models_dir(&app)?;
+            let url = models::https_url("https://huggingface.co", &m)?;
+            let emitter = app.clone();
+            models::download_with_progress(
                 Path::new("/usr/bin/curl"),
-                &models::url("https://huggingface.co", &m),
+                &url,
                 &dir,
                 &m,
-            )
-        });
-        if let Ok(mut d) = app.state::<Downloading>().0.lock() {
-            *d = None;
-        }
-        out.map(|_| ())
+                &cancel,
+                move |progress| {
+                    let _ = emitter.emit("aleph:model-download-progress", progress);
+                },
+            )?;
+            Ok(())
+        })();
+        app.state::<models::DownloadTracker>().finish(&m.id);
+        out
     })
     .await
 }
 
-/// Deletes a downloaded model after the writer agrees; the default cannot be
-/// deleted (I10). False when the writer stopped.
+/// Cancels an in-progress model download (docs/adr/0298).
+#[tauri::command]
+fn assistant_cancel_model_download(app: AppHandle) -> bool {
+    app.state::<models::DownloadTracker>().cancel()
+}
+
+/// Deletes a downloaded model after the writer agrees (docs/adr/0298).
+/// False when the writer stopped.
 #[tauri::command]
 async fn assistant_delete_model(app: AppHandle, id: String) -> R<bool> {
     blocking(move || {
         let list = models::list();
-        let m = models::deletable(&list, &id)?.clone();
+        let m = models::find(&list, &id)?.clone();
         if !confirm(
             &app,
             "モデルを消す", // ADR 0189: not an error text
@@ -2273,7 +2262,8 @@ async fn assistant_delete_model(app: AppHandle, id: String) -> R<bool> {
             return Ok(false);
         }
         let dir = models_dir(&app)?;
-        app.state::<llama::Local>().stop_model(&dir.join(&m.file));
+        app.state::<llama::Local>()
+            .stop_model(&models::dest_of(&dir, &m)?);
         models::delete(&dir, &list, &id)?;
         Ok(true)
     })
@@ -2294,6 +2284,9 @@ fn assistant_choose_model(app: AppHandle, id: String) -> R<String> {
 
 /// Runs `f` against the llama-server of the model in use, started when needed.
 fn local_paths(app: &AppHandle) -> R<(models::Model, PathBuf, PathBuf)> {
+    if !assistant_enabled(app) {
+        return Err(models::DISABLED.into());
+    }
     let m = model_in_use(app)?;
     let model = model_path(app, &m)?;
     let bin = roots(app)
@@ -3522,7 +3515,7 @@ pub fn run_app() {
         .manage(visual_regression::Sessions::default())
         .manage(llama::Local::default())
         .manage(plugin_approval::Registry::default())
-        .manage(Downloading::default())
+        .manage(models::DownloadTracker::default())
         .manage(crash::Crashed::default())
         .manage(stall::Stall::default());
     // The Problems panel waits for the macOS multiple-click interval (docs/adr/0239).
@@ -3769,6 +3762,7 @@ pub fn run_app() {
             open_url,
             assistant_models,
             assistant_download_model,
+            assistant_cancel_model_download,
             assistant_delete_model,
             assistant_choose_model,
             assistant_local_ask,
