@@ -45,6 +45,7 @@ import { dictionaryGroup } from "../../dictionary-panel.ts";
 import { drillMenu, menu } from "../../ui/dom.ts";
 import { drillGroup } from "../../ui/drill-menu-model.ts";
 import { placeItems } from "../../ui/place-menus.ts";
+import { emetWasmMenuItem } from "../../emet-wasm.ts";
 import { withUserSection } from "../../ui/user-menus.ts";
 import { drawDecorations } from "./decorations.ts";
 import { attachGutter } from "../canvas-gutter/gutter.ts";
@@ -350,7 +351,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const symbols = drillGroup("editor:symbols", "シンボル", []);
     const actions = drillGroup("editor:actions", "コードアクション", []);
     const extensions = drillGroup("plugins:editor", "プラグイン", placeItems("editor", path, current));
-    const opened = drillMenu(canvas, withUserSection(ctx, "editor", [...items, ...(dictionary ? [dictionary] : []), typography, checks, symbols, actions, extensions]),
+    const buildWasm = doc.kind === "emet" ? emetWasmMenuItem(ctx, path, "editor:build-wasm") : null;
+    const opened = drillMenu(canvas, withUserSection(ctx, "editor", [...items, ...(buildWasm ? [buildWasm] : []), ...(dictionary ? [dictionary] : []), typography, checks, symbols, actions, extensions]),
       { x: snapshot.x, y: snapshot.y }, { name: "本文のメニュー", current, watch: watchContextMenu });
     session = opened;
     void contextSymbolsAt(ctx, path, snapshot.text, snapshot.at, current)

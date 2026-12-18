@@ -146,6 +146,17 @@ export const api = {
   finishMarkdownConversion: (source: string, project: string | null, revision: string, overwrite: boolean, text: string | null) =>
     invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>("finish_markdown_conversion", { source, project, revision, overwrite, text }),
   updateManifestChapter: (project: string, chapter: string, mode: "add" | "toggle") => invoke<{ text: string; registered: boolean }>("update_manifest_chapter", { project, chapter, mode }),
+  planEmetWasm: (source: string, project: string | null, destination?: string | null) =>
+    invoke<{ input: string; project: string | null; destination: string | null; overwrite: boolean; revision: string; needsDestination: boolean }>(
+      "plan_emet_wasm",
+      { source, project, destination: destination ?? null },
+    ),
+  pickEmetWasmDestination: (source: string) => invoke<string | null>("pick_emet_wasm_destination", { source }),
+  runEmetWasm: (source: string, project: string | null, destination: string | null, revision: string, overwrite: boolean) =>
+    invoke<
+      | { status: "succeeded"; input: string; destination: string; sha256: string }
+      | { status: "failed"; input: string; diagnostics: { file: string | null; line: number | null; col: number | null; severity: string; message: string; code: string }[]; rawOutput: string }
+    >("run_emet_wasm", { source, project, destination, revision, overwrite }),
   /** The English words spelled wrong, by macOS (docs/adr/0030). */
   spellCheck: (words: string[]) => invoke<string[]>("spell_check", { words }),
   libraryNeedsSharedFolder: () => invoke<boolean>("library_needs_shared_folder"),

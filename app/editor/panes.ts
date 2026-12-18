@@ -21,6 +21,7 @@ import { openCommandPalette } from "../palette.ts";
 import { api } from "../api.ts";
 import { revealItems, tabTarget } from "../reveal.ts";
 import { placeItems } from "../ui/place-menus.ts";
+import { emetWasmMenuItem } from "../emet-wasm.ts";
 import { drillGroup } from "../ui/drill-menu-model.ts";
 import { withUserSection } from "../ui/user-menus.ts";
 import { cancelPresses, presses, tabStripAction } from "../press.ts";
@@ -372,11 +373,13 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         const now = found && ctx.store.get().panes[found.pane]?.tabs[found.index];
         return tab.isConnected && !!now && tabTarget(now) === path && ctx.store.get().workspace === state.workspace;
       };
+      const buildWasm = emetWasmMenuItem(ctx, path, "tab:build-wasm");
       showDrillContextMenu(e, tab, withUserSection(ctx, "tabs", [
         { id: "tab:close", label: "タブを閉じる", run: () => {
           const found = locate();
           if (found) void closeTab(ctx, found.pane, found.index);
         } },
+        ...(buildWasm ? [buildWasm] : []),
         drillGroup("tab:movement", "移動と表示", [
           ...(state.panes.length > 1 || state.panes[pane].tabs.length > 1 ? [{ id: "tab:split", label: "別ペインへ移動", run: () => {
             const found = locate();
