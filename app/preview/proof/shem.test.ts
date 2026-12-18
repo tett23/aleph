@@ -1,18 +1,22 @@
-// The soft proof against a real shem.wasm (docs/adr/0243). No release of shem has the
-// API of shem ADR 0086 yet, so the tests that need it run only when ALEPH_TEST_SHEM_WASM
-// names a shem.wasm built from shem's main branch (scripts/ci/build-wasm.sh there).
+// The soft proof against a real shem.wasm (docs/adr/0243): uses ALEPH_TEST_SHEM_WASM
+// when set, or the bundled src-tauri/resources/shem.wasm from tools.versions.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createProofController } from "./controller.ts";
 import { SPOT_NAMES, proofProfile, spotsPdf } from "./fixture.ts";
 import { initialProof, setBlack, setPaper, setPaperColor, setSpace, solo, toggle, type Proof } from "./state.ts";
 import { createShemBackend, hasPaperProofExtension, instantiateProof, missingProofExports, type ProofExports } from "./wasm.ts";
 import { PAPER_COLOR_UNAVAILABLE, PROOF_UNAVAILABLE } from "./messages.ts";
 
-const path = process.env.ALEPH_TEST_SHEM_WASM ?? "";
-const skip = path ? false : "ALEPH_TEST_SHEM_WASM does not name a shem.wasm with the soft-proof API";
-const wasm = () => readFileSync(path);
+const defaultWasmPath = join(dirname(fileURLToPath(import.meta.url)), "../../../src-tauri/resources/shem.wasm");
+const path = process.env.ALEPH_TEST_SHEM_WASM || (existsSync(defaultWasmPath) ? defaultWasmPath : "");
+const wasm = () => {
+  assert.ok(path, "ALEPH_TEST_SHEM_WASM or src-tauri/resources/shem.wasm is required");
+  return readFileSync(path);
+};
 
 // a module that exports only its memory, like the shem.wasm of a release before shem ADR 0086
 const OLD = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 5, 3, 1, 0, 1, 7, 10, 1, 6, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79, 2, 0);
@@ -29,7 +33,7 @@ test("ADR 0243 I1: a shem.wasm without the soft-proof API is refused with what h
 
 const spotPlate = (names: string[], pdfName: string) => names.indexOf(pdfName.replace("#20", " "));
 
-test("ADR 0243 I1: adr0243_i1_spots shows four spots of one alternate colour one at a time", { skip }, async () => {
+test("ADR 0243 I1: adr0243_i1_spots shows four spots of one alternate colour one at a time", async () => {
   const r = await instantiateProof(wasm());
   assert.ok("exports" in r, "error" in r ? r.error : "");
   const backend = createShemBackend(r.exports, spotsPdf());
@@ -49,7 +53,7 @@ test("ADR 0243 I1: adr0243_i1_spots shows four spots of one alternate colour one
   }
 });
 
-test("ADR 0243 I1: adr0243_i1_planes separates once while only the display changes", { skip }, async () => {
+test("ADR 0243 I1: adr0243_i1_planes separates once while only the display changes", async () => {
   const r = await instantiateProof(wasm());
   assert.ok("exports" in r);
   const backend = createShemBackend(r.exports, spotsPdf());
@@ -69,7 +73,7 @@ test("ADR 0243 I1: adr0243_i1_planes separates once while only the display chang
   assert.equal(separations, 2, "a new dpi separates again");
 });
 
-test("ADR 0243 A1: adr0243_a1_png saves the bytes of shem's confirmed output for each setting", { skip }, async () => {
+test("ADR 0243 A1: adr0243_a1_png saves the bytes of shem's confirmed output for each setting", async () => {
   const r = await instantiateProof(wasm());
   const direct = await instantiateProof(wasm());
   assert.ok("exports" in r && "exports" in direct);
@@ -248,24 +252,22 @@ test("ADR 0284 I2: 明示の紙白 XYZ が確定 PNG に反映される", async 
   ]);
   assert.equal(ex.getLastRender().flags, 3);
 
-  // Real shem.wasm check when ALEPH_TEST_SHEM_WASM is provided
-  if (!skip) {
-    const r = await instantiateProof(wasm());
-    const direct = await instantiateProof(wasm());
-    assert.ok("exports" in r && "exports" in direct);
-    const realBackend = createShemBackend(r.exports, spotsPdf());
-    const rc = createProofController(realBackend, { schedule: (f) => f() });
-    await rc.open({ page: 0, dpi: 72, profile: proofProfile() });
-    if (realBackend.supportsPaperColor()) {
-      rc.update((p) => setPaperColor(setPaper(p, true), cream));
-      const pngBytes = rc.save();
-      assert.ok(pngBytes);
+  // Real shem.wasm check
+  const r = await instantiateProof(wasm());
+  const direct = await instantiateProof(wasm());
+  assert.ok("exports" in r && "exports" in direct);
+  const realBackend = createShemBackend(r.exports, spotsPdf());
+  const rc = createProofController(realBackend, { schedule: (f) => f() });
+  await rc.open({ page: 0, dpi: 72, profile: proofProfile() });
+  if (realBackend.supportsPaperColor()) {
+    rc.update((p) => setPaperColor(setPaper(p, true), cream));
+    const pngBytes = rc.save();
+    assert.ok(pngBytes);
 
-      const dEx = direct.exports;
-      const dBackend = createShemBackend(dEx, spotsPdf());
-      dBackend.separate({ page: 0, dpi: 72, profile: proofProfile() });
-      const directPng = dBackend.confirm(setPaperColor(setPaper(initialProof(rc.manifest()!.plates.length, rc.manifest()!.profileSha256), true), cream)).png;
-      assert.deepEqual(pngBytes, directPng);
-    }
+    const dEx = direct.exports;
+    const dBackend = createShemBackend(dEx, spotsPdf());
+    dBackend.separate({ page: 0, dpi: 72, profile: proofProfile() });
+    const directPng = dBackend.confirm(setPaperColor(setPaper(initialProof(rc.manifest()!.plates.length, rc.manifest()!.profileSha256), true), cream)).png;
+    assert.deepEqual(pngBytes, directPng);
   }
 });
