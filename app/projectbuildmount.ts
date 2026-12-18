@@ -1,7 +1,8 @@
 // Building a project from Aleph (docs/adr/0058): the toolbar's button and its
 // popup, the commands, the status item, and the diagnostics for the bottom panel.
 import { api, type OutputFontChoice, type OutputFontReview } from "./api.ts";
-import { createBuildLogs, revealBuildAction } from "./buildlog.ts";
+import { createBuildLogs, revealBuildAction, type BuildOutputFile } from "./buildlog.ts";
+import type { PublicationFormat } from "./preview/publication.ts";
 import { withBuildDir } from "./buildlock.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
@@ -156,6 +157,24 @@ export const mountProjectBuild = (ctx: Ctx) => {
     const read = readBuildResult(o.code, o.stderr, o.stdout);
     const r: BuildResult = { ...read, items: await locateOverflows(project, read.items), seconds: (performance.now() - started) / 1000 };
     results.set(project, r);
+    const buildTree = await api.listTree(`${project}/build`, { showHidden: false, showIgnored: true }).catch(() => []);
+    const outputs: BuildOutputFile[] = [];
+    const collectOutputs = (entries: typeof buildTree) => {
+      for (const entry of entries) {
+        if (entry.dir) collectOutputs(entry.children);
+        else {
+          const rel = entry.path.slice(project.length + 1);
+          let format: PublicationFormat | null = null;
+          if (entry.path.endsWith(".pdf")) format = entry.path.includes("screen") ? "Pdf17" : "PdfX4";
+          else if (entry.path.endsWith(".epub")) format = "Epub33";
+          else if (entry.path.endsWith(".pptx")) format = "Pptx";
+          else if (entry.path.endsWith(".md")) format = "Markdown";
+          if (format) outputs.push({ path: entry.path, format, label: rel });
+        }
+      }
+    };
+    collectOutputs(buildTree);
+    buildLogs.setOutputs(project, outputs);
     // the outputs show in the tree's build/ (docs/adr/0077)
     await reloadTree(ctx);
     ctx.refresh(["status", "bottomPanel", "sidebar"]);

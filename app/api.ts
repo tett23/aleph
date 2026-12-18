@@ -114,6 +114,37 @@ export type FallbackReason = { from: ConnectorId; kind: "start" | "exit" | "sche
 export type Answered = { answer: string; connector: ConnectorId; model: string | null; ms: number; fallbackReason: FallbackReason | null; references?: string[]; referenceNotes?: string[]; manualFull?: boolean | null; manualNote?: string | null };
 export type AssistantSnapshot = { path: string; text: string };
 export type AssistantReference = { target: string; snapshots: AssistantSnapshot[] };
+export type PptxSlide = {
+  index: number;
+  path: string;
+  texts: string[];
+  imageCount: number;
+  shapeCount: number;
+  tableCount: number;
+  approximate: boolean;
+  reasons: string[];
+};
+export type PptxDocument = {
+  sha256: string;
+  widthEmu: number;
+  heightEmu: number;
+  slides: PptxSlide[];
+  hasMacros: boolean;
+};
+export type PdfInspection = {
+  sha256: string;
+  pdfVersion: string | null;
+  declaredStandards: string[];
+  hasOutputIntent: boolean;
+  hasStructTree: boolean;
+  isMarked: boolean;
+  bookmarks: string[];
+  structureError: string | null;
+};
+export type ArtifactDigest = {
+  sha256: string;
+  resources: { path: string; sha256: string }[];
+};
 export type Tool = "golem" | "shem";
 export type ConfigurableTool = Tool | "ktav" | "sofel";
 
@@ -257,6 +288,9 @@ export const api = {
   epubOpen: (path: string) => invoke<EpubSnapshot>("epub_open", { path }),
   epubUpdate: (session: string, action: EpubAction) => invoke<EpubSnapshot>("epub_update", { session, action }),
   epubClose: (session: string) => invoke<void>("epub_close", { session }),
+  pptxOpen: (path: string) => invoke<PptxDocument>("pptx_open", { path }),
+  pdfInspect: (path: string) => invoke<PdfInspection>("pdf_inspect", { path }),
+  outputArtifactDigest: (mainPath: string, resourcePaths: string[]) => invoke<ArtifactDigest>("output_artifact_digest", { mainPath, resourcePaths }),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   /** The tree's paste (docs/adr/0109): the pasteboard's changeCount and file count, and a copy of its files into a folder. */
   pasteboardState: () => invoke<{ count: number; files: number }>("pasteboard_state"),

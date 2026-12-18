@@ -6,6 +6,7 @@ import { esc } from "../../esc.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../../ui/select-menu.ts";
 import { createProofController, type ProofController } from "./controller.ts";
 import { finishLayer, lightVector } from "./finish.ts";
+import { canEnableHeight3d, DEFAULT_EXAGGERATION, HEIGHT_3D_DISCLAIMER, mountHeight3dViewer, type Height3dViewer } from "./height3d.ts";
 import { prepareApproximation, linkProgram, setDrawingSpace } from "./gpu.ts";
 import { profileName } from "./icc.ts";
 import { densityAt, inkWarnings, parseLimit, warningLayer, type PlateRole } from "./ink.ts";
@@ -85,6 +86,10 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   let paperError = "";
   let notice = "";
   let gpu: { gl: WebGL2RenderingContext; approx: ReturnType<typeof prepareApproximation> | null } | null = null;
+  let height3d: Height3dViewer | null = null;
+  let height3dOpen = false;
+  let height3dExaggeration = DEFAULT_EXAGGERATION;
+  let height3dReadout = "";
 
   const glCanvas = document.createElement("canvas");
   const exact = document.createElement("canvas");
@@ -93,6 +98,8 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   const close = () => {
     if (closed) return;
     closed = true;
+    height3d?.close();
+    height3d = null;
     gpu?.approx?.close();
     backend?.close();
     root.remove();
@@ -240,6 +247,19 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
  <label><input type="checkbox" data-act="finish" ${proof.finish ? "checked" : ""}> 加工面を表示</label>
  <div><label>光源の方位 <input type="range" data-act="azimuth" min="0" max="359" value="${light.azimuth}"></label></div>
  <div><label>光源の高さ <input type="range" data-act="elevation" min="5" max="90" value="${light.elevation}"></label></div>
+ ${(() => {
+   const reliefIdx = manifest.plates.findIndex((_, i) => role(i) === "height");
+   const reliefSamples = reliefIdx >= 0 ? planes[reliefIdx] : null;
+   const reliefMaxUm = reliefIdx >= 0 ? roles.get(manifest.plates[reliefIdx].hex)?.maxUm ?? null : null;
+   const h3d = canEnableHeight3d(reliefSamples, reliefMaxUm);
+   return `<div style="margin-top:6px"><button type="button" class="btn" data-act="height3d" ${h3d.enabled ? "" : `disabled title="${esc(h3d.reason ?? "")}"`}>${height3dOpen ? "3D を閉じる" : "高さを 3D で見る"}</button>${
+     h3d.reason ? `<div class="msg">${esc(h3d.reason)}</div>` : ""
+   }${
+     height3dOpen
+       ? `<div><label>強調倍率 <input type="range" data-act="height3d-exag" min="1" max="20" step="1" value="${height3dExaggeration}"> ${height3dExaggeration}x</label> <button type="button" class="btn small" data-act="height3d-reset">視点初期化</button></div><div class="msg">${esc(HEIGHT_3D_DISCLAIMER)}</div><div class="msg" data-height3d-readout>${esc(height3dReadout)}</div>`
+       : ""
+   }</div>`;
+ })()}
  <div>校正 PNG、分版、警告には含めません</div></section>
 <section><h4>状態：${esc(status)}</h4>
  <div>紙白：${esc(colorLabel)}</div>${notice ? `<p class="msg">${esc(notice)}</p>` : ""}
@@ -363,6 +383,40 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
       void separate();
       return;
     }
+    if (act === "height3d" && manifest) {
+      height3dOpen = !height3dOpen;
+      if (!height3dOpen) {
+        height3d?.close();
+        height3d = null;
+        height3dReadout = "";
+      } else {
+        const reliefIdx = manifest.plates.findIndex((_, i) => role(i) === "height");
+        const reliefSamples = reliefIdx >= 0 ? planes[reliefIdx] : null;
+        const reliefMaxUm = reliefIdx >= 0 ? roles.get(manifest.plates[reliefIdx].hex)?.maxUm ?? null : null;
+        if (reliefSamples && reliefMaxUm) {
+          const widthMm = (manifest.width / manifest.dpi) * 25.4;
+          const heightMm = (manifest.height / manifest.dpi) * 25.4;
+          const stageEl = root.querySelector<HTMLElement>(".proof-stage");
+          if (stageEl) {
+            height3d = mountHeight3dViewer(stageEl, widthMm, heightMm, (info) => {
+              height3dReadout = info ? `高さ: ${info.heightUm.toFixed(1)} µm（強調 ${info.exaggeration}x）` : "";
+              const el = root.querySelector<HTMLElement>("[data-height3d-readout]");
+              if (el) el.textContent = height3dReadout;
+            });
+            height3d?.setExaggeration(height3dExaggeration);
+            height3d?.update(reliefSamples, manifest.width, manifest.height, reliefMaxUm, exact);
+          }
+        }
+      }
+      render();
+      return;
+    }
+    if (act === "height3d-reset") {
+      height3dExaggeration = DEFAULT_EXAGGERATION;
+      height3d?.resetView();
+      render();
+      return;
+    }
     if (act === "save") {
       const png = controller?.save();
       if (!png) { notice = SAVE_UNCONFIRMED; return render(); }
@@ -385,6 +439,12 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     if (act === "black") return update((p) => setBlack(p, (t as HTMLInputElement).checked));
     if (act === "space") return update((p) => setSpace(p, t.value === "display-p3" ? "display-p3" : "srgb"));
     if (act === "finish") return update((p) => setFinish(p, (t as HTMLInputElement).checked));
+    if (act === "height3d-exag") {
+      height3dExaggeration = Math.max(1, Number(t.value) || DEFAULT_EXAGGERATION);
+      height3d?.setExaggeration(height3dExaggeration);
+      render();
+      return;
+    }
     if (act === "page") {
       page = Math.min(target.pages, Math.max(1, Number(t.value) || 1)) - 1;
       void separate();
