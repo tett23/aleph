@@ -132,6 +132,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let text = doc.text;
   let documentText = textOf(text);
   let width = initialWidth;
+  let galleyStyle: { vertical: boolean; fontSize: number; lineHeight: number; chars: number | null } | null = null;
   let vertical = (sheet ? sheet.vertical : ctx.store.get().vertical) && canVertical(doc.kind);
   let deferredFocus = false;
   let invisibles = ctx.config.showInvisibles;
@@ -178,9 +179,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let marks = new Map<number, LineMark>();
 
   const typography = (): Typography => {
-    const fontSize = code ? ctx.config.codeFontSize : ctx.config.fontSize;
+    const fontSize = galleyStyle ? galleyStyle.fontSize : (code ? ctx.config.codeFontSize : ctx.config.fontSize);
     const family = getComputedStyle(root).getPropertyValue(code ? "--mono" : "--body").trim();
-    return { fontSize, lineStep: fontSize * (code ? 1.65 : ctx.config.lineHeight), family, chars: width, halfwidth: code };
+    const lineHeight = galleyStyle ? galleyStyle.lineHeight : (code ? 1.65 : ctx.config.lineHeight);
+    return { fontSize, lineStep: fontSize * lineHeight, family, chars: galleyStyle?.chars ?? width, halfwidth: code };
   };
 
   const scroller = root.querySelector<HTMLElement>(".scroller")!;
@@ -782,6 +784,15 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     closeHovers,
     setScreenReader: () => void mounted?.refreshScreenReader(),
     setVertical(on) { closeHovers(); vertical = on && canVertical(doc.kind); root.classList.toggle("vertical", vertical); mounted?.setVertical(vertical); },
+    setGalleyStyle(next) {
+      galleyStyle = next;
+      closeHovers();
+      vertical = next ? next.vertical : ((sheet ? sheet.vertical : ctx.store.get().vertical) && canVertical(doc.kind));
+      root.classList.toggle("vertical", vertical);
+      mounted?.setVertical(vertical);
+      mounted?.setTypography(typography());
+      root.dataset.fontSize = String(typography().fontSize);
+    },
     destroy() {
       completion.close();
       detachPlugins.forEach(detach => detach());

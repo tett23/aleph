@@ -3,6 +3,8 @@
 // panes.ts (docs/adr/0024).
 import type { Ctx } from "../ctx.ts";
 import type { Editor } from "./types.ts";
+import { api } from "../api.ts";
+import { readGalleyStyle } from "../preview/galley-mode.ts";
 import { markdownHook } from "../preview/render.ts";
 import { allDocs, type Doc, shownDoc } from "../store.ts";
 import { canvasEngineAvailable, createCanvasTrial, ENGINE_MISSING } from "./canvas-trial/host.ts";
@@ -31,6 +33,39 @@ const editorFor = (el: HTMLElement, doc: Doc, ctx: Ctx, scroller: HTMLElement | 
 
 export const mountEditors = (ctx: Ctx) => {
   mountPanes(ctx, (el, doc, _index, scroller) => editorFor(el, doc, ctx, scroller));
+
+  const applyGalleyStyles = async (projectFilter?: string) => {
+    const s = ctx.store.get();
+    const isGalley = s.composeMode === "galley";
+    const docs = allDocs(s).filter((d) => d.kind === "gm" && (!projectFilter || d.project === projectFilter));
+    if (!isGalley) {
+      for (const d of docs) ctx.editors.get(d.path)?.setGalleyStyle?.(null);
+      return;
+    }
+    const styles = new Map<string, string>();
+    for (const d of docs) {
+      const ed = ctx.editors.get(d.path);
+      if (!ed?.setGalleyStyle) continue;
+      let toml = "";
+      if (d.project) {
+        if (!styles.has(d.project)) styles.set(d.project, await api.readText(`${d.project}/style.toml`).catch(() => ""));
+        toml = styles.get(d.project) ?? "";
+      }
+      ed.setGalleyStyle(readGalleyStyle(toml, {
+        vertical: d.grid.vertical,
+        fontSize: ctx.config.fontSize,
+        lineHeight: ctx.config.lineHeight,
+      }));
+    }
+  };
+  ctx.store.subscribe((s, prev, action) => {
+    if (s.composeMode !== prev.composeMode || (s.composeMode === "galley" && action.type === "open")) {
+      void applyGalleyStyles();
+    } else if (s.composeMode === "galley" && action.type === "saved" && action.path.endsWith("/style.toml")) {
+      const project = allDocs(s).find((d) => d.path === action.path)?.project ?? undefined;
+      void applyGalleyStyles(project);
+    }
+  });
 
   // the grid and the caret in the status bar, of the shown sheet (docs/adr/0087)
   ctx.status.push((s) => {

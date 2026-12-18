@@ -131,6 +131,8 @@ export type Editor = {
   /** After the screen reader setting changed (the Canvas editor's textarea, docs/adr/0197). */
   setScreenReader?: (on: boolean) => void;
   setVertical: (on: boolean) => void;
+  /** Applies or clears galley typography and writing direction without changing the manuscript (docs/adr/0245). */
+  setGalleyStyle?: (style: { vertical: boolean; fontSize: number; lineHeight: number; chars: number | null } | null) => void;
   /** Every source's diagnostics, with 1-based lines and columns, for the bottom panel and the status bar (docs/adr/0227). */
   diagnostics?: () => { line: number; col: number; severity: Severity; message: string; source?: string }[];
   destroy: () => void;

@@ -892,6 +892,43 @@ fn the_source_map_option_goes_to_golem() {
 }
 
 #[test]
+fn adr0245_i2_galley_options_go_to_golem() {
+    let plain = ["build", "--target", "pdf", "--galley"].map(str::to_owned);
+    assert_eq!(
+        super::build_args(&plain).unwrap().args,
+        ["build", "--format", "json", "--target", "pdf", "--galley"]
+    );
+    let with_redlines = [
+        "build",
+        "--target",
+        "pdf",
+        "--galley",
+        "--show-redlines",
+        "--galley-redlines",
+        "/tmp/redlines.json",
+    ]
+    .map(str::to_owned);
+    assert_eq!(
+        super::build_args(&with_redlines).unwrap().args,
+        [
+            "build",
+            "--format",
+            "json",
+            "--target",
+            "pdf",
+            "--galley",
+            "--show-redlines",
+            "--galley-redlines",
+            "/tmp/redlines.json",
+        ]
+    );
+    let bad_galley = ["build", "--galley=yes"].map(str::to_owned);
+    assert!(super::build_args(&bad_galley).is_err());
+    let missing_file = ["build", "--galley", "--galley-redlines"].map(str::to_owned);
+    assert!(super::build_args(&missing_file).is_err());
+}
+
+#[test]
 fn adr0296_i4_spdx_licenses_and_document_free_cc0_pass() {
     let f = Fixture::new();
     let html_out = "build/html/index.html";
