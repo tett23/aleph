@@ -461,80 +461,12 @@ const model = (hf: string, file: string, body: string, tamper = false) => {
   return `model ${file} ${repo} ${revision} ${tamper ? "0".repeat(64) : sha256(join(dir, file))}\n`;
 };
 
-const runModel = (versions: string, hf: string, more: { res?: string; env?: Record<string, string> } = {}) => {
-  const dir = mkdtempSync(join(tmpdir(), "aleph-bundle-"));
-  writeFileSync(join(dir, "tools.versions"), versions);
-  const res = more.res ?? join(dir, "resources");
-  const env = { ...process.env, ALEPH_HF_URL: `file://${hf}`, ...more.env };
-  const r = spawnSync("sh", [script, join(dir, "tools.versions"), res], { env, encoding: "utf8" });
-  return { ...r, res };
-};
-
-// ADR 0081
-test("the default model is taken from its pinned revision and installed into models/", () => {
-  const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
-  const r = runModel(model(hf, "Fake-Q4_K_M.gguf", "weights\n"), hf);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(readFileSync(join(r.res, "models", "Fake-Q4_K_M.gguf"), "utf8"), "weights\n");
-  assert.match(r.stdout, /checked model Fake-Q4_K_M\.gguf/);
-});
-
-test("ADR 0081 I7: a model that does not match its SHA-256 in tools.versions leaves the resources untouched", () => {
-  const s = fullSet();
-  const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
-  const v = s.head + model(hf, "Fake-Q4_K_M.gguf", "tampered\n", true);
-  const dir = mkdtempSync(join(tmpdir(), "aleph-bundle-"));
-  writeFileSync(join(dir, "tools.versions"), v);
-  const res = join(dir, "resources");
-  const env = {
-    ...process.env,
-    ALEPH_RELEASES_URL: `file://${s.base}`,
-    ALEPH_GITHUB_URL: `file://${s.github}`,
-    ALEPH_RAW_URL: `file://${s.raw}`,
-    ALEPH_HF_URL: `file://${hf}`,
-  };
-  const r = spawnSync("sh", [script, join(dir, "tools.versions"), res], { env, encoding: "utf8" });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /Fake-Q4_K_M\.gguf does not match its SHA-256/);
-  assert.ok(!existsSync(join(res, "golem")));
-  assert.ok(!existsSync(join(res, "models")));
-});
-
-// ADR 0081
-test("a model already installed that matches is kept without fetching it again", () => {
-  const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
-  const row = model(hf, "Fake-Q4_K_M.gguf", "weights\n");
-  const res = join(mkdtempSync(join(tmpdir(), "aleph-res-")), "resources");
-  mkdirSync(join(res, "models"), { recursive: true });
-  writeFileSync(join(res, "models", "Fake-Q4_K_M.gguf"), "weights\n");
-  writeFileSync(join(res, "models", "Old-Q4_K_M.gguf"), "old\n");
-  // the served copy is gone: a fetch would fail
-  const empty = mkdtempSync(join(tmpdir(), "aleph-hf-"));
-  const r = runModel(row, empty, { res });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(readFileSync(join(res, "models", "Fake-Q4_K_M.gguf"), "utf8"), "weights\n");
-  // a model no longer in tools.versions goes
-  assert.ok(!existsSync(join(res, "models", "Old-Q4_K_M.gguf")));
-});
-
-test("ADR 0081 I7: a model installed that does not match is fetched again", () => {
-  const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
-  const row = model(hf, "Fake-Q4_K_M.gguf", "weights\n");
-  const res = join(mkdtempSync(join(tmpdir(), "aleph-res-")), "resources");
-  mkdirSync(join(res, "models"), { recursive: true });
-  writeFileSync(join(res, "models", "Fake-Q4_K_M.gguf"), "half");
-  const r = runModel(row, hf, { res });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(readFileSync(join(res, "models", "Fake-Q4_K_M.gguf"), "utf8"), "weights\n");
-});
-
-// ADR 0081
-test("ALEPH_SKIP_MODELS leaves the model rows out and the installed models as they were", () => {
+test("ADR 0298 I1: bundle-tools.sh does not bundle models into resources/models/ while bundling llama.cpp/llama-server", () => {
   const s = fullSet();
   const hf = mkdtempSync(join(tmpdir(), "aleph-hf-"));
   const res = join(mkdtempSync(join(tmpdir(), "aleph-res-")), "resources");
   mkdirSync(join(res, "models"), { recursive: true });
-  writeFileSync(join(res, "models", "Kept.gguf"), "kept\n");
+  writeFileSync(join(res, "models", "Stale-Q4_K_M.gguf"), "stale\n");
   const v = s.head + model(hf, "Fake-Q4_K_M.gguf", "weights\n");
   const dir = mkdtempSync(join(tmpdir(), "aleph-bundle-"));
   writeFileSync(join(dir, "tools.versions"), v);
@@ -543,18 +475,19 @@ test("ALEPH_SKIP_MODELS leaves the model rows out and the installed models as th
     ALEPH_RELEASES_URL: `file://${s.base}`,
     ALEPH_GITHUB_URL: `file://${s.github}`,
     ALEPH_RAW_URL: `file://${s.raw}`,
-    // a fetch from here would fail
+    // a fetch from here would fail if bundle-tools tried to download the model
     ALEPH_HF_URL: "file:///nonexistent",
-    ALEPH_SKIP_MODELS: "1",
   };
   const r = spawnSync("sh", [script, join(dir, "tools.versions"), res], { env, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(existsSync(join(res, "golem")));
+  assert.ok(existsSync(join(res, "llama.cpp", "llama-server")));
   assert.ok(!existsSync(join(res, "models", "Fake-Q4_K_M.gguf")));
-  assert.equal(readFileSync(join(res, "models", "Kept.gguf"), "utf8"), "kept\n");
+  assert.ok(!existsSync(join(res, "models", "Stale-Q4_K_M.gguf")));
+  assert.ok(!existsSync(join(res, "models")));
+  assert.match(r.stdout, /skipped model Fake-Q4_K_M\.gguf/);
 });
 
-// ADR 0081
+// ADR 0081, ADR 0298
 test("the model row of tools.versions is the default model of the list", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const row = readFileSync(join(root, "tools.versions"), "utf8").split("\n").find((l) => l.startsWith("model "));

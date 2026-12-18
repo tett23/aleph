@@ -22,9 +22,8 @@
 #       manifest and selected original; install manual/labels/<label>.gm.
 #       An optional alias is also installed under manual/ for older readers.
 #   model <file> <repo> <revision> <sha256>
-#       <file> of the Hugging Face repository <repo> at <revision>, checked
-#       against <sha256>; installs models/<file>. A file already installed
-#       that matches <sha256> is kept instead of being fetched again.
+#       pinned ledger of <file> in <repo> at <revision> (downloaded on demand
+#       by Aleph at runtime, docs/adr/0298; not bundled into resources/models/).
 #
 # {tag} in <archive> is replaced with the tag.
 #
@@ -259,29 +258,15 @@ bundle_labels() (
   done < "$work/manual-pins"
 )
 
-# <file> of the Hugging Face repository <repo> at <revision>, checked against
-# the SHA-256 given; the installed copy when it matches
-model() { # file repo revision sha256
-  [ $# -eq 4 ] || { echo "bundle-tools: a model row is: model <file> <repo> <revision> <sha256>" >&2; exit 64; }
-  mkdir -p "$stage/models"
-  installed="$resources/models/$1"
-  if [ -f "$installed" ] && [ "$(sha256 "$installed")" = "$4" ]; then
-    # a hard link where it can, as the file is large
-    ln "$installed" "$stage/models/$1" 2>/dev/null || cp "$installed" "$stage/models/$1"
-    echo "checked model $1 (installed)"
-  else
-    fetch "$hf/$2/resolve/$3/$1" "$stage/models/$1"
-    check "$stage/models/$1" "$4" "$1"
-    echo "checked model $1 $3"
-  fi
-}
-
+# The model rows are not bundled (docs/adr/0298): models are downloaded on
+# demand by Aleph at runtime. Keeping the row in tools.versions preserves the
+# pinned source URL, revision, and SHA-256 ledger.
 while read -r first second rest; do
   set -f; set -- $rest; set +f
   if [ "$first" = manual ]; then chapter "$second" "$@"
   elif [ "$first" = manual-label ] || [ "$first" = manual-manifest ]; then :
   elif [ "$first" = model ]; then
-    if [ -n "$skip_models" ]; then echo "skipped model $second"; else model "$second" "$@"; fi
+    echo "skipped model $second (downloaded on demand)"
   elif [ "$first" = golem ] || [ "$first" = shem ] || [ "$first" = ktav ] || [ "$first" = sofel ]; then
     released "$first" "$second" "$@"
   elif [ $# -eq 1 ]; then released "$first" "$second" "$1"
@@ -290,8 +275,11 @@ done < "$work/rows"
 bundle_labels
 
 # all checked: install them together, replacing the directories; moved, not
-# copied, as the stage goes anyway and a model is large
+# copied, as the stage goes anyway
 mkdir -p "$resources"
+if [ "$mode" = all ]; then
+  rm -rf "${resources:?}/models"
+fi
 for entry in "$stage"/* "$stage"/licenses/*; do
   [ -e "$entry" ] || continue
   rel=${entry#"$stage"/}

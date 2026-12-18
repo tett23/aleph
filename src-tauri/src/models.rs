@@ -1,9 +1,13 @@
 //! The local models of the assistant (docs/adr/0081, モデルの管理; the
-//! default is Qwen3.5-4B, docs/adr/0086): the list of the models Aleph may
-//! install, which one the local connector uses, and downloading and deleting
-//! the others. The default is bundled with the app and cannot be deleted.
+//! default is Qwen3.5-4B, docs/adr/0086; downloaded on demand per docs/adr/0298):
+//! the list of the models Aleph may install, which one the local connector uses,
+//! and downloading and deleting any of them in `models_dir`.
 
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A model of the list: pinned to a revision of its repository on Hugging Face.
 #[derive(serde::Deserialize, serde::Serialize, Clone, Debug, PartialEq)]
@@ -39,6 +43,33 @@ pub fn default_of(list: &[Model]) -> Option<&Model> {
 /// Where a model is downloaded from: its file at the pinned revision.
 pub fn url(base: &str, m: &Model) -> String {
     format!("{base}/{}/resolve/{}/{}", m.repo, m.revision, m.file)
+}
+
+/// Validates that a model filename is a single normal path component (I3).
+pub fn validate_filename(file: &str) -> Result<(), String> {
+    if file.is_empty() || file.contains('/') || file.contains('\\') || file == "." || file == ".." {
+        return Err(format!("モデルのファイル名が不正です：{file}"));
+    }
+    let mut comps = Path::new(file).components();
+    match (comps.next(), comps.next()) {
+        (Some(Component::Normal(_)), None) => Ok(()),
+        _ => Err(format!("モデルのファイル名が不正です：{file}")),
+    }
+}
+
+/// Builds a pinned HTTPS download URL for `m` under `base` (I3).
+pub fn https_url(base: &str, m: &Model) -> Result<String, String> {
+    if !base.starts_with("https://") {
+        return Err(format!("モデルのダウンロード元は HTTPS のみです：{base}"));
+    }
+    if m.repo.is_empty() || m.repo.contains("..") || m.repo.chars().any(char::is_whitespace) {
+        return Err(format!("モデルのリポジトリが不正です：{}", m.repo));
+    }
+    if m.revision.len() != 40 || !m.revision.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("モデルのリビジョンが不正です：{}", m.revision));
+    }
+    validate_filename(&m.file)?;
+    Ok(url(base, m))
 }
 
 /// The model the local connector uses (I10): the chosen one when it is in the
@@ -77,19 +108,19 @@ pub fn folder_failed(cause: impl std::fmt::Display) -> String {
     format!("モデルのフォルダの場所を得られません：{cause}")
 }
 
-/// The model a writer may delete: one of the list, never the default (I10).
-pub fn deletable<'a>(list: &'a [Model], id: &str) -> Result<&'a Model, String> {
-    match list.iter().find(|m| m.id == id) {
-        None => Err(unknown(id)),
-        Some(m) if m.default => Err(format!("既定のモデル {} は消せません", m.name)),
-        Some(m) => Ok(m),
-    }
+/// The reason given when the assistant is disabled.
+pub const DISABLED: &str =
+    "アシスタントが無効です。設定またはアシスタントタブで「アシスタントを有効にする」を押してください";
+
+/// Finds a model in `list` by `id` (including the default model, docs/adr/0298).
+pub fn find<'a>(list: &'a [Model], id: &str) -> Result<&'a Model, String> {
+    list.iter().find(|m| m.id == id).ok_or_else(|| unknown(id))
 }
 
 /// The ids of the models whose files are in `dir`.
 pub fn downloaded(dir: &Path, list: &[Model]) -> Vec<String> {
     list.iter()
-        .filter(|m| dir.join(&m.file).is_file())
+        .filter(|m| validate_filename(&m.file).is_ok() && dir.join(&m.file).is_file())
         .map(|m| m.id.clone())
         .collect()
 }
@@ -112,45 +143,326 @@ pub fn verify(path: &Path, sha256: &str) -> Result<(), String> {
     }
 }
 
-/// The file a download goes to before it is checked, next to the model's.
-fn part_of(dir: &Path, m: &Model) -> PathBuf {
-    dir.join(format!("{}.part", m.file))
+/// The destination path of a model inside `dir` (I3).
+pub fn dest_of(dir: &Path, m: &Model) -> Result<PathBuf, String> {
+    validate_filename(&m.file)?;
+    Ok(dir.join(&m.file))
+}
+
+/// The file a download goes to before it is checked, next to the model's (I3).
+fn part_of(dir: &Path, m: &Model) -> Result<PathBuf, String> {
+    validate_filename(&m.file)?;
+    Ok(dir.join(format!("{}.part", m.file)))
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum DownloadState {
+    Downloading,
+    Verifying,
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelDownloadProgress {
+    pub id: String,
+    pub state: DownloadState,
+    pub received_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f64,
+    pub error: Option<String>,
+}
+
+/// Computes clamped, monotonically non-decreasing progress (I6).
+pub fn compute_progress(
+    id: &str,
+    state: DownloadState,
+    raw_received_bytes: u64,
+    total_bytes: u64,
+    prev_percent: f64,
+    error: Option<String>,
+) -> ModelDownloadProgress {
+    let received_bytes = raw_received_bytes.min(total_bytes);
+    let raw_percent = if total_bytes == 0 {
+        0.0
+    } else {
+        (received_bytes as f64 / total_bytes as f64) * 100.0
+    };
+    let clamped = raw_percent.clamp(0.0, 100.0);
+    let percent = match state {
+        DownloadState::Downloading => clamped.max(prev_percent).clamp(0.0, 100.0),
+        DownloadState::Verifying | DownloadState::Completed => 100.0,
+        DownloadState::Cancelled | DownloadState::Failed => {
+            clamped.max(prev_percent).clamp(0.0, 100.0)
+        }
+    };
+    ModelDownloadProgress {
+        id: id.to_string(),
+        state,
+        received_bytes,
+        total_bytes,
+        percent,
+        error,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum StartDownload {
+    Started(Arc<AtomicBool>),
+    AlreadyInProgress,
+}
+
+/// Single-flight download tracker with cancellation support (I5).
+#[derive(Default)]
+pub struct DownloadTracker(Mutex<Option<(String, Arc<AtomicBool>)>>);
+
+impl DownloadTracker {
+    pub fn try_start(&self, id: &str) -> Result<StartDownload, String> {
+        let mut guard = self.0.lock().map_err(crate::messages::locked)?;
+        if let Some((current, _)) = guard.as_ref() {
+            if current == id {
+                return Ok(StartDownload::AlreadyInProgress);
+            }
+            return Err(busy(current));
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        *guard = Some((id.to_string(), cancel.clone()));
+        Ok(StartDownload::Started(cancel))
+    }
+
+    pub fn cancel(&self) -> bool {
+        let Ok(guard) = self.0.lock() else {
+            return false;
+        };
+        if let Some((_, cancel)) = guard.as_ref() {
+            cancel.store(true, Ordering::SeqCst);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn finish(&self, id: &str) {
+        if let Ok(mut guard) = self.0.lock() {
+            if matches!(guard.as_ref(), Some((current, _)) if current == id) {
+                *guard = None;
+            }
+        }
+    }
+
+    pub fn active_id(&self) -> Option<String> {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|(id, _)| id.clone()))
+    }
+}
+
+/// Downloads a model with `curl` from `url` into `dir`, reporting progress
+/// every ~100ms, supporting cancellation, and verifying SHA-256 before
+/// atomically renaming `<file>.part` to `<file>` (I3, I4, I6).
+/// Returns `Ok(None)` when cancelled, `Ok(Some(dest))` when completed.
+pub fn download_with_progress(
+    curl: &Path,
+    url: &str,
+    dir: &Path,
+    m: &Model,
+    cancel: &AtomicBool,
+    mut on_progress: impl FnMut(ModelDownloadProgress),
+) -> Result<Option<PathBuf>, String> {
+    let allowed_scheme = url.starts_with("https://") || (cfg!(test) && url.starts_with("file://"));
+    if !allowed_scheme {
+        return Err(format!("モデルのダウンロード元は HTTPS のみです：{url}"));
+    }
+    let dest = dest_of(dir, m)?;
+    let part = part_of(dir, m)?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&part);
+
+    let mut child = match std::process::Command::new(curl)
+        .args(["-fsSL", "--retry", "3", "-o"])
+        .arg(&part)
+        .arg(url)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) => {
+            let err = format!("{}: {e}", curl.display());
+            on_progress(compute_progress(
+                &m.id,
+                DownloadState::Failed,
+                0,
+                m.size,
+                0.0,
+                Some(err.clone()),
+            ));
+            return Err(err);
+        }
+    };
+
+    let mut last_percent = 0.0_f64;
+    let mut last_bytes = 0_u64;
+    let mut last_emit = Instant::now();
+    let initial = compute_progress(&m.id, DownloadState::Downloading, 0, m.size, 0.0, None);
+    on_progress(initial);
+
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(&part);
+            on_progress(compute_progress(
+                &m.id,
+                DownloadState::Cancelled,
+                last_bytes,
+                m.size,
+                last_percent,
+                None,
+            ));
+            return Ok(None);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    let mut stderr_buf = String::new();
+                    if let Some(mut stderr) = child.stderr.take() {
+                        let _ = stderr.read_to_string(&mut stderr_buf);
+                    }
+                    let _ = std::fs::remove_file(&part);
+                    let err = format!(
+                        "{} をダウンロードできませんでした（{}）",
+                        m.name,
+                        stderr_buf.trim()
+                    );
+                    on_progress(compute_progress(
+                        &m.id,
+                        DownloadState::Failed,
+                        last_bytes,
+                        m.size,
+                        last_percent,
+                        Some(err.clone()),
+                    ));
+                    return Err(err);
+                }
+                break;
+            }
+            Ok(None) => {
+                if last_emit.elapsed() >= Duration::from_millis(100) {
+                    let bytes = std::fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
+                    let prog = compute_progress(
+                        &m.id,
+                        DownloadState::Downloading,
+                        bytes,
+                        m.size,
+                        last_percent,
+                        None,
+                    );
+                    last_percent = prog.percent;
+                    last_bytes = prog.received_bytes;
+                    on_progress(prog);
+                    last_emit = Instant::now();
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&part);
+                let err = format!("{} をダウンロードできませんでした（{e}）", m.name);
+                on_progress(compute_progress(
+                    &m.id,
+                    DownloadState::Failed,
+                    last_bytes,
+                    m.size,
+                    last_percent,
+                    Some(err.clone()),
+                ));
+                return Err(err);
+            }
+        }
+    }
+
+    if cancel.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_file(&part);
+        on_progress(compute_progress(
+            &m.id,
+            DownloadState::Cancelled,
+            last_bytes,
+            m.size,
+            last_percent,
+            None,
+        ));
+        return Ok(None);
+    }
+
+    on_progress(compute_progress(
+        &m.id,
+        DownloadState::Verifying,
+        m.size,
+        m.size,
+        last_percent,
+        None,
+    ));
+
+    if let Err(e) = verify(&part, &m.sha256) {
+        on_progress(compute_progress(
+            &m.id,
+            DownloadState::Failed,
+            last_bytes,
+            m.size,
+            last_percent,
+            Some(e.clone()),
+        ));
+        return Err(e);
+    }
+
+    if let Err(e) = std::fs::rename(&part, &dest) {
+        let _ = std::fs::remove_file(&part);
+        let err = e.to_string();
+        on_progress(compute_progress(
+            &m.id,
+            DownloadState::Failed,
+            last_bytes,
+            m.size,
+            last_percent,
+            Some(err.clone()),
+        ));
+        return Err(err);
+    }
+
+    on_progress(compute_progress(
+        &m.id,
+        DownloadState::Completed,
+        m.size,
+        m.size,
+        100.0,
+        None,
+    ));
+    Ok(Some(dest))
 }
 
 /// Downloads a model with `curl` from `url` into `dir`, checked against its
 /// SHA-256; nothing is left in `dir` when the download or the check fails (I7).
-/// The file gets its name only after the check, so a model already there stays
-/// until a new one has passed.
 pub fn download(curl: &Path, url: &str, dir: &Path, m: &Model) -> Result<PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let part = part_of(dir, m);
-    let out = std::process::Command::new(curl)
-        .args(["-fsSL", "--retry", "3", "-o"])
-        .arg(&part)
-        .arg(url)
-        .output()
-        .map_err(|e| format!("{}: {e}", curl.display()))?;
-    if !out.status.success() {
-        let _ = std::fs::remove_file(&part);
-        return Err(format!(
+    let cancel = AtomicBool::new(false);
+    download_with_progress(curl, url, dir, m, &cancel, |_| {})?.ok_or_else(|| {
+        format!(
             "{} をダウンロードできませんでした（{}）",
-            m.name,
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    verify(&part, &m.sha256)?;
-    let dest = dir.join(&m.file);
-    std::fs::rename(&part, &dest).map_err(|e| {
-        let _ = std::fs::remove_file(&part);
-        e.to_string()
-    })?;
-    Ok(dest)
+            m.name, "cancelled"
+        )
+    })
 }
 
-/// Deletes a downloaded model; the default cannot be deleted (I10).
+/// Deletes a downloaded model (including the default model, docs/adr/0298).
 pub fn delete(dir: &Path, list: &[Model], id: &str) -> Result<(), String> {
-    let m = deletable(list, id)?;
-    std::fs::remove_file(dir.join(&m.file)).map_err(|e| format!("{}: {e}", m.name))
+    let m = find(list, id)?;
+    let dest = dest_of(dir, m)?;
+    std::fs::remove_file(dest).map_err(|e| format!("{}: {e}", m.name))
 }
 
 #[cfg(test)]
@@ -274,15 +586,14 @@ mod tests {
     }
 
     #[test]
-    fn adr0081_i10_the_default_model_cannot_be_deleted() {
+    fn adr0298_i1_default_model_can_be_found_and_deleted() {
         let l = fake_list();
         let d = testdir::fresh("models-default");
         std::fs::write(d.join("big.gguf"), "big").unwrap();
-        assert!(deletable(&l, "big").is_err());
-        assert!(delete(&d, &l, "big").unwrap_err().contains("既定のモデル"));
-        assert!(d.join("big.gguf").exists());
-        assert!(deletable(&l, "nothing").is_err());
-        assert_eq!(deletable(&l, "small").unwrap().id, "small");
+        assert_eq!(find(&l, "big").unwrap().id, "big");
+        assert!(find(&l, "nothing").is_err());
+        delete(&d, &l, "big").unwrap();
+        assert!(!d.join("big.gguf").exists());
     }
 
     #[test]
@@ -380,5 +691,143 @@ mod tests {
             std::fs::read_to_string(models.join("small.gguf")).unwrap(),
             "small"
         );
+    }
+
+    #[test]
+    fn adr0298_i3_download_url_and_filename_reject_traversal() {
+        let mut m = model("small", false);
+        assert!(https_url("https://huggingface.co", &m).is_ok());
+        assert!(https_url("http://huggingface.co", &m).is_err());
+        assert!(https_url("file:///tmp", &m).is_err());
+
+        let d = testdir::fresh("models-traversal");
+        for bad in [
+            "",
+            ".",
+            "..",
+            "../evil.gguf",
+            "sub/evil.gguf",
+            "sub\\evil.gguf",
+        ] {
+            m.file = bad.into();
+            assert!(validate_filename(&m.file).is_err(), "should reject {bad:?}");
+            assert!(dest_of(&d, &m).is_err(), "dest_of should reject {bad:?}");
+            assert!(part_of(&d, &m).is_err(), "part_of should reject {bad:?}");
+            assert!(
+                https_url("https://huggingface.co", &m).is_err(),
+                "https_url should reject {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn adr0298_i4_cancel_and_hash_mismatch_remove_part_file_and_keep_existing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let d = testdir::fresh("models-cancel");
+        let models = d.join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("small.gguf"), "existing-small").unwrap();
+
+        let fake_curl = d.join("fake-curl.sh");
+        std::fs::write(
+            &fake_curl,
+            "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n  shift\ndone\nprintf 'partial' > \"$out\"\nsleep 2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let m = model("small", false);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_bg = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            cancel_bg.store(true, Ordering::SeqCst);
+        });
+
+        let mut states = Vec::new();
+        let res = download_with_progress(
+            &fake_curl,
+            &url(&format!("file://{}", d.join("hf").display()), &m),
+            &models,
+            &m,
+            &cancel,
+            |p| states.push(p.state),
+        );
+        assert_eq!(res, Ok(None));
+        assert_eq!(states.last(), Some(&DownloadState::Cancelled));
+        assert!(!models.join("small.gguf.part").exists());
+        assert_eq!(
+            std::fs::read_to_string(models.join("small.gguf")).unwrap(),
+            "existing-small"
+        );
+
+        // Hash mismatch removes .part and keeps existing model
+        let bad_url = serve(&d.join("hf"), &m, "tampered");
+        let mut mismatch_states = Vec::new();
+        let err = download_with_progress(
+            Path::new(CURL),
+            &bad_url,
+            &models,
+            &m,
+            &AtomicBool::new(false),
+            |p| mismatch_states.push(p.state),
+        )
+        .unwrap_err();
+        assert!(err.contains("SHA-256"), "{err}");
+        assert_eq!(mismatch_states.last(), Some(&DownloadState::Failed));
+        assert!(!models.join("small.gguf.part").exists());
+        assert_eq!(
+            std::fs::read_to_string(models.join("small.gguf")).unwrap(),
+            "existing-small"
+        );
+    }
+
+    #[test]
+    fn adr0298_i5_single_flight_rejects_concurrent_other_model_and_deduplicates_same() {
+        let tracker = DownloadTracker::default();
+        assert!(matches!(
+            tracker.try_start("qwen3.5-4b"),
+            Ok(StartDownload::Started(_))
+        ));
+        assert!(matches!(
+            tracker.try_start("qwen3.5-4b"),
+            Ok(StartDownload::AlreadyInProgress)
+        ));
+        let err = tracker.try_start("qwen3.5-2b").unwrap_err();
+        assert!(err.contains("qwen3.5-4b"), "{err}");
+        assert!(tracker.cancel());
+        tracker.finish("qwen3.5-4b");
+        assert!(!tracker.cancel());
+        assert!(matches!(
+            tracker.try_start("qwen3.5-2b"),
+            Ok(StartDownload::Started(_))
+        ));
+    }
+
+    #[test]
+    fn adr0298_i6_progress_clamps_bytes_and_is_monotonic() {
+        let p0 = compute_progress("m", DownloadState::Downloading, 0, 100, 0.0, None);
+        assert_eq!(p0.received_bytes, 0);
+        assert_eq!(p0.percent, 0.0);
+
+        let p1 = compute_progress("m", DownloadState::Downloading, 60, 100, p0.percent, None);
+        assert_eq!(p1.received_bytes, 60);
+        assert!((p1.percent - 60.0).abs() < 1e-6);
+
+        // Smaller byte count must not decrease percent during Downloading
+        let p2 = compute_progress("m", DownloadState::Downloading, 40, 100, p1.percent, None);
+        assert_eq!(p2.received_bytes, 40);
+        assert!((p2.percent - 60.0).abs() < 1e-6);
+
+        // Exact totalBytes
+        let p3 = compute_progress("m", DownloadState::Downloading, 100, 100, p2.percent, None);
+        assert_eq!(p3.received_bytes, 100);
+        assert_eq!(p3.percent, 100.0);
+
+        // Exceeding totalBytes clamps to totalBytes and 100%
+        let p4 = compute_progress("m", DownloadState::Downloading, 101, 100, p3.percent, None);
+        assert_eq!(p4.received_bytes, 100);
+        assert_eq!(p4.percent, 100.0);
     }
 }

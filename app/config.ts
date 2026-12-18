@@ -45,6 +45,8 @@ export type Config = {
   lastAutoCommit: Record<string, string>;
   disabledPlugins: string[];
   assistantContextLimit: AssistantContextLimit | null;
+  /** Whether the assistant is enabled; downloading the default model on enable (docs/adr/0298). */
+  assistantEnabled: boolean;
   /** The user's key bindings by command id, only those that differ from the defaults (docs/adr/0034). */
   keyBindings: Record<string, Binding[]>;
   leaderKey: string;
@@ -93,6 +95,7 @@ export const defaults = (): Config => ({
   lastAutoCommit: {},
   disabledPlugins: [],
   assistantContextLimit: null,
+  assistantEnabled: false,
   keyBindings: {},
   leaderKey: DEFAULT_LEADER,
   keySequenceTimeout: DEFAULT_TIMEOUT,
@@ -158,6 +161,7 @@ export const normalize = (raw: unknown): Config => {
         : d.lastAutoCommit,
     disabledPlugins: Array.isArray(r.disabledPlugins) ? r.disabledPlugins.filter((p): p is string => typeof p === "string") : d.disabledPlugins,
     assistantContextLimit: assistantContextLimitOf(r.assistantContextLimit),
+    assistantEnabled: bool(r.assistantEnabled, d.assistantEnabled),
     // unknown ids and bindings that cannot be used are dropped once the commands are registered (keybind.ts)
     keyBindings:
       r.keyBindings && typeof r.keyBindings === "object" && !Array.isArray(r.keyBindings)

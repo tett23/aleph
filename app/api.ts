@@ -87,6 +87,18 @@ export type OutputFontPermissionInput = Omit<OutputFontChoice, "id"> & {
 
 export type ToolInfo = { path: string; version: string; bundled: string };
 
+/** Progress of a local model download emitted as `aleph:model-download-progress` (docs/adr/0298). */
+export type ModelDownloadState = "downloading" | "verifying" | "completed" | "cancelled" | "failed";
+
+export type ModelDownloadProgress = {
+  id: string;
+  state: ModelDownloadState;
+  receivedBytes: number;
+  totalBytes: number;
+  percent: number;
+  error?: string | null;
+};
+
 /** A message of the local connector's chat (app/assistant/prompt.ts). */
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 /** The local model's answer: its JSON as written, the model's name, and the time it took. */
@@ -252,6 +264,7 @@ export const api = {
   // the assistant's local models and inference (docs/adr/0081); Rust keeps the list, the files and the choice
   assistantModels: () => invoke<ModelInfo[]>("assistant_models"),
   assistantDownloadModel: (id: string) => invoke<void>("assistant_download_model", { id }),
+  assistantCancelModelDownload: () => invoke<boolean>("assistant_cancel_model_download"),
   assistantDeleteModel: (id: string) => invoke<boolean>("assistant_delete_model", { id }),
   /** Returns the settings written. */
   assistantChooseModel: (id: string) => invoke<string>("assistant_choose_model", { id }),
