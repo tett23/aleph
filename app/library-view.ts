@@ -23,10 +23,15 @@ import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
 import {
   filterBundlesByPurpose,
+  parsePubDiagFile,
   renderPublicationPurposePanel,
+  toggleBundleFeature,
   type BundleSummary,
+  type CiExportPlan,
   type EmetRecipeSummary,
   type PurposeName,
+  type SampleOpenResult,
+  type TrialResult,
 } from "./publication-library.ts";
 import { createSpecimenCacheControl, isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
 import { mountKtavCompose, type ComposeOutcome, type Recipe } from "./library-ktav-compose.ts";
@@ -98,6 +103,13 @@ export function mountLibraryView(
   let watcher: ReturnType<typeof setTimeout> | undefined;
   let shown: LibraryEntry[] = [];
   let ktavPane: { mode: LibraryViewState["fontMode"]; shared: string | null; destroy: () => void; refresh?: () => void } | null = null;
+  let pubCatalog: BundleSummary[] = [];
+  let pubRecipes: EmetRecipeSummary[] = [];
+  let pubPurpose: PurposeName | "all" = "all";
+  let pubTrial: TrialResult | null = null;
+  let pubCiPlan: CiExportPlan | null = null;
+  let pubCiError: string | null = null;
+  let pubSampleDir: string | null = null;
   root.classList.add("resource-library");
   root.innerHTML = `<header class="resource-library-head">
       <div><h2>ライブラリ</h2><div class="resource-library-actions">
@@ -333,10 +345,28 @@ export function mountLibraryView(
     mountSelectMenus(detail);
   }
 
+  function renderPurposePanel() {
+    const filtered = filterBundlesByPurpose(pubCatalog, pubPurpose, state.query);
+    const selected = filtered.some(b => b.id === state.selected) ? state.selected : (filtered[0]?.id ?? null);
+    state.selected = selected;
+    detail.innerHTML = renderPublicationPurposePanel(
+      filtered,
+      pubPurpose,
+      selected,
+      pubRecipes,
+      pubTrial,
+      { plan: pubCiPlan, error: pubCiError },
+    );
+  }
+
   function drawPurposeRows() {
     q("[data-library-count]").textContent = "6 用途 / 11 冊";
     const rowsEl = q("[data-library-rows]");
     rowsEl.innerHTML = "<p>用途別の見本を右の詳細欄から選んでください。</p>";
+    if (pubCatalog.length > 0) {
+      renderPurposePanel();
+      return;
+    }
     void (async () => {
       try {
         const [bundles, recipes] = await Promise.all([
@@ -344,9 +374,9 @@ export function mountLibraryView(
           invoke<EmetRecipeSummary[]>("library_publication_recipes"),
         ]);
         if (!mounted || state.kind !== "purpose") return;
-        const filtered = filterBundlesByPurpose(bundles, "all", state.query);
-        const selected = state.selected ?? filtered[0]?.id ?? null;
-        detail.innerHTML = renderPublicationPurposePanel(filtered, "all" as PurposeName | "all", selected, recipes, null);
+        pubCatalog = bundles;
+        pubRecipes = recipes;
+        renderPurposePanel();
       } catch (error) {
         if (mounted && state.kind === "purpose") detail.innerHTML = `<p>${esc(String(error))}</p>`;
       }
@@ -860,6 +890,111 @@ export function mountLibraryView(
       publish();
     }, true);
   };
+  const onDetailClick = (event: MouseEvent) => {
+    if (state.kind !== "purpose") return;
+    const target = event.target as HTMLElement;
+
+    const purposeBtn = target.closest<HTMLElement>("[data-pub-purpose]");
+    if (purposeBtn) {
+      pubPurpose = (purposeBtn.dataset.pubPurpose as PurposeName | "all") ?? "all";
+      renderPurposePanel();
+      return;
+    }
+
+    const actionBtn = target.closest<HTMLElement>("[data-pub-action]");
+    if (actionBtn) {
+      const action = actionBtn.dataset.pubAction;
+      const bundleId = actionBtn.dataset.pubId ?? state.selected;
+      if (action === "open-sample" && bundleId) {
+        state.selected = bundleId;
+        void act(async () => {
+          const res = await invoke<SampleOpenResult | null>("library_publication_pick_open_sample", { bundleId });
+          if (!res || !mounted) return;
+          pubSampleDir = res.dest_dir;
+          options.onAssetsChanged?.();
+          const chapter = res.files.find(f => f.endsWith("/chapters/01.gm") || f.endsWith("\\chapters\\01.gm"))
+            ?? `${res.dest_dir}/chapters/01.gm`;
+          options.onOpenFile?.(chapter);
+          message(`見本を ${res.dest_dir} に開きました。`);
+          await load();
+        }, true);
+      } else if (action === "try-trial" && bundleId) {
+        state.selected = bundleId;
+        pubCiPlan = null;
+        pubCiError = null;
+        void act(async () => {
+          const result = await invoke<TrialResult>("library_publication_run_trial", { bundleId });
+          if (!mounted) return;
+          pubTrial = result;
+          if (state.kind === "purpose") renderPurposePanel();
+        }, true);
+      } else if (action === "recheck" && pubTrial) {
+        const previous = pubTrial;
+        void act(async () => {
+          const result = await invoke<TrialResult>("library_publication_recheck_trial", { previous });
+          if (!mounted) return;
+          pubTrial = result;
+          if (state.kind === "purpose") renderPurposePanel();
+        }, true);
+      } else if (action === "ci-export" && bundleId) {
+        state.selected = bundleId;
+        void act(async () => {
+          try {
+            const plan = await invoke<CiExportPlan>("library_publication_preview_ci_plan", {
+              bundleId,
+              projectDir: pubTrial?.target_dir ?? pubSampleDir ?? null,
+              selectedFiles: [],
+            });
+            if (!mounted) return;
+            pubCiPlan = plan;
+            pubCiError = null;
+          } catch (error) {
+            if (!mounted) return;
+            pubCiPlan = null;
+            pubCiError = String(error);
+          }
+          if (state.kind === "purpose") renderPurposePanel();
+        }, true);
+      }
+      return;
+    }
+
+    const diagEl = target.closest<HTMLElement>("[data-pub-diag]");
+    if (diagEl) {
+      const file = parsePubDiagFile(diagEl.dataset.pubDiag ?? "");
+      const baseDir = pubTrial?.target_dir ?? pubSampleDir;
+      if (file && baseDir) {
+        options.onOpenFile?.(`${baseDir}/${file}`);
+      }
+      return;
+    }
+
+    const card = target.closest<HTMLElement>("[data-pub-bundle]");
+    if (card) {
+      const bundleId = card.dataset.pubBundle;
+      if (bundleId && bundleId !== state.selected) {
+        state.selected = bundleId;
+        pubTrial = null;
+        pubCiPlan = null;
+        pubCiError = null;
+        renderPurposePanel();
+        publish();
+      }
+    }
+  };
+
+  const onDetailChange = (event: Event) => {
+    if (state.kind !== "purpose") return;
+    const input = (event.target as HTMLElement).closest<HTMLInputElement>("input[data-pub-feature]");
+    if (!input) return;
+    const featureId = input.dataset.pubFeature;
+    if (!featureId || !state.selected) return;
+    pubCatalog = pubCatalog.map(b => (b.id === state.selected ? toggleBundleFeature(b, featureId, input.checked) : b));
+    renderPurposePanel();
+  };
+
+  detail.addEventListener("click", onDetailClick);
+  detail.addEventListener("change", onDetailChange);
   root.addEventListener("submit", onTemplateSubmit);
   root.addEventListener("click", onClick);
   root.addEventListener("contextmenu", onContextMenu);
@@ -949,6 +1084,8 @@ export function mountLibraryView(
       for (const stop of cleanup) stop();
       if (imageUrl) URL.revokeObjectURL(imageUrl);
       if (inspectDialog?.open) inspectDialog.close();
+      detail.removeEventListener("click", onDetailClick);
+      detail.removeEventListener("change", onDetailChange);
       root.removeEventListener("click", onClick);
       root.removeEventListener("contextmenu", onContextMenu);
       root.removeEventListener("submit", onTemplateSubmit);

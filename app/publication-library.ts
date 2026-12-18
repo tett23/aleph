@@ -97,6 +97,21 @@ export type ResolvedProfile = {
   diff_from_previous: FieldDiff[];
 };
 
+export type CiExportPlan = {
+  docker_sh: string;
+  docker_powershell: string;
+  workflow_yaml: string;
+  workflow_exists: boolean;
+  bundled_resources: string[];
+  license: string;
+  lock_files: string[];
+};
+
+export type SampleOpenResult = {
+  dest_dir: string;
+  files: string[];
+};
+
 export const PURPOSES: readonly PurposeName[] = [
   "縦組み文芸",
   "技術書",
@@ -168,12 +183,46 @@ export function isManuscriptHashMatched(
   return expectedTextHash === actualTextHash && expectedConfigHash === actualConfigHash;
 }
 
+export function parsePubDiagFile(diagAttr: string): string | null {
+  const sep = diagAttr.lastIndexOf(":");
+  if (sep <= 0) return null;
+  const file = diagAttr.slice(0, sep).trim();
+  return file.length > 0 ? file : null;
+}
+
+export function renderCiExportPlan(
+  plan: CiExportPlan | null,
+  error?: string | null,
+): string {
+  if (error) {
+    return `<section class="pub-ci-plan"><p class="pub-warning">${esc(error)}</p></section>`;
+  }
+  if (!plan) return "";
+  const workflowNote = plan.workflow_exists
+    ? "既存の .github/workflows/publication.yml があります（上書きしません）。"
+    : ".github/workflows/publication.yml を新規作成します。";
+  const included = [...plan.bundled_resources, ...plan.lock_files];
+  return `<section class="pub-ci-plan">
+    <h5>CI への書き出し計画</h5>
+    <p>${esc(workflowNote)} ・ ライセンス: ${esc(plan.license)}</p>
+    <h6>Docker コマンド (sh)</h6>
+    <pre class="pub-docker-sh"><code>${esc(plan.docker_sh)}</code></pre>
+    <h6>Docker コマンド (PowerShell)</h6>
+    <pre class="pub-docker-ps"><code>${esc(plan.docker_powershell)}</code></pre>
+    <h6>GitHub Actions ワークフロー</h6>
+    <pre class="pub-workflow-yaml"><code>${esc(plan.workflow_yaml)}</code></pre>
+    <h6>同梱ファイル</h6>
+    <ul>${included.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+  </section>`;
+}
+
 export function renderPublicationPurposePanel(
   bundles: readonly BundleSummary[],
   selectedPurpose: PurposeName | "all",
   selectedBundleId: string | null,
   recipes: readonly EmetRecipeSummary[],
   trial: TrialResult | null,
+  ci?: { plan?: CiExportPlan | null; error?: string | null } | null,
 ): string {
   const purposeButtons = [
     `<button type="button" data-pub-purpose="all" aria-pressed="${selectedPurpose === "all"}">すべて</button>`,
@@ -255,6 +304,7 @@ export function renderPublicationPurposePanel(
     ${featuresHtml}
     ${recipesHtml}
     ${trialHtml}
+    ${renderCiExportPlan(ci?.plan ?? null, ci?.error ?? null)}
   </div>`;
 }
 

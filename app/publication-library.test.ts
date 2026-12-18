@@ -4,11 +4,14 @@ import {
   PURPOSES,
   filterBundlesByPurpose,
   isManuscriptHashMatched,
+  parsePubDiagFile,
   recipeAvailabilityLabel,
+  renderCiExportPlan,
   renderProfileDiffRows,
   renderPublicationPurposePanel,
   toggleBundleFeature,
   type BundleSummary,
+  type CiExportPlan,
   type EmetRecipeSummary,
   type ResolvedProfile,
 } from "./publication-library.ts";
@@ -95,4 +98,30 @@ test("ADR 0247 I2: profile diff rows and hash matching guard stale proofreading 
   assert.match(html, /role:role-proof/);
   assert.match(html, /MissingFont/);
   assert.match(html, /ext\.wasm/);
+});
+
+test("ADR 0247 A2: renderCiExportPlan renders docker command, workflow yaml, included files, and missing-manifest notice", () => {
+  const plan: CiExportPlan = {
+    docker_sh: "docker run --rm --network none --read-only ghcr.io/tett23/golem@sha256:abc",
+    docker_powershell: "docker run --rm --network none --read-only ghcr.io/tett23/golem@sha256:abc",
+    workflow_yaml: "name: publication\npermissions:\n  contents: read\n",
+    workflow_exists: true,
+    bundled_resources: ["style.toml", "preflight.toml"],
+    license: "MIT",
+    lock_files: ["publication.lock.json"],
+  };
+  const planHtml = renderCiExportPlan(plan);
+  assert.match(planHtml, /docker run --rm --network none/);
+  assert.match(planHtml, /contents: read/);
+  assert.match(planHtml, /style\.toml/);
+  assert.match(planHtml, /publication\.lock\.json/);
+  assert.match(planHtml, /上書きしません/);
+
+  const noticeHtml = renderCiExportPlan(null, "配布目録（公式 Docker イメージ）が未設定のため CI への書き出しを止めました。");
+  assert.match(noticeHtml, /pub-warning/);
+  assert.match(noticeHtml, /配布目録/);
+
+  const panelWithPlan = renderPublicationPurposePanel([sampleBundle], "all", sampleBundle.id, [], null, { plan });
+  assert.match(panelWithPlan, /pub-ci-plan/);
+  assert.equal(parsePubDiagFile("chapters/01.gm:12"), "chapters/01.gm");
 });
