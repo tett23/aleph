@@ -163,6 +163,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
   let lint = new Map<number, Diagnostic[]>();
   // the Wiki links' missing targets, dotted (docs/adr/0236)
   let links: readonly { from: number; to: number }[] = [];
+  // the regex style inspector highlights (docs/adr/0244)
+  let regexStyles: readonly { from: number; to: number; cls?: string }[] = [];
   // the page and column breaks of the last build (docs/adr/0242): drawn only on the text they were found in
   let breaks: { marks: readonly BreakMark[]; revision: number } = { marks: [], revision: -1 };
   // the sheet checks' diagnostics by source, and every line's diagnostics with lint's (docs/adr/0227)
@@ -677,6 +679,11 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
         mounted?.repaint();
         return;
       }
+      if (name === "regex-style") {
+        regexStyles = ranges;
+        mounted?.repaint();
+        return;
+      }
       if (name !== "link") return;
       links = ranges;
       mounted?.repaint();
@@ -927,7 +934,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
       glyphStyle: styleGlyph,
       paintDecorations(frame, port) {
         drawDecorations(layer, canvas, frame, port, documentText, typography(),
-          marks, lines, gutter, links, breaks.revision === revision ? breaks.marks : []);
+          marks, lines, gutter, links, breaks.revision === revision ? breaks.marks : [], regexStyles);
       },
     });
     if (pendingCaret !== undefined) mounted.goTo(pendingCaret);

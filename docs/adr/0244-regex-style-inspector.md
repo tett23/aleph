@@ -1,6 +1,6 @@
 # ADR 0244: 正規表現を図で読み、原稿の適用範囲と除外理由を調べる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

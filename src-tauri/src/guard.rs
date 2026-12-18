@@ -517,6 +517,37 @@ fn migrate_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String
         .try_for_each(|a| positional(what, Positional::Path(access), a, cwd, reach))
 }
 
+/// `golem aleph regex-matches [PROJECT] [--snapshot-stdin]` (docs/adr/0244, Golem root ADR 0736).
+fn aleph_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> {
+    let program = "golem aleph";
+    let Some((sub, tail)) = rest.split_first() else {
+        return Err(messages::internal(&format!(
+            "{program} のサブコマンドがありません"
+        )));
+    };
+    match sub.as_str() {
+        "regex-matches" => {
+            const OPTIONS: Options = &[("--snapshot-stdin", Takes::Nothing)];
+            let what = "golem aleph regex-matches";
+            let mut opt_paths = Vec::new();
+            let found = positionals(what, OPTIONS, tail, &[], &mut opt_paths)?;
+            if found.len() > 1 {
+                return Err(messages::internal(&format!(
+                    "{what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
+                    1,
+                    found.len()
+                )));
+            }
+            found
+                .into_iter()
+                .try_for_each(|a| positional(what, Positional::Path(Access::Read), a, cwd, reach))
+        }
+        _ => Err(messages::internal(&format!(
+            "{program} の {sub} は Aleph から使えません"
+        ))),
+    }
+}
+
 /// Whether `args` are an argument list Aleph passes to `program` run in `cwd`: the
 /// subcommand, its options and their values, and its positional arguments, whose
 /// paths `reach` must let be read or written (docs/adr/0042, docs/adr/0190, docs/adr/0203).
@@ -531,6 +562,9 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
     }
     if program == "golem" && sub == "migrate" {
         return migrate_args(rest, cwd, reach);
+    }
+    if program == "golem" && sub == "aleph" {
+        return aleph_args(rest, cwd, reach);
     }
     let what = format!("{program} {sub}");
     let Some((options, kinds)) = shape(program, sub) else {
@@ -2026,5 +2060,27 @@ mod tests {
         assert!(r.check(&d.join("ws/.GIT/config"), Access::Read).is_ok());
         assert!(r.check(&d.join("ws/link/config"), Access::Read).is_ok());
         assert!(r.check(&d.join("out/.git/config"), Access::Read).is_err());
+    }
+
+    #[test]
+    fn adr0244_i1_aleph_regex_matches_allowed_within_reach() {
+        let d = testdir::fresh("adr0244-aleph");
+        let ws = d.join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let config = json!({ "workspaces": [ws.to_str().unwrap()] });
+        let r = Reach::new(&config, &d.join("cfg"), &d.join("cache"), &[]);
+        assert!(allowed(
+            "golem",
+            &[
+                "aleph".into(),
+                "regex-matches".into(),
+                ws.to_str().unwrap().into(),
+                "--snapshot-stdin".into(),
+            ],
+            &ws,
+            &r
+        )
+        .is_ok());
+        assert!(allowed("golem", &["aleph".into(), "unknown".into()], &ws, &r).is_err());
     }
 }

@@ -37,6 +37,7 @@ export function drawDecorations(
   gutter: Gutter,
   links: readonly { from: number; to: number }[] = [],
   breaks: readonly BreakMark[] = [],
+  regexStyles: readonly { from: number; to: number; cls?: string }[] = [],
 ) {
   const ctx = canvas.getContext("2d")!;
   const theme = getComputedStyle(layer);
@@ -85,6 +86,30 @@ export function drawDecorations(
       ctx.strokeStyle = cssVar("--accent") || cssVar("--text");
       ctx.lineWidth = 1;
       ctx.setLineDash([1, 2]);
+      ctx.beginPath();
+      if (frame.vertical) {
+        ctx.moveTo(x + band + .5, segment.from.y - port.y);
+        ctx.lineTo(x + band + .5, segment.to.y - port.y);
+      } else {
+        ctx.moveTo(segment.from.x - port.x, y + band + .5);
+        ctx.lineTo(segment.to.x - port.x, y + band + .5);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    // the layer "regex-style" (docs/adr/0244): solid for boxed, dashed for excluded, muted for styled-only
+    for (const rs of regexStyles) {
+      const segment = layerSegments(visual.stops, rs.from, rs.to);
+      if (!segment) continue;
+      const band = typography.fontSize / 2 + 2;
+      ctx.save();
+      ctx.strokeStyle = rs.cls === "boxed"
+        ? (cssVar("--accent") || cssVar("--text"))
+        : rs.cls === "excluded"
+          ? (cssVar("--mod") || cssVar("--faint"))
+          : (cssVar("--faint") || cssVar("--text"));
+      ctx.lineWidth = rs.cls === "boxed" ? 1.5 : 1;
+      ctx.setLineDash(rs.cls === "excluded" ? [3, 2] : []);
       ctx.beginPath();
       if (frame.vertical) {
         ctx.moveTo(x + band + .5, segment.from.y - port.y);

@@ -38,6 +38,7 @@ const RIGHT_SIDEBAR: [RightSidebarPanelId, string, string][] = [
   ["links", "link", "リンク（このシートを指すリンク、このシートから出るリンク）"],
   ["library", "library-big", "このプロジェクトの共有ライブラリ"],
   ["style", "type", "スタイル（禁則、フレームの続き、試し組み）"],
+  ["regex", "workflow", "正規表現スタイル"],
 ];
 
 export type Shell = {
