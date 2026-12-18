@@ -568,6 +568,60 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
     Ok(result)
 }
 
+/// Resolves a searched `system` or `local` font ID via `ktav show` and imports its file
+/// into shared assets without accepting a path from the WebView (ADR 0306).
+pub(crate) fn copy_searched(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
+    if !(id.starts_with("system-") || id.starts_with("system:") || id.starts_with("local-")) {
+        return Err("システムフォントまたは手元のフォントではないため、この操作では追加できません。カタログから選ぶか、フォントファイルをドロップして取り込んでください".to_owned());
+    }
+    let entry = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
+    if entry.get("id").and_then(Value::as_str) != Some(id) {
+        return Err("ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
+    }
+    match entry["origin"].as_str() {
+        Some("system" | "local") => {}
+        Some("import") => {
+            return Err("このフォントはすでに共有アセットに取り込み済みです。「共有アセット」の一覧から使ってください".to_owned());
+        }
+        _ => {
+            return Err("システムフォントまたは手元のフォントではないため、この操作では追加できません。カタログから選ぶか、フォントファイルをドロップして取り込んでください".to_owned());
+        }
+    }
+    if entry["available"].as_bool() == Some(false) {
+        return Err("フォントのファイルを読めないため、共有アセットに追加できません。フォントファイルがあるかを確かめてから、もう一度操作してください".to_owned());
+    }
+    let raw_path = entry["path"]
+        .as_str()
+        .filter(|path| !path.is_empty())
+        .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+    let path = Path::new(raw_path);
+    if !path.is_absolute() || !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(format!(
+            "フォントファイル {} が見つからないか、通常のファイルではないため、共有アセットに追加できません。フォントファイルがあるかを確かめてから、もう一度操作してください",
+            path.display()
+        ));
+    }
+    let resolved = path.canonicalize().map_err(|err| {
+        with_cause(
+            &format!(
+                "フォントファイル {} を読めませんでした。ファイルがあるかを確かめてから、もう一度操作してください",
+                path.display()
+            ),
+            err,
+        )
+    })?;
+    let imported = import(shared, ktav, &resolved)?;
+    let font_path = imported
+        .as_array()
+        .and_then(|rows| rows.first())
+        .unwrap_or(&imported)
+        .get("path")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())
+        .ok_or("ktav の取り込み結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+    Ok(json!({ "font": font_path }))
+}
+
 #[derive(Clone, Serialize)]
 pub(crate) struct Specimen {
     path: String,
@@ -2242,5 +2296,159 @@ esac
         let save_err = save_font_memo(&sandbox, "font-a", "memo").unwrap_err();
         assert!(save_err.contains("メモ"), "{save_err}");
         assert_eq!(fs::read_to_string(&memos_path).unwrap(), "{broken");
+    }
+
+    #[test]
+    fn adr0306_i1_i2_copy_searched_resolves_system_and_local_via_show_and_imports() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("adr0306-copy-searched");
+        let shared = sandbox.join("shared");
+        fs::create_dir_all(&shared).unwrap();
+        let system_font = sandbox.join("SystemFont.ttc");
+        let local_font = sandbox.join("LocalFont.ttf");
+        fs::write(&system_font, b"sys").unwrap();
+        fs::write(&local_font, b"loc").unwrap();
+        let imported_sys = shared.join(".ktav/local/fonts/import-sys/font/SystemFont.ttc");
+        let imported_loc = shared.join(".ktav/local/fonts/import-loc/font/LocalFont.ttf");
+        let log = sandbox.join("calls.log");
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!(
+                r#"#!/bin/sh
+shift 3
+echo "$*" >> "{log}"
+case "$1" in
+show)
+  case "$3" in
+  system-abc) printf '{{"id":"system-abc","origin":"system","path":"{sys}","available":true}}\n' ;;
+  local-xyz:0) printf '{{"id":"local-xyz:0","origin":"local","path":"{loc}","available":true}}\n' ;;
+  *) exit 1 ;;
+  esac
+  ;;
+import)
+  case "$3" in
+  *SystemFont.ttc) printf '[{{"id":"import-sys:0","origin":"import","path":"{imp_sys}"}}]\n' ;;
+  *LocalFont.ttf) printf '[{{"id":"import-loc:0","origin":"import","path":"{imp_loc}"}}]\n' ;;
+  *) exit 1 ;;
+  esac
+  ;;
+*) exit 1 ;;
+esac
+"#,
+                log = log.display(),
+                sys = system_font.display(),
+                loc = local_font.display(),
+                imp_sys = imported_sys.display(),
+                imp_loc = imported_loc.display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let sys_res = copy_searched(&shared, &ktav, "system-abc").unwrap();
+        assert_eq!(sys_res["font"], json!(imported_sys.display().to_string()));
+        let loc_res = copy_searched(&shared, &ktav, "local-xyz:0").unwrap();
+        assert_eq!(loc_res["font"], json!(imported_loc.display().to_string()));
+
+        let calls = fs::read_to_string(&log).unwrap();
+        let lines: Vec<_> = calls.lines().collect();
+        assert_eq!(
+            lines,
+            vec![
+                "show -- system-abc".to_owned(),
+                format!(
+                    "import -- {}",
+                    system_font.canonicalize().unwrap().display()
+                ),
+                "show -- local-xyz:0".to_owned(),
+                format!("import -- {}", local_font.canonicalize().unwrap().display()),
+            ]
+        );
+    }
+
+    #[test]
+    fn adr0306_i2_copy_searched_rejects_invalid_id_origin_and_missing_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("adr0306-copy-searched-err");
+        let shared = sandbox.join("shared");
+        fs::create_dir_all(&shared).unwrap();
+        let valid_font = sandbox.join("Valid.ttf");
+        fs::write(&valid_font, b"valid").unwrap();
+        let log = sandbox.join("calls.log");
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!(
+                r#"#!/bin/sh
+shift 3
+echo "$*" >> "{log}"
+case "$1" in
+show) cat "{resp}" ;;
+import) printf '[]\n' ;;
+*) exit 1 ;;
+esac
+"#,
+                log = log.display(),
+                resp = sandbox.join("response.json").display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        for bad_id in ["", "catalog:abc", "import-abc:0", "../escape"] {
+            assert!(copy_searched(&shared, &ktav, bad_id).is_err(), "{bad_id}");
+        }
+        assert!(!log.exists(), "invalid IDs must not invoke ktav");
+
+        let write_resp = |v: Value| {
+            fs::write(sandbox.join("response.json"), v.to_string()).unwrap();
+        };
+
+        // Mismatched ID
+        write_resp(
+            json!({"id": "system-other", "origin": "system", "path": valid_font, "available": true}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+
+        // Disallowed origin
+        write_resp(
+            json!({"id": "system-1", "origin": "catalog", "path": valid_font, "available": true}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        write_resp(
+            json!({"id": "system-1", "origin": "import", "path": valid_font, "available": true}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+
+        // Unavailable font
+        write_resp(
+            json!({"id": "system-1", "origin": "system", "path": valid_font, "available": false}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+
+        // Missing or relative or directory path
+        write_resp(json!({"id": "system-1", "origin": "system", "available": true}));
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        write_resp(
+            json!({"id": "system-1", "origin": "system", "path": "relative/Font.ttf", "available": true}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        write_resp(
+            json!({"id": "system-1", "origin": "system", "path": sandbox.join("missing.ttf"), "available": true}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        write_resp(
+            json!({"id": "system-1", "origin": "system", "path": &sandbox, "available": true}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+
+        // Empty import output
+        write_resp(
+            json!({"id": "system-1", "origin": "system", "path": valid_font, "available": true}),
+        );
+        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
     }
 }

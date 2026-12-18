@@ -617,6 +617,20 @@ async fn library_ktav_copy(
 }
 
 #[tauri::command]
+async fn library_ktav_copy_searched(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav) = library_ktav_paths(&app)?;
+        ktav_library::copy_searched(&shared, &ktav, &id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn library_ktav_specimen(
     app: AppHandle,
     window: tauri::WebviewWindow,
@@ -3895,6 +3909,7 @@ pub fn run_app() {
             library_ktav_family_name,
             library_ktav_catalog_update,
             library_ktav_copy,
+            library_ktav_copy_searched,
             library_ktav_specimen,
             library_ktav_inspect,
             library_ktav_batch_inspect,

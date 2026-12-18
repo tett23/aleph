@@ -283,7 +283,13 @@ export function mountLibraryView(
       familyName: (id, ppem) => invoke<string | null>("library_ktav_family_name", {id, ppem}),
       update: () => writeKtav(() => invoke<string>("library_ktav_catalog_update")),
       add: (id) => writeKtav(async () => {
-        const result = await invoke<{font: string}>("library_ktav_copy", {id});
+        const result = await api.libraryKtavCopy(id);
+        options.onAssetsChanged?.();
+        await load();
+        return result;
+      }),
+      addSearched: (id) => writeKtav(async () => {
+        const result = await api.libraryKtavCopySearched(id);
         options.onAssetsChanged?.();
         await load();
         return result;

@@ -283,10 +283,21 @@ export function bindSampleInput(input: HTMLTextAreaElement, view: SampleView, ed
   });
 }
 
+export const canAddSearchedFont = (font: Pick<KtavFontEntry, "origin" | "available">): boolean =>
+  font.available !== false && (font.origin === "catalog" || font.origin === "system" || font.origin === "local");
+
+export function addSearchedFont(
+  font: Pick<KtavFontEntry, "id" | "origin">,
+  actions: { copy: (id: string) => Promise<{font: string}>; copySearched: (id: string) => Promise<{font: string}> },
+): Promise<{font: string}> {
+  return font.origin === "catalog" ? actions.copy(font.id) : actions.copySearched(font.id);
+}
+
 type CatalogActions = {
   search: ReturnType<typeof ktavSearch>;
   update: () => Promise<string>;
   add: (id: string) => Promise<{font: string}>;
+  addSearched?: (id: string) => Promise<{font: string}>;
   specimen: (id: string) => Promise<Specimen>;
   // The `ktav font inspect` face of a specimen file (ADR 0198).
   inspect: (path: string, face: number) => Promise<unknown>;
@@ -478,7 +489,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   // icons, without searching again; the drawn family name stays as it is.
   function markAcquired(id: string, event: "specimen" | "added") {
     for (const [index, font] of fonts.entries()) {
-      if (font.id !== id || font.origin !== "catalog") continue;
+      if (font.id !== id || (font.origin !== "catalog" && font.origin !== "system" && font.origin !== "local")) continue;
       font.acquired = acquiredAfter(font.acquired, event);
       const name = rows.querySelector<HTMLElement>(`[data-ktav-font="${index}"] .ktav-family`);
       if (!name) continue;
@@ -548,12 +559,13 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   // name and the face and edition below them.
   function detailMarkup(font: KtavFontEntry, frame: SpecimenState) {
     const catalogFont = font.origin === "catalog";
+    const canAdd = canAddSearchedFont(font);
     const specimenFont = catalogFont || font.origin === "import";
     const canInspectGlyphs = glyphs && font.available !== false;
     return `<header class="ktav-detail-head">
         <h3>${esc(font.family)}</h3>
-        ${catalogFont || canInspectGlyphs || (installed?.id === font.id && actions.reveal) ? `<div class="ktav-detail-actions">
-          ${catalogFont ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
+        ${canAdd || canInspectGlyphs || (installed?.id === font.id && actions.reveal) ? `<div class="ktav-detail-actions">
+          ${canAdd ? '<button type="button" class="ktav-primary" data-ktav-add>共有アセットに追加</button>' : ""}
           ${canInspectGlyphs ? '<button type="button" data-ktav-glyphs>字形</button>' : ""}
           ${installed?.id === font.id && actions.reveal ? '<button type="button" data-ktav-reveal>Finder で表示</button>' : ""}
         </div>` : ""}
@@ -740,18 +752,28 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
           status.textContent = `カタログ ${version} を取得しました。`;
         }
       }, "カタログを取得しています…");
-    } else if (button.hasAttribute("data-ktav-add") && selected?.origin === "catalog") {
-      const {id, family} = selected;
+    } else if (button.hasAttribute("data-ktav-add") && selected && canAddSearchedFont(selected)) {
+      if (selected.acquired?.includes("added")) {
+        status.textContent = `${selected.family} はすでに共有アセットに追加されています。「共有アセット」の一覧から使ってください。`;
+        return;
+      }
+      const {id, family, origin} = selected;
+      const target = selected;
       void run(async request => {
-        const result = await actions.add(id);
+        const result = await addSearchedFont(target, {
+          copy: actions.add,
+          copySearched: actions.addSearched ?? actions.add,
+        });
         if (!active) return;
         installed = {id, path: result.font};
         markAcquired(id, "added");
         // The added row shows no download button, so it reads its specimen (ADR 0220).
-        if (selected?.id === id && specimen.state().kind === "idle") void specimen.load(id);
+        if (origin === "catalog" && selected?.id === id && specimen.state().kind === "idle") void specimen.load(id);
         else if (selected?.id === id) renderDetail();
         if (request === lookupSequence) {
-          status.textContent = `${family} をライセンス文書と一緒に共有アセットへ追加しました。`;
+          status.textContent = origin === "catalog"
+            ? `${family} をライセンス文書と一緒に共有アセットへ追加しました。`
+            : `${family} を共有アセットへ追加しました。`;
         }
       }, "フォントを追加しています…");
     } else if (button.hasAttribute("data-ktav-types-reset")) {
