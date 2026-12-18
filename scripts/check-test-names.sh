@@ -26,7 +26,7 @@ trap 'rm -f "$out"' EXIT
 
 cd "$root" || exit 2
 
-prune='-name node_modules -o -name target -o -name dist -o -name .git'
+prune='-name node_modules -o -name target -o -name dist -o -name .git -o -name .worktrees -o -name .claude'
 
 # The string literals that name an ADR, as FILE<TAB>LINE<TAB>LITERAL.
 # A small tokenizer: it skips // and /* */ comments, and follows strings,
