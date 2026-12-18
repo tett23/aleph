@@ -531,11 +531,11 @@ const captureCenterAnchor = (body: HTMLElement, project: string, composeMode: Co
 
 const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
   const overlay = document.createElement("div");
-  overlay.className = "modal-bg";
-  overlay.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-label="ゲラ PDF">
-    <h3>ゲラ PDF を書き出す</h3>
+  overlay.className = "dim";
+  overlay.innerHTML = `<div class="dialog small" role="dialog" aria-modal="true" aria-label="ゲラ PDF">
+    <div class="mtitle">ゲラ PDF を書き出す</div>
     <label class="galley-redlines-opt"><input type="checkbox" data-galley-show-redlines> 欄外赤字を含める</label>
-    <div class="row"><span class="sp"></span><button type="button" class="btn" data-act="cancel">キャンセル</button><button type="button" class="btn pri" data-act="export">書き出す</button></div>
+    <div class="mbuttons"><button type="button" class="btn" data-act="cancel">キャンセル</button><button type="button" class="btn pri" data-act="export">書き出す</button></div>
   </div>`;
   const close = () => overlay.remove();
   overlay.onclick = async (e) => {
