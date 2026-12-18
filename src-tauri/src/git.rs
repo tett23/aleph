@@ -119,6 +119,9 @@ pub enum Operation {
         path: String,
         from: Option<String>,
     },
+    RedlineHistory {
+        path: String,
+    },
     Initialize,
     Identity,
     SaveIdentity {
@@ -160,9 +163,51 @@ pub enum Response {
     Head(HeadText),
     History(Vec<HistoryEntry>),
     Diff(DiffResult),
+    RedlineHistory(RedlineHistoryResult),
     Identity(Option<Box<identity::Identity>>),
     Commit(CommitOutcome),
     Done,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RedlineHistoryResult {
+    status: &'static str,
+    branch: Option<String>,
+    commit_id: Option<String>,
+    author: Option<String>,
+    author_date: Option<String>,
+    commit_date: Option<String>,
+    diff: Option<DiffResult>,
+    blame: Option<String>,
+}
+
+impl RedlineHistoryResult {
+    fn no_history() -> Self {
+        Self {
+            status: "no_history",
+            branch: None,
+            commit_id: None,
+            author: None,
+            author_date: None,
+            commit_date: None,
+            diff: None,
+            blame: None,
+        }
+    }
+
+    fn uncommitted(branch: Option<String>) -> Self {
+        Self {
+            status: "uncommitted",
+            branch,
+            commit_id: None,
+            author: None,
+            author_date: None,
+            commit_date: None,
+            diff: None,
+            blame: None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -258,6 +303,9 @@ pub fn operate_with_reach(
         return match operation {
             Operation::Repository => Ok(Response::Repository(None)),
             Operation::Head { .. } => Ok(Response::Head(HeadText::NotRepository)),
+            Operation::RedlineHistory { .. } => {
+                Ok(Response::RedlineHistory(RedlineHistoryResult::no_history()))
+            }
             Operation::Identity => Ok(Response::Identity(None)),
             Operation::Initialize => Ok(Response::Repository(Some(repository_info(&initialize(
                 &workspace,
@@ -291,6 +339,10 @@ pub fn operate_with_reach(
             &repo,
             Some(&path(&file)?),
             from.as_deref().map(path).transpose()?.as_deref(),
+        )?)),
+        Operation::RedlineHistory { path: file } => Ok(Response::RedlineHistory(redline_history(
+            &repo,
+            &path(&file)?,
         )?)),
         Operation::Identity => Ok(Response::Identity(Some(Box::new(identity::local(&repo)?)))),
         Operation::SaveIdentity {
@@ -877,6 +929,87 @@ fn commit(
             summary: message.lines().next().unwrap_or_default().into(),
         }),
         skipped,
+    })
+}
+
+fn format_git_time(time: git2::Time) -> String {
+    let secs = time.seconds();
+    let offset_mins = time.offset_minutes();
+    let sign = if offset_mins >= 0 { '+' } else { '-' };
+    let abs_mins = offset_mins.abs();
+    format!("{secs} ({sign}{:02}:{:02})", abs_mins / 60, abs_mins % 60)
+}
+
+pub(crate) fn redline_history(repo: &Repository, rel_path: &Path) -> Result<RedlineHistoryResult> {
+    let info = repository_info(repo)?;
+    let branch = info.branch;
+    let Ok(head) = repo.head() else {
+        return Ok(RedlineHistoryResult::uncommitted(branch));
+    };
+    let head_commit = head.peel_to_commit()?;
+    let head_tree = head_commit.tree()?;
+    if head_tree.get_path(rel_path).is_err() {
+        return Ok(RedlineHistoryResult::uncommitted(branch));
+    }
+
+    let mut walk = repo.revwalk()?;
+    walk.push(head_commit.id())?;
+    let mut latest = head_commit.clone();
+    for oid in walk.flatten() {
+        let Ok(commit) = repo.find_commit(oid) else {
+            continue;
+        };
+        let Ok(tree) = commit.tree() else {
+            continue;
+        };
+        let in_commit = tree.get_path(rel_path).map(|e| e.id()).ok();
+        let in_parent = commit
+            .parent(0)
+            .ok()
+            .and_then(|p| p.tree().ok())
+            .and_then(|t| t.get_path(rel_path).map(|e| e.id()).ok());
+        if in_commit != in_parent {
+            latest = commit;
+            break;
+        }
+    }
+
+    let author_sig = latest.author();
+    let committer_sig = latest.committer();
+    let author = Some(format!(
+        "{} <{}>",
+        author_sig.name().unwrap_or(""),
+        author_sig.email().unwrap_or("")
+    ));
+    let author_date = Some(format_git_time(author_sig.when()));
+    let commit_date = Some(format_git_time(committer_sig.when()));
+    let commit_id = Some(latest.id().to_string());
+    let file_diff = diff(repo, Some(rel_path), None).ok();
+    let blame = repo.blame_file(rel_path, None).ok().map(|b| {
+        b.iter()
+            .map(|hunk| {
+                let sig = hunk.final_signature();
+                format!(
+                    "L{}-L{}: {} ({})",
+                    hunk.final_start_line(),
+                    hunk.final_start_line() + hunk.lines_in_hunk().saturating_sub(1),
+                    sig.as_ref().and_then(|s| s.name().ok()).unwrap_or(""),
+                    &hunk.final_commit_id().to_string()[..7]
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+
+    Ok(RedlineHistoryResult {
+        status: "ok",
+        branch,
+        commit_id,
+        author,
+        author_date,
+        commit_date,
+        diff: file_diff,
+        blame,
     })
 }
 

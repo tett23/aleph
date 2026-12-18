@@ -197,7 +197,7 @@ export type RedlineTicketInput = {
   intent: string;
   status: "open" | "accepted" | "rejected";
   assignee?: string | null;
-  suggestion_text?: string;
+  suggestion_text?: string | null;
   thread?: readonly unknown[];
 };
 

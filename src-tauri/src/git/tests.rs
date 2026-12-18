@@ -854,3 +854,34 @@ fn adr0204_i6_agreeing_writes_the_same_values_and_returns_them() {
     );
     assert_eq!(config.get_string("core.editor").unwrap(), "keep-me");
 }
+
+#[test]
+fn adr0246_a2_git_redline_history_distinguishes_uncommitted_and_committed_files() {
+    let dir = testdir::fresh("libgit-redline-history")
+        .canonicalize()
+        .unwrap();
+    assert!(discover(&dir).unwrap().is_none());
+
+    let repo = initialize(&dir).unwrap();
+    std::fs::write(dir.join("ch01.gm"), "本文\n").unwrap();
+    let uncommitted = redline_history(&repo, Path::new("ch01.gm")).unwrap();
+    assert_eq!(uncommitted.status, "uncommitted");
+
+    let mut identity = git2::Config::open(&repo.path().join("test-identity")).unwrap();
+    identity.set_str("user.name", "GitAuthor").unwrap();
+    identity.set_str("user.email", "git@example.test").unwrap();
+    commit(&repo, &dir, &identity, "Initial", false).unwrap();
+
+    let committed = redline_history(&repo, Path::new("ch01.gm")).unwrap();
+    assert_eq!(committed.status, "ok");
+    assert!(committed.commit_id.is_some());
+    assert_eq!(
+        committed.author.as_deref(),
+        Some("GitAuthor <git@example.test>")
+    );
+    assert!(committed
+        .blame
+        .as_deref()
+        .unwrap_or("")
+        .contains("GitAuthor"));
+}

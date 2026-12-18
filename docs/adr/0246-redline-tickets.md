@@ -1,6 +1,6 @@
 # ADR 0246: 原稿の範囲に赤字を結び付けて担当者と章節で集計する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

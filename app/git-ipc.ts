@@ -29,12 +29,24 @@ export type GitIdentity = {
 };
 type IdentityInput = { target: string; name: string; email: string };
 type NoInput = Record<string, never>;
+export type GitRedlineHistory = {
+  status: "ok" | "uncommitted" | "no_history";
+  branch: string | null;
+  commitId: string | null;
+  author: string | null;
+  authorDate: string | null;
+  commitDate: string | null;
+  diff: GitDiff | null;
+  blame: string | null;
+};
+
 type Operations = {
   repository: [NoInput, GitRepository | null];
   status: [NoInput, GitStatus[]];
   head: [{ path: string }, GitHead];
   history: [NoInput, GitCommit[]];
   diff: [{ path: string; from?: string }, GitDiff];
+  redlineHistory: [{ path: string }, GitRedlineHistory];
   initialize: [NoInput, GitRepository];
   identity: [NoInput, GitIdentity | null];
   saveIdentity: [IdentityInput, GitIdentity];
