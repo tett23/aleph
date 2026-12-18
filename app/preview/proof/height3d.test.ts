@@ -7,7 +7,7 @@ import {
   heightGridVertices,
 } from "./height3d.ts";
 
-test("ADR 0259: 3D 高さプレビュー — requires HeightMap and maxUm, maps 0/32768/65535 to 0..maxUm, and keeps default exaggeration 1", () => {
+test("ADR 0259 I1: 3D 高さプレビュー — requires HeightMap and maxUm, maps 0/32768/65535 to 0..maxUm, and keeps default exaggeration 1", () => {
   assert.equal(DEFAULT_EXAGGERATION, 1);
   assert.match(HEIGHT_3D_DISCLAIMER, /加工の概算/);
 
