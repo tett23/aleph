@@ -1,6 +1,6 @@
 # ADR 0307: 下部パネルの Emet REPL にシンタックスハイライトを適用する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

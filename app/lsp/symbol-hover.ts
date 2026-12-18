@@ -2,6 +2,7 @@
 // the server's places the hover lists, the excerpt of the first one, whether a ⌘-press is on a
 // name, and what a move does with the places found. Pure, so that it is tested with node --test.
 import type { DefinitionExcerpt, HighlightSpan, HoverDefinition } from "../editor/types.ts";
+import { esc } from "../esc.ts";
 import { rel } from "../path.ts";
 import { createHighlighter, languageOf, type Token } from "../ed/lang.ts";
 import { textOf } from "../ed/text.ts";
@@ -41,6 +42,10 @@ const lineSpans = (lineText: string, tokens: readonly Token[]): HighlightSpan[] 
   if (cursor < lineText.length) spans.push({ text: lineText.slice(cursor) });
   return spans.length ? spans : [{ text: lineText }];
 };
+
+/** Renders a line's highlight spans as HTML, escaping all text and class names. */
+export const renderSpans = (spans: readonly HighlightSpan[]): string =>
+  spans.map((span) => (span.className ? `<span class="${esc(span.className)}">${esc(span.text)}</span>` : esc(span.text))).join("");
 
 /**
  * Highlights lines from `fromLine` (0-based) for `lineCount` lines using the lexical

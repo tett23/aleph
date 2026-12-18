@@ -1,10 +1,8 @@
 // The body of a text's hover in the Canvas editor (docs/adr/0277): the LSP's text above, and the
 // definitions below, the first with its excerpt. Apart from the view so that it is tested with node --test.
 import { esc } from "../../esc.ts";
-import type { HighlightSpan, HoverDefinition, SymbolHover } from "../types.ts";
-
-const renderSpans = (spans: readonly HighlightSpan[]): string =>
-  spans.map((span) => (span.className ? `<span class="${esc(span.className)}">${esc(span.text)}</span>` : esc(span.text))).join("");
+import { renderSpans } from "../../lsp/symbol-hover.ts";
+import type { HoverDefinition, SymbolHover } from "../types.ts";
 
 /** The HTML of a hover: a text, or a text and the rows of the definitions, each a button with its index. */
 export const hoverHtml = (found: string | SymbolHover): string => {

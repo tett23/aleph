@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createEmetReplController,
+  formatHistoryEntry,
+  formatInputLines,
+  highlightEmetHtml,
   isComposingKeyEvent,
   shouldNavigateHistory,
+  syncReplOverlay,
+  syncReplScroll,
   type EmetReplBridge,
   type EmetReplRequest,
   type EmetReplResponse,
@@ -186,4 +191,69 @@ test("ADR 0068 I2: unavailable startup blocks input and allows retry", async () 
   await ctrl.start();
   assert.equal(ctrl.state().status, "ready");
   assert.equal(ctrl.state().unavailableReason, null);
+});
+
+const stripTagsAndUnescape = (html: string): string =>
+  html
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+
+test("ADR 0307 I1: highlightEmetHtml highlights Emet tokens and escapes HTML without altering text", () => {
+  const sig = "f :: Int -> Int";
+  const sigHtml = highlightEmetHtml(sig);
+  assert.match(sigHtml, /class="t-/);
+  assert.equal(stripTagsAndUnescape(sigHtml), sig);
+
+  const xss = "\"<script>alert(1)</script>\" & x";
+  const xssHtml = highlightEmetHtml(xss);
+  assert.equal(xssHtml.includes("<script>"), false);
+  assert.match(xssHtml, /&lt;script&gt;/);
+  assert.match(xssHtml, /class="t-string"/);
+  assert.equal(stripTagsAndUnescape(xssHtml), xss);
+
+  const valueHtml = formatHistoryEntry({
+    input: "1 + 2",
+    result: { kind: "Value", text: "3" },
+  });
+  assert.match(valueHtml, /class="er-val"/);
+  assert.match(valueHtml, /=&gt; <span class="t-number">3<\/span>/);
+
+  const diagHtml = formatHistoryEntry({
+    input: "bad <x>",
+    result: { kind: "Diagnostic", text: "E01100: <bad>" },
+  });
+  assert.match(diagHtml, /class="er-diag">E01100: &lt;bad&gt;<\/div>/);
+  assert.equal(diagHtml.includes('class="er-diag"><span'), false);
+});
+
+test("ADR 0307 I2: overlay syncs backdrop content and scroll without disturbing IME or caret", () => {
+  const backdrop = { innerHTML: "", scrollTop: 0, scrollLeft: 0 };
+  const input = { value: "let x = 42\n", scrollTop: 18, scrollLeft: 6 };
+  syncReplOverlay(input, backdrop);
+  assert.match(backdrop.innerHTML, /class="t-keyword"/);
+  assert.match(backdrop.innerHTML, /class="t-number"/);
+  assert.equal(backdrop.innerHTML.endsWith("\n "), true);
+  assert.equal(backdrop.scrollTop, 18);
+  assert.equal(backdrop.scrollLeft, 6);
+
+  input.scrollTop = 42;
+  input.scrollLeft = 12;
+  syncReplScroll(input, backdrop);
+  assert.equal(backdrop.scrollTop, 42);
+  assert.equal(backdrop.scrollLeft, 12);
+
+  // IME composition guard remains intact
+  assert.equal(isComposingKeyEvent({ isComposing: true, keyCode: 13 }, false), true);
+  assert.equal(isComposingKeyEvent({ isComposing: false, keyCode: 229 }, false), true);
+});
+
+test("ADR 0307 A1: multiline Emet input renders highlighted lines with REPL gutters", () => {
+  const html = formatInputLines("double :: Int -> Int\ndouble x = x * 2");
+  assert.match(html, /class="er-gutter">emet&gt;<\/span>/);
+  assert.match(html, /class="er-gutter">\.\.\.\.&gt;<\/span>/);
+  assert.match(html, /class="t-number">2<\/span>/);
 });
