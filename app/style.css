@@ -28,7 +28,7 @@
   --expr: #3d8a8a;
   --ui: -apple-system, "Hiragino Sans", "Helvetica Neue", sans-serif;
   --body: "Hiragino Mincho ProN", "Yu Mincho", serif;
-  --mono: "SF Mono", Menlo, "Hiragino Sans", monospace;
+  --mono: "Aleph IBM Plex Mono", "SF Mono", Menlo, "Hiragino Sans", monospace;
   --code-block-font: "Aleph IBM Plex Mono", Menlo, "Hiragino Kaku Gothic ProN", "Hiragino Sans", monospace;
   --code-block-fallback: Menlo, "Hiragino Kaku Gothic ProN", "Hiragino Sans", monospace;
   --code-block-weight: 400;
