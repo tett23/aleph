@@ -11,7 +11,16 @@ fi
 
 node_out=$(mktemp "${TMPDIR:-/tmp}/count-test-skips-node.XXXXXX")
 cargo_out=$(mktemp "${TMPDIR:-/tmp}/count-test-skips-cargo.XXXXXX")
-trap 'rm -f "$node_out" "$cargo_out"' EXIT
+shem_dir=""
+trap 'rm -f "$node_out" "$cargo_out"; [ -n "$shem_dir" ] && rm -rf "$shem_dir"' EXIT
+
+if [ -z "${ALEPH_TEST_SHEM_WASM:-}" ] && [ ! -f src-tauri/resources/shem.wasm ] && [ -f tools.versions ]; then
+  shem_dir=$(mktemp -d "${TMPDIR:-/tmp}/count-test-skips-shem.XXXXXX")
+  grep '^shem ' tools.versions > "$shem_dir/versions"
+  sh scripts/bundle-tools.sh "$shem_dir/versions" "$shem_dir/resources" >&2
+  ALEPH_TEST_SHEM_WASM="$shem_dir/resources/shem.wasm"
+  export ALEPH_TEST_SHEM_WASM
+fi
 
 search_dirs=""
 for dir in app bench scripts; do

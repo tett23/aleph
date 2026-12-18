@@ -126,6 +126,15 @@ released() { # name tag pattern [sha256]
   if [ "$name" = sofel ]; then bin="$top/bin/sofel"; fi
   [ -x "$bin" ] || fail "no $name in $archive"
   cp "$bin" "$stage/$name"
+  if [ "$name" = shem ]; then
+    want_wasm=$(awk '$2 == "shem.wasm" || $2 == "*shem.wasm" { print $1 }' "$dir/$checksum")
+    if [ -n "$want_wasm" ]; then
+      fetch "$url/shem.wasm" "$dir/shem.wasm"
+      got_wasm=$(sha256 "$dir/shem.wasm")
+      [ "$want_wasm" = "$got_wasm" ] || fail "shem.wasm does not match $checksum"
+      cp "$dir/shem.wasm" "$stage/shem.wasm"
+    fi
+  fi
   mkdir -p "$stage/licenses/$name"
   cp "$top/LICENSE" "$stage/licenses/$name/LICENSE"
   if [ "$name" = sofel ]; then cp "$top/THIRD_PARTY_NOTICES.md" "$stage/licenses/$name/THIRD_PARTY_NOTICES.md"; fi

@@ -166,6 +166,10 @@ jobs:
         working-directory: ${{ steps.app.outputs.dir }}
         # Node strips the types of .ts files itself; no test runner is added
         run: |
+          shem_dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/shem-wasm.XXXXXX")
+          grep '^shem ' tools.versions > "$shem_dir/versions"
+          sh scripts/bundle-tools.sh "$shem_dir/versions" "$shem_dir/resources"
+          export ALEPH_TEST_SHEM_WASM="$shem_dir/resources/shem.wasm"
           files=$(find . -name '*.test.ts' -not -path './node_modules/*' | sort)
           if [ -z "$files" ]; then echo "no tests yet"; exit 0; fi
           node --test $files
@@ -326,6 +330,22 @@ jobs:
           npx vite build
       - name: Tests of the TypeScript side
         run: |
+          $shemRow = (Get-Content tools.versions | Where-Object { $_ -match '^shem\s+' } | Select-Object -First 1) -split '\s+'
+          $tag = $shemRow[1]
+          $shemDir = Join-Path $env:RUNNER_TEMP "shem-wasm"
+          New-Item -ItemType Directory -Force -Path $shemDir | Out-Null
+          $wasmPath = Join-Path $shemDir "shem.wasm"
+          $sumsPath = Join-Path $shemDir "SHA256SUMS"
+          $baseUrl = "https://github.com/tett23/shem/releases/download/$tag"
+          Invoke-WebRequest -Uri "$baseUrl/shem.wasm" -OutFile $wasmPath
+          Invoke-WebRequest -Uri "$baseUrl/SHA256SUMS" -OutFile $sumsPath
+          $expected = (Get-Content $sumsPath | ForEach-Object { $_ -split '\s+' } | Where-Object { $_ }) # parse below
+          $expectedHash = ((Get-Content $sumsPath | Where-Object { $_ -match '\s+\*?shem\.wasm$' } | Select-Object -First 1) -split '\s+')[0].ToLowerInvariant()
+          $actualHash = (Get-FileHash -Path $wasmPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $expectedHash -or $expectedHash -ne $actualHash) {
+            throw "shem.wasm SHA-256 mismatch: expected=$expectedHash actual=$actualHash"
+          }
+          $env:ALEPH_TEST_SHEM_WASM = $wasmPath
           $files = Get-ChildItem -Recurse -Filter '*.test.ts' |
             Where-Object { $_.FullName -notmatch '[\\/]node_modules[\\/]' } |
             Sort-Object FullName |
