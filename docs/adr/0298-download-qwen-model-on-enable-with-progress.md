@@ -1,6 +1,6 @@
 # ADR 0298: Qwen モデルを同梱せず、アシスタント有効化時に進捗表示付きでダウンロードする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
