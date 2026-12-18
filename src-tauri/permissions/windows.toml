@@ -157,6 +157,7 @@ permissions = [
   "allow-set-binary",
   "allow-assistant-models",
   "allow-assistant-download-model",
+  "allow-assistant-cancel-model-download",
   "allow-assistant-delete-model",
   "allow-assistant-choose-model",
   "allow-assistant-local-context",

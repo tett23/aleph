@@ -1597,12 +1597,19 @@ fn write_bytes(app: AppHandle, request: tauri::ipc::Request<'_>) -> R<()> {
     fsops::write_bytes(Path::new(&path), bytes).map_err(fsops::write_failed(&path))
 }
 
-#[tauri::command]
-fn list_dir(app: AppHandle, path: String) -> Vec<String> {
-    match may(&app, &path, RD) {
-        Ok(()) => fsops::list_dir(Path::new(&path)),
-        Err(_) => vec![],
+fn list_dir_now(allowed: bool, path: &Path) -> Vec<String> {
+    if allowed {
+        fsops::list_dir(path)
+    } else {
+        vec![]
     }
+}
+
+#[tauri::command]
+async fn list_dir(app: AppHandle, path: String) -> Vec<String> {
+    blocking(move || Ok(list_dir_now(may(&app, &path, RD).is_ok(), Path::new(&path))))
+        .await
+        .unwrap_or_default()
 }
 
 /// A fresh directory in the app's cache, for rendered pages and the like.
@@ -3790,4 +3797,41 @@ pub fn run_app() {
                 app.state::<llama::Local>().stop();
             }
         });
+}
+
+#[cfg(test)]
+mod adr0299_tests {
+    use super::*;
+
+    #[test]
+    fn adr0299_i1_list_dir_now_respects_permission_and_returns_empty_on_error() {
+        let dir = std::env::temp_dir().join(format!(
+            "aleph-adr0299-i1-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("b.txt"), "b").unwrap();
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+
+        let entries = list_dir_now(true, &dir);
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0].ends_with("/a.txt"));
+        assert!(entries[1].ends_with("/b.txt"));
+        assert!(list_dir_now(false, &dir).is_empty());
+        assert!(list_dir_now(true, &dir.join("missing")).is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn adr0299_i2_list_dir_runs_off_calling_thread() {
+        let caller = std::thread::current().id();
+        let worker =
+            tauri::async_runtime::block_on(blocking(move || Ok(std::thread::current().id())))
+                .unwrap();
+        assert_ne!(caller, worker);
+    }
 }

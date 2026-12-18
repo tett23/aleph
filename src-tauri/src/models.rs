@@ -91,6 +91,7 @@ pub fn unknown(id: &str) -> String {
 }
 
 /// The reason given for a model that is not one to download.
+#[cfg(test)]
 pub fn not_downloadable(id: &str) -> String {
     format!("ダウンロードできるモデルではありません：{id}")
 }
@@ -448,6 +449,7 @@ pub fn download_with_progress(
 
 /// Downloads a model with `curl` from `url` into `dir`, checked against its
 /// SHA-256; nothing is left in `dir` when the download or the check fails (I7).
+#[cfg(test)]
 pub fn download(curl: &Path, url: &str, dir: &Path, m: &Model) -> Result<PathBuf, String> {
     let cancel = AtomicBool::new(false);
     download_with_progress(curl, url, dir, m, &cancel, |_| {})?.ok_or_else(|| {
