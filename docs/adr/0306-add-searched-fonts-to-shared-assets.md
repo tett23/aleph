@@ -1,6 +1,6 @@
 # ADR 0306: ライブラリのフォント検索結果からシステム・ローカルフォントも共有アセットへ追加できるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
