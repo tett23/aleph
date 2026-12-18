@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CANCELLED, MANY_LINES, MANY_RANGES, NO_WORD, dictionaryEntries, handOverMessage, handedOver, lookupWord, panelModel, runProvider,
+  CANCELLED, MANY_LINES, MANY_RANGES, NO_WORD, createExternalConfirm, dictionaryEntries, handOverMessage, handedOver, lookupWord, panelModel, runProvider,
   type Calls, type Dictionary, type Lookup, type Panel, type Provider,
 } from "./dictionary.ts";
 import { contextSelection, isContextMenuKey } from "./ui/context-menu-model.ts";
@@ -136,6 +136,26 @@ test("ADR 0256 I3: every sense is shown in the order the index gives, with its s
     ["名詞", "イヌ属の動物", "イヌ、ドッグ"], ["名詞", "秘密諜報部員", "スパイ"], ["動詞", "（語義なし）", ""],
   ]);
   assert.equal(panel.source, "出典: 日本語ワードネット（wordnet-ja 1.1、https://example.invalid/ja）");
+});
+
+test("ADR 0256 I2: external dictionary consent is remembered per provider after approval", async () => {
+  const saved = new Map<string, string>();
+  const store = {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => { saved.set(key, value); },
+  };
+  let answer = false;
+  let prompts = 0;
+  const confirm = createExternalConfirm(async () => { prompts += 1; return answer; }, store);
+  assert.equal(await confirm("system", "notice"), false);
+  assert.equal(prompts, 1);
+  answer = true;
+  assert.equal(await confirm("system", "notice"), true);
+  assert.equal(prompts, 2);
+  assert.equal(await confirm("system", "notice"), true);
+  assert.equal(prompts, 2);
+  assert.equal(await confirm("monokakido", "notice"), true);
+  assert.equal(prompts, 3);
 });
 
 // ADR 0256: without a language the person picks one, and an unsupported one is named
