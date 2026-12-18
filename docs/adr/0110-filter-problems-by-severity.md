@@ -1,6 +1,6 @@
 # ADR 0110: 下部パネルの問題を重大度の数で絞りこむ
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

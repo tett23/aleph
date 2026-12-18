@@ -1,6 +1,6 @@
 # ADR 0103: ツリーでドラッグする項目をポインターに追従表示する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

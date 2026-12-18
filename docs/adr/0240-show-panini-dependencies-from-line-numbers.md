@@ -1,6 +1,6 @@
 # ADR 0240: 行番号から panini の係り受けを表示する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

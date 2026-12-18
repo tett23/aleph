@@ -1,6 +1,6 @@
 # ADR 0303: ボタンで解決できる問題の通知をトースト消失後も診断パネルに残して実行可能にする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
