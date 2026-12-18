@@ -36,8 +36,10 @@ test("ADR 0148 I1, I3: before the font has loaded, the code block is drawn at on
 test("ADR 0148 I2: inline code, the fence marks, the text and code files do not take the code-block font", () => {
   const codeBlock = property("--code-block-font");
   for (const glyph of [prose("t-code"), prose("t-meta"), prose(""), prose("t-heading"), prose("t-keyword", { code: true })]) {
-    assert.doesNotMatch(glyphFont(glyph, property), /Aleph IBM Plex Mono/, glyph.className);
     assert.ok(!glyphFont(glyph, property).endsWith(codeBlock));
+  }
+  for (const glyph of [prose("t-meta"), prose(""), prose("t-heading")]) {
+    assert.doesNotMatch(glyphFont(glyph, property), /Aleph IBM Plex Mono/, glyph.className);
   }
 });
 

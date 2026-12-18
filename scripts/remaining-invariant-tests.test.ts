@@ -76,7 +76,7 @@ const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
 /** The files whose tests and checks CI runs: node --test files, Rust sources, the fixture pages, and the
  * sh tests named in ci.yml. */
 const runInCi = (path: string) => {
-  const rel = relative(root, path);
+  const rel = relative(root, path).replaceAll("\\", "/");
   if (/\.test\.ts$/.test(rel) || /\.rs$/.test(rel)) return true;
   if (/^app\/(?:ed\/)?fixtures\/[^/]+\.(?:ts|mjs)$/.test(rel)) return true;
   if (/^scripts\/[^/]+\.sh$/.test(rel)) return ci.includes(rel);
