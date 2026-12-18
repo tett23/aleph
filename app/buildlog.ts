@@ -1,9 +1,17 @@
 import type { Out } from "./api.ts";
 import { esc } from "./esc.ts";
+import type { PublicationFormat } from "./preview/publication.ts";
+
+export type BuildOutputFile = {
+  path: string;
+  format: PublicationFormat;
+  label: string;
+};
 
 type BuildLog = {
   args: string[];
   result: { state: "running" } | { state: "finished"; out: Out } | { state: "failed"; reason: string };
+  outputs?: BuildOutputFile[];
 };
 
 export const createBuildLogs = () => {
@@ -22,6 +30,10 @@ export const createBuildLogs = () => {
         return { code: -1, stdout: "", stderr: reason };
       }
     },
+    setOutputs: (project: string, outputs: BuildOutputFile[]) => {
+      const cur = latest.get(project);
+      if (cur) cur.outputs = outputs;
+    },
   };
 };
 
@@ -30,9 +42,14 @@ export const revealBuildAction = (project: string, reveal: (path: string) => voi
   run: () => reveal(`${project}/build`),
 });
 
-export const renderBuildLog = ({ args, result }: BuildLog) => {
+export const renderBuildLog = ({ args, result, outputs }: BuildLog) => {
   const command = `<dt>実行コマンド</dt><dd>golem ${esc(args.join(" "))}</dd>`;
   const status = result.state === "running" ? "実行中" : result.state === "failed" ? `起動失敗　${esc(result.reason)}` : `終了コード ${result.out.code}`;
   const output = result.state === "finished" ? `<dt>標準出力</dt><dd>${esc(result.out.stdout)}</dd><dt>標準エラー出力</dt><dd>${esc(result.out.stderr)}</dd>` : "";
-  return `<dl class="buildlog">${command}<dt>状態</dt><dd>${status}</dd>${output}</dl>`;
+  const files = outputs && outputs.length > 0
+    ? `<dt>生成ファイル</dt><dd><ul class="build-outputs">${outputs.map((f) =>
+      `<li><span>${esc(f.label)}</span> <button type="button" class="btn small" data-open-output-preview="${esc(f.path)}" data-output-format="${esc(f.format)}">プレビューで開く</button></li>`
+    ).join("")}</ul></dd>`
+    : "";
+  return `<dl class="buildlog">${command}<dt>状態</dt><dd>${status}</dd>${files}${output}</dl>`;
 };

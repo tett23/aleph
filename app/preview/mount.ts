@@ -32,6 +32,12 @@ import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
 import { withBuildDir } from "../buildlock.ts";
 import { showProof } from "./proof/view.ts";
 import {
+  drawPublicationOutput,
+  getPublicationSession,
+  markPublicationDirtyOnSave,
+  onOpenFixedBuild,
+} from "./publication-view.ts";
+import {
   layoutBookPages,
   loadZoom,
   onWheelZoom,
@@ -401,14 +407,32 @@ const headLeft = (s: State, ctx: Ctx, doc: Doc | null) => {
   const others = open.length > 1 ? ` <small>ほか ${open.length - 1} 章</small>` : "";
   const name = `<span class="pname">${esc(ctx.titles.get(doc.path) ?? stem(doc.path))}</span>${others}`;
   const modes = previewsFor(doc.kind);
-  const seg = modes.length > 1 ? `<span class="seg">${modes.map((m) => `<span data-preview-mode="${m}" class="${s.previewMode === m ? "on" : ""}">${previewLabel(doc.kind, m)}</span>`).join("")}</span>` : "";
+  const outActive = doc.project ? getPublicationSession(doc.project).active : false;
+  const seg = modes.length > 1
+    ? `<span class="seg">${modes.map((m) => `<span data-preview-mode="${m}" class="${!outActive && s.previewMode === m ? "on" : ""}">${previewLabel(doc.kind, m)}</span>`).join("")}${doc.project ? `<span data-preview-output class="${outActive ? "on" : ""}">出力形式</span>` : ""}</span>`
+    : doc.project
+      ? `<span class="seg"><span data-preview-output class="${outActive ? "on" : ""}">出力形式</span></span>`
+      : "";
   return name + seg;
 };
 
 /** The head's clicks shared by every content: the switch of the text and the pages. */
 const modeClick = (ctx: Ctx, e: MouseEvent) => {
-  const m = (e.target as HTMLElement).closest<HTMLElement>("[data-preview-mode]")?.dataset.previewMode;
-  if (m) ctx.store.dispatch({ type: "previewMode", mode: m as PreviewMode });
+  const t = e.target as HTMLElement;
+  if (t.closest("[data-preview-output]")) {
+    const project = shownDoc(ctx.store.get())?.project;
+    if (project) {
+      getPublicationSession(project).active = true;
+      ctx.refresh(["previewTab"]);
+      return true;
+    }
+  }
+  const m = t.closest<HTMLElement>("[data-preview-mode]")?.dataset.previewMode;
+  if (m) {
+    const project = shownDoc(ctx.store.get())?.project;
+    if (project) getPublicationSession(project).active = false;
+    ctx.store.dispatch({ type: "previewMode", mode: m as PreviewMode });
+  }
   return !!m;
 };
 
@@ -420,6 +444,27 @@ const plainTarget = (s: State, docs: Doc[], doc: Doc | null): PreviewTarget => (
 const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   const s = ctx.store.get();
   const doc = shownDoc(s);
+  if (doc?.project && getPublicationSession(doc.project).active) {
+    const tab = tabPreview(head, body, ctx);
+    tab.locate = null;
+    setShownPages(null);
+    tab.controls?.();
+    tab.controls = null;
+    tab.errorFrame?.();
+    tab.errorFrame = null;
+    const project = doc.project;
+    const dirty = allDocs(s).some((d) => d.project === project && d.text !== d.saved);
+    void drawPublicationOutput(
+      head,
+      body,
+      ctx,
+      project,
+      dirty,
+      async () => { await ctx.save(); },
+      () => ctx.refresh(["previewTab"]),
+    );
+    return;
+  }
   const what = previewShows(doc, s.previewMode);
   const tab = tabPreview(head, body, ctx);
   if (what !== "pages") {
@@ -830,6 +875,16 @@ export const mountPreview = (ctx: Ctx) => {
   };
   mountPageJumps(ctx);
   mountPageBreaks(ctx);
+  onOpenFixedBuild((target) => {
+    const ps = getPublicationSession(target.project);
+    ps.active = true;
+    ps.source = "FixedBuild";
+    ps.fixedPath = target.path;
+    ps.format = target.format;
+    if (target.profile) ps.profile = target.profile;
+    ctx.store.dispatch({ type: "showPreview" });
+    ctx.refresh(["previewTab"]);
+  });
   ctx.kindViews.pdf = pdfView;
   ctx.kindViews.epub = (el, doc) => mountEpubReader(el, () => doc.path, {
     open: api.epubOpen, update: api.epubUpdate, close: api.epubClose,
@@ -868,6 +923,7 @@ export const mountPreview = (ctx: Ctx) => {
       const before = allDocs(prev).find((d) => d.path === action.path);
       if (before?.project) {
         const project = before.project;
+        markPublicationDirtyOnSave(project);
         if (previewInput(project, action.path)) {
           const old = action.beforeFormat ?? before.saved;
           const kind = action.pageSave ?? "automatic";

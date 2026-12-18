@@ -33,6 +33,7 @@ mod merge3;
 mod messages;
 mod models;
 mod nav;
+mod output_preview;
 mod panini;
 mod pdf_open;
 mod plot_data;
@@ -40,6 +41,7 @@ mod plot_timeline;
 mod plugin_approval;
 #[cfg(test)]
 mod plugin_approval_tests;
+mod pptx;
 mod process;
 mod project_init;
 mod project_settings;
@@ -1120,6 +1122,46 @@ async fn epub_update(
 fn epub_close(app: AppHandle, window: tauri::WebviewWindow, session: String) -> R<()> {
     let label = epub_window(&window)?;
     app.state::<epub::Readers>().close(&label, &session)
+}
+
+#[tauri::command]
+async fn pptx_open(app: AppHandle, path: String) -> R<pptx::PptxDocument> {
+    blocking(move || {
+        let reach = reach(&app)?;
+        let p = Path::new(&path);
+        reach.check(p, RD)?;
+        pptx::load_pptx_file(p)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pdf_inspect(app: AppHandle, path: String) -> R<output_preview::PdfInspection> {
+    blocking(move || {
+        let reach = reach(&app)?;
+        let p = Path::new(&path);
+        reach.check(p, RD)?;
+        output_preview::inspect_pdf_file(p)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn output_artifact_digest(
+    app: AppHandle,
+    main_path: String,
+    resource_paths: Vec<String>,
+) -> R<output_preview::ArtifactDigest> {
+    blocking(move || {
+        let reach = reach(&app)?;
+        let p = Path::new(&main_path);
+        reach.check(p, RD)?;
+        for r in &resource_paths {
+            reach.check(Path::new(r), RD)?;
+        }
+        output_preview::inspect_artifact_files(p, &resource_paths)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3907,6 +3949,9 @@ pub fn run_app() {
             epub_open,
             epub_update,
             epub_close,
+            pptx_open,
+            pdf_inspect,
+            output_artifact_digest,
             render_font_specimen,
             find_variants,
             render_variant_specimens,

@@ -11,6 +11,8 @@ import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { golemResults } from "./diag/mount.ts";
 import { renderBuildLog } from "./buildlog.ts";
+import type { PublicationFormat } from "./preview/publication.ts";
+import { openFixedBuildPreview } from "./preview/publication-view.ts";
 import { buildLogs, buildProblems } from "./projectbuildmount.ts";
 import { migrateProblems } from "./migratemount.ts";
 import { emetWasmProblems } from "./emet-wasm.ts";
@@ -298,6 +300,13 @@ export const mountBottomPanel = (ctx: Ctx) => {
       if (e.detail === 0) {
         const na = t.closest<HTMLElement>("[data-na]");
         if (na) return void notifications().press(Number(na.dataset.nid), Number(na.dataset.na));
+      }
+      const openOut = t.closest<HTMLElement>("[data-open-output-preview]");
+      if (openOut && project) {
+        const path = openOut.dataset.openOutputPreview!;
+        const format = (openOut.dataset.outputFormat ?? "PdfX4") as PublicationFormat;
+        openFixedBuildPreview({ project, path, format });
+        return;
       }
       // only the toggle opens and closes a row (I2)
       const toggled = t.closest("[data-toggle]")?.closest<HTMLElement>("[data-g]");
