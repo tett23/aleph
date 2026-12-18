@@ -3834,6 +3834,13 @@ struct ToolInfo {
     bundled: String,
 }
 
+fn emet_repl_history_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join(emet_repl::HISTORY_FILE_NAME))
+}
+
 #[tauri::command]
 async fn emet_repl_start(
     app: AppHandle,
@@ -3842,6 +3849,7 @@ async fn emet_repl_start(
 ) -> emet_repl::StartStatus {
     blocking(move || {
         let state = app.state::<emet_repl::Sessions>();
+        let history_path = emet_repl_history_path(&app);
         let golem = resolve_tool_path(&app, "golem");
         match golem {
             Ok(path) => {
@@ -3854,6 +3862,7 @@ async fn emet_repl_start(
                     window.label(),
                     &session,
                     Ok(&runner),
+                    history_path.as_deref(),
                 ))
             }
             Err(err) => Ok(emet_repl::start_or_reset(
@@ -3861,6 +3870,7 @@ async fn emet_repl_start(
                 window.label(),
                 &session,
                 Err(err),
+                history_path.as_deref(),
             )),
         }
     })
@@ -3870,6 +3880,7 @@ async fn emet_repl_start(
         golem_version: String::new(),
         prelude_version: String::new(),
         error: Some(e),
+        history: Vec::new(),
     })
 }
 
@@ -3891,26 +3902,33 @@ async fn emet_repl_eval(
     blocking(move || {
         let state = app.state::<emet_repl::Sessions>();
         let golem = resolve_tool_path(&app, "golem");
-        match golem {
+        let res = match golem {
             Ok(path) => {
                 let runner = emet_repl::GolemRunner {
                     golem_path: &path,
                     cwd: Path::new("/tmp"),
                 };
-                Ok(emet_repl::eval_request(
-                    &state,
-                    window.label(),
-                    &request,
-                    Ok(&runner),
-                ))
+                emet_repl::eval_request(&state, window.label(), &request, Ok(&runner))
             }
-            Err(err) => Ok(emet_repl::eval_request(
-                &state,
-                window.label(),
-                &request,
-                Err(err),
-            )),
+            Err(err) => emet_repl::eval_request(&state, window.label(), &request, Err(err)),
+        };
+        if !request.input.trim().is_empty()
+            && matches!(
+                res,
+                emet_repl::ReplResponse::Value(_) | emet_repl::ReplResponse::Diagnostic(_)
+            )
+        {
+            if let Some(history_path) = emet_repl_history_path(&app) {
+                if let Err(err) = emet_repl::append_history_to(
+                    &history_path,
+                    &request.input,
+                    emet_repl::HISTORY_MAX_ENTRIES,
+                ) {
+                    eprintln!("emet repl history append failed: {err}");
+                }
+            }
         }
+        Ok(res)
     })
     .await
     .unwrap_or_else(emet_repl::ReplResponse::Unavailable)

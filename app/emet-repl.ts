@@ -19,6 +19,8 @@ export type EmetReplBridge = {
   close: (session: string) => Promise<void>;
 };
 
+export const EMET_REPL_HISTORY_MAX_ENTRIES = 20_000;
+
 export type EmetReplState = {
   session: string;
   status: "loading" | "ready" | "unavailable";
@@ -29,6 +31,7 @@ export type EmetReplState = {
   busy: boolean;
   input: string;
   history: EmetReplHistoryEntry[];
+  inputHistory: string[];
 };
 
 export const isComposingKeyEvent = (
@@ -68,12 +71,27 @@ export const createEmetReplController = (
   let input = "";
   let sequence = 0;
   let history: EmetReplHistoryEntry[] = [];
+  let inputHistory: string[] = [];
   let historyIndex: number | null = null;
   let draftBeforeHistory = "";
 
   const notify = () => onChange?.();
 
-  const applyStartStatus = (res: EmetReplStartStatus) => {
+  const pushInputHistory = (entry: string) => {
+    if (!entry.trim()) return;
+    const next = [...inputHistory, entry];
+    inputHistory =
+      next.length > EMET_REPL_HISTORY_MAX_ENTRIES
+        ? next.slice(next.length - EMET_REPL_HISTORY_MAX_ENTRIES)
+        : next;
+  };
+
+  const applyStartStatus = (res: EmetReplStartStatus, initializeHistory = false) => {
+    if ((initializeHistory || inputHistory.length === 0) && Array.isArray(res.history)) {
+      inputHistory = res.history
+        .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+        .slice(-EMET_REPL_HISTORY_MAX_ENTRIES);
+    }
     if (res.ok) {
       status = "ready";
       golemVersion = res.golem_version;
@@ -94,14 +112,17 @@ export const createEmetReplController = (
     notify();
     try {
       const res = await bridge.start(session);
-      applyStartStatus(res);
+      applyStartStatus(res, true);
     } catch (e) {
-      applyStartStatus({
-        ok: false,
-        golem_version: "",
-        prelude_version: "",
-        error: e instanceof Error ? e.message : String(e),
-      });
+      applyStartStatus(
+        {
+          ok: false,
+          golem_version: "",
+          prelude_version: "",
+          error: e instanceof Error ? e.message : String(e),
+        },
+        false,
+      );
     }
   };
 
@@ -156,6 +177,7 @@ export const createEmetReplController = (
       } else if (res.kind === "Value" || res.kind === "Diagnostic") {
         continuing = false;
         history = [...history, { input: current, result: res }];
+        pushInputHistory(current);
         input = "";
         historyIndex = null;
         draftBeforeHistory = "";
@@ -194,22 +216,22 @@ export const createEmetReplController = (
   };
 
   const navigateHistory = (direction: "up" | "down"): boolean => {
-    if (history.length === 0) return false;
+    if (inputHistory.length === 0) return false;
     if (direction === "up") {
       if (historyIndex === null) {
         draftBeforeHistory = input;
-        historyIndex = history.length - 1;
+        historyIndex = inputHistory.length - 1;
       } else if (historyIndex > 0) {
         historyIndex -= 1;
       }
-      input = history[historyIndex].input;
+      input = inputHistory[historyIndex];
       notify();
       return true;
     }
     if (historyIndex === null) return false;
-    if (historyIndex < history.length - 1) {
+    if (historyIndex < inputHistory.length - 1) {
       historyIndex += 1;
-      input = history[historyIndex].input;
+      input = inputHistory[historyIndex];
     } else {
       historyIndex = null;
       input = draftBeforeHistory;
@@ -230,6 +252,7 @@ export const createEmetReplController = (
     busy,
     input,
     history,
+    inputHistory,
   });
 
   return {

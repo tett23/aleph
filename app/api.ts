@@ -360,4 +360,5 @@ export type EmetReplStartStatus = {
   golem_version: string;
   prelude_version: string;
   error: string | null;
+  history?: string[];
 };
