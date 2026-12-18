@@ -156,6 +156,7 @@ const COMMANDS: &[&str] = &[
     "open_url",
     "assistant_models",
     "assistant_download_model",
+    "assistant_cancel_model_download",
     "assistant_delete_model",
     "assistant_choose_model",
     "assistant_local_ask",
