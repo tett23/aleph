@@ -255,6 +255,7 @@ const flush = (ctx: Ctx, path: string) => {
   s.timer = 0;
   c.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: s.version }, contentChanges: [{ text: s.text }] });
   sent(path, s.text);
+  if (LSP_KINDS.some((kind) => path.endsWith(`.${kind}`))) void requestTokens(c, path);
   requestProjectInlays(ctx, c, s.project);
 };
 
@@ -270,6 +271,7 @@ const flushLatest = (ctx: Ctx, path: string, current = ctx.editors.get(path)?.te
     c?.notify("textDocument/didChange", { textDocument: { uri: uriOf(path), version: state.version }, contentChanges: [{ text: current }] });
     if (c) {
       sent(path, current);
+      if (LSP_KINDS.some((kind) => path.endsWith(`.${kind}`))) void requestTokens(c, path);
       requestProjectInlays(ctx, c, state.project);
     }
   } else flush(ctx, path);
