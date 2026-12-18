@@ -1,6 +1,6 @@
 # ADR 0308: Emet REPL の入力履歴を最大 20,000 件永続保持する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

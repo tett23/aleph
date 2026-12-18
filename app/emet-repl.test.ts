@@ -257,3 +257,85 @@ test("ADR 0307 A1: multiline Emet input renders highlighted lines with REPL gutt
   assert.match(html, /class="er-gutter">\.\.\.\.&gt;<\/span>/);
   assert.match(html, /class="t-number">2<\/span>/);
 });
+
+test("ADR 0308 I1: input history is capped at 20000 entries dropping oldest", async () => {
+  const initialHistory = Array.from({ length: 20_005 }, (_, i) => `expr_${i}`);
+  const { bridge } = makeFakeBridge({
+    startStatus: {
+      ok: true,
+      golem_version: "golem 0.1.0-rc4",
+      prelude_version: "GolemPrelude 0.1.0-rc4",
+      error: null,
+      history: initialHistory,
+    },
+  });
+
+  const ctrl = createEmetReplController(bridge);
+  await ctrl.start();
+  assert.equal(ctrl.state().inputHistory.length, 20_000);
+  assert.equal(ctrl.state().inputHistory[0], "expr_5");
+  assert.equal(ctrl.state().inputHistory[19_999], "expr_20004");
+
+  await ctrl.submit("expr_20005");
+  assert.equal(ctrl.state().inputHistory.length, 20_000);
+  assert.equal(ctrl.state().inputHistory[0], "expr_6");
+  assert.equal(ctrl.state().inputHistory[19_999], "expr_20005");
+});
+
+test("ADR 0308 I2, A1: initial persisted multiline history is recalled via ArrowUp and survives reset", async () => {
+  const multiline = "double :: Int -> Int\ndouble x = x * 2";
+  const { bridge, getResets } = makeFakeBridge({
+    startStatus: {
+      ok: true,
+      golem_version: "golem 0.1.0-rc4",
+      prelude_version: "GolemPrelude 0.1.0-rc4",
+      error: null,
+      history: ["1 + 2", multiline],
+    },
+  });
+
+  const ctrl = createEmetReplController(bridge);
+  await ctrl.start();
+  assert.equal(ctrl.state().history.length, 0);
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, multiline);
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, "1 + 2");
+
+  await ctrl.submit("3 + 4");
+  assert.equal(ctrl.state().history.length, 1);
+
+  await ctrl.reset();
+  assert.equal(getResets(), 1);
+  assert.equal(ctrl.state().history.length, 0);
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, "3 + 4");
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, multiline);
+});
+
+test("ADR 0308 I3: missing or empty persisted history does not block REPL evaluation", async () => {
+  const { bridge } = makeFakeBridge({
+    startStatus: {
+      ok: true,
+      golem_version: "golem 0.1.0-rc4",
+      prelude_version: "GolemPrelude 0.1.0-rc4",
+      error: null,
+    },
+    evalFn: (req) => ({ kind: "Value", text: `ok:${req.input}` }),
+  });
+
+  const ctrl = createEmetReplController(bridge);
+  await ctrl.start();
+  assert.equal(ctrl.state().status, "ready");
+  assert.equal(ctrl.navigateHistory("up"), false);
+
+  await ctrl.submit("1 + 2");
+  assert.equal(ctrl.state().history.length, 1);
+  assert.deepEqual(ctrl.state().history[0], {
+    input: "1 + 2",
+    result: { kind: "Value", text: "ok:1 + 2" },
+  });
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, "1 + 2");
+});

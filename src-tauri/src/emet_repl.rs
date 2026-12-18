@@ -4,9 +4,14 @@
 
 use crate::process;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::Mutex;
+
+pub const HISTORY_MAX_ENTRIES: usize = 20_000;
+pub const HISTORY_FILE_NAME: &str = "emet-repl-history.jsonl";
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct EvalRequest {
@@ -30,6 +35,8 @@ pub struct StartStatus {
     pub golem_version: String,
     pub prelude_version: String,
     pub error: Option<String>,
+    #[serde(default)]
+    pub history: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -152,16 +159,119 @@ fn is_continue(input: &str, stderr: &str) -> bool {
     parsed.iter().all(|(code, _, _)| *code == "E02111") && !has_equation_line(input)
 }
 
+pub fn load_history_from(path: &Path, max_entries: usize) -> Vec<String> {
+    if max_entries == 0 {
+        return Vec::new();
+    }
+    let file = match fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return Vec::new(),
+    };
+    let reader = BufReader::new(file);
+    let mut entries = VecDeque::with_capacity(max_entries.min(1024));
+    for line in reader.lines().map_while(Result::ok) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(entry) = serde_json::from_str::<String>(trimmed) {
+            if entry.trim().is_empty() {
+                continue;
+            }
+            if entries.len() == max_entries {
+                entries.pop_front();
+            }
+            entries.push_back(entry);
+        }
+    }
+    Vec::from(entries)
+}
+
+fn count_lines(path: &Path) -> Result<usize, String> {
+    let mut file =
+        fs::File::open(path).map_err(|e| format!("履歴ファイルを開けませんでした: {e}"))?;
+    let mut buf = [0u8; 65_536];
+    let mut count = 0usize;
+    let mut last_byte = b'\n';
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("履歴ファイルの読み込みに失敗しました: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        count += buf[..n].iter().filter(|&&b| b == b'\n').count();
+        last_byte = buf[n - 1];
+    }
+    if last_byte != b'\n' {
+        count += 1;
+    }
+    Ok(count)
+}
+
+pub fn append_history_to(path: &Path, input: &str, max_entries: usize) -> Result<(), String> {
+    if input.trim().is_empty() || max_entries == 0 {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("履歴フォルダを作成できませんでした: {e}"))?;
+        }
+    }
+    let encoded =
+        serde_json::to_string(input).map_err(|e| format!("履歴の変換に失敗しました: {e}"))?;
+    {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .map_err(|e| format!("履歴ファイルを開けませんでした: {e}"))?;
+        writeln!(file, "{encoded}").map_err(|e| format!("履歴の書き込みに失敗しました: {e}"))?;
+        file.flush()
+            .map_err(|e| format!("履歴の保存に失敗しました: {e}"))?;
+    }
+
+    if count_lines(path)? > max_entries {
+        let kept = load_history_from(path, max_entries);
+        let tmp_path = path.with_extension("jsonl.tmp");
+        {
+            let tmp_file = fs::File::create(&tmp_path)
+                .map_err(|e| format!("一時履歴ファイルを作成できませんでした: {e}"))?;
+            let mut writer = BufWriter::new(tmp_file);
+            for entry in kept {
+                let line = serde_json::to_string(&entry)
+                    .map_err(|e| format!("履歴の変換に失敗しました: {e}"))?;
+                writeln!(writer, "{line}")
+                    .map_err(|e| format!("履歴の書き込みに失敗しました: {e}"))?;
+            }
+            writer
+                .flush()
+                .map_err(|e| format!("履歴の保存に失敗しました: {e}"))?;
+        }
+        if let Err(e) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("履歴ファイルの更新に失敗しました: {e}"));
+        }
+    }
+
+    Ok(())
+}
+
 pub fn start_or_reset(
     sessions: &Sessions,
     window_label: &str,
     session: &str,
     runner: Result<&dyn ReplRunner, String>,
+    history_path: Option<&Path>,
 ) -> StartStatus {
     let key = session_key(window_label, session);
     if let Ok(mut map) = sessions.0.lock() {
         map.insert(key, ReplSession::default());
     }
+    let history = history_path
+        .map(|p| load_history_from(p, HISTORY_MAX_ENTRIES))
+        .unwrap_or_default();
     let runner = match runner {
         Ok(r) => r,
         Err(err) => {
@@ -170,6 +280,7 @@ pub fn start_or_reset(
                 golem_version: String::new(),
                 prelude_version: String::new(),
                 error: Some(err),
+                history,
             };
         }
     };
@@ -179,12 +290,14 @@ pub fn start_or_reset(
             golem_version,
             prelude_version,
             error: None,
+            history,
         },
         Err(err) => StartStatus {
             ok: false,
             golem_version: String::new(),
             prelude_version: String::new(),
             error: Some(err),
+            history,
         },
     }
 }
@@ -299,7 +412,7 @@ mod tests {
                 })
             },
         );
-        let status = start_or_reset(&sessions, "main", "default", Ok(&ok_runner));
+        let status = start_or_reset(&sessions, "main", "default", Ok(&ok_runner), None);
         assert!(status.ok);
         assert_eq!(status.golem_version, "golem 0.1.0-rc4");
         assert_eq!(status.prelude_version, "GolemPrelude 0.1.0-rc4");
@@ -309,7 +422,7 @@ mod tests {
             Err("GolemPrelude が読み込めません: E02100".into()),
             |_| unreachable!(),
         );
-        let failed = start_or_reset(&sessions, "main", "default", Ok(&missing_prelude));
+        let failed = start_or_reset(&sessions, "main", "default", Ok(&missing_prelude), None);
         assert!(!failed.ok);
         assert!(failed
             .error
@@ -372,7 +485,7 @@ mod tests {
             },
         );
 
-        let started = start_or_reset(&sessions, "main", "default", Ok(&runner));
+        let started = start_or_reset(&sessions, "main", "default", Ok(&runner), None);
         assert!(started.ok);
 
         // I1: blank / whitespace-only input does not call evaluator or change state
@@ -482,7 +595,7 @@ mod tests {
         );
 
         // Window close terminates sessions for that window only
-        let other = start_or_reset(&sessions, "other", "default", Ok(&runner));
+        let other = start_or_reset(&sessions, "other", "default", Ok(&runner), None);
         assert!(other.ok);
         close_window_sessions(&sessions, "main");
         let map = sessions.0.lock().unwrap();
@@ -501,7 +614,7 @@ mod tests {
             cwd: Path::new("/tmp"),
         };
         let sessions = Sessions::default();
-        let started = start_or_reset(&sessions, "main", "default", Ok(&runner));
+        let started = start_or_reset(&sessions, "main", "default", Ok(&runner), None);
         assert!(started.ok, "start failed: {:?}", started.error);
         assert!(!started.golem_version.is_empty());
 
@@ -552,5 +665,65 @@ mod tests {
             Ok(&runner),
         );
         assert_eq!(call, ReplResponse::Value("42".into()));
+    }
+
+    fn temp_history_path(name: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir()
+            .join(format!("aleph-emet-repl-test-{name}-{nanos}"))
+            .join("emet-repl-history.jsonl")
+    }
+
+    #[test]
+    fn adr0308_i1_history_caps_at_20000_dropping_oldest() {
+        let path = temp_history_path("i1");
+        let dir = path.parent().unwrap().to_path_buf();
+        fs::create_dir_all(&dir).unwrap();
+        {
+            let file = fs::File::create(&path).unwrap();
+            let mut writer = BufWriter::new(file);
+            for i in 0..19_995 {
+                writeln!(writer, "\"expr_{i}\"").unwrap();
+            }
+            writer.flush().unwrap();
+        }
+        for i in 19_995..20_005 {
+            append_history_to(&path, &format!("expr_{i}"), HISTORY_MAX_ENTRIES).unwrap();
+        }
+        let loaded = load_history_from(&path, HISTORY_MAX_ENTRIES);
+        assert_eq!(loaded.len(), 20_000);
+        assert_eq!(loaded.first().map(String::as_str), Some("expr_5"));
+        assert_eq!(loaded.last().map(String::as_str), Some("expr_20004"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn adr0308_i2_history_preserves_multiline_and_skips_blank() {
+        let path = temp_history_path("i2");
+        let dir = path.parent().unwrap().to_path_buf();
+        let multiline = "double :: Int -> Int\ndouble x = x * 2";
+        append_history_to(&path, "   \n\t ", HISTORY_MAX_ENTRIES).unwrap();
+        append_history_to(&path, multiline, HISTORY_MAX_ENTRIES).unwrap();
+        append_history_to(&path, "double 21", HISTORY_MAX_ENTRIES).unwrap();
+
+        let loaded = load_history_from(&path, HISTORY_MAX_ENTRIES);
+        assert_eq!(loaded, vec![multiline.to_string(), "double 21".to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn adr0308_i3_history_ignores_corrupt_lines_and_missing_file() {
+        let path = temp_history_path("i3");
+        let dir = path.parent().unwrap().to_path_buf();
+        assert!(load_history_from(&path, HISTORY_MAX_ENTRIES).is_empty());
+
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "\"1 + 2\"\n{corrupt json\n\n12345\n\"double 21\"\n").unwrap();
+        let loaded = load_history_from(&path, HISTORY_MAX_ENTRIES);
+        assert_eq!(loaded, vec!["1 + 2".to_string(), "double 21".to_string()]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
