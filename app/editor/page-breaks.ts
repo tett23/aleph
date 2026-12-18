@@ -5,7 +5,14 @@ import { manuscriptSha256, type LayoutMap, type MapPage, type Rect } from "../pr
 import { positions } from "../preview/page-jump.ts";
 
 export type Boundary = { path: string; offset: number; page: number; column: number; kind: "page" | "column" };
-export type Region = { page: number; column: number; rect: Rect; range: { path: string; start: number; end: number } | null };
+export type Region = {
+  page: number;
+  column: number;
+  rect: Rect;
+  range: { path: string; start: number; end: number } | null;
+  /** First other file whose body appears in this empty-for-this-file column. */
+  otherFile?: string;
+};
 
 const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
 
@@ -87,10 +94,14 @@ export const regionsOf = (map: LayoutMap, file: string, text: string): { regions
   const clusters = clusterStarts(text);
   // the first run of the file's body in each column, in reading order
   const firsts = new Map<string, number>();
+  const firstOther = new Map<string, string>();
   for (const run of map.runs) {
-    const source = run.role === "body" ? run.sources.find((s) => s.file === file) : undefined;
+    if (run.role !== "body") continue;
     const key = `${run.page}/${run.column}`;
+    const source = run.sources.find((s) => s.file === file);
     if (source && !firsts.has(key)) firsts.set(key, places.offsetOf(source.start) ?? -1);
+    const other = run.sources.find((s) => s.file !== file);
+    if (other && !firstOther.has(key)) firstOther.set(key, other.file);
   }
   const cells = map.pages.flatMap((page, n) => page.columnRects.map((rect, c) => {
     const ownStart = page.starts[c]?.file === file && map.runs[page.firstRunByColumn[c] ?? -1]?.sources[0]?.file === file;
@@ -106,7 +117,9 @@ export const regionsOf = (map: LayoutMap, file: string, text: string): { regions
   const regions = cells.filter((cell) => cell.page >= from && cell.page <= to).map((cell): Region => {
     const i = used.indexOf(cell);
     const range = i < 0 ? null : { path: file, start: i === 0 ? 0 : cell.start!, end: i + 1 < used.length ? used[i + 1].start! : text.length };
-    return { page: cell.page, column: cell.column, rect: cell.rect, range };
+    const other = range === null ? firstOther.get(`${cell.page}/${cell.column}`) : undefined;
+    return other ? { page: cell.page, column: cell.column, rect: cell.rect, range, otherFile: other }
+      : { page: cell.page, column: cell.column, rect: cell.rect, range };
   });
   return { regions };
 };

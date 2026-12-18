@@ -105,7 +105,7 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
 - Rust の側は、ファイルの読み書き、ディレクトリの一覧、外部のプロセスの実行を受け持つ。外部のプロセスは引数を配列で渡し、シェルを通さない。
 - golem と shem の実行、ワークスペースの走査、Git の処理は、メインスレッドの外で動かす（[ADR 0062](adr/0062-run-programs-off-the-main-thread.md)、[ADR 0105](adr/0105-use-libgit2-without-git-executable.md)）。同じプロジェクトの `build/` に書く組版と `golem fmt` は、画面の側で一つずつ走らせる。Git の書き込みは Rust 側で直列化する。
 - アイコンは、使うものだけを `app/icons/` に SVG で置く（lucide、ISC ライセンス）。
-- テストは、TypeScript は `node --test`（Node が型を取り除いて実行する）、Rust は `cargo test` で書く。CI の `app` のジョブが macOS で、型検査、`node --test`、Vite のビルド、rustfmt、clippy、`cargo test` を実行する。
+- テストは、TypeScript は `node --test`（Node が型を取り除いて実行する）、Rust は `cargo test` で書く。CI の `app` のジョブが macOS で、型検査、`node --test`、Vite のビルド、rustfmt、clippy、`cargo test` を実行する。CI の `app-windows` のジョブが `windows-latest` で、PowerShell から WSL を使わずに型検査、Canvas の Wasm と Vite のビルド、`node --test`、`x86_64-pc-windows-msvc` 向けの `cargo test` と release ビルドを実行し、文書だけの変更では省く（[ADR 0250](adr/0250-native-windows-ci.md)）。
 - テストの名前は、確かめる ADR の不変条件か受けいれ条件の番号で始める。文字列の名前は `ADR NNNN I1: …`、Rust の `#[test]` の関数の名前は `adrNNNN_i1_…` の形にする。不変条件でも受けいれ条件でもない性質を確かめるテストは、名前に ADR の番号を書かず、テストの直前の注釈に書く。CI の `app` のジョブが `scripts/check-test-names.sh` で名前を確かめ、形に合わない名前のファイルと行を出して失敗する。`Golem ADR NNNN` で始まる名前、番号の位置に `${…}` を置くテンプレート文字列、`scripts/check-test-names.allow` に書いた名前でない文字列は確かめない（[ADR 0209](adr/0209-name-invariants-and-tests-by-the-shared-rule.md)）。
 - 手で確かめる受けいれ条件を持つ ADR は、実装を終えても、その確かめの結果をすべてプルリクエストか `docs/audits/` に記録するまで `accepted-pending` のままにし、記録する変更で `accepted` にする。手の確かめの結果は `docs/audits/<日付>-adr-<NNNN>-…-manual-checks.md` に、ADR と番号ごとに書く。テスト設計に番号の付いた手順が無い [ADR 0154](adr/0154-manage-shared-fonts-with-ktav.md)、[0155](adr/0155-compose-fonts-from-the-library.md)、[0161](adr/0161-refine-shared-library-layout.md)、[0162](adr/0162-preview-fonts-from-the-catalog.md)、[0172](adr/0172-report-library-import-failures-in-a-toast.md) の手の確かめの手順と、[ADR 0125](adr/0125-preview-project-fonts.md) の不変条件の境界の表は、[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md) が補う（[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md)）。
 - Rust の版は、リポジトリのルートの `rust-toolchain.toml` が `1.100.1` に固定し、rustfmt、clippy、`wasm32-unknown-unknown` のターゲットとともに入れる。CI の `app` のジョブは、`rustup self update` の後に版を渡さない `rustup toolchain install` でこの版を入れ、手元のビルドも同じ版を使う。CI の action は、adr-guard を含め、どれもコミットの SHA で参照する。adr-guard は v0.14.0 のコミットを参照する（[ADR 0258](adr/0258-update-adr-guard-to-v0.14.0.md)）。Node は最新の LTS のままとする（[ADR 0207](adr/0207-pin-ci-actions-toolchain-and-check-scripts.md)）。
@@ -988,9 +988,10 @@ IME の変換中は、変換位置の近くの表示行を、本文と同じ文�
 表がなく `pages.json` だけがあるときは、編集中の本文が保存した内容と同じあいだだけ、改ページの印を描く。
 印は表示だけで、本文、折り返し、選択、キャレット、コピーの内容を変えない。
 本文を編集すると、次に組むまで印を消す（[ADR 0242](adr/0242-mark-page-and-column-breaks-at-source-boundaries.md)）。
-ページ・段組で編集する表示は、まだない。
-対応表から、ファイルの各ページと段の範囲を、読み順につなぐと全文に一致するように分ける処理だけがある。
-この機能にも [Golem root ADR 0663](https://github.com/tett23/golem/blob/1bb7a04519f4524a16e114efef664ec8fca34b9b/docs/adr/0663-layout-source-map.md) を持つ Golem が要り、それを含むリリースはまだない。
+コマンド「ページ・段組で編集」で、対応表からファイルの各ページと段の範囲を分け、ページ番号と段の位置を本文の外に示して編集できる（「通常表示に戻す」で戻る）。
+空きページや空き段には入力先を置かず、別ファイルの本文がある段はファイル名を選んで開ける。
+全領域が一つの原稿バッファ、選択範囲、取り消し履歴を共有し、編集中は「再組版待ち」を示して仮の範囲を保ち、次の組版結果で差し替える（IME 変換中は確定まで差し替えを保留する）。
+`pages.json` だけがあるときは段数を断定できないため通常表示のまま理由を示し、この機能にも [Golem root ADR 0663](https://github.com/tett23/golem/blob/1bb7a04519f4524a16e114efef664ec8fca34b9b/docs/adr/0663-layout-source-map.md) を持つ Golem が要る。
 
 横書きで、設定の「読み上げに合わせる」がオフで、選択の無いキャレットから変換を始めたときは、変換中も Canvas が表示行の字を字ごとのフォントと色で描き、入力欄は未確定文字列だけを見せる。
 入力欄のフォントと色（変換の見た目）は、変換を始めたときに一度だけ決める。
@@ -1998,6 +1999,7 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 | `ビルドでエラーが <数> 件あります。「下部パネルを開く」で問題を確かめて直してください` | ビルドは終わったが、エラーの診断があるとき |
 | `「<パス>」（フェイス <番号>）に一致する版がありません。使う版を共有ライブラリに登録してください` | 出力フォントの確認で、出力に使うフォントに一致する版が ktav に一つも無いとき |
 | `プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします（<下層の文>）` | プレビューの組版か描画が失敗したとき |
+| `ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください（<下層の文>）` | ゲラ PDF の書き出しが失敗したとき（[ADR 0245](adr/0245-galley-mode.md)） |
 | `<名前> のプレビューのウィンドウを開けませんでした。もう一度開いてください（<下層の文>）` | 本文かページのプレビューのウィンドウを開けないとき |
 | `ほかのワークスペースへは移せません。同じワークスペースの中のフォルダに落としてください` | ツリーの中のドラッグで、ほかのワークスペースに落としたとき（警告、[ADR 0100](adr/0100-move-tree-files-and-folders.md)） |
 | `ワークスペースそのものと、プロジェクト直下の設定ファイルは移せません。ほかの項目をドラッグしてください` | ワークスペースの根か、プロジェクト直下の設定ファイルをドラッグしたとき（警告） |

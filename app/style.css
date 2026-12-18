@@ -385,7 +385,8 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .toolbar button.iconbtn:disabled, .toolbar .tbtext:disabled { color: var(--faint); background: transparent; }
 .toolbar .devmark { display: inline-block; margin-right: 8px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; color: var(--accent); font-size: 11px; line-height: 16px; vertical-align: 1px; letter-spacing: .04em; }
 .seg { display: inline-flex; flex: none; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-.seg span, .seg button { appearance: none; border: 0; background: transparent; font: inherit; min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 2px 9px; font-size: 12px; color: var(--text-2); cursor: default; white-space: nowrap; flex: none; }
+.seg span { min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 2px 9px; font-size: 12px; color: var(--text-2); cursor: default; white-space: nowrap; flex: none; }
+.seg button { appearance: none; border: 0; background: transparent; font: inherit; min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; padding: 2px 9px; font-size: 12px; color: var(--text-2); cursor: default; white-space: nowrap; flex: none; }
 .seg span.on, .seg button.on, .seg button[aria-pressed="true"] { background: var(--bg-3); color: var(--text); }
 .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .editor-compose-mode { display: inline-flex; align-items: center; flex: none; margin-inline: 4px; }
@@ -1487,3 +1488,21 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .proof-side .hash { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; color: var(--text-2); }
 .proof-side .msg { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .proof-side .ng { color: var(--del); }
+
+/* paged and column editing (docs/adr/0242, docs/adr/0291) */
+.paged-editor { display: flex; flex-direction: column; height: 100%; background: var(--bg-2); color: var(--text); overflow: hidden; }
+.paged-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: var(--bg); flex: none; }
+.paged-status { font-size: 12px; color: var(--text-2); }
+.paged-status[data-state="pending"] { color: var(--mod); }
+.paged-status[data-state="failed"] { color: var(--del); }
+.paged-pages { flex: 1; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 16px; }
+.paged-page { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px; }
+.paged-cols.horizontal { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.paged-cols.vertical { display: flex; flex-direction: column; gap: 12px; }
+.paged-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.paged-col-head { font-size: 11px; color: var(--faint); font-family: var(--ui); }
+.paged-col-input { width: 100%; min-height: 120px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font-family: var(--body); font-size: 15px; line-height: 1.7; resize: vertical; box-sizing: border-box; overflow: auto; }
+.paged-col-input.vertical { writing-mode: vertical-rl; min-height: 220px; }
+.paged-col-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.paged-empty { min-height: 80px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--border); border-radius: 4px; color: var(--faint); font-size: 12px; }
+.paged-other-btn { align-self: flex-start; min-height: 24px; font-size: 12px; }

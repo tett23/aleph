@@ -512,7 +512,8 @@ fn build_args(args: &[String]) -> Result<BuildArgs> {
                     out.extend([key.to_owned(), value.to_owned()]);
                 }
             }
-            "--no-notices" | "--verbose" | "-v" | "--source-map" | "--galley" | "--show-redlines"
+            "--no-notices" | "--verbose" | "-v" | "--source-map" | "--galley"
+            | "--show-redlines"
                 if given.is_none() =>
             {
                 out.push(arg.to_owned())

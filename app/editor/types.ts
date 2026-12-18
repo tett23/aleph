@@ -93,6 +93,12 @@ export type Editor = {
   setText: (text: string) => void;
   /** The selection, from its start to its end, in UTF-16 offsets (docs/adr/0236). */
   range: () => { from: number; to: number };
+  /** The selection with direction (anchor and head) in UTF-16 offsets. */
+  selectionOffsets?: () => { anchor: number; head: number };
+  /** Subscribes to text changes of this editor; returns an unsubscribe function. */
+  onTextChange?: (listener: () => void) => () => void;
+  /** Root DOM element of this editor, when mounted in the DOM. */
+  container?: HTMLElement;
   /** Applies the changes as one undoable step, never merged with the typing before it (docs/adr/0236 I2). */
   apply: (changes: TextChange[], kind: string) => void;
   /** Whether an IME is composing. */

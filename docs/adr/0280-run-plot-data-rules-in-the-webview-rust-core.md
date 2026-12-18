@@ -1,6 +1,6 @@
 # ADR 0280: プロットのデータの規則を WebView 内の Rust の実装で行う
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

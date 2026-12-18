@@ -547,7 +547,7 @@ const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
     const { args } = galleyPdfRequest({ showRedlines });
     const result = await withBuildDir(project, () => golem(ctx, project, args));
     if (result.code !== 0) {
-      ctx.notify({ message: withCause("ゲラ PDF を書き出せませんでした", out(result)), level: "error" });
+      ctx.notify({ message: withCause("ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください", out(result)), level: "error" });
       return;
     }
     ctx.toast("ゲラ PDF を書き出しました");
