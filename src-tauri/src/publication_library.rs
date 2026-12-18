@@ -1207,3 +1207,91 @@ pub fn write_ci_export(
     }
     Ok(written)
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SampleOpenResult {
+    pub dest_dir: PathBuf,
+    pub files: Vec<PathBuf>,
+}
+
+pub fn trial_root_dir() -> PathBuf {
+    std::env::temp_dir().join("aleph-publication-trials")
+}
+
+pub fn create_unique_trial_dir(bundle_id: &str) -> Result<PathBuf, String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    let safe_id = safe_relative_path(bundle_id)?;
+    if safe_id.components().count() != 1 {
+        return Err(format!("不正な見本 ID です: {bundle_id}"));
+    }
+    let root = trial_root_dir();
+    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir = root.join(format!(
+        "{}-{}-{nanos}-{seq}",
+        bundle_id,
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+pub fn validate_trial_dir(target_dir: &Path) -> Result<PathBuf, String> {
+    let root = trial_root_dir();
+    let canonical_root = root.canonicalize().map_err(|_| {
+        "試行フォルダのルートが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。"
+            .to_owned()
+    })?;
+    let canonical_target = target_dir.canonicalize().map_err(|_| {
+        "試行フォルダが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。"
+            .to_owned()
+    })?;
+    if canonical_target == canonical_root || !canonical_target.starts_with(&canonical_root) {
+        return Err("許可された試行フォルダの外は検査できません。".to_owned());
+    }
+    Ok(canonical_target)
+}
+
+pub fn utf16_offset_to_line(text: &str, utf16_offset: usize) -> usize {
+    let mut line = 1usize;
+    let mut pos = 0usize;
+    for ch in text.chars() {
+        if pos >= utf16_offset {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+        }
+        pos += ch.len_utf16();
+    }
+    line
+}
+
+pub fn ensure_bundled_sample(bundle_id: &str) -> Result<(), String> {
+    if bundled_catalog().iter().any(|b| b.id == bundle_id) {
+        Ok(())
+    } else {
+        Err(format!("見本「{bundle_id}」が見つかりません。"))
+    }
+}
+
+pub fn format_golem_build_error(out: &crate::process::Out) -> String {
+    let detail = if !out.stderr.trim().is_empty() {
+        out.stderr.trim()
+    } else {
+        out.stdout.trim()
+    };
+    if detail.is_empty() {
+        format!("golem build が終了コード {} で失敗しました。", out.code)
+    } else {
+        format!("golem build に失敗しました: {detail}")
+    }
+}

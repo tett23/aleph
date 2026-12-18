@@ -448,3 +448,27 @@ fn adr0247_a2_academic_three_samples() {
         assert!(files.contains_key("panini-lint.toml"));
     }
 }
+
+#[test]
+fn adr0247_i1_trial_dir_helpers_validate_and_isolate() {
+    let dir = create_unique_trial_dir("novel-bunko").expect("unique trial dir");
+    assert!(dir.is_dir());
+    let validated = validate_trial_dir(&dir).expect("trial dir should validate");
+    assert_eq!(validated, dir.canonicalize().unwrap());
+
+    assert!(validate_trial_dir(&trial_root_dir()).is_err());
+    let outside = testdir::fresh("adr0247_i1_trial_dir_outside");
+    assert!(validate_trial_dir(&outside).is_err());
+    assert!(create_unique_trial_dir("../escape").is_err());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn adr0247_a2_utf16_offset_to_line_maps_panini_positions() {
+    let text = "一行目\n二行目😀\n三行目";
+    assert_eq!(utf16_offset_to_line(text, 0), 1);
+    assert_eq!(utf16_offset_to_line(text, 4), 2);
+    // "一行目\n"(4) + "二行目"(3) + "😀"(2 in UTF-16) + "\n"(1) = 10
+    assert_eq!(utf16_offset_to_line(text, 10), 3);
+}

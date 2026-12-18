@@ -465,6 +465,165 @@ fn library_publication_resolve_profile(
 }
 
 #[tauri::command]
+async fn library_publication_pick_open_sample(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    bundle_id: String,
+) -> R<Option<publication_library::SampleOpenResult>> {
+    library_window(&window)?;
+    publication_library::ensure_bundled_sample(&bundle_id)?;
+    let Some(picked_dir) = picked(
+        app.dialog()
+            .file()
+            .set_title("見本の本を複製するフォルダ") // ADR 0189: not an error text
+            .blocking_pick_folder(),
+    ) else {
+        return Ok(None);
+    };
+    let dest = picked_dir.join(&bundle_id);
+    let dest_for_open = dest.clone();
+    let id_for_open = bundle_id.clone();
+    let files =
+        blocking(move || publication_library::open_sample_book(&id_for_open, &dest_for_open))
+            .await?;
+    let config = kept_config(&app);
+    write_config(&app, guard::add_workspace(&config, &dest.to_string_lossy()))?;
+    Ok(Some(publication_library::SampleOpenResult {
+        dest_dir: dest,
+        files,
+    }))
+}
+
+struct AppTrialRunner {
+    app: AppHandle,
+}
+
+impl publication_library::TrialRunner for AppTrialRunner {
+    fn run_build(&self, project_dir: &Path) -> Result<Vec<String>, String> {
+        let golem = resolve_tool_path(&self.app, "golem")?;
+        let out = process::run(&golem, project_dir, &["build".into()])?;
+        if out.code != 0 {
+            return Err(publication_library::format_golem_build_error(&out));
+        }
+        let mut pages = Vec::new();
+        let build_dir = project_dir.join("build");
+        if let Ok(entries) = std::fs::read_dir(&build_dir) {
+            for entry in entries.flatten() {
+                if entry.path().is_file() {
+                    if let Some(name) = entry.file_name().to_str() {
+                        pages.push(format!("build/{name}"));
+                    }
+                }
+            }
+        }
+        pages.sort();
+        if pages.is_empty() {
+            pages = out
+                .stdout
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(ToOwned::to_owned)
+                .collect();
+        }
+        Ok(pages)
+    }
+
+    fn run_panini(
+        &self,
+        project_dir: &Path,
+    ) -> Result<Vec<publication_library::TrialDiagnostic>, String> {
+        let chapter_path = project_dir.join("chapters/01.gm");
+        let text = std::fs::read_to_string(&chapter_path).map_err(|e| e.to_string())?;
+        let cache = cache_dir(&self.app)?;
+        let find = || {
+            panini::find(
+                configured(&self.app, panini::NAME).as_deref(),
+                &roots(&self.app),
+                Some(&login_shell()),
+            )
+        };
+        let diags = panini::lint(&text, "gm", &cache, find, panini::TIMEOUT)?;
+        Ok(diags
+            .into_iter()
+            .map(|d| publication_library::TrialDiagnostic {
+                file: "chapters/01.gm".into(),
+                line: publication_library::utf16_offset_to_line(&text, d.from),
+                code: d.rule,
+                message: d.message,
+                severity: d.severity.to_owned(),
+                resolved: false,
+            })
+            .collect())
+    }
+
+    fn run_preflight(&self, project_dir: &Path) -> Result<bool, String> {
+        Ok(project_dir.join("preflight.toml").is_file())
+    }
+}
+
+#[tauri::command]
+async fn library_publication_run_trial(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    bundle_id: String,
+) -> R<publication_library::TrialResult> {
+    library_window(&window)?;
+    blocking(move || {
+        let dest = publication_library::create_unique_trial_dir(&bundle_id)?;
+        let runner = AppTrialRunner { app };
+        publication_library::run_one_click_trial(&bundle_id, &dest, &runner)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_publication_recheck_trial(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    previous: publication_library::TrialResult,
+) -> R<publication_library::TrialResult> {
+    library_window(&window)?;
+    blocking(move || {
+        let dir = publication_library::validate_trial_dir(&previous.target_dir)?;
+        let runner = AppTrialRunner { app };
+        publication_library::recheck_trial(&dir, &previous, &runner)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_publication_preview_ci_plan(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    bundle_id: String,
+    project_dir: Option<String>,
+    selected_files: Vec<String>,
+) -> R<publication_library::CiExportPlan> {
+    library_window(&window)?;
+    if let Some(raw) = project_dir {
+        let dir = PathBuf::from(&raw);
+        let checked_dir = if let Ok(trial_dir) = publication_library::validate_trial_dir(&dir) {
+            trial_dir
+        } else {
+            reach(&app)?.check(&dir, RD)?;
+            dir
+        };
+        blocking(move || publication_library::plan_ci_export(&checked_dir, None, &selected_files))
+            .await
+    } else {
+        blocking(move || {
+            let temp_dir = publication_library::create_unique_trial_dir(&bundle_id)?;
+            publication_library::open_sample_book(&bundle_id, &temp_dir)?;
+            let res = publication_library::plan_ci_export(&temp_dir, None, &selected_files);
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            res
+        })
+        .await
+    }
+}
+
+#[tauri::command]
 async fn library_prepare_template_workspace(
     app: AppHandle,
     window: tauri::WebviewWindow,
@@ -3900,6 +4059,10 @@ pub fn run_app() {
             library_publication_open_sample,
             library_publication_ci_plan,
             library_publication_resolve_profile,
+            library_publication_pick_open_sample,
+            library_publication_run_trial,
+            library_publication_recheck_trial,
+            library_publication_preview_ci_plan,
             library_needs_shared_folder,
             library_prepare_template_workspace,
             library_register_template,
