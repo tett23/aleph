@@ -1513,3 +1513,13 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .paged-col-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .paged-empty { min-height: 80px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--border); border-radius: 4px; color: var(--faint); font-size: 12px; }
 .paged-other-btn { align-self: flex-start; min-height: 24px; font-size: 12px; }
+
+.redline-panel { display: flex; flex-direction: column; gap: 6px; padding: 6px; font-size: 12px; }
+.redline-toolbar, .redline-counts, .redline-filters, .redline-persons { display: flex; flex-wrap: wrap; gap: 4px; }
+.redline-card { border: 1px solid var(--border); border-radius: 4px; padding: 6px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.redline-card.selected { border-color: var(--accent); }
+.redline-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.redline-author-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.redline-meta, .redline-git { color: var(--muted); font-size: 11px; }
+.redline-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.redline-quarantine { color: var(--error); font-size: 11px; padding: 4px; }

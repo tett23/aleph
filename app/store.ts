@@ -16,7 +16,7 @@ export type Doc = {
   grid: Grid;
 };
 
-export type SidebarPanelId = "files" | "bookmarks" | "keywords" | "search" | "git" | "diagnostics" | "library" | "fonts" | "trash";
+export type SidebarPanelId = "files" | "bookmarks" | "keywords" | "search" | "git" | "diagnostics" | "redlines" | "library" | "fonts" | "trash";
 export type RightSidebarPanelId = "attach" | "outline" | "links" | "library" | "style";
 export type PreviewMode = "plain" | "pages";
 export type ComposeMode = "final" | "galley";
