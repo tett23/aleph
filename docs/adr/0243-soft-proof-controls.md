@@ -1,6 +1,6 @@
 # ADR 0243: 本組プレビューで版と印刷条件を選ぶ
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
