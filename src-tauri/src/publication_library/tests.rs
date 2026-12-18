@@ -1,0 +1,450 @@
+use super::*;
+use crate::fsops::testdir;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+struct MockTrialRunner {
+    fixed_first_run: AtomicBool,
+}
+
+impl TrialRunner for MockTrialRunner {
+    fn run_build(&self, project_dir: &Path) -> Result<Vec<String>, String> {
+        let manifest = std::fs::read_to_string(project_dir.join("manifest.toml"))
+            .map_err(|e| e.to_string())?;
+        if manifest.is_empty() {
+            return Err("empty manifest".into());
+        }
+        Ok(vec!["page-1.png".into(), "page-2.png".into()])
+    }
+
+    fn run_panini(&self, project_dir: &Path) -> Result<Vec<TrialDiagnostic>, String> {
+        let chapter = std::fs::read_to_string(project_dir.join("chapters/01.gm"))
+            .map_err(|e| e.to_string())?;
+        if !self.fixed_first_run.load(Ordering::SeqCst) && chapter.contains("コンピューター")
+        {
+            return Ok(vec![TrialDiagnostic {
+                file: "chapters/01.gm".into(),
+                line: 3,
+                code: "P02001".into(),
+                message: "表記揺れ: コンピュータ / コンピューター".into(),
+                severity: "warning".into(),
+                resolved: false,
+            }]);
+        }
+        Ok(Vec::new())
+    }
+
+    fn run_preflight(&self, project_dir: &Path) -> Result<bool, String> {
+        Ok(project_dir.join("preflight.toml").exists())
+    }
+}
+
+#[test]
+fn adr0247_a2_first_run() {
+    let catalog = bundled_catalog();
+    assert_eq!(
+        catalog.len(),
+        11,
+        "expected 11 bundled sample books across 6 purposes"
+    );
+
+    let purposes: BTreeSet<&str> = catalog.iter().map(|b| b.purpose.as_str()).collect();
+    for expected in ["縦組み文芸", "技術書", "新書", "学術書", "論文", "図録"] {
+        assert!(purposes.contains(expected), "missing purpose {expected}");
+    }
+
+    let english = catalog
+        .iter()
+        .find(|b| b.id == "paper-english-acl-ieee")
+        .expect("english paper sample");
+    assert!(
+        english
+            .disclaimer
+            .as_deref()
+            .is_some_and(|d| d.contains("見本")),
+        "english paper must explicitly state it is a sample, not an official template"
+    );
+
+    let root = testdir::fresh("adr0247_a2_first_run");
+    let runner = MockTrialRunner {
+        fixed_first_run: AtomicBool::new(false),
+    };
+
+    for bundle in &catalog {
+        let dest = root.join(&bundle.id);
+        let result = run_one_click_trial(&bundle.id, &dest, &runner).expect("trial succeeds");
+        assert!(result.build_ok);
+        assert!(result.preflight_ok);
+        assert!(dest.join("publication.lock.json").exists());
+        assert!(dest.join("suite.lock.toml").exists());
+    }
+
+    // Check diagnostics before and after fix + recheck on first book
+    let first_dest = root.join(&catalog[0].id);
+    let before = run_one_click_trial(&catalog[0].id, &root.join("recheck-book"), &runner)
+        .expect("initial run");
+    assert_eq!(before.status, TrialStatus::PassedWithDiagnostics);
+    assert_eq!(before.diagnostics.len(), 1);
+
+    runner.fixed_first_run.store(true, Ordering::SeqCst);
+    let after = recheck_trial(&root.join("recheck-book"), &before, &runner).expect("recheck");
+    assert_eq!(after.status, TrialStatus::PassedZero);
+    assert!(after.preflight_ok);
+    assert!(after.diagnostics.iter().all(|d| d.resolved));
+
+    // CI export: missing distribution image blocks export without breaking trial
+    let missing_img = plan_ci_export(&first_dest, None, &[]);
+    assert!(missing_img.is_err());
+
+    // CI export with distribution image and existing workflow protection (ADR 0677)
+    let image = DistributionImage {
+        repository: "ghcr.io/tett23/golem-publication".into(),
+        tag: "v1.0.0".into(),
+        digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+        suite_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+        samples: "11".into(),
+    };
+    let wf_dir = first_dest.join(".github/workflows");
+    std::fs::create_dir_all(&wf_dir).unwrap();
+    std::fs::write(wf_dir.join("publication.yml"), "existing: true\n").unwrap();
+
+    let plan = plan_ci_export(&first_dest, Some(&image), &[]).expect("ci export plan");
+    assert!(plan.workflow_exists);
+    assert!(plan.docker_sh.contains("--network none --read-only"));
+    assert!(plan.docker_sh.contains(&image.digest));
+    assert!(plan.workflow_yaml.contains("contents: read"));
+
+    let blocked_overwrite = write_ci_export(
+        &first_dest,
+        &plan,
+        &[".github/workflows/publication.yml".into()],
+        false,
+    );
+    assert!(blocked_overwrite.is_err());
+    assert_eq!(
+        std::fs::read_to_string(wf_dir.join("publication.yml")).unwrap(),
+        "existing: true\n"
+    );
+}
+
+#[test]
+fn adr0247_i3_recipes() {
+    let recipes = bundled_recipes();
+    assert!(!recipes.is_empty());
+    let bundled_one = recipes
+        .iter()
+        .find(|r| r.availability == RecipeAvailability::Bundled)
+        .expect("at least one bundled recipe");
+    assert!(!bundled_one.files.is_empty());
+    assert!(!bundled_one.license.is_empty());
+
+    let unavailable = recipes
+        .iter()
+        .find(|r| r.availability == RecipeAvailability::Unavailable)
+        .expect("at least one unavailable recipe");
+    assert!(unavailable.unavailable_reason.is_some());
+
+    let root = testdir::fresh("adr0247_i3_recipes");
+    let res_unavail = fetch_recipe(&recipes, &unavailable.id, |_| Ok(BTreeMap::new()), &root);
+    assert!(res_unavail.is_err());
+
+    // Simulated available recipe with hash mismatch and network failure
+    let good_bytes = b"// emet helper\nfn id(x) { x }\n".to_vec();
+    let good_hash = crate::sha256::hex(&good_bytes);
+    let mut files = BTreeMap::new();
+    files.insert("extensions/helper.emet".into(), good_hash);
+    let sim = vec![EmetRecipe {
+        id: "sim-helper".into(),
+        purpose: "技術書".into(),
+        version: "1.0.0".into(),
+        source: "extensions/helper.emet".into(),
+        requires: vec![],
+        license: "MIT".into(),
+        permissions: vec![],
+        files,
+        availability: RecipeAvailability::Available,
+        unavailable_reason: None,
+    }];
+
+    // Network failure preserves destination
+    let net_err = fetch_recipe(&sim, "sim-helper", |_| Err("offline".into()), &root);
+    assert!(net_err.is_err());
+    assert!(!root.join("extensions/helper.emet").exists());
+
+    // Tampered dependency / hash mismatch preserves destination
+    let bad_err = fetch_recipe(
+        &sim,
+        "sim-helper",
+        |_| {
+            let mut m = BTreeMap::new();
+            m.insert("extensions/helper.emet".into(), b"tampered".to_vec());
+            Ok(m)
+        },
+        &root,
+    );
+    assert!(bad_err.is_err());
+    assert!(!root.join("extensions/helper.emet").exists());
+
+    // Valid fetch writes verified file
+    let ok = fetch_recipe(
+        &sim,
+        "sim-helper",
+        |_| {
+            let mut m = BTreeMap::new();
+            m.insert("extensions/helper.emet".into(), good_bytes.clone());
+            Ok(m)
+        },
+        &root,
+    );
+    assert!(ok.is_ok());
+    assert_eq!(
+        std::fs::read(root.join("extensions/helper.emet")).unwrap(),
+        good_bytes
+    );
+}
+
+#[test]
+fn adr0247_i1_cancel() {
+    let root = testdir::fresh("adr0247_i1_cancel");
+    let catalog = bundled_catalog();
+    let first = &catalog[0];
+    let files = bundled_sample_files(&first.id).expect("sample files");
+
+    // First stage a valid active version
+    let active = stage_and_switch_bundle(&root, first, &files, &first.permissions, true)
+        .expect("initial stage succeeds");
+    assert_eq!(active_bundle(&root), Some(active.clone()));
+
+    // Denied permission keeps current active reference intact (I1)
+    let mut updated = first.clone();
+    updated.version = "2.0.0".into();
+    updated.permissions = vec!["golem.exec".into()];
+    let denied = stage_and_switch_bundle(&root, &updated, &files, &[], true);
+    assert!(denied.is_err());
+    assert_eq!(active_bundle(&root), Some(active.clone()));
+
+    // Unconfirmed license keeps current active reference intact (I1)
+    let mut unconfirmed = first.clone();
+    unconfirmed.version = "2.1.0".into();
+    unconfirmed.license_source = String::new();
+    let held =
+        stage_and_switch_bundle(&root, &unconfirmed, &files, &unconfirmed.permissions, false);
+    assert!(held.is_err());
+    assert_eq!(active_bundle(&root), Some(active.clone()));
+
+    // Corrupted file during staging keeps current active reference intact (I1)
+    let mut bad_files = files.clone();
+    if let Some((_k, v)) = bad_files.iter_mut().next() {
+        *v = b"corrupted".to_vec();
+    }
+    let failed = stage_and_switch_bundle(&root, &updated, &bad_files, &updated.permissions, true);
+    assert!(failed.is_err());
+    assert_eq!(active_bundle(&root), Some(active));
+}
+
+#[test]
+fn adr0247_i2_diff() {
+    let mut profiles = BTreeMap::new();
+    profiles.insert(
+        "label-a".into(),
+        ProfileConfig {
+            kind: ProfileLayer::Label,
+            locked: vec!["trim".into()],
+            trim: Some(["105mm".into(), "173mm".into()]),
+            style: Some("style-label.toml".into()),
+            fonts: Some(BTreeMap::from([("body".into(), "Noto Serif JP".into())])),
+            preflight: Some("preflight-label.toml".into()),
+            lint: Some(Lint::Select {
+                id: "ja-default".into(),
+                version: "1.0.0".into(),
+            }),
+            extensions: Some(vec!["numbers.emet".into()]),
+            regex: Some(BTreeMap::from([("body".into(), vec!["r1".into()])])),
+        },
+    );
+    profiles.insert(
+        "book-1".into(),
+        ProfileConfig {
+            kind: ProfileLayer::Book,
+            locked: vec![],
+            trim: None,
+            style: Some("style-book.toml".into()),
+            fonts: None,
+            preflight: None,
+            lint: None,
+            extensions: None,
+            regex: None,
+        },
+    );
+    profiles.insert(
+        "role-editor".into(),
+        ProfileConfig {
+            kind: ProfileLayer::Role,
+            locked: vec![],
+            trim: None,
+            style: None,
+            fonts: None,
+            preflight: Some("preflight-editor.toml".into()),
+            lint: None,
+            extensions: None,
+            regex: None,
+        },
+    );
+    profiles.insert(
+        "role-proofreader".into(),
+        ProfileConfig {
+            kind: ProfileLayer::Role,
+            locked: vec![],
+            trim: None,
+            style: None,
+            fonts: None,
+            preflight: Some("preflight-proof.toml".into()),
+            lint: Some(Lint::Select {
+                id: "ja-strict".into(),
+                version: "1.0.0".into(),
+            }),
+            extensions: None,
+            regex: None,
+        },
+    );
+    profiles.insert(
+        "author-x".into(),
+        ProfileConfig {
+            kind: ProfileLayer::Author,
+            locked: vec![],
+            trim: None,
+            style: None,
+            fonts: None,
+            preflight: None,
+            lint: Some(Lint::Select {
+                id: "ja-author".into(),
+                version: "1.0.0".into(),
+            }),
+            extensions: None,
+            regex: None,
+        },
+    );
+
+    // Omitting series inherits from label; author overrides lint even when role switches
+    let sel_editor = Selection {
+        label: Some("label-a".into()),
+        series: None,
+        book: Some("book-1".into()),
+        role: Some("role-editor".into()),
+        author: Some("author-x".into()),
+    };
+    let res1 = resolve_profile(
+        &profiles,
+        &sel_editor,
+        None,
+        &["Noto Serif JP".into()],
+        &["numbers.emet".into()],
+    )
+    .expect("resolve editor");
+    assert_eq!(res1.trim.origin, vec!["label:label-a"]);
+    assert!(res1.trim.locked);
+    assert_eq!(res1.style.value, "style-book.toml");
+    assert_eq!(res1.preflight.value, "preflight-editor.toml");
+    assert_eq!(
+        res1.lint.value,
+        Lint::Select {
+            id: "ja-author".into(),
+            version: "1.0.0".into()
+        }
+    );
+
+    // Switch role while keeping author: preflight changes, author's lint stays
+    let sel_proof = Selection {
+        role: Some("role-proofreader".into()),
+        ..sel_editor
+    };
+    let res2 = resolve_profile(
+        &profiles,
+        &sel_proof,
+        Some(&res1),
+        &["Noto Serif JP".into()],
+        &["numbers.emet".into()],
+    )
+    .expect("resolve proofreader");
+    assert_eq!(res2.preflight.value, "preflight-proof.toml");
+    assert_eq!(res2.lint.value, res1.lint.value);
+    assert!(res2.diff_from_previous.iter().any(|d| d.key == "preflight"
+        && d.before == "preflight-editor.toml"
+        && d.after == "preflight-proof.toml"));
+
+    // Locked field conflict is rejected
+    profiles.insert(
+        "book-conflict".into(),
+        ProfileConfig {
+            kind: ProfileLayer::Book,
+            locked: vec![],
+            trim: Some(["148mm".into(), "210mm".into()]),
+            style: None,
+            fonts: None,
+            preflight: None,
+            lint: None,
+            extensions: None,
+            regex: None,
+        },
+    );
+    let sel_conflict = Selection {
+        label: Some("label-a".into()),
+        series: None,
+        book: Some("book-conflict".into()),
+        role: None,
+        author: None,
+    };
+    assert!(resolve_profile(&profiles, &sel_conflict, None, &[], &[]).is_err());
+
+    // Incompatible panini version is rejected for lint profile
+    let bad_lint = apply_lint_profile(
+        &mut profiles,
+        "book-1",
+        Lint::Select {
+            id: "ja-strict".into(),
+            version: "1.0.0".into(),
+        },
+        "0.1.0",
+        &["0.2.0"],
+    );
+    assert!(bad_lint.is_err());
+}
+
+#[test]
+fn adr0247_a1_restore() {
+    let root = testdir::fresh("adr0247_a1_restore");
+    let catalog = bundled_catalog();
+    let v1 = catalog[0].clone();
+    let files_v1 = bundled_sample_files(&v1.id).expect("sample files");
+    let ref1 = stage_and_switch_bundle(&root, &v1, &files_v1, &v1.permissions, true).expect("v1");
+
+    let mut v2 = v1.clone();
+    v2.version = "2.0.0".into();
+    let ref2 = stage_and_switch_bundle(&root, &v2, &files_v1, &v2.permissions, true).expect("v2");
+    assert_ne!(ref1.version, ref2.version);
+    assert_eq!(active_bundle(&root), Some(ref2));
+
+    let restored = restore_bundle_version(&root, &v1.id, &v1.version).expect("restore v1");
+    assert_eq!(restored.version, ref1.version);
+    assert_eq!(restored.lock_sha256, ref1.lock_sha256);
+    assert_eq!(active_bundle(&root), Some(ref1));
+}
+
+#[test]
+fn adr0247_a2_academic_three_samples() {
+    let catalog = bundled_catalog();
+    for (id, needle) in [
+        ("paper-proceedings-2col", "段抜き"),
+        ("paper-bulletin-vertical", "史料"),
+        ("paper-english-acl-ieee", "Abstract"),
+    ] {
+        let bundle = catalog.iter().find(|b| b.id == id).expect(id);
+        let files = bundled_sample_files(&bundle.id).expect("sample files");
+        let chapter = std::str::from_utf8(files.get("chapters/01.gm").expect("01.gm")).unwrap();
+        assert!(
+            chapter.contains(needle),
+            "{id} sample chapter should contain {needle}"
+        );
+        assert!(files.contains_key("panini-lint.toml"));
+    }
+}

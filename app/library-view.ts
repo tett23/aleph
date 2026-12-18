@@ -21,6 +21,13 @@ import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
 import type { LoadResult } from "./plugins/host.ts";
 import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
+import {
+  filterBundlesByPurpose,
+  renderPublicationPurposePanel,
+  type BundleSummary,
+  type EmetRecipeSummary,
+  type PurposeName,
+} from "./publication-library.ts";
 import { createSpecimenCacheControl, isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
 import { mountKtavCompose, type ComposeOutcome, type Recipe } from "./library-ktav-compose.ts";
 import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "./ui/select-menu.ts";
@@ -119,6 +126,7 @@ export function mountLibraryView(
         <button type="button" data-kind="font">フォント</button>
         <button type="button" data-kind="image">画像</button>
         <button type="button" data-kind="template">プロジェクトテンプレート</button>
+        <button type="button" data-kind="purpose">用途別</button>
       </div>
       <nav class="ktav-font-nav" aria-label="フォント管理" data-ktav-nav hidden>
         <button type="button" data-font-mode="assets">共有アセット</button>
@@ -201,7 +209,7 @@ export function mountLibraryView(
       button.setAttribute("aria-pressed", String(button.dataset.kind === state.kind));
     });
     q("[data-library-plugin-tools]").hidden = state.kind !== "plugin";
-    scope.hidden = state.kind === "template" || state.kind === "font";
+    scope.hidden = state.kind === "template" || state.kind === "font" || state.kind === "purpose";
     query.placeholder = state.kind === "font" ? "名前・パスで検索" : "名前・パス・プロジェクトで検索";
     const location = q("[data-library-location]");
     location.textContent = catalog.shared || "共有ライブラリは未設定";
@@ -224,7 +232,7 @@ export function mountLibraryView(
     q(".resource-library-layout").hidden = mode !== "assets";
     ktavRoot.hidden = mode === "assets";
     const drop = q("[data-library-drop]");
-    drop.hidden = state.kind === "template";
+    drop.hidden = state.kind === "template" || state.kind === "purpose";
     q("[data-library-drop-instructions]").textContent = font ? "取り込むフォントや ZIP をドロップ"
       : "共有ライブラリに登録するアセットをドロップ";
     q("[data-act=pick-font-imports]").hidden = !font;
@@ -323,8 +331,29 @@ export function mountLibraryView(
     mountSelectMenus(detail);
   }
 
+  function drawPurposeRows() {
+    q("[data-library-count]").textContent = "6 用途 / 11 冊";
+    const rowsEl = q("[data-library-rows]");
+    rowsEl.innerHTML = "<p>用途別の見本を右の詳細欄から選んでください。</p>";
+    void (async () => {
+      try {
+        const [bundles, recipes] = await Promise.all([
+          invoke<BundleSummary[]>("library_publication_catalog"),
+          invoke<EmetRecipeSummary[]>("library_publication_recipes"),
+        ]);
+        if (!mounted || state.kind !== "purpose") return;
+        const filtered = filterBundlesByPurpose(bundles, "all", state.query);
+        const selected = state.selected ?? filtered[0]?.id ?? null;
+        detail.innerHTML = renderPublicationPurposePanel(filtered, "all" as PurposeName | "all", selected, recipes, null);
+      } catch (error) {
+        if (mounted && state.kind === "purpose") detail.innerHTML = `<p>${esc(String(error))}</p>`;
+      }
+    })();
+  }
+
   function drawRows(reset = true) {
     if (state.kind === "template") { drawTemplateRows(); return; }
+    if (state.kind === "purpose") { drawPurposeRows(); return; }
     shown = catalog.items.filter(item => matchesLibraryEntry(item, state));
     const active = shown.find(item => libraryEntryKey(item) === state.selected);
     if (!active && state.selected !== null && !loading) {

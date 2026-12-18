@@ -26,7 +26,7 @@ export type LibraryCatalog = {
 export type LibraryViewState = {
   scope: string;
   query: string;
-  kind: "emet" | "font" | "plugin" | "template" | "image";
+  kind: "emet" | "font" | "plugin" | "template" | "image" | "purpose";
   fontMode?: "assets" | "catalog" | "local" | "compose";
   pluginKind: "all" | "golem" | "aleph";
   selected: string | null;
