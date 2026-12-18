@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
-  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, familyStyles, fontInfoSectionMarkup, formatCacheSize, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
+  addSearchedFont, bindSampleInput, canAddSearchedFont, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, familyStyles, fontInfoSectionMarkup, formatCacheSize, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
   acquiredAfter, ktavLicenseText, ktavSearch, opensSpecimen, selectionStep, type KtavFontEntry,
 } from "./library-ktav.ts";
 
@@ -406,4 +406,29 @@ test("ADR 0305 I3: save failure keeps textarea input and notifies reason", async
   assert.equal(errors.length, 1);
   assert.match(errors[0], /disk full/);
   controller.destroy();
+});
+
+test("ADR 0306 I1, I2: available catalog, system, and local fonts can be added and route to their respective commands", async () => {
+  assert.equal(canAddSearchedFont({origin: "catalog", available: true}), true);
+  assert.equal(canAddSearchedFont({origin: "system", available: true}), true);
+  assert.equal(canAddSearchedFont({origin: "local", available: true}), true);
+  assert.equal(canAddSearchedFont({origin: "system"}), true);
+  assert.equal(canAddSearchedFont({origin: "import", available: true}), false);
+  assert.equal(canAddSearchedFont({origin: "system", available: false}), false);
+  assert.equal(canAddSearchedFont({origin: "local", available: false}), false);
+  assert.equal(canAddSearchedFont({origin: "catalog", available: false}), false);
+
+  const calls: string[] = [];
+  const actions = {
+    copy: async (id: string) => { calls.push(`copy:${id}`); return {font: `/shared/fonts/${id}`}; },
+    copySearched: async (id: string) => { calls.push(`searched:${id}`); return {font: `/shared/.ktav/local/${id}`}; },
+  };
+  const cat = await addSearchedFont({id: "catalog:1", origin: "catalog"}, actions);
+  const sys = await addSearchedFont({id: "system-1", origin: "system"}, actions);
+  const loc = await addSearchedFont({id: "local-1:0", origin: "local"}, actions);
+  assert.deepEqual(calls, ["copy:catalog:1", "searched:system-1", "searched:local-1:0"]);
+  assert.equal(cat.font, "/shared/fonts/catalog:1");
+  assert.equal(sys.font, "/shared/.ktav/local/system-1");
+  assert.equal(loc.font, "/shared/.ktav/local/local-1:0");
+  assert.deepEqual(acquiredAfter(["installed"], "added"), ["installed", "added"]);
 });

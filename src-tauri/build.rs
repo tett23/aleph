@@ -52,6 +52,7 @@ const COMMANDS: &[&str] = &[
     "library_ktav_family_name",
     "library_ktav_catalog_update",
     "library_ktav_copy",
+    "library_ktav_copy_searched",
     "library_ktav_specimen",
     "library_ktav_inspect",
     "library_ktav_batch_inspect",
