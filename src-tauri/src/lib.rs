@@ -2856,7 +2856,7 @@ mod tests {
     fn the_bundled_versions_come_from_tools_versions() {
         assert!(super::bundled_version("golem").starts_with('v'));
         assert!(super::bundled_version("shem").starts_with('v'));
-        assert_eq!(super::bundled_version("sofel"), "v1.0.0-rc4");
+        assert_eq!(super::bundled_version("sofel"), "v1.0.0-rc6");
         assert_eq!(super::bundled_version("none"), "");
     }
 
