@@ -13,4 +13,4 @@ Aleph の性能の予算の一覧である。
 | プロットの読み込み | 行が 1000 の CSV に `parsePlot` をかける時間の中央値 (ミリ秒) | `<=` | 50 | `bench/plot/run --metric parse-ms-median` | [ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md) A2 |
 | プロットの保存 | 行が 1000 のプロットに `writePlot` をかける時間の中央値 (ミリ秒) | `<=` | 50 | `bench/plot/run --metric write-ms-median` | [ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md) A2 |
 | プロットの IPC | 表を開いてからセルを一つ編集して保存するまでに、規則のために増える app コマンドの呼び出しの回数 | `<=` | 0 | `bench/plot/run --metric ipc-calls` | [ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md) A2 |
-| テストのスキップ | node --test の skipped と canvas-engine の cargo test の ignored の合計 (件) | <= | 0 | `sh scripts/count-test-skips.sh` | [ADR 0297](adr/0297-zero-test-skip-budget.md) A1 |
+| テストのスキップ | node --test の skipped と canvas-engine の cargo test の ignored の合計 (件) | `<=` | 0 | `sh scripts/count-test-skips.sh` | [ADR 0297](adr/0297-zero-test-skip-budget.md) A1 |
