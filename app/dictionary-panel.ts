@@ -3,7 +3,7 @@
 // 辞書 by 物書堂 and the dictionary of the OS; the bundled one answers in a
 // panel near the selection, which gives the focus back when it closes.
 import { invoke } from "@tauri-apps/api/core";
-import { dictionaryEntries, languageName, runProvider, type Calls, type External, type Lookup, type Panel, type Status, type Target } from "./dictionary.ts";
+import { createExternalConfirm, dictionaryEntries, languageName, runProvider, type Calls, type External, type Lookup, type Panel, type Status, type Target } from "./dictionary.ts";
 import { esc } from "./esc.ts";
 import { h } from "./icons.ts";
 import { confirmDialog, toast, type MenuItem } from "./ui/dom.ts";
@@ -55,10 +55,12 @@ const openPanel = (panel: Panel, target: DictionaryTarget, pick: (language: stri
   box.querySelector<HTMLElement>("[data-x]")?.focus();
 };
 
+const confirmExternal = createExternalConfirm(message => confirmDialog(message, "渡す"));
+
 const calls = (target: DictionaryTarget): Calls => ({
   lookup: (word, manual) => invoke<Lookup>("dictionary_lookup", { word, manual, selectionLanguage: null, documentLanguage: null }),
   open: (external: External, word) => invoke<void>("dictionary_open_external", { external, word, at: target.at }),
-  confirm: message => confirmDialog(message, "渡す"),
+  confirm: (message, provider) => provider ? confirmExternal(provider, message) : confirmDialog(message, "渡す"),
   show: (_word, panel, pick) => openPanel(panel, target, pick),
   say: toast,
 });

@@ -48,6 +48,25 @@ export const handOverMessage = (provider: External, word: string) =>
   `「${word}」を${provider === "monokakido" ? "辞書 by 物書堂（別のアプリ）" : "OS の辞書"}に渡します。`
   + "渡した後の履歴や通信は Aleph では制御できません。";
 
+export type ConsentStore = Pick<Storage, "getItem" | "setItem">;
+
+const consentKey = (provider: External) => `aleph.dictionary.consent.${provider}`;
+
+/** Remembers per-provider consent so the external hand-over dialog is not repeated. */
+export const createExternalConfirm = (
+  confirm: (message: string) => Promise<boolean>,
+  storage: ConsentStore | null | undefined = typeof localStorage === "undefined" ? null : localStorage,
+): ((provider: External, message: string) => Promise<boolean>) => async (provider, message) => {
+  try {
+    if (storage?.getItem(consentKey(provider)) === "1") return true;
+  } catch { /* ignore unavailable storage */ }
+  const ok = await confirm(message);
+  if (ok) {
+    try { storage?.setItem(consentKey(provider), "1"); } catch { /* ignore unavailable storage */ }
+  }
+  return ok;
+};
+
 /** What is said after the external dictionary was called: the launch, not the result of its search. */
 export const handedOver = (provider: External) => provider === "monokakido"
   ? "辞書 by 物書堂を開きました。検索の結果は辞書 by 物書堂で確かめてください"
@@ -108,7 +127,7 @@ export type Target = { selected: string; ranges?: number; current: () => boolean
 export type Calls = {
   lookup: (word: string, manual: string | null) => Promise<Lookup>;
   open: (provider: External, word: string) => Promise<void>;
-  confirm: (message: string) => Promise<boolean>;
+  confirm: (message: string, provider?: External) => Promise<boolean>;
   show: (word: string, panel: Panel, pick: (language: string) => void) => void;
   say: (message: string) => void;
 };
@@ -129,7 +148,7 @@ export const runProvider = async (provider: Provider, target: Target, calls: Cal
       return calls.show(word, panelModel(word, done.result), language => void runProvider(provider, target, calls, language));
     }
     if (!target.current()) return calls.say(CANCELLED);
-    if (!await calls.confirm(handOverMessage(provider, word))) return;
+    if (!await calls.confirm(handOverMessage(provider, word), provider)) return;
     if (!target.current()) return calls.say(CANCELLED);
     await calls.open(provider, word);
     calls.say(handedOver(provider));
