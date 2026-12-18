@@ -19,6 +19,7 @@ export type Doc = {
 export type SidebarPanelId = "files" | "bookmarks" | "keywords" | "search" | "git" | "diagnostics" | "library" | "fonts" | "trash";
 export type RightSidebarPanelId = "attach" | "outline" | "links" | "library" | "style";
 export type PreviewMode = "plain" | "pages";
+export type ComposeMode = "final" | "galley";
 
 /**
  * A tab: one sheet, chapters opened together (and the one the right sidebar follows), or a project's plot (docs/adr/0024),
@@ -48,6 +49,7 @@ export type State = {
   rightSidebarPanel: RightSidebarPanelId;
   showRightSidebar: boolean;
   previewMode: PreviewMode;
+  composeMode: ComposeMode;
   vertical: boolean;
   /** The editor area's panes (one, or two side by side), and the selected one. */
   panes: Pane[];
@@ -98,6 +100,7 @@ export type Action =
   | { type: "rightSidebarPanel"; panel: RightSidebarPanelId }
   | { type: "toggleRightSidebar" }
   | { type: "previewMode"; mode: PreviewMode }
+  | { type: "composeMode"; mode: ComposeMode }
   | { type: "vertical"; on: boolean }
   | { type: "expand"; path: string; on: boolean }
   | { type: "collapseAll" }
@@ -139,6 +142,7 @@ export const initialState = (): State => ({
   rightSidebarPanel: "attach",
   showRightSidebar: true,
   previewMode: "plain",
+  composeMode: "final",
   vertical: false,
   panes: [{ tabs: [], active: 0 }],
   pane: 0,
@@ -537,6 +541,8 @@ const step = (s: State, a: Action): State => {
       return { ...s, showRightSidebar: !s.showRightSidebar };
     case "previewMode":
       return { ...s, previewMode: a.mode };
+    case "composeMode":
+      return s.composeMode === a.mode ? s : { ...s, composeMode: a.mode };
     case "vertical":
       return { ...s, vertical: a.on };
     case "expand": {

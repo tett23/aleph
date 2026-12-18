@@ -512,8 +512,18 @@ fn build_args(args: &[String]) -> Result<BuildArgs> {
                     out.extend([key.to_owned(), value.to_owned()]);
                 }
             }
-            "--no-notices" | "--verbose" | "-v" | "--source-map" if given.is_none() => {
+            "--no-notices" | "--verbose" | "-v" | "--source-map" | "--galley"
+            | "--show-redlines"
+                if given.is_none() =>
+            {
                 out.push(arg.to_owned())
+            }
+            "--galley-redlines" => {
+                let value = given.or_else(|| tail.next()).ok_or_else(|| invalid(arg))?;
+                if value.trim().is_empty() {
+                    return Err(invalid(value));
+                }
+                out.extend(["--galley-redlines".to_owned(), value.to_owned()]);
             }
             _ => return Err(invalid(arg)),
         }

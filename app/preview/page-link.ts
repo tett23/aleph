@@ -5,6 +5,7 @@ import { api } from "../api.ts";
 import { parsePagesJson, type PageStartEntry } from "../editor/page-breaks.ts";
 import { dirname } from "../path.ts";
 import { LAYOUT_MAP, mapForPdf, parseLayoutMap, sha256Hex, type LayoutMap } from "./layout-map.ts";
+import type { ComposeMode } from "./galley-mode.ts";
 
 export type PageLayout = {
   /** the table of the PDF shown, or null */
@@ -47,16 +48,18 @@ export const readLayout = async (pdf: string, read: {
   return { map, pagesJson: parsePagesJson(pagesText) };
 };
 
-/** The layout of each project's pages shown, and those that wait for it. */
+/** The layout of each project's pages shown (per compose mode), and those that wait for it. */
 const layouts = new Map<string, PageLayout>();
-const listeners = new Set<(project: string) => void>();
-export const layoutOf = (project: string) => layouts.get(project);
-export const setLayout = (project: string, layout: PageLayout | undefined) => {
-  if (layout) layouts.set(project, layout);
-  else layouts.delete(project);
-  listeners.forEach((f) => f(project));
+const listeners = new Set<(project: string, mode: ComposeMode) => void>();
+const layoutKey = (project: string, mode: ComposeMode) => `${project}\0${mode}`;
+export const layoutOf = (project: string, mode: ComposeMode = "final") => layouts.get(layoutKey(project, mode));
+export const setLayout = (project: string, layout: PageLayout | undefined, mode: ComposeMode = "final") => {
+  const key = layoutKey(project, mode);
+  if (layout) layouts.set(key, layout);
+  else layouts.delete(key);
+  listeners.forEach((f) => f(project, mode));
 };
-export const onLayout = (f: (project: string) => void) => {
+export const onLayout = (f: (project: string, mode: ComposeMode) => void) => {
   listeners.add(f);
   return () => listeners.delete(f);
 };

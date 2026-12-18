@@ -5,6 +5,7 @@
 import { addCommands } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
 import { mapFileOf, sha256Hex } from "../preview/layout-map.ts";
+import type { ComposeMode } from "../preview/galley-mode.ts";
 import { layoutOf, onLayout } from "../preview/page-link.ts";
 import { allDocs, focused } from "../store.ts";
 import { uiState } from "../uistate.ts";
@@ -17,8 +18,8 @@ const KEY = "pageBreaks";
 const PAGED_KEY = "pagedEdit";
 
 /** The breaks of an editor's text, or none; `saved` is whether the text is the one on disk. */
-export const editorBreaks = async (project: string, path: string, text: string, saved: boolean): Promise<Boundary[]> => {
-  const layout = layoutOf(project);
+export const editorBreaks = async (project: string, path: string, text: string, saved: boolean, composeMode: ComposeMode = "final"): Promise<Boundary[]> => {
+  const layout = layoutOf(project, composeMode);
   const file = mapFileOf(project, path);
   if (!layout || file === null) return [];
   if (layout.map) return breaksOf(layout.map, file, text, await sha256Hex(new TextEncoder().encode(text)));
@@ -53,7 +54,7 @@ export const mountPageBreaks = (ctx: Ctx) => {
     const revision = editor.revision();
     const text = editor.text();
     const file = mapFileOf(project, path);
-    const layout = layoutOf(project);
+    const layout = layoutOf(project, ctx.store.get().composeMode);
     const digest = await sha256Hex(new TextEncoder().encode(text)).catch(() => "");
     if (!editors.has(editor) || editor.revision() !== revision || !paged) return;
     if (file === null) {
@@ -70,7 +71,9 @@ export const mountPageBreaks = (ctx: Ctx) => {
     const doc = docOf(path);
     const revision = editor.revision();
     const project = doc?.project;
-    const marks = shown && project ? await editorBreaks(project, path, editor.text(), editor.text() === doc.saved).catch(() => []) : [];
+    const composeMode = ctx.store.get().composeMode;
+    const visible = shown || composeMode === "galley";
+    const marks = visible && project ? await editorBreaks(project, path, editor.text(), editor.text() === doc.saved, composeMode).catch(() => []) : [];
     if (!editors.has(editor) || editor.revision() !== revision) return;
     editor.setLayer("breaks", marks.map((b) => ({ from: b.offset, to: b.offset, cls: b.kind })));
     void refreshPaged(editor, entry);
@@ -81,7 +84,9 @@ export const mountPageBreaks = (ctx: Ctx) => {
     if (!project || doc?.project === project) void refresh(editor, entry);
   });
   onLayout(refreshAll);
-
+  ctx.store.subscribe((s, prev) => {
+    if (s.composeMode !== prev.composeMode) refreshAll();
+  });
   ctx.editorPlugins.push((doc, c) => {
     if (doc.kind !== "gm") return null;
     return {

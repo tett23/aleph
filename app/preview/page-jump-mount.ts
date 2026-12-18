@@ -12,10 +12,12 @@ import { geometryFor } from "./page-geometry.ts";
 import { byteAt, clickSources, createJumpLink, firstRunOf, offsetOf, pagePlace, runAtCaret, type Jump, type Target } from "./page-jump.ts";
 import { layoutOf } from "./page-link.ts";
 import { pagePosition, type PageLocation } from "./render.ts";
+import type { ComposeMode } from "./galley-mode.ts";
 
 /** The pages drawn in the preview tab: what a jump needs to place a run on them. */
 export type ShownPages = {
   project: string; generation: number; dpi: number; trimmed: boolean; pane: HTMLElement;
+  composeMode?: ComposeMode;
   /** scrolls the pane to a place, as a user's scroll (it cancels a pending restoration) */
   scrollTo: (at: { x: number; y: number }) => void;
   read: () => { x: number; y: number };
@@ -35,8 +37,8 @@ const locationOf = (map: LayoutMap, run: Run, dpi: number, trimmed: boolean): Pa
   ({ page: run.page, place: (width) => pagePlace(run, geometryOf(map, run.page, dpi, trimmed), { width }) });
 
 /** The first line of a sheet on the pages of a project, for the preview's following (docs/adr/0238 I1). */
-export const pageLocator = (project: string, dpi: number, trimmed: boolean) => (path: string): PageLocation | null => {
-  const map = layoutOf(project)?.map;
+export const pageLocator = (project: string, dpi: number, trimmed: boolean, composeMode: ComposeMode = "final") => (path: string): PageLocation | null => {
+  const map = layoutOf(project, composeMode)?.map;
   const file = mapFileOf(project, path);
   const run = map && file !== null ? firstRunOf(map, file) : null;
   return map && run ? locationOf(map, run, dpi, trimmed) : null;
@@ -64,7 +66,7 @@ const pageInView = (pane: HTMLElement): number | null => {
 const toPage = async (ctx: Ctx, path: string, from: number, to: number, explicit: boolean) => {
   const pages = shown;
   if (!pages) return explicit && ctx.toast("ページのプレビューを開いてから使ってください");
-  const map = layoutOf(pages.project)?.map;
+  const map = layoutOf(pages.project, pages.composeMode ?? "final")?.map;
   const file = mapFileOf(pages.project, path);
   const editor = ctx.editors.get(path);
   if (!map || file === null || !editor) return explicit && ctx.toast(NO_MAP);
@@ -84,20 +86,21 @@ const toPage = async (ctx: Ctx, path: string, from: number, to: number, explicit
 /** From a click on the pages to its manuscript: the only source, or one chosen among several. */
 const toSource = async (ctx: Ctx, click: NonNullable<typeof lastClick>, explicit: boolean, event?: MouseEvent) => {
   const pages = shown;
-  const map = layoutOf(click.project)?.map;
+  const mode = pages?.composeMode ?? "final";
+  const map = layoutOf(click.project, mode)?.map;
   if (!pages || pages.generation !== click.generation || !map) return explicit && ctx.toast(NO_MAP);
   const g = geometryOf(map, click.page, pages.dpi, pages.trimmed);
   const sources = clickSources(map, g, { width: click.width }, click.page, click);
   if (!sources.length) return explicit && ctx.toast("この位置には原稿の文字がありません");
   const jump = link.issue("preview", pages.generation, { kind: "page", page: click.page, x: click.x, y: click.y });
   if (!jump) return;
-  const go = (index: number) => void open(ctx, click.project, sources[index], jump);
+  const go = (index: number) => void open(ctx, click.project, sources[index], jump, mode);
   if (sources.length === 1 || !event) return go(0);
   showContextMenu(event, pages.pane, sources.map((s, i) => ({ label: `${basename(s.file)} ${s.start.line + 1} 行`, run: () => go(i) })));
 };
 
-const open = async (ctx: Ctx, project: string, source: { file: string; start: Parameters<typeof offsetOf>[1]; end: Parameters<typeof offsetOf>[1] }, jump: Jump) => {
-  const map = layoutOf(project)?.map;
+const open = async (ctx: Ctx, project: string, source: { file: string; start: Parameters<typeof offsetOf>[1]; end: Parameters<typeof offsetOf>[1] }, jump: Jump, mode: ComposeMode = "final") => {
+  const map = layoutOf(project, mode)?.map;
   if (!map) return;
   const path = `${project}/${source.file}`;
   await ctx.open([path], { line: source.start.line + 1, col: source.start.column });

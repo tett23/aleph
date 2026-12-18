@@ -28,6 +28,7 @@ import { cancelPresses, presses, tabStripAction } from "../press.ts";
 import { bindEditorDoc } from "./binding.ts";
 import { dragScroll, edges, reveal, wheelAmount } from "./tabscroll.ts";
 import { formatToolbarHtml, mountFormatToolbar, showsFormatToolbar } from "./format-toolbar.ts";
+import { composeModeSwitchHtml, type ComposeMode } from "../preview/galley-mode.ts";
 
 const tabKey = (t: Tab) => String(t.id);
 
@@ -191,7 +192,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       // the tabs scroll in their bar; the ＋ stays outside it, at the right (docs/adr/0107)
       paneEls = s.panes.map((_, i) =>
         h(
-          `<div class="pane" data-pane="${i}"><div class="tabstrip"><div class="tabclip"><div class="tabbar"></div><div class="tfade l"></div><div class="tfade r"></div></div><span class="iconbtn tadd" data-tab-add title="新しいタブ">${icon("plus", 13)}</span></div><div class="format-toolbar" hidden></div><div class="ebody"></div></div>`,
+          `<div class="pane" data-pane="${i}"><div class="tabstrip"><div class="tabclip"><div class="tabbar"></div><div class="tfade l"></div><div class="tfade r"></div></div><span class="editor-compose-mode" hidden></span><span class="iconbtn tadd" data-tab-add title="新しいタブ">${icon("plus", 13)}</span></div><div class="format-toolbar" hidden></div><div class="ebody"></div></div>`,
         ),
       );
       paneEls.forEach((p) => formatToolbar.wire(p.querySelector<HTMLElement>(".format-toolbar")!));
@@ -221,6 +222,14 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         // the formatting toolbar, over a pane that shows Golem sheets (docs/adr/0191)
         const fmt = pe.querySelector<HTMLElement>(".format-toolbar")!;
         const shownTab = p.tabs[p.active]?.window ? undefined : p.tabs[p.active];
+        const modeHost = pe.querySelector<HTMLElement>(".editor-compose-mode")!;
+        const hasGm = !!shownTab && !shownTab.preview && !shownTab.diff && !shownTab.plot && !shownTab.fontSpecimen && !shownTab.library && shownTab.open.some((d) => d.kind === "gm");
+        modeHost.hidden = !hasGm;
+        const modeMarkup = hasGm ? composeModeSwitchHtml(s.composeMode) : "";
+        if (tabMarkup.get(modeHost) !== modeMarkup) {
+          modeHost.innerHTML = modeMarkup;
+          tabMarkup.set(modeHost, modeMarkup);
+        }
         fmt.hidden = !showsFormatToolbar(ctx.config.formatToolbar, shownTab);
         const fmtMarkup = fmt.hidden || !shownTab ? "" : formatToolbarHtml(tabVertical(s, shownTab));
         if (tabMarkup.get(fmt) !== fmtMarkup) {
@@ -327,6 +336,12 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
     });
     // a release closes or adds a tab only when it ends a press of the same button (docs/adr/0115 I2)
     root.addEventListener("click", (e) => {
+      const composeBtn = (e.target as HTMLElement).closest<HTMLElement>("[data-compose-mode]");
+      if (composeBtn) {
+        const mode = composeBtn.dataset.composeMode as ComposeMode;
+        ctx.store.dispatch({ type: "composeMode", mode });
+        return;
+      }
       const action = tabStripAction(press, e);
       if (!action) return;
       if (action.kind === "close") {
@@ -464,7 +479,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       draw(state, state);
     };
     const off = ctx.store.subscribe((s, prev) => {
-      if (s.panes !== prev.panes || s.pane !== prev.pane || s.vertical !== prev.vertical || s.workspaces !== prev.workspaces) draw(s, prev);
+      if (s.panes !== prev.panes || s.pane !== prev.pane || s.vertical !== prev.vertical || s.workspaces !== prev.workspaces || s.composeMode !== prev.composeMode) draw(s, prev);
     });
     return () => {
       off();
