@@ -875,6 +875,39 @@ async fn library_ktav_recipe(
 }
 
 #[tauri::command]
+async fn library_ktav_font_memo(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> R<String> {
+    library_window(&window)?;
+    blocking(move || {
+        let config = kept_config(&app);
+        let shared = guard::shared_library(&config).ok_or_else(resource_library::not_set)?;
+        reach(&app)?.check(shared, RD)?;
+        ktav_library::font_memo(shared, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_ktav_save_font_memo(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    memo: String,
+) -> R<()> {
+    library_window(&window)?;
+    blocking(move || {
+        let config = kept_config(&app);
+        let shared = guard::shared_library(&config).ok_or_else(resource_library::not_set)?;
+        reach(&app)?.check(shared, WR)?;
+        ktav_library::save_font_memo(shared, &id, &memo)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn library_font_licenses(
     app: AppHandle,
     window: tauri::WebviewWindow,
@@ -3746,6 +3779,8 @@ pub fn run_app() {
             library_ktav_emoji_render,
             library_ktav_compose,
             library_ktav_recipe,
+            library_ktav_font_memo,
+            library_ktav_save_font_memo,
             library_font_licenses,
             library_plan,
             library_apply,

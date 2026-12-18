@@ -294,7 +294,131 @@ type CatalogActions = {
   reveal?: (path: string) => void;
   // A P5 line of the row's family name drawn with its own file, or null (ADR 0167).
   familyName?: (id: string, ppem: number) => Promise<string | null>;
+  fontMemo?: (id: string) => Promise<string>;
+  saveFontMemo?: (id: string, memo: string) => Promise<void>;
 };
+
+export function fontInfoSectionMarkup(font: KtavFontEntry, catalogFont: boolean) {
+  return `<section class="ktav-detail-section" aria-labelledby="ktav-info-heading">
+        <h4 id="ktav-info-heading">フォント情報</h4>
+        ${font.source && catalogFont ? `<p>出所 ${esc(font.source)}</p>` : ""}
+        <p>ライセンス ${esc(ktavLicenseText(font))}</p>
+        <label class="ktav-font-memo">メモ
+          <textarea rows="3" data-ktav-memo placeholder="用途、選定理由、注意点などを記入"></textarea>
+        </label>
+        <p role="status" data-ktav-memo-status hidden></p>
+      </section>`;
+}
+
+export function createFontMemoController(options: {
+  load: (id: string) => Promise<string>;
+  save: (id: string, memo: string) => Promise<void>;
+  onError?: (message: string) => void;
+  delayMs?: number;
+}) {
+  const delayMs = options.delayMs ?? 500;
+  let currentId: string | undefined;
+  let draft = "";
+  let dirty = false;
+  let sequence = 0;
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let textarea: HTMLTextAreaElement | undefined;
+  let statusEl: HTMLElement | undefined;
+  let errorText = "";
+
+  const cancelTimer = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+  const renderStatus = () => {
+    if (!statusEl) return;
+    statusEl.textContent = errorText;
+    statusEl.hidden = !errorText;
+  };
+  async function saveNow() {
+    cancelTimer();
+    if (!currentId || !dirty) return;
+    const id = currentId;
+    const text = draft;
+    dirty = false;
+    try {
+      await options.save(id, text);
+    } catch (err) {
+      if (currentId === id && draft === text) dirty = true;
+      const message = `メモを保存できませんでした。 ${String(err)}`;
+      if (currentId === id) {
+        errorText = message;
+        renderStatus();
+      }
+      options.onError?.(message);
+    }
+  }
+  const onInput = () => {
+    if (!textarea || !currentId) return;
+    draft = textarea.value;
+    dirty = true;
+    errorText = "";
+    renderStatus();
+    cancelTimer();
+    timer = setTimeout(() => { void saveNow(); }, delayMs);
+  };
+  const onBlur = () => { void saveNow(); };
+  function unbind() {
+    if (textarea) {
+      textarea.removeEventListener("input", onInput);
+      textarea.removeEventListener("blur", onBlur);
+    }
+    textarea = undefined;
+    statusEl = undefined;
+  }
+  return {
+    bind(nextTextarea: HTMLTextAreaElement | null, nextStatus: HTMLElement | null) {
+      unbind();
+      if (!nextTextarea) return;
+      textarea = nextTextarea;
+      statusEl = nextStatus ?? undefined;
+      textarea.value = draft;
+      renderStatus();
+      textarea.addEventListener("input", onInput);
+      textarea.addEventListener("blur", onBlur);
+    },
+    async select(id: string | undefined) {
+      if (id === currentId) return;
+      const pending = saveNow();
+      currentId = id;
+      draft = "";
+      dirty = false;
+      errorText = "";
+      const request = ++sequence;
+      if (textarea) textarea.value = "";
+      renderStatus();
+      await pending;
+      if (!id || !active || request !== sequence) return;
+      try {
+        const loaded = await options.load(id);
+        if (!active || request !== sequence || dirty) return;
+        draft = loaded;
+        if (textarea) textarea.value = loaded;
+      } catch (err) {
+        if (!active || request !== sequence) return;
+        const message = `メモを読み込めませんでした。 ${String(err)}`;
+        errorText = message;
+        renderStatus();
+        options.onError?.(message);
+      }
+    },
+    destroy() {
+      const pending = saveNow();
+      active = false;
+      sequence++;
+      unbind();
+      return pending;
+    },
+  };
+}
 
 export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", actions: CatalogActions) {
   const searchView = mode === "catalog";
@@ -343,6 +467,13 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   });
   let typesOpen = false;
   const redraw = debounceRedraw(() => renderer?.draw(sampleText, "en", true), catalogSampleDelayMs);
+  const memo = actions.fontMemo && actions.saveFontMemo
+    ? createFontMemoController({
+        load: actions.fontMemo,
+        save: actions.saveFontMemo,
+        onError: message => { if (active) status.textContent = message; },
+      })
+    : undefined;
   // ADR 0220: a fetched specimen or an added edition marks its rows and redraws their
   // icons, without searching again; the drawn family name stays as it is.
   function markAcquired(id: string, event: "specimen" | "added") {
@@ -373,7 +504,10 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   // `load` fetches a catalog face at once, when a style switch replaces a shown specimen.
   function select(font: KtavFontEntry | undefined, load = false) {
     const changed = selected?.id !== font?.id || selected?.origin !== font?.origin;
-    if (changed) glyphs?.close();
+    if (changed) {
+      glyphs?.close();
+      void memo?.select(font?.id);
+    }
     selected = font;
     const step = selectionStep(font, {changed, load, failed: specimen.state().kind === "failed"});
     if (step === "load" && font) void specimen.load(font.id);
@@ -433,11 +567,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
         <summary>機能と可変軸</summary>
         <div data-ktav-types>${typeControlsMarkup(frame.kind === "ready", types)}</div>
       </details>` : ""}
-      <section class="ktav-detail-section" aria-labelledby="ktav-info-heading">
-        <h4 id="ktav-info-heading">フォント情報</h4>
-        ${font.source && catalogFont ? `<p>出所 ${esc(font.source)}</p>` : ""}
-        <p>ライセンス ${esc(ktavLicenseText(font))}</p>
-      </section>`;
+      ${fontInfoSectionMarkup(font, catalogFont)}`;
   }
 
   // Only the fold and the style choice change when the list of the face arrives.
@@ -488,6 +618,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     detail.innerHTML = selected ? detailMarkup(selected, frame) : "<p>フォントを選択してください。</p>";
     mountSelectMenus(detail);
     bindTypeControls();
+    memo?.bind(detail.querySelector<HTMLTextAreaElement>("[data-ktav-memo]"), detail.querySelector<HTMLElement>("[data-ktav-memo-status]"));
     const style = detail.querySelector<SelectTriggerElement>("[data-ktav-style]");
     if (style && selected) {
       style.onchange = () => {
@@ -637,6 +768,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     refresh: () => void lookup(true),
     destroy: () => {
       active = false;
+      void memo?.destroy();
       glyphs?.close();
       redraw.cancel();
       specimen.reset();

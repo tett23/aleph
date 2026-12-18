@@ -289,6 +289,8 @@ export function mountLibraryView(
         return result;
       }),
       reveal: path => void act(() => api.revealPath(path)),
+      fontMemo: id => api.libraryKtavFontMemo(id),
+      saveFontMemo: (id, memo) => api.libraryKtavSaveFontMemo(id, memo),
     });
     ktavPane = {mode, shared, ...view};
   }

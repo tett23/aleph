@@ -17,6 +17,7 @@ use std::time::SystemTime;
 
 type Result<T> = std::result::Result<T, String>;
 static STATE_ACCESS: Mutex<()> = Mutex::new(());
+static MEMO_ACCESS: Mutex<()> = Mutex::new(());
 static STAGE: AtomicU64 = AtomicU64::new(0);
 const CATALOG_VERSION: &str = "1";
 
@@ -1098,6 +1099,86 @@ pub(crate) fn import(shared: &Path, ktav: &Path, path: &Path) -> Result<Value> {
     )
 }
 
+fn font_memos_path(shared: &Path) -> PathBuf {
+    shared.join("ktav").join("font-memos.json")
+}
+
+fn read_font_memos(path: &Path) -> Result<BTreeMap<String, String>> {
+    match fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|err| {
+            with_cause(
+                &format!(
+                    "フォントメモ {} の形式が正しくありません。ファイルを確認してください",
+                    path.display()
+                ),
+                err,
+            )
+        }),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(err) => Err(with_cause(
+            &format!(
+                "フォントメモ {} を読めませんでした。読む権限があるかを確かめてから、もう一度操作してください",
+                path.display()
+            ),
+            err,
+        )),
+    }
+}
+
+/// Reads the saved memo for a font ID from `ktav/font-memos.json` (ADR 0305).
+pub(crate) fn font_memo(shared: &Path, id: &str) -> Result<String> {
+    let _access = locked(&MEMO_ACCESS)?;
+    relative::directory(shared).map_err(|err| unopened_library(shared, err))?;
+    let memos = read_font_memos(&font_memos_path(shared))?;
+    Ok(memos.get(id).cloned().unwrap_or_default())
+}
+
+/// Saves or deletes a memo for a font ID in `ktav/font-memos.json` atomically (ADR 0305).
+pub(crate) fn save_font_memo(shared: &Path, id: &str, memo: &str) -> Result<()> {
+    if id.is_empty() {
+        return Err("フォント ID が空のため、メモを保存できません".to_owned());
+    }
+    let _access = locked(&MEMO_ACCESS)?;
+    let dir = child_dir(shared, "ktav", 0o777)?;
+    let path = dir.join("font-memos.json");
+    let mut memos = read_font_memos(&path)?;
+    if memo.is_empty() {
+        memos.remove(id);
+    } else {
+        memos.insert(id.to_owned(), memo.to_owned());
+    }
+    let content = serde_json::to_string_pretty(&memos)
+        .map_err(|err| internal(&format!("フォントメモを JSON にできませんでした: {err}")))?;
+    let temp = dir.join(format!(
+        ".font-memos-{}-{}",
+        std::process::id(),
+        STAGE.fetch_add(1, Ordering::Relaxed)
+    ));
+    let unwritten = |err: io::Error| {
+        with_cause(
+            &format!(
+                "フォントメモ {} を保存できませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください",
+                path.display()
+            ),
+            err,
+        )
+    };
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(unwritten)?;
+    let result = (|| {
+        io::Write::write_all(&mut file, content.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&temp, &path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result.map_err(unwritten)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2107,5 +2188,59 @@ esac
             .map(|_| ())
             .unwrap_err();
         assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
+    }
+
+    #[test]
+    fn adr0305_i1_font_memo_saves_and_restores_per_font_id() {
+        let sandbox = testdir::fresh("adr0305-memo-save");
+        assert_eq!(font_memo(&sandbox, "font-a").unwrap(), "");
+        save_font_memo(&sandbox, "font-a", "見出し用").unwrap();
+        save_font_memo(&sandbox, "font-b", "本文用").unwrap();
+        assert_eq!(font_memo(&sandbox, "font-a").unwrap(), "見出し用");
+        assert_eq!(font_memo(&sandbox, "font-b").unwrap(), "本文用");
+
+        let stored: BTreeMap<String, String> =
+            serde_json::from_slice(&fs::read(sandbox.join("ktav/font-memos.json")).unwrap())
+                .unwrap();
+        assert_eq!(stored.get("font-a").map(String::as_str), Some("見出し用"));
+        assert_eq!(stored.get("font-b").map(String::as_str), Some("本文用"));
+
+        save_font_memo(&sandbox, "font-a", "注記あり").unwrap();
+        assert_eq!(font_memo(&sandbox, "font-a").unwrap(), "注記あり");
+        assert_eq!(font_memo(&sandbox, "font-b").unwrap(), "本文用");
+    }
+
+    #[test]
+    fn adr0305_i2_empty_memo_deletes_entry() {
+        let sandbox = testdir::fresh("adr0305-memo-delete");
+        save_font_memo(&sandbox, "font-a", "見出し用").unwrap();
+        save_font_memo(&sandbox, "font-b", "本文用").unwrap();
+        save_font_memo(&sandbox, "font-a", "").unwrap();
+        assert_eq!(font_memo(&sandbox, "font-a").unwrap(), "");
+
+        let stored: BTreeMap<String, String> =
+            serde_json::from_slice(&fs::read(sandbox.join("ktav/font-memos.json")).unwrap())
+                .unwrap();
+        assert!(!stored.contains_key("font-a"));
+        assert_eq!(stored.get("font-b").map(String::as_str), Some("本文用"));
+    }
+
+    #[test]
+    fn adr0305_i3_memo_errors_report_reason_without_corrupting_file() {
+        let sandbox = testdir::fresh("adr0305-memo-error");
+        let not_dir = sandbox.join("not-a-dir");
+        fs::write(&not_dir, "").unwrap();
+        let err = save_font_memo(&not_dir, "font-a", "memo").unwrap_err();
+        assert!(err.contains("共有ライブラリ"), "{err}");
+
+        let ktav_dir = sandbox.join("ktav");
+        fs::create_dir_all(&ktav_dir).unwrap();
+        let memos_path = ktav_dir.join("font-memos.json");
+        fs::write(&memos_path, "{broken").unwrap();
+        let read_err = font_memo(&sandbox, "font-a").unwrap_err();
+        assert!(read_err.contains("メモ"), "{read_err}");
+        let save_err = save_font_memo(&sandbox, "font-a", "memo").unwrap_err();
+        assert!(save_err.contains("メモ"), "{save_err}");
+        assert_eq!(fs::read_to_string(&memos_path).unwrap(), "{broken");
     }
 }

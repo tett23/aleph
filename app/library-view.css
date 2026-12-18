@@ -139,6 +139,9 @@
 .ktav-font-detail .ktav-detail-actions button { margin-right: 0; max-width: 100%; }
 .ktav-detail-section { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 8px; min-width: 0; }
 .ktav-detail-section h4 { margin: 0 0 6px; font-size: 1em; }
+.ktav-font-memo { display: grid; gap: 4px; margin-top: 8px; min-width: 0; }
+.resource-library .ktav-font-memo textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; line-height: 1.55; resize: vertical; }
+.ktav-font-memo textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ktav-style-label { display: grid; gap: 4px; min-width: 0; justify-self: start; }
 .ktav-style-label select { max-width: 100%; }
 .ktav-type-controls { margin-top: 10px; }
