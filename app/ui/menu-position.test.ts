@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { menuBounds, menuPosition } from "./menu-position.ts";
+import { menuBounds, menuPosition, submenuPosition } from "./menu-position.ts";
 
 const bounds = menuBounds({ left: 0, top: 0, width: 300, height: 200 });
 const menu = { width: 80, height: 25 };
@@ -34,4 +34,26 @@ test("ADR 0095 I1: an oversized menu is placed at the bounds origin", () => {
 test("ADR 0095 I1: each viewport axis below eight pixels uses no margin", () => {
   assert.deepEqual(menuBounds({ left: 50, top: 100, width: 7, height: 9 }), { left: 50, top: 104, width: 7, height: 1 });
   assert.deepEqual(menuBounds({ left: 50, top: 100, width: 8, height: 7 }), { left: 54, top: 100, width: 0, height: 7 });
+});
+
+test("ADR 0300 I1: a submenu opens to the right of its parent row by default", () => {
+  const anchor = { left: 20, right: 120, top: 40 };
+  assert.deepEqual(submenuPosition(anchor, { width: 100, height: 60 }, bounds), { left: 120, top: 40 });
+});
+
+test("ADR 0300 I1: a submenu flips to the left when it overflows the right edge", () => {
+  const anchor = { left: 160, right: 260, top: 40 };
+  assert.deepEqual(submenuPosition(anchor, { width: 100, height: 60 }, bounds), { left: 60, top: 40 });
+});
+
+test("ADR 0300 I1: a submenu shifts up when it overflows the bottom edge and clamps in narrow viewports", () => {
+  const bottomAnchor = { left: 20, right: 120, top: 170 };
+  assert.deepEqual(submenuPosition(bottomAnchor, { width: 100, height: 60 }, bounds), { left: 120, top: 136 });
+
+  const narrow = menuBounds({ left: 0, top: 0, width: 140, height: 100 });
+  const centerAnchor = { left: 40, right: 110, top: 20 };
+  assert.deepEqual(submenuPosition(centerAnchor, { width: 90, height: 40 }, narrow), { left: 46, top: 20 });
+
+  const tiny = menuBounds({ left: 10, top: 20, width: 60, height: 50 });
+  assert.deepEqual(submenuPosition({ left: 20, right: 50, top: 30 }, { width: 200, height: 200 }, tiny), { left: 14, top: 24 });
 });
