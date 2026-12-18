@@ -3,6 +3,7 @@
 import { api, type EmetReplRequest, type EmetReplResponse, type EmetReplStartStatus } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
+import { highlightTextLines, renderSpans } from "./lsp/symbol-hover.ts";
 
 export type { EmetReplRequest, EmetReplResponse, EmetReplStartStatus };
 
@@ -252,14 +253,48 @@ const defaultBridge: EmetReplBridge = {
 
 let rootEl: HTMLElement | null = null;
 
-const formatInputLines = (text: string): string =>
-  text
-    .split("\n")
+/** Highlights Emet source text into HTML spans while escaping all characters (docs/adr/0307 I1). */
+export const highlightEmetHtml = (text: string): string => {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  return highlightTextLines(normalized, "emet", 0, lines.length).map(renderSpans).join("\n");
+};
+
+export const formatInputLines = (text: string): string => {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+  return highlightTextLines(normalized, "emet", 0, lines.length)
     .map(
-      (line, idx) =>
-        `<div class="er-line"><span class="er-gutter">${idx === 0 ? "emet&gt;" : "....&gt;"}</span><span class="er-code">${esc(line)}</span></div>`,
+      (spans, idx) =>
+        `<div class="er-line"><span class="er-gutter">${idx === 0 ? "emet&gt;" : "....&gt;"}</span><span class="er-code">${renderSpans(spans)}</span></div>`,
     )
     .join("");
+};
+
+export const formatHistoryEntry = (entry: EmetReplHistoryEntry): string => {
+  const out =
+    entry.result.kind === "Value"
+      ? `<div class="er-val">=&gt; ${highlightEmetHtml(entry.result.text)}</div>`
+      : `<div class="er-diag">${esc(entry.result.text)}</div>`;
+  return `<div class="er-entry">${formatInputLines(entry.input)}${out}</div>`;
+};
+
+export const syncReplScroll = (
+  input: { scrollTop: number; scrollLeft: number },
+  backdrop: { scrollTop: number; scrollLeft: number },
+): void => {
+  backdrop.scrollTop = input.scrollTop;
+  backdrop.scrollLeft = input.scrollLeft;
+};
+
+export const syncReplOverlay = (
+  input: { value: string; scrollTop: number; scrollLeft: number },
+  backdrop: { innerHTML: string; scrollTop: number; scrollLeft: number },
+): void => {
+  const html = highlightEmetHtml(input.value);
+  backdrop.innerHTML = input.value.endsWith("\n") ? `${html} ` : html;
+  syncReplScroll(input, backdrop);
+};
 
 const promptGutterText = (text: string, continuing: boolean): string => {
   const lines = Math.max(1, text.split("\n").length);
@@ -284,7 +319,10 @@ export const emetReplView = (_ctx: Ctx): HTMLElement => {
     <div class="er-unavailable" data-er-unavailable hidden></div>
     <div class="er-input-row">
       <pre class="er-prompt" data-er-prompt>emet&gt;</pre>
-      <textarea class="er-input" data-er-input rows="1" spellcheck="false" autocomplete="off" placeholder="Emet の式や定義を入力して Enter（改行は Shift+Enter、取消は Ctrl+C）"></textarea>
+      <div class="er-input-wrap">
+        <pre class="er-highlight" data-er-highlight aria-hidden="true"></pre>
+        <textarea class="er-input" data-er-input rows="1" spellcheck="false" autocomplete="off" placeholder="Emet の式や定義を入力して Enter（改行は Shift+Enter、取消は Ctrl+C）"></textarea>
+      </div>
     </div>
   `;
   rootEl = el;
@@ -295,6 +333,7 @@ export const emetReplView = (_ctx: Ctx): HTMLElement => {
   const logEl = el.querySelector<HTMLElement>("[data-er-log]")!;
   const unavailableEl = el.querySelector<HTMLElement>("[data-er-unavailable]")!;
   const promptEl = el.querySelector<HTMLElement>("[data-er-prompt]")!;
+  const highlightEl = el.querySelector<HTMLElement>("[data-er-highlight]")!;
   const inputEl = el.querySelector<HTMLTextAreaElement>("[data-er-input]")!;
 
   let composing = false;
@@ -329,13 +368,7 @@ export const emetReplView = (_ctx: Ctx): HTMLElement => {
     if (s.history.length > renderedHistoryCount) {
       const added = s.history
         .slice(renderedHistoryCount)
-        .map((entry) => {
-          const out =
-            entry.result.kind === "Value"
-              ? `<div class="er-val">=&gt; ${esc(entry.result.text)}</div>`
-              : `<div class="er-diag">${esc(entry.result.text)}</div>`;
-          return `<div class="er-entry">${formatInputLines(entry.input)}${out}</div>`;
-        })
+        .map(formatHistoryEntry)
         .join("");
       logEl.insertAdjacentHTML("beforeend", added);
       renderedHistoryCount = s.history.length;
@@ -349,6 +382,7 @@ export const emetReplView = (_ctx: Ctx): HTMLElement => {
     }
     inputEl.rows = Math.max(1, inputEl.value.split("\n").length);
     promptEl.textContent = promptGutterText(inputEl.value, s.continuing);
+    syncReplOverlay(inputEl, highlightEl);
     if (s.status === "ready" && !s.busy && document.activeElement !== inputEl && el.isConnected) {
       inputEl.focus({ preventScroll: true });
     }
@@ -361,11 +395,16 @@ export const emetReplView = (_ctx: Ctx): HTMLElement => {
   });
   inputEl.addEventListener("compositionend", () => {
     composing = false;
+    syncReplOverlay(inputEl, highlightEl);
   });
   inputEl.addEventListener("input", () => {
     ctrl.setInput(inputEl.value);
     inputEl.rows = Math.max(1, inputEl.value.split("\n").length);
     promptEl.textContent = promptGutterText(inputEl.value, ctrl.state().continuing);
+    syncReplOverlay(inputEl, highlightEl);
+  });
+  inputEl.addEventListener("scroll", () => {
+    syncReplScroll(inputEl, highlightEl);
   });
   inputEl.addEventListener("keydown", (e) => {
     if (isComposingKeyEvent(e, composing)) return;
