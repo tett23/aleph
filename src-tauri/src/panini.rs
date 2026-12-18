@@ -30,13 +30,9 @@ pub struct Diag {
     pub rule: String,
 }
 
-/// One line of `panini lint --json`; other fields (`suggestion`) are ignored.
+/// One line of `panini lint --json`; unused fields (`path`, `line`, `col`, `suggestion`) are ignored.
 #[derive(Deserialize)]
-#[allow(dead_code)]
 struct Line {
-    path: String,
-    line: u64,
-    col: u64,
     range: [usize; 2],
     severity: String,
     code: String,

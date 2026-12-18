@@ -90,12 +90,6 @@ pub fn unknown(id: &str) -> String {
     format!("一覧に無いモデルです：{id}")
 }
 
-/// The reason given for a model that is not one to download.
-#[cfg(test)]
-pub fn not_downloadable(id: &str) -> String {
-    format!("ダウンロードできるモデルではありません：{id}")
-}
-
 /// The reason given while another model is being downloaded.
 pub fn busy(other: &str) -> String {
     format!("{other} をダウンロードしている途中です")
