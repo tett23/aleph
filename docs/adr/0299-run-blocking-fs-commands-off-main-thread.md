@@ -1,6 +1,6 @@
 # ADR 0299: ディレクトリ一覧コマンド `list_dir` をメインスレッドの外で実行する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
