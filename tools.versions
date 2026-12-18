@@ -10,7 +10,7 @@ golem v0.1.0-rc4 golem-{tag}-aarch64-macos.tar.gz 25213f8f85ed0cd5c44e25e002dd6b
 shem v0.1.0-rc11 shem-{tag}-aarch64-apple-darwin.tar.gz 26c0d8ee75538d35d2d206ce4c9ef987da7272f33f6a975e60f6242acf1fbd53
 # ktav publishes a separate checksum for each archive.
 ktav v1.0.0-rc7 ktav-{tag}-aarch64-apple-darwin.tar.gz c5afe69c435e2c368f88886305ad9195ff86c52621f3a1ae96596434730704fe
-sofel v1.0.0-rc4 sofel-{tag}-aarch64-apple-darwin.tar.gz 48d498129b62a5b59a68238f3dc78b183711461ffd0881e8659cee7873fc7e13
+sofel v1.0.0-rc6 sofel-{tag}-aarch64-apple-darwin.tar.gz a2c9eb7f6bc0f92ab75ea1f6a1b0f8076f8ad09d23a1f7985bca054cede0aae9
 #
 # llama.cpp, checked against the SHA-256 here (it has no SHA256SUMS)
 # name  tag  archive  repository  sha256  files to copy
