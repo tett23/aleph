@@ -1,6 +1,6 @@
 # ADR 0300: コンテキストメニューのサブメニューをホバーと矢印キーで横に展開する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

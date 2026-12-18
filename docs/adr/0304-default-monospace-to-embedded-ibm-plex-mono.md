@@ -1,6 +1,6 @@
 # ADR 0304: コード表示用の `--mono` の既定フォントを埋め込み可能な Aleph IBM Plex Mono にする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

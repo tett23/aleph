@@ -1,6 +1,6 @@
 # ADR 0095: コンテキストメニューを画面内に収める
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

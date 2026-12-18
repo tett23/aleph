@@ -1,6 +1,6 @@
 # ADR 0224: 同じ通知を重ね、画面の通知をまとめて閉じる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
