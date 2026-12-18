@@ -13,6 +13,7 @@ mod connectors;
 mod crash;
 mod dictionary;
 mod dropcopy;
+mod emet_repl;
 mod emet_wasm;
 mod epub;
 mod font_import;
@@ -3833,6 +3834,97 @@ struct ToolInfo {
     bundled: String,
 }
 
+#[tauri::command]
+async fn emet_repl_start(
+    app: AppHandle,
+    window: tauri::Window,
+    session: String,
+) -> emet_repl::StartStatus {
+    blocking(move || {
+        let state = app.state::<emet_repl::Sessions>();
+        let golem = resolve_tool_path(&app, "golem");
+        match golem {
+            Ok(path) => {
+                let runner = emet_repl::GolemRunner {
+                    golem_path: &path,
+                    cwd: Path::new("/tmp"),
+                };
+                Ok(emet_repl::start_or_reset(
+                    &state,
+                    window.label(),
+                    &session,
+                    Ok(&runner),
+                ))
+            }
+            Err(err) => Ok(emet_repl::start_or_reset(
+                &state,
+                window.label(),
+                &session,
+                Err(err),
+            )),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| emet_repl::StartStatus {
+        ok: false,
+        golem_version: String::new(),
+        prelude_version: String::new(),
+        error: Some(e),
+    })
+}
+
+#[tauri::command]
+async fn emet_repl_reset(
+    app: AppHandle,
+    window: tauri::Window,
+    session: String,
+) -> emet_repl::StartStatus {
+    emet_repl_start(app, window, session).await
+}
+
+#[tauri::command]
+async fn emet_repl_eval(
+    app: AppHandle,
+    window: tauri::Window,
+    request: emet_repl::EvalRequest,
+) -> emet_repl::ReplResponse {
+    blocking(move || {
+        let state = app.state::<emet_repl::Sessions>();
+        let golem = resolve_tool_path(&app, "golem");
+        match golem {
+            Ok(path) => {
+                let runner = emet_repl::GolemRunner {
+                    golem_path: &path,
+                    cwd: Path::new("/tmp"),
+                };
+                Ok(emet_repl::eval_request(
+                    &state,
+                    window.label(),
+                    &request,
+                    Ok(&runner),
+                ))
+            }
+            Err(err) => Ok(emet_repl::eval_request(
+                &state,
+                window.label(),
+                &request,
+                Err(err),
+            )),
+        }
+    })
+    .await
+    .unwrap_or_else(emet_repl::ReplResponse::Unavailable)
+}
+
+#[tauri::command]
+fn emet_repl_close(app: AppHandle, window: tauri::Window, session: String) {
+    let state = app.state::<emet_repl::Sessions>();
+    let key = emet_repl::session_key(window.label(), &session);
+    if let Ok(mut map) = state.0.lock() {
+        map.remove(&key);
+    };
+}
+
 /// The binary in use, its version if available, and the version bundled with Aleph.
 #[tauri::command]
 async fn tool_info(app: AppHandle, name: String) -> R<ToolInfo> {
@@ -3922,7 +4014,8 @@ pub fn run_app() {
         .manage(plugin_approval::Registry::default())
         .manage(models::DownloadTracker::default())
         .manage(crash::Crashed::default())
-        .manage(stall::Stall::default());
+        .manage(stall::Stall::default())
+        .manage(emet_repl::Sessions::default());
     // The Problems panel waits for the macOS multiple-click interval (docs/adr/0239).
     #[cfg(target_os = "macos")]
     let builder = builder.append_invoke_initialization_script(format!(
@@ -4003,6 +4096,10 @@ pub fn run_app() {
                 win.app_handle()
                     .state::<epub::Readers>()
                     .close_window(win.label());
+                emet_repl::close_window_sessions(
+                    &win.app_handle().state::<emet_repl::Sessions>(),
+                    win.label(),
+                );
                 let kept = win.app_handle().state::<Kept>();
                 if let Ok(mut dropped) = kept.ktav_dropped.lock() {
                     dropped.remove(win.label());
@@ -4197,7 +4294,11 @@ pub fn run_app() {
             assistant_ask,
             assistant_manual,
             assistant_project_source,
-            assistant_golem_check
+            assistant_golem_check,
+            emet_repl_start,
+            emet_repl_reset,
+            emet_repl_eval,
+            emet_repl_close
         ])
         .build(tauri::generate_context!())
         .expect("error while building Aleph")

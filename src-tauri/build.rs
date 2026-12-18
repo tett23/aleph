@@ -187,6 +187,10 @@ const COMMANDS: &[&str] = &[
     "assistant_manual",
     "assistant_project_source",
     "assistant_golem_check",
+    "emet_repl_start",
+    "emet_repl_reset",
+    "emet_repl_eval",
+    "emet_repl_close",
 ];
 
 fn main() {

@@ -1273,6 +1273,20 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .assistant .as-banner .as-banner-msg { flex: 1; min-width: 180px; color: var(--text); font-size: 12px; }
 .assistant .as-banner .as-banner-msg.ng { color: var(--ng); }
 .assistant .as-banner .as-banner-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.bottom-panel .pbody2.er-body { padding: 0; overflow: hidden; display: flex; }
+.emet-repl { flex: 1; min-height: 0; display: flex; flex-direction: column; font-family: var(--mono); font-size: 12.5px; }
+.emet-repl .er-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-bottom: 1px solid var(--border); background: var(--bg-2); font-family: var(--sans); font-size: 11.5px; color: var(--faint); }
+.emet-repl .er-head .grow { flex: 1; }
+.emet-repl .er-log { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px; user-select: text; -webkit-user-select: text; }
+.emet-repl .er-entry { margin-bottom: 6px; }
+.emet-repl .er-line { display: flex; gap: 8px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.emet-repl .er-gutter { color: var(--faint); flex: none; user-select: none; }
+.emet-repl .er-val { color: var(--add); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 44px; }
+.emet-repl .er-diag { color: var(--ng); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 44px; }
+.emet-repl .er-unavailable { flex: none; margin: 6px 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-2); color: var(--ng); font-family: var(--sans); font-size: 12px; white-space: pre-wrap; }
+.emet-repl .er-input-row { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--bg-2); }
+.emet-repl .er-prompt { margin: 0; line-height: 1.5; color: var(--faint); font: inherit; flex: none; user-select: none; }
+.emet-repl .er-input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text); font: inherit; line-height: 1.5; resize: none; padding: 0; }
 .assistant .as-target { font-size: 11.5px; }
 
 /* Tree drop destinations (ADR 0100). */

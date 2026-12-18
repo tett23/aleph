@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createEmetReplController,
+  isComposingKeyEvent,
+  shouldNavigateHistory,
+  type EmetReplBridge,
+  type EmetReplRequest,
+  type EmetReplResponse,
+  type EmetReplStartStatus,
+} from "./emet-repl.ts";
+
+const makeFakeBridge = (opts?: {
+  startStatus?: EmetReplStartStatus;
+  evalFn?: (req: EmetReplRequest) => EmetReplResponse;
+}) => {
+  const calls: EmetReplRequest[] = [];
+  let resets = 0;
+  const bridge: EmetReplBridge = {
+    start: async () =>
+      opts?.startStatus ?? {
+        ok: true,
+        golem_version: "golem 0.1.0-rc4",
+        prelude_version: "GolemPrelude 0.1.0-rc4",
+        error: null,
+      },
+    reset: async () => {
+      resets += 1;
+      return (
+        opts?.startStatus ?? {
+          ok: true,
+          golem_version: "golem 0.1.0-rc4",
+          prelude_version: "GolemPrelude 0.1.0-rc4",
+          error: null,
+        }
+      );
+    },
+    eval: async (req) => {
+      calls.push(req);
+      return opts?.evalFn ? opts.evalFn(req) : { kind: "Value", text: req.input };
+    },
+    close: async () => {},
+  };
+  return { bridge, calls, getResets: () => resets };
+};
+
+test("ADR 0068 I1, I2, I3, I4, I5, I6: controller handles blank, eval, continue, diagnostic, cancel, and multiline history", async () => {
+  const { bridge, calls } = makeFakeBridge({
+    evalFn: (req) => {
+      if (req.input === "1 + 2") return { kind: "Value", text: "3" };
+      if (req.input === "double :: Int -> Int") return { kind: "Continue" };
+      if (req.input === "double :: Int -> Int\ndouble x = x * 2") {
+        return { kind: "Value", text: "定義しました" };
+      }
+      if (req.input === "bad +") return { kind: "Diagnostic", text: "E01100 [4,5): 構文の誤りです" };
+      if (req.input === "double 21") return { kind: "Value", text: "42" };
+      return { kind: "Diagnostic", text: `unknown: ${req.input}` };
+    },
+  });
+
+  const ctrl = createEmetReplController(bridge);
+  await ctrl.start();
+  assert.equal(ctrl.state().status, "ready");
+  assert.equal(ctrl.state().golemVersion, "golem 0.1.0-rc4");
+  assert.equal(ctrl.state().preludeVersion, "GolemPrelude 0.1.0-rc4");
+
+  // I1: blank / whitespace-only input does not call backend or add history
+  await ctrl.submit("   \n\t ");
+  assert.equal(calls.length, 0);
+  assert.equal(ctrl.state().history.length, 0);
+
+  // I2: single-line expression
+  await ctrl.submit("1 + 2");
+  assert.equal(calls.length, 1);
+  assert.equal(ctrl.state().history.length, 1);
+  assert.deepEqual(ctrl.state().history[0], {
+    input: "1 + 2",
+    result: { kind: "Value", text: "3" },
+  });
+  assert.equal(ctrl.state().continuing, false);
+  assert.equal(ctrl.state().input, "");
+
+  // I4: incomplete line -> Continue, keeps input with newline, then second line completes -> 1 committed entry
+  await ctrl.submit("double :: Int -> Int");
+  assert.equal(ctrl.state().continuing, true);
+  assert.equal(ctrl.state().input, "double :: Int -> Int\n");
+  assert.equal(ctrl.state().history.length, 1);
+
+  await ctrl.submit("double :: Int -> Int\ndouble x = x * 2");
+  assert.equal(ctrl.state().continuing, false);
+  assert.equal(ctrl.state().input, "");
+  assert.equal(ctrl.state().history.length, 2);
+  assert.deepEqual(ctrl.state().history[1], {
+    input: "double :: Int -> Int\ndouble x = x * 2",
+    result: { kind: "Value", text: "定義しました" },
+  });
+
+  // I5: Ctrl+C cancels current multi-line input without changing history
+  await ctrl.submit("double :: Int -> Int");
+  assert.equal(ctrl.state().continuing, true);
+  ctrl.cancel();
+  assert.equal(ctrl.state().continuing, false);
+  assert.equal(ctrl.state().input, "");
+  assert.equal(ctrl.state().history.length, 2);
+
+  // I3: diagnostic error adds diagnostic entry, subsequent expression still works
+  await ctrl.submit("bad +");
+  assert.equal(ctrl.state().history.length, 3);
+  assert.equal(ctrl.state().history[2].result.kind, "Diagnostic");
+
+  await ctrl.submit("double 21");
+  assert.equal(ctrl.state().history.length, 4);
+  assert.deepEqual(ctrl.state().history[3], {
+    input: "double 21",
+    result: { kind: "Value", text: "42" },
+  });
+
+  // I6: ArrowUp navigates history and restores multi-line input with newlines intact, without evaluating
+  const beforeCalls = calls.length;
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, "double 21");
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, "bad +");
+  assert.equal(ctrl.navigateHistory("up"), true);
+  assert.equal(ctrl.state().input, "double :: Int -> Int\ndouble x = x * 2");
+  assert.equal(calls.length, beforeCalls);
+
+  // ArrowDown returns toward draft
+  assert.equal(ctrl.navigateHistory("down"), true);
+  assert.equal(ctrl.state().input, "bad +");
+  assert.equal(ctrl.navigateHistory("down"), true);
+  assert.equal(ctrl.state().input, "double 21");
+  assert.equal(ctrl.navigateHistory("down"), true);
+  assert.equal(ctrl.state().input, "");
+});
+
+test("ADR 0068 I4: IME composition Enter and multiline ArrowUp/ArrowDown boundaries", () => {
+  assert.equal(isComposingKeyEvent({ isComposing: true, keyCode: 13 }, false), true);
+  assert.equal(isComposingKeyEvent({ isComposing: false, keyCode: 229 }, false), true);
+  assert.equal(isComposingKeyEvent({ isComposing: false, keyCode: 13 }, true), true);
+  assert.equal(isComposingKeyEvent({ isComposing: false, keyCode: 13 }, false), false);
+
+  // Multi-line cursor movement vs history navigation
+  const twoLines = "line1\nline2";
+  // Cursor on line 1 -> ArrowUp navigates history, ArrowDown moves to line 2
+  assert.equal(shouldNavigateHistory("ArrowUp", twoLines, 2, 2), true);
+  assert.equal(shouldNavigateHistory("ArrowDown", twoLines, 2, 2), false);
+  // Cursor on line 2 -> ArrowUp moves to line 1, ArrowDown navigates history
+  assert.equal(shouldNavigateHistory("ArrowUp", twoLines, 8, 8), false);
+  assert.equal(shouldNavigateHistory("ArrowDown", twoLines, 8, 8), true);
+});
+
+test("ADR 0068 I2: unavailable startup blocks input and allows retry", async () => {
+  let attempt = 0;
+  const { bridge } = makeFakeBridge({
+    startStatus: undefined,
+  });
+  bridge.start = async () => {
+    attempt += 1;
+    if (attempt === 1) {
+      return {
+        ok: false,
+        golem_version: "",
+        prelude_version: "",
+        error: "GolemPrelude が読み込めません",
+      };
+    }
+    return {
+      ok: true,
+      golem_version: "golem 0.1.0-rc4",
+      prelude_version: "GolemPrelude 0.1.0-rc4",
+      error: null,
+    };
+  };
+
+  const ctrl = createEmetReplController(bridge);
+  await ctrl.start();
+  assert.equal(ctrl.state().status, "unavailable");
+  assert.equal(ctrl.state().unavailableReason, "GolemPrelude が読み込めません");
+
+  // Input is blocked while unavailable
+  await ctrl.submit("1 + 2");
+  assert.equal(ctrl.state().history.length, 0);
+
+  // Retry succeeds
+  await ctrl.start();
+  assert.equal(ctrl.state().status, "ready");
+  assert.equal(ctrl.state().unavailableReason, null);
+});

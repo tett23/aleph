@@ -7,6 +7,7 @@
 // tabs whose frames are kept while their tab is shown (docs/adr/0119).
 import { api } from "./api.ts";
 import { assistantTab, assistantView } from "./assistant/mount.ts";
+import { emetReplView } from "./emet-repl.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { golemResults } from "./diag/mount.ts";
@@ -35,10 +36,10 @@ import { badgeText, type Note } from "./notify.ts";
 const SHOW = "showBottomPanel";
 const HEIGHT = "bottomPanelHeight";
 const TAB = "bottomPanelTab";
-type BuiltIn = "problems" | "notifications" | "build-log" | "assistant";
+type BuiltIn = "problems" | "notifications" | "build-log" | "assistant" | "emet-repl";
 /** A built-in tab, or the key of a tab another part adds. */
 type Tab = BuiltIn | (string & {});
-const KEPT: Tab[] = ["problems", "notifications", "assistant"];
+const KEPT: Tab[] = ["problems", "notifications", "assistant", "emet-repl"];
 
 const SEV: Record<Problem["severity"], string> = { error: "circle-x", warning: "triangle-alert", info: "info" };
 
@@ -224,7 +225,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
     const history = ns.history();
     const extras = extraPanelTabs();
     const extra = extras.find((x) => x.key === t);
-    const head = `<div class="phead2"><span class="bottom-panel-tab${t === "problems" ? " on" : ""}" data-tab="problems">問題</span>${countsHtml(countProblems(groups.flatMap((g) => g.items)), filter)}<span class="bottom-panel-tab${t === "notifications" ? " on" : ""}" data-tab="notifications">通知${badge}</span>${log ? `<span class="bottom-panel-tab${t === "build-log" ? " on" : ""}" data-tab="build-log">ビルドログ</span>` : ""}<span class="bottom-panel-tab${t === "assistant" ? " on" : ""}" data-tab="assistant">アシスタント</span>${
+    const head = `<div class="phead2"><span class="bottom-panel-tab${t === "problems" ? " on" : ""}" data-tab="problems">問題</span>${countsHtml(countProblems(groups.flatMap((g) => g.items)), filter)}<span class="bottom-panel-tab${t === "notifications" ? " on" : ""}" data-tab="notifications">通知${badge}</span>${log ? `<span class="bottom-panel-tab${t === "build-log" ? " on" : ""}" data-tab="build-log">ビルドログ</span>` : ""}<span class="bottom-panel-tab${t === "assistant" ? " on" : ""}" data-tab="assistant">アシスタント</span><span class="bottom-panel-tab${t === "emet-repl" ? " on" : ""}" data-tab="emet-repl">Emet REPL</span>${
         extras.map((x) => `<span class="bottom-panel-tab${t === x.key ? " on" : ""}" data-tab="${esc(x.key)}">${esc(x.label)}</span>`).join("")
       }<span class="grow"></span>${
         t === "problems" ? `<button type="button" class="btn small copy-text" data-copy-problems${shownGroups.length ? "" : " disabled"}>問題をコピー</button>`
@@ -238,14 +239,14 @@ export const mountBottomPanel = (ctx: Ctx) => {
     const active = document.activeElement;
     const focusedToggle = t === "problems" && active instanceof HTMLButtonElement && host.contains(active) ? active.dataset.toggle : undefined;
     const occurrence = focusedToggle === undefined ? -1 : toggles(focusedToggle).indexOf(active as HTMLButtonElement);
-    if ((t === "assistant" && body?.firstElementChild === assistantView(ctx)) || (extra && mounted?.key === t && body?.dataset.tab === t)) {
+    if ((t === "assistant" && body?.firstElementChild === assistantView(ctx)) || (t === "emet-repl" && body?.firstElementChild === emetReplView(ctx)) || (extra && mounted?.key === t && body?.dataset.tab === t)) {
       host.querySelector(".phead2")!.outerHTML = head;
     } else {
       unmount();
       host.innerHTML = `<div class="pgrip" data-grip></div>
       ${head}
-      <div class="pbody2${t === "assistant" ? " as-body" : extra ? " plugin-body" : ""}" data-tab="${esc(t)}" tabindex="-1">${
-        t === "assistant" || extra ? "" : t === "build-log" && log ? renderBuildLog(log) : t === "notifications"
+      <div class="pbody2${t === "assistant" ? " as-body" : t === "emet-repl" ? " er-body" : extra ? " plugin-body" : ""}" data-tab="${esc(t)}" tabindex="-1">${
+        t === "assistant" || t === "emet-repl" || extra ? "" : t === "build-log" && log ? renderBuildLog(log) : t === "notifications"
           ? history.length
             ? history.map(noteRow).join("")
             : `<div class="empty">通知はありません</div>`
@@ -255,6 +256,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
       }</div>`;
     }
     if (t === "assistant") host.querySelector(".pbody2")!.append(assistantView(ctx));
+    else if (t === "emet-repl") host.querySelector(".pbody2")!.append(emetReplView(ctx));
     else if (extra && mounted?.key !== t) mounted = { key: t, close: extra.open(host.querySelector<HTMLElement>(".pbody2")!) };
     else if (scrolled) host.querySelector<HTMLElement>(".pbody2")!.scrollTop = scrolled;
     if (focusedToggle !== undefined && occurrence >= 0) toggles(focusedToggle)[occurrence]?.focus({ preventScroll: true });
@@ -275,8 +277,8 @@ export const mountBottomPanel = (ctx: Ctx) => {
       if (e.button !== 0) return;
       const t = e.target as HTMLElement;
       if (t.closest("[data-close]")) return void (e.preventDefault(), setShown(false));
-      // the assistant's tab takes its own clicks, and its field takes the focus
-      if (t.closest(".assistant")) return;
+      // the assistant's and Emet REPL's tabs take their own clicks, and their fields take the focus
+      if (t.closest(".assistant, .emet-repl")) return;
       if (t.closest("[data-grip]")) return drag(e);
       const sev = t.closest<HTMLElement>("[data-sev]")?.dataset.sev as Problem["severity"] | undefined;
       if (sev) {
@@ -285,7 +287,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
         return setTab("problems");
       }
       const tb = t.closest<HTMLElement>(".bottom-panel-tab[data-tab]")?.dataset.tab;
-      if (tb === "problems" || tb === "notifications" || tb === "build-log" || tb === "assistant" || extraPanelTabs().some((x) => x.key === tb)) {
+      if (tb === "problems" || tb === "notifications" || tb === "build-log" || tb === "assistant" || tb === "emet-repl" || extraPanelTabs().some((x) => x.key === tb)) {
         return void (e.preventDefault(), setTab(tb!));
       }
       if (t.closest("[data-clear]")) return void (e.preventDefault(), notifications().clearHistory());
