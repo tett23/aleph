@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { A5, buildMap, positionAt, rectPt, type PageSpec } from "../preview/layout-map-fixture.ts";
 import { breaksOf, breaksOfPagesJson, regionsOf } from "./page-breaks.ts";
+import { buildPagedRegions, createPagedSession } from "./paged-view.ts";
 
 const line = (n: number) => rectPt(40, 540 - n * 14, 380, 552 - n * 14);
 const col = (c: number) => rectPt(40 + c * 120, 40, 150 + c * 120, 550);
@@ -108,6 +109,8 @@ test("ADR 0242 I5: the regions of a file joined in reading order are its whole t
   assert.equal(result.regions.map((r) => r.range ? texts["b.gm"].slice(r.range.start, r.range.end) : "").join(""), texts["b.gm"]);
   // the first column is a's, the empty page and the empty columns take no text
   assert.deepEqual(result.regions.filter((r) => !r.range).map((r) => [r.page, r.column]), [[1, 1], [2, 1], [2, 2], [2, 3], [3, 1], [3, 3]]);
+  assert.equal(result.regions[0].otherFile, "a.gm");
+  assert.equal(result.regions.find((r) => r.page === 2 && r.column === 1)?.otherFile, undefined);
   assert.deepEqual(result.regions[0].rect, col(0));
 
   // the same text placed again out of order cannot be split
@@ -118,4 +121,134 @@ test("ADR 0242 I5: the regions of a file joined in reading order are its whole t
   assert.ok("reason" in regionsOf(repeated, "b.gm", texts["b.gm"]));
   assert.ok("reason" in regionsOf(map, "missing.gm", ""));
   assert.equal(A5.length, 4);
+});
+
+test("ADR 0242 I6: edits at and across boundaries match continuous mode in text, selection, and undo", () => {
+  const text = "甲乙丙丁戊己";
+  const built = one("a.gm", text, [
+    { columns: three, runs: [
+      { file: "a.gm", from: 0, to: 2, column: 1, rect: col(0) },
+      { file: "a.gm", from: 2, to: 4, column: 2, rect: col(1) },
+      { file: "a.gm", from: 4, to: 6, column: 3, rect: col(2) },
+    ] },
+  ]);
+  const layout = { map: built.map, pagesJson: [] };
+
+  const continuous = createPagedSession(text);
+  const paged = createPagedSession(text);
+  paged.applyLayout(layout, "a.gm", sha);
+  paged.setMode("paged");
+
+  const snap = (s: ReturnType<typeof createPagedSession>) => ({
+    text: s.text(),
+    selection: s.selection(),
+    dirty: s.dirty(),
+  });
+  const assertSame = (label: string) => {
+    assert.deepEqual(snap(paged), snap(continuous), label);
+    const joined = paged.view().regions.map((r) => r.range ? paged.text().slice(r.range.start, r.range.end) : "").join("");
+    assert.equal(joined, paged.text(), `${label}: regions still join to full text`);
+  };
+
+  // 1. Insert from the previous side of boundary at offset 2
+  continuous.clickBoundary(2, "previous");
+  paged.clickBoundary(2, "previous");
+  assert.equal(paged.activeRegionIndex(), 0);
+  continuous.insert("あ");
+  paged.insert("あ");
+  assertSame("insert on previous side");
+  assert.equal(paged.view().state, "pending");
+  assert.equal(paged.view().regions[0].range?.end, 3);
+  assert.equal(paged.view().regions[1].range?.start, 3);
+
+  // 2. Insert from the next side of boundary at offset 3 (formerly 2)
+  continuous.clickBoundary(3, "next");
+  paged.clickBoundary(3, "next");
+  assert.equal(paged.activeRegionIndex(), 1);
+  continuous.insert("い");
+  paged.insert("い");
+  assertSame("insert on next side");
+  assert.equal(paged.view().regions[1].range?.start, 3);
+
+  // 3. Backspace from start of next region (offset 3) deletes once across boundary
+  continuous.clickBoundary(3, "next");
+  paged.clickBoundary(3, "next");
+  continuous.backspace();
+  paged.backspace();
+  assertSame("backspace at next region start");
+
+  // 4. Delete from end of previous region (offset 2) deletes once across boundary
+  continuous.clickBoundary(2, "previous");
+  paged.clickBoundary(2, "previous");
+  continuous.deleteForward();
+  paged.deleteForward();
+  assertSame("delete at previous region end");
+
+  // 5. Cross-boundary selection, copy, cut, paste, undo, redo
+  continuous.select(1, 1);
+  paged.select(1, 1);
+  for (let i = 0; i < 4; i++) {
+    continuous.move("right", true);
+    paged.move("right", true);
+  }
+  assertSame("cross-boundary extend selection");
+  assert.equal(paged.copy(), continuous.copy());
+
+  assert.equal(paged.cut(), continuous.cut());
+  assertSame("cross-boundary cut");
+  // Swallowed boundary temporarily merges regions
+  assert.equal(paged.view().regions.filter((r) => r.range !== null).length, 1);
+
+  continuous.paste("XYZ");
+  paged.paste("XYZ");
+  assertSame("paste after cross-boundary cut");
+
+  while (continuous.undo()) {
+    assert.equal(paged.undo(), true);
+    assertSame("undo step");
+  }
+  assert.equal(paged.undo(), false);
+
+  while (continuous.redo()) {
+    assert.equal(paged.redo(), true);
+    assertSame("redo step");
+  }
+  assert.equal(paged.redo(), false);
+
+  // 6. Mode switching preserves backward selection direction and dirty state
+  paged.select(5, 2);
+  continuous.select(5, 2);
+  paged.setMode("continuous");
+  assertSame("switch back to continuous");
+  paged.setMode("paged");
+  assertSame("switch back to paged");
+});
+
+test("ADR 0242 I6: pages.json alone refuses paged mode, and IME composition defers layout replacement", () => {
+  const text = "甲乙丙丁";
+  const built = one("a.gm", text, [
+    { columns: three, runs: [
+      { file: "a.gm", from: 0, to: 2, column: 1, rect: col(0) },
+      { file: "a.gm", from: 2, to: 4, column: 2, rect: col(1) },
+    ] },
+  ]);
+
+  const pagesOnly = buildPagedRegions({ map: null, pagesJson: [{ page: 1, file: "a.gm", line: 0, character: 0 }] }, "a.gm", text, sha);
+  assert.equal(pagesOnly.ok, false);
+  if (!pagesOnly.ok) assert.match(pagesOnly.reason, /pages\.json/);
+
+  const wrongMode = buildPagedRegions({ map: built.map, pagesJson: [] }, "a.gm", text, sha, "galley");
+  assert.equal(wrongMode.ok, false);
+
+  const session = createPagedSession(text);
+  session.setMode("paged");
+  session.setComposing(true);
+  session.applyLayout({ map: built.map, pagesJson: [] }, "a.gm", sha);
+  assert.equal(session.view().deferredLayout, true);
+  assert.equal(session.view().regions.length, 0);
+
+  session.setComposing(false);
+  assert.equal(session.view().deferredLayout, false);
+  assert.equal(session.view().state, "current");
+  assert.equal(session.view().regions.filter((r) => r.range !== null).length, 2);
 });
