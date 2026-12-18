@@ -65,6 +65,8 @@ const COMMANDS: &[&str] = &[
     "library_ktav_emoji_render",
     "library_ktav_compose",
     "library_ktav_recipe",
+    "library_ktav_font_memo",
+    "library_ktav_save_font_memo",
     "library_font_licenses",
     "library_plan",
     "library_apply",

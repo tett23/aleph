@@ -184,6 +184,8 @@ export const api = {
   removePath: (path: string) => invoke<void>("remove_path", { path }),
   /** Puts a shared library asset back from the trash (ADR 0173). */
   libraryTrashRestore: (id: string) => invoke<unknown>("library_trash_restore", { id }),
+  libraryKtavFontMemo: (id: string) => invoke<string>("library_ktav_font_memo", { id }),
+  libraryKtavSaveFontMemo: (id: string, memo: string) => invoke<void>("library_ktav_save_font_memo", { id, memo }),
   /** Writes bytes as they are (a pasted image, docs/adr/0031); the path goes in a header. */
   writeBytes: (path: string, bytes: Uint8Array) => invoke<void>("write_bytes", bytes, { headers: { path: encodeURIComponent(path) } }),
   listDir: (path: string) => invoke<string[]>("list_dir", { path }),

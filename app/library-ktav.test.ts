@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
-  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, createSpecimenCacheControl, drawFamilyNames, familyStyles, formatCacheSize, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
+  bindSampleInput, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, familyStyles, fontInfoSectionMarkup, formatCacheSize, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
   acquiredAfter, ktavLicenseText, ktavSearch, opensSpecimen, selectionStep, type KtavFontEntry,
 } from "./library-ktav.ts";
 
@@ -299,4 +299,111 @@ test("ADR 0296 I4: ktavLicenseText displays extended SPDX identifiers", () => {
     assert.equal(ktavLicenseText({license_unconfirmed: false, license_kind: spdx}), spdx);
     assert.equal(ktavLicenseText({license_unconfirmed: true, license_kind: spdx}), "未確認");
   }
+});
+
+const fakeMemoElements = () => {
+  const listeners = new Map<string, () => void>();
+  const textarea = {
+    value: "",
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+    removeEventListener: (type: string, listener: () => void) => {
+      if (listeners.get(type) === listener) listeners.delete(type);
+    },
+    input(value: string) {
+      textarea.value = value;
+      listeners.get("input")?.();
+    },
+    blur() {
+      listeners.get("blur")?.();
+    },
+  };
+  const status = { textContent: "", hidden: true };
+  return { textarea, status };
+};
+
+test("ADR 0305 I1: fontInfoSectionMarkup places memo textarea under フォント情報", () => {
+  const html = fontInfoSectionMarkup({
+    id: "font-a",
+    family: "Fam",
+    style: "Regular",
+    origin: "catalog",
+    source: "Google Fonts",
+    license_kind: "OFL-1.1",
+  }, true);
+  const infoIndex = html.indexOf("フォント情報");
+  const licenseIndex = html.indexOf("ライセンス OFL-1.1");
+  const memoIndex = html.indexOf("data-ktav-memo");
+  assert.ok(infoIndex >= 0);
+  assert.ok(licenseIndex > infoIndex);
+  assert.ok(memoIndex > licenseIndex);
+  assert.match(html, /<textarea[^>]*data-ktav-memo/);
+  assert.match(html, /メモ/);
+});
+
+test("ADR 0305 I1, I2: memo saves on debounce, blur, and font switch, and restores per font ID", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const store = new Map<string, string>([["font-a", "既存のメモ"], ["font-b", "Bのメモ"]]);
+  const saves: [string, string][] = [];
+  const errors: string[] = [];
+  const controller = createFontMemoController({
+    load: async id => store.get(id) ?? "",
+    save: async (id, memo) => {
+      saves.push([id, memo]);
+      if (memo === "") store.delete(id);
+      else store.set(id, memo);
+    },
+    onError: message => errors.push(message),
+  });
+  t.after(() => controller.destroy());
+
+  let ui = fakeMemoElements();
+  await controller.select("font-a");
+  controller.bind(ui.textarea as unknown as HTMLTextAreaElement, ui.status as unknown as HTMLElement);
+  assert.equal(ui.textarea.value, "既存のメモ");
+
+  ui.textarea.input("更新したメモ");
+  assert.deepEqual(saves, []);
+  t.mock.timers.tick(500);
+  await Promise.resolve();
+  assert.deepEqual(saves, [["font-a", "更新したメモ"]]);
+
+  ui.textarea.input("切替前の変更");
+  await controller.select("font-b");
+  ui = fakeMemoElements();
+  controller.bind(ui.textarea as unknown as HTMLTextAreaElement, ui.status as unknown as HTMLElement);
+  assert.deepEqual(saves, [["font-a", "更新したメモ"], ["font-a", "切替前の変更"]]);
+  assert.equal(ui.textarea.value, "Bのメモ");
+
+  ui.textarea.input("");
+  ui.textarea.blur();
+  await Promise.resolve();
+  assert.deepEqual(saves, [["font-a", "更新したメモ"], ["font-a", "切替前の変更"], ["font-b", ""]]);
+  assert.equal(store.has("font-b"), false);
+
+  await controller.select("font-a");
+  ui = fakeMemoElements();
+  controller.bind(ui.textarea as unknown as HTMLTextAreaElement, ui.status as unknown as HTMLElement);
+  assert.equal(ui.textarea.value, "切替前の変更");
+  assert.deepEqual(errors, []);
+});
+
+test("ADR 0305 I3: save failure keeps textarea input and notifies reason", async () => {
+  const errors: string[] = [];
+  const controller = createFontMemoController({
+    load: async () => "",
+    save: async () => { throw new Error("disk full"); },
+    onError: message => errors.push(message),
+  });
+  const ui = fakeMemoElements();
+  await controller.select("font-a");
+  controller.bind(ui.textarea as unknown as HTMLTextAreaElement, ui.status as unknown as HTMLElement);
+  ui.textarea.input("消えてはいけないメモ");
+  ui.textarea.blur();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(ui.textarea.value, "消えてはいけないメモ");
+  assert.equal(ui.status.hidden, false);
+  assert.match(ui.status.textContent, /disk full/);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /disk full/);
+  controller.destroy();
 });
