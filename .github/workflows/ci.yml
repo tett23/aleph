@@ -278,3 +278,73 @@ jobs:
         run: sh scripts/check-fixtures-webkit.sh
       - name: Ignored tests with ADR numbers
         run: sh scripts/run-ignored-adr-tests.sh
+
+  # Native Windows CI (docs/adr/0250): runs on windows-latest x64 in PowerShell
+  # without WSL, using the pinned Rust toolchain and latest LTS Node. Skipped
+  # for docs-only changes (docs/adr/0080).
+  app-windows:
+    needs: changes
+    if: needs.changes.outputs.docs-only != 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install Rust
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-msvc
+          $want = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "(.+)"$').Matches.Groups[1].Value
+          $ver = rustc --version
+          $ver
+          if (-not $ver.Contains("rustc $want ")) { throw "Expected rustc $want, got $ver" }
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+            canvas-engine/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('src-tauri/Cargo.lock', 'canvas-engine/Cargo.lock') }}
+      - name: Install the packages
+        run: npm ci --no-audit --no-fund
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Build Canvas and frontend
+        run: |
+          cargo build --manifest-path canvas-engine/Cargo.toml --target wasm32-unknown-unknown --locked --release --target-dir canvas-engine/target
+          Copy-Item canvas-engine/target/wasm32-unknown-unknown/release/canvas_editor_core.wasm app/editor/canvas-trial/engine.wasm -Force
+          npx vite build
+      - name: Tests of the TypeScript side
+        run: |
+          $files = Get-ChildItem -Recurse -Filter '*.test.ts' |
+            Where-Object { $_.FullName -notmatch '[\\/]node_modules[\\/]' } |
+            Sort-Object FullName |
+            ForEach-Object { $_.FullName }
+          if (-not $files) {
+            Write-Output "no tests yet"
+            exit 0
+          }
+          node --test $files
+      - name: Test the isolated Canvas engine
+        run: |
+          cargo fmt --manifest-path canvas-engine/Cargo.toml --check
+          cargo test --manifest-path canvas-engine/Cargo.toml --target x86_64-pc-windows-msvc --locked
+      - name: rustfmt
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: Tests of the Rust side
+        working-directory: src-tauri
+        run: cargo test --target x86_64-pc-windows-msvc --locked
+      - name: Release build of the Tauri app
+        working-directory: src-tauri
+        run: cargo build --release --target x86_64-pc-windows-msvc --locked
