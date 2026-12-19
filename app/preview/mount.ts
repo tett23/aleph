@@ -308,9 +308,10 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         if (!current()) return;
         const [afterManifest, afterStyle] = await readSettings();
         if (afterManifest !== manifest || afterStyle !== style) throw new Error("組版中にマニフェストかスタイルが変わりました");
-        const outDir = pdfOutputDir(project, pdfTarget);
+        const outDir = pdfOutputDir(project, pdfTarget, composeMode);
         pdf = (await api.listDir(outDir).catch(() => [] as string[])).find((p) => p.endsWith(".pdf"));
         if (!pdf) {
+          if (composeMode === "galley") throw new Error("build/galley に PDF がありません");
           if (pdfTarget === "pdf") throw new Error("build/pdf に PDF がありません");
           throw new Error(`build/pdf-outputs/${pdfTarget.slice(4)} に PDF がまだ生成されていません`);
         }

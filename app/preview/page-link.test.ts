@@ -32,6 +32,13 @@ test("a Golem that refuses --source-map is asked once, and builds without it fro
   await assert.rejects(build("/checked/golem", ["build"], checked), /フォントの検査に対応していません/);
   await assert.rejects(build("/checked/golem", ["build"], checked), /フォントの検査に対応していません/);
   assert.deepEqual(calls, [["build", "--source-map"], ["build"], ["build"]]);
+  // --galley always writes layout-map.json and rejects --source-map
+  calls.length = 0;
+  assert.equal((await build("/head/golem", ["build", "--galley", "--format", "json"], async (args) => {
+    calls.push(args);
+    return { code: 0, stdout: "", stderr: "" };
+  })).code, 0);
+  assert.deepEqual(calls, [["build", "--galley", "--format", "json"]]);
 });
 
 // ADR 0238

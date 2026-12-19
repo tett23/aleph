@@ -61,6 +61,8 @@ test("ADR 0203 I1: shem render gets a whole dpi and paths that never read as opt
 test("ADR 0287 I2: pdfOutputDir and pdfBuildArgs isolate pdf:<name> under build/pdf-outputs/<name>", () => {
   assert.equal(pdfOutputDir("/p", "pdf"), "/p/build/pdf");
   assert.equal(pdfOutputDir("/p", "pdf:bunko"), "/p/build/pdf-outputs/bunko");
+  assert.equal(pdfOutputDir("/p", "pdf", "galley"), "/p/build/galley");
   assert.deepEqual(pdfBuildArgs("pdf"), ["build", "--target", "pdf", "--format", "json"]);
   assert.deepEqual(pdfBuildArgs("pdf:bunko"), ["build", "--target", "pdf:bunko", "--format", "json"]);
+  assert.deepEqual(pdfBuildArgs("pdf", "galley"), ["build", "--galley", "--format", "json"]);
 });

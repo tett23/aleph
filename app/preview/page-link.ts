@@ -26,6 +26,8 @@ const refused = (o: Out) => o.code !== 0 && (o.stderr + "\n" + o.stdout).include
 export const createSourceMapBuild = () => {
   const old = new Set<string>();
   return async (key: string, args: readonly string[], run: (args: string[]) => Promise<Out>): Promise<Out> => {
+    // `golem build --galley` always writes layout-map.json and rejects `--source-map`
+    if (args.includes("--galley")) return run([...args]);
     if (!old.has(key)) {
       // Aleph's font check may turn golem's refusal into an error that quotes it
       const tried = await run([...args, "--source-map"]).then((out) => ({ out }), (error: unknown) => ({ error }));

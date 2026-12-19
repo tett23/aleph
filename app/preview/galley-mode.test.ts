@@ -77,6 +77,7 @@ test("ADR 0245 I2: adr0245_i2_privacy excludes redline text and author names whe
   const reqDefault = galleyPdfRequest({ hasUnsavedOrFiltered: true, snapshotPath: "/tmp/redlines.json", tickets: [secretTicket] });
   assert.equal(reqDefault.snapshot, null);
   assert.equal(reqDefault.args.includes("--galley"), true);
+  assert.equal(reqDefault.args.includes("--target"), false);
   assert.equal(reqDefault.args.includes("--show-redlines"), false);
   assert.equal(reqDefault.args.includes("--galley-redlines"), false);
   const serializedArgs = JSON.stringify(reqDefault);
