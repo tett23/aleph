@@ -372,11 +372,12 @@ export const api = {
   assistantManual: (chapter: string) => invoke<string>("assistant_manual", { chapter }),
   /** golem check --format json of each text in place of `file`, in a copy of `project` in the cache. */
   assistantGolemCheck: (project: string, file: string, texts: string[]) => invoke<Out[]>("assistant_golem_check", { project, file, texts }),
-  // Emet REPL in the bottom panel (docs/adr/0068)
+  // Emet REPL in the bottom panel (docs/adr/0068, docs/adr/0316)
   emetReplStart: (session: string) => invoke<EmetReplStartStatus>("emet_repl_start", { session }),
   emetReplReset: (session: string) => invoke<EmetReplStartStatus>("emet_repl_reset", { session }),
   emetReplEval: (request: EmetReplRequest) => invoke<EmetReplResponse>("emet_repl_eval", { request }),
   emetReplClose: (session: string) => invoke<void>("emet_repl_close", { session }),
+  emetReplLspStart: (sessionId: string) => invoke<EmetReplLspStartInfo>("emet_repl_lsp_start", { sessionId }),
 };
 
 export type EmetReplRequest = {
@@ -386,10 +387,18 @@ export type EmetReplRequest = {
 };
 
 export type EmetReplResponse =
-  | { kind: "Continue" }
-  | { kind: "Value"; text: string }
-  | { kind: "Diagnostic"; text: string }
-  | { kind: "Unavailable"; text: string };
+  | { kind: "Continue"; declarations_changed?: boolean; declarations?: string[] }
+  | { kind: "Value"; text: string; declarations_changed?: boolean; declarations?: string[] }
+  | { kind: "Diagnostic"; text: string; declarations_changed?: boolean; declarations?: string[] }
+  | { kind: "Unavailable"; text: string; declarations_changed?: boolean; declarations?: string[] };
+
+export type EmetReplLspStartInfo = {
+  ok: boolean;
+  server_id: string;
+  root_uri: string;
+  doc_uri: string;
+  error: string | null;
+};
 
 export type EmetReplStartStatus = {
   ok: boolean;

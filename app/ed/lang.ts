@@ -68,8 +68,14 @@ const gm: Language<LineState> = {
 
 // ---- .emet (Haskell-like, docs/adr/0290, docs/adr/0292) ----
 
-const EMET_KEYWORDS =
-  /(pub|inline|block|filter|fn|import|as|where|case|of|let|in|if|then|else|for|while|data|type|otherwise|newtype|deriving|via|with|forall|class|instance|default|effect|perform|handle|resume|assume|lazy)(?![A-Za-z0-9_'])/;
+export const EMET_KEYWORD_LIST = [
+  "pub", "inline", "block", "filter", "fn", "import", "as", "where", "case", "of",
+  "let", "in", "if", "then", "else", "for", "while", "data", "type", "otherwise",
+  "newtype", "deriving", "via", "with", "forall", "class", "instance", "default",
+  "effect", "perform", "handle", "resume", "assume", "lazy",
+] as const;
+
+export const EMET_KEYWORDS = new RegExp(`(${EMET_KEYWORD_LIST.join("|")})(?![A-Za-z0-9_'])`);
 
 const emet: Language<{ comment: boolean }> = {
   start: () => ({ comment: false }),

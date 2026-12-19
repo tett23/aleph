@@ -4227,27 +4227,109 @@ async fn emet_repl_reset(
 }
 
 #[tauri::command]
+async fn emet_repl_lsp_start(
+    app: AppHandle,
+    window: tauri::Window,
+    session_id: String,
+) -> emet_repl::LspStartInfo {
+    blocking(move || {
+        let cache_root = match cache_dir(&app) {
+            Ok(dir) => dir,
+            Err(err) => {
+                return Ok(emet_repl::LspStartInfo {
+                    ok: false,
+                    server_id: String::new(),
+                    root_uri: String::new(),
+                    doc_uri: String::new(),
+                    error: Some(err),
+                });
+            }
+        };
+        let server_id = match emet_repl::lsp_server_id(&session_id) {
+            Ok(id) => id,
+            Err(err) => {
+                return Ok(emet_repl::LspStartInfo {
+                    ok: false,
+                    server_id: String::new(),
+                    root_uri: String::new(),
+                    doc_uri: String::new(),
+                    error: Some(err),
+                });
+            }
+        };
+        let program = resolve_tool_path(&app, "golem");
+        let (a, b) = (app.clone(), app.clone());
+        let (ev, exit) = (format!("lsp-{server_id}"), format!("lsp-{server_id}-exit"));
+        let exit_label = window.label().to_owned();
+        let exit_server_id = server_id.clone();
+        let info = emet_repl::start_lsp_server(
+            &app.state::<lsp::Servers>(),
+            &app.state::<emet_repl::LspSessions>(),
+            window.label(),
+            &cache_root,
+            &session_id,
+            emet_repl::LspLaunch {
+                program,
+                args: &["lsp"],
+            },
+            (
+                move |m| {
+                    let _ = a.emit(&ev, m);
+                },
+                move || {
+                    emet_repl::forget_lsp_server(
+                        &b.state::<emet_repl::LspSessions>(),
+                        &exit_label,
+                        &exit_server_id,
+                    );
+                    let _ = b.emit(&exit, ());
+                },
+            ),
+        );
+        Ok(info)
+    })
+    .await
+    .unwrap_or_else(|e| emet_repl::LspStartInfo {
+        ok: false,
+        server_id: String::new(),
+        root_uri: String::new(),
+        doc_uri: String::new(),
+        error: Some(e),
+    })
+}
+
+#[tauri::command]
 async fn emet_repl_eval(
     app: AppHandle,
     window: tauri::Window,
     request: emet_repl::EvalRequest,
-) -> emet_repl::ReplResponse {
+) -> emet_repl::EvalOutcome {
     blocking(move || {
         let state = app.state::<emet_repl::Sessions>();
         let golem = resolve_tool_path(&app, "golem");
-        let res = match golem {
+        let outcome = match golem {
             Ok(path) => {
                 let runner = emet_repl::GolemRunner {
                     golem_path: &path,
                     cwd: Path::new("/tmp"),
                 };
-                emet_repl::eval_request(&state, window.label(), &request, Ok(&runner))
+                emet_repl::eval_request_with_declarations(
+                    &state,
+                    window.label(),
+                    &request,
+                    Ok(&runner),
+                )
             }
-            Err(err) => emet_repl::eval_request(&state, window.label(), &request, Err(err)),
+            Err(err) => emet_repl::eval_request_with_declarations(
+                &state,
+                window.label(),
+                &request,
+                Err(err),
+            ),
         };
         if !request.input.trim().is_empty()
             && matches!(
-                res,
+                outcome.response,
                 emet_repl::ReplResponse::Value(_) | emet_repl::ReplResponse::Diagnostic(_)
             )
         {
@@ -4261,10 +4343,14 @@ async fn emet_repl_eval(
                 }
             }
         }
-        Ok(res)
+        Ok(outcome)
     })
     .await
-    .unwrap_or_else(emet_repl::ReplResponse::Unavailable)
+    .unwrap_or_else(|e| emet_repl::EvalOutcome {
+        response: emet_repl::ReplResponse::Unavailable(e),
+        declarations_changed: false,
+        declarations: Vec::new(),
+    })
 }
 
 #[tauri::command]
@@ -4366,7 +4452,8 @@ pub fn run_app() {
         .manage(models::DownloadTracker::default())
         .manage(crash::Crashed::default())
         .manage(stall::Stall::default())
-        .manage(emet_repl::Sessions::default());
+        .manage(emet_repl::Sessions::default())
+        .manage(emet_repl::LspSessions::default());
     // The Problems panel waits for the macOS multiple-click interval (docs/adr/0239).
     #[cfg(target_os = "macos")]
     let builder = builder.append_invoke_initialization_script(format!(
@@ -4451,6 +4538,14 @@ pub fn run_app() {
                     &win.app_handle().state::<emet_repl::Sessions>(),
                     win.label(),
                 );
+                let lsp_ids = emet_repl::take_window_lsp_servers(
+                    &win.app_handle().state::<emet_repl::LspSessions>(),
+                    win.label(),
+                );
+                let lsp_servers = win.app_handle().state::<lsp::Servers>();
+                for id in lsp_ids {
+                    let _ = lsp_servers.stop(&id);
+                }
                 let kept = win.app_handle().state::<Kept>();
                 if let Ok(mut dropped) = kept.ktav_dropped.lock() {
                     dropped.remove(win.label());
@@ -4649,7 +4744,8 @@ pub fn run_app() {
             emet_repl_start,
             emet_repl_reset,
             emet_repl_eval,
-            emet_repl_close
+            emet_repl_close,
+            emet_repl_lsp_start
         ])
         .build(tauri::generate_context!())
         .expect("error while building Aleph")

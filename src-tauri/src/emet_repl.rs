@@ -2,16 +2,19 @@
 //! Maintains accepted declarations per `(window_label, session)` in Rust and
 //! evaluates each request deterministically via `golem repl emet` without a shell.
 
-use crate::process;
+use crate::{lsp, messages, process};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const HISTORY_MAX_ENTRIES: usize = 20_000;
 pub const HISTORY_FILE_NAME: &str = "emet-repl-history.jsonl";
+pub const LSP_DIR_NAME: &str = "emet-repl-lsp";
+pub const LSP_SERVER_ID_PREFIX: &str = "emet-repl-";
+const MAX_SESSION_ID_LEN: usize = 64;
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 pub struct EvalRequest {
@@ -39,6 +42,23 @@ pub struct StartStatus {
     pub history: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct EvalOutcome {
+    #[serde(flatten)]
+    pub response: ReplResponse,
+    pub declarations_changed: bool,
+    pub declarations: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct LspStartInfo {
+    pub ok: bool,
+    pub server_id: String,
+    pub root_uri: String,
+    pub doc_uri: String,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ReplSession {
     pub declarations: Vec<String>,
@@ -47,6 +67,9 @@ pub struct ReplSession {
 
 #[derive(Default)]
 pub struct Sessions(pub Mutex<HashMap<String, ReplSession>>);
+
+#[derive(Default)]
+pub struct LspSessions(pub Mutex<HashMap<String, Vec<String>>>);
 
 pub trait ReplRunner {
     fn check_versions(&self) -> Result<(String, String), String>;
@@ -302,28 +325,63 @@ pub fn start_or_reset(
     }
 }
 
+#[cfg(test)]
 pub fn eval_request(
     sessions: &Sessions,
     window_label: &str,
     request: &EvalRequest,
     runner: Result<&dyn ReplRunner, String>,
 ) -> ReplResponse {
+    eval_request_with_declarations(sessions, window_label, request, runner).response
+}
+
+pub fn eval_request_with_declarations(
+    sessions: &Sessions,
+    window_label: &str,
+    request: &EvalRequest,
+    runner: Result<&dyn ReplRunner, String>,
+) -> EvalOutcome {
+    let key = session_key(window_label, &request.session);
+    let current_decls = || -> Vec<String> {
+        sessions
+            .0
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&key).map(|e| e.declarations.clone()))
+            .unwrap_or_default()
+    };
     // I1: blank or whitespace-only input does not change history or evaluator state
     if request.input.trim().is_empty() {
-        return ReplResponse::Value(String::new());
+        return EvalOutcome {
+            response: ReplResponse::Value(String::new()),
+            declarations_changed: false,
+            declarations: current_decls(),
+        };
     }
     let runner = match runner {
         Ok(r) => r,
-        Err(err) => return ReplResponse::Unavailable(err),
+        Err(err) => {
+            return EvalOutcome {
+                response: ReplResponse::Unavailable(err),
+                declarations_changed: false,
+                declarations: current_decls(),
+            };
+        }
     };
-    let key = session_key(window_label, &request.session);
     let mut map = match sessions.0.lock() {
         Ok(m) => m,
         Err(e) => {
-            return ReplResponse::Unavailable(format!("セッションのロックに失敗しました: {e}"))
+            return EvalOutcome {
+                response: ReplResponse::Unavailable(format!(
+                    "セッションのロックに失敗しました: {e}"
+                )),
+                declarations_changed: false,
+                declarations: Vec::new(),
+            };
         }
     };
     let entry = map.entry(key).or_default();
+    let before_len = entry.declarations.len();
     let stdin_text = if entry.declarations.is_empty() {
         request.input.clone()
     } else {
@@ -331,9 +389,15 @@ pub fn eval_request(
     };
     let out = match runner.run_repl(&stdin_text) {
         Ok(o) => o,
-        Err(err) => return ReplResponse::Unavailable(err),
+        Err(err) => {
+            return EvalOutcome {
+                response: ReplResponse::Unavailable(err),
+                declarations_changed: false,
+                declarations: entry.declarations.clone(),
+            };
+        }
     };
-    if out.code == 0 && out.stderr.trim().is_empty() {
+    let response = if out.code == 0 && out.stderr.trim().is_empty() {
         entry.last_sequence = Some(request.sequence);
         let trimmed_out = out.stdout.trim_end_matches(&['\r', '\n'][..]);
         if trimmed_out.is_empty() {
@@ -352,6 +416,198 @@ pub fn eval_request(
             diag.to_string()
         };
         ReplResponse::Diagnostic(msg)
+    };
+    EvalOutcome {
+        response,
+        declarations_changed: entry.declarations.len() != before_len,
+        declarations: entry.declarations.clone(),
+    }
+}
+
+pub fn lsp_session_dir(cache_root: &Path) -> PathBuf {
+    cache_root.join(LSP_DIR_NAME)
+}
+
+pub fn validate_session_id(session_id: &str) -> Result<&str, String> {
+    if session_id.is_empty() || session_id.len() > MAX_SESSION_ID_LEN {
+        return Err(messages::internal(
+            "Emet REPL LSP のセッション ID が不正です",
+        ));
+    }
+    if !session_id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(messages::internal(
+            "Emet REPL LSP のセッション ID に使えない文字が含まれています",
+        ));
+    }
+    Ok(session_id)
+}
+
+pub fn lsp_server_id(session_id: &str) -> Result<String, String> {
+    Ok(format!(
+        "{LSP_SERVER_ID_PREFIX}{}",
+        validate_session_id(session_id)?
+    ))
+}
+
+fn percent_encode_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        let unreserved = byte.is_ascii_alphanumeric()
+            || matches!(
+                byte,
+                b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')'
+            );
+        if unreserved {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+pub fn file_uri_of(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let encoded = raw
+        .split('/')
+        .map(percent_encode_segment)
+        .collect::<Vec<_>>()
+        .join("/");
+    format!("file://{encoded}")
+}
+
+pub fn lsp_document_uri(dir: &Path, session_id: &str) -> Result<String, String> {
+    let id = validate_session_id(session_id)?;
+    let doc_path = dir.join(format!("session-{id}.emet"));
+    Ok(file_uri_of(&doc_path))
+}
+
+pub fn prepare_lsp_dir(cache_root: &Path) -> Result<PathBuf, String> {
+    let dir = lsp_session_dir(cache_root);
+    fs::create_dir_all(&dir).map_err(|e| {
+        messages::with_cause("Emet REPL LSP 用の作業フォルダを作成できませんでした", e)
+    })?;
+    dir.canonicalize().map_err(|e| {
+        messages::with_cause("Emet REPL LSP 用の作業フォルダを解決できませんでした", e)
+    })
+}
+
+pub fn register_lsp_server(lsp_sessions: &LspSessions, window_label: &str, server_id: &str) {
+    if let Ok(mut map) = lsp_sessions.0.lock() {
+        let ids = map.entry(window_label.to_owned()).or_default();
+        if !ids.iter().any(|existing| existing == server_id) {
+            ids.push(server_id.to_owned());
+        }
+    }
+}
+
+pub fn forget_lsp_server(lsp_sessions: &LspSessions, window_label: &str, server_id: &str) {
+    if let Ok(mut map) = lsp_sessions.0.lock() {
+        if let Some(ids) = map.get_mut(window_label) {
+            ids.retain(|id| id != server_id);
+            if ids.is_empty() {
+                map.remove(window_label);
+            }
+        }
+    }
+}
+
+pub fn take_window_lsp_servers(lsp_sessions: &LspSessions, window_label: &str) -> Vec<String> {
+    lsp_sessions
+        .0
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(window_label))
+        .unwrap_or_default()
+}
+
+pub struct LspLaunch<'a> {
+    pub program: Result<PathBuf, String>,
+    pub args: &'a [&'a str],
+}
+
+pub fn start_lsp_server(
+    servers: &lsp::Servers,
+    lsp_sessions: &LspSessions,
+    window_label: &str,
+    cache_root: &Path,
+    session_id: &str,
+    launch: LspLaunch<'_>,
+    events: (
+        impl Fn(String) + Send + 'static,
+        impl FnOnce() + Send + 'static,
+    ),
+) -> LspStartInfo {
+    let server_id = match lsp_server_id(session_id) {
+        Ok(id) => id,
+        Err(err) => {
+            return LspStartInfo {
+                ok: false,
+                server_id: String::new(),
+                root_uri: String::new(),
+                doc_uri: String::new(),
+                error: Some(err),
+            };
+        }
+    };
+    let dir = match prepare_lsp_dir(cache_root) {
+        Ok(d) => d,
+        Err(err) => {
+            return LspStartInfo {
+                ok: false,
+                server_id,
+                root_uri: String::new(),
+                doc_uri: String::new(),
+                error: Some(err),
+            };
+        }
+    };
+    let root_uri = file_uri_of(&dir);
+    let doc_uri = match lsp_document_uri(&dir, session_id) {
+        Ok(u) => u,
+        Err(err) => {
+            return LspStartInfo {
+                ok: false,
+                server_id,
+                root_uri,
+                doc_uri: String::new(),
+                error: Some(err),
+            };
+        }
+    };
+    let program = match launch.program {
+        Ok(p) => p,
+        Err(err) => {
+            return LspStartInfo {
+                ok: false,
+                server_id,
+                root_uri,
+                doc_uri,
+                error: Some(err),
+            };
+        }
+    };
+    match servers.start(&server_id, &program, launch.args, &dir, true, events) {
+        Ok(()) => {
+            register_lsp_server(lsp_sessions, window_label, &server_id);
+            LspStartInfo {
+                ok: true,
+                server_id,
+                root_uri,
+                doc_uri,
+                error: None,
+            }
+        }
+        Err(err) => LspStartInfo {
+            ok: false,
+            server_id,
+            root_uri,
+            doc_uri,
+            error: Some(err),
+        },
     }
 }
 
@@ -725,5 +981,186 @@ mod tests {
         let loaded = load_history_from(&path, HISTORY_MAX_ENTRIES);
         assert_eq!(loaded, vec!["1 + 2".to_string(), "double 21".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn adr0316_i1_lsp_dir_and_uri_write_no_files_and_start_temporary_server() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let cache_root = std::env::temp_dir().join(format!("aleph-adr0316-cache 日本語-{nanos}"));
+        let servers = lsp::Servers::default();
+        let lsp_sessions = LspSessions::default();
+
+        assert!(validate_session_id("").is_err());
+        assert!(validate_session_id("../escape").is_err());
+        assert!(validate_session_id("a/b").is_err());
+        assert_eq!(validate_session_id("abc-123_XYZ").unwrap(), "abc-123_XYZ");
+
+        let (etx, erx) = std::sync::mpsc::channel();
+        let info = start_lsp_server(
+            &servers,
+            &lsp_sessions,
+            "main",
+            &cache_root,
+            "sess-1",
+            LspLaunch {
+                program: Ok(PathBuf::from("/bin/cat")),
+                args: &[],
+            },
+            (
+                |_| {},
+                move || {
+                    let _ = etx.send(());
+                },
+            ),
+        );
+        assert!(info.ok, "unexpected error: {:?}", info.error);
+        assert_eq!(info.server_id, "emet-repl-sess-1");
+        assert!(info.doc_uri.starts_with("file://"));
+        assert!(info.doc_uri.ends_with("/session-sess-1.emet"));
+        assert!(info.doc_uri.contains("%20"));
+
+        let dir = lsp_session_dir(&cache_root);
+        let entries: Vec<_> = fs::read_dir(&dir).unwrap().collect();
+        assert!(
+            entries.is_empty(),
+            "LSP dir must stay empty (no .emet or manifest.toml)"
+        );
+
+        let ids = take_window_lsp_servers(&lsp_sessions, "main");
+        assert_eq!(ids, vec!["emet-repl-sess-1".to_string()]);
+        for id in ids {
+            servers.stop(&id).unwrap();
+        }
+        erx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        let _ = fs::remove_dir_all(&cache_root);
+    }
+
+    #[test]
+    fn adr0316_i1_eval_outcome_reports_declarations_changed_explicitly() {
+        let sessions = Sessions::default();
+        let runner = FakeRunner::new(
+            Ok(("golem 0.1.0-rc4".into(), "GolemPrelude".into())),
+            |stdin_text| {
+                let tail = stdin_text.rsplit("\n\n").next().unwrap_or(stdin_text);
+                if tail == "double x = x * 2" {
+                    Ok(process::Out {
+                        code: 0,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    })
+                } else if tail == "1 +" {
+                    Ok(process::Out {
+                        code: 1,
+                        stdout: String::new(),
+                        stderr: "E01100 [3,3): 構文の誤りです\n".into(),
+                    })
+                } else if tail == "bad" {
+                    Ok(process::Out {
+                        code: 1,
+                        stdout: String::new(),
+                        stderr: "E02100 [0,3): 未定義\n".into(),
+                    })
+                } else {
+                    Ok(process::Out {
+                        code: 0,
+                        stdout: "定義しました\n".into(),
+                        stderr: String::new(),
+                    })
+                }
+            },
+        );
+        start_or_reset(&sessions, "main", "default", Ok(&runner), None);
+
+        // Even if stdout literally prints "定義しました", declarations_changed is false
+        let expr = eval_request_with_declarations(
+            &sessions,
+            "main",
+            &EvalRequest {
+                session: "default".into(),
+                sequence: 1,
+                input: "\"定義しました\"".into(),
+            },
+            Ok(&runner),
+        );
+        assert!(!expr.declarations_changed);
+        assert!(expr.declarations.is_empty());
+
+        let decl = eval_request_with_declarations(
+            &sessions,
+            "main",
+            &EvalRequest {
+                session: "default".into(),
+                sequence: 2,
+                input: "double x = x * 2".into(),
+            },
+            Ok(&runner),
+        );
+        assert!(decl.declarations_changed);
+        assert_eq!(decl.declarations, vec!["double x = x * 2".to_string()]);
+        let json = serde_json::to_value(&decl).unwrap();
+        assert_eq!(json["kind"], "Value");
+        assert_eq!(json["text"], "定義しました");
+        assert_eq!(json["declarations_changed"], true);
+
+        let cont = eval_request_with_declarations(
+            &sessions,
+            "main",
+            &EvalRequest {
+                session: "default".into(),
+                sequence: 3,
+                input: "1 +".into(),
+            },
+            Ok(&runner),
+        );
+        assert!(!cont.declarations_changed);
+        assert_eq!(cont.declarations.len(), 1);
+
+        let err = eval_request_with_declarations(
+            &sessions,
+            "main",
+            &EvalRequest {
+                session: "default".into(),
+                sequence: 4,
+                input: "bad".into(),
+            },
+            Ok(&runner),
+        );
+        assert!(!err.declarations_changed);
+        assert_eq!(err.declarations.len(), 1);
+    }
+
+    #[test]
+    fn adr0316_i9_start_lsp_server_reports_failure_without_creating_files() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let cache_root = std::env::temp_dir().join(format!("aleph-adr0316-miss-{nanos}"));
+        let servers = lsp::Servers::default();
+        let lsp_sessions = LspSessions::default();
+
+        let info = start_lsp_server(
+            &servers,
+            &lsp_sessions,
+            "main",
+            &cache_root,
+            "sess-miss",
+            LspLaunch {
+                program: Err("golem が見つかりません".into()),
+                args: &["lsp"],
+            },
+            (|_| {}, || {}),
+        );
+        assert!(!info.ok);
+        assert!(info.error.as_deref().unwrap_or("").contains("golem"));
+        assert!(take_window_lsp_servers(&lsp_sessions, "main").is_empty());
+
+        let dir = lsp_session_dir(&cache_root);
+        let entries: Vec<_> = fs::read_dir(&dir).unwrap().collect();
+        assert!(entries.is_empty());
+        let _ = fs::remove_dir_all(&cache_root);
     }
 }
