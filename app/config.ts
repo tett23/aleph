@@ -8,6 +8,8 @@ import { readKeyBindings, readUi } from "./legacy-names.ts";
 import { readContextMenus, readToolbar, type ContextMenus } from "./toolbar-menus.ts";
 
 export type Theme = "auto" | "light" | "dark";
+/** ワークスペースのパスをキーとし、平滑化表示が有効なワークスペースで true を保持する。 */
+export type FlatProjects = Record<string, boolean>;
 export const assistantContextLimits = [8192, 16384, 32768, 65536, 131072, 262144] as const;
 type AssistantContextLimit = (typeof assistantContextLimits)[number];
 export const assistantContextLimitOf = (value: unknown): AssistantContextLimit | null => assistantContextLimits.find((choice) => choice === value) ?? null;
@@ -15,6 +17,8 @@ export const assistantContextLimitOf = (value: unknown): AssistantContextLimit |
 export type Config = {
   workspaces: string[];
   projectOrder: ProjectOrder;
+  /** Workspaces where the file tree flattens projects to depth 0 (docs/adr/0309). */
+  flatProjects: FlatProjects;
   golemPath: string;
   shemPath: string;
   ktavPath: string;
@@ -69,6 +73,7 @@ export type Config = {
 export const defaults = (): Config => ({
   workspaces: [],
   projectOrder: {},
+  flatProjects: {},
   golemPath: "",
   shemPath: "",
   ktavPath: "",
@@ -124,6 +129,24 @@ const projectOrderOf = (raw: unknown): ProjectOrder => {
   }));
 };
 
+export const flatProjectsOf = (raw: unknown): FlatProjects => {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean" && entry[1] === true),
+  );
+};
+
+export const isFlatProjects = (config: { flatProjects: FlatProjects }, workspace: string | null): boolean =>
+  workspace !== null && Object.hasOwn(config.flatProjects, workspace) && config.flatProjects[workspace] === true;
+
+export const setFlatProjects = (flatProjects: FlatProjects, workspace: string, on: boolean): FlatProjects => {
+  if (on) return { ...flatProjects, [workspace]: true };
+  if (!Object.hasOwn(flatProjects, workspace)) return flatProjects;
+  const next = { ...flatProjects };
+  delete next[workspace];
+  return next;
+};
+
 /** A config read from JSON, with unknown keys dropped, wrong types replaced and numbers clamped. */
 export const normalize = (raw: unknown): Config => {
   const d = defaults();
@@ -132,6 +155,7 @@ export const normalize = (raw: unknown): Config => {
   return {
     workspaces: Array.isArray(r.workspaces) ? [...new Set(r.workspaces.filter((w): w is string => typeof w === "string" && w !== ""))] : d.workspaces,
     projectOrder: projectOrderOf(r.projectOrder),
+    flatProjects: flatProjectsOf(r.flatProjects),
     golemPath: str(r.golemPath, d.golemPath),
     shemPath: str(r.shemPath, d.shemPath),
     ktavPath: str(r.ktavPath, d.ktavPath),

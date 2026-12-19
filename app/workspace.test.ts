@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Entry } from "./api.ts";
-import { OPEN_KINDS, TEXT_KINDS, collectProjects, opensOnClick, projectsIn, workspaceRows, kindOf, projectOf, readGrid, titleOf, treeRows, workspaceOf } from "./workspace.ts";
+import { OPEN_KINDS, TEXT_KINDS, collectProjects, flatProjectRows, opensOnClick, projectsIn, workspaceRows, kindOf, projectOf, readGrid, titleOf, treeRows, workspaceOf } from "./workspace.ts";
 
 const f = (path: string): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), dir: false, children: [] });
 const d = (path: string, children: Entry[]): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), dir: true, children });
@@ -209,4 +209,112 @@ test("ADR 0255 I1: adr0255_i1_tree keeps TeX files at their parent across a rena
   assert.deepEqual(rows("a.TEX"), expected);
   assert.deepEqual(rows("renamed.tEx"), expected.map((path) => path.replace("a.TEX", "renamed.tEx")));
   assert.deepEqual(rows("renamed.bin"), expected.filter((path) => !path.endsWith("a.TEX")));
+});
+
+test("ADR 0309 I1, I2, I3: flatProjectRows lists visible non-nested projects in relative-path order with parentRel", () => {
+  // Empty workspace
+  assert.deepEqual(flatProjectRows("/w", [], new Set(), () => []), []);
+  // Non-project files and folders only
+  assert.deepEqual(
+    flatProjectRows("/w", [f("/w/README.md"), d("/w/notes", [f("/w/notes/a.md")])], new Set(), () => []),
+    [],
+  );
+  // Single root-level project
+  const single = flatProjectRows("/w", [d("/w/a", [f("/w/a/manifest.toml")])], new Set(), () => []);
+  assert.equal(single.length, 1);
+  assert.equal(single[0].t, "dir");
+  assert.equal(single[0].entry.path, "/w/a");
+  assert.equal(single[0].depth, 0);
+  assert.equal(single[0].project, true);
+  assert.equal(single[0].parentRel, undefined);
+
+  // Mixed root-level, nested under non-project, nested inside project, duplicate basenames, and non-project items
+  const mixed: Entry[] = [
+    f("/w/README.md"),
+    d("/w/book", [
+      f("/w/book/manifest.toml"),
+      d("/w/book/sub", [f("/w/book/sub/manifest.toml")]),
+    ]),
+    d("/w/surface-study", [f("/w/surface-study/report.pdf")]),
+    d("/w/b", [d("/w/b/book", [f("/w/b/book/manifest.toml")])]),
+    d("/w/a", [
+      f("/w/a/README.md"),
+      d("/w/a/book", [f("/w/a/book/manifest.toml")]),
+      d("/w/a/Zeta", [f("/w/a/Zeta/manifest.toml")]),
+      d("/w/a/alpha", [f("/w/a/alpha/manifest.toml")]),
+    ]),
+  ];
+  const rows = flatProjectRows("/w", mixed, new Set(), () => []);
+  assert.deepEqual(
+    rows.map((r) => ({
+      path: r.entry.path,
+      name: r.entry.name,
+      depth: r.depth,
+      project: r.t === "dir" ? r.project : false,
+      parentRel: r.t === "dir" ? r.parentRel : undefined,
+    })),
+    // UTF-16 code unit order: "a/Zeta" < "a/alpha" < "a/book" < "b/book" < "book"
+    [
+      { path: "/w/a/Zeta", name: "Zeta", depth: 0, project: true, parentRel: "a" },
+      { path: "/w/a/alpha", name: "alpha", depth: 0, project: true, parentRel: "a" },
+      { path: "/w/a/book", name: "book", depth: 0, project: true, parentRel: "a" },
+      { path: "/w/b/book", name: "book", depth: 0, project: true, parentRel: "b" },
+      { path: "/w/book", name: "book", depth: 0, project: true, parentRel: undefined },
+    ],
+  );
+  // I3: distinct (name, parentRel) pairs
+  const labels = rows.map((r) => `${r.t === "dir" ? r.parentRel ?? "" : ""}\0${r.entry.name}`);
+  assert.equal(new Set(labels).size, labels.length);
+
+  // Excluded by showGitignoredFiles = false (not present in visible entries)
+  const filteredEntries = [d("/w/visible", [f("/w/visible/manifest.toml")])];
+  const knownWithIgnored = new Set(["/w/visible", "/w/ignored"]);
+  assert.deepEqual(
+    flatProjectRows("/w", filteredEntries, new Set(), () => [], knownWithIgnored).map((r) => r.entry.path),
+    ["/w/visible"],
+  );
+  // Hidden manifest.toml still recognized via knownProjects when project dir is visible
+  const hiddenManifest = [d("/w/hidden-manifest", [f("/w/hidden-manifest/01.gm")])];
+  assert.deepEqual(
+    flatProjectRows("/w", hiddenManifest, new Set(), () => [], new Set(["/w/hidden-manifest"])).map((r) => r.entry.path),
+    ["/w/hidden-manifest"],
+  );
+  // Visible dot-directory project when showHiddenFiles = true
+  const withDot = [d("/w/.draft-book", [f("/w/.draft-book/manifest.toml")])];
+  assert.deepEqual(
+    flatProjectRows("/w", withDot, new Set(), () => []).map((r) => r.entry.path),
+    ["/w/.draft-book"],
+  );
+});
+
+test("ADR 0309 I4: flatProjectRows expands a project identically to treeRows", () => {
+  const proj = d("/w/group/novel", [
+    d("/w/group/novel/chapters", [f("/w/group/novel/chapters/01.gm"), f("/w/group/novel/chapters/02.gm")]),
+    d("/w/group/novel/build", [f("/w/group/novel/build/out.html")]),
+    f("/w/group/novel/plot.csv"),
+    f("/w/group/novel/manifest.toml"),
+  ]);
+  const entries = [d("/w/group", [proj])];
+  const expanded = new Set(["/w/group/novel", "/w/group/novel/chapters", "/w/group/novel/build"]);
+  const chaptersOf = (p: string) => p === "/w/group/novel" ? ["/w/group/novel/chapters/02.gm", "/w/group/novel/chapters/01.gm"] : [];
+  const flat = flatProjectRows("/w", entries, expanded, chaptersOf);
+  const direct = treeRows([proj], expanded, chaptersOf, 0, null);
+  assert.equal(flat[0].t, "dir");
+  assert.equal(flat[0].parentRel, "group");
+  assert.deepEqual(flat.slice(1), direct.slice(1));
+  assert.ok(flat.some((r) => r.entry.path === "/w/group/novel/build/out.html"));
+  assert.ok(flat.some((r) => r.t === "file" && r.plot));
+});
+
+test("ADR 0309 I5: flatProjectRows matches workspaceRows for a root project", () => {
+  const chaptersOf = (p: string) => p === "/r" ? ["/r/chapters/01.gm"] : [];
+  const expanded = new Set(["/r/chapters"]);
+  assert.deepEqual(
+    flatProjectRows("/r", rootTree, expanded, chaptersOf),
+    workspaceRows("/r", rootTree, expanded, chaptersOf),
+  );
+  assert.deepEqual(
+    flatProjectRows("/r", rootTree, new Set(), chaptersOf, new Set(["/r"])),
+    workspaceRows("/r", rootTree, new Set(), chaptersOf, new Set(["/r"])),
+  );
 });

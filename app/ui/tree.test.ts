@@ -403,3 +403,307 @@ test("ADR 0067 I2: trash identifies a visible hidden folder and all its descenda
     await server.close();
   }
 });
+
+test("ADR 0309 I7, A1, A2, A3: toggle-flat-projects switches views per workspace without reloading or clearing state", async (t) => {
+  type FakeEl = {
+    dataset: Record<string, string>;
+    className: string;
+    tagName: string;
+    isConnected: boolean;
+    style: Record<string, string>;
+    children: FakeEl[];
+    handlers: Map<string, (event: unknown) => void>;
+    attrs: Map<string, string>;
+    content: { firstElementChild: FakeEl };
+    innerHTML: string;
+    onclick?: (event: unknown) => Promise<void>;
+    onkeydown?: (event: unknown) => void;
+    addEventListener: (name: string, handler: (event: unknown) => void) => void;
+    setAttribute: (name: string, value: string) => void;
+    getAttribute: (name: string) => string | null;
+    querySelector: (selector: string) => FakeEl | null;
+    querySelectorAll: (selector: string) => FakeEl[];
+    append: (child: FakeEl) => void;
+    insertBefore: (child: FakeEl, next: FakeEl | null) => void;
+    replaceChildren: () => void;
+    focus: () => void;
+    remove: () => void;
+    contains: (target: unknown) => boolean;
+    matches: (selector: string) => boolean;
+    getBoundingClientRect: () => { top: number; bottom: number; left: number; width: number; height: number };
+    classList: { contains: () => boolean; toggle: () => void };
+  };
+  const makeEl = (): FakeEl => {
+    const el = {
+      dataset: {}, className: "", tagName: "", isConnected: true, style: {}, children: [],
+      handlers: new Map(), attrs: new Map(), content: null, innerHTML: "",
+      addEventListener(name: string, handler: (event: unknown) => void) { el.handlers.set(name, handler); },
+      setAttribute(name: string, value: string) { el.attrs.set(name, value); },
+      getAttribute(name: string) { return el.attrs.get(name) ?? null; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      append(child: FakeEl) { el.children.push(child); },
+      insertBefore(child: FakeEl, next: FakeEl | null) {
+        if (next) el.children.splice(el.children.indexOf(next), 0, child);
+        else el.children.push(child);
+      },
+      replaceChildren() { el.children.length = 0; },
+      focus() {}, remove() {},
+      contains(target: unknown) { return target === el || el.children.includes(target as FakeEl); },
+      matches(selector: string) { return selector === ".file-tree .r"; },
+      getBoundingClientRect() { return { top: 0, bottom: 25, left: 0, width: 100, height: 25 }; },
+      classList: { contains: () => false, toggle: () => {} },
+    } as unknown as FakeEl;
+    el.content = { firstElementChild: el };
+    return el;
+  };
+
+  const listeners = new Map<string, (event: unknown) => void>();
+  const fakeDocument = {
+    body: makeEl(),
+    activeElement: null as FakeEl | null,
+    createElement: (tag: string) => Object.assign(makeEl(), { tagName: tag.toUpperCase() }),
+    addEventListener: (name: string, handler: (event: unknown) => void) => listeners.set(name, handler),
+    removeEventListener: () => {},
+    querySelector: () => null,
+  };
+  const previousDocument = globalThis.document;
+  const previousWindow = globalThis.window;
+  const previousCSS = globalThis.CSS;
+  const fakeWindow = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 800 });
+  Object.assign(globalThis, { document: fakeDocument, window: fakeWindow, CSS: { escape: (value: string) => value } });
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false }, appType: "custom" });
+  try {
+    const { api } = await server.ssrLoadModule("/app/api.ts");
+    fakeProjectSettings(api);
+    const { mountTree, reloadTree, runTreeAct, treeEntries, treeMenus } = await server.ssrLoadModule("/app/ui/tree.ts");
+    const { treeDrop } = await server.ssrLoadModule("/app/tree-move.ts");
+    const { navigate } = await server.ssrLoadModule("/app/tree-keys.ts");
+    const { notifications } = await server.ssrLoadModule("/app/ui/notices.ts");
+    const { setFlatProjects } = await server.ssrLoadModule("/app/config.ts");
+
+    const f = (path: string): Entry => ({ path, name: path.split("/").at(-1)!, dir: false, children: [] });
+    const d = (path: string, children: Entry[]): Entry => ({ path, name: path.split("/").at(-1)!, dir: true, children });
+
+    const wsATree: Entry[] = [
+      f("/a/README.md"),
+      d("/a/math", [
+        d("/a/math/cat", [
+          f("/a/math/cat/manifest.toml"),
+          f("/a/math/cat/01.gm"),
+          f("/a/math/cat/02.gm"),
+        ]),
+        d("/a/math/alg", [f("/a/math/alg/manifest.toml")]),
+      ]),
+      d("/a/book", [
+        f("/a/book/manifest.toml"),
+        f("/a/book/ch1.gm"),
+        d("/a/book/nested", [f("/a/book/nested/manifest.toml")]),
+      ]),
+      d("/a/plain", [f("/a/plain/note.md")]),
+    ];
+    const wsBTree: Entry[] = [
+      f("/b/README.md"),
+      d("/b/alpha", [f("/b/alpha/manifest.toml")]),
+    ];
+    const wsEmptyFilesTree: Entry[] = [f("/e/README.md")];
+    const wsEmptyTree: Entry[] = [];
+
+    let listCalls = 0;
+    api.listTree = async (root: string) => {
+      listCalls++;
+      if (root === "/a") return wsATree;
+      if (root === "/b") return wsBTree;
+      if (root === "/e") return wsEmptyFilesTree;
+      return wsEmptyTree;
+    };
+    api.readText = async () => "";
+    api.treeTitle = async () => null;
+
+    const state = {
+      workspace: "/a" as string | null,
+      workspaces: ["/a", "/b", "/e", "/empty"],
+      expanded: ["/a/math", "/a/math/cat"],
+      panes: [],
+      open: [],
+      selected: ["/a/math/cat/01.gm"],
+      anchor: "/a/math/cat/01.gm" as string | null,
+      plot: null,
+    };
+    const refreshes: string[][] = [];
+    let savedConfigs: string[] = [];
+    let failSave = false;
+    const savedProjectOrder = { "/a": { "": ["book"] } };
+    const ctx = {
+      sidebar: {}, settings: [], commands: [], beforeRename: [], onRename: [],
+      projects: [] as string[],
+      decor: [], titles: new Map(), editors: new Map(),
+      config: normalize({ workspaces: ["/a", "/b", "/e", "/empty"], projectOrder: savedProjectOrder }),
+      status: [],
+      saveConfig: async () => {
+        if (failSave) throw new Error("disk full");
+        savedConfigs.push(JSON.stringify(ctx.config.flatProjects));
+      },
+      store: {
+        get: () => state,
+        dispatch: (action: { type: string; paths?: string[]; anchor?: string | null; path?: string; on?: boolean }) => {
+          if (action.type === "select") { state.selected = action.paths ?? []; state.anchor = action.anchor ?? null; }
+          if (action.type === "expand" && action.path) {
+            state.expanded = action.on ? [...new Set([...state.expanded, action.path])] : state.expanded.filter((p) => p !== action.path);
+          }
+        },
+        subscribe: () => () => {},
+      },
+      save: async () => {},
+      refresh: (parts: string[]) => { refreshes.push(parts); },
+      toast: () => {},
+      open: async () => {},
+      notify: (n: { message: string }) => { notifications().push(n); },
+    } as unknown as Ctx;
+
+    mountTree(ctx);
+    const cmd = ctx.commands.find((c) => c.id === "tree.toggleFlatProjects");
+    assert.ok(cmd, "tree.toggleFlatProjects command is registered");
+    assert.equal(cmd.label, "ファイルツリー：プロジェクトの平滑化表示を切り替え");
+    assert.equal(cmd.when({ ...state, workspace: null } as never), false);
+    assert.equal(cmd.when(state as never), true);
+
+    await reloadTree(ctx);
+    const baseBefore = treeEntries();
+    const projectsBefore = [...ctx.projects];
+    const el = makeEl();
+    await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+
+    // Normal mode button attributes
+    assert.match(el.innerHTML, /<button[^>]*type="button"[^>]*class="iconbtn"[^>]*data-act="toggle-flat-projects"[^>]*aria-pressed="false"[^>]*title="プロジェクトを平滑化して表示"[^>]*aria-label="プロジェクトを平滑化して表示"/);
+    assert.ok(el.innerHTML.includes('data-file="/a/README.md"'));
+    // Focus non-project row first so switching to flat hides it and triggers rovingFocus
+    el.handlers.get("focusin")?.({ target: Object.assign(makeEl(), { dataset: { file: "/a/README.md" } }) });
+
+    // Toggle ON via toolbar button action
+    const listBeforeToggle = listCalls;
+    refreshes.length = 0;
+    await runTreeAct(ctx, "toggle-flat-projects");
+    assert.equal(listCalls, listBeforeToggle, "must not reloadTree on toggle");
+    assert.deepEqual(refreshes, [["sidebar"]]);
+    assert.deepEqual(ctx.config.flatProjects, { "/a": true });
+    assert.deepEqual(savedConfigs.at(-1), '{"/a":true}');
+    // State preserved
+    assert.deepEqual(treeEntries(), baseBefore);
+    assert.deepEqual(ctx.projects, projectsBefore);
+    assert.deepEqual(ctx.config.projectOrder, savedProjectOrder);
+    assert.deepEqual(state.expanded, ["/a/math", "/a/math/cat"]);
+    assert.deepEqual(state.selected, ["/a/math/cat/01.gm"]);
+
+    await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+    assert.match(el.innerHTML, /<button[^>]*class="iconbtn on"[^>]*data-act="toggle-flat-projects"[^>]*aria-pressed="true"[^>]*title="階層ツリーに戻す"[^>]*aria-label="階層ツリーに戻す"/);
+    // Focus moved to first row in flat mode (/a/book)
+    assert.match(el.innerHTML, /tabindex="0"[^>]*data-dir="\/a\/book"/);
+    // Flat order: /a/book, /a/math/alg, /a/math/cat; nested /a/book/nested and non-project rows excluded
+    const iBook = el.innerHTML.indexOf('data-dir="/a/book"');
+    const iAlg = el.innerHTML.indexOf('data-dir="/a/math/alg"');
+    const iCat = el.innerHTML.indexOf('data-dir="/a/math/cat"');
+    assert.ok(iBook >= 0 && iBook < iAlg && iAlg < iCat);
+    assert.equal(el.innerHTML.includes('data-file="/a/README.md"'), false);
+    assert.equal(el.innerHTML.includes('data-dir="/a/plain"'), false);
+    assert.equal(el.innerHTML.includes('data-dir="/a/book/nested"'), false);
+    // parentRel label and aria-label
+    assert.match(el.innerHTML, /<span class="ttl">cat<\/span><span class="fn">math<\/span>/);
+    assert.match(el.innerHTML, /aria-label="math\/catの Git 設定を開く"/);
+    assert.match(el.innerHTML, /<span class="ttl">book<\/span><button[^>]*aria-label="bookの Git 設定を開く"/);
+
+    // Menu omits folder:up / folder:down in flat mode (even when the project has a sibling under /a/math)
+    const flatMenu = treeMenus.flatMap((m: (p: string, d: boolean, c: Ctx) => { id?: string }[]) => m("/a/math/cat", true, ctx));
+    assert.equal(flatMenu.some((i: { id?: string }) => i.id === "folder:up" || i.id === "folder:down"), false);
+
+    // A2: independent per workspace + survives reload via normalize
+    state.workspace = "/b";
+    await reloadTree(ctx);
+    await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+    assert.match(el.innerHTML, /data-act="toggle-flat-projects"[^>]*aria-pressed="false"/);
+    assert.ok(el.innerHTML.includes('data-file="/b/README.md"'));
+    // Re-normalize simulating restart
+    ctx.config = normalize(JSON.parse(JSON.stringify(ctx.config)));
+    state.workspace = "/a";
+    await reloadTree(ctx);
+    await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+    assert.match(el.innerHTML, /data-act="toggle-flat-projects"[^>]*aria-pressed="true"/);
+
+    // Empty states
+    state.workspace = "/e";
+    ctx.config.flatProjects = setFlatProjects(ctx.config.flatProjects, "/e", true);
+    await reloadTree(ctx);
+    await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+    assert.ok(el.innerHTML.includes("表示できるプロジェクト（manifest.toml）がありません。ツールバーのボタンで階層ツリーに戻れます。"));
+    assert.equal(el.innerHTML.includes("disabled"), false);
+
+    state.workspace = "/empty";
+    ctx.config.flatProjects = setFlatProjects(ctx.config.flatProjects, "/empty", true);
+    await reloadTree(ctx);
+    await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+    assert.ok(el.innerHTML.includes("空のワークスペースです。"));
+
+    // Save failure keeps toggled UI state and notifies error
+    state.workspace = "/a";
+    await reloadTree(ctx);
+    failSave = true;
+    cmd.run(ctx);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(Object.hasOwn(ctx.config.flatProjects, "/a"), false);
+    assert.match(notifications().history().at(-1)?.message ?? "", /保存できませんでした/);
+    failSave = false;
+
+    // Normal mode restored: projectOrder and folder:up/down return
+    await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+    assert.ok(el.innerHTML.includes('data-file="/a/README.md"'));
+    assert.deepEqual(ctx.config.projectOrder, savedProjectOrder);
+    const normalMenu = treeMenus.flatMap((m: (p: string, d: boolean, c: Ctx) => { id?: string }[]) => m("/a/math/cat", true, ctx));
+    assert.equal(normalMenu.some((i: { id?: string }) => i.id === "folder:down"), true);
+
+    await t.test("ADR 0309 A3: flattened rows keep absolute data paths, keyboard navigation, and drag boundary checks", async () => {
+      ctx.config.flatProjects = { "/a": true };
+      state.workspace = "/a";
+      state.expanded = ["/a/math/cat"];
+      await ctx.sidebar.files!.render(el as unknown as HTMLElement, ctx);
+      assert.ok(el.innerHTML.includes('data-dir="/a/math/cat"'));
+      assert.ok(el.innerHTML.includes('data-file="/a/math/cat/01.gm"'));
+
+      // Keyboard navigation over flattened rows
+      const nav = [
+        { path: "/a/book", dir: true, open: false, depth: 0 },
+        { path: "/a/math/alg", dir: true, open: false, depth: 0 },
+        { path: "/a/math/cat", dir: true, open: true, depth: 0 },
+        { path: "/a/math/cat/01.gm", dir: false, open: false, depth: 1 },
+        { path: "/a/math/cat/02.gm", dir: false, open: false, depth: 1 },
+      ];
+      assert.deepEqual(navigate(nav, "/a/book", "ArrowDown"), { focus: "/a/math/alg" });
+      assert.deepEqual(navigate(nav, "/a/math/cat", "ArrowRight"), { focus: "/a/math/cat/01.gm" });
+      assert.deepEqual(navigate(nav, "/a/math/cat/01.gm", "ArrowLeft"), { focus: "/a/math/cat" });
+
+      // Shift/Cmd selection uses rowsNow in flat order
+      const opened: string[][] = [];
+      ctx.open = async (paths: string[]) => { opened.push(paths); };
+      state.selected = ["/a/math/cat/01.gm"];
+      state.anchor = "/a/math/cat/01.gm";
+      await el.onclick!({
+        target: { closest: (sel: string) => sel.includes("[data-file]") ? Object.assign(makeEl(), { dataset: { file: "/a/math/cat/02.gm" } }) : null },
+        shiftKey: true, metaKey: false, altKey: false,
+      });
+      assert.deepEqual(opened, [["/a/math/cat/01.gm", "/a/math/cat/02.gm"]]);
+
+      // Drag boundaries: project into project refused, project onto empty tree moves to root
+      const refused = treeDrop("/a/math/alg", "/a/math/cat", "/a", ["/a"], ["/a/book", "/a/math/alg", "/a/math/cat"]);
+      assert.equal(refused.kind, "invalid");
+      if (refused.kind === "invalid") assert.match(refused.reason, /プロジェクトの中にプロジェクトは置けないため、移せません/);
+
+      const toRoot = treeDrop("/a/math/alg", "/a", "/a", ["/a"], ["/a/book", "/a/math/alg", "/a/math/cat"]);
+      assert.deepEqual(toRoot, { kind: "move", to: "/a/alg" });
+
+      const rootNoop = treeDrop("/a/book", "/a", "/a", ["/a"], ["/a/book", "/a/math/alg", "/a/math/cat"]);
+      assert.deepEqual(rootNoop, { kind: "noop" });
+    });
+  } finally {
+    await server.close();
+    Object.assign(globalThis, { document: previousDocument, window: previousWindow, CSS: previousCSS });
+  }
+});

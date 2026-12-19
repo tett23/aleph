@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adopt, defaults, isDark, normalize } from "./config.ts";
+import { adopt, defaults, flatProjectsOf, isDark, isFlatProjects, normalize, setFlatProjects } from "./config.ts";
 
 test("an empty or broken config gives the defaults", () => {
   assert.deepEqual(normalize({}), defaults());
@@ -161,4 +161,37 @@ test("ADR 0298 I2: assistantEnabled is false by default and normalized to false 
   assert.equal(normalize({ assistantEnabled: "yes" }).assistantEnabled, false);
   assert.equal(normalize({ assistantEnabled: 1 }).assistantEnabled, false);
   assert.equal(normalize({ assistantEnabled: true }).assistantEnabled, true);
+});
+
+test("ADR 0309 I6: normalize validates flatProjects and setFlatProjects drops false keys", () => {
+  assert.deepEqual(defaults().flatProjects, {});
+  for (const raw of [null, [], {}, { "/w": "yes", "/x": false }, { "/w": 1, "/x": null }]) {
+    assert.deepEqual(flatProjectsOf(raw), {});
+    const cfg = normalize({ flatProjects: raw });
+    assert.deepEqual(cfg.flatProjects, {});
+    assert.equal(isFlatProjects(cfg, "/w"), false);
+    assert.equal(isFlatProjects(cfg, "/x"), false);
+    assert.equal(isFlatProjects(cfg, "/missing"), false);
+    assert.equal(isFlatProjects(cfg, null), false);
+  }
+  const mixed = normalize({ flatProjects: { "/w": "yes", "/x": false, "/y": true } });
+  assert.deepEqual(mixed.flatProjects, { "/y": true });
+  assert.equal(isFlatProjects(mixed, "/y"), true);
+  assert.equal(isFlatProjects(mixed, "/w"), false);
+  assert.equal(isFlatProjects(mixed, "/x"), false);
+
+  const onA = setFlatProjects({}, "/a", true);
+  assert.deepEqual(onA, { "/a": true });
+  assert.equal(isFlatProjects({ flatProjects: onA }, "/a"), true);
+  assert.equal(isFlatProjects({ flatProjects: onA }, "/b"), false);
+
+  const offB = setFlatProjects(onA, "/b", false);
+  assert.equal(offB, onA);
+  const offA = setFlatProjects(onA, "/a", false);
+  assert.deepEqual(offA, {});
+  assert.equal(Object.hasOwn(offA, "/a"), false);
+  assert.equal(Object.hasOwn(onA, "/a"), true);
+  // Prototype key guard
+  assert.equal(isFlatProjects({ flatProjects: {} }, "toString"), false);
+  assert.equal(isFlatProjects({ flatProjects: {} }, "constructor"), false);
 });
