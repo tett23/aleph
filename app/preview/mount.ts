@@ -496,12 +496,13 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   const project = d.project ?? "";
   const hb = htmlBuilds.get(project);
   const status = d.kind === "gm" && hb?.busy ? "組んでいます…" : tab.error ? "更新できませんでした" : "";
-  head.classList.remove("phead-stacked");
-  head.innerHTML = `${headLeft(s, ctx, d)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${status}</small><span class="sp"></span>${
+  const left = previewsFor(d.kind).length > 1 ? headModeSeg(s, d) : headLeft(s, ctx, d);
+  head.classList.add("phead-stacked");
+  head.innerHTML = `<div class="phead-row phead-primary">${left}<small class="${tab.error ? "ng" : ""}" data-preview-status>${status}</small><span class="sp"></span>${
     what === "plain" ? previewCopyButton : ""
   }${
     d.kind === "gm" ? `<span class="iconbtn" data-win="plain" title="別のウィンドウに出す">${icon("external-link", 14)}</span>` : ""
-  }`;
+  }</div>`;
   head.onclick = (e) => {
     if (modeClick(ctx, e)) return;
     if ((e.target as HTMLElement).closest("[data-win]")) void openWindow(ctx, "plain", project);

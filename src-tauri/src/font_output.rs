@@ -141,6 +141,8 @@ struct LicenseFont {
     face: u32,
     sha256: String,
     status: String,
+    #[serde(default)]
+    reason: Option<String>,
     selection: Decision,
     body_credit_required: Option<bool>,
     family: Option<String>,
@@ -394,9 +396,18 @@ impl Font {
         let report = self.license_report(result)?;
         let font = &report.fonts[0];
         if font.selection.status != "enabled" {
+            let code = font.selection.reason.as_deref().unwrap_or("判定不能");
+            let detail = match font.reason.as_deref().filter(|r| !r.is_empty()) {
+                Some(reason) => format!("{code}: {reason}"),
+                None => code.to_owned(),
+            };
+            let action = if font.manual_confirmation_eligible {
+                "「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください"
+            } else {
+                "「出力フォントを確認…」で別の版を選ぶか、ライセンス表記・配布元のライセンス文書を確認してください（個別許可の対象外です）"
+            };
             return Err(self.deny(&format!(
-                "ktav がこの用途での使用を許可していません。「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください（{}）",
-                font.selection.reason.as_deref().unwrap_or("判定不能")
+                "ktav がこの用途での使用を許可していません。{action}（{detail}）"
             )));
         }
         if font.sha256 != self.sha256 {
