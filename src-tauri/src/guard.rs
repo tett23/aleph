@@ -291,6 +291,10 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
                 ("--no-notices", Takes::Nothing),
                 // the layout map of Golem root ADR 0663 (docs/adr/0238, docs/adr/0242)
                 ("--source-map", Takes::Nothing),
+                // galley preview and redline options (docs/adr/0245, docs/adr/0246)
+                ("--galley", Takes::Nothing),
+                ("--show-redlines", Takes::Nothing),
+                ("--galley-redlines", Takes::Path(Access::Read)),
                 ("--profile", Takes::OneOf(&["dev", "prod"])),
                 (
                     "--target",
@@ -1098,7 +1102,7 @@ mod tests {
         let out = d.join("cache/pdf-1");
         let out = out.to_str().unwrap();
         let project = cwd.to_str().unwrap();
-        let golem: [&[&str]; 17] = [
+        let golem: [&[&str]; 20] = [
             &["preflight", "--format", "json"],
             &["check", "--format", "json", "-v"],
             &["lint", "--format", "json", "-v"],
@@ -1151,6 +1155,17 @@ mod tests {
             &["build", "--target", "text"],
             &["build", "--target", "pdf-screen"],
             &["build", "--target", "pdf", "--source-map"],
+            &["build", "--target", "pdf", "--galley"],
+            &["build", "--target", "pdf", "--galley", "--show-redlines"],
+            &[
+                "build",
+                "--target",
+                "pdf",
+                "--galley",
+                "--show-redlines",
+                "--galley-redlines",
+                "./redlines.json",
+            ],
             &["fmt", "./a.gm"],
             &["new", "book", "--no-fonts"],
             &["kinsoku", project],
@@ -1159,6 +1174,23 @@ mod tests {
         for a in golem {
             assert_eq!(tool_ok("golem", a, &cwd, &r), Ok(()), "{a:?}");
         }
+        assert!(
+            tool_ok(
+                "golem",
+                &[
+                    "build",
+                    "--target",
+                    "pdf",
+                    "--galley",
+                    "--galley-redlines",
+                    "/etc/passwd",
+                ],
+                &cwd,
+                &r,
+            )
+            .is_err(),
+            "--galley-redlines outside Reach must be refused"
+        );
         let shem: [&[&str]; 4] = [
             &["render", "--dpi", "144", "./a.pdf", out],
             &["render", "--dpi", "36", "./a.pdf", "./out"],
