@@ -6,6 +6,7 @@ import { uriOf, type Legend } from "./protocol.ts";
 export type LspDiagnostic = {
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
   severity?: number;
+  code?: string | number;
   message: string;
   source?: string;
 };

@@ -75,11 +75,19 @@ export const lineDiagnostics = (
 export const editorDiagnostics = (
   doc: Text,
   checks: CheckDiagnostics,
-): { line: number; col: number; severity: Severity; message: string; source?: string }[] =>
-  [...checks].flatMap(([source, list]) =>
+): { line: number; col: number; severity: Severity; message: string; source?: string; code?: string }[] =>
+  [...checks].flatMap(([bucket, list]) =>
     list.map((d) => {
       const at = placeOf(doc, d);
-      return { line: at.line, col: at.col, severity: d.severity, message: d.message, source };
+      const source = d.source ?? (bucket === "default" ? "" : bucket);
+      return {
+        line: at.line,
+        col: at.col,
+        severity: d.severity,
+        message: d.message,
+        ...(source ? { source } : {}),
+        ...(d.code === undefined ? {} : { code: d.code }),
+      };
     }),
   );
 

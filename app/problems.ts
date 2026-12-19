@@ -36,6 +36,21 @@ export const GOLEM_PROBLEM_SOURCES: ReadonlySet<string> = new Set([
 export const isMissingFontProblem = (p: Problem): boolean =>
   MISSING_FONT_CODES.has(p.code) && GOLEM_PROBLEM_SOURCES.has(p.source);
 
+/** An editor diagnostic for a sheet, with its display source and optional code. */
+export type EditorDiagnostic = { line: number; col: number; severity: "error" | "warning" | "info" | "hint"; message: string; source?: string; code?: string };
+
+/** A sheet's editor diagnostics as problems: hint and info become "info". */
+export const fromEditor = (file: string, items: readonly EditorDiagnostic[]): Problem[] =>
+  items.map((x) => ({
+    file,
+    line: x.line,
+    col: x.col,
+    severity: x.severity === "error" ? "error" : x.severity === "warning" ? "warning" : "info",
+    message: x.message,
+    source: x.source ?? "",
+    code: x.code ?? "",
+  }));
+
 /** golem's results for a project: notices and infos are "info". */
 export const fromGolem = (project: string, source: string, items: Diagnostic[]): Problem[] =>
   items.map(d => {

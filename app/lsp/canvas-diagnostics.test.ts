@@ -85,3 +85,69 @@ test("ADR 0230 I1: the LSP mount passes the Canvas editor only the diagnostics o
     await server.close();
   }
 });
+
+test("the LSP mount keeps diagnostic source and code while passing the default bucket key", async () => {
+  const { createServer } = await import("vite");
+  const previousWindow = globalThis.window;
+  Object.assign(globalThis, { window: { addEventListener() {}, setTimeout, clearTimeout } });
+  const fixture = globalThis as typeof globalThis & { __canvasLsp?: { handlers: { onDiagnostics: (uri: string, list: unknown[]) => void }[]; sent: string[] } };
+  fixture.__canvasLsp = { handlers: [], sent: [] };
+  const server = await createServer({
+    configFile: false, server: { middlewareMode: true, ws: false, hmr: false }, appType: "custom",
+    plugins: [{
+      name: "canvas-diagnostics-source-code-test", enforce: "pre",
+      resolveId: (source, importer) => source === "./client.ts" && importer?.endsWith("/lsp/mount.ts") ? "virtual:canvas-diagnostics-source-code-client" : null,
+      load: id => id === "virtual:canvas-diagnostics-source-code-client" ? `
+        export const startClient = (_root, handlers) => {
+          globalThis.__canvasLsp.handlers.push(handlers);
+          return {
+            state: () => "ready", ready: Promise.resolve(true), legend: () => null, stop() {}, request: () => Promise.resolve(null),
+            notify() {},
+          };
+        };` : null,
+    }],
+  });
+  try {
+    const { createStore, initialState } = await server.ssrLoadModule("/app/store.ts");
+    const { mountLsp, attachCanvasLspDiagnostics } = await server.ssrLoadModule("/app/lsp/mount.ts");
+    const { uriOf } = await server.ssrLoadModule("/app/lsp/protocol.ts");
+    const project = "/w/diagnostics-source-code";
+    const path = project + "/chapter.gm";
+    const store = createStore({ ...initialState(), workspace: "/w", workspaces: ["/w"] });
+    store.dispatch({ type: "open", docs: [{ path, workspace: "/w", project, kind: "gm", text: "一行目", saved: "一行目", grid: { chars: 40, lines: 16, vertical: false } }] });
+    const ctx = { store, editors: new Map(), editorPlugins: [], onRename: [], status: [], settings: [], titles: new Map(), refresh() {} };
+    mountLsp(ctx);
+    const given: { list: { message: string; source?: string; code?: string }[]; bucket: string }[] = [];
+    const stop = attachCanvasLspDiagnostics({
+      path: () => path,
+      text: () => "一行目",
+      setDiagnostics: (list: { message: string; source?: string; code?: string }[], bucket: string) => given.push({ list, bucket }),
+    });
+    await Promise.resolve();
+    const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+    fixture.__canvasLsp!.handlers.at(-1)!.onDiagnostics(uriOf(path), [
+      { range, severity: 1, message: "golem msg", source: "golem", code: "G05004" },
+      { range, severity: 2, message: "emet msg", source: "golem", code: "emet/E02102" },
+      { range, severity: 3, message: "num code", source: "golem", code: 42 },
+      { range, severity: 3, message: "blank code", source: "golem", code: "   " },
+      { range, severity: 4, message: "plain msg" },
+    ]);
+    assert.equal(given.length, 1);
+    assert.equal(given[0]!.bucket, "default");
+    assert.deepEqual(
+      given[0]!.list.map((d) => ({ message: d.message, source: d.source, code: d.code })),
+      [
+        { message: "golem msg", source: "golem", code: "G05004" },
+        { message: "emet msg", source: "golem", code: "emet/E02102" },
+        { message: "num code", source: "golem", code: "42" },
+        { message: "blank code", source: "golem", code: undefined },
+        { message: "plain msg", source: undefined, code: undefined },
+      ],
+    );
+    stop();
+  } finally {
+    delete fixture.__canvasLsp;
+    Object.assign(globalThis, { window: previousWindow });
+    await server.close();
+  }
+});

@@ -27,7 +27,7 @@ import { fontsFor } from "./libpanel.ts";
 import { dispatchMissingFontRowClick, missingFontButtonHtml } from "./missing-fonts.ts";
 import { setFrameFocus } from "./preview/frame-marks.ts";
 import { icon } from "./icons.ts";
-import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
+import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromEditor, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
 import { uiState } from "./uistate.ts";
 import { copyText, notifications } from "./ui/notices.ts";
@@ -47,17 +47,7 @@ const SEV: Record<Problem["severity"], string> = { error: "circle-x", warning: "
 
 /** The open sheets' editor diagnostics. */
 const editorProblems = (ctx: Ctx): Problem[] =>
-  allDocs(ctx.store.get()).flatMap((d) =>
-    (ctx.editors.get(d.path)?.diagnostics?.() ?? []).map((x) => ({
-      file: d.path,
-      line: x.line,
-      col: x.col,
-      severity: x.severity === "error" ? "error" : x.severity === "warning" ? "warning" : "info",
-      message: x.message,
-      source: x.source ?? "",
-      code: "",
-    })),
-  );
+  allDocs(ctx.store.get()).flatMap((d) => fromEditor(d.path, ctx.editors.get(d.path)?.diagnostics?.() ?? []));
 
 const allProblems = (ctx: Ctx): Problem[] => {
   const project = focused(ctx.store.get())?.project;
