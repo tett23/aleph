@@ -48,6 +48,24 @@ test("comments, also across lines", () => {
 
 test("escapes", () => {
   assert.equal(classes("a\\[b"), ".xx.");
+  assert.equal(classes("\\$100"), "xx...");
+});
+
+test("inline and display math keep backslashes inside expression tokens", () => {
+  assert.equal(classes("$0$と$S(n)$"), "eee.eeeeee");
+  const tex = "$\\mathsf{S}\\,\\mathsf{S}\\,\\mathsf{Z}$";
+  assert.equal(classes(tex), "e".repeat(tex.length));
+  assert.equal(classes("$$x^2 + 1$$"), "e".repeat(11));
+  const open = tokenizeLine("$$a +", startState());
+  assert.equal(open.state.math, true);
+  assert.equal(classes("$$a +"), "eeeee");
+  const mid = tokenizeLine("b \\\\ c$$後", open.state);
+  assert.equal(mid.state.math, false);
+  assert.equal(classes("b \\\\ c$$後", open.state), "eeeeeeee.");
+  // A blank line ends unclosed display math
+  assert.equal(tokenizeLine("", open.state).state.math, false);
+  // Currency amounts without valid inline math delimiters stay prose
+  assert.equal(classes("$5 と $10"), "........");
 });
 
 test("a code block is code until the fence closes", () => {

@@ -8,13 +8,28 @@ export type Token = { from: number; to: number; type: TokenType };
 
 /** The bracket stack: inside [= ...], in a command's head and arguments, or in a prose slot. */
 type Ctx = "expr" | "head" | "prose";
-export type LineState = { stack: Ctx[]; comment: boolean; fence: boolean };
+export type LineState = { stack: Ctx[]; comment: boolean; fence: boolean; math?: boolean };
 
-export const startState = (): LineState => ({ stack: [], comment: false, fence: false });
+export const startState = (): LineState => ({ stack: [], comment: false, fence: false, math: false });
+
+const isEscapedAt = (text: string, pos: number): boolean => {
+  let backslashes = 0;
+  for (let j = pos - 1; j >= 0 && text[j] === "\\"; j--) backslashes++;
+  return backslashes % 2 === 1;
+};
+
+const findUnescaped = (text: string, from: number, needle: string): number => {
+  let idx = text.indexOf(needle, from);
+  while (idx >= 0) {
+    if (!isEscapedAt(text, idx)) return idx;
+    idx = text.indexOf(needle, idx + 1);
+  }
+  return -1;
+};
 
 /** The tokens of one line, and the state after it. A blank line ends open brackets and comments. */
 export const tokenizeLine = (line: string, state: LineState): { tokens: Token[]; state: LineState; urls?: UrlRange[] } => {
-  const st: LineState = { stack: [...state.stack], comment: state.comment, fence: state.fence };
+  const st: LineState = { stack: [...state.stack], comment: state.comment, fence: state.fence, math: Boolean(state.math) };
   const out: Token[] = [];
   const explicitUrls: UrlRange[] = [];
   const push = (from: number, to: number, type: TokenType) => {
@@ -23,7 +38,7 @@ export const tokenizeLine = (line: string, state: LineState): { tokens: Token[];
     if (last && last.type === type && last.to === from) last.to = to;
     else out.push({ from, to, type });
   };
-  if (!line.trim()) return { tokens: [], state: { stack: [], comment: false, fence: st.fence } };
+  if (!line.trim()) return { tokens: [], state: { stack: [], comment: false, fence: st.fence, math: false } };
   if (/^```/.test(line)) {
     st.fence = !st.fence;
     push(0, line.length, "fence");
@@ -72,6 +87,14 @@ export const tokenizeLine = (line: string, state: LineState): { tokens: Token[];
       i = to;
       continue;
     }
+    if (st.math) {
+      const end = findUnescaped(line, i, "$$");
+      const to = end < 0 ? line.length : end + 2;
+      push(i, to, "expression");
+      if (end >= 0) st.math = false;
+      i = to;
+      continue;
+    }
     const top = st.stack[st.stack.length - 1];
     const c = line[i];
     if (top === "expr") {
@@ -85,6 +108,24 @@ export const tokenizeLine = (line: string, state: LineState): { tokens: Token[];
       push(i, i + 2, "escape");
       i += 2;
       continue;
+    }
+    if (c === "$" && top !== "head") {
+      if (line.startsWith("$$", i)) {
+        const end = findUnescaped(line, i + 2, "$$");
+        const to = end < 0 ? line.length : end + 2;
+        push(i, to, "expression");
+        if (end < 0) st.math = true;
+        i = to;
+        continue;
+      }
+      if (i + 1 < line.length && !/\s/.test(line[i + 1])) {
+        const end = findUnescaped(line, i + 1, "$");
+        if (end > i + 1 && !/\s/.test(line[end - 1])) {
+          push(i, end + 1, "expression");
+          i = end + 1;
+          continue;
+        }
+      }
     }
     if (c === "[" && line[i + 1] === "=") {
       st.stack.push("expr");
