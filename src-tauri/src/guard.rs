@@ -548,6 +548,34 @@ fn aleph_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> 
     }
 }
 
+/// `golem import` takes stdin/stdout only with an explicit format (docs/adr/0061, docs/adr/0203).
+fn import_args(rest: &[String]) -> Result<(), String> {
+    let ok = matches!(
+        rest.iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .as_slice(),
+        [
+            "markdown",
+            "--dialect",
+            "gfm" | "zenn",
+            "-",
+            "--output",
+            "-"
+        ] | ["latex", "-", "--output", "-"]
+            | ["tikz", "-", "--output", "-"]
+    );
+    if ok {
+        Ok(())
+    } else {
+        let what = "golem import";
+        let joined = rest.join(" ");
+        Err(messages::internal(&format!(
+            "{what} の引数 {joined} は Aleph から使えません"
+        )))
+    }
+}
+
 /// Whether `args` are an argument list Aleph passes to `program` run in `cwd`: the
 /// subcommand, its options and their values, and its positional arguments, whose
 /// paths `reach` must let be read or written (docs/adr/0042, docs/adr/0190, docs/adr/0203).
@@ -565,6 +593,9 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
     }
     if program == "golem" && sub == "aleph" {
         return aleph_args(rest, cwd, reach);
+    }
+    if program == "golem" && sub == "import" {
+        return import_args(rest);
     }
     let what = format!("{program} {sub}");
     let Some((options, kinds)) = shape(program, sub) else {

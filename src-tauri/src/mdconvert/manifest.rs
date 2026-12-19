@@ -112,6 +112,7 @@ struct Item {
     start: usize,
     end: usize,
     file: Option<String>,
+    #[allow(dead_code)]
     separator: Option<Separator>,
     children: Vec<Item>,
 }
@@ -126,6 +127,7 @@ impl Item {
             || (!self.children.is_empty() && self.children.iter().all(|item| item.all_match(file)))
     }
 
+    #[allow(dead_code)]
     fn separator_of(&self, file: &str) -> Option<Separator> {
         if self.file.as_deref() == Some(file) {
             self.separator
@@ -388,6 +390,7 @@ pub(super) fn update(
     Ok((text, false))
 }
 
+#[allow(dead_code)]
 pub(super) fn separator(src: &str, file: &str) -> Result<Separator, String> {
     if let Some(value) =
         chapters(src)?.and_then(|a| a.items.iter().find_map(|it| it.separator_of(file)))

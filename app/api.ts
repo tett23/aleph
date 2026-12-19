@@ -175,9 +175,43 @@ export const api = {
   /** The manifest with removed chapters put back at their places; `moved`: every quoted path starting with `from` starts with `to`. */
   restoreManifestChapters: (manifest: string, removed: RemovedChapter[], moved?: { from: string; to: string }) =>
     invoke<string>("restore_manifest_chapters", { manifest, removed, moved: moved ?? null }),
-  planMarkdownConversion: (source: string, project: string | null) => invoke<{ destination: string; overwrite: boolean; revision: string }>("plan_markdown_conversion", { source, project }),
-  finishMarkdownConversion: (source: string, project: string | null, revision: string, overwrite: boolean, text: string | null) =>
-    invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>("finish_markdown_conversion", { source, project, revision, overwrite, text }),
+  previewManuscriptConversion: (source: string, project: string | null, format: "gfm" | "zenn" | "latex" | "tikz", text: string | null) =>
+    invoke<{
+      source: string;
+      destination: string;
+      project: string | null;
+      format: "gfm" | "zenn" | "latex" | "tikz";
+      overwrite: boolean;
+      revision: string;
+      sourceText: string;
+      existingGm: string | null;
+      gm: string;
+      diagnostics: {
+        line: number;
+        column: number;
+        severity: string;
+        code: string;
+        message: string;
+        snippet: string | null;
+        isPreamble: boolean;
+        isUnsupported: boolean;
+        outputLine: number | null;
+      }[];
+      rawStderr: string;
+    }>("preview_manuscript_conversion", { source, project, format, text }),
+  saveManuscriptConversion: (
+    source: string,
+    project: string | null,
+    format: "gfm" | "zenn" | "latex" | "tikz",
+    revision: string,
+    overwrite: boolean,
+    registerChapter: boolean,
+    text: string | null,
+  ) =>
+    invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>(
+      "save_manuscript_conversion",
+      { source, project, format, revision, overwrite, registerChapter, text },
+    ),
   updateManifestChapter: (project: string, chapter: string, mode: "add" | "toggle") => invoke<{ text: string; registered: boolean }>("update_manifest_chapter", { project, chapter, mode }),
   planEmetWasm: (source: string, project: string | null, destination?: string | null) =>
     invoke<{ input: string; project: string | null; destination: string | null; overwrite: boolean; revision: string; needsDestination: boolean }>(

@@ -385,14 +385,41 @@ fn abi_map() -> BTreeMap<String, u64> {
     BTreeMap::from([("emet".into(), 1), ("golem_plugin".into(), 1)])
 }
 
+fn toml_string(value: &str) -> String {
+    serde_json::to_string(value).expect("a Rust string serializes as a TOML basic string")
+}
+
 fn build_sample_files(spec: &SampleSpec) -> BTreeMap<String, Vec<u8>> {
+    let language = if spec.id == "paper-english-acl-ieee" {
+        "en"
+    } else {
+        "ja"
+    };
     let manifest = format!(
-        "title = \"{}\"\nchapters = [\"chapters/01.gm\"]\n",
-        spec.title
+        "chapters = [\"chapters/01.gm\"]\n\n[metadata]\nid = \"urn:aleph:sample:{}\"\ntitle = {}\nlanguage = \"{language}\"\ndate = 2026-01-01\n\n[targets.html]\n\n[targets.text]\nvariants = [\"horizontal\"]\n\n[source]\nparagraph-separator = \"line\"\n",
+        spec.id,
+        toml_string(spec.title),
     );
+    let (binding, writing_mode, grid) = match spec.writing_mode {
+        "vertical" => (
+            "right",
+            "vertical",
+            "font-size = \"12.5Q\"\ncharacters = 38\nlines = 16\nline-pitch = \"20H\"\ncolumns = 1\nposition = { top = \"14mm\", gutter = \"14mm\" }",
+        ),
+        "horizontal-2col" => (
+            "left",
+            "horizontal",
+            "font-size = \"10pt\"\ncharacters = 24\nlines = 36\nline-pitch = \"16pt\"\ncolumns = 2\ncolumn-gap = \"6mm\"\nposition = { top = \"20mm\", gutter = \"18mm\" }",
+        ),
+        _ => (
+            "left",
+            "horizontal",
+            "font-size = \"10pt\"\ncharacters = 32\nlines = 28\nline-pitch = \"16pt\"\ncolumns = 1\nposition = { top = \"18mm\", gutter = \"16mm\" }",
+        ),
+    };
     let style = format!(
-        "trim_width = \"{}\"\ntrim_height = \"{}\"\nwriting_mode = \"{}\"\n",
-        spec.trim[0], spec.trim[1], spec.writing_mode
+        "[page]\nsize = {{ width = \"{}\", height = \"{}\" }}\nbinding = \"{binding}\"\nwriting-mode = \"{writing_mode}\"\nbleed = \"3mm\"\n\n[page.grid]\n{grid}\n\n[masters.body]\nfolio = {{ position = \"bottom-outside\", format = \"{{n}}\" }}\n",
+        spec.trim[0], spec.trim[1],
     );
     let preflight = "require_fonts = true\nmax_overfull_pt = 0.0\n".to_owned();
     let panini_lint = "lang = \"ja\"\nprofile = \"publication-default\"\n".to_owned();
