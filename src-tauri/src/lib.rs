@@ -2856,21 +2856,42 @@ fn connector_path(app: &AppHandle, c: connectors::Connector) -> Option<PathBuf> 
     )
 }
 
-/// Whether the writer approved `c`; asks in Rust's native dialog the first
-/// time and keeps the approval in the settings only Rust changes (I6).
-fn connector_approved(app: &AppHandle, c: connectors::Connector) -> R<bool> {
-    if c == connectors::Connector::Local || guard::approved(&kept_config(app), c.id()) {
+/// Whether the writer approved `c` for `mode`; asks in Rust's native dialog
+/// the first time and keeps the approval in the settings only Rust changes
+/// (docs/adr/0081, I6; docs/adr/0313, I1, I2).
+fn connector_approved(
+    app: &AppHandle,
+    c: connectors::Connector,
+    mode: connectors::ConnectorMode,
+) -> R<bool> {
+    use connectors::Connector::{Claude, Codex, Local};
+    if c == Local {
+        return Ok(true);
+    }
+    let cli_separated = matches!(c, Claude | Codex) && mode == connectors::ConnectorMode::Cli;
+    let config = kept_config(app);
+    let already = if cli_separated {
+        guard::approved_cli(&config, c.id())
+    } else {
+        guard::approved(&config, c.id())
+    };
+    if already {
         return Ok(true);
     }
     if !confirm(
         app,
         &format!("{} を使う", c.name()), // ADR 0189: not an error text
-        &connectors::notice(c),
+        &connectors::notice_for(c, mode),
         "使う", // ADR 0189: not an error text
     ) {
         return Ok(false);
     }
-    write_config(app, guard::approve(&kept_config(app), c.id()))?;
+    let next = if cli_separated {
+        guard::approve_cli(&config, c.id())
+    } else {
+        guard::approve(&config, c.id())
+    };
+    write_config(app, next)?;
     Ok(true)
 }
 
@@ -2890,9 +2911,24 @@ struct ConnectorInfo {
 #[tauri::command]
 async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
     use connectors::Connector::{Claude, Codex, Gemini, Grok, Local};
+    use connectors::ConnectorMode;
     blocking(move || {
         let config = kept_config(&app);
+        let claude_cfg = connectors::claude_config_from_value(&config);
+        let codex_cfg = connectors::codex_config_from_value(&config);
         let gemini_cfg = connectors::gemini_config_from_value(&config);
+        let claude_found = match claude_cfg.mode {
+            ConnectorMode::Api => std::env::var("ANTHROPIC_API_KEY")
+                .ok()
+                .is_some_and(|k| connectors::valid_anthropic_api_key(&k)),
+            ConnectorMode::Cli => connector_path(&app, Claude).is_some(),
+        };
+        let codex_found = match codex_cfg.mode {
+            ConnectorMode::Api => std::env::var("OPENAI_API_KEY")
+                .ok()
+                .is_some_and(|k| connectors::valid_openai_api_key(&k)),
+            ConnectorMode::Cli => connector_path(&app, Codex).is_some(),
+        };
         let gemini_found = match gemini_cfg.mode {
             connectors::GeminiMode::Api => std::env::var("GEMINI_API_KEY")
                 .ok()
@@ -2909,11 +2945,21 @@ async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
                 name: c.name().into(),
                 found: match c {
                     Local => true,
+                    Claude => claude_found,
+                    Codex => codex_found,
                     Gemini => gemini_found,
                     Grok => grok_found,
-                    _ => connector_path(&app, c).is_some(),
                 },
-                approved: c == Local || guard::approved(&config, c.id()),
+                approved: match c {
+                    Local => true,
+                    Claude if claude_cfg.mode == ConnectorMode::Cli => {
+                        guard::approved_cli(&config, c.id())
+                    }
+                    Codex if codex_cfg.mode == ConnectorMode::Cli => {
+                        guard::approved_cli(&config, c.id())
+                    }
+                    _ => guard::approved(&config, c.id()),
+                },
             })
             .collect())
     })
@@ -2977,20 +3023,68 @@ async fn assistant_ask(
     } = request;
     window_guard::ask(reference.is_some(), &webview)?;
     blocking(move || {
+        let config = kept_config(&app);
+        let claude_cfg = (connector == connectors::Connector::Claude)
+            .then(|| connectors::claude_config_from_value(&config));
+        let claude_key = (claude_cfg.as_ref().map(|c| c.mode)
+            == Some(connectors::ConnectorMode::Api))
+        .then(|| std::env::var("ANTHROPIC_API_KEY").ok())
+        .flatten();
+        let codex_cfg = (connector == connectors::Connector::Codex)
+            .then(|| connectors::codex_config_from_value(&config));
+        let codex_key = (codex_cfg.as_ref().map(|c| c.mode)
+            == Some(connectors::ConnectorMode::Api))
+        .then(|| std::env::var("OPENAI_API_KEY").ok())
+        .flatten();
         let gemini_cfg = (connector == connectors::Connector::Gemini)
-            .then(|| connectors::gemini_config_from_value(&kept_config(&app)));
+            .then(|| connectors::gemini_config_from_value(&config));
         let gemini_key = (gemini_cfg.as_ref().map(|c| c.mode) == Some(connectors::GeminiMode::Api))
             .then(|| std::env::var("GEMINI_API_KEY").ok())
             .flatten();
         let grok_cfg = (connector == connectors::Connector::Grok)
-            .then(|| connectors::grok_config_from_value(&kept_config(&app)).map_err(|f| f.message))
+            .then(|| connectors::grok_config_from_value(&config).map_err(|f| f.message))
             .transpose()?;
         let grok_key = (connector == connectors::Connector::Grok)
             .then(|| std::env::var("XAI_API_KEY").ok())
             .flatten();
-        let bin = match (connector, gemini_cfg.as_ref().map(|c| c.mode)) {
+        let mode = match connector {
+            connectors::Connector::Claude => claude_cfg
+                .as_ref()
+                .map(|c| c.mode)
+                .unwrap_or(connectors::ConnectorMode::Api),
+            connectors::Connector::Codex => codex_cfg
+                .as_ref()
+                .map(|c| c.mode)
+                .unwrap_or(connectors::ConnectorMode::Api),
+            connectors::Connector::Gemini => match gemini_cfg.as_ref().map(|c| c.mode) {
+                Some(connectors::GeminiMode::Cli) => connectors::ConnectorMode::Cli,
+                _ => connectors::ConnectorMode::Api,
+            },
+            connectors::Connector::Grok | connectors::Connector::Local => {
+                connectors::ConnectorMode::Api
+            }
+        };
+        let bin = match (connector, mode) {
             (connectors::Connector::Local, _) => None,
-            (connectors::Connector::Gemini, Some(connectors::GeminiMode::Api)) => {
+            (connectors::Connector::Claude, connectors::ConnectorMode::Api) => {
+                if !claude_key
+                    .as_deref()
+                    .is_some_and(connectors::valid_anthropic_api_key)
+                {
+                    return Err(connectors::not_found(connector));
+                }
+                None
+            }
+            (connectors::Connector::Codex, connectors::ConnectorMode::Api) => {
+                if !codex_key
+                    .as_deref()
+                    .is_some_and(connectors::valid_openai_api_key)
+                {
+                    return Err(connectors::not_found(connector));
+                }
+                None
+            }
+            (connectors::Connector::Gemini, connectors::ConnectorMode::Api) => {
                 if !gemini_key
                     .as_deref()
                     .is_some_and(connectors::valid_gemini_api_key)
@@ -3016,7 +3110,7 @@ async fn assistant_ask(
                 path
             }
         };
-        let approved = connector_approved(&app, connector)?;
+        let approved = connector_approved(&app, connector, mode)?;
         let sections = material.unwrap_or_default();
         let manuscript = manuscript.unwrap_or(false);
         let timeout = if manuscript {
@@ -3105,7 +3199,37 @@ async fn assistant_ask(
                 manual_full = manual.map(|_| answer.manual_full);
                 Ok((answer.answer, model.name))
         };
-        let answered = if let Some(ref cfg) = gemini_cfg {
+        let answered = if let Some(ref cfg) = claude_cfg {
+            connectors::ask_claude_with_material(
+                approved,
+                bin.as_deref(),
+                &std::env::temp_dir(),
+                timeout,
+                request,
+                connectors::ApiConnectorOptions {
+                    config: cfg,
+                    api_key: claude_key.as_deref(),
+                    curl: Path::new(connectors::CURL_PATH),
+                    cancel: None,
+                },
+                local_fallback,
+            )?
+        } else if let Some(ref cfg) = codex_cfg {
+            connectors::ask_codex_with_material(
+                approved,
+                bin.as_deref(),
+                &std::env::temp_dir(),
+                timeout,
+                request,
+                connectors::ApiConnectorOptions {
+                    config: cfg,
+                    api_key: codex_key.as_deref(),
+                    curl: Path::new(connectors::CURL_PATH),
+                    cancel: None,
+                },
+                local_fallback,
+            )?
+        } else if let Some(ref cfg) = gemini_cfg {
             connectors::ask_gemini_with_material(
                 approved,
                 bin.as_deref(),
@@ -3213,6 +3337,22 @@ mod tests {
             Connector::Grok,
             "grok-4.7"
         ));
+    }
+
+    #[test]
+    fn adr0313_i12_claude_and_codex_never_allow_project_reference() {
+        use crate::connectors::Connector;
+
+        for model in ["qwen3.5-4b", "claude-sonnet-4-6", "gpt-5"] {
+            assert!(!super::allows_assistant_project_reference(
+                Connector::Claude,
+                model
+            ));
+            assert!(!super::allows_assistant_project_reference(
+                Connector::Codex,
+                model
+            ));
+        }
     }
 
     #[test]

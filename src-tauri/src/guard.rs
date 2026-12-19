@@ -629,9 +629,21 @@ pub const ASSISTANT_MODEL: &str = "assistantModel";
 /// I6); the webview's saves keep it as it was.
 pub const ASSISTANT_APPROVED: &str = "assistantApproved";
 
+/// The connectors the writer approved for CLI mode in Rust's native dialog
+/// (docs/adr/0313, I2); kept separate from `assistantApproved` and never
+/// auto-migrated from it. The webview's saves keep it as it was.
+pub const ASSISTANT_CLI_APPROVED: &str = "assistantCliApproved";
+
 /// Whether the writer approved the connector `id`.
 pub fn approved(current: &Value, id: &str) -> bool {
     strings(current.get(ASSISTANT_APPROVED))
+        .iter()
+        .any(|a| a == id)
+}
+
+/// Whether the writer approved CLI mode for the connector `id` (docs/adr/0313, I2).
+pub fn approved_cli(current: &Value, id: &str) -> bool {
+    strings(current.get(ASSISTANT_CLI_APPROVED))
         .iter()
         .any(|a| a == id)
 }
@@ -647,9 +659,21 @@ pub fn approve(current: &Value, id: &str) -> Value {
     Value::Object(o)
 }
 
-/// The settings with the connector `id` no longer approved (docs/adr/0089, I1):
-/// the string elements of the approvals without `id`; anything else is dropped,
-/// as `approve` drops it.
+/// The settings with CLI mode for the connector `id` approved once (docs/adr/0313, I2).
+pub fn approve_cli(current: &Value, id: &str) -> Value {
+    let mut o = object(current);
+    let mut ids = strings(current.get(ASSISTANT_CLI_APPROVED));
+    if !ids.iter().any(|a| a == id) {
+        ids.push(id.into());
+    }
+    o.insert(ASSISTANT_CLI_APPROVED.into(), ids.into());
+    Value::Object(o)
+}
+
+/// The settings with the connector `id` no longer approved (docs/adr/0089, I1,
+/// docs/adr/0313, I11): removes `id` from `assistantApproved` and, when
+/// present, from `assistantCliApproved`; non-string elements are dropped, as
+/// `approve` drops them.
 pub fn revoke(current: &Value, id: &str) -> Value {
     let mut o = object(current);
     let ids: Vec<String> = strings(current.get(ASSISTANT_APPROVED))
@@ -657,6 +681,13 @@ pub fn revoke(current: &Value, id: &str) -> Value {
         .filter(|a| a != id)
         .collect();
     o.insert(ASSISTANT_APPROVED.into(), ids.into());
+    if o.contains_key(ASSISTANT_CLI_APPROVED) {
+        let cli_ids: Vec<String> = strings(current.get(ASSISTANT_CLI_APPROVED))
+            .into_iter()
+            .filter(|a| a != id)
+            .collect();
+        o.insert(ASSISTANT_CLI_APPROVED.into(), cli_ids.into());
+    }
     Value::Object(o)
 }
 
@@ -687,7 +718,7 @@ pub fn merge(current: &Value, incoming: Value) -> Value {
         return current.clone();
     };
     out.remove("gitPath");
-    for k in [ASSISTANT_MODEL, ASSISTANT_APPROVED] {
+    for k in [ASSISTANT_MODEL, ASSISTANT_APPROVED, ASSISTANT_CLI_APPROVED] {
         match current.get(k) {
             Some(v) => out.insert(k.into(), v.clone()),
             None => out.remove(k),
@@ -1809,6 +1840,66 @@ mod tests {
         assert!(!approved(&merged, "grok"));
         // API-only connector: no binary path key exists.
         assert_eq!(binary_key("grok"), None);
+    }
+
+    #[test]
+    fn adr0313_i2_i7_assistant_approved_does_not_migrate_to_cli_approved() {
+        let cur = json!({ "assistantApproved": ["claude", "codex"], "theme": "dark" });
+        assert!(approved(&cur, "claude"));
+        assert!(approved(&cur, "codex"));
+        assert!(!approved_cli(&cur, "claude"));
+        assert!(!approved_cli(&cur, "codex"));
+        let merged = merge(
+            &cur,
+            json!({
+                "assistantApproved": ["claude", "codex"],
+                "assistantCliApproved": ["claude", "codex"],
+                "claudeMode": "cli",
+                "codexMode": "cli",
+            }),
+        );
+        assert!(merged.get(ASSISTANT_CLI_APPROVED).is_none());
+        assert!(!approved_cli(&merged, "claude"));
+        assert!(!approved_cli(&merged, "codex"));
+        let cli = approve_cli(&cur, "claude");
+        assert!(approved_cli(&cli, "claude"));
+        assert!(!approved_cli(&cli, "codex"));
+        assert_eq!(cli[ASSISTANT_CLI_APPROVED], json!(["claude"]));
+        let cli_twice = approve_cli(&cli, "claude");
+        assert_eq!(cli_twice[ASSISTANT_CLI_APPROVED], json!(["claude"]));
+    }
+
+    #[test]
+    fn adr0313_i11_revoke_removes_from_both_keys_and_merge_refuses_overwrite() {
+        let cur = json!({
+            "assistantApproved": ["claude", "codex"],
+            "assistantCliApproved": ["claude", "claude", "codex"],
+            "theme": "dark",
+        });
+        let out = revoked(&cur, "claude").unwrap();
+        assert_eq!(out[ASSISTANT_APPROVED], json!(["codex"]));
+        assert_eq!(out[ASSISTANT_CLI_APPROVED], json!(["codex"]));
+        assert_eq!(out["theme"], json!("dark"));
+        assert!(!approved(&out, "claude"));
+        assert!(!approved_cli(&out, "claude"));
+        assert!(approved(&out, "codex"));
+        assert!(approved_cli(&out, "codex"));
+
+        let merged = merge(
+            &out,
+            json!({
+                "assistantApproved": ["claude", "codex"],
+                "assistantCliApproved": ["claude", "codex"],
+                "theme": "light",
+            }),
+        );
+        assert_eq!(merged[ASSISTANT_APPROVED], json!(["codex"]));
+        assert_eq!(merged[ASSISTANT_CLI_APPROVED], json!(["codex"]));
+        assert_eq!(merged["theme"], json!("light"));
+
+        let out_codex = revoked(&out, "codex").unwrap();
+        assert_eq!(out_codex[ASSISTANT_APPROVED], json!([]));
+        assert_eq!(out_codex[ASSISTANT_CLI_APPROVED], json!([]));
     }
 
     #[test]

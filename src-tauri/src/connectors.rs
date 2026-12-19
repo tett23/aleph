@@ -1,9 +1,10 @@
 //! The assistant's connectors to the writer's Claude Code, Codex, Gemini, and
-//! Grok (docs/adr/0081, docs/adr/0310, docs/adr/0311, コネクタ): finding
-//! `claude`, `codex`, and `gemini`, running them without a terminal on the
-//! request, calling the official Gemini and xAI Grok APIs through
-//! `/usr/bin/curl`, and asking the local connector again once when they fail.
-//! A connector the writer has not approved is never started.
+//! Grok (docs/adr/0081, docs/adr/0310, docs/adr/0311, docs/adr/0313, コネクタ):
+//! calling the official Anthropic Messages, OpenAI Responses, Gemini, and xAI
+//! Grok APIs through `/usr/bin/curl`, or running opt-in unmodified `claude`,
+//! `codex`, and `gemini` CLIs without a terminal on the request, and asking the
+//! local connector again once when they fail. A connector the writer has not
+//! approved is never started.
 
 use crate::llama::{Message, Role};
 use crate::process::{Place, Roots};
@@ -17,8 +18,21 @@ use std::time::{Duration, Instant};
 pub const TIMEOUT: Duration = Duration::from_secs(120);
 /// How long the login shell may take to tell where a CLI is.
 pub const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
-/// The system curl binary used for the Gemini API mode (docs/adr/0310).
+/// The system curl binary used for API modes (docs/adr/0310, docs/adr/0311, docs/adr/0313).
 pub const CURL_PATH: &str = "/usr/bin/curl";
+/// The default Claude model ID when `claudeModel` is omitted (docs/adr/0313).
+/// Subject to live verification against Anthropic's model catalog.
+pub const DEFAULT_CLAUDE_MODEL: &str = "claude-sonnet-4-6";
+/// The default `max_tokens` sent to Anthropic Messages API (docs/adr/0313).
+/// Subject to live verification.
+pub const DEFAULT_CLAUDE_MAX_TOKENS: u32 = 8192;
+/// The official Anthropic Messages API endpoint (docs/adr/0313).
+pub const CLAUDE_MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
+/// The default Codex (OpenAI) model ID when `codexModel` is omitted (docs/adr/0313).
+/// Subject to live verification against OpenAI's model catalog.
+pub const DEFAULT_CODEX_MODEL: &str = "gpt-5";
+/// The official OpenAI Responses API endpoint (docs/adr/0313).
+pub const CODEX_RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
 /// The default Gemini model ID when `geminiModel` is unset or empty (docs/adr/0310).
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-2.5-flash";
 /// The default Grok model ID when `grokModel` is omitted (docs/adr/0311).
@@ -77,6 +91,83 @@ impl Connector {
             Connector::Grok => "Grok",
         }
     }
+}
+
+/// How `Connector::Claude` or `Connector::Codex` runs (docs/adr/0313):
+/// API mode (default) or opt-in CLI mode.
+#[derive(serde::Deserialize, serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ConnectorMode {
+    #[default]
+    Api,
+    Cli,
+}
+
+/// Non-secret configuration for `Connector::Claude` or `Connector::Codex` (docs/adr/0313).
+/// API keys are never stored here; they are read from `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiConnectorConfig {
+    pub mode: ConnectorMode,
+    pub model: String,
+    pub endpoint: Option<String>,
+}
+
+/// Runtime options for invoking `Connector::Claude` or `Connector::Codex` (docs/adr/0313).
+pub struct ApiConnectorOptions<'a> {
+    pub config: &'a ApiConnectorConfig,
+    pub api_key: Option<&'a str>,
+    pub curl: &'a Path,
+    pub cancel: Option<&'a AtomicBool>,
+}
+
+fn api_connector_config_from_value(
+    config: &serde_json::Value,
+    mode_key: &str,
+    model_key: &str,
+    endpoint_key: &str,
+    default_model: &str,
+) -> ApiConnectorConfig {
+    let mode = match config.get(mode_key).and_then(|v| v.as_str()) {
+        Some("cli") => ConnectorMode::Cli,
+        _ => ConnectorMode::Api,
+    };
+    let model = match config.get(model_key) {
+        None | Some(serde_json::Value::Null) => default_model.to_string(),
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(_) => String::new(),
+    };
+    let endpoint = match config.get(endpoint_key) {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(s)) => Some(s.clone()),
+        Some(_) => Some(String::new()),
+    };
+    ApiConnectorConfig {
+        mode,
+        model,
+        endpoint,
+    }
+}
+
+/// Reads `claudeMode`, `claudeModel`, and `claudeEndpoint` from `config.json` (docs/adr/0313, I7).
+pub fn claude_config_from_value(config: &serde_json::Value) -> ApiConnectorConfig {
+    api_connector_config_from_value(
+        config,
+        "claudeMode",
+        "claudeModel",
+        "claudeEndpoint",
+        DEFAULT_CLAUDE_MODEL,
+    )
+}
+
+/// Reads `codexMode`, `codexModel`, and `codexEndpoint` from `config.json` (docs/adr/0313, I7).
+pub fn codex_config_from_value(config: &serde_json::Value) -> ApiConnectorConfig {
+    api_connector_config_from_value(
+        config,
+        "codexMode",
+        "codexModel",
+        "codexEndpoint",
+        DEFAULT_CODEX_MODEL,
+    )
 }
 
 /// How `Connector::Gemini` runs (docs/adr/0310): API mode (default) or CLI mode.
@@ -163,6 +254,119 @@ pub fn valid_gemini_model(model: &str) -> bool {
 /// non-empty, not whitespace-only, and free of quotes, backslashes, newlines, and control chars.
 pub fn valid_gemini_api_key(key: &str) -> bool {
     valid_api_key(key)
+}
+
+/// Validates a Claude model ID against `^[a-zA-Z0-9._-]+$` (docs/adr/0313, I5).
+pub fn valid_claude_model(model: &str) -> bool {
+    valid_model_id(model)
+}
+
+/// Validates a Codex model ID against `^[a-zA-Z0-9._-]+$` (docs/adr/0313, I5).
+pub fn valid_codex_model(model: &str) -> bool {
+    valid_model_id(model)
+}
+
+/// Validates `ANTHROPIC_API_KEY` before passing it to `curl -K -` (docs/adr/0313, I4).
+pub fn valid_anthropic_api_key(key: &str) -> bool {
+    valid_api_key(key)
+}
+
+/// Validates `OPENAI_API_KEY` before passing it to `curl -K -` (docs/adr/0313, I4).
+pub fn valid_openai_api_key(key: &str) -> bool {
+    valid_api_key(key)
+}
+
+fn validate_exact_https_endpoint(
+    raw: &str,
+    label: &str,
+    expected_host: &str,
+    expected_url: &str,
+) -> Result<(), Failure> {
+    if raw
+        .bytes()
+        // Reject whitespace, control chars, DEL, '?', '#', double quote, single quote, and backslash.
+        .any(|b| b <= 0x20 || b == 0x7f || matches!(b, b'?' | b'#' | 0x22 | 0x27 | 0x5c))
+    {
+        return Err(fail(
+            FailKind::Start,
+            format!("{label} のエンドポイント URL に使えない文字が含まれています"),
+        ));
+    }
+    let Some(rest) = raw.strip_prefix("https://") else {
+        return Err(fail(
+            FailKind::Start,
+            format!("{label} のエンドポイントは HTTPS URL のみです"),
+        ));
+    };
+    let authority = match rest.find('/') {
+        Some(idx) => &rest[..idx],
+        None => rest,
+    };
+    if authority.contains('@') || authority.contains(':') {
+        return Err(fail(
+            FailKind::Start,
+            format!("{label} のエンドポイントにユーザー情報やポート番号は指定できません"),
+        ));
+    }
+    if authority != expected_host {
+        return Err(fail(
+            FailKind::Start,
+            format!("許可されていない {label} のエンドポイントです：{authority}"),
+        ));
+    }
+    if raw != expected_url {
+        return Err(fail(
+            FailKind::Start,
+            format!("{label} のエンドポイントのパスが正しくありません"),
+        ));
+    }
+    Ok(())
+}
+
+/// Validates the Claude model ID and optional endpoint URL (docs/adr/0313, I5).
+pub fn claude_api_url(cfg: &ApiConnectorConfig) -> Result<String, Failure> {
+    if !valid_claude_model(&cfg.model) {
+        return Err(fail(
+            FailKind::Start,
+            format!(
+                "{} のモデル名が正しくありません：{}",
+                Connector::Claude.name(),
+                cfg.model
+            ),
+        ));
+    }
+    if let Some(raw) = cfg.endpoint.as_deref() {
+        validate_exact_https_endpoint(
+            raw,
+            Connector::Claude.name(),
+            "api.anthropic.com",
+            CLAUDE_MESSAGES_URL,
+        )?;
+    }
+    Ok(CLAUDE_MESSAGES_URL.to_string())
+}
+
+/// Validates the Codex model ID and optional endpoint URL (docs/adr/0313, I5).
+pub fn codex_api_url(cfg: &ApiConnectorConfig) -> Result<String, Failure> {
+    if !valid_codex_model(&cfg.model) {
+        return Err(fail(
+            FailKind::Start,
+            format!(
+                "{} のモデル名が正しくありません：{}",
+                Connector::Codex.name(),
+                cfg.model
+            ),
+        ));
+    }
+    if let Some(raw) = cfg.endpoint.as_deref() {
+        validate_exact_https_endpoint(
+            raw,
+            Connector::Codex.name(),
+            "api.openai.com",
+            CODEX_RESPONSES_URL,
+        )?;
+    }
+    Ok(CODEX_RESPONSES_URL.to_string())
 }
 
 /// The allowed xAI Grok API endpoints (docs/adr/0311).
@@ -492,6 +696,170 @@ pub fn gemini_curl_args(url: &str, body_path: &Path) -> Vec<String> {
     api_curl_args(url, body_path)
 }
 
+/// The arguments of `curl` for Claude API mode (docs/adr/0313): reuses
+/// `api_curl_args` and adds the required `anthropic-version` header.
+pub fn claude_curl_args(url: &str, body_path: &Path) -> Vec<String> {
+    let mut args = api_curl_args(url, body_path);
+    let pos = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    args.insert(pos, "anthropic-version: 2023-06-01".into());
+    args.insert(pos, "-H".into());
+    args
+}
+
+fn claude_api_body(
+    cfg: &ApiConnectorConfig,
+    messages: &[Message],
+    manuscript: bool,
+) -> serde_json::Value {
+    let system = messages
+        .iter()
+        .filter(|m| m.role == Role::System)
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let msgs: Vec<serde_json::Value> = messages
+        .iter()
+        .filter(|m| m.role != Role::System)
+        .map(|m| {
+            let role = match m.role {
+                Role::User => "user",
+                Role::Assistant => "assistant",
+                Role::System => unreachable!(),
+            };
+            serde_json::json!({
+                "role": role,
+                "content": m.content,
+            })
+        })
+        .collect();
+    let mut body = serde_json::json!({
+        "model": cfg.model,
+        "max_tokens": DEFAULT_CLAUDE_MAX_TOKENS,
+        "messages": msgs,
+        "output_config": {
+            "format": {
+                "type": "json_schema",
+                "schema": crate::llama::answer_schema(manuscript),
+            },
+        },
+    });
+    if !system.is_empty() {
+        body["system"] = serde_json::json!(system);
+    }
+    body
+}
+
+/// Parses the HTTP body + status code returned by `curl -w '\n%{http_code}'`
+/// for Anthropic Messages API mode (docs/adr/0313).
+fn claude_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<String, Failure> {
+    let v = parse_http_json(Connector::Claude, ran, secret)?;
+    match v.get("stop_reason").and_then(|r| r.as_str()) {
+        Some("refusal") => {
+            return Err(fail(FailKind::Exit, "Claude Code が応答を拒否しました"));
+        }
+        Some("max_tokens") => {
+            return Err(fail(
+                FailKind::Exit,
+                "Claude Code の応答が上限トークンで切れました",
+            ));
+        }
+        _ => {}
+    }
+    let text = v
+        .get("content")
+        .and_then(|c| c.as_array())
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
+                .filter_map(|b| b.get("text").and_then(|t| t.as_str()))
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+    if text.is_empty() {
+        return Err(fail(
+            FailKind::Schema,
+            format!("{} の応答に本文がありません", Connector::Claude.name()),
+        ));
+    }
+    parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
+}
+
+fn responses_api_body(model: &str, messages: &[Message], manuscript: bool) -> serde_json::Value {
+    let schema = crate::llama::answer_schema(manuscript);
+    let instructions = messages
+        .iter()
+        .filter(|m| m.role == Role::System)
+        .map(|m| m.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let input: Vec<serde_json::Value> = messages
+        .iter()
+        .filter(|m| m.role != Role::System)
+        .map(|m| {
+            let role = match m.role {
+                Role::User => "user",
+                Role::Assistant => "assistant",
+                Role::System => unreachable!(),
+            };
+            serde_json::json!({
+                "role": role,
+                "content": m.content,
+            })
+        })
+        .collect();
+    let mut body = serde_json::json!({
+        "model": model,
+        "input": input,
+        "store": false,
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": "aleph_answer",
+                "strict": true,
+                "schema": schema,
+            },
+        },
+    });
+    if !instructions.is_empty() {
+        body["instructions"] = serde_json::json!(instructions);
+    }
+    body
+}
+
+fn responses_output_text(v: &serde_json::Value) -> String {
+    v.get("output")
+        .and_then(|o| o.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter(|item| {
+                    item.get("type").and_then(|t| t.as_str()) == Some("message")
+                        && item.get("role").and_then(|r| r.as_str()) == Some("assistant")
+                })
+                .filter_map(|item| item.get("content").and_then(|c| c.as_array()))
+                .flatten()
+                .filter(|part| part.get("type").and_then(|t| t.as_str()) == Some("output_text"))
+                .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
+                .collect::<String>()
+        })
+        .unwrap_or_default()
+}
+
+/// Parses the HTTP body + status code returned by `curl -w '\n%{http_code}'`
+/// for OpenAI Responses API mode (docs/adr/0313).
+fn codex_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<String, Failure> {
+    let v = parse_http_json(Connector::Codex, ran, secret)?;
+    let text = responses_output_text(&v);
+    if text.is_empty() {
+        return Err(fail(
+            FailKind::Schema,
+            format!("{} の応答に本文がありません", Connector::Codex.name()),
+        ));
+    }
+    parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
+}
+
 fn gemini_api_body(messages: &[Message], manuscript: bool) -> serde_json::Value {
     let system = messages
         .iter()
@@ -610,49 +978,10 @@ fn gemini_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<St
 }
 
 fn grok_api_body(cfg: &GrokConfig, messages: &[Message], manuscript: bool) -> serde_json::Value {
-    let schema = crate::llama::answer_schema(manuscript);
     match cfg.endpoint {
-        GrokEndpoint::Responses => {
-            let instructions = messages
-                .iter()
-                .filter(|m| m.role == Role::System)
-                .map(|m| m.content.as_str())
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            let input: Vec<serde_json::Value> = messages
-                .iter()
-                .filter(|m| m.role != Role::System)
-                .map(|m| {
-                    let role = match m.role {
-                        Role::User => "user",
-                        Role::Assistant => "assistant",
-                        Role::System => unreachable!(),
-                    };
-                    serde_json::json!({
-                        "role": role,
-                        "content": m.content,
-                    })
-                })
-                .collect();
-            let mut body = serde_json::json!({
-                "model": cfg.model,
-                "input": input,
-                "store": false,
-                "text": {
-                    "format": {
-                        "type": "json_schema",
-                        "name": "aleph_answer",
-                        "strict": true,
-                        "schema": schema,
-                    },
-                },
-            });
-            if !instructions.is_empty() {
-                body["instructions"] = serde_json::json!(instructions);
-            }
-            body
-        }
+        GrokEndpoint::Responses => responses_api_body(&cfg.model, messages, manuscript),
         GrokEndpoint::ChatCompletions => {
+            let schema = crate::llama::answer_schema(manuscript);
             let msgs: Vec<serde_json::Value> = messages
                 .iter()
                 .map(|m| {
@@ -693,23 +1022,7 @@ fn grok_api_answer_for(
 ) -> Result<String, Failure> {
     let v = parse_http_json(Connector::Grok, ran, secret)?;
     let text = match endpoint {
-        GrokEndpoint::Responses => v
-            .get("output")
-            .and_then(|o| o.as_array())
-            .map(|items| {
-                items
-                    .iter()
-                    .filter(|item| {
-                        item.get("type").and_then(|t| t.as_str()) == Some("message")
-                            && item.get("role").and_then(|r| r.as_str()) == Some("assistant")
-                    })
-                    .filter_map(|item| item.get("content").and_then(|c| c.as_array()))
-                    .flatten()
-                    .filter(|part| part.get("type").and_then(|t| t.as_str()) == Some("output_text"))
-                    .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
-                    .collect::<String>()
-            })
-            .unwrap_or_default(),
+        GrokEndpoint::Responses => responses_output_text(&v),
         GrokEndpoint::ChatCompletions => v
             .get("choices")
             .and_then(|c| c.as_array())
@@ -1109,9 +1422,89 @@ fn run_gemini_api(
         .map_err(|f| RunErr::Failed(redact_failure(f, Some(key))))
 }
 
+fn run_claude_api(
+    opts: &ApiConnectorOptions<'_>,
+    messages: &[Message],
+    dir: &Path,
+    timeout: Duration,
+    manuscript: bool,
+) -> Result<String, RunErr> {
+    let key = opts
+        .api_key
+        .filter(|k| valid_anthropic_api_key(k))
+        .ok_or_else(|| RunErr::Failed(fail(FailKind::Start, not_found(Connector::Claude))))?;
+    let url = claude_api_url(opts.config).map_err(RunErr::Failed)?;
+    let work = dir.join("work");
+    let body_path = dir.join("request.json");
+    let body_bytes = serde_json::to_vec(&claude_api_body(opts.config, messages, manuscript))
+        .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
+    write_private_file(&body_path, &body_bytes)
+        .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
+    let curl_config = format!("header = \"x-api-key: {key}\"\n");
+    let r = run_timed_with(
+        opts.curl,
+        &claude_curl_args(&url, &body_path),
+        &work,
+        &curl_config,
+        None,
+        &[],
+        timeout,
+        opts.cancel,
+    )
+    .map_err(|e| match e {
+        RunErr::Failed(f) => RunErr::Failed(redact_failure(f, Some(key))),
+        RunErr::Cancelled => RunErr::Cancelled,
+    })?;
+    claude_api_answer_for(&r, manuscript, key)
+        .map_err(|f| RunErr::Failed(redact_failure(f, Some(key))))
+}
+
+fn run_codex_api(
+    opts: &ApiConnectorOptions<'_>,
+    messages: &[Message],
+    dir: &Path,
+    timeout: Duration,
+    manuscript: bool,
+) -> Result<String, RunErr> {
+    let key = opts
+        .api_key
+        .filter(|k| valid_openai_api_key(k))
+        .ok_or_else(|| RunErr::Failed(fail(FailKind::Start, not_found(Connector::Codex))))?;
+    let url = codex_api_url(opts.config).map_err(RunErr::Failed)?;
+    let work = dir.join("work");
+    let body_path = dir.join("request.json");
+    let body_bytes = serde_json::to_vec(&responses_api_body(
+        &opts.config.model,
+        messages,
+        manuscript,
+    ))
+    .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
+    write_private_file(&body_path, &body_bytes)
+        .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
+    let curl_config = format!("header = \"Authorization: Bearer {key}\"\n");
+    let r = run_timed_with(
+        opts.curl,
+        &api_curl_args(&url, &body_path),
+        &work,
+        &curl_config,
+        None,
+        &[],
+        timeout,
+        opts.cancel,
+    )
+    .map_err(|e| match e {
+        RunErr::Failed(f) => RunErr::Failed(redact_failure(f, Some(key))),
+        RunErr::Cancelled => RunErr::Cancelled,
+    })?;
+    codex_api_answer_for(&r, manuscript, key)
+        .map_err(|f| RunErr::Failed(redact_failure(f, Some(key))))
+}
+
 #[derive(Clone, Copy)]
 enum ExtraOptions<'a> {
     None,
+    Claude(&'a ApiConnectorOptions<'a>),
+    Codex(&'a ApiConnectorOptions<'a>),
     Gemini(&'a GeminiOptions<'a>),
     Grok(&'a GrokOptions<'a>),
 }
@@ -1120,6 +1513,7 @@ impl<'a> ExtraOptions<'a> {
     fn cancel(self) -> Option<&'a AtomicBool> {
         match self {
             ExtraOptions::None => None,
+            ExtraOptions::Claude(opts) | ExtraOptions::Codex(opts) => opts.cancel,
             ExtraOptions::Gemini(opts) => opts.cancel,
             ExtraOptions::Grok(opts) => opts.cancel,
         }
@@ -1172,16 +1566,23 @@ fn run_in(
     timeout: Duration,
     manuscript: bool,
 ) -> Result<String, Failure> {
-    run_in_with(
-        c,
-        Some(bin),
-        messages,
-        dir,
-        timeout,
-        manuscript,
-        ExtraOptions::None,
-    )
-    .map_err(|e| match e {
+    let cfg = ApiConnectorConfig {
+        mode: ConnectorMode::Cli,
+        model: String::new(),
+        endpoint: None,
+    };
+    let opts = ApiConnectorOptions {
+        config: &cfg,
+        api_key: None,
+        curl: Path::new(CURL_PATH),
+        cancel: None,
+    };
+    let extra = match c {
+        Connector::Claude => ExtraOptions::Claude(&opts),
+        Connector::Codex => ExtraOptions::Codex(&opts),
+        _ => ExtraOptions::None,
+    };
+    run_in_with(c, Some(bin), messages, dir, timeout, manuscript, extra).map_err(|e| match e {
         RunErr::Failed(f) => f,
         RunErr::Cancelled => fail(FailKind::Exit, "中止しました"),
     })
@@ -1200,44 +1601,97 @@ fn run_in_with(
     let input = prompt_text(messages);
     match c {
         Connector::Claude => {
-            let bin = bin.ok_or_else(|| RunErr::Failed(fail(FailKind::Start, not_found(c))))?;
-            let r = run_timed(
-                bin,
-                &claude_args(&crate::llama::answer_schema(manuscript).to_string()),
-                &work,
-                &input,
-                path_with(bin),
-                timeout,
-            )
-            .map_err(RunErr::Failed)?;
-            exited(c, &r).map_err(RunErr::Failed)?;
-            claude_answer_for(&r.stdout, manuscript)
-                .map_err(|e| RunErr::Failed(fail(FailKind::Schema, e)))
+            let opts = match extra {
+                ExtraOptions::Claude(opts) => opts,
+                _ => {
+                    return Err(RunErr::Failed(fail(
+                        FailKind::Start,
+                        crate::messages::internal(&format!("{} の実行設定がありません", c.name())),
+                    )))
+                }
+            };
+            match opts.config.mode {
+                ConnectorMode::Api => run_claude_api(opts, messages, dir, timeout, manuscript),
+                ConnectorMode::Cli => {
+                    let bin =
+                        bin.ok_or_else(|| RunErr::Failed(fail(FailKind::Start, not_found(c))))?;
+                    let r = run_timed_with(
+                        bin,
+                        &claude_args(&crate::llama::answer_schema(manuscript).to_string()),
+                        &work,
+                        &input,
+                        path_with(bin),
+                        &[],
+                        timeout,
+                        opts.cancel,
+                    )
+                    .map_err(|e| match e {
+                        RunErr::Failed(f) => RunErr::Failed(redact_failure(f, opts.api_key)),
+                        RunErr::Cancelled => RunErr::Cancelled,
+                    })?;
+                    let redacted = Ran {
+                        code: r.code,
+                        stdout: redact(&r.stdout, opts.api_key),
+                        stderr: redact(&r.stderr, opts.api_key),
+                    };
+                    exited(c, &redacted).map_err(RunErr::Failed)?;
+                    claude_answer_for(&redacted.stdout, manuscript).map_err(|e| {
+                        RunErr::Failed(redact_failure(fail(FailKind::Schema, e), opts.api_key))
+                    })
+                }
+            }
         }
         Connector::Codex => {
-            let bin = bin.ok_or_else(|| RunErr::Failed(fail(FailKind::Start, not_found(c))))?;
-            let schema = dir.join("schema.json");
-            let answer = dir.join("answer.json");
-            std::fs::write(&schema, crate::llama::answer_schema(manuscript).to_string())
-                .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
-            let r = run_timed(
-                bin,
-                &codex_args(&schema, &answer, &work),
-                &work,
-                &input,
-                path_with(bin),
-                timeout,
-            )
-            .map_err(RunErr::Failed)?;
-            exited(c, &r).map_err(RunErr::Failed)?;
-            let text = std::fs::read_to_string(&answer).map_err(|e| {
-                RunErr::Failed(fail(
-                    FailKind::Schema,
-                    format!("Codex の答えのファイルを読めません：{e}"),
-                ))
-            })?;
-            parse_answer_for(&text, manuscript)
-                .map_err(|e| RunErr::Failed(fail(FailKind::Schema, e)))
+            let opts = match extra {
+                ExtraOptions::Codex(opts) => opts,
+                _ => {
+                    return Err(RunErr::Failed(fail(
+                        FailKind::Start,
+                        crate::messages::internal(&format!("{} の実行設定がありません", c.name())),
+                    )))
+                }
+            };
+            match opts.config.mode {
+                ConnectorMode::Api => run_codex_api(opts, messages, dir, timeout, manuscript),
+                ConnectorMode::Cli => {
+                    let bin =
+                        bin.ok_or_else(|| RunErr::Failed(fail(FailKind::Start, not_found(c))))?;
+                    let schema = dir.join("schema.json");
+                    let answer = dir.join("answer.json");
+                    std::fs::write(&schema, crate::llama::answer_schema(manuscript).to_string())
+                        .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
+                    let r = run_timed_with(
+                        bin,
+                        &codex_args(&schema, &answer, &work),
+                        &work,
+                        &input,
+                        path_with(bin),
+                        &[],
+                        timeout,
+                        opts.cancel,
+                    )
+                    .map_err(|e| match e {
+                        RunErr::Failed(f) => RunErr::Failed(redact_failure(f, opts.api_key)),
+                        RunErr::Cancelled => RunErr::Cancelled,
+                    })?;
+                    let redacted = Ran {
+                        code: r.code,
+                        stdout: redact(&r.stdout, opts.api_key),
+                        stderr: redact(&r.stderr, opts.api_key),
+                    };
+                    exited(c, &redacted).map_err(RunErr::Failed)?;
+                    let text = std::fs::read_to_string(&answer).map_err(|e| {
+                        RunErr::Failed(fail(
+                            FailKind::Schema,
+                            format!("Codex の答えのファイルを読めません：{e}"),
+                        ))
+                    })?;
+                    let text = redact(&text, opts.api_key);
+                    parse_answer_for(&text, manuscript).map_err(|e| {
+                        RunErr::Failed(redact_failure(fail(FailKind::Schema, e), opts.api_key))
+                    })
+                }
+            }
         }
         Connector::Gemini => {
             let opts = match extra {
@@ -1308,16 +1762,23 @@ fn run(
     tmp: &Path,
     timeout: Duration,
 ) -> Result<String, Failure> {
-    run_for_with(
-        c,
-        Some(bin),
-        messages,
-        tmp,
-        timeout,
-        false,
-        ExtraOptions::None,
-    )
-    .map_err(|e| match e {
+    let cfg = ApiConnectorConfig {
+        mode: ConnectorMode::Cli,
+        model: String::new(),
+        endpoint: None,
+    };
+    let opts = ApiConnectorOptions {
+        config: &cfg,
+        api_key: None,
+        curl: Path::new(CURL_PATH),
+        cancel: None,
+    };
+    let extra = match c {
+        Connector::Claude => ExtraOptions::Claude(&opts),
+        Connector::Codex => ExtraOptions::Codex(&opts),
+        _ => ExtraOptions::None,
+    };
+    run_for_with(c, Some(bin), messages, tmp, timeout, false, extra).map_err(|e| match e {
         RunErr::Failed(f) => f,
         RunErr::Cancelled => fail(FailKind::Exit, "中止しました"),
     })
@@ -1373,19 +1834,31 @@ fn ask(
     timeout: Duration,
     local: impl FnOnce(&[Message]) -> Result<(String, String), String>,
 ) -> Result<Answered, String> {
-    ask_with_material(
-        c,
-        approved,
-        bin,
-        tmp,
-        timeout,
-        crate::llama::SizedRequest {
-            messages,
-            sections: &[],
-            manuscript: false,
-        },
-        local,
-    )
+    let request = crate::llama::SizedRequest {
+        messages,
+        sections: &[],
+        manuscript: false,
+    };
+    let cfg = ApiConnectorConfig {
+        mode: ConnectorMode::Cli,
+        model: String::new(),
+        endpoint: None,
+    };
+    let opts = ApiConnectorOptions {
+        config: &cfg,
+        api_key: None,
+        curl: Path::new(CURL_PATH),
+        cancel: None,
+    };
+    match c {
+        Connector::Claude => {
+            ask_claude_with_material(approved, bin, tmp, timeout, request, opts, local)
+        }
+        Connector::Codex => {
+            ask_codex_with_material(approved, bin, tmp, timeout, request, opts, local)
+        }
+        _ => ask_with_material(c, approved, bin, tmp, timeout, request, local),
+    }
 }
 
 pub fn ask_with_material(
@@ -1405,6 +1878,52 @@ pub fn ask_with_material(
         timeout,
         request,
         ExtraOptions::None,
+        local,
+    )
+}
+
+/// Asks `Connector::Claude` in API (default) or CLI mode (docs/adr/0313).
+#[allow(clippy::too_many_arguments)]
+pub fn ask_claude_with_material(
+    approved: bool,
+    bin: Option<&Path>,
+    tmp: &Path,
+    timeout: Duration,
+    request: crate::llama::SizedRequest<'_>,
+    claude: ApiConnectorOptions<'_>,
+    local: impl FnOnce(&[Message]) -> Result<(String, String), String>,
+) -> Result<Answered, String> {
+    ask_with_options(
+        Connector::Claude,
+        approved,
+        bin,
+        tmp,
+        timeout,
+        request,
+        ExtraOptions::Claude(&claude),
+        local,
+    )
+}
+
+/// Asks `Connector::Codex` in API (default) or CLI mode (docs/adr/0313).
+#[allow(clippy::too_many_arguments)]
+pub fn ask_codex_with_material(
+    approved: bool,
+    bin: Option<&Path>,
+    tmp: &Path,
+    timeout: Duration,
+    request: crate::llama::SizedRequest<'_>,
+    codex: ApiConnectorOptions<'_>,
+    local: impl FnOnce(&[Message]) -> Result<(String, String), String>,
+) -> Result<Answered, String> {
+    ask_with_options(
+        Connector::Codex,
+        approved,
+        bin,
+        tmp,
+        timeout,
+        request,
+        ExtraOptions::Codex(&codex),
         local,
     )
 }
@@ -1496,16 +2015,41 @@ fn ask_with_options(
         return local_answer(None);
     }
     if !approved {
+        let is_cli = matches!(
+            extra,
+            ExtraOptions::Claude(opts) | ExtraOptions::Codex(opts) if opts.config.mode == ConnectorMode::Cli
+        );
+        if is_cli {
+            return Err(format!(
+                "{} の CLI モードの利用は承認されていません",
+                c.name()
+            ));
+        }
         return Err(format!("{} の利用は承認されていません", c.name()));
     }
-    // ADR 0311 I3: missing or malformed XAI_API_KEY fails without calling curl or local fallback.
-    if let ExtraOptions::Grok(opts) = extra {
-        if !opts.api_key.is_some_and(valid_grok_api_key) {
+    // Missing or malformed API keys fail without calling curl or local fallback (ADR 0311 I3, ADR 0313 I4).
+    match extra {
+        ExtraOptions::Claude(opts)
+            if opts.config.mode == ConnectorMode::Api
+                && !opts.api_key.is_some_and(valid_anthropic_api_key) =>
+        {
+            return Err(not_found(Connector::Claude));
+        }
+        ExtraOptions::Codex(opts)
+            if opts.config.mode == ConnectorMode::Api
+                && !opts.api_key.is_some_and(valid_openai_api_key) =>
+        {
+            return Err(not_found(Connector::Codex));
+        }
+        ExtraOptions::Grok(opts) if !opts.api_key.is_some_and(valid_grok_api_key) => {
             return Err(grok_api_key_error().into());
         }
+        _ => {}
     }
     let needs_bin = match (c, extra) {
         (Connector::Grok, _) => false,
+        (Connector::Claude, ExtraOptions::Claude(o)) => o.config.mode != ConnectorMode::Api,
+        (Connector::Codex, ExtraOptions::Codex(o)) => o.config.mode != ConnectorMode::Api,
         (Connector::Gemini, ExtraOptions::Gemini(g)) => g.config.mode != GeminiMode::Api,
         _ => true,
     };
@@ -1562,21 +2106,33 @@ fn ask_with_options(
     }
 }
 
-/// The text of the native dialog asking to approve `c`: what is sent to which
-/// company (docs/adr/0081, docs/adr/0310, docs/adr/0311).
-pub fn notice(c: Connector) -> String {
-    match c {
+/// The text of the native dialog asking to approve `c` for `mode`: what is sent
+/// to which company and under which terms (docs/adr/0081, docs/adr/0310,
+/// docs/adr/0311, docs/adr/0313).
+pub fn notice_for(c: Connector, mode: ConnectorMode) -> String {
+    match (c, mode) {
         // ADR 0189: not an error text
-        Connector::Claude => "Claude Code を使うと、頼み、対象のテキスト、資料を、書き手のアカウントで Anthropic に送ります。Claude Code にはツールを渡さないので、ファイルの読み書きもコマンドの実行もしません。使いますか。".into(),
+        (Connector::Claude, ConnectorMode::Api) => "Claude Code（API モード）を使うと、頼み、対象テキスト、資料を、環境変数 ANTHROPIC_API_KEY で Anthropic に送ります。ローカルのファイル読み書きやコマンド実行は行いません。使いますか。".into(),
         // ADR 0189: not an error text
-        Connector::Codex => "Codex を使うと、頼み、対象のテキスト、資料と、Codex が読んだファイルを、書き手のアカウントで OpenAI に送ります。Codex は読むだけのサンドボックスで動き、書き込みは止めますが、コマンドの実行とファイルの読み取りは止めません。作業のフォルダは空の一時フォルダですが、ディスクのほかの場所を読むことは止められません。使いますか。".into(),
+        (Connector::Claude, ConnectorMode::Cli) => "Claude Code（CLI モード）を使うと、頼み、対象テキスト、資料を、書き手のアカウントで Anthropic に送ります。--tools \"\" を渡すので、ファイルの読み書きもコマンドの実行もしません。Anthropic の消費者向け利用規約は、個人向け Free、Pro、Max の OAuth ログインをサードパーティ製アプリや外部ハーネス経由で使う行為を禁止しています。商用契約、API キー認証、または Enterprise 資格情報での利用を推奨し、それ以外は書き手の責任となります。使いますか。".into(),
         // ADR 0189: not an error text
-        Connector::Gemini => "Gemini を使うと、頼み、対象のテキスト、資料を、API キー（API モード）または書き手のアカウント（CLI モード）で Google に送ります。無料枠の API や CLI では、送信したプロンプトと原稿が製品改善、機械学習の学習、および人手レビューに使われる場合があります。有料 API、Vertex AI、企業向け契約では学習に使われません。CLI モードでは、--sandbox と --approval-mode plan を使っても、コマンドの実行や作業フォルダ外のファイルの読み取りを完全には防げず、セッション履歴が残る可能性があります。使いますか。".into(),
+        (Connector::Codex, ConnectorMode::Api) => "Codex（API モード）を使うと、頼み、対象テキスト、資料を、環境変数 OPENAI_API_KEY で OpenAI に送ります。store: false を指定し、ローカルのファイル読み書きやコマンド実行は行いません。使いますか。".into(),
         // ADR 0189: not an error text
-        Connector::Grok => "Grok を使うと、頼み、対象のテキスト、資料を、書き手の API キー経由で xAI に送ります。xAI の API は既定で入力と出力をモデル学習に使いませんが、不正利用の監査目的などで最大 30 日程度の一時保持が行われる場合があります。この扱いは消費者向け Grok（Web や X）の規約とは区別されます。使いますか。".into(),
+        (Connector::Codex, ConnectorMode::Cli) => "Codex（CLI モード）を使うと、頼み、対象テキスト、資料と、Codex が読んだファイルを、書き手のアカウントで OpenAI に送ります。Codex は読むだけのサンドボックスで動き、書き込みは止めますが、コマンドの実行とディスクの読み取りは完全には止めません。OpenAI はローカルかつオープンソースのアプリ向けに Sign in with ChatGPT（SIWC）を認めていますが、API モードの方が商用条件が明確で構造化出力のスキーマ契約も安定しており、ファイルシステム読み取り面がありません。使いますか。".into(),
         // ADR 0189: not an error text
-        Connector::Local => "ローカルのコネクタは、何も外に送りません。".into(),
+        (Connector::Gemini, _) => "Gemini を使うと、頼み、対象のテキスト、資料を、API キー（API モード）または書き手のアカウント（CLI モード）で Google に送ります。無料枠の API や CLI では、送信したプロンプトと原稿が製品改善、機械学習の学習、および人手レビューに使われる場合があります。有料 API、Vertex AI、企業向け契約では学習に使われません。CLI モードでは、--sandbox と --approval-mode plan を使っても、コマンドの実行や作業フォルダ外のファイルの読み取りを完全には防げず、セッション履歴が残る可能性があります。使いますか。".into(),
+        // ADR 0189: not an error text
+        (Connector::Grok, _) => "Grok を使うと、頼み、対象のテキスト、資料を、書き手の API キー経由で xAI に送ります。xAI の API は既定で入力と出力をモデル学習に使いませんが、不正利用の監査目的などで最大 30 日程度の一時保持が行われる場合があります。この扱いは消費者向け Grok（Web や X）の規約とは区別されます。使いますか。".into(),
+        // ADR 0189: not an error text
+        (Connector::Local, _) => "ローカルのコネクタは、何も外に送りません。".into(),
     }
+}
+
+/// The text of the native dialog asking to approve `c` in its default mode
+/// (docs/adr/0081, docs/adr/0310, docs/adr/0311, docs/adr/0313).
+#[cfg(test)]
+pub fn notice(c: Connector) -> String {
+    notice_for(c, ConnectorMode::Api)
 }
 
 #[cfg(test)]
@@ -1644,8 +2200,12 @@ esac
         );
         let mut messages = messages();
         messages.last_mut().unwrap().content = "BODY".into();
-        let answer = ask_with_material(
-            Connector::Claude,
+        let cli_cfg = ApiConnectorConfig {
+            mode: ConnectorMode::Cli,
+            model: String::new(),
+            endpoint: None,
+        };
+        let answer = ask_claude_with_material(
             true,
             Some(&binary),
             &dir,
@@ -1654,6 +2214,12 @@ esac
                 messages: &messages,
                 sections: &["MANUAL".into()],
                 manuscript: true,
+            },
+            ApiConnectorOptions {
+                config: &cli_cfg,
+                api_key: None,
+                curl: Path::new(CURL_PATH),
+                cancel: None,
             },
             |_| panic!("external requests do not start the local model"),
         )
@@ -1681,8 +2247,12 @@ esac
         messages[1].content = "本".repeat(5_000);
         // the external connector takes both; the local limit (8,192 here) only the small one
         let sections = ["大".repeat(4_000), "小さい節".to_string()];
-        let answer = ask_with_material(
-            Connector::Claude,
+        let cli_cfg = ApiConnectorConfig {
+            mode: ConnectorMode::Cli,
+            model: String::new(),
+            endpoint: None,
+        };
+        let answer = ask_claude_with_material(
             true,
             Some(&binary),
             &dir,
@@ -1691,6 +2261,12 @@ esac
                 messages: &messages,
                 sections: &sections,
                 manuscript: false,
+            },
+            ApiConnectorOptions {
+                config: &cli_cfg,
+                api_key: None,
+                curl: Path::new(CURL_PATH),
+                cancel: None,
             },
             |sent| {
                 // the same request and target, without the external material
@@ -1740,8 +2316,12 @@ esac
             &binary,
             &format!("cat > /dev/null\necho '{{\"structured_output\":{OK}}}'\n"),
         );
-        let answer = ask_with_material(
-            Connector::Claude,
+        let cli_cfg = ApiConnectorConfig {
+            mode: ConnectorMode::Cli,
+            model: String::new(),
+            endpoint: None,
+        };
+        let answer = ask_claude_with_material(
             true,
             Some(&binary),
             &dir,
@@ -1750,6 +2330,12 @@ esac
                 messages: &messages(),
                 sections: &[],
                 manuscript: false,
+            },
+            ApiConnectorOptions {
+                config: &cli_cfg,
+                api_key: None,
+                curl: Path::new(CURL_PATH),
+                cancel: None,
             },
             |_| panic!("an external request does not start the local model"),
         )
@@ -1771,22 +2357,34 @@ esac
                     _ => recording_claude(&bin, &record),
                 }
                 let prefills = Cell::new(0);
-                let answer = ask_with_material(
-                    c,
-                    true,
-                    Some(&bin),
-                    &d,
-                    TIMEOUT,
-                    crate::llama::SizedRequest {
-                        messages: &messages(),
-                        sections: &["## Golem の節\n本文".to_owned()],
-                        manuscript,
-                    },
-                    |_| {
-                        prefills.set(prefills.get() + 1);
-                        Err("the local prefill was started".to_owned())
-                    },
-                )
+                let cli_cfg = ApiConnectorConfig {
+                    mode: ConnectorMode::Cli,
+                    model: String::new(),
+                    endpoint: None,
+                };
+                let req = crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &["## Golem の節\n本文".to_owned()],
+                    manuscript,
+                };
+                let opts = ApiConnectorOptions {
+                    config: &cli_cfg,
+                    api_key: None,
+                    curl: Path::new(CURL_PATH),
+                    cancel: None,
+                };
+                let local_cb = |_: &[Message]| {
+                    prefills.set(prefills.get() + 1);
+                    Err("the local prefill was started".to_owned())
+                };
+                let answer = match c {
+                    Connector::Codex => {
+                        ask_codex_with_material(true, Some(&bin), &d, TIMEOUT, req, opts, local_cb)
+                    }
+                    _ => {
+                        ask_claude_with_material(true, Some(&bin), &d, TIMEOUT, req, opts, local_cb)
+                    }
+                }
                 .unwrap();
                 assert_eq!(answer.connector, c);
                 assert_eq!(prefills.get(), 0, "{c:?}, manuscript {manuscript}");
@@ -1949,11 +2547,13 @@ printf '%s' '{OK}' > "$out"
         assert!(claude.contains("頼み") && claude.contains("対象") && claude.contains("資料"));
         let codex = notice(Connector::Codex);
         assert!(codex.contains("OpenAI"), "{codex}");
-        assert!(codex.contains("Codex が読んだファイル"), "{codex}");
-        // the read-only sandbox does not stop commands or reading files
+        assert!(codex.contains("頼み") && codex.contains("対象") && codex.contains("資料"));
+        // CLI mode notice retains the Codex read-only sandbox warning (ADR 0313).
+        let codex_cli = notice_for(Connector::Codex, ConnectorMode::Cli);
+        assert!(codex_cli.contains("Codex が読んだファイル"), "{codex_cli}");
         assert!(
-            codex.contains("コマンドの実行") && codex.contains("読み取り"),
-            "{codex}"
+            codex_cli.contains("コマンドの実行") && codex_cli.contains("読み取り"),
+            "{codex_cli}"
         );
     }
 
@@ -3731,6 +4331,873 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
             "区別",
         ] {
             assert!(text.contains(needle), "missing {needle:?} in: {text}");
+        }
+    }
+
+    // ---- ADR 0313: Claude Code & Codex API mode default, opt-in CLI mode ----
+
+    fn claude_messages_envelope(text: &str, stop_reason: &str) -> String {
+        serde_json::json!({
+            "content": [{ "type": "text", "text": text }],
+            "stop_reason": stop_reason,
+        })
+        .to_string()
+    }
+
+    fn default_claude_cfg() -> ApiConnectorConfig {
+        claude_config_from_value(&serde_json::json!({}))
+    }
+
+    fn default_codex_cfg() -> ApiConnectorConfig {
+        codex_config_from_value(&serde_json::json!({}))
+    }
+
+    #[test]
+    fn adr0313_i1_unapproved_api_mode_does_not_start_curl_or_local() {
+        for c in [Connector::Claude, Connector::Codex] {
+            let d = testdir::fresh("adr0313-i1");
+            let record = d.join("started");
+            let curl = d.join("bin/curl");
+            recording_curl(&curl, &record, &d.join("b.json"), "printf 'ok\\n200'");
+            let calls = Cell::new(0);
+            let req = crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            };
+            let res = match c {
+                Connector::Claude => ask_claude_with_material(
+                    false,
+                    None,
+                    &d,
+                    TIMEOUT,
+                    req,
+                    ApiConnectorOptions {
+                        config: &default_claude_cfg(),
+                        api_key: Some("sk-ant-valid"),
+                        curl: &curl,
+                        cancel: None,
+                    },
+                    local_ok(&calls),
+                ),
+                Connector::Codex => ask_codex_with_material(
+                    false,
+                    None,
+                    &d,
+                    TIMEOUT,
+                    req,
+                    ApiConnectorOptions {
+                        config: &default_codex_cfg(),
+                        api_key: Some("sk-openai-valid"),
+                        curl: &curl,
+                        cancel: None,
+                    },
+                    local_ok(&calls),
+                ),
+                _ => unreachable!(),
+            };
+            assert!(res.is_err());
+            assert!(!record.exists(), "{c:?} started curl while unapproved");
+            assert_eq!(calls.get(), 0, "{c:?} fell back while unapproved");
+        }
+    }
+
+    #[test]
+    fn adr0313_i2_i7_unapproved_cli_mode_requires_cli_consent_and_does_not_start_cli() {
+        for c in [Connector::Claude, Connector::Codex] {
+            let d = testdir::fresh("adr0313-i2");
+            let record = d.join("started");
+            let bin = d.join("bin").join(c.program().unwrap());
+            match c {
+                Connector::Codex => recording_codex(&bin, &record),
+                _ => recording_claude(&bin, &record),
+            }
+            let cli_cfg = ApiConnectorConfig {
+                mode: ConnectorMode::Cli,
+                model: String::new(),
+                endpoint: None,
+            };
+            let calls = Cell::new(0);
+            let req = crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            };
+            let opts = ApiConnectorOptions {
+                config: &cli_cfg,
+                api_key: None,
+                curl: Path::new(CURL_PATH),
+                cancel: None,
+            };
+            let err = match c {
+                Connector::Claude => ask_claude_with_material(
+                    false,
+                    Some(&bin),
+                    &d,
+                    TIMEOUT,
+                    req,
+                    opts,
+                    local_ok(&calls),
+                ),
+                Connector::Codex => ask_codex_with_material(
+                    false,
+                    Some(&bin),
+                    &d,
+                    TIMEOUT,
+                    req,
+                    opts,
+                    local_ok(&calls),
+                ),
+                _ => unreachable!(),
+            }
+            .unwrap_err();
+            assert!(err.contains("CLI モード"), "{err}");
+            assert!(!record.exists(), "{c:?} CLI started without CLI consent");
+            assert_eq!(calls.get(), 0);
+        }
+    }
+
+    #[test]
+    fn adr0313_i3_i9_api_key_is_never_in_argv_and_is_redacted_from_errors_and_fallback() {
+        let secret = "sk-secret-value-0313-test";
+        for c in [Connector::Claude, Connector::Codex] {
+            // Case 1: stderr contains secret and curl exits non-zero.
+            let d = testdir::fresh("adr0313-i3-stderr");
+            let record = d.join("curl.log");
+            let curl = d.join("bin/curl");
+            recording_curl(
+                &curl,
+                &record,
+                &d.join("body.json"),
+                &format!("echo 'boom {secret}' >&2\nexit 22\n"),
+            );
+            let calls = Cell::new(0);
+            let req = crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            };
+            let a = match c {
+                Connector::Claude => ask_claude_with_material(
+                    true,
+                    None,
+                    &d,
+                    TIMEOUT,
+                    req,
+                    ApiConnectorOptions {
+                        config: &default_claude_cfg(),
+                        api_key: Some(secret),
+                        curl: &curl,
+                        cancel: None,
+                    },
+                    local_ok(&calls),
+                ),
+                Connector::Codex => ask_codex_with_material(
+                    true,
+                    None,
+                    &d,
+                    TIMEOUT,
+                    req,
+                    ApiConnectorOptions {
+                        config: &default_codex_cfg(),
+                        api_key: Some(secret),
+                        curl: &curl,
+                        cancel: None,
+                    },
+                    local_ok(&calls),
+                ),
+                _ => unreachable!(),
+            }
+            .unwrap();
+            let log = std::fs::read_to_string(&record).unwrap();
+            let (argv_part, stdin_part) = log.split_once("--\n").unwrap();
+            assert!(
+                !argv_part.contains(secret),
+                "{c:?} leaked secret in argv: {argv_part}"
+            );
+            assert!(
+                stdin_part.contains(secret),
+                "{c:?} must pass secret via stdin -K -"
+            );
+            assert_eq!(calls.get(), 1);
+            let why = a.fallback_reason.unwrap();
+            assert_eq!(why.from, c);
+            assert_eq!(why.kind, FailKind::Exit);
+            assert!(!why.message.contains(secret), "{}", why.message);
+            assert!(why.message.contains("[REDACTED]"), "{}", why.message);
+
+            // Case 2: HTTP 401 JSON body echoes secret.
+            let d2 = testdir::fresh("adr0313-i3-body");
+            let curl2 = d2.join("bin/curl");
+            recording_curl(
+                &curl2,
+                &d2.join("curl.log"),
+                &d2.join("body.json"),
+                &format!("printf '{{\"error\":{{\"message\":\"invalid {secret}\"}}}}\\n401'\n"),
+            );
+            let calls2 = Cell::new(0);
+            let req2 = crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            };
+            let a2 = match c {
+                Connector::Claude => ask_claude_with_material(
+                    true,
+                    None,
+                    &d2,
+                    TIMEOUT,
+                    req2,
+                    ApiConnectorOptions {
+                        config: &default_claude_cfg(),
+                        api_key: Some(secret),
+                        curl: &curl2,
+                        cancel: None,
+                    },
+                    local_ok(&calls2),
+                ),
+                Connector::Codex => ask_codex_with_material(
+                    true,
+                    None,
+                    &d2,
+                    TIMEOUT,
+                    req2,
+                    ApiConnectorOptions {
+                        config: &default_codex_cfg(),
+                        api_key: Some(secret),
+                        curl: &curl2,
+                        cancel: None,
+                    },
+                    local_ok(&calls2),
+                ),
+                _ => unreachable!(),
+            }
+            .unwrap();
+            assert_eq!(calls2.get(), 1);
+            let why2 = a2.fallback_reason.unwrap();
+            assert_eq!(why2.from, c);
+            assert_eq!(why2.kind, FailKind::Exit);
+            assert!(!why2.message.contains(secret), "{}", why2.message);
+            assert!(why2.message.contains("[REDACTED]"), "{}", why2.message);
+        }
+    }
+
+    #[test]
+    fn adr0313_i4_missing_or_invalid_api_keys_refuse_without_curl_or_local() {
+        for bad in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("a\"b"),
+            Some("a'b"),
+            Some("a\\b"),
+            Some("a\nb"),
+            Some("a\rb"),
+            Some("a\x00b"),
+            Some("a\x7fb"),
+        ] {
+            if let Some(k) = bad {
+                assert!(!valid_anthropic_api_key(k), "anthropic should reject {k:?}");
+                assert!(!valid_openai_api_key(k), "openai should reject {k:?}");
+            }
+            for c in [Connector::Claude, Connector::Codex] {
+                let d = testdir::fresh("adr0313-i4");
+                let record = d.join("started");
+                let curl = d.join("bin/curl");
+                recording_curl(&curl, &record, &d.join("b.json"), "printf 'ok\\n200'");
+                let calls = Cell::new(0);
+                let req = crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                };
+                let err = match c {
+                    Connector::Claude => ask_claude_with_material(
+                        true,
+                        None,
+                        &d,
+                        TIMEOUT,
+                        req,
+                        ApiConnectorOptions {
+                            config: &default_claude_cfg(),
+                            api_key: bad,
+                            curl: &curl,
+                            cancel: None,
+                        },
+                        local_ok(&calls),
+                    ),
+                    Connector::Codex => ask_codex_with_material(
+                        true,
+                        None,
+                        &d,
+                        TIMEOUT,
+                        req,
+                        ApiConnectorOptions {
+                            config: &default_codex_cfg(),
+                            api_key: bad,
+                            curl: &curl,
+                            cancel: None,
+                        },
+                        local_ok(&calls),
+                    ),
+                    _ => unreachable!(),
+                }
+                .unwrap_err();
+                assert!(!record.exists(), "{c:?} started curl for bad key {bad:?}");
+                assert_eq!(calls.get(), 0, "{c:?} fell back for bad key {bad:?}");
+                if let Some(k) = bad.filter(|s| !s.trim().is_empty()) {
+                    assert!(!err.contains(k), "key leaked in error: {err}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn adr0313_i5_endpoint_and_model_allowlists_reject_invalid_values_without_curl() {
+        for bad_endpoint in [
+            "",
+            "http://api.anthropic.com/v1/messages",
+            "https://evil.example/v1/messages",
+            "https://api.anthropic.com/v1/other",
+            "https://api.anthropic.com/v1/messages?foo=1",
+            "https://api.anthropic.com/v1/messages#frag",
+            "https://api.anthropic.com:8443/v1/messages",
+            "https://user:pass@api.anthropic.com/v1/messages",
+            "https://api.anthropic.com/v1/messages\n",
+        ] {
+            let cfg = ApiConnectorConfig {
+                mode: ConnectorMode::Api,
+                model: DEFAULT_CLAUDE_MODEL.into(),
+                endpoint: Some(bad_endpoint.into()),
+            };
+            assert_eq!(
+                claude_api_url(&cfg).unwrap_err().kind,
+                FailKind::Start,
+                "claude bad endpoint {bad_endpoint:?}"
+            );
+        }
+        for bad_endpoint in [
+            "",
+            "http://api.openai.com/v1/responses",
+            "https://api.openai.com/v1/chat/completions",
+            "https://evil.example/v1/responses",
+            "https://api.openai.com/v1/responses?foo=1",
+            "https://api.openai.com/v1/responses#frag",
+            "https://api.openai.com:443/v1/responses",
+            "https://user:pass@api.openai.com/v1/responses",
+        ] {
+            let cfg = ApiConnectorConfig {
+                mode: ConnectorMode::Api,
+                model: DEFAULT_CODEX_MODEL.into(),
+                endpoint: Some(bad_endpoint.into()),
+            };
+            assert_eq!(
+                codex_api_url(&cfg).unwrap_err().kind,
+                FailKind::Start,
+                "codex bad endpoint {bad_endpoint:?}"
+            );
+        }
+        for bad_model in ["", "a/b", "../x", "m b", "m?x=1", "m:v1"] {
+            let d = testdir::fresh("adr0313-i5-model");
+            let record = d.join("started");
+            let curl = d.join("bin/curl");
+            recording_curl(&curl, &record, &d.join("b.json"), "printf 'ok\\n200'");
+            let calls = Cell::new(0);
+            let a = ask_codex_with_material(
+                true,
+                None,
+                &d,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                ApiConnectorOptions {
+                    config: &ApiConnectorConfig {
+                        mode: ConnectorMode::Api,
+                        model: bad_model.into(),
+                        endpoint: None,
+                    },
+                    api_key: Some("sk-openai-ok"),
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap();
+            assert!(
+                !record.exists(),
+                "curl must not start for bad model {bad_model:?}"
+            );
+            let why = a.fallback_reason.unwrap();
+            assert_eq!(why.from, Connector::Codex);
+            assert_eq!(why.kind, FailKind::Start);
+        }
+    }
+
+    #[test]
+    fn adr0313_i6_claude_and_codex_api_requests_use_private_files_no_redirect_and_store_false() {
+        // Claude API mode
+        {
+            let d = testdir::fresh("adr0313-i6-claude");
+            let tmp = d.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let record = d.join("curl.log");
+            let perms_file = d.join("perms.txt");
+            let body_copy = d.join("body.json");
+            let curl = d.join("bin/curl");
+            let env = claude_messages_envelope(OK, "end_turn");
+            script(
+                &curl,
+                &format!(
+                    r#"r='{r}'
+b='{b}'
+p='{p}'
+for a in "$@"; do
+  echo "[$a]" >> "$r"
+  case "$a" in
+    @*)
+      f="${{a#@}}"
+      cp "$f" "$b"
+      stat -f '%Lp' "$(dirname "$f")" > "$p"
+      stat -f '%Lp' "$f" >> "$p"
+      ;;
+  esac
+done
+echo '--' >> "$r"
+cat >> "$r"
+printf '%s\n200' '{env}'
+"#,
+                    r = record.display(),
+                    b = body_copy.display(),
+                    p = perms_file.display(),
+                    env = env.replace('\'', "'\\''"),
+                ),
+            );
+            let calls = Cell::new(0);
+            let a = ask_claude_with_material(
+                true,
+                None,
+                &tmp,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                ApiConnectorOptions {
+                    config: &default_claude_cfg(),
+                    api_key: Some("sk-ant-valid"),
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap();
+            assert_eq!(a.connector, Connector::Claude);
+            assert_eq!(a.answer, OK);
+            assert_eq!(calls.get(), 0);
+            assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+            let perms: Vec<String> = std::fs::read_to_string(&perms_file)
+                .unwrap()
+                .lines()
+                .map(String::from)
+                .collect();
+            assert_eq!(perms, vec!["700", "600"]);
+            let log = std::fs::read_to_string(&record).unwrap();
+            let (argv_part, stdin_part) = log.split_once("--\n").unwrap();
+            assert!(argv_part.contains("[-sS]"), "{argv_part}");
+            assert!(argv_part.contains("[-K]\n[-]"), "{argv_part}");
+            assert!(!argv_part.contains("[-L]"), "{argv_part}");
+            assert!(
+                argv_part.contains("[anthropic-version: 2023-06-01]"),
+                "{argv_part}"
+            );
+            assert!(
+                argv_part.contains(&format!("[{CLAUDE_MESSAGES_URL}]")),
+                "{argv_part}"
+            );
+            assert!(
+                stdin_part.contains("header = \"x-api-key: sk-ant-valid\""),
+                "{stdin_part}"
+            );
+            let body: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&body_copy).unwrap()).unwrap();
+            assert_eq!(body["model"], serde_json::json!(DEFAULT_CLAUDE_MODEL));
+            assert_eq!(
+                body["max_tokens"],
+                serde_json::json!(DEFAULT_CLAUDE_MAX_TOKENS)
+            );
+            assert_eq!(body["system"], serde_json::json!("指示"));
+            assert_eq!(
+                body["output_config"]["format"]["type"],
+                serde_json::json!("json_schema")
+            );
+        }
+
+        // Codex API mode
+        {
+            let d = testdir::fresh("adr0313-i6-codex");
+            let tmp = d.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let record = d.join("curl.log");
+            let perms_file = d.join("perms.txt");
+            let body_copy = d.join("body.json");
+            let curl = d.join("bin/curl");
+            let env = grok_responses_envelope(OK);
+            script(
+                &curl,
+                &format!(
+                    r#"r='{r}'
+b='{b}'
+p='{p}'
+for a in "$@"; do
+  echo "[$a]" >> "$r"
+  case "$a" in
+    @*)
+      f="${{a#@}}"
+      cp "$f" "$b"
+      stat -f '%Lp' "$(dirname "$f")" > "$p"
+      stat -f '%Lp' "$f" >> "$p"
+      ;;
+  esac
+done
+echo '--' >> "$r"
+cat >> "$r"
+printf '%s\n200' '{env}'
+"#,
+                    r = record.display(),
+                    b = body_copy.display(),
+                    p = perms_file.display(),
+                    env = env.replace('\'', "'\\''"),
+                ),
+            );
+            let calls = Cell::new(0);
+            let a = ask_codex_with_material(
+                true,
+                None,
+                &tmp,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                ApiConnectorOptions {
+                    config: &default_codex_cfg(),
+                    api_key: Some("sk-openai-valid"),
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap();
+            assert_eq!(a.connector, Connector::Codex);
+            assert_eq!(a.answer, OK);
+            assert_eq!(calls.get(), 0);
+            assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+            let perms: Vec<String> = std::fs::read_to_string(&perms_file)
+                .unwrap()
+                .lines()
+                .map(String::from)
+                .collect();
+            assert_eq!(perms, vec!["700", "600"]);
+            let log = std::fs::read_to_string(&record).unwrap();
+            let (argv_part, stdin_part) = log.split_once("--\n").unwrap();
+            assert!(argv_part.contains("[-sS]"), "{argv_part}");
+            assert!(argv_part.contains("[-K]\n[-]"), "{argv_part}");
+            assert!(!argv_part.contains("[-L]"), "{argv_part}");
+            assert!(
+                argv_part.contains(&format!("[{CODEX_RESPONSES_URL}]")),
+                "{argv_part}"
+            );
+            assert!(
+                stdin_part.contains("header = \"Authorization: Bearer sk-openai-valid\""),
+                "{stdin_part}"
+            );
+            let body: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&body_copy).unwrap()).unwrap();
+            assert_eq!(body["store"], serde_json::json!(false));
+            assert_eq!(body["model"], serde_json::json!(DEFAULT_CODEX_MODEL));
+            assert_eq!(body["instructions"], serde_json::json!("指示"));
+            assert_eq!(
+                body["text"]["format"]["type"],
+                serde_json::json!("json_schema")
+            );
+            assert_eq!(body["text"]["format"]["strict"], serde_json::json!(true));
+        }
+    }
+
+    #[test]
+    fn adr0313_i7_unset_or_unknown_modes_default_to_api() {
+        for v in [
+            serde_json::json!({}),
+            serde_json::json!({ "claudeMode": "unknown", "codexMode": "unknown" }),
+            serde_json::json!({ "claudeMode": 123, "codexMode": true }),
+        ] {
+            assert_eq!(claude_config_from_value(&v).mode, ConnectorMode::Api);
+            assert_eq!(codex_config_from_value(&v).mode, ConnectorMode::Api);
+        }
+        let cli = serde_json::json!({ "claudeMode": "cli", "codexMode": "cli" });
+        assert_eq!(claude_config_from_value(&cli).mode, ConnectorMode::Cli);
+        assert_eq!(codex_config_from_value(&cli).mode, ConnectorMode::Cli);
+    }
+
+    #[test]
+    fn adr0313_i8_i9_claude_stop_reason_and_schema_errors_fall_back_once() {
+        let d = testdir::fresh("adr0313-i8-claude");
+        let curl = d.join("bin/curl");
+        for (body, expected) in [
+            (claude_messages_envelope(OK, "refusal"), FailKind::Exit),
+            (claude_messages_envelope(OK, "max_tokens"), FailKind::Exit),
+            (r#"{"content":[]}"#.to_string(), FailKind::Schema),
+            (
+                claude_messages_envelope("not json", "end_turn"),
+                FailKind::Schema,
+            ),
+            (
+                claude_messages_envelope(r#"{"explanation":"x","edits":[],"extra":1}"#, "end_turn"),
+                FailKind::Schema,
+            ),
+            (
+                claude_messages_envelope(
+                    "```json\n{\"explanation\":\"x\",\"edits\":[]}\n```",
+                    "end_turn",
+                ),
+                FailKind::Schema,
+            ),
+            (
+                claude_messages_envelope(
+                    r#"{"explanation":"x","edits":[{"find":"a","replace":"b","file":"c.gm"}]}"#,
+                    "end_turn",
+                ),
+                FailKind::Schema,
+            ),
+        ] {
+            recording_curl(
+                &curl,
+                &d.join("r.log"),
+                &d.join("b.json"),
+                &format!("printf '%s\\n200' '{}'\n", body.replace('\'', "'\\''")),
+            );
+            let calls = Cell::new(0);
+            let a = ask_claude_with_material(
+                true,
+                None,
+                &d,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                ApiConnectorOptions {
+                    config: &default_claude_cfg(),
+                    api_key: Some("sk-ant-ok"),
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap();
+            assert_eq!(calls.get(), 1, "{body}");
+            let why = a.fallback_reason.unwrap();
+            assert_eq!(why.from, Connector::Claude);
+            assert_eq!(why.kind, expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn adr0313_i9_manuscript_context_overflow_retries_once_without_local() {
+        let d = testdir::fresh("adr0313-i9-overflow");
+        let curl = d.join("bin/curl");
+        let count_file = d.join("count");
+        script(
+            &curl,
+            &format!(
+                r#"cat > /dev/null
+n=0
+[ -f '{c}' ] && n=$(cat '{c}')
+n=$((n + 1))
+echo "$n" > '{c}'
+printf '{{"error":{{"message":"prompt is too long"}}}}\n400'
+"#,
+                c = count_file.display()
+            ),
+        );
+        let calls = Cell::new(0);
+        let err = ask_claude_with_material(
+            true,
+            None,
+            &d,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &["MATERIAL".into()],
+                manuscript: true,
+            },
+            ApiConnectorOptions {
+                config: &default_claude_cfg(),
+                api_key: Some("sk-ant-ok"),
+                curl: &curl,
+                cancel: None,
+            },
+            local_ok(&calls),
+        )
+        .unwrap_err();
+        assert_eq!(calls.get(), 0);
+        assert!(err.contains("コンテキスト上限"), "{err}");
+        assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "2");
+    }
+
+    #[test]
+    fn adr0313_i10_cancel_flag_stops_api_and_cli_without_local_fallback() {
+        // API mode cancel (Codex)
+        {
+            let d = testdir::fresh("adr0313-i10-api");
+            let tmp = d.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let curl = d.join("bin/curl");
+            script(&curl, "cat > /dev/null\nsleep 30\n");
+            let cancel = std::sync::Arc::new(AtomicBool::new(false));
+            let cancel_bg = std::sync::Arc::clone(&cancel);
+            let t = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(120));
+                cancel_bg.store(true, Ordering::SeqCst);
+            });
+            let calls = Cell::new(0);
+            let t0 = Instant::now();
+            let err = ask_codex_with_material(
+                true,
+                None,
+                &tmp,
+                Duration::from_secs(30),
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                ApiConnectorOptions {
+                    config: &default_codex_cfg(),
+                    api_key: Some("sk-openai-ok"),
+                    curl: &curl,
+                    cancel: Some(&cancel),
+                },
+                local_ok(&calls),
+            )
+            .unwrap_err();
+            t.join().unwrap();
+            assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+            assert_eq!(calls.get(), 0);
+            assert!(err.contains("中止"), "{err}");
+            assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+        }
+
+        // CLI mode cancel (Claude)
+        {
+            let d = testdir::fresh("adr0313-i10-cli");
+            let tmp = d.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            let bin = d.join("bin/claude");
+            script(&bin, "cat > /dev/null\nsleep 30\n");
+            let cancel = std::sync::Arc::new(AtomicBool::new(false));
+            let cancel_bg = std::sync::Arc::clone(&cancel);
+            let t = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(120));
+                cancel_bg.store(true, Ordering::SeqCst);
+            });
+            let cli_cfg = ApiConnectorConfig {
+                mode: ConnectorMode::Cli,
+                model: String::new(),
+                endpoint: None,
+            };
+            let calls = Cell::new(0);
+            let t0 = Instant::now();
+            let err = ask_claude_with_material(
+                true,
+                Some(&bin),
+                &tmp,
+                Duration::from_secs(30),
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                ApiConnectorOptions {
+                    config: &cli_cfg,
+                    api_key: None,
+                    curl: Path::new(CURL_PATH),
+                    cancel: Some(&cancel),
+                },
+                local_ok(&calls),
+            )
+            .unwrap_err();
+            t.join().unwrap();
+            assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+            assert_eq!(calls.get(), 0);
+            assert!(err.contains("中止"), "{err}");
+            assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+        }
+    }
+
+    #[test]
+    fn adr0313_i13_notices_cover_api_and_cli_terms_and_sandbox_limits() {
+        let claude_api = notice_for(Connector::Claude, ConnectorMode::Api);
+        for needle in ["ANTHROPIC_API_KEY", "Anthropic", "頼み", "対象", "資料"] {
+            assert!(
+                claude_api.contains(needle),
+                "missing {needle:?} in: {claude_api}"
+            );
+        }
+        let claude_cli = notice_for(Connector::Claude, ConnectorMode::Cli);
+        for needle in [
+            "Anthropic",
+            "--tools \"\"",
+            "Free",
+            "Pro",
+            "Max",
+            "OAuth",
+            "禁止",
+            "商用契約",
+            "API キー",
+            "Enterprise",
+            "責任",
+        ] {
+            assert!(
+                claude_cli.contains(needle),
+                "missing {needle:?} in: {claude_cli}"
+            );
+        }
+        let codex_api = notice_for(Connector::Codex, ConnectorMode::Api);
+        for needle in [
+            "OPENAI_API_KEY",
+            "OpenAI",
+            "store: false",
+            "頼み",
+            "対象",
+            "資料",
+        ] {
+            assert!(
+                codex_api.contains(needle),
+                "missing {needle:?} in: {codex_api}"
+            );
+        }
+        let codex_cli = notice_for(Connector::Codex, ConnectorMode::Cli);
+        for needle in [
+            "OpenAI",
+            "Codex が読んだファイル",
+            "サンドボックス",
+            "コマンドの実行",
+            "読み取り",
+            "SIWC",
+            "API モード",
+            "スキーマ契約",
+        ] {
+            assert!(
+                codex_cli.contains(needle),
+                "missing {needle:?} in: {codex_cli}"
+            );
         }
     }
 }
