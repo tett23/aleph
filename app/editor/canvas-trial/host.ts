@@ -183,7 +183,8 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
 
   const typography = (): Typography => {
     const fontSize = galleyStyle ? galleyStyle.fontSize : (code ? ctx.config.codeFontSize : ctx.config.fontSize);
-    const family = getComputedStyle(root).getPropertyValue(code ? "--mono" : "--body").trim();
+    const prop = code ? (codeBlockFontReady ? "--mono" : "--code-block-fallback") : "--body";
+    const family = getComputedStyle(root).getPropertyValue(prop).trim();
     const lineHeight = galleyStyle ? galleyStyle.lineHeight : (code ? 1.65 : ctx.config.lineHeight);
     return { fontSize, lineStep: fontSize * lineHeight, family, chars: galleyStyle?.chars ?? width, halfwidth: code };
   };
@@ -875,7 +876,10 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     const className = lexical ?? "";
     const colorClass = semanticClass ? "t-" + semanticClass : doc.kind === "emet" || !semantic?.length ? className : "";
     const color = colorFor[colorClass] ? theme.getPropertyValue(colorFor[colorClass]).trim() : undefined;
-    if (className === "t-code-block") requestCodeBlockFont();
+    const usesMono = code || url || className === "t-code-block"
+      || ["t-cmd", "t-expr", "t-keyword", "t-string", "t-code"].includes(className)
+      || semanticClass === "cmd" || semanticClass === "expr";
+    if (usesMono) requestCodeBlockFont();
     const font = glyphFont({
       className,
       url,

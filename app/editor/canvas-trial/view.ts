@@ -1057,6 +1057,11 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
   });
   resize.observe(scroller);
   if (scrolled.embedded) resize.observe(scrolled.target);
+  if (typeof document.fonts?.addEventListener === "function") {
+    document.fonts.addEventListener("loadingdone", () => {
+      if (!signal.aborted) refreshStyledFont();
+    }, { signal });
+  }
   const appearance = new MutationObserver(schedulePaint);
   appearance.observe(document.documentElement, { attributes: true });
   appearance.observe(document.body, { attributes: true });
