@@ -652,13 +652,36 @@ fn parse_plan(first: &str, requested: &BTreeSet<String>) -> Result<Plan> {
 fn missing_plan(out: &Out) -> String {
     let details = out.stderr.trim();
     if details.is_empty() {
-        old_golem()
-    } else {
-        messages::with_cause(
-            "Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
-            details,
-        )
+        return old_golem();
     }
+    if let Ok(diagnostics) = serde_json::from_str::<Vec<serde_json::Value>>(details) {
+        if !diagnostics.is_empty() && diagnostics.iter().all(serde_json::Value::is_object) {
+            let mut codes = BTreeSet::new();
+            for item in &diagnostics {
+                if let Some(code) = item.get("code").and_then(serde_json::Value::as_str) {
+                    codes.insert(code);
+                }
+            }
+            let summary = if codes.is_empty() {
+                format!("終了コード {}、診断 {} 件", out.code, diagnostics.len())
+            } else {
+                let preview = codes.iter().copied().take(5).collect::<Vec<_>>().join(", ");
+                format!(
+                    "終了コード {}、診断 {} 件: {preview}",
+                    out.code,
+                    diagnostics.len()
+                )
+            };
+            return messages::with_cause(
+                "Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+                summary,
+            );
+        }
+    }
+    messages::with_cause(
+        "Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+        details,
+    )
 }
 
 pub(crate) fn build(
@@ -739,11 +762,13 @@ pub(crate) fn build(
         return Err("Golem のビルドの完了の知らせが、確かめた計画と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".into());
     }
 
+    let galley = guarded_args.iter().any(|arg| arg == "--galley");
     publish::outputs(
         project,
         &root,
         stage.path(),
         &plan.targets,
+        galley,
         &done.files,
         || {
             still_current(&root, &before, &plan)?;

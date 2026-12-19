@@ -981,3 +981,66 @@ fn adr0296_i4_spdx_licenses_and_document_free_cc0_pass() {
     assert!(f_pdf.approved());
     assert!(f_pdf.root.join(pdf_out).exists());
 }
+
+#[test]
+fn missing_plan_summarizes_json_diagnostics_instead_of_dumping_raw_json() {
+    let out = crate::process::Out {
+        code: 0,
+        stdout: String::new(),
+        stderr: json!([
+            { "code": "G07167", "severity": "warning", "message": "overfull 1" },
+            { "code": "G07167", "severity": "warning", "message": "overfull 2" },
+            { "code": "G08802", "severity": "warning", "message": "math overflow" }
+        ])
+        .to_string(),
+    };
+    let message = super::missing_plan(&out);
+    assert!(message.contains("診断 3 件"), "{message}");
+    assert!(message.contains("G07167, G08802"), "{message}");
+    assert!(!message.contains("overfull 1"), "{message}");
+}
+
+#[test]
+fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
+    let f = Fixture::new();
+    let galley_out = "build/galley/book.pdf";
+    f.set_golem(&f.plan(&[("pdf", "pdf-subset")], true), galley_out, "");
+    let args = vec![
+        "build".to_owned(),
+        "--galley".to_owned(),
+        "--profile".to_owned(),
+        "dev".to_owned(),
+    ];
+    build(&f.golem, &f.root, &args, &mut |_| {
+        Ok(f.report(
+            "pdf",
+            "embedded",
+            "none",
+            json!({ "status": "enabled", "license_kind": "OFL-1.1" }),
+            vec![],
+        ))
+    })
+    .unwrap();
+    assert!(f.approved());
+    assert!(f.root.join(galley_out).exists());
+
+    let f_plain = Fixture::new();
+    f_plain.set_golem(
+        &f_plain.plan(&[("pdf", "pdf-subset")], true),
+        galley_out,
+        "",
+    );
+    let err = f_plain
+        .build(Some("pdf"), |_| {
+            Ok(f_plain.report(
+                "pdf",
+                "embedded",
+                "none",
+                json!({ "status": "enabled", "license_kind": "OFL-1.1" }),
+                vec![],
+            ))
+        })
+        .unwrap_err();
+    assert!(err.contains(galley_out), "{err}");
+    assert!(!f_plain.root.join(galley_out).exists());
+}
