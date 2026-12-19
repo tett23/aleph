@@ -197,7 +197,7 @@ export function libraryToolbarConfig(
   }
   if (state.kind === "purpose") {
     return {
-      search: { visible: true, placeholder: "キーワードで検索", ariaLabel: "用途別ライブラリを検索" },
+      search: { visible: true, placeholder: "見本の本を検索", ariaLabel: "見本の本を検索" },
       scope: false,
       pluginKind: false,
       ktavSource: false,

@@ -235,19 +235,20 @@ export function renderPublicationPurposePanel(
   const cards = bundles
     .map((b) => {
       const selected = b.id === selectedBundleId;
+      const showBadge = b.purpose !== b.title;
       return `<article class="pub-bundle-card" data-pub-bundle="${esc(b.id)}" aria-selected="${selected}">
-        <header>
-          <span class="pub-purpose-badge">${esc(b.purpose)}</span>
-          <h4>${esc(b.title)}</h4>
-          <p>${esc(b.subtitle)}</p>
+        <header class="pub-card-head">
+          ${showBadge ? `<span class="pub-purpose-badge">${esc(b.purpose)}</span>` : ""}
+          <h4 class="pub-card-title">${esc(b.title)}</h4>
+          ${b.subtitle ? `<p class="pub-card-subtitle">${esc(b.subtitle)}</p>` : ""}
         </header>
-        <p>${esc(b.description)}</p>
+        <p class="pub-card-desc">${esc(b.description)}</p>
         ${b.disclaimer ? `<p class="pub-disclaimer">${esc(b.disclaimer)}</p>` : ""}
         <p class="pub-meta">版 ${esc(b.version)} ・ ライセンス: ${esc(b.license)}</p>
         <div class="pub-actions">
-          <button type="button" data-pub-action="open-sample" data-pub-id="${esc(b.id)}">見本を開く</button>
-          <button type="button" data-pub-action="try-trial" data-pub-id="${esc(b.id)}">組版と panini 校正を試す</button>
-          <button type="button" data-pub-action="ci-export" data-pub-id="${esc(b.id)}">CI に書き出す</button>
+          <button type="button" class="pub-btn-primary" data-pub-action="open-sample" data-pub-id="${esc(b.id)}" title="保存先を選んで見本プロジェクトを複製し、Aleph で開きます">見本を開く</button>
+          <button type="button" data-pub-action="try-trial" data-pub-id="${esc(b.id)}" title="一時ディレクトリで組版と panini 校正を実行し、下に結果を表示します">組版と panini 校正を試す</button>
+          <button type="button" data-pub-action="ci-export" data-pub-id="${esc(b.id)}" title="CI 用ワークフローの書き出し内容を下でプレビューします">CI に書き出す</button>
         </div>
       </article>`;
     })
@@ -299,7 +300,7 @@ export function renderPublicationPurposePanel(
     : "";
 
   return `<div class="pub-library-panel">
-    <nav class="pub-purposes" aria-label="用途別">${purposeButtons}</nav>
+    <nav class="pub-purposes" aria-label="見本の本の用途">${purposeButtons}</nav>
     <div class="pub-cards">${cards}</div>
     ${featuresHtml}
     ${recipesHtml}
