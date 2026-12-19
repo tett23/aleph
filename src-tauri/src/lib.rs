@@ -4438,6 +4438,27 @@ fn bundled_version(name: &str) -> String {
         .unwrap_or_default()
 }
 
+fn library_drag_event_payload(ev: &tauri::DragDropEvent) -> Option<serde_json::Value> {
+    match ev {
+        tauri::DragDropEvent::Enter { position, .. } => Some(serde_json::json!({
+            "state": "enter",
+            "position": position,
+        })),
+        tauri::DragDropEvent::Over { position } => Some(serde_json::json!({
+            "state": "over",
+            "position": position,
+        })),
+        tauri::DragDropEvent::Leave => Some(serde_json::json!({
+            "state": "leave",
+        })),
+        tauri::DragDropEvent::Drop { position, .. } => Some(serde_json::json!({
+            "state": "drop",
+            "position": position,
+        })),
+        _ => None,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run_app() {
     let builder = tauri::Builder::default()
@@ -4532,23 +4553,33 @@ pub fn run_app() {
         })
         .on_window_event(|win, ev| {
             // what the writer drops from Finder may be read while the app runs (docs/adr/0050)
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = ev
-            {
+            if let tauri::WindowEvent::DragDrop(drag_ev) = ev {
                 let app = win.app_handle();
-                let kept = app.state::<Kept>();
-                if let Ok(mut d) = kept.dropped.lock() {
-                    d.extend(paths.iter().cloned());
+                if let tauri::DragDropEvent::Drop { paths, position } = drag_ev {
+                    let kept = app.state::<Kept>();
+                    if let Ok(mut d) = kept.dropped.lock() {
+                        d.extend(paths.iter().cloned());
+                    }
+                    if matches!(win.label(), "main" | "library") {
+                        let recorded = kept.ktav_dropped.lock().map(|mut dropped| {
+                            dropped.insert(win.label().to_owned(), paths.clone());
+                        });
+                        if recorded.is_ok() {
+                            // Deliver this only after the paths for the receiving library are authorized.
+                            let _ = app.emit_to(
+                                tauri::EventTarget::webview(win.label()),
+                                "aleph:library-native-drop",
+                                serde_json::json!({ "paths": paths, "position": position }),
+                            );
+                        }
+                    }
                 }
                 if matches!(win.label(), "main" | "library") {
-                    let recorded = kept.ktav_dropped.lock().map(|mut dropped| {
-                        dropped.insert(win.label().to_owned(), paths.clone());
-                    });
-                    if recorded.is_ok() {
-                        // Deliver this only after the paths for the receiving library are authorized.
+                    if let Some(payload) = library_drag_event_payload(drag_ev) {
                         let _ = app.emit_to(
                             tauri::EventTarget::webview(win.label()),
-                            "aleph:library-native-drop",
-                            serde_json::json!({ "paths": paths, "position": position }),
+                            "aleph:library-native-drag",
+                            payload,
                         );
                     }
                 }
@@ -4822,5 +4853,35 @@ mod adr0299_tests {
             tauri::async_runtime::block_on(blocking(move || Ok(std::thread::current().id())))
                 .unwrap();
         assert_ne!(caller, worker);
+    }
+
+    #[test]
+    fn adr0318_i7_library_drag_event_payload_maps_enter_over_leave_drop() {
+        let pos = tauri::PhysicalPosition::new(120.5, 240.0);
+        let enter = library_drag_event_payload(&tauri::DragDropEvent::Enter {
+            paths: vec![std::path::PathBuf::from("/tmp/Font.ttf")],
+            position: pos,
+        })
+        .expect("enter payload");
+        assert_eq!(enter["state"], "enter");
+        assert_eq!(enter["position"]["x"], 120.5);
+        assert_eq!(enter["position"]["y"], 240.0);
+
+        let over = library_drag_event_payload(&tauri::DragDropEvent::Over { position: pos })
+            .expect("over payload");
+        assert_eq!(over["state"], "over");
+        assert_eq!(over["position"]["x"], 120.5);
+
+        let leave =
+            library_drag_event_payload(&tauri::DragDropEvent::Leave).expect("leave payload");
+        assert_eq!(leave["state"], "leave");
+
+        let drop = library_drag_event_payload(&tauri::DragDropEvent::Drop {
+            paths: vec![std::path::PathBuf::from("/tmp/Font.ttf")],
+            position: pos,
+        })
+        .expect("drop payload");
+        assert_eq!(drop["state"], "drop");
+        assert_eq!(drop["position"]["x"], 120.5);
     }
 }

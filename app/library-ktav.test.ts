@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
-  addSearchedFont, bindSampleInput, canAddSearchedFont, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, emptyCatalogMarkup, familyStyles, fontInfoSectionMarkup, formatCacheSize, formatKtavCatalogStatus, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
+  addSearchedFont, bindSampleInput, canAddSearchedFont, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, emptyCatalogMarkup, familyStyles, fontInfoSectionMarkup, formatCacheSize, formatKtavCatalogStatus, ktavDetailHeaderMetadata, ktavDetailPathsMarkup, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
   acquiredAfter, ktavLicenseText, ktavSearch, opensSpecimen, selectionStep, type KtavFontEntry,
 } from "./library-ktav.ts";
 
@@ -462,4 +462,25 @@ test("ADR 0317 A5: formatKtavCatalogStatus formats default and custom paths with
     }),
     "/Volumes/Fonts/&lt;catalog&gt;（明示設定）<br>current.zip なし",
   );
+});
+
+test("ADR 0318 I6: ktavDetailHeaderMetadata and ktavDetailPathsMarkup format concise metadata and folded path details", () => {
+  const font: KtavFontEntry = {
+    id: "catalog:noto",
+    family: "Noto Serif",
+    style: "Regular",
+    version: "2.001",
+    origin: "catalog",
+    source: "https://example.org/noto",
+    license_kind: "OFL-1.1",
+  };
+  const meta = ktavDetailHeaderMetadata(font);
+  assert.equal(meta, "Regular · 2.001 · カタログ · OFL-1.1");
+  const pathsHtml = ktavDetailPathsMarkup(font, { specimenPath: "/lib/.ktav/specimens/noto.ttf", installedPath: "/lib/fonts/Noto.ttf" });
+  assert.match(pathsHtml, /<details class="ktav-detail-paths">/);
+  assert.doesNotMatch(pathsHtml, /<details[^>]*open/);
+  assert.match(pathsHtml, /詳細・パス/);
+  assert.match(pathsHtml, /catalog:noto/);
+  assert.match(pathsHtml, /\/lib\/\.ktav\/specimens\/noto\.ttf/);
+  assert.match(pathsHtml, /\/lib\/fonts\/Noto\.ttf/);
 });

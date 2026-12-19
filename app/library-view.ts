@@ -15,7 +15,9 @@ import "./font-specimen-canvas.css";
 import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLanguage, type SpecimenSample } from "./font-specimens.ts";
 import { libSubdir, freeName, imagePreviewMime } from "./library.ts";
 import {
-  initialLibraryViewState, latestOnly, libraryEntryKey, libraryImportFeedback, matchesLibraryEntry, sampleFor, withSample, withScope,
+  canAcceptLibraryDrop, initialLibraryViewState, latestOnly, libraryDropOverlayInfo, libraryEntryKey,
+  libraryImportFeedback, libraryMissingSharedGuidance, libraryToolbarConfig, matchesLibraryEntry,
+  requiresSharedLibrary, sampleFor, withSample, withScope,
   type LibraryCatalog, type LibraryEntry, type LibraryViewState,
 } from "./library-view-model.ts";
 import type { PluginApprovalDecision } from "./plugins/approval-dialog.ts";
@@ -23,6 +25,7 @@ import type { LoadResult } from "./plugins/host.ts";
 import { basename } from "./path.ts";
 import { filterLibraryTemplates, templateCreationForm, templateRegistrationForm } from "./library-templates.ts";
 import {
+  PURPOSES,
   filterBundlesByPurpose,
   parsePubDiagFile,
   renderPublicationPurposePanel,
@@ -34,8 +37,9 @@ import {
   type SampleOpenResult,
   type TrialResult,
 } from "./publication-library.ts";
-import { createSpecimenCacheControl, isKtavFontDrop, ktavSearch, mountKtavCatalog } from "./library-ktav.ts";
+import { createSpecimenCacheControl, isKtavFontDrop, ktavSearch, ktavSearchSources, mountKtavCatalog, type KtavSource } from "./library-ktav.ts";
 import { mountKtavCompose, type ComposeOutcome, type Recipe } from "./library-ktav-compose.ts";
+import { dismissOnOutside } from "./ui/dismiss.ts";
 import { mountSelectMenus, selectMenuHtml, setSelectOptions, type SelectTriggerElement } from "./ui/select-menu.ts";
 import { notify } from "./ui/notices.ts";
 import { showContextMenu } from "./ui/context-menu.ts";
@@ -81,6 +85,12 @@ const displayPath = (path: string | null, fallback: string) => path ? basename(p
 const origin = (item: LibraryEntry, catalog: LibraryCatalog) => item.project ?? item.workspace ?? catalog.shared ?? "";
 const owner = (item: LibraryEntry) => item.kind === "aleph" ? "Aleph 本体" : item.shared ? "共有ライブラリ"
   : item.project && item.workspace ? `${basename(item.workspace)} / ${basename(item.project)}` : displayPath(item.workspace, "ワークスペース");
+let nextManagePopoverId = 0;
+
+const libraryContainsPoint = (zone: HTMLElement, position: { x: number; y: number }): boolean => {
+  if (zone.hidden || zone.getClientRects().length === 0) return false;
+  return dropZoneContains(zone, dropClientPoint(position));
+};
 
 export function mountLibraryView(
   root: HTMLElement,
@@ -103,7 +113,19 @@ export function mountLibraryView(
   const cleanup: (() => void)[] = [];
   let watcher: ReturnType<typeof setTimeout> | undefined;
   let shown: LibraryEntry[] = [];
-  let ktavPane: { mode: LibraryViewState["fontMode"]; shared: string | null; destroy: () => void; refresh?: () => void } | null = null;
+  let ktavPane: {
+    mode: LibraryViewState["fontMode"];
+    shared: string | null;
+    destroy: () => void;
+    refresh?: () => void;
+    setQuery?: (query: string, search?: boolean) => void;
+    setSource?: (source: KtavSource) => void;
+    updateCatalog?: () => void;
+  } | null = null;
+  let ktavQuery = "";
+  let ktavSource: KtavSource = "catalog";
+  let ktavSearchTimer: ReturnType<typeof setTimeout> | undefined;
+  let fontGroupExpanded = true;
   let pubCatalog: BundleSummary[] = [];
   let pubRecipes: EmetRecipeSummary[] = [];
   let pubPurpose: PurposeName | "all" = "all";
@@ -111,47 +133,42 @@ export function mountLibraryView(
   let pubCiPlan: CiExportPlan | null = null;
   let pubCiError: string | null = null;
   let pubSampleDir: string | null = null;
+  let stopManageDismiss: (() => void) | null = null;
+  let stopPluginMenuDismiss: (() => void) | null = null;
+  let pluginMenuEl: HTMLElement | null = null;
+  const managePopoverId = `library-manage-${++nextManagePopoverId}`;
   root.classList.add("resource-library");
-  root.innerHTML = `<header class="resource-library-head">
-      <div><h2>ライブラリ</h2><div class="resource-library-actions">
-        ${options.onDetach ? '<button type="button" data-act="detach">別ウィンドウで開く</button>' : ""}
-        ${options.onAttach ? '<button type="button" data-act="attach">タブに戻す</button>' : ""}
-      </div></div>
-      <div class="resource-library-folder" aria-label="共有ライブラリ">
-        <span data-library-location></span>
-        <div class="resource-library-actions">
-          <button type="button" data-act="pick-library">フォルダを選ぶ…</button>
-          <button type="button" data-act="make-library">フォルダを作る…</button>
+  root.innerHTML = `<div class="resource-library-shell">
+    <aside class="resource-library-sidebar" aria-label="ライブラリナビゲーション">
+      <nav class="resource-library-tree" role="tree" aria-label="カテゴリ">
+        <div class="resource-library-tree-group" data-font-group>
+          <button type="button" class="resource-library-tree-parent" data-act="toggle-font-group" aria-expanded="true">
+            <span class="resource-library-tree-caret" aria-hidden="true">▾</span><span>フォント</span>
+          </button>
+          <div class="resource-library-tree-children" role="group" data-font-children>
+            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="assets">共有アセット</button>
+            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="catalog">検索</button>
+            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="local">取り込み</button>
+            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="compose">合成フォント</button>
+          </div>
         </div>
-      </div>
-      <div class="resource-library-cache" data-ktav-cache hidden>
-        <span role="status" data-ktav-cache-size></span>
-        <button type="button" data-act="clear-specimen-cache">キャッシュを削除</button>
-      </div>
-      <div class="resource-library-filters">
-        ${selectMenuHtml({ attrs: "data-library-scope", ariaLabel: "検索範囲" })}
-        <input type="search" data-library-query aria-label="アセットを検索" placeholder="名前・パス・プロジェクトで検索">
-        <button type="button" data-act="refresh">更新</button>
-      </div>
-      <div class="resource-library-kinds" aria-label="アセットの種類">
-        <button type="button" data-kind="emet">Emet</button>
-        <button type="button" data-kind="plugin">プラグイン</button>
-        <button type="button" data-kind="font">フォント</button>
-        <button type="button" data-kind="image">画像</button>
-        <button type="button" data-kind="template">プロジェクトテンプレート</button>
-        <button type="button" data-kind="purpose">用途別</button>
-      </div>
-      <nav class="ktav-font-nav" aria-label="フォント管理" data-ktav-nav hidden>
-        <button type="button" data-font-mode="assets">共有アセット</button>
-        <button type="button" data-font-mode="catalog">検索</button>
-        <button type="button" data-font-mode="local">取り込み</button>
-        <button type="button" data-font-mode="compose">合成フォント</button>
+        <button type="button" class="resource-library-tree-item" data-kind="emet">Emet</button>
+        <button type="button" class="resource-library-tree-item" data-kind="plugin">プラグイン</button>
+        <button type="button" class="resource-library-tree-item" data-kind="image">画像</button>
+        <button type="button" class="resource-library-tree-item" data-kind="template">プロジェクトテンプレート</button>
+        <button type="button" class="resource-library-tree-item" data-kind="purpose">用途別</button>
       </nav>
-    </header>
-    <div class="resource-library-layout">
-      <section class="resource-library-catalog" aria-label="一覧">
-        <div class="resource-library-toolbar"><span data-library-count></span>
-          <div data-library-plugin-tools>${selectMenuHtml({
+      <div class="resource-library-sidebar-foot">
+        <button type="button" class="resource-library-manage-btn" data-act="toggle-manage"
+          aria-expanded="false" aria-controls="${managePopoverId}" aria-haspopup="dialog">管理 ▾</button>
+      </div>
+    </aside>
+    <div class="resource-library-main">
+      <form class="resource-library-toolbar" data-library-toolbar role="toolbar" aria-label="検索と操作">
+        <div class="resource-library-toolbar-filters">
+          <input type="search" data-library-query aria-label="アセットを検索" placeholder="名前・パス・プロジェクトで検索">
+          ${selectMenuHtml({ attrs: "data-library-scope", ariaLabel: "検索範囲" })}
+          ${selectMenuHtml({
             attrs: "data-library-plugin-kind",
             ariaLabel: "プラグインの種類",
             options: [
@@ -159,53 +176,253 @@ export function mountLibraryView(
               { value: "aleph", label: "Aleph プラグイン" },
               { value: "golem", label: "Golem 用" },
             ],
-          })} <button type="button" data-act="install-plugin">Aleph プラグインを追加…</button>
-            <button type="button" data-act="add-golem-wasm">Golem 用 Wasm を追加…</button></div>
+          })}
+          ${selectMenuHtml({
+            attrs: "data-ktav-source",
+            ariaLabel: "検索対象",
+            value: "catalog",
+            options: ktavSearchSources.map(([value, label]) => ({ value, label, selected: value === "catalog" })),
+          })}
+          ${selectMenuHtml({
+            attrs: "data-library-purpose",
+            ariaLabel: "用途",
+            value: "all",
+            options: [{ value: "all", label: "すべて" }, ...PURPOSES.map(purpose => ({ value: purpose, label: purpose }))],
+          })}
+          <button type="button" data-act="refresh">更新</button>
         </div>
-        <div data-library-rows></div>
-      </section>
-      <section data-library-detail class="resource-library-detail" aria-label="詳細"></section>
-    </div>
-    <section class="ktav-font-pane" data-ktav-pane hidden></section>
-    <footer class="resource-library-foot">
-      <div class="resource-library-drop" data-library-drop>
-        <span data-library-drop-instructions>共有ライブラリに登録するアセットをドロップ</span>
-        <button type="button" data-act="pick-font-imports" hidden>フォントや ZIP を選ぶ…</button>
+        <div class="resource-library-toolbar-actions">
+          <button type="button" class="ktav-primary" data-ktav-update hidden>カタログを取得</button>
+          <button type="button" class="ktav-primary" data-act="pick-font-imports" hidden>フォントや ZIP を選ぶ…</button>
+          <button type="button" class="ktav-primary" data-act="plugin-menu" aria-haspopup="menu" aria-expanded="false" hidden>プラグインを追加… ▾</button>
+          <button type="button" class="ktav-primary" data-act="open-template-workspace" hidden>テンプレートワークスペースを開く</button>
+        </div>
+      </form>
+      <div class="resource-library-body">
+        <div class="resource-library-empty" data-library-empty hidden>
+          <div class="resource-library-empty-card">
+            <h3>共有ライブラリが設定されていません。</h3>
+            <p>フォント、テンプレート、共通アセットを共有するには、共有ライブラリのフォルダを選ぶか新しく作ってください。</p>
+            <div class="resource-library-actions">
+              <button type="button" data-act="pick-library">フォルダを選ぶ…</button>
+              <button type="button" data-act="make-library">フォルダを作る…</button>
+            </div>
+          </div>
+        </div>
+        <div class="resource-library-layout" data-library-split>
+          <section class="resource-library-catalog" aria-label="一覧">
+            <div class="resource-library-list-meta"><span data-library-count></span></div>
+            <div data-library-rows></div>
+          </section>
+          <section data-library-detail class="resource-library-detail" aria-label="詳細"></section>
+        </div>
+        <section class="ktav-font-pane" data-ktav-pane hidden></section>
       </div>
       <p data-library-note role="status" aria-live="polite" hidden></p>
-    </footer>`;
+    </div>
+  </div>
+  <div class="resource-library-manage-popover" id="${managePopoverId}" data-library-manage-popover role="dialog" aria-label="ライブラリの管理" hidden>
+    <section class="resource-library-manage-section">
+      <h4>共有ライブラリ</h4>
+      <span class="resource-library-manage-path" data-library-location></span>
+      <div class="resource-library-actions">
+        <button type="button" data-act="pick-library">フォルダを選ぶ…</button>
+        <button type="button" data-act="make-library">フォルダを作る…</button>
+      </div>
+    </section>
+    <section class="resource-library-manage-section" data-ktav-cache>
+      <h4>見本のキャッシュ</h4>
+      <span role="status" data-ktav-cache-size></span>
+      <div class="resource-library-actions">
+        <button type="button" data-act="clear-specimen-cache">キャッシュを削除</button>
+      </div>
+    </section>
+    ${options.onDetach || options.onAttach ? `<section class="resource-library-manage-section">
+      <h4>ウィンドウ</h4>
+      <div class="resource-library-actions">
+        ${options.onDetach ? '<button type="button" data-act="detach">別ウィンドウで開く</button>' : ""}
+        ${options.onAttach ? '<button type="button" data-act="attach">タブに戻す</button>' : ""}
+      </div>
+    </section>` : ""}
+  </div>
+  <div class="resource-library-drop-overlay" data-library-drop-overlay hidden>
+    <div class="resource-library-drop-card">
+      <strong data-library-drop-destination></strong>
+      <p data-library-drop-extensions></p>
+    </div>
+  </div>`;
   mountSelectMenus(root);
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const toolbar = q<HTMLFormElement>("[data-library-toolbar]");
   const scope = q<SelectTriggerElement>("[data-library-scope]");
   const query = q<HTMLInputElement>("[data-library-query]");
   const pluginKind = q<SelectTriggerElement>("[data-library-plugin-kind]");
+  const ktavSourceSelect = q<SelectTriggerElement>("[data-ktav-source]");
+  const purposeSelect = q<SelectTriggerElement>("[data-library-purpose]");
+  const refreshBtn = q<HTMLButtonElement>("[data-act=refresh]");
+  const ktavUpdateBtn = q<HTMLButtonElement>("[data-ktav-update]");
+  const pickFontImportsBtn = q<HTMLButtonElement>("[data-act=pick-font-imports]");
+  const pluginMenuBtn = q<HTMLButtonElement>("[data-act=plugin-menu]");
+  const openTemplateWsBtn = q<HTMLButtonElement>("[data-act=open-template-workspace]");
+  const splitEl = q<HTMLElement>("[data-library-split]");
+  const emptyEl = q<HTMLElement>("[data-library-empty]");
   const detail = q<HTMLElement>("[data-library-detail]");
   const ktavRoot = q<HTMLElement>("[data-ktav-pane]");
+  const manageBtn = q<HTMLButtonElement>("[data-act=toggle-manage]");
+  const managePopover = q<HTMLElement>("[data-library-manage-popover]");
+  const dropOverlay = q<HTMLElement>("[data-library-drop-overlay]");
   const searchKtav = ktavSearch(invoke);
-  const cacheBox = q<HTMLElement>("[data-ktav-cache]");
   const specimenCache = createSpecimenCacheControl({
     size: () => invoke<number>("library_ktav_specimen_cache_size"),
     clear: () => writeKtav(() => invoke<number>("library_ktav_clear_specimen_cache")),
   }, {
     text: value => { q("[data-ktav-cache-size]").textContent = value; },
-    busy: value => { q<HTMLButtonElement>("[data-act=clear-specimen-cache]").disabled = value; },
+    busy: value => { q<HTMLButtonElement>("[data-act=clear-specimen-cache]").disabled = value || !catalog.shared; },
   });
 
   function publish() { options.onChange?.(); }
 
-  function message(text: string) {
+  let noteLevel: "info" | "error" = "info";
+  function message(text: string, level: "info" | "error" = "info") {
     note = text;
+    noteLevel = level;
     const status = q("[data-library-note]");
     status.textContent = text;
+    status.dataset.level = text ? level : "";
     status.hidden = !text;
   }
 
   function setBusy(value: boolean) {
     if (busy === value) return;
     busy = value;
-    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach], [data-act=pick-library], [data-act=make-library], [data-act=add-golem-wasm], [data-act=pick-font-imports]").forEach(el => {el.disabled = value;});
+    root.querySelectorAll<HTMLButtonElement>("[data-act=detach], [data-act=attach], [data-act=pick-library], [data-act=make-library], [data-act=pick-font-imports], [data-act=plugin-menu], [data-act=open-template-workspace]").forEach(el => {el.disabled = value;});
+    q<HTMLButtonElement>("[data-act=clear-specimen-cache]").disabled = value || !catalog.shared;
     options.onBusy?.(value);
   }
+
+  const placeFloating = (anchor: HTMLElement, panel: HTMLElement, preferAbove: boolean) => {
+    const view = doc.defaultView;
+    const vw = view?.innerWidth || 900;
+    const vh = view?.innerHeight || 600;
+    const pad = 8;
+    const box = anchor.getBoundingClientRect();
+    panel.style.maxWidth = `${Math.max(160, vw - pad * 2)}px`;
+    panel.style.maxHeight = `${Math.max(120, vh - pad * 2)}px`;
+    const pw = panel.offsetWidth || 260;
+    const ph = panel.offsetHeight || 220;
+    let left = box.left;
+    let top = preferAbove ? box.top - ph - 6 : box.bottom + 6;
+    if (preferAbove && top < pad) top = Math.min(vh - ph - pad, box.bottom + 6);
+    if (!preferAbove && top + ph > vh - pad) top = Math.max(pad, box.top - ph - 6);
+    if (left + pw > vw - pad) left = Math.max(pad, vw - pw - pad);
+    if (left < pad) left = pad;
+    top = Math.max(pad, Math.min(vh - ph - pad, top));
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+  };
+
+  const onResizeManage = () => {
+    if (!managePopover.hidden) placeFloating(manageBtn, managePopover, true);
+  };
+
+  function closeManagePopover(restoreFocus = false) {
+    stopManageDismiss?.();
+    stopManageDismiss = null;
+    doc.defaultView?.removeEventListener("resize", onResizeManage);
+    managePopover.hidden = true;
+    manageBtn.setAttribute("aria-expanded", "false");
+    if (restoreFocus && manageBtn.isConnected) manageBtn.focus({ preventScroll: true });
+  }
+
+  function openManagePopover() {
+    closePluginMenu(false);
+    managePopover.hidden = false;
+    manageBtn.setAttribute("aria-expanded", "true");
+    const clearCacheBtn = q<HTMLButtonElement>("[data-act=clear-specimen-cache]");
+    clearCacheBtn.disabled = busy || !catalog.shared;
+    if (catalog.shared) {
+      void specimenCache.refresh();
+    } else {
+      q("[data-ktav-cache-size]").textContent = "共有ライブラリを設定すると利用できます";
+    }
+    placeFloating(manageBtn, managePopover, true);
+    doc.defaultView?.addEventListener("resize", onResizeManage);
+    stopManageDismiss = dismissOnOutside({
+      inside: managePopover,
+      anchor: manageBtn,
+      onDismiss: () => closeManagePopover(false),
+      onEscape: () => closeManagePopover(true),
+    });
+  }
+
+  function closePluginMenu(restoreFocus = false) {
+    stopPluginMenuDismiss?.();
+    stopPluginMenuDismiss = null;
+    pluginMenuEl?.remove();
+    pluginMenuEl = null;
+    pluginMenuBtn.setAttribute("aria-expanded", "false");
+    if (restoreFocus && pluginMenuBtn.isConnected) pluginMenuBtn.focus({ preventScroll: true });
+  }
+
+  function openPluginMenu() {
+    if (pluginMenuEl) { closePluginMenu(false); return; }
+    closeManagePopover(false);
+    const menuEl = doc.createElement("div");
+    menuEl.className = "menu resource-library-plugin-menu";
+    menuEl.setAttribute("role", "menu");
+    menuEl.setAttribute("aria-label", "プラグインを追加");
+    menuEl.innerHTML = `<button type="button" role="menuitem" data-act="install-plugin">Aleph プラグインを追加…</button>
+      <button type="button" role="menuitem" data-act="add-golem-wasm">Golem 用 Wasm を追加…</button>`;
+    const items = [...menuEl.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    menuEl.addEventListener("keydown", event => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const idx = items.indexOf(doc.activeElement as HTMLButtonElement);
+      const dir = event.key === "ArrowDown" ? 1 : -1;
+      items[(idx + dir + items.length) % items.length]?.focus();
+    });
+    menuEl.addEventListener("click", event => {
+      event.stopPropagation();
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-act]");
+      if (!btn) return;
+      const action = btn.dataset.act;
+      closePluginMenu(false);
+      if (action === "install-plugin") void runInstallPlugin();
+      else if (action === "add-golem-wasm") void runAddGolemWasm();
+    });
+    root.append(menuEl);
+    pluginMenuEl = menuEl;
+    pluginMenuBtn.setAttribute("aria-expanded", "true");
+    placeFloating(pluginMenuBtn, menuEl, false);
+    items[0]?.focus({ preventScroll: true });
+    stopPluginMenuDismiss = dismissOnOutside({
+      inside: menuEl,
+      anchor: pluginMenuBtn,
+      onDismiss: () => closePluginMenu(false),
+      onEscape: () => closePluginMenu(true),
+    });
+  }
+
+  function setDragOverlay(visible: boolean) {
+    const show = visible && canAcceptLibraryDrop(state.kind);
+    if (show) {
+      const info = libraryDropOverlayInfo(state.kind);
+      q("[data-library-drop-destination]").textContent = `${info.destination}へドロップ`;
+      q("[data-library-drop-extensions]").textContent = `受け入れ可能：${info.extensions}`;
+    }
+    dropOverlay.hidden = !show;
+  }
+
+  const isKtavSearchMode = () => state.kind === "font" && (state.fontMode === "catalog" || state.fontMode === "local");
+  const scheduleKtavQuery = () => {
+    ktavQuery = query.value;
+    if (ktavSearchTimer !== undefined) clearTimeout(ktavSearchTimer);
+    ktavSearchTimer = setTimeout(() => {
+      ktavSearchTimer = undefined;
+      if (mounted && isKtavSearchMode()) ktavPane?.setQuery?.(ktavQuery);
+    }, 200);
+  };
 
   function controls() {
     const scopeOptions = [
@@ -216,18 +433,53 @@ export function mountLibraryView(
     ];
     const nextScope = scopeOptions.some(o => o.value === state.scope) ? state.scope : "all";
     setSelectOptions(scope, scopeOptions, nextScope);
-    query.value = state.query;
-    pluginKind.value = state.pluginKind;
-    root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.kind === state.kind));
+    const mode = state.kind === "font" ? state.fontMode ?? "assets" : "assets";
+    const showEmptyState = !loading && !catalog.shared && requiresSharedLibrary(state);
+    const cfg = libraryToolbarConfig(state, {
+      hasShared: Boolean(catalog.shared),
+      hasTemplateWorkspace: Boolean(options.onOpenTemplateWorkspace),
+      ktavSource,
     });
-    q("[data-library-plugin-tools]").hidden = state.kind !== "plugin";
-    scope.hidden = state.kind === "template" || state.kind === "font" || state.kind === "purpose";
-    query.placeholder = state.kind === "font" ? "名前・パスで検索" : "名前・パス・プロジェクトで検索";
+    const showToolbar = !showEmptyState && (
+      cfg.search.visible || cfg.scope || cfg.pluginKind || cfg.ktavSource || cfg.purpose || cfg.refresh || cfg.primaryAction !== "none"
+    );
+    toolbar.hidden = !showToolbar;
+    query.hidden = !cfg.search.visible;
+    query.placeholder = cfg.search.placeholder;
+    query.setAttribute("aria-label", cfg.search.ariaLabel || "検索");
+    query.value = isKtavSearchMode() ? ktavQuery : state.query;
+    scope.hidden = !cfg.scope;
+    pluginKind.value = state.pluginKind;
+    pluginKind.hidden = !cfg.pluginKind;
+    ktavSourceSelect.value = ktavSource;
+    ktavSourceSelect.hidden = !cfg.ktavSource;
+    purposeSelect.value = pubPurpose;
+    purposeSelect.hidden = !cfg.purpose;
+    refreshBtn.hidden = !cfg.refresh;
+    ktavUpdateBtn.hidden = cfg.primaryAction !== "ktav-update" || showEmptyState;
+    pickFontImportsBtn.hidden = cfg.primaryAction !== "pick-font-imports" || showEmptyState;
+    pluginMenuBtn.hidden = cfg.primaryAction !== "plugin-menu";
+    if (pluginMenuBtn.hidden) closePluginMenu(false);
+    openTemplateWsBtn.hidden = cfg.primaryAction !== "open-template-workspace" || showEmptyState;
+
+    const groupBtn = q<HTMLButtonElement>("[data-act=toggle-font-group]");
+    const childrenBox = q<HTMLElement>("[data-font-children]");
+    groupBtn.setAttribute("aria-expanded", String(fontGroupExpanded));
+    q(".resource-library-tree-caret").textContent = fontGroupExpanded ? "▾" : "▸";
+    childrenBox.hidden = !fontGroupExpanded;
+
+    root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach(button => {
+      const active = button.dataset.fontMode
+        ? state.kind === "font" && mode === button.dataset.fontMode
+        : state.kind === button.dataset.kind;
+      button.setAttribute("aria-pressed", String(active));
+    });
     const location = q("[data-library-location]");
     location.textContent = catalog.shared || "共有ライブラリは未設定";
     location.title = catalog.shared ?? "";
-    showKtavPane();
+    q<HTMLButtonElement>("[data-act=clear-specimen-cache]").disabled = busy || !catalog.shared;
+    if (!canAcceptLibraryDrop(state.kind)) setDragOverlay(false);
+    showKtavPane(showEmptyState);
   }
 
   async function writeKtav<T>(write: () => Promise<T>): Promise<T> {
@@ -237,32 +489,26 @@ export function mountLibraryView(
     finally { setBusy(false); }
   }
 
-  function showKtavPane() {
+  function showKtavPane(showEmptyState = false) {
     const font = state.kind === "font";
     const mode = font ? state.fontMode ?? "assets" : "assets";
-    q("[data-ktav-nav]").hidden = !font;
-    q(".resource-library-filters").hidden = mode !== "assets";
-    q(".resource-library-layout").hidden = mode !== "assets";
+    emptyEl.hidden = !showEmptyState;
+    if (showEmptyState) {
+      splitEl.hidden = true;
+      ktavRoot.hidden = true;
+      ktavPane?.destroy();
+      ktavPane = null;
+      return;
+    }
+    splitEl.hidden = mode !== "assets";
     ktavRoot.hidden = mode === "assets";
-    const drop = q("[data-library-drop]");
-    drop.hidden = state.kind === "template" || state.kind === "purpose";
-    q("[data-library-drop-instructions]").textContent = font ? "取り込むフォントや ZIP をドロップ"
-      : "共有ライブラリに登録するアセットをドロップ";
-    q("[data-act=pick-font-imports]").hidden = !font;
-    // ADR 0171: the specimen cache of the current shared library, in the 共有アセット header.
-    const showCache = font && mode === "assets" && Boolean(catalog.shared);
-    cacheBox.hidden = !showCache;
-    if (showCache) void specimenCache.refresh();
-    root.querySelectorAll<HTMLButtonElement>("[data-font-mode]").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.fontMode === mode));
-    });
     if (ktavPane?.mode === mode && ktavPane.shared === catalog.shared) return;
     ktavPane?.destroy();
     ktavPane = null;
     if (mode === "assets") return;
     const shared = catalog.shared;
     if (!shared) {
-      ktavRoot.innerHTML = '<p class="ktav-setup">ヘッダーから共有ライブラリのフォルダを選んでください。</p>';
+      ktavRoot.innerHTML = `<p class="ktav-setup">${esc(libraryMissingSharedGuidance())}</p>`;
       ktavPane = {mode, shared, destroy: () => ktavRoot.replaceChildren()};
       return;
     }
@@ -311,6 +557,11 @@ export function mountLibraryView(
       reveal: path => void act(() => api.revealPath(path)),
       fontMemo: id => api.libraryKtavFontMemo(id),
       saveFontMemo: (id, memo) => api.libraryKtavSaveFontMemo(id, memo),
+      toolbar: {
+        query: ktavQuery,
+        source: ktavSource,
+        onBusyChange: isBusy => { ktavUpdateBtn.disabled = isBusy; },
+      },
     });
     ktavPane = {mode, shared, ...view};
   }
@@ -344,16 +595,15 @@ export function mountLibraryView(
     q("[data-library-count]").textContent = loading ? "読んでいます…" : templates.length + " 件";
     q("[data-library-rows]").innerHTML = inventoryErrors() + (templates.length ? templates.map(template =>
       `<button type="button" class="resource-library-row" data-template-path="${esc(template.path)}"
-        aria-pressed="${template.path === state.selected}"><strong>${esc(template.name)}</strong><span>共有ライブラリ</span></button>`).join("")
+        aria-pressed="${template.path === state.selected}"><span><strong>${esc(template.name)}</strong></span><span>共有ライブラリ</span><small></small></button>`).join("")
       : loading ? "" : "<p>一致するテンプレートはありません。</p>");
-    const open = catalog.shared && options.onOpenTemplateWorkspace
-      ? '<div class="resource-library-actions"><button type="button" data-act="open-template-workspace">テンプレートワークスペースを開く</button></div>' : "";
-    detail.innerHTML = open + templateCreationForm(selected, catalog.workspaces)
+    detail.innerHTML = templateCreationForm(selected, catalog.workspaces)
       + templateRegistrationForm(catalog.projects, catalog.shared);
     mountSelectMenus(detail);
   }
 
   function renderPurposePanel() {
+    purposeSelect.value = pubPurpose;
     const filtered = filterBundlesByPurpose(pubCatalog, pubPurpose, state.query);
     const selected = filtered.some(b => b.id === state.selected) ? state.selected : (filtered[0]?.id ?? null);
     state.selected = selected;
@@ -368,6 +618,8 @@ export function mountLibraryView(
   }
 
   function drawPurposeRows() {
+    shown = [];
+    drawDetail(undefined);
     q("[data-library-count]").textContent = "6 用途 / 11 冊";
     const rowsEl = q("[data-library-rows]");
     rowsEl.innerHTML = "<p>用途別の見本を右の詳細欄から選んでください。</p>";
@@ -462,16 +714,27 @@ export function mountLibraryView(
     if (imageUrl) { URL.revokeObjectURL(imageUrl); imageUrl = null; }
     if (!item) { detail.innerHTML = "<p>項目を選択してください。</p>"; return; }
     const epoch = detailRequests.latest();
-    const base = `<header><h3>${esc(item.name)}</h3><p>${esc(owner(item))}</p><code>${esc(item.relative)}</code></header>`;
+    const statusText = assetStatus(item);
+    const metaText = [owner(item), statusText || null, item.relative].filter(Boolean).join(" · ");
+    const pathList = `<dl class="resource-library-path-list">
+      <dt>相対パス</dt><dd><code>${esc(item.relative)}</code></dd>
+      <dt>絶対パス</dt><dd><code>${esc(item.path)}</code></dd>
+    </dl>`;
     if (item.kind === "aleph") {
       const host = pluginStatuses.find(status => status.name === item.name);
       const entries = approvals.filter(a => a.name === item.name);
-      detail.innerHTML = base + `<h4>アプリでの状態</h4><p>${esc(assetStatus(item))}${host?.error ? " — " + esc(host.error) : ""}</p>
-        <button type="button" data-act="toggle-plugin">${item.disabled ? "有効にする" : "無効にする"}</button>
-        <button type="button" data-act="reload-plugin">読み直す</button>
+      detail.innerHTML = `<header class="ktav-detail-head">
+          <h3>${esc(item.name)}</h3>
+          <div class="ktav-detail-actions">
+            <button type="button" data-act="toggle-plugin">${item.disabled ? "有効にする" : "無効にする"}</button>
+            <button type="button" data-act="reload-plugin">読み直す</button>
+          </div>
+          <p class="resource-library-detail-meta">${esc(metaText)}${host?.error ? " — " + esc(host.error) : ""}</p>
+        </header>
         <h4>権限</h4>${entries.length ? entries.map((a, i) => `<div class="resource-library-approval">
           <span>${esc(a.action)} — ${a.allowed ? "許可" : "拒否"}<small>${esc(a.path)}</small></span>
-          <button type="button" data-revoke="${i}">取り消す</button></div>`).join("") : "<p>この起動中の承認はありません。</p>"}`;
+          <button type="button" data-revoke="${i}">取り消す</button></div>`).join("") : "<p>この起動中の承認はありません。</p>"}
+        <details class="resource-library-details-fold"><summary>詳細・パス</summary>${pathList}</details>`;
       detail.querySelectorAll<HTMLButtonElement>("[data-revoke]").forEach(button => { button.onclick = () => {
         const entry = entries[Number(button.dataset.revoke)];
         if (entry) void act(async () => { await api.pluginApprovalForget(entry.id); await refreshApprovals(true); });
@@ -479,16 +742,29 @@ export function mountLibraryView(
       return;
     }
     const declaration = item.declaration ? `<div class="resource-library-declaration"><h4>プラグインの宣言</h4>
-      <code>${esc(item.declaration.name)} — ${esc(item.declaration.reference)}</code><p>${esc(assetStatus(item))}</p>
+      <code>${esc(item.declaration.name)} — ${esc(item.declaration.reference)}</code><p>${esc(statusText)}</p>
       <button type="button" data-act="open-declaration">宣言を開く</button></div>` : "";
-    const open = item.kind === "emet" ? '<button type="button" data-act="open-file">エディタで開く</button>'
+    const open = item.kind === "emet" ? '<button type="button" class="ktav-primary" data-act="open-file">エディタで開く</button>'
       : item.copyable ? '<button type="button" data-act="reveal-file">Finder で表示</button>' : "";
+    const head = `<header class="ktav-detail-head">
+        <h3>${esc(item.name)}</h3>
+        ${open ? `<div class="ktav-detail-actions">${open}</div>` : ""}
+        <p class="resource-library-detail-meta">${esc(metaText)}</p>
+      </header>`;
     const composite = item.kind === "font" && item.shared && isCompositeFont(item.relative);
-    detail.innerHTML = base + `<div class="resource-library-actions">${open}</div>${declaration}
-      ${item.kind === "font" ? '<div data-library-font></div><section data-library-license><h4>ライセンス</h4><p>確認中…</p></section>' : ""}
-      ${composite ? '<details class="resource-library-recipe" data-library-recipe><summary>レシピ</summary><div aria-live="polite" data-recipe-content></div></details>' : ""}
-      ${item.kind === "image" ? imagePreviewMime(item.path) ? '<div data-library-image><p role="status">画像を読み込んでいます…</p><img hidden alt=""></div>' : '<p>PDF は Finder で表示できます。</p>' : ""}
-      ${item.copyable ? '<section data-library-copy></section>' : ""}`;
+    const foldOpen = item.kind === "emet" || item.kind === "golem" ? " open" : "";
+    const detailsFold = `<details class="resource-library-details-fold"${foldOpen}>
+      <summary>詳細・パス</summary>
+      ${pathList}
+      ${declaration}
+      ${item.copyable ? '<section data-library-copy></section>' : ""}
+    </details>`;
+    detail.innerHTML = head
+      + (item.kind === "font" ? '<div data-library-font></div>' : "")
+      + (composite ? '<details class="resource-library-recipe" data-library-recipe><summary>レシピ</summary><div aria-live="polite" data-recipe-content></div></details>' : "")
+      + (item.kind === "image" ? imagePreviewMime(item.path) ? '<div data-library-image><p role="status">画像を読み込んでいます…</p><img hidden alt=""></div>' : '<p>PDF は Finder で表示できます。</p>' : "")
+      + detailsFold
+      + (item.kind === "font" ? '<section data-library-license><h4>ライセンス</h4><p>確認中…</p></section>' : "");
     if (item.kind === "font") {
       drawFont(item);
       if (composite) wireCompositeRecipe(item, epoch);
@@ -715,14 +991,14 @@ export function mountLibraryView(
     if (!busy && state.kind === "template" && doc.activeElement?.closest("[data-template-action]")) return;
     controls();
     drawRows();
-    if (note) message(note);
+    if (note) message(note, noteLevel);
   }
 
   async function act(operation: () => Promise<void>, writes = false) {
     if (writes && busy) return;
     if (writes) setBusy(true);
     try { await operation(); }
-    catch (error) { message(String(error)); }
+    catch (error) { message(String(error), "error"); }
     finally { if (writes) setBusy(false); }
   }
 
@@ -732,13 +1008,37 @@ export function mountLibraryView(
       await load();
     });
 
+  const runInstallPlugin = () => act(async () => {
+    if (await api.installPlugin()) { options.onPluginReload?.(); options.onAssetsChanged?.(); await load(); }
+  }, true);
+
+  const runAddGolemWasm = () => {
+    if (!catalog.shared) { message(libraryMissingSharedGuidance(), "error"); return Promise.resolve(); }
+    return act(async () => {
+      const name = await invoke<string | null>("library_add_golem_wasm");
+      if (name === null) return;
+      state.scope = "common";
+      state.kind = "plugin";
+      state.pluginKind = "golem";
+      state.query = name;
+      state.selected = null;
+      state.targets = [];
+      message(name + " を共有ライブラリに追加しました。");
+      options.onAssetsChanged?.();
+      await load();
+      publish();
+    }, true);
+  };
+
   const onClick = (event: MouseEvent) => {
     const element = (event.target as HTMLElement).closest<HTMLElement>("[data-entry],[data-act],[data-kind],[data-template-path],[data-font-mode]");
     if (!element) return;
     const fontMode = element.dataset.fontMode as LibraryViewState["fontMode"];
     if (fontMode) {
       if (busy) return;
+      state.kind = "font";
       state.fontMode = fontMode;
+      fontGroupExpanded = true;
       controls();
       drawRows();
       publish();
@@ -764,6 +1064,7 @@ export function mountLibraryView(
     }
     if (element.dataset.kind) {
       state.kind = element.dataset.kind as LibraryViewState["kind"];
+      if (state.kind === "font") fontGroupExpanded = true;
       controls();
       drawRows();
       publish();
@@ -771,8 +1072,23 @@ export function mountLibraryView(
     }
     const item = shown.find(row => libraryEntryKey(row) === state.selected);
     switch (element.dataset.act) {
-      case "detach": if (!busy) options.onDetach?.(); break;
-      case "attach": if (!busy) options.onAttach?.(); break;
+      case "toggle-font-group":
+        fontGroupExpanded = !fontGroupExpanded;
+        controls();
+        break;
+      case "toggle-manage":
+        if (managePopover.hidden) openManagePopover();
+        else closeManagePopover(false);
+        break;
+      case "plugin-menu":
+        if (!busy) openPluginMenu();
+        break;
+      case "detach":
+        if (!busy) { closeManagePopover(false); options.onDetach?.(); }
+        break;
+      case "attach":
+        if (!busy) { closeManagePopover(false); options.onAttach?.(); }
+        break;
       case "refresh": void load(); break;
       case "open-template-workspace": if (!busy) options.onOpenTemplateWorkspace?.(); break;
       case "open-file": if (item) options.onOpenFile?.(item.path); break;
@@ -782,13 +1098,14 @@ export function mountLibraryView(
       case "expand-font": if (item?.kind === "font") expandFont(item); break;
       case "pick-library":
       case "make-library":
+        closeManagePopover(false);
         void act(() => chooseLibrary(element.dataset.act === "make-library"), true);
         break;
       case "clear-specimen-cache":
         if (!busy && catalog.shared) void specimenCache.clear();
         break;
       case "pick-font-imports":
-        if (!catalog.shared) { message("先にヘッダーから共有ライブラリを設定してください。"); break; }
+        if (!catalog.shared) { message(libraryMissingSharedGuidance(), "error"); break; }
         void act(async () => {
           const report = await invoke<FontImportReport | null>("library_ktav_pick_imports")
             .catch((error: unknown): FontImportReport => ({ imported: 0, errors: [String(error)] }));
@@ -796,25 +1113,10 @@ export function mountLibraryView(
         }, true);
         break;
       case "install-plugin":
-        void act(async () => {
-          if (await api.installPlugin()) { options.onPluginReload?.(); options.onAssetsChanged?.(); await load(); }
-        }, true); break;
+        void runInstallPlugin();
+        break;
       case "add-golem-wasm":
-        if (!catalog.shared) { message("先にヘッダーから共有ライブラリを設定してください。"); break; }
-        void act(async () => {
-          const name = await invoke<string | null>("library_add_golem_wasm");
-          if (name === null) return;
-          state.scope = "common";
-          state.kind = "plugin";
-          state.pluginKind = "golem";
-          state.query = name;
-          state.selected = null;
-          state.targets = [];
-          message(name + " を共有ライブラリに追加しました。");
-          options.onAssetsChanged?.();
-          await load();
-          publish();
-        }, true);
+        void runAddGolemWasm();
         break;
       case "reload-plugin": options.onPluginReload?.(); void load(); break;
       case "toggle-plugin":
@@ -869,11 +1171,56 @@ export function mountLibraryView(
   };
 
   const filters = () => {
+    if (isKtavSearchMode()) return scheduleKtavQuery();
     state.query = query.value;
     state.pluginKind = pluginKind.value as LibraryViewState["pluginKind"];
     drawRows();
     publish();
   };
+  const onToolbarSubmit = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (isKtavSearchMode()) {
+      if (ktavSearchTimer !== undefined) { clearTimeout(ktavSearchTimer); ktavSearchTimer = undefined; }
+      ktavQuery = query.value;
+      ktavPane?.setQuery?.(ktavQuery, true);
+    } else {
+      filters();
+    }
+  };
+  const onTreeKeyDown = (event: KeyboardEvent) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>(".resource-library-tree button")]
+      .filter(button => !button.hidden && !button.closest("[hidden]"));
+    const index = buttons.indexOf(doc.activeElement as HTMLButtonElement);
+    if (index < 0 || !buttons.length) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? 0
+      : event.key === "End" ? buttons.length - 1
+      : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  };
+  const treeEl = q<HTMLElement>(".resource-library-tree");
+  const hasFileDrag = (event: DragEvent) =>
+    !event.dataTransfer || event.dataTransfer.types.length === 0 || Array.from(event.dataTransfer.types).includes("Files");
+  const onDragEnter = (event: DragEvent) => {
+    if (!canAcceptLibraryDrop(state.kind) || !hasFileDrag(event)) return;
+    event.preventDefault();
+    setDragOverlay(true);
+  };
+  const onDragOver = (event: DragEvent) => {
+    if (!canAcceptLibraryDrop(state.kind) || !hasFileDrag(event)) return;
+    event.preventDefault();
+    setDragOverlay(true);
+  };
+  const onDragLeave = (event: DragEvent) => {
+    if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
+    setDragOverlay(false);
+  };
+  const onHtmlDrop = (event: DragEvent) => {
+    if (hasFileDrag(event)) event.preventDefault();
+    setDragOverlay(false);
+  };
+  const onWindowBlurResetDrag = () => setDragOverlay(false);
   const onTemplateSubmit = (event: SubmitEvent) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !form.dataset.templateAction) return;
@@ -1003,11 +1350,30 @@ export function mountLibraryView(
 
   detail.addEventListener("click", onDetailClick);
   detail.addEventListener("change", onDetailChange);
+  toolbar.addEventListener("submit", onToolbarSubmit);
+  treeEl.addEventListener("keydown", onTreeKeyDown);
+  root.addEventListener("dragenter", onDragEnter);
+  root.addEventListener("dragover", onDragOver);
+  root.addEventListener("dragleave", onDragLeave);
+  root.addEventListener("drop", onHtmlDrop);
+  doc.defaultView?.addEventListener("blur", onWindowBlurResetDrag);
   root.addEventListener("submit", onTemplateSubmit);
   root.addEventListener("click", onClick);
   root.addEventListener("contextmenu", onContextMenu);
   scope.onchange = () => { state = withScope(state, scope.value); filters(); };
   pluginKind.onchange = query.oninput = filters;
+  ktavSourceSelect.onchange = () => {
+    ktavSource = ktavSourceSelect.value as KtavSource;
+    controls();
+    ktavPane?.setSource?.(ktavSource);
+  };
+  purposeSelect.onchange = () => {
+    pubPurpose = (purposeSelect.value as PurposeName | "all") ?? "all";
+    if (state.kind === "purpose") renderPurposePanel();
+  };
+  ktavUpdateBtn.onclick = () => {
+    if (!busy) ktavPane?.updateCatalog?.();
+  };
 
   function waitFor(off: Promise<() => void>) {
     void off.then(stop => { if (mounted) cleanup.push(stop); else stop(); }).catch(() => { /* when previewing without Tauri */ });
@@ -1042,11 +1408,18 @@ export function mountLibraryView(
     if (imported) ktavPane?.refresh?.();
   }
 
+  waitFor(getCurrentWebview().listen<{ state: "enter" | "over" | "leave" | "drop"; position?: { x: number; y: number } }>("aleph:library-native-drag", ({ payload }) => {
+    if (payload.state === "enter" || payload.state === "over") {
+      setDragOverlay(Boolean(payload.position && libraryContainsPoint(root, payload.position)));
+    } else {
+      setDragOverlay(false);
+    }
+  }));
   waitFor(getCurrentWebview().listen<{ paths: string[]; position: { x: number; y: number } }>("aleph:library-native-drop", ({ payload }) => {
-    const drop = q("[data-library-drop]");
-    if (!dropZoneContains(drop, dropClientPoint(payload.position))) return;
+    setDragOverlay(false);
+    if (!canAcceptLibraryDrop(state.kind) || !libraryContainsPoint(root, payload.position)) return;
     void act(async () => {
-      if (!catalog.shared) { message("先に共有ライブラリを設定してください。"); return; }
+      if (!catalog.shared) { message(libraryMissingSharedGuidance(), "error"); return; }
       let copied = 0;
       const fonts = payload.paths.filter(isFontImport);
       let report: FontImportReport = { imported: 0, errors: [] };
@@ -1081,19 +1454,34 @@ export function mountLibraryView(
   }, true);
   return {
     snapshot: () => structuredClone(state),
-    restore: next => { state = structuredClone(next); controls(); drawRows(); },
+    restore: next => {
+      state = structuredClone(next);
+      if (state.kind === "font") fontGroupExpanded = true;
+      controls();
+      drawRows();
+    },
     destroy: () => {
       mounted = false;
+      closeManagePopover(false);
+      closePluginMenu(false);
       ktavPane?.destroy();
       detailRequests.begin();
       detailSpecimen?.destroy();
       expandedSpecimen?.destroy();
       if (watcher !== undefined) clearTimeout(watcher);
+      if (ktavSearchTimer !== undefined) clearTimeout(ktavSearchTimer);
       for (const stop of cleanup) stop();
       if (imageUrl) URL.revokeObjectURL(imageUrl);
       if (inspectDialog?.open) inspectDialog.close();
       detail.removeEventListener("click", onDetailClick);
       detail.removeEventListener("change", onDetailChange);
+      toolbar.removeEventListener("submit", onToolbarSubmit);
+      treeEl.removeEventListener("keydown", onTreeKeyDown);
+      root.removeEventListener("dragenter", onDragEnter);
+      root.removeEventListener("dragover", onDragOver);
+      root.removeEventListener("dragleave", onDragLeave);
+      root.removeEventListener("drop", onHtmlDrop);
+      doc.defaultView?.removeEventListener("blur", onWindowBlurResetDrag);
       root.removeEventListener("click", onClick);
       root.removeEventListener("contextmenu", onContextMenu);
       root.removeEventListener("submit", onTemplateSubmit);

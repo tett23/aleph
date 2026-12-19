@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  initialLibraryViewState, latestOnly, libraryImportFeedback, matchesLibraryEntry, sampleFor, withSample, withScope, type LibraryEntry,
+  canAcceptLibraryDrop, initialLibraryViewState, latestOnly, libraryDropOverlayInfo, libraryImportFeedback, libraryToolbarConfig, matchesLibraryEntry, requiresSharedLibrary, sampleFor, withSample, withScope, type LibraryEntry,
 } from "./library-view-model.ts";
 import { readFileSync } from "node:fs";
 
@@ -132,4 +132,109 @@ test("ADR 0136 I7: the specimen text keeps line breaks and blanks, for its own s
   assert.deepEqual(sampleFor(empty, "/w/book", "en"), typed, "the other scope's text is unchanged");
   assert.notEqual(sampleFor(empty, "/shared", "ja").text, "", "a scope never typed in shows the default");
   assert.deepEqual(state.samples["/w/other"], undefined, "the state before is kept");
+});
+
+test("ADR 0318 I3: libraryToolbarConfig returns unified single-toolbar controls per kind and font mode", () => {
+  const base = initialLibraryViewState();
+  assert.deepEqual(
+    libraryToolbarConfig({ kind: "font", fontMode: "assets" }, { hasShared: true, hasTemplateWorkspace: true }),
+    {
+      search: { visible: true, placeholder: "名前・パスで検索", ariaLabel: "共有フォントを検索" },
+      scope: false,
+      pluginKind: false,
+      ktavSource: false,
+      purpose: false,
+      refresh: true,
+      primaryAction: "none",
+    },
+  );
+  assert.deepEqual(
+    libraryToolbarConfig({ kind: "font", fontMode: "catalog" }, { hasShared: true, hasTemplateWorkspace: true, ktavSource: "catalog" }),
+    {
+      search: { visible: true, placeholder: "ファミリー名・スタイルで検索", ariaLabel: "フォントを検索" },
+      scope: false,
+      pluginKind: false,
+      ktavSource: true,
+      purpose: false,
+      refresh: false,
+      primaryAction: "ktav-update",
+    },
+  );
+  assert.equal(
+    libraryToolbarConfig({ kind: "font", fontMode: "catalog" }, { hasShared: true, hasTemplateWorkspace: true, ktavSource: "import" }).primaryAction,
+    "none",
+  );
+  assert.equal(
+    libraryToolbarConfig({ kind: "font", fontMode: "catalog" }, { hasShared: true, hasTemplateWorkspace: true, ktavSource: "all" }).primaryAction,
+    "ktav-update",
+  );
+  assert.deepEqual(
+    libraryToolbarConfig({ kind: "font", fontMode: "local" }, { hasShared: true, hasTemplateWorkspace: true }),
+    {
+      search: { visible: true, placeholder: "ファミリー名・スタイルで検索", ariaLabel: "取り込み済みフォントを検索" },
+      scope: false,
+      pluginKind: false,
+      ktavSource: false,
+      purpose: false,
+      refresh: false,
+      primaryAction: "pick-font-imports",
+    },
+  );
+  assert.deepEqual(
+    libraryToolbarConfig({ kind: "font", fontMode: "compose" }, { hasShared: true, hasTemplateWorkspace: true }),
+    {
+      search: { visible: false, placeholder: "", ariaLabel: "" },
+      scope: false,
+      pluginKind: false,
+      ktavSource: false,
+      purpose: false,
+      refresh: false,
+      primaryAction: "none",
+    },
+  );
+  assert.equal(libraryToolbarConfig({ ...base, kind: "emet" }, { hasShared: true, hasTemplateWorkspace: true }).scope, true);
+  assert.equal(libraryToolbarConfig({ ...base, kind: "emet" }, { hasShared: true, hasTemplateWorkspace: true }).primaryAction, "none");
+  const pluginCfg = libraryToolbarConfig({ ...base, kind: "plugin" }, { hasShared: true, hasTemplateWorkspace: true });
+  assert.equal(pluginCfg.scope, true);
+  assert.equal(pluginCfg.pluginKind, true);
+  assert.equal(pluginCfg.refresh, true);
+  assert.equal(pluginCfg.primaryAction, "plugin-menu");
+  assert.equal(libraryToolbarConfig({ ...base, kind: "image" }, { hasShared: true, hasTemplateWorkspace: true }).scope, true);
+  assert.equal(
+    libraryToolbarConfig({ ...base, kind: "template" }, { hasShared: true, hasTemplateWorkspace: true }).primaryAction,
+    "open-template-workspace",
+  );
+  assert.equal(
+    libraryToolbarConfig({ ...base, kind: "template" }, { hasShared: false, hasTemplateWorkspace: true }).primaryAction,
+    "none",
+  );
+  const purposeCfg = libraryToolbarConfig({ ...base, kind: "purpose" }, { hasShared: false, hasTemplateWorkspace: false });
+  assert.equal(purposeCfg.search.visible, true);
+  assert.equal(purposeCfg.purpose, true);
+  assert.equal(purposeCfg.refresh, false);
+  assert.equal(purposeCfg.primaryAction, "none");
+});
+
+test("ADR 0318 I4, I7: requiresSharedLibrary and drag-drop helpers distinguish shared-required and droppable kinds", () => {
+  assert.equal(requiresSharedLibrary({ kind: "font", fontMode: "assets" }), true);
+  assert.equal(requiresSharedLibrary({ kind: "font", fontMode: "catalog" }), true);
+  assert.equal(requiresSharedLibrary({ kind: "font", fontMode: "local" }), true);
+  assert.equal(requiresSharedLibrary({ kind: "font", fontMode: "compose" }), true);
+  assert.equal(requiresSharedLibrary({ kind: "template" }), true);
+  assert.equal(requiresSharedLibrary({ kind: "emet" }), false);
+  assert.equal(requiresSharedLibrary({ kind: "plugin" }), false);
+  assert.equal(requiresSharedLibrary({ kind: "image" }), false);
+  assert.equal(requiresSharedLibrary({ kind: "purpose" }), false);
+
+  assert.equal(canAcceptLibraryDrop("font"), true);
+  assert.equal(canAcceptLibraryDrop("emet"), true);
+  assert.equal(canAcceptLibraryDrop("plugin"), true);
+  assert.equal(canAcceptLibraryDrop("image"), true);
+  assert.equal(canAcceptLibraryDrop("template"), false);
+  assert.equal(canAcceptLibraryDrop("purpose"), false);
+
+  assert.equal(libraryDropOverlayInfo("font").destination, "取り込み");
+  assert.match(libraryDropOverlayInfo("font").extensions, /\.ttf/);
+  assert.equal(libraryDropOverlayInfo("image").destination, "共有ライブラリ");
+  assert.match(libraryDropOverlayInfo("image").extensions, /\.wasm/);
 });

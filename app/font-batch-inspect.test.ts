@@ -79,3 +79,21 @@ test("ADR 0251 I1, ADR 0269 I1: editor markup exposes advance, pair, trial, undo
   assert.ok(editorControlBlock.length > 0, ".ktav-glyph-editor controls must have min-height >= 24px");
   assert.match(css, /\.ktav-glyph-editor[\s\S]*?appearance:\s*none/, ".ktav-glyph-editor controls must reset native appearance");
 });
+
+test("ADR 0318 I3: sidebar, toolbar, and manage popover controls enforce min-height >= 24px and appearance: none", () => {
+  const css = fs.readFileSync(path.resolve(import.meta.dirname, "library-view.css"), "utf8");
+  for (const selector of [
+    ".resource-library-sidebar",
+    ".resource-library-toolbar",
+    ".resource-library-manage-popover",
+  ]) {
+    assert.ok(css.includes(selector), `library-view.css must define ${selector}`);
+  }
+  assert.match(css, /\.resource-library-toolbar[\s\S]*?min-height:\s*(2[4-9]|[3-9]\d)px/);
+  assert.match(css, /\.resource-library-sidebar[\s\S]*?min-height:\s*(2[4-9]|[3-9]\d)px/);
+  assert.match(css, /\.resource-library-manage-popover[\s\S]*?min-height:\s*(2[4-9]|[3-9]\d)px/);
+  assert.match(css, /appearance:\s*none/);
+  assert.doesNotMatch(css, /\.resource-library-kinds\b/);
+  assert.doesNotMatch(css, /\.ktav-font-nav\b/);
+  assert.doesNotMatch(css, /\.resource-library-drop\b\s*\{/);
+});
