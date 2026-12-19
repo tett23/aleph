@@ -643,30 +643,52 @@ const offsetFromPointer = (
   ) {
     return null;
   }
+  const value = inputEl.value;
+  if (!value) return null;
   syncMirrorBoxStyle(inputEl, mirrorEl);
   const prevTop = mirrorEl.style.top;
   const prevLeft = mirrorEl.style.left;
   mirrorEl.style.left = `${inputRect.left - inputEl.scrollLeft}px`;
   mirrorEl.style.top = `${inputRect.top - inputEl.scrollTop}px`;
-  mirrorEl.textContent = inputEl.value;
+  const textNode = document.createTextNode(value);
+  mirrorEl.textContent = "";
+  mirrorEl.append(textNode);
   try {
-    const doc = document as Document & {
-      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-      caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    };
-    const pos = doc.caretPositionFromPoint?.(clientX, clientY);
-    if (pos && mirrorEl.contains(pos.offsetNode)) {
-      return Math.max(0, Math.min(pos.offset, inputEl.value.length));
+    // Use Range.getClientRects() so hit-testing works even when .er-mirror is
+    // visibility: hidden / pointer-events: none in WKWebView.
+    const range = document.createRange();
+    let bestOffset: number | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < value.length; ) {
+      const cp = value.codePointAt(i) ?? 0;
+      const step = cp > 0xffff ? 2 : 1;
+      const ch = value.slice(i, i + step);
+      if (ch !== "\n") {
+        range.setStart(textNode, i);
+        range.setEnd(textNode, i + step);
+        const rects = range.getClientRects();
+        for (let r = 0; r < rects.length; r++) {
+          const rect = rects[r];
+          if (rect.width === 0 && rect.height === 0) continue;
+          if (clientY >= rect.top - 2 && clientY <= rect.bottom + 2) {
+            if (clientX >= rect.left && clientX <= rect.right) {
+              return i;
+            }
+            const dx = clientX < rect.left ? rect.left - clientX : clientX - rect.right;
+            if (dx <= 6 && dx < bestDist) {
+              bestDist = dx;
+              bestOffset = i;
+            }
+          }
+        }
+      }
+      i += step;
     }
-    const range = doc.caretRangeFromPoint?.(clientX, clientY);
-    if (range && mirrorEl.contains(range.startContainer)) {
-      return Math.max(0, Math.min(range.startOffset, inputEl.value.length));
-    }
+    return bestOffset;
   } finally {
     mirrorEl.style.top = prevTop;
     mirrorEl.style.left = prevLeft;
   }
-  return null;
 };
 
 const promptGutterText = (text: string, continuing: boolean): string => {

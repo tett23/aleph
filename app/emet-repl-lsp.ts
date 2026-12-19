@@ -4,9 +4,11 @@ import { EMET_KEYWORD_LIST } from "./ed/lang.ts";
 import { esc } from "./esc.ts";
 
 export const REPL_INTERNAL_BINDING = "__aleph_repl_input__";
+export const REPL_INTERNAL_SIGNATURE = "__aleph_repl_input__ :: _";
 export const REPL_INTERNAL_PREFIX = "__aleph_repl_input__ = ";
 export const REPL_COMPLETE_DELAY = 120;
 export const REPL_LSP_DEBOUNCE = 120;
+export const REPL_LSP_SYNC_SETTLE = 160;
 export const REPL_HOVER_DELAY = 350;
 
 export type ReplVirtualDoc = {
@@ -169,19 +171,21 @@ export const buildReplVirtualDoc = (
     .map(normalizeLf)
     .filter((d) => d.trim().length > 0);
   const wrap = shouldWrapExpression(normalizedInput);
+  const sigHeader = wrap ? `${REPL_INTERNAL_SIGNATURE}\n` : "";
   const prefix = wrap ? REPL_INTERNAL_PREFIX : "";
+  const lineOffset = wrap ? 1 : 0;
   if (nonEmptyDecls.length === 0) {
     return {
-      text: `${prefix}${normalizedInput}`,
-      inputStartLine: 0,
+      text: `${sigHeader}${prefix}${normalizedInput}`,
+      inputStartLine: lineOffset,
       firstLinePrefixLen: prefix.length,
       internalName: wrap ? REPL_INTERNAL_BINDING : null,
     };
   }
   const prelude = nonEmptyDecls.join("\n\n");
-  const inputStartLine = prelude.split("\n").length + 1;
+  const inputStartLine = prelude.split("\n").length + 1 + lineOffset;
   return {
-    text: `${prelude}\n\n${prefix}${normalizedInput}`,
+    text: `${prelude}\n\n${sigHeader}${prefix}${normalizedInput}`,
     inputStartLine,
     firstLinePrefixLen: prefix.length,
     internalName: wrap ? REPL_INTERNAL_BINDING : null,
@@ -521,6 +525,8 @@ export type ReplLspSessionOptions = {
   isComposing?: () => boolean;
   debounceMs?: number;
   completeDelayMs?: number;
+  syncSettleMs?: number;
+  now?: () => number;
   onDiagnostics?: (diagnostics: ReplDiagnostic[]) => void;
 };
 
@@ -538,6 +544,8 @@ export const createReplLspSession = (
   const isComposing = opts.isComposing ?? (() => false);
   const debounceMs = opts.debounceMs ?? REPL_LSP_DEBOUNCE;
   const completeDelayMs = opts.completeDelayMs ?? REPL_COMPLETE_DELAY;
+  const syncSettleMs = opts.syncSettleMs ?? REPL_LSP_SYNC_SETTLE;
+  const now = opts.now ?? (() => Date.now());
 
   let sessionEpoch = 0;
   let revision = 0;
@@ -552,6 +560,8 @@ export const createReplLspSession = (
   let latestDoc: ReplVirtualDoc = buildReplVirtualDoc([], "");
   let syncedEpoch = -1;
   let syncedRevision = -1;
+  let syncedText: string | null = null;
+  let lastSyncAt = 0;
 
   let cancelSync: (() => void) | null = null;
   let cancelComplete: (() => void) | null = null;
@@ -573,15 +583,25 @@ export const createReplLspSession = (
     cancelHover = null;
   };
 
-  const flushSync = () => {
+  const flushSync = (): number => {
     cancelSync?.();
     cancelSync = null;
-    if (!ready || !uri) return;
-    if (syncedEpoch === sessionEpoch && syncedRevision === revision) return;
+    if (!ready || !uri) return 0;
+    if (
+      syncedEpoch === sessionEpoch &&
+      syncedRevision === revision &&
+      syncedText === latestDoc.text
+    ) {
+      const elapsed = lastSyncAt > 0 ? now() - lastSyncAt : syncSettleMs;
+      return Math.max(0, syncSettleMs - elapsed);
+    }
     docVersion += 1;
     syncedEpoch = sessionEpoch;
     syncedRevision = revision;
+    syncedText = latestDoc.text;
+    lastSyncAt = now();
     bridge.sync(uri, docVersion, latestDoc.text);
+    return syncSettleMs;
   };
 
   const start = async (sessionId: string): Promise<boolean> => {
@@ -670,23 +690,34 @@ export const createReplLspSession = (
         onResult(fallbackCompletions(declarations, prefix), from);
         return;
       }
-      flushSync();
+      const settleMs = flushSync();
       const vpos = inputToVirtualPos(doc, input, pos);
       if (!vpos) {
         onResult(fallbackCompletions(declarations, prefix), from);
         return;
       }
-      void bridge
-        .complete(uri, vpos)
-        .then((raw) => {
-          if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
-          const filtered = filterReplCompletions(raw, prefix, [doc.internalName]);
-          onResult(filtered, from);
-        })
-        .catch(() => {
-          if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
-          onResult(fallbackCompletions(declarations, prefix), from);
+      const runComplete = () => {
+        if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
+        void bridge
+          .complete(uri, vpos)
+          .then((raw) => {
+            if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
+            const filtered = filterReplCompletions(raw, prefix, [doc.internalName]);
+            onResult(filtered, from);
+          })
+          .catch(() => {
+            if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
+            onResult(fallbackCompletions(declarations, prefix), from);
+          });
+      };
+      if (settleMs > 0) {
+        cancelComplete = wait(settleMs, () => {
+          cancelComplete = null;
+          runComplete();
         });
+      } else {
+        runComplete();
+      }
     });
   };
 
@@ -714,19 +745,30 @@ export const createReplLspSession = (
       cancelHover = null;
       if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
       if (!ready || !uri) return;
-      flushSync();
+      const settleMs = flushSync();
       const vpos = inputToVirtualPos(doc, input, pos);
       if (!vpos) return;
-      void bridge
-        .hover(uri, vpos)
-        .then((content) => {
-          if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
-          onResult(content);
-        })
-        .catch(() => {
-          if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
-          onResult(null);
+      const runHover = () => {
+        if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
+        void bridge
+          .hover(uri, vpos)
+          .then((content) => {
+            if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
+            onResult(content);
+          })
+          .catch(() => {
+            if (!isStampCurrent(stamp, currentStamp(), isComposing())) return;
+            onResult(null);
+          });
+      };
+      if (settleMs > 0) {
+        cancelHover = wait(settleMs, () => {
+          cancelHover = null;
+          runHover();
         });
+      } else {
+        runHover();
+      }
     });
   };
 
@@ -740,6 +782,8 @@ export const createReplLspSession = (
     ready = false;
     syncedEpoch = -1;
     syncedRevision = -1;
+    syncedText = null;
+    lastSyncAt = 0;
     docVersion = 0;
     latestInput = "";
     latestDoc = buildReplVirtualDoc([], "");

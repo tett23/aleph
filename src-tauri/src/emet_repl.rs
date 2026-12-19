@@ -155,6 +155,40 @@ fn has_equation_line(input: &str) -> bool {
     })
 }
 
+fn is_signature_line(line: &str) -> bool {
+    if line.starts_with(|c: char| c.is_whitespace()) {
+        return false;
+    }
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with("--") {
+        return false;
+    }
+    let Some((lhs, rhs)) = trimmed.split_once("::") else {
+        return false;
+    };
+    let ident = lhs.trim_end();
+    if ident.is_empty() {
+        return false;
+    }
+    let mut chars = ident.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '\'') {
+        return false;
+    }
+    // Require whitespace after `::` (or EOL) so qualified names like `inline::text "hi"`
+    // are never mistaken for type signatures.
+    rhs.is_empty() || rhs.starts_with(char::is_whitespace)
+}
+
+fn is_signature_only(input: &str) -> bool {
+    !has_equation_line(input) && input.lines().any(is_signature_line)
+}
+
 fn is_continue(input: &str, stderr: &str) -> bool {
     let lines: Vec<&str> = stderr
         .lines()
@@ -401,8 +435,12 @@ pub fn eval_request_with_declarations(
         entry.last_sequence = Some(request.sequence);
         let trimmed_out = out.stdout.trim_end_matches(&['\r', '\n'][..]);
         if trimmed_out.is_empty() {
-            entry.declarations.push(request.input.clone());
-            ReplResponse::Value("定義しました".to_string())
+            if is_signature_only(&request.input) {
+                ReplResponse::Continue
+            } else {
+                entry.declarations.push(request.input.clone());
+                ReplResponse::Value("定義しました".to_string())
+            }
         } else {
             ReplResponse::Value(trimmed_out.to_string())
         }
@@ -1162,5 +1200,84 @@ mod tests {
         let entries: Vec<_> = fs::read_dir(&dir).unwrap().collect();
         assert!(entries.is_empty());
         let _ = fs::remove_dir_all(&cache_root);
+    }
+
+    #[test]
+    fn adr0068_i4_signature_only_keeps_continue_state_without_committing() {
+        let runner = FakeRunner::new(Ok(("golem 0.1.0".into(), "GolemPrelude".into())), |stdin| {
+            if stdin.contains("f a b = a + b") && !stdin.ends_with("\n\nf 1 2") {
+                Ok(process::Out {
+                    code: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                })
+            } else if stdin.trim() == "f 1 2" || stdin.ends_with("\n\nf 1 2") {
+                Ok(process::Out {
+                    code: 0,
+                    stdout: "3\n".into(),
+                    stderr: String::new(),
+                })
+            } else {
+                // Matches real golem repl emet returning exit 0 with empty stdout/stderr on bare signature
+                Ok(process::Out {
+                    code: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                })
+            }
+        });
+        let sessions = Sessions::default();
+        start_or_reset(&sessions, "main", "default", Ok(&runner), None);
+
+        let sig = eval_request_with_declarations(
+            &sessions,
+            "main",
+            &EvalRequest {
+                session: "default".into(),
+                sequence: 1,
+                input: "f :: Nat -> Nat -> Nat".into(),
+            },
+            Ok(&runner),
+        );
+        assert_eq!(sig.response, ReplResponse::Continue);
+        assert!(!sig.declarations_changed);
+        assert!(sig.declarations.is_empty());
+
+        let complete = eval_request_with_declarations(
+            &sessions,
+            "main",
+            &EvalRequest {
+                session: "default".into(),
+                sequence: 2,
+                input: "f :: Nat -> Nat -> Nat\nf a b = a + b".into(),
+            },
+            Ok(&runner),
+        );
+        assert_eq!(
+            complete.response,
+            ReplResponse::Value("定義しました".into())
+        );
+        assert!(complete.declarations_changed);
+        assert_eq!(
+            complete.declarations,
+            vec!["f :: Nat -> Nat -> Nat\nf a b = a + b"]
+        );
+
+        let val = eval_request_with_declarations(
+            &sessions,
+            "main",
+            &EvalRequest {
+                session: "default".into(),
+                sequence: 3,
+                input: "f 1 2".into(),
+            },
+            Ok(&runner),
+        );
+        assert_eq!(val.response, ReplResponse::Value("3".into()));
+
+        assert!(!is_signature_only("inline::text \"hi\""));
+        assert!(!is_signature_only("file::read \"x\""));
+        assert!(is_signature_only("f :: Nat -> Nat -> Nat"));
+        assert!(!is_signature_only("f :: Nat -> Nat -> Nat\nf a b = a + b"));
     }
 }
