@@ -2,6 +2,7 @@
 // the characters and goal rings in the tree (docs/adr/0012, docs/adr/0075).
 import { api } from "./api.ts";
 import { countNonMarkdown, countsStatus, fileChars, goalProgress, sheetCounts, type SheetCounts, type Stats } from "./count.ts";
+import { delimitedCodecReady } from "./csv.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { gmBlocks } from "./gm.ts";
@@ -107,7 +108,14 @@ export const freezeMetaForMove = async (roots: string[]) => {
 
 const counts = new Map<string, number>();
 const pending = new Set<string>();
+const pendingMeta = new Set<string>();
+const pendingPlot = new Set<string>();
 let redraw = 0;
+
+const scheduleSidebarRefresh = (ctx: Ctx) => {
+  clearTimeout(redraw);
+  redraw = window.setTimeout(() => ctx.refresh(["sidebar"]), 200);
+};
 
 const count = (ctx: Ctx, kind: string, project: string | null, path: string, text: string): Stats =>
   countNonMarkdown(kind, text, ctx.config.manuscript, separatorOf(project, path, text));
@@ -124,8 +132,7 @@ const charsOf = (ctx: Ctx, path: string): number | null => {
       if (project) await loadManifest(project);
       counts.set(path, count(ctx, "gm", project, path, await api.readText(path).catch(() => "")).chars);
       pending.delete(path);
-      clearTimeout(redraw);
-      redraw = window.setTimeout(() => ctx.refresh(["sidebar"]), 200);
+      scheduleSidebarRefresh(ctx);
     })();
   }
   return null;
@@ -143,10 +150,22 @@ const ring = (pct: number, size: number, stroke: number) => {
 const goalFor = (ctx: Ctx, path: string) => {
   const root = rootOf(ctx, path);
   const m = root ? metas.get(root) : undefined;
-  if (root && !metas.has(root)) void loadMeta(root).then(() => ctx.refresh(["sidebar"]));
+  if (root && !metas.has(root) && !pendingMeta.has(root)) {
+    pendingMeta.add(root);
+    void loadMeta(root).finally(() => {
+      pendingMeta.delete(root);
+      scheduleSidebarRefresh(ctx);
+    });
+  }
   const project = projectOf(path, ctx.projects);
   const target = project ? plotTargetNow(project, path) : null;
-  if (project && target === undefined) void plotRows(project).then(() => ctx.refresh(["sidebar"]));
+  if (project && target === undefined && delimitedCodecReady() && !pendingPlot.has(project)) {
+    pendingPlot.add(project);
+    void plotRows(project).finally(() => {
+      pendingPlot.delete(project);
+      scheduleSidebarRefresh(ctx);
+    });
+  }
   return goalOf(m && root ? metaFor(m, rel(root, path)).goal : undefined, target ?? null);
 };
 

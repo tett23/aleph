@@ -129,6 +129,12 @@ button[aria-pressed="true"] { background: var(--sel); border-color: var(--text-2
 .iconbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .iconbtn:disabled { opacity: 0.45; }
 .iconbtn.on { background: var(--sel); color: var(--text); }
+.iconbtn.on:hover:not(:disabled),
+.iconbtn[aria-pressed="true"]:hover:not(:disabled) { background: var(--sel); color: var(--text); }
+.acts button.iconbtn.on,
+.acts button.iconbtn[aria-pressed="true"] { background: var(--sel); border-color: var(--text-2); color: var(--text); }
+.acts button.iconbtn.on:hover:not(:disabled),
+.acts button.iconbtn[aria-pressed="true"]:hover:not(:disabled) { background: var(--sel); border-color: var(--text-2); color: var(--text); }
 input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
 textarea,
 input.field,
