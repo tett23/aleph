@@ -472,3 +472,67 @@ fn adr0247_a2_utf16_offset_to_line_maps_panini_positions() {
     // "一行目\n"(4) + "二行目"(3) + "😀"(2 in UTF-16) + "\n"(1) = 10
     assert_eq!(utf16_offset_to_line(text, 10), 3);
 }
+
+#[test]
+fn adr0247_a1_a2_sample_files_use_golem_schema_and_build() {
+    let golem = [
+        PathBuf::from("/Users/tett23/.local/bin/golem"),
+        PathBuf::from("golem"),
+    ]
+    .into_iter()
+    .find(|candidate| {
+        std::process::Command::new(candidate)
+            .arg("--version")
+            .output()
+            .is_ok_and(|out| out.status.success())
+    });
+    let root = testdir::fresh("adr0247_a1_a2_golem_build");
+    for bundle in bundled_catalog() {
+        let files = bundled_sample_files(&bundle.id).expect("sample files");
+        let manifest = std::str::from_utf8(files.get("manifest.toml").unwrap()).unwrap();
+        let style = std::str::from_utf8(files.get("style.toml").unwrap()).unwrap();
+        assert!(
+            manifest.contains("[metadata]"),
+            "{} manifest missing [metadata]",
+            bundle.id
+        );
+        assert!(
+            !style.contains("trim_width")
+                && !style.contains("trim_height")
+                && !style.contains("writing_mode"),
+            "{} style still uses legacy top-level keys:\n{style}",
+            bundle.id
+        );
+        assert!(style.contains("[page]"));
+        assert!(style.contains("[page.grid]"));
+        if style.contains("columns = 2") {
+            assert!(
+                style.contains("column-gap ="),
+                "{} 2-col style missing column-gap",
+                bundle.id
+            );
+        }
+        let dir = root.join(&bundle.id);
+        open_sample_book(&bundle.id, &dir).expect("write sample book");
+        if let Some(ref bin) = golem {
+            let out = crate::process::run(
+                bin,
+                &dir,
+                &[
+                    "build".into(),
+                    "--target".into(),
+                    "text".into(),
+                    "--format".into(),
+                    "json".into(),
+                ],
+            )
+            .expect("run golem build");
+            assert_eq!(
+                out.code, 0,
+                "{} golem build failed (exit {}):\nstdout={}\nstderr={}",
+                bundle.id, out.code, out.stdout, out.stderr
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -219,6 +219,7 @@ pub async fn parse_markdown_table(rows: Vec<String>) -> TableData {
     TableData { head, body, aligns }
 }
 
+#[cfg(test)]
 fn escape(text: &str, slot: bool) -> String {
     let mut escaped = String::with_capacity(text.len());
     let mut chars = text.char_indices();
@@ -239,6 +240,7 @@ fn escape(text: &str, slot: bool) -> String {
     escaped
 }
 
+#[cfg(test)]
 fn inline(parts: &[Inline], slot: bool) -> String {
     parts
         .iter()
@@ -266,6 +268,7 @@ fn inline(parts: &[Inline], slot: bool) -> String {
         .collect()
 }
 
+#[cfg(test)]
 fn guard_start(line: &str) -> String {
     if line.starts_with(['#', '-', '+', '=', '@', '|']) {
         format!("\\{line}")
@@ -274,6 +277,7 @@ fn guard_start(line: &str) -> String {
     }
 }
 
+#[cfg(test)]
 fn paragraph(lines: &[Line], separator: Separator) -> String {
     let mut result = Vec::new();
     let mut pending = String::new();
@@ -292,6 +296,7 @@ fn paragraph(lines: &[Line], separator: Separator) -> String {
     result.join("\n")
 }
 
+#[cfg(test)]
 fn is_image(target: &str) -> bool {
     target.rsplit_once('.').is_some_and(|(_, extension)| {
         ["png", "jpg", "jpeg", "gif", "webp", "svg"]
@@ -300,6 +305,7 @@ fn is_image(target: &str) -> bool {
     })
 }
 
+#[cfg(test)]
 fn block_text(block: &Block, separator: Separator) -> Option<String> {
     Some(match block {
         Block::Heading { level, c } => format!("{} {}", "#".repeat(*level), inline(c, false)),
@@ -337,6 +343,7 @@ fn block_text(block: &Block, separator: Separator) -> Option<String> {
     })
 }
 
+#[cfg(test)]
 fn to_gm(blocks: &[Block], separator: Separator) -> Result<String, String> {
     for block in blocks {
         match block {
@@ -358,10 +365,6 @@ fn to_gm(blocks: &[Block], separator: Separator) -> Result<String, String> {
     } else {
         parts.join("\n\n") + "\n"
     })
-}
-
-pub fn markdown_to_gm(text: &str, separator: Separator) -> Result<String, String> {
-    to_gm(&parse_blocks(text), separator)
 }
 
 #[cfg(test)]

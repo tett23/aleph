@@ -1,4 +1,34 @@
 use super::*;
+use crate::mdgm::Separator;
+
+fn real_golem() -> Option<PathBuf> {
+    [
+        PathBuf::from("/Users/tett23/.local/bin/golem"),
+        PathBuf::from("golem"),
+    ]
+    .into_iter()
+    .find(|candidate| {
+        std::process::Command::new(candidate)
+            .arg("--version")
+            .output()
+            .is_ok_and(|out| out.status.success())
+    })
+}
+
+fn make_reach(root: &Path) -> Reach {
+    Reach {
+        roots: vec![root.to_path_buf()],
+        ..Reach::default()
+    }
+}
+
+fn fake_script(dir: &Path, name: &str, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join(name);
+    fs::write(&path, body).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
 
 #[test]
 fn adr0116_i2_adr0066_i1_registration_preserves_manifest_layout() {
@@ -77,62 +107,364 @@ fn adr0116_i2_separator_checks_the_chapter_before_source_defaults() {
 }
 
 #[test]
-fn adr0116_i3_conversion_validates_the_plan_before_writing_both_files() {
-    let root = crate::fsops::testdir::fresh("mdconvert")
+fn adr0203_i1_guard_allows_only_exact_golem_import_forms() {
+    let root = crate::fsops::testdir::fresh("adr0203_import_guard")
         .canonicalize()
         .unwrap();
+    let reach = make_reach(&root);
+    for args in [
+        ImportFormat::Gfm.args(),
+        ImportFormat::Zenn.args(),
+        ImportFormat::Latex.args(),
+        ImportFormat::Tikz.args(),
+    ] {
+        guard::allowed("golem", &args, &root, &reach).expect("exact import args allowed");
+    }
+    let rejected: [&[&str]; 5] = [
+        &["import", "markdown", "/etc/passwd", "--output", "-"],
+        &[
+            "import",
+            "markdown",
+            "--dialect",
+            "other",
+            "-",
+            "--output",
+            "-",
+        ],
+        &["import", "latex", "-", "--output", "out.gm"],
+        &["import", "tikz", "-", "--output", "-", "--figure-alt", "a"],
+        &["import", "aozora", "-", "--output", "-"],
+    ];
+    for raw in rejected {
+        let args: Vec<String> = raw.iter().map(|s| (*s).to_owned()).collect();
+        assert!(
+            guard::allowed("golem", &args, &root, &reach).is_err(),
+            "expected guard rejection for {args:?}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn adr0061_i1_cli_output_matches_golem_import_byte_for_byte() {
+    let Some(golem) = real_golem() else {
+        return;
+    };
+    let root = crate::fsops::testdir::fresh("adr0061_i1_cli")
+        .canonicalize()
+        .unwrap();
+    let reach = make_reach(&root);
+    let roots = [root.clone()];
+
+    let long_line = "![a".repeat(200);
+    let cases: [(&str, ImportFormat, &str); 9] = [
+        ("empty.md", ImportFormat::Gfm, ""),
+        (
+            "chapter.md",
+            ImportFormat::Gfm,
+            "# 見出し\n\n> 引用\n\n一段目\n二段目\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```rust\nfn main() {}\n```\n\n![alt](img.png)\n",
+        ),
+        (
+            "ctrl.md",
+            ImportFormat::Gfm,
+            "前\u{0007}後\n",
+        ),
+        (
+            "fence.md",
+            ImportFormat::Gfm,
+            "```rust\nfn open() {}\n",
+        ),
+        ("long.md", ImportFormat::Gfm, &long_line),
+        (
+            "zenn.md",
+            ImportFormat::Zenn,
+            "# Zenn\n\n:::message\n注意\n:::\n",
+        ),
+        (
+            "paper.tex",
+            ImportFormat::Latex,
+            "\\documentclass{article}\n\\begin{document}\n\\section{序論}\n本文\n\\end{document}\n",
+        ),
+        (
+            "chart.tex",
+            ImportFormat::Tikz,
+            "\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\end{tikzpicture}\n",
+        ),
+        (
+            "crlf.md",
+            ImportFormat::Gfm,
+            "# CRLF\r\n\r\n一行\r\n二行\r\n",
+        ),
+    ];
+
+    for (name, format, input) in cases {
+        let source = root.join(name);
+        fs::write(&source, input).unwrap();
+        let cli = process::run_input(&golem, &root, &format.args(), input).unwrap();
+        assert_eq!(cli.code, 0, "{name} cli stderr={}", cli.stderr);
+        let plan = prepare(&reach, &roots, &source, None, format).unwrap();
+        let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
+        assert_eq!(
+            preview.gm.as_bytes(),
+            cli.stdout.as_bytes(),
+            "{name} output mismatch"
+        );
+        assert_eq!(preview.raw_stderr, cli.stderr, "{name} stderr mismatch");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn adr0061_i2_raw_preserves_unknown_spans_and_preamble_without_writing() {
+    let Some(golem) = real_golem() else {
+        return;
+    };
+    let root = crate::fsops::testdir::fresh("adr0061_i2_raw")
+        .canonicalize()
+        .unwrap();
+    let reach = make_reach(&root);
+    let roots = [root.clone()];
+    let manifest = root.join("manifest.toml");
+    let source = root.join("paper.tex");
+    let destination = root.join("paper.gm");
+    let tex = "\\documentclass{article}\n\\begin{myenv}\nbar\n\\end{myenv}\n\\begin{document}\n同じ語\n\\unknowncmd{foo}\n同じ語\n\\unknowncmd{foo}\n同じ語\n\\end{document}\n";
+    fs::write(&manifest, "chapters = []\n").unwrap();
+    fs::write(&source, tex).unwrap();
+
+    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Latex).unwrap();
+    let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
+
+    assert!(!destination.exists(), "preview must not write .gm");
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), "chapters = []\n");
+    assert!(preview.gm.contains("\\documentclass{article}"));
+    assert!(preview.gm.contains("\\begin{myenv}\nbar\n\\end{myenv}"));
+    assert!(preview.gm.contains("\\unknowncmd{foo}"));
+    assert!(preview.diagnostics.iter().any(|d| d.is_preamble));
+    assert!(preview
+        .diagnostics
+        .iter()
+        .any(|d| d.is_unsupported && d.code == "G10100"));
+
+    let unknown_outputs: Vec<usize> = preview
+        .diagnostics
+        .iter()
+        .filter(|d| d.snippet.as_deref() == Some("\\unknowncmd{foo}"))
+        .filter_map(|d| d.output_line)
+        .collect();
+    assert_eq!(unknown_outputs.len(), 2);
+    assert!(
+        unknown_outputs[0] < unknown_outputs[1],
+        "duplicate unknown commands must map to distinct ordered output lines: {unknown_outputs:?}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fallback() {
+    let root = crate::fsops::testdir::fresh("adr0061_i3_cancel")
+        .canonicalize()
+        .unwrap();
+    let reach = make_reach(&root);
+    let roots = [root.clone()];
     let source = root.join("source.md");
     let destination = root.join("source.gm");
     let manifest = root.join("manifest.toml");
-    let roots = [root.clone()];
-    let reach = Reach {
-        roots: roots.to_vec(),
-        ..Reach::default()
-    };
     fs::write(&source, "# ディスク\n").unwrap();
     fs::write(&manifest, "[source]\nparagraph-separator = \"line\"\n").unwrap();
-    let plan = prepare(&reach, &roots, &source, Some(&root)).unwrap();
-    let revision = plan.revision();
-    let before = fs::read_to_string(&manifest).unwrap();
+
+    let fake_golem = fake_script(&root, "fake-golem", "#!/bin/sh\ncat\n");
+    let old_golem = fake_script(
+        &root,
+        "old-golem",
+        "#!/bin/sh\necho '未知のコマンド: import' >&2\nexit 2\n",
+    );
+
+    // Old golem without `import` fails explicitly and does NOT write anything
+    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let err = preview_with_golem(&old_golem, &reach, plan, None).unwrap_err();
+    assert!(err.contains("以前の変換器には切り替えません"), "{err}");
+    assert!(!destination.exists());
+    assert_eq!(
+        fs::read_to_string(&manifest).unwrap(),
+        "[source]\nparagraph-separator = \"line\"\n"
+    );
+
+    // Unsaved live text is previewed and bound into revision
+    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let preview = preview_with_golem(&fake_golem, &reach, plan, Some("# 編集中\n".into())).unwrap();
+    assert_eq!(preview.gm, "# 編集中\n");
+
+    // External change to destination invalidates revision
     fs::write(&destination, "# 他のエディタ\n").unwrap();
-    let current = prepare(&reach, &roots, &source, Some(&root)).unwrap();
-    assert!(apply(current, &roots, &revision, true, Some("# 編集中\n".into())).is_err());
-    assert_eq!(fs::read_to_string(&manifest).unwrap(), before);
-    assert_eq!(
-        fs::read_to_string(&destination).unwrap(),
-        "# 他のエディタ\n"
-    );
-
-    let plan = prepare(&reach, &roots, &source, Some(&root)).unwrap();
-    let revision = plan.revision();
-    assert!(apply(plan, &roots, &revision, false, Some("# 編集中\n".into())).is_err());
-    fs::write(&manifest, format!("{}# 追記\n", before)).unwrap();
-    let current = prepare(&reach, &roots, &source, Some(&root)).unwrap();
-    assert!(apply(current, &roots, &revision, true, Some("# 編集中\n".into())).is_err());
-    assert_eq!(
-        fs::read_to_string(&destination).unwrap(),
-        "# 他のエディタ\n"
-    );
-
-    let plan = prepare(&reach, &roots, &source, Some(&root)).unwrap();
-    let revision = plan.revision();
-    let outcome = apply(
-        plan,
+    let current = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    assert!(apply_with_golem(
+        &fake_golem,
+        &reach,
+        current,
         &roots,
-        &revision,
+        &preview.revision,
         true,
-        Some("# 編集中\n\n一行\n二行\n".into()),
+        true,
+        Some("# 編集中\n".into()),
     )
-    .unwrap();
-    assert!(outcome.chapter_registered);
-    assert_eq!(fs::read_to_string(&source).unwrap(), "# ディスク\n");
+    .is_err());
     assert_eq!(
         fs::read_to_string(&destination).unwrap(),
-        "# 編集中\n\n一行二行\n"
+        "# 他のエディタ\n"
     );
     assert_eq!(
         fs::read_to_string(&manifest).unwrap(),
-        format!("chapters = [\"source.gm\"]\n{}# 追記\n", before)
+        "[source]\nparagraph-separator = \"line\"\n"
     );
+
+    // Existing destination requires overwrite = true
+    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let preview = preview_with_golem(&fake_golem, &reach, plan, Some("# 編集中\n".into())).unwrap();
+    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    assert!(apply_with_golem(
+        &fake_golem,
+        &reach,
+        plan,
+        &roots,
+        &preview.revision,
+        false,
+        false,
+        Some("# 編集中\n".into()),
+    )
+    .is_err());
+
+    // Live edit change after preview invalidates revision
+    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    assert!(apply_with_golem(
+        &fake_golem,
+        &reach,
+        plan,
+        &roots,
+        &preview.revision,
+        true,
+        false,
+        Some("# 変わった\n".into()),
+    )
+    .is_err());
+
+    // External manifest change invalidates revision
+    fs::write(
+        &manifest,
+        "[source]\nparagraph-separator = \"blank-line\"\n",
+    )
+    .unwrap();
+    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    assert!(apply_with_golem(
+        &fake_golem,
+        &reach,
+        plan,
+        &roots,
+        &preview.revision,
+        true,
+        false,
+        Some("# 編集中\n".into()),
+    )
+    .is_err());
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn adr0061_a1_project_separates_save_from_chapter_registration_for_all_formats() {
+    let Some(golem) = real_golem() else {
+        return;
+    };
+    let root = crate::fsops::testdir::fresh("adr0061_a1_project")
+        .canonicalize()
+        .unwrap();
+    let reach = make_reach(&root);
+    let roots = [root.clone()];
+
+    // Outside project
+    let outside = root.join("outside.md");
+    fs::write(&outside, "# 外\n").unwrap();
+    let plan = prepare(&reach, &roots, &outside, None, ImportFormat::Gfm).unwrap();
+    let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
+    assert!(preview.project.is_none());
+    let plan = prepare(&reach, &roots, &outside, None, ImportFormat::Gfm).unwrap();
+    let outcome = apply_with_golem(
+        &golem,
+        &reach,
+        plan,
+        &roots,
+        &preview.revision,
+        false,
+        true,
+        None,
+    )
+    .unwrap();
+    assert!(!outcome.chapter_registered);
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "# 外\n");
+
+    // Inside project: all 4 formats
+    let proj = root.join("book");
+    fs::create_dir_all(&proj).unwrap();
+    let manifest = proj.join("manifest.toml");
+    let initial_manifest = "chapters = []\n";
+    fs::write(&manifest, initial_manifest).unwrap();
+
+    let items = [
+        ("ch1.md", ImportFormat::Gfm, "# 一章\n", false),
+        (
+            "ch2.md",
+            ImportFormat::Zenn,
+            "# 二章\n\n:::message\n注\n:::\n",
+            true,
+        ),
+        (
+            "ch3.tex",
+            ImportFormat::Latex,
+            "\\begin{document}\n\\section{三章}\n本文\n\\end{document}\n",
+            false,
+        ),
+        (
+            "fig1.tex",
+            ImportFormat::Tikz,
+            "\\begin{tikzpicture}\n\\draw (0,0)--(1,1);\n\\end{tikzpicture}\n",
+            true,
+        ),
+    ];
+
+    for (name, format, body, register) in items {
+        let src = proj.join(name);
+        fs::write(&src, body).unwrap();
+        let before_manifest = fs::read_to_string(&manifest).unwrap();
+        let plan = prepare(&reach, &roots, &src, Some(&proj), format).unwrap();
+        let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
+        let plan = prepare(&reach, &roots, &src, Some(&proj), format).unwrap();
+        let outcome = apply_with_golem(
+            &golem,
+            &reach,
+            plan,
+            &roots,
+            &preview.revision,
+            false,
+            register,
+            None,
+        )
+        .unwrap();
+        assert_eq!(outcome.chapter_registered, register, "{name}");
+        assert_eq!(
+            fs::read_to_string(&src).unwrap(),
+            body,
+            "{name} source unchanged"
+        );
+        let after_manifest = fs::read_to_string(&manifest).unwrap();
+        if register {
+            let gm_name = name.replace(".md", ".gm").replace(".tex", ".gm");
+            assert!(after_manifest.contains(&gm_name), "{after_manifest}");
+        } else {
+            assert_eq!(
+                after_manifest, before_manifest,
+                "{name} must not modify manifest"
+            );
+        }
+    }
+
     fs::remove_dir_all(root).unwrap();
 }

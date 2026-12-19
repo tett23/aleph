@@ -198,10 +198,10 @@ test("ADR 0189 I1: a shared library that is not set says which buttons set it", 
   assert.match(unset[0], /「フォルダを選ぶ…」か「フォルダを作る…」/);
 });
 
-test("ADR 0189 I1, I2: a Markdown that cannot be converted says to choose 「gm に変換」 again and puts the reason after it", () => {
-  const failed = listed("Markdown から gm への変換").filter((t) => t.startsWith("Markdown を gm に変換できませんでした。"));
+test("ADR 0189 I1, I2: a manuscript that cannot be converted says to choose 「原稿に変換」 again and puts the reason after it", () => {
+  const failed = listed("Markdown から gm への変換").filter((t) => t.startsWith("原稿に変換できませんでした。"));
   assert.equal(failed.length, 1);
-  assert.match(failed[0], /もう一度「gm に変換」を選んでください（<>）$/);
+  assert.match(failed[0], /もう一度「原稿に変換」を選んでください（<>）$/);
 });
 
 test("ADR 0189 I1, I2: a dictionary that cannot be called says to look the word up again and puts the reason after it", async () => {
