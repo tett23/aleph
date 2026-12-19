@@ -402,19 +402,23 @@ const chaptersShown = (s: State) => shown(s).open.filter((d) => d.kind === "gm")
 const verticalShown = (s: State) => verticalOn({ vertical: s.vertical, open: shown(s).open });
 
 /** The head's left part: the shown sheet's name ("ほか N 章" for chapters together) and, for a .gm, the switch of the text and the pages. */
+const headModeSeg = (s: State, doc: Doc | null) => {
+  if (!doc) return "";
+  const modes = previewsFor(doc.kind);
+  const outActive = doc.project ? getPublicationSession(doc.project).active : false;
+  return modes.length > 1
+    ? `<span class="seg">${modes.map((m) => `<span data-preview-mode="${m}" class="${!outActive && s.previewMode === m ? "on" : ""}">${previewLabel(doc.kind, m)}</span>`).join("")}${doc.project ? `<span data-preview-output class="${outActive ? "on" : ""}">出力形式</span>` : ""}</span>`
+    : doc.project
+      ? `<span class="seg"><span data-preview-output class="${outActive ? "on" : ""}">出力形式</span></span>`
+      : "";
+};
+
 const headLeft = (s: State, ctx: Ctx, doc: Doc | null) => {
   if (!doc) return "";
   const { open } = shown(s);
   const others = open.length > 1 ? ` <small>ほか ${open.length - 1} 章</small>` : "";
   const name = `<span class="pname">${esc(ctx.titles.get(doc.path) ?? stem(doc.path))}</span>${others}`;
-  const modes = previewsFor(doc.kind);
-  const outActive = doc.project ? getPublicationSession(doc.project).active : false;
-  const seg = modes.length > 1
-    ? `<span class="seg">${modes.map((m) => `<span data-preview-mode="${m}" class="${!outActive && s.previewMode === m ? "on" : ""}">${previewLabel(doc.kind, m)}</span>`).join("")}${doc.project ? `<span data-preview-output class="${outActive ? "on" : ""}">出力形式</span>` : ""}</span>`
-    : doc.project
-      ? `<span class="seg"><span data-preview-output class="${outActive ? "on" : ""}">出力形式</span></span>`
-      : "";
-  return name + seg;
+  return name + headModeSeg(s, doc);
 };
 
 /** The head's clicks shared by every content: the switch of the text and the pages. */
@@ -453,6 +457,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     tab.controls = null;
     tab.errorFrame?.();
     tab.errorFrame = null;
+    head.classList.remove("phead-stacked");
     const project = doc.project;
     const dirty = allDocs(s).some((d) => d.project === project && d.text !== d.saved);
     void drawPublicationOutput(
@@ -477,6 +482,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   if (what === "none" || what === "empty" || (what === "pages" && !doc?.project)) {
     tab.errorFrame?.();
     tab.errorFrame = null;
+    head.classList.remove("phead-stacked");
     head.innerHTML = headLeft(s, ctx, doc);
     head.onclick = (e) => void modeClick(ctx, e);
     tab.revision = "";
@@ -490,6 +496,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   const project = d.project ?? "";
   const hb = htmlBuilds.get(project);
   const status = d.kind === "gm" && hb?.busy ? "組んでいます…" : tab.error ? "更新できませんでした" : "";
+  head.classList.remove("phead-stacked");
   head.innerHTML = `${headLeft(s, ctx, d)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${status}</small><span class="sp"></span>${
     what === "plain" ? previewCopyButton : ""
   }${
@@ -637,13 +644,14 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     ? `<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button>`
     : `<button type="button" class="btn small" data-act="galley-pdf" title="ゲラ PDF を書き出す">ゲラ PDF</button>`;
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
-  head.innerHTML = `${headLeft(s, ctx, doc)}${composeModeSwitchHtml(composeMode)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small>${revertBtn}<span class="sp"></span>${outputSelect}${bookControls(
-    tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
-    { allow3d: true },
-  )}${view.book3d ? "" : zoomControls(zoom)}${modeActions}<span class="iconbtn" data-act="build" title="組みなおす">${icon(
+  head.classList.add("phead-stacked");
+  head.innerHTML = `<div class="phead-row phead-primary">${headModeSeg(s, doc)}${composeModeSwitchHtml(composeMode)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small>${revertBtn}<span class="sp"></span><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
     14,
-  )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span>`;
+  )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span></div><div class="phead-row phead-secondary">${bookControls(
+    tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
+    { allow3d: true },
+  )}<span class="sp"></span>${outputSelect}${view.book3d ? "" : zoomControls(zoom)}${modeActions}</div>`;
   mountSelectMenus(head);
   const refreshBook = () => ctx.refresh(["previewTab"]);
   head.onclick = (e) => {

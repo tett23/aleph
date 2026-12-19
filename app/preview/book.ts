@@ -64,13 +64,13 @@ export const bookControls = (
     + '<button type="button" data-book-mode="single" aria-pressed="' + (settings.mode === "single") + '">単ページ</button>'
     + '<button type="button" data-book-mode="facing" aria-pressed="' + (settings.mode === "facing") + '">見開き</button>'
     + (options?.allow3d ? '<button type="button" data-book-mode="book3d" aria-pressed="' + (settings.mode === "book3d") + '">製本 3D</button>' : "")
+    + (!is3d ? '<button type="button" data-book-gutter aria-pressed="' + settings.gutter + '">ノドの警告</button>' : "")
     + (!is3d && (settings.mode === "facing" || settings.gutter) ? selectMenuHtml({
       attrs: "data-book-binding",
       ariaLabel: "綴じ方向",
       value: binding ?? "",
       options: bindingOptions,
     }) : "")
-    + (!is3d ? '<button type="button" data-book-gutter aria-pressed="' + settings.gutter + '">ノドの警告</button>' : "")
     + (!is3d && settings.gutter ? '<label class="book-width"><input type="number" aria-label="ノドの幅（mm）" placeholder="幅" min="0" step="any" data-book-width value="'
       + (settings.gutterWidth ?? "") + '"> mm</label>' : "")
     + '<small class="book-status" role="status">' + (issue || view.status) + '</small></span>';
