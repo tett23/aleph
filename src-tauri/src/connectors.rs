@@ -1,9 +1,9 @@
-//! The assistant's connectors to the writer's Claude Code, Codex, and Gemini
-//! (docs/adr/0081, docs/adr/0310, コネクタ): finding `claude`, `codex`, and
-//! `gemini`, running them without a terminal on the request, calling the
-//! official Gemini API through `/usr/bin/curl`, and asking the local connector
-//! again once when they fail. A connector the writer has not approved is never
-//! started.
+//! The assistant's connectors to the writer's Claude Code, Codex, Gemini, and
+//! Grok (docs/adr/0081, docs/adr/0310, docs/adr/0311, コネクタ): finding
+//! `claude`, `codex`, and `gemini`, running them without a terminal on the
+//! request, calling the official Gemini and xAI Grok APIs through
+//! `/usr/bin/curl`, and asking the local connector again once when they fail.
+//! A connector the writer has not approved is never started.
 
 use crate::llama::{Message, Role};
 use crate::process::{Place, Roots};
@@ -21,6 +21,13 @@ pub const SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const CURL_PATH: &str = "/usr/bin/curl";
 /// The default Gemini model ID when `geminiModel` is unset or empty (docs/adr/0310).
 pub const DEFAULT_GEMINI_MODEL: &str = "gemini-2.5-flash";
+/// The default Grok model ID when `grokModel` is omitted (docs/adr/0311).
+/// Subject to live verification of `/v1/models` and pricing.
+pub const DEFAULT_GROK_MODEL: &str = "grok-4.7";
+/// The default xAI Grok Responses API endpoint (docs/adr/0311).
+pub const GROK_RESPONSES_URL: &str = "https://api.x.ai/v1/responses";
+/// The optional legacy xAI Grok Chat Completions API endpoint (docs/adr/0311).
+pub const GROK_CHAT_COMPLETIONS_URL: &str = "https://api.x.ai/v1/chat/completions";
 // ADR 0189: not an error text
 const GEMINI_CLI_PROMPT: &str = "標準入力の指示と対象に従い、JSON だけで答えてください。";
 
@@ -28,7 +35,7 @@ const GEMINI_CLI_PROMPT: &str = "標準入力の指示と対象に従い、JSON 
 /// PATH: ~/.local/bin, then Homebrew (docs/adr/0081).
 pub const ORDER: [Place; 2] = [Place::LocalBin, Place::Homebrew];
 
-/// A connector the request goes to (docs/adr/0081, docs/adr/0310).
+/// A connector the request goes to (docs/adr/0081, docs/adr/0310, docs/adr/0311).
 #[derive(serde::Deserialize, serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Connector {
@@ -36,6 +43,7 @@ pub enum Connector {
     Claude,
     Codex,
     Gemini,
+    Grok,
 }
 
 impl Connector {
@@ -45,13 +53,14 @@ impl Connector {
             Connector::Claude => "claude",
             Connector::Codex => "codex",
             Connector::Gemini => "gemini",
+            Connector::Grok => "grok",
         }
     }
 
-    /// The program the connector runs; none for the local connector.
+    /// The program the connector runs; none for API-only or local connectors.
     pub fn program(self) -> Option<&'static str> {
         match self {
-            Connector::Local => None,
+            Connector::Local | Connector::Grok => None,
             Connector::Claude => Some("claude"),
             Connector::Codex => Some("codex"),
             Connector::Gemini => Some("gemini"),
@@ -65,6 +74,7 @@ impl Connector {
             Connector::Claude => "Claude Code",
             Connector::Codex => "Codex",
             Connector::Gemini => "Gemini",
+            Connector::Grok => "Grok",
         }
     }
 }
@@ -129,22 +139,170 @@ pub struct GeminiOptions<'a> {
     pub cancel: Option<&'a AtomicBool>,
 }
 
-/// Validates a Gemini model ID against `^[a-zA-Z0-9._-]+$` (docs/adr/0310, I3).
-pub fn valid_gemini_model(model: &str) -> bool {
+fn valid_model_id(model: &str) -> bool {
     !model.is_empty()
         && model
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
-/// Validates `GEMINI_API_KEY` before passing it to `curl -K -` (docs/adr/0310, I2):
-/// non-empty, not whitespace-only, and free of quotes, backslashes, newlines, and control chars.
-pub fn valid_gemini_api_key(key: &str) -> bool {
+fn valid_api_key(key: &str) -> bool {
     !key.trim().is_empty()
         && !key
             .bytes()
             // Reject control chars, DEL, double quote, single quote, and backslash.
             .any(|b| b < 0x20 || b == 0x7f || matches!(b, 0x22 | 0x27 | 0x5c))
+}
+
+/// Validates a Gemini model ID against `^[a-zA-Z0-9._-]+$` (docs/adr/0310, I3).
+pub fn valid_gemini_model(model: &str) -> bool {
+    valid_model_id(model)
+}
+
+/// Validates `GEMINI_API_KEY` before passing it to `curl -K -` (docs/adr/0310, I2):
+/// non-empty, not whitespace-only, and free of quotes, backslashes, newlines, and control chars.
+pub fn valid_gemini_api_key(key: &str) -> bool {
+    valid_api_key(key)
+}
+
+/// The allowed xAI Grok API endpoints (docs/adr/0311).
+#[derive(serde::Deserialize, serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GrokEndpoint {
+    #[default]
+    Responses,
+    ChatCompletions,
+}
+
+impl GrokEndpoint {
+    pub fn url(self) -> &'static str {
+        match self {
+            GrokEndpoint::Responses => GROK_RESPONSES_URL,
+            GrokEndpoint::ChatCompletions => GROK_CHAT_COMPLETIONS_URL,
+        }
+    }
+}
+
+/// Non-secret configuration for `Connector::Grok` (docs/adr/0311).
+/// The API key is never stored here; it is read from `XAI_API_KEY`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrokConfig {
+    pub model: String,
+    pub endpoint: GrokEndpoint,
+}
+
+impl Default for GrokConfig {
+    fn default() -> Self {
+        Self {
+            model: DEFAULT_GROK_MODEL.into(),
+            endpoint: GrokEndpoint::Responses,
+        }
+    }
+}
+
+/// Runtime options for invoking `Connector::Grok` (docs/adr/0311).
+pub struct GrokOptions<'a> {
+    pub config: &'a GrokConfig,
+    pub api_key: Option<&'a str>,
+    pub curl: &'a Path,
+    pub cancel: Option<&'a AtomicBool>,
+}
+
+/// Validates a Grok model ID against `^[a-zA-Z0-9._-]+$` (docs/adr/0311, I4).
+pub fn valid_grok_model(model: &str) -> bool {
+    valid_model_id(model)
+}
+
+/// Validates `XAI_API_KEY` before passing it to `curl -K -` (docs/adr/0311, I3):
+/// non-empty, not whitespace-only, and free of quotes, backslashes, newlines, and control chars.
+pub fn valid_grok_api_key(key: &str) -> bool {
+    valid_api_key(key)
+}
+
+/// The error returned when `XAI_API_KEY` is missing or malformed (docs/adr/0311, I3).
+pub fn grok_api_key_error() -> &'static str {
+    "XAI_API_KEY が設定されていないか、形式が正しくありません"
+}
+
+/// Validates a `grokEndpoint` URL and converts it to `GrokEndpoint` (docs/adr/0311, I4).
+pub fn validate_grok_endpoint_url(raw: &str) -> Result<GrokEndpoint, Failure> {
+    if raw
+        .bytes()
+        // Reject whitespace, control chars, DEL, '?', '#', double quote, single quote, and backslash.
+        .any(|b| b <= 0x20 || b == 0x7f || matches!(b, b'?' | b'#' | 0x22 | 0x27 | 0x5c))
+    {
+        return Err(fail(
+            FailKind::Start,
+            "Grok のエンドポイント URL に使えない文字が含まれています",
+        ));
+    }
+    let Some(rest) = raw.strip_prefix("https://") else {
+        return Err(fail(
+            FailKind::Start,
+            "Grok のエンドポイントは HTTPS URL のみです",
+        ));
+    };
+    let authority = match rest.find('/') {
+        Some(idx) => &rest[..idx],
+        None => rest,
+    };
+    if authority.contains('@') || authority.contains(':') {
+        return Err(fail(
+            FailKind::Start,
+            "Grok のエンドポイントにユーザー情報やポート番号は指定できません",
+        ));
+    }
+    if authority != "api.x.ai" {
+        return Err(fail(
+            FailKind::Start,
+            format!("許可されていない Grok のエンドポイントです：{authority}"),
+        ));
+    }
+    match raw {
+        GROK_RESPONSES_URL => Ok(GrokEndpoint::Responses),
+        GROK_CHAT_COMPLETIONS_URL => Ok(GrokEndpoint::ChatCompletions),
+        _ => Err(fail(
+            FailKind::Start,
+            "Grok のエンドポイントのパスが正しくありません",
+        )),
+    }
+}
+
+/// Reads and validates `grokModel` and `grokEndpoint` from `config.json` (docs/adr/0311, I4).
+pub fn grok_config_from_value(config: &serde_json::Value) -> Result<GrokConfig, Failure> {
+    let model = match config.get("grokModel") {
+        None | Some(serde_json::Value::Null) => DEFAULT_GROK_MODEL.to_string(),
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(_) => String::new(),
+    };
+    if !valid_grok_model(&model) {
+        return Err(fail(
+            FailKind::Start,
+            format!("Grok のモデル名が正しくありません：{model}"),
+        ));
+    }
+    let endpoint = match config.get("grokEndpoint") {
+        None | Some(serde_json::Value::Null) => GrokEndpoint::Responses,
+        Some(serde_json::Value::String(s)) => validate_grok_endpoint_url(s)?,
+        Some(_) => {
+            return Err(fail(
+                FailKind::Start,
+                "Grok のエンドポイントは HTTPS URL のみです",
+            ));
+        }
+    };
+    Ok(GrokConfig { model, endpoint })
+}
+
+/// Validates the Grok model ID and returns its canonical HTTPS endpoint URL (docs/adr/0311, I4).
+pub fn grok_api_url(cfg: &GrokConfig) -> Result<String, Failure> {
+    if !valid_grok_model(&cfg.model) {
+        return Err(fail(
+            FailKind::Start,
+            format!("Grok のモデル名が正しくありません：{}", cfg.model),
+        ));
+    }
+    Ok(cfg.endpoint.url().to_string())
 }
 
 fn valid_vertex_host(host: &str) -> bool {
@@ -311,9 +469,9 @@ pub fn gemini_args(prompt: &str) -> Vec<String> {
     ])
 }
 
-/// The arguments of `curl` for Gemini API mode (docs/adr/0310): no `-L`
-/// redirect following; API key arrives on stdin via `-K -`.
-pub fn gemini_curl_args(url: &str, body_path: &Path) -> Vec<String> {
+/// The arguments of `curl` for API connectors (docs/adr/0310, docs/adr/0311):
+/// no `-L` redirect following; API key arrives on stdin via `-K -`.
+pub fn api_curl_args(url: &str, body_path: &Path) -> Vec<String> {
     strings(&[
         "-sS",
         "-K",
@@ -327,6 +485,11 @@ pub fn gemini_curl_args(url: &str, body_path: &Path) -> Vec<String> {
         "--",
         url,
     ])
+}
+
+/// The arguments of `curl` for Gemini API mode (docs/adr/0310).
+pub fn gemini_curl_args(url: &str, body_path: &Path) -> Vec<String> {
+    api_curl_args(url, body_path)
 }
 
 fn gemini_api_body(messages: &[Message], manuscript: bool) -> serde_json::Value {
@@ -379,42 +542,53 @@ fn json_error_message(text: &str) -> Option<String> {
         .or_else(|| Some(err.to_string()))
 }
 
-/// Parses the HTTP body + status code returned by `curl -w '\n%{http_code}'`
-/// for Gemini API mode (docs/adr/0310).
-fn gemini_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<String, Failure> {
+fn parse_http_json(c: Connector, ran: &Ran, secret: &str) -> Result<serde_json::Value, Failure> {
     let redacted = Ran {
         code: ran.code,
         stdout: redact(&ran.stdout, Some(secret)),
         stderr: redact(&ran.stderr, Some(secret)),
     };
-    exited(Connector::Gemini, &redacted)?;
+    exited(c, &redacted)?;
+    let name = c.name();
     let trimmed = redacted.stdout.trim_end_matches(['\r', '\n']);
-    let (body, status_str) = trimmed
-        .rsplit_once('\n')
-        .ok_or_else(|| fail(FailKind::Schema, "Gemini の応答形式が正しくありません"))?;
-    let status: u16 = status_str
-        .trim()
-        .parse()
-        .map_err(|_| fail(FailKind::Schema, "Gemini の HTTP ステータスを読めません"))?;
+    let (body, status_str) = trimmed.rsplit_once('\n').ok_or_else(|| {
+        fail(
+            FailKind::Schema,
+            format!("{name} の応答形式が正しくありません"),
+        )
+    })?;
+    let status: u16 = status_str.trim().parse().map_err(|_| {
+        fail(
+            FailKind::Schema,
+            format!("{name} の HTTP ステータスを読めません"),
+        )
+    })?;
     if !(200..300).contains(&status) {
         let detail = json_error_message(body)
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| tail(body));
         return Err(fail(
             FailKind::Exit,
-            format!("Gemini が HTTP {status} を返しました：{detail}"),
+            format!("{name} が HTTP {status} を返しました：{detail}"),
         ));
     }
     let v: serde_json::Value = serde_json::from_str(body.trim()).map_err(|e| {
         fail(
             FailKind::Schema,
-            format!("Gemini の出力が JSON ではありません：{e}"),
+            format!("{name} の出力が JSON ではありません：{e}"),
         )
     })?;
     if v.get("error").is_some_and(|e| !e.is_null()) {
         let msg = json_error_message(body).unwrap_or_else(|| "API エラー".into());
-        return Err(fail(FailKind::Exit, format!("Gemini：{msg}")));
+        return Err(fail(FailKind::Exit, format!("{name}：{msg}")));
     }
+    Ok(v)
+}
+
+/// Parses the HTTP body + status code returned by `curl -w '\n%{http_code}'`
+/// for Gemini API mode (docs/adr/0310).
+fn gemini_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<String, Failure> {
+    let v = parse_http_json(Connector::Gemini, ran, secret)?;
     let text = v
         .get("candidates")
         .and_then(|c| c.as_array())
@@ -431,6 +605,123 @@ fn gemini_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<St
         .unwrap_or_default();
     if text.is_empty() {
         return Err(fail(FailKind::Schema, "Gemini の応答に本文がありません"));
+    }
+    parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
+}
+
+fn grok_api_body(cfg: &GrokConfig, messages: &[Message], manuscript: bool) -> serde_json::Value {
+    let schema = crate::llama::answer_schema(manuscript);
+    match cfg.endpoint {
+        GrokEndpoint::Responses => {
+            let instructions = messages
+                .iter()
+                .filter(|m| m.role == Role::System)
+                .map(|m| m.content.as_str())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let input: Vec<serde_json::Value> = messages
+                .iter()
+                .filter(|m| m.role != Role::System)
+                .map(|m| {
+                    let role = match m.role {
+                        Role::User => "user",
+                        Role::Assistant => "assistant",
+                        Role::System => unreachable!(),
+                    };
+                    serde_json::json!({
+                        "role": role,
+                        "content": m.content,
+                    })
+                })
+                .collect();
+            let mut body = serde_json::json!({
+                "model": cfg.model,
+                "input": input,
+                "store": false,
+                "text": {
+                    "format": {
+                        "type": "json_schema",
+                        "name": "aleph_answer",
+                        "strict": true,
+                        "schema": schema,
+                    },
+                },
+            });
+            if !instructions.is_empty() {
+                body["instructions"] = serde_json::json!(instructions);
+            }
+            body
+        }
+        GrokEndpoint::ChatCompletions => {
+            let msgs: Vec<serde_json::Value> = messages
+                .iter()
+                .map(|m| {
+                    let role = match m.role {
+                        Role::System => "system",
+                        Role::User => "user",
+                        Role::Assistant => "assistant",
+                    };
+                    serde_json::json!({
+                        "role": role,
+                        "content": m.content,
+                    })
+                })
+                .collect();
+            serde_json::json!({
+                "model": cfg.model,
+                "messages": msgs,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "aleph_answer",
+                        "strict": true,
+                        "schema": schema,
+                    },
+                },
+            })
+        }
+    }
+}
+
+/// Parses the HTTP body + status code returned by `curl -w '\n%{http_code}'`
+/// for xAI Grok API mode (docs/adr/0311).
+fn grok_api_answer_for(
+    endpoint: GrokEndpoint,
+    ran: &Ran,
+    manuscript: bool,
+    secret: &str,
+) -> Result<String, Failure> {
+    let v = parse_http_json(Connector::Grok, ran, secret)?;
+    let text = match endpoint {
+        GrokEndpoint::Responses => v
+            .get("output")
+            .and_then(|o| o.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|item| {
+                        item.get("type").and_then(|t| t.as_str()) == Some("message")
+                            && item.get("role").and_then(|r| r.as_str()) == Some("assistant")
+                    })
+                    .filter_map(|item| item.get("content").and_then(|c| c.as_array()))
+                    .flatten()
+                    .filter(|part| part.get("type").and_then(|t| t.as_str()) == Some("output_text"))
+                    .filter_map(|part| part.get("text").and_then(|t| t.as_str()))
+                    .collect::<String>()
+            })
+            .unwrap_or_default(),
+        GrokEndpoint::ChatCompletions => v
+            .get("choices")
+            .and_then(|c| c.as_array())
+            .and_then(|a| a.first())
+            .and_then(|c| c.get("message"))
+            .and_then(|m| m.get("content"))
+            .and_then(|c| c.as_str())
+            .unwrap_or_default()
+            .to_string(),
+    };
+    if text.is_empty() {
+        return Err(fail(FailKind::Schema, "Grok の応答に本文がありません"));
     }
     parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
 }
@@ -818,6 +1109,60 @@ fn run_gemini_api(
         .map_err(|f| RunErr::Failed(redact_failure(f, Some(key))))
 }
 
+#[derive(Clone, Copy)]
+enum ExtraOptions<'a> {
+    None,
+    Gemini(&'a GeminiOptions<'a>),
+    Grok(&'a GrokOptions<'a>),
+}
+
+impl<'a> ExtraOptions<'a> {
+    fn cancel(self) -> Option<&'a AtomicBool> {
+        match self {
+            ExtraOptions::None => None,
+            ExtraOptions::Gemini(opts) => opts.cancel,
+            ExtraOptions::Grok(opts) => opts.cancel,
+        }
+    }
+}
+
+fn run_grok_api(
+    opts: &GrokOptions<'_>,
+    messages: &[Message],
+    dir: &Path,
+    timeout: Duration,
+    manuscript: bool,
+) -> Result<String, RunErr> {
+    let key = opts
+        .api_key
+        .filter(|k| valid_grok_api_key(k))
+        .ok_or_else(|| RunErr::Failed(fail(FailKind::Start, grok_api_key_error())))?;
+    let url = grok_api_url(opts.config).map_err(RunErr::Failed)?;
+    let work = dir.join("work");
+    let body_path = dir.join("request.json");
+    let body_bytes = serde_json::to_vec(&grok_api_body(opts.config, messages, manuscript))
+        .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
+    write_private_file(&body_path, &body_bytes)
+        .map_err(|e| RunErr::Failed(fail(FailKind::Start, e.to_string())))?;
+    let curl_config = format!("header = \"Authorization: Bearer {key}\"\n");
+    let r = run_timed_with(
+        opts.curl,
+        &api_curl_args(&url, &body_path),
+        &work,
+        &curl_config,
+        None,
+        &[],
+        timeout,
+        opts.cancel,
+    )
+    .map_err(|e| match e {
+        RunErr::Failed(f) => RunErr::Failed(redact_failure(f, Some(key))),
+        RunErr::Cancelled => RunErr::Cancelled,
+    })?;
+    grok_api_answer_for(opts.config.endpoint, &r, manuscript, key)
+        .map_err(|f| RunErr::Failed(redact_failure(f, Some(key))))
+}
+
 #[cfg(test)]
 fn run_in(
     c: Connector,
@@ -827,7 +1172,16 @@ fn run_in(
     timeout: Duration,
     manuscript: bool,
 ) -> Result<String, Failure> {
-    run_in_with(c, Some(bin), messages, dir, timeout, manuscript, None).map_err(|e| match e {
+    run_in_with(
+        c,
+        Some(bin),
+        messages,
+        dir,
+        timeout,
+        manuscript,
+        ExtraOptions::None,
+    )
+    .map_err(|e| match e {
         RunErr::Failed(f) => f,
         RunErr::Cancelled => fail(FailKind::Exit, "中止しました"),
     })
@@ -840,7 +1194,7 @@ fn run_in_with(
     dir: &Path,
     timeout: Duration,
     manuscript: bool,
-    gemini: Option<&GeminiOptions<'_>>,
+    extra: ExtraOptions<'_>,
 ) -> Result<String, RunErr> {
     let work = dir.join("work");
     let input = prompt_text(messages);
@@ -886,12 +1240,15 @@ fn run_in_with(
                 .map_err(|e| RunErr::Failed(fail(FailKind::Schema, e)))
         }
         Connector::Gemini => {
-            let opts = gemini.ok_or_else(|| {
-                RunErr::Failed(fail(
-                    FailKind::Start,
-                    crate::messages::internal("Gemini の実行設定がありません"),
-                ))
-            })?;
+            let opts = match extra {
+                ExtraOptions::Gemini(opts) => opts,
+                _ => {
+                    return Err(RunErr::Failed(fail(
+                        FailKind::Start,
+                        crate::messages::internal("Gemini の実行設定がありません"),
+                    )))
+                }
+            };
             match opts.config.mode {
                 GeminiMode::Api => run_gemini_api(opts, messages, dir, timeout, manuscript),
                 GeminiMode::Cli => {
@@ -922,6 +1279,18 @@ fn run_in_with(
                 }
             }
         }
+        Connector::Grok => {
+            let opts = match extra {
+                ExtraOptions::Grok(opts) => opts,
+                _ => {
+                    return Err(RunErr::Failed(fail(
+                        FailKind::Start,
+                        crate::messages::internal("Grok の実行設定がありません"),
+                    )))
+                }
+            };
+            run_grok_api(opts, messages, dir, timeout, manuscript)
+        }
         Connector::Local => Err(RunErr::Failed(fail(
             FailKind::Start,
             crate::messages::internal("ローカルのコネクタを CLI として動かそうとしました"),
@@ -939,7 +1308,16 @@ fn run(
     tmp: &Path,
     timeout: Duration,
 ) -> Result<String, Failure> {
-    run_for_with(c, Some(bin), messages, tmp, timeout, false, None).map_err(|e| match e {
+    run_for_with(
+        c,
+        Some(bin),
+        messages,
+        tmp,
+        timeout,
+        false,
+        ExtraOptions::None,
+    )
+    .map_err(|e| match e {
         RunErr::Failed(f) => f,
         RunErr::Cancelled => fail(FailKind::Exit, "中止しました"),
     })
@@ -952,10 +1330,10 @@ fn run_for_with(
     tmp: &Path,
     timeout: Duration,
     manuscript: bool,
-    gemini: Option<&GeminiOptions<'_>>,
+    extra: ExtraOptions<'_>,
 ) -> Result<String, RunErr> {
     let dir = scratch(tmp, c).map_err(RunErr::Failed)?;
-    let out = run_in_with(c, bin, messages, &dir, timeout, manuscript, gemini);
+    let out = run_in_with(c, bin, messages, &dir, timeout, manuscript, extra);
     let _ = std::fs::remove_dir_all(&dir);
     out
 }
@@ -1019,7 +1397,16 @@ pub fn ask_with_material(
     request: crate::llama::SizedRequest<'_>,
     local: impl FnOnce(&[Message]) -> Result<(String, String), String>,
 ) -> Result<Answered, String> {
-    ask_with_options(c, approved, bin, tmp, timeout, request, None, local)
+    ask_with_options(
+        c,
+        approved,
+        bin,
+        tmp,
+        timeout,
+        request,
+        ExtraOptions::None,
+        local,
+    )
 }
 
 /// Asks `Connector::Gemini` in API or CLI mode (docs/adr/0310).
@@ -1040,7 +1427,29 @@ pub fn ask_gemini_with_material(
         tmp,
         timeout,
         request,
-        Some(gemini),
+        ExtraOptions::Gemini(&gemini),
+        local,
+    )
+}
+
+/// Asks `Connector::Grok` in API-only mode (docs/adr/0311).
+#[allow(clippy::too_many_arguments)]
+pub fn ask_grok_with_material(
+    approved: bool,
+    tmp: &Path,
+    timeout: Duration,
+    request: crate::llama::SizedRequest<'_>,
+    grok: GrokOptions<'_>,
+    local: impl FnOnce(&[Message]) -> Result<(String, String), String>,
+) -> Result<Answered, String> {
+    ask_with_options(
+        Connector::Grok,
+        approved,
+        None,
+        tmp,
+        timeout,
+        request,
+        ExtraOptions::Grok(&grok),
         local,
     )
 }
@@ -1053,7 +1462,7 @@ fn ask_with_options(
     tmp: &Path,
     timeout: Duration,
     request: crate::llama::SizedRequest<'_>,
-    gemini: Option<GeminiOptions<'_>>,
+    extra: ExtraOptions<'_>,
     local: impl FnOnce(&[Message]) -> Result<(String, String), String>,
 ) -> Result<Answered, String> {
     let crate::llama::SizedRequest {
@@ -1089,14 +1498,21 @@ fn ask_with_options(
     if !approved {
         return Err(format!("{} の利用は承認されていません", c.name()));
     }
-    let needs_bin = !matches!(
-        (c, gemini.as_ref().map(|g| g.config.mode)),
-        (Connector::Gemini, Some(GeminiMode::Api))
-    );
+    // ADR 0311 I3: missing or malformed XAI_API_KEY fails without calling curl or local fallback.
+    if let ExtraOptions::Grok(opts) = extra {
+        if !opts.api_key.is_some_and(valid_grok_api_key) {
+            return Err(grok_api_key_error().into());
+        }
+    }
+    let needs_bin = match (c, extra) {
+        (Connector::Grok, _) => false,
+        (Connector::Gemini, ExtraOptions::Gemini(g)) => g.config.mode != GeminiMode::Api,
+        _ => true,
+    };
     if needs_bin && bin.is_none() {
         return Err(not_found(c));
     }
-    let cancel = gemini.as_ref().and_then(|g| g.cancel);
+    let cancel = extra.cancel();
     let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::SeqCst));
     let external = crate::llama::external_messages(messages, sections);
     let overflows = |failure: &Failure| {
@@ -1113,7 +1529,7 @@ fn ask_with_options(
         .iter()
         .any(|pattern| text.contains(pattern))
     };
-    let mut answer = run_for_with(c, bin, &external, tmp, timeout, manuscript, gemini.as_ref());
+    let mut answer = run_for_with(c, bin, &external, tmp, timeout, manuscript, extra);
     if cancelled() {
         return Err("中止しました".into());
     }
@@ -1121,7 +1537,7 @@ fn ask_with_options(
         && matches!(&answer, Err(RunErr::Failed(f)) if overflows(f))
         && external != messages
     {
-        answer = run_for_with(c, bin, messages, tmp, timeout, manuscript, gemini.as_ref());
+        answer = run_for_with(c, bin, messages, tmp, timeout, manuscript, extra);
         if cancelled() {
             return Err("中止しました".into());
         }
@@ -1147,7 +1563,7 @@ fn ask_with_options(
 }
 
 /// The text of the native dialog asking to approve `c`: what is sent to which
-/// company (docs/adr/0081, docs/adr/0310).
+/// company (docs/adr/0081, docs/adr/0310, docs/adr/0311).
 pub fn notice(c: Connector) -> String {
     match c {
         // ADR 0189: not an error text
@@ -1156,6 +1572,8 @@ pub fn notice(c: Connector) -> String {
         Connector::Codex => "Codex を使うと、頼み、対象のテキスト、資料と、Codex が読んだファイルを、書き手のアカウントで OpenAI に送ります。Codex は読むだけのサンドボックスで動き、書き込みは止めますが、コマンドの実行とファイルの読み取りは止めません。作業のフォルダは空の一時フォルダですが、ディスクのほかの場所を読むことは止められません。使いますか。".into(),
         // ADR 0189: not an error text
         Connector::Gemini => "Gemini を使うと、頼み、対象のテキスト、資料を、API キー（API モード）または書き手のアカウント（CLI モード）で Google に送ります。無料枠の API や CLI では、送信したプロンプトと原稿が製品改善、機械学習の学習、および人手レビューに使われる場合があります。有料 API、Vertex AI、企業向け契約では学習に使われません。CLI モードでは、--sandbox と --approval-mode plan を使っても、コマンドの実行や作業フォルダ外のファイルの読み取りを完全には防げず、セッション履歴が残る可能性があります。使いますか。".into(),
+        // ADR 0189: not an error text
+        Connector::Grok => "Grok を使うと、頼み、対象のテキスト、資料を、書き手の API キー経由で xAI に送ります。xAI の API は既定で入力と出力をモデル学習に使いませんが、不正利用の監査目的などで最大 30 日程度の一時保持が行われる場合があります。この扱いは消費者向け Grok（Web や X）の規約とは区別されます。使いますか。".into(),
         // ADR 0189: not an error text
         Connector::Local => "ローカルのコネクタは、何も外に送りません。".into(),
     }
@@ -2024,17 +2442,22 @@ printf '%s' '{OK}' > "$out"
         assert_eq!(Connector::Claude.id(), "claude");
         assert_eq!(Connector::Codex.id(), "codex");
         assert_eq!(Connector::Gemini.id(), "gemini");
+        assert_eq!(Connector::Grok.id(), "grok");
         assert_eq!(Connector::Local.program(), None);
         assert_eq!(Connector::Claude.program(), Some("claude"));
         assert_eq!(Connector::Codex.program(), Some("codex"));
         assert_eq!(Connector::Gemini.program(), Some("gemini"));
+        assert_eq!(Connector::Grok.program(), None);
         assert_eq!(Connector::Claude.name(), "Claude Code");
         assert_eq!(Connector::Codex.name(), "Codex");
         assert_eq!(Connector::Gemini.name(), "Gemini");
+        assert_eq!(Connector::Grok.name(), "Grok");
         let c: Connector = serde_json::from_str(r#""codex""#).unwrap();
         assert_eq!(c, Connector::Codex);
         let g: Connector = serde_json::from_str(r#""gemini""#).unwrap();
         assert_eq!(g, Connector::Gemini);
+        let x: Connector = serde_json::from_str(r#""grok""#).unwrap();
+        assert_eq!(x, Connector::Grok);
         assert!(serde_json::from_str::<Connector>(r#""sh""#).is_err());
     }
 
@@ -2601,6 +3024,711 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
             "コマンドの実行",
             "読み取り",
             "セッション履歴",
+        ] {
+            assert!(text.contains(needle), "missing {needle:?} in: {text}");
+        }
+    }
+
+    // ---- ADR 0311: Grok connector (API-only) ----
+
+    fn grok_responses_envelope(output_text: &str) -> String {
+        serde_json::json!({
+            "output": [{
+                "type": "message",
+                "role": "assistant",
+                "content": [{
+                    "type": "output_text",
+                    "text": output_text,
+                }],
+            }],
+        })
+        .to_string()
+    }
+
+    fn grok_chat_envelope(content: &str) -> String {
+        serde_json::json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": content,
+                },
+            }],
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn adr0311_i1_unapproved_grok_does_not_start_curl() {
+        let d = testdir::fresh("adr0311-i1");
+        let record = d.join("started");
+        let curl = d.join("bin/curl");
+        let body_copy = d.join("body.json");
+        recording_curl(&curl, &record, &body_copy, "printf 'ok\\n200'");
+        let calls = Cell::new(0);
+        let err = ask_grok_with_material(
+            false,
+            &d,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            GrokOptions {
+                config: &GrokConfig::default(),
+                api_key: Some("xai-test-key"),
+                curl: &curl,
+                cancel: None,
+            },
+            local_ok(&calls),
+        )
+        .unwrap_err();
+        assert!(err.contains("承認されていません"), "{err}");
+        assert!(!record.exists(), "curl must not start when unapproved");
+        assert_eq!(calls.get(), 0, "local must not be called when unapproved");
+    }
+
+    #[test]
+    fn adr0311_i2_i7_api_key_never_appears_in_argv_body_or_failure_messages() {
+        let secret = "xai-SecretKey98765";
+        let d = testdir::fresh("adr0311-i2-stderr");
+        let record = d.join("curl.log");
+        let body_copy = d.join("body.json");
+        let curl = d.join("bin/curl");
+        recording_curl(
+            &curl,
+            &record,
+            &body_copy,
+            &format!("echo 'bad key {secret}' >&2\nexit 22\n"),
+        );
+        let calls = Cell::new(0);
+        let a = ask_grok_with_material(
+            true,
+            &d,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            GrokOptions {
+                config: &GrokConfig::default(),
+                api_key: Some(secret),
+                curl: &curl,
+                cancel: None,
+            },
+            local_ok(&calls),
+        )
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        let why = a.fallback_reason.unwrap();
+        assert_eq!(why.from, Connector::Grok);
+        assert_eq!(why.kind, FailKind::Exit);
+        assert!(!why.message.contains(secret), "{}", why.message);
+        let log = std::fs::read_to_string(&record).unwrap();
+        let (argv_part, stdin_part) = log.split_once("--\n").unwrap();
+        assert!(
+            !argv_part.contains(secret),
+            "key leaked to argv: {argv_part}"
+        );
+        assert!(
+            !argv_part.contains("[-L]"),
+            "redirect flag -L must not be passed"
+        );
+        assert!(
+            stdin_part.contains(&format!("header = \"Authorization: Bearer {secret}\"")),
+            "key must be sent via curl -K - stdin"
+        );
+        assert!(
+            !std::fs::read_to_string(&body_copy)
+                .unwrap()
+                .contains(secret),
+            "key must not appear in request body"
+        );
+
+        // Secret echoed in HTTP 401 response body is also redacted.
+        let d2 = testdir::fresh("adr0311-i2-body");
+        let curl2 = d2.join("bin/curl");
+        recording_curl(
+            &curl2,
+            &d2.join("curl.log"),
+            &d2.join("body.json"),
+            &format!("printf '{{\"error\":{{\"message\":\"invalid {secret}\"}}}}\\n401'\n"),
+        );
+        let calls2 = Cell::new(0);
+        let a2 = ask_grok_with_material(
+            true,
+            &d2,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            GrokOptions {
+                config: &GrokConfig::default(),
+                api_key: Some(secret),
+                curl: &curl2,
+                cancel: None,
+            },
+            local_ok(&calls2),
+        )
+        .unwrap();
+        assert_eq!(calls2.get(), 1);
+        let why2 = a2.fallback_reason.unwrap();
+        assert_eq!(why2.from, Connector::Grok);
+        assert_eq!(why2.kind, FailKind::Exit);
+        assert!(!why2.message.contains(secret), "{}", why2.message);
+        assert!(why2.message.contains("[REDACTED]"), "{}", why2.message);
+    }
+
+    #[test]
+    fn adr0311_i2_i3_missing_or_invalid_api_key_returns_error_without_curl_or_local() {
+        for bad in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("a\"b"),
+            Some("a'b"),
+            Some("a\\b"),
+            Some("a\nb"),
+            Some("a\rb"),
+            Some("a\x00b"),
+            Some("a\x7fb"),
+        ] {
+            if let Some(k) = bad {
+                assert!(!valid_grok_api_key(k), "should reject {k:?}");
+            }
+            let d = testdir::fresh("adr0311-i3-bad");
+            let record = d.join("started");
+            let curl = d.join("bin/curl");
+            recording_curl(&curl, &record, &d.join("b.json"), "printf 'ok\\n200'");
+            let calls = Cell::new(0);
+            let err = ask_grok_with_material(
+                true,
+                &d,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                GrokOptions {
+                    config: &GrokConfig::default(),
+                    api_key: bad,
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap_err();
+            assert!(!record.exists(), "curl must not start for bad key {bad:?}");
+            assert_eq!(calls.get(), 0, "local must not run for bad key {bad:?}");
+            if let Some(k) = bad.filter(|s| !s.trim().is_empty()) {
+                assert!(!err.contains(k), "key leaked in error: {err}");
+            }
+        }
+    }
+
+    #[test]
+    fn adr0311_i4_endpoint_and_model_are_strictly_validated() {
+        let default_cfg = grok_config_from_value(&serde_json::json!({})).unwrap();
+        assert_eq!(default_cfg.endpoint, GrokEndpoint::Responses);
+        assert_eq!(grok_api_url(&default_cfg).unwrap(), GROK_RESPONSES_URL);
+
+        let chat_cfg = grok_config_from_value(&serde_json::json!({
+            "grokModel": "grok-4.6",
+            "grokEndpoint": GROK_CHAT_COMPLETIONS_URL,
+        }))
+        .unwrap();
+        assert_eq!(chat_cfg.endpoint, GrokEndpoint::ChatCompletions);
+        assert_eq!(grok_api_url(&chat_cfg).unwrap(), GROK_CHAT_COMPLETIONS_URL);
+
+        for bad_endpoint in [
+            "",
+            "http://api.x.ai/v1/responses",
+            "https://evil.example/v1/responses",
+            "https://api.x.ai/v1/models",
+            "https://api.x.ai/v1/responses/",
+            "https://api.x.ai/v1/responses?foo=1",
+            "https://api.x.ai/v1/responses#frag",
+            "https://user:pass@api.x.ai/v1/responses",
+            "https://api.x.ai:8443/v1/responses",
+            "https://api.x.ai.evil.example/v1/responses",
+            "https://api.x.ai/v1/responses\n",
+        ] {
+            let err = grok_config_from_value(&serde_json::json!({
+                "grokEndpoint": bad_endpoint,
+            }))
+            .unwrap_err();
+            assert_eq!(err.kind, FailKind::Start, "bad endpoint {bad_endpoint:?}");
+        }
+        let non_string_endpoint = grok_config_from_value(&serde_json::json!({
+            "grokEndpoint": 123,
+        }))
+        .unwrap_err();
+        assert_eq!(non_string_endpoint.kind, FailKind::Start);
+
+        for bad_model in ["", "a/b", "../x", "m b", "m?x=1", "m:v1"] {
+            let err = grok_config_from_value(&serde_json::json!({
+                "grokModel": bad_model,
+            }))
+            .unwrap_err();
+            assert_eq!(err.kind, FailKind::Start, "bad model {bad_model:?}");
+
+            // Direct GrokConfig with bad model also refuses without starting curl.
+            let d = testdir::fresh("adr0311-i4-model");
+            let record = d.join("started");
+            let curl = d.join("bin/curl");
+            recording_curl(&curl, &record, &d.join("b.json"), "printf 'ok\\n200'");
+            let calls = Cell::new(0);
+            let a = ask_grok_with_material(
+                true,
+                &d,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                GrokOptions {
+                    config: &GrokConfig {
+                        model: bad_model.into(),
+                        endpoint: GrokEndpoint::Responses,
+                    },
+                    api_key: Some("xai-valid-key"),
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap();
+            assert!(
+                !record.exists(),
+                "curl must not start for model {bad_model:?}"
+            );
+            let why = a.fallback_reason.unwrap();
+            assert_eq!(why.from, Connector::Grok);
+            assert_eq!(why.kind, FailKind::Start);
+        }
+    }
+
+    #[test]
+    fn adr0311_i5_responses_request_uses_private_files_store_false_no_redirect_and_cleans_up() {
+        let d = testdir::fresh("adr0311-i5-responses");
+        let tmp = d.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let record = d.join("curl.log");
+        let perms_file = d.join("perms.txt");
+        let body_copy = d.join("body.json");
+        let curl = d.join("bin/curl");
+        let envelope = grok_responses_envelope(OK);
+        script(
+            &curl,
+            &format!(
+                r#"r='{r}'
+b='{b}'
+p='{p}'
+for a in "$@"; do
+  echo "[$a]" >> "$r"
+  case "$a" in
+    @*)
+      f="${{a#@}}"
+      cp "$f" "$b"
+      stat -f '%Lp' "$(dirname "$f")" > "$p"
+      stat -f '%Lp' "$f" >> "$p"
+      ;;
+  esac
+done
+echo '--' >> "$r"
+cat >> "$r"
+printf '%s\n200' '{env}'
+"#,
+                r = record.display(),
+                b = body_copy.display(),
+                p = perms_file.display(),
+                env = envelope.replace('\'', "'\\''"),
+            ),
+        );
+        let calls = Cell::new(0);
+        let a = ask_grok_with_material(
+            true,
+            &tmp,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            GrokOptions {
+                config: &GrokConfig::default(),
+                api_key: Some("xai-valid-key"),
+                curl: &curl,
+                cancel: None,
+            },
+            local_ok(&calls),
+        )
+        .unwrap();
+        assert_eq!(a.connector, Connector::Grok);
+        assert_eq!(a.answer, OK);
+        assert_eq!(calls.get(), 0);
+        assert_eq!(
+            std::fs::read_dir(&tmp).unwrap().count(),
+            0,
+            "tmp dir must be removed"
+        );
+        let perms: Vec<String> = std::fs::read_to_string(&perms_file)
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect();
+        assert_eq!(perms, vec!["700", "600"], "dir 0o700 and body 0o600");
+
+        let log = std::fs::read_to_string(&record).unwrap();
+        let (argv_part, _) = log.split_once("--\n").unwrap();
+        assert!(argv_part.contains("[-sS]"), "{argv_part}");
+        assert!(argv_part.contains("[-K]\n[-]"), "{argv_part}");
+        assert!(!argv_part.contains("[-L]"), "{argv_part}");
+        assert!(
+            argv_part.contains(&format!("[{GROK_RESPONSES_URL}]")),
+            "{argv_part}"
+        );
+
+        let body: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&body_copy).unwrap()).unwrap();
+        assert_eq!(body["store"], serde_json::json!(false));
+        assert_eq!(body["model"], serde_json::json!(DEFAULT_GROK_MODEL));
+        assert_eq!(body["instructions"], serde_json::json!("指示"));
+        assert_eq!(
+            body["input"],
+            serde_json::json!([{ "role": "user", "content": "行送りを広げて" }])
+        );
+        assert_eq!(
+            body["text"]["format"]["type"],
+            serde_json::json!("json_schema")
+        );
+        assert_eq!(
+            body["text"]["format"]["name"],
+            serde_json::json!("aleph_answer")
+        );
+    }
+
+    #[test]
+    fn adr0311_i5_chat_completions_request_and_response_extraction() {
+        let d = testdir::fresh("adr0311-i5-chat");
+        let tmp = d.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let record = d.join("curl.log");
+        let body_copy = d.join("body.json");
+        let curl = d.join("bin/curl");
+        let envelope = grok_chat_envelope(OK);
+        recording_curl(
+            &curl,
+            &record,
+            &body_copy,
+            &format!("printf '%s\\n200' '{}'\n", envelope.replace('\'', "'\\''")),
+        );
+        let calls = Cell::new(0);
+        let a = ask_grok_with_material(
+            true,
+            &tmp,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            GrokOptions {
+                config: &GrokConfig {
+                    model: "grok-4.6".into(),
+                    endpoint: GrokEndpoint::ChatCompletions,
+                },
+                api_key: Some("xai-valid-key"),
+                curl: &curl,
+                cancel: None,
+            },
+            local_ok(&calls),
+        )
+        .unwrap();
+        assert_eq!(a.connector, Connector::Grok);
+        assert_eq!(a.answer, OK);
+        assert_eq!(calls.get(), 0);
+        assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+
+        let log = std::fs::read_to_string(&record).unwrap();
+        assert!(!log.contains("[-L]"), "{log}");
+        assert!(
+            log.contains(&format!("[{GROK_CHAT_COMPLETIONS_URL}]")),
+            "{log}"
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&body_copy).unwrap()).unwrap();
+        assert_eq!(body["model"], serde_json::json!("grok-4.6"));
+        assert_eq!(
+            body["messages"],
+            serde_json::json!([
+                { "role": "system", "content": "指示" },
+                { "role": "user", "content": "行送りを広げて" }
+            ])
+        );
+        assert_eq!(
+            body["response_format"]["type"],
+            serde_json::json!("json_schema")
+        );
+        assert_eq!(
+            body["response_format"]["json_schema"]["name"],
+            serde_json::json!("aleph_answer")
+        );
+    }
+
+    #[test]
+    fn adr0311_i6_i7_schema_mismatch_and_missing_text_fall_back_once() {
+        let d = testdir::fresh("adr0311-i6");
+        let curl = d.join("bin/curl");
+        let bad_responses = [
+            (GrokEndpoint::Responses, grok_responses_envelope("not json")),
+            (
+                GrokEndpoint::Responses,
+                grok_responses_envelope(r#"{"explanation":"x","edits":[],"extra":1}"#),
+            ),
+            (
+                GrokEndpoint::Responses,
+                grok_responses_envelope("```json\n{\"explanation\":\"x\",\"edits\":[]}\n```"),
+            ),
+            (
+                GrokEndpoint::Responses,
+                grok_responses_envelope(
+                    r#"{"explanation":"x","edits":[{"find":"a","replace":"b","file":"c.gm"}]}"#,
+                ),
+            ),
+            (
+                GrokEndpoint::Responses,
+                r#"{"output":[]}"#.to_string(),
+            ),
+            (
+                GrokEndpoint::Responses,
+                r#"{"output":[{"type":"message","role":"user","content":[{"type":"output_text","text":"{\"explanation\":\"x\",\"edits\":[]}"}]}]}"#.to_string(),
+            ),
+            (
+                GrokEndpoint::ChatCompletions,
+                r#"{"choices":[{"message":{"role":"assistant"}}]}"#.to_string(),
+            ),
+        ];
+        for (endpoint, body) in bad_responses {
+            recording_curl(
+                &curl,
+                &d.join("r.log"),
+                &d.join("b.json"),
+                &format!("printf '%s\\n200' '{}'\n", body.replace('\'', "'\\''")),
+            );
+            let calls = Cell::new(0);
+            let a = ask_grok_with_material(
+                true,
+                &d,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                GrokOptions {
+                    config: &GrokConfig {
+                        model: DEFAULT_GROK_MODEL.into(),
+                        endpoint,
+                    },
+                    api_key: Some("xai-ok-key"),
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap();
+            assert_eq!(calls.get(), 1, "{body}");
+            let why = a.fallback_reason.unwrap();
+            assert_eq!(why.from, Connector::Grok);
+            assert_eq!(why.kind, FailKind::Schema, "{body}");
+        }
+    }
+
+    #[test]
+    fn adr0311_i7_http_errors_response_error_and_timeout_fall_back_once() {
+        let d = testdir::fresh("adr0311-i7");
+        let curl = d.join("bin/curl");
+        for (resp, expected_kind) in [
+            (
+                r#"printf '{"error":{"message":"unauthorized"}}\n401'"#,
+                FailKind::Exit,
+            ),
+            (
+                r#"printf '{"error":{"message":"rate limit"}}\n429'"#,
+                FailKind::Exit,
+            ),
+            (
+                r#"printf '{"error":{"message":"server error"}}\n500'"#,
+                FailKind::Exit,
+            ),
+            (
+                r#"printf '{"error":{"message":"bad request"}}\n200'"#,
+                FailKind::Exit,
+            ),
+        ] {
+            recording_curl(&curl, &d.join("r.log"), &d.join("b.json"), resp);
+            let calls = Cell::new(0);
+            let a = ask_grok_with_material(
+                true,
+                &d,
+                TIMEOUT,
+                crate::llama::SizedRequest {
+                    messages: &messages(),
+                    sections: &[],
+                    manuscript: false,
+                },
+                GrokOptions {
+                    config: &GrokConfig::default(),
+                    api_key: Some("xai-ok-key"),
+                    curl: &curl,
+                    cancel: None,
+                },
+                local_ok(&calls),
+            )
+            .unwrap();
+            assert_eq!(calls.get(), 1);
+            let why = a.fallback_reason.unwrap();
+            assert_eq!(why.from, Connector::Grok);
+            assert_eq!(why.kind, expected_kind);
+        }
+
+        // Timeout falls back once with FailKind::Timeout.
+        script(&curl, "cat > /dev/null\nsleep 30\n");
+        let calls = Cell::new(0);
+        let a = ask_grok_with_material(
+            true,
+            &d,
+            Duration::from_millis(120),
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            GrokOptions {
+                config: &GrokConfig::default(),
+                api_key: Some("xai-ok-key"),
+                curl: &curl,
+                cancel: None,
+            },
+            local_ok(&calls),
+        )
+        .unwrap();
+        assert_eq!(calls.get(), 1);
+        let why = a.fallback_reason.unwrap();
+        assert_eq!(why.from, Connector::Grok);
+        assert_eq!(why.kind, FailKind::Timeout);
+    }
+
+    #[test]
+    fn adr0311_i7_manuscript_context_overflow_retries_without_material_then_errors_without_local() {
+        let d = testdir::fresh("adr0311-i7-overflow");
+        let curl = d.join("bin/curl");
+        let count_file = d.join("count");
+        script(
+            &curl,
+            &format!(
+                r#"cat > /dev/null
+n=0
+[ -f '{c}' ] && n=$(cat '{c}')
+n=$((n + 1))
+echo "$n" > '{c}'
+printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
+"#,
+                c = count_file.display()
+            ),
+        );
+        let calls = Cell::new(0);
+        let err = ask_grok_with_material(
+            true,
+            &d,
+            TIMEOUT,
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &["MATERIAL".into()],
+                manuscript: true,
+            },
+            GrokOptions {
+                config: &GrokConfig::default(),
+                api_key: Some("xai-ok-key"),
+                curl: &curl,
+                cancel: None,
+            },
+            local_ok(&calls),
+        )
+        .unwrap_err();
+        assert_eq!(
+            calls.get(),
+            0,
+            "must not fall back to local on manuscript overflow"
+        );
+        assert!(err.contains("コンテキスト上限"), "{err}");
+        assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "2");
+    }
+
+    #[test]
+    fn adr0311_i8_cancel_flag_kills_process_cleans_tmp_and_skips_local_fallback() {
+        let d = testdir::fresh("adr0311-i8");
+        let tmp = d.join("tmp");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let curl = d.join("bin/curl");
+        script(&curl, "cat > /dev/null\nsleep 30\n");
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let cancel_bg = std::sync::Arc::clone(&cancel);
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            cancel_bg.store(true, Ordering::SeqCst);
+        });
+        let t0 = Instant::now();
+        let calls = Cell::new(0);
+        let err = ask_grok_with_material(
+            true,
+            &tmp,
+            Duration::from_secs(30),
+            crate::llama::SizedRequest {
+                messages: &messages(),
+                sections: &[],
+                manuscript: false,
+            },
+            GrokOptions {
+                config: &GrokConfig::default(),
+                api_key: Some("xai-ok-key"),
+                curl: &curl,
+                cancel: Some(&cancel),
+            },
+            local_ok(&calls),
+        )
+        .unwrap_err();
+        t.join().unwrap();
+        assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+        assert_eq!(calls.get(), 0, "must not fall back to local when cancelled");
+        assert!(err.contains("中止"), "{err}");
+        assert_eq!(
+            std::fs::read_dir(&tmp).unwrap().count(),
+            0,
+            "tmp dir removed"
+        );
+    }
+
+    #[test]
+    fn adr0311_i11_grok_notice_covers_xai_api_key_training_retention_and_consumer_distinction() {
+        let text = notice(Connector::Grok);
+        for needle in [
+            "xAI",
+            "頼み",
+            "対象",
+            "資料",
+            "API キー",
+            "学習",
+            "一時保持",
+            "消費者向け Grok",
+            "規約",
+            "区別",
         ] {
             assert!(text.contains(needle), "missing {needle:?} in: {text}");
         }

@@ -228,3 +228,22 @@ test("ADR 0310 A5: settings render Gemini connector row and revoke button when a
   assert.match(revokedHtml, /承認していません/);
   assert.doesNotMatch(revokedHtml, /data-revoke="gemini"/);
 });
+
+test("ADR 0311 A5: settings render Grok connector row and revoke button when approved", () => {
+  const connectors: ConnectorInfo[] = [
+    { id: "local", name: "ローカル", found: true, approved: true },
+    { id: "grok", name: "Grok", found: true, approved: true },
+  ];
+  const approvedHtml = modelsHtml(list, "", connectors);
+  assert.match(approvedHtml, /Grok/);
+  assert.match(approvedHtml, /承認しています/);
+  assert.match(approvedHtml, /data-revoke="grok"/);
+
+  const revokedHtml = modelsHtml(list, "", [
+    { id: "local", name: "ローカル", found: true, approved: true },
+    { id: "grok", name: "Grok", found: true, approved: false },
+  ]);
+  assert.match(revokedHtml, /Grok/);
+  assert.match(revokedHtml, /承認していません/);
+  assert.doesNotMatch(revokedHtml, /data-revoke="grok"/);
+});
