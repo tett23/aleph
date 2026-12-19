@@ -1,6 +1,6 @@
 # ADR 0277: シンボルのホバーに定義を添え、⌘-クリックで定義へ移り、Emet に型のインレイヒントを出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
