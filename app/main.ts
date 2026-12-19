@@ -126,7 +126,15 @@ const start = async () => {
       Object.assign(config, normalize(config));
       await api.configSave(JSON.stringify(config, null, 2));
       applyTheme(config);
-      store.dispatch(workspaceSettings(config));
+      const next = workspaceSettings(config);
+      const cur = store.get();
+      if (
+        cur.templateWorkspace !== next.templateWorkspace ||
+        cur.workspaces.length !== next.workspaces.length ||
+        cur.workspaces.some((w, i) => w !== next.workspaces[i])
+      ) {
+        store.dispatch(next);
+      }
     },
     toast,
     notify,
