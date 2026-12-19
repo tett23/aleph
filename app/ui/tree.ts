@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { api, type Entry } from "../api.ts";
 import { notifyError } from "./notices.ts";
 import { internalError, withCause } from "../messages.ts";
-import { adopt } from "../config.ts";
+import { adopt, isFlatProjects, setFlatProjects } from "../config.ts";
 import type { Ctx } from "../ctx.ts";
 import { forgetGrid, gridOf } from "../docs.ts";
 import { forgetManifest, loadManifest } from "../separator.ts";
@@ -16,7 +16,7 @@ import { icon } from "../icons.ts";
 import { selectedGmInTreeOrder } from "../chapter-export.ts";
 import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
-import { collectProjects, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, pluginKindName, projectOf, projectsIn, selectChapters, texOrLockFile, treeRows, workspaceRows, type Row } from "../workspace.ts";
+import { collectProjects, flatProjectRows, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, pluginKindName, projectOf, projectsIn, selectChapters, texOrLockFile, treeRows, workspaceRows, type Row } from "../workspace.ts";
 import { handedOver, zipNames } from "../handover.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
@@ -169,7 +169,7 @@ const row = (r: Row, ctx: Ctx) => {
     const on = s.selected.includes(r.entry.path) ? " on" : "";
     return `<div class="r ${r.project ? "proj" : ""}${on}${cutClass(r.entry.path)}" ${tab} style="${pad}" data-dir="${esc(r.entry.path)}">${icon(open ? "chevron-down" : "chevron-right", 13)}${
       r.project ? `<span class="ic book">${icon("book-open", 15)}</span>` : icon("folder", 14)
-    }<span class="ttl">${esc(r.entry.name)}</span>${r.project ? `<button type="button" class="iconbtn project-git" data-project-git="${esc(r.entry.path)}" title="Git 設定を開く" aria-label="${esc(r.entry.name)}の Git 設定を開く">${icon("settings", 14)}</button>` : ""}</div>`;
+    }<span class="ttl">${esc(r.entry.name)}</span>${r.parentRel ? `<span class="fn">${esc(r.parentRel)}</span>` : ""}${r.project ? `<button type="button" class="iconbtn project-git" data-project-git="${esc(r.entry.path)}" title="Git 設定を開く" aria-label="${esc(r.parentRel ? `${r.parentRel}/${r.entry.name}` : r.entry.name)}の Git 設定を開く">${icon("settings", 14)}</button>` : ""}</div>`;
   }
   const p = r.entry.path;
   const k = kindOf(p);
@@ -188,7 +188,10 @@ const rowsNow = (ctx: Ctx) => {
   const expanded = new Set(ctx.store.get().expanded);
   const of = (p: string) => chapters.get(p) ?? [];
   const known = new Set(ctx.projects);
-  return ws ? workspaceRows(ws, orderProjectEntries(ws, entries, known, ctx.config.projectOrder), expanded, of, known) : treeRows(entries, expanded, of);
+  if (!ws) return treeRows(entries, expanded, of);
+  return isFlatProjects(ctx.config, ws)
+    ? flatProjectRows(ws, entries, expanded, of, known)
+    : workspaceRows(ws, orderProjectEntries(ws, entries, known, ctx.config.projectOrder), expanded, of, known);
 };
 
 /** The paths a drag or a copy from the pressed row hands outside (docs/adr/0077). */
@@ -263,6 +266,8 @@ const rowsWithFocus = (ctx: Ctx) => {
 
 const drawRows = (el: HTMLElement, ctx: Ctx) => {
   const s = ctx.store.get();
+  const flat = isFlatProjects(ctx.config, s.workspace);
+  const flatTitle = flat ? "階層ツリーに戻す" : "プロジェクトを平滑化して表示";
   el.innerHTML = `<div class="acts">
       <span class="iconbtn" data-act="new-file" title="新しいシート">${icon("square-pen")}</span>
       <span class="iconbtn" data-act="new-folder" title="新しいフォルダ">${icon("folder-plus")}</span>
@@ -270,6 +275,7 @@ const drawRows = (el: HTMLElement, ctx: Ctx) => {
       <span class="sp"></span>
       <span class="iconbtn" data-act="refresh" title="読みなおす">${icon("refresh-cw")}</span>
       <span class="iconbtn" data-act="collapse" title="すべて閉じる">${icon("chevrons-down-up")}</span>
+      <button type="button" class="iconbtn${flat ? " on" : ""}" data-act="toggle-flat-projects" aria-pressed="${flat}" title="${flatTitle}" aria-label="${flatTitle}">${icon("list")}</button>
     </div>
     <div class="file-tree">${
       loader.state() === "loading"
@@ -278,7 +284,11 @@ const drawRows = (el: HTMLElement, ctx: Ctx) => {
         ? ""
         : !s.workspace
         ? `<div class="empty">ワークスペースを足してください。<br><span class="btn" data-act="add-ws">フォルダを選ぶ</span></div>`
-        : rowsWithFocus(ctx).map((r) => row(r, ctx)).join("") || `<div class="empty">空のワークスペースです。</div>`
+        : rowsWithFocus(ctx).map((r) => row(r, ctx)).join("") || `<div class="empty">${
+            flat && entries.length > 0
+              ? "表示できるプロジェクト（manifest.toml）がありません。ツールバーのボタンで階層ツリーに戻れます。"
+              : "空のワークスペースです。"
+          }</div>`
     }</div>`;
 };
 
@@ -441,6 +451,20 @@ export const workspaceProjectItem = (ctx: Ctx, root: string | null): MenuItem | 
       }
     : null;
 
+let configSave = Promise.resolve();
+const queueConfigSave = (ctx: Ctx, onError: (error: unknown) => void) => {
+  configSave = configSave.then(() => ctx.saveConfig()).catch(onError);
+  return configSave;
+};
+
+const toggleFlatProjects = (ctx: Ctx) => {
+  const ws = ctx.store.get().workspace;
+  if (!ws) return;
+  ctx.config.flatProjects = setFlatProjects(ctx.config.flatProjects, ws, !isFlatProjects(ctx.config, ws));
+  ctx.refresh(["sidebar"]);
+  return queueConfigSave(ctx, (error) => { notifyError(withCause("ファイルツリーの表示設定を保存できませんでした。もう一度切り替えてください", error)); });
+};
+
 /** The tree's actions (the buttons above it), also run as commands (docs/adr/0023). */
 export const runTreeAct = async (ctx: Ctx, act: string) => {
   const s = ctx.store.get();
@@ -455,6 +479,8 @@ export const runTreeAct = async (ctx: Ctx, act: string) => {
       return ctx.refresh(["sidebar"]);
     case "collapse":
       return ctx.store.dispatch({ type: "collapseAll" });
+    case "toggle-flat-projects":
+      return toggleFlatProjects(ctx);
     case "new-folder": {
       const dir = targetDir(ctx);
       const name = dir && (await ask("新しいフォルダの名前"));
@@ -611,7 +637,6 @@ const onTreeKey = (ctx: Ctx, el: HTMLElement, e: KeyboardEvent) => {
 };
 
 export const mountTree = (ctx: Ctx) => {
-  let projectOrderSave = Promise.resolve();
   // a cut cannot move across workspaces, and its faint row follows it (docs/adr/0109)
   ctx.store.subscribe((s, prev) => { if (s.workspace !== prev.workspace) clip.switched(); });
   clip.listen(() => ctx.refresh(["sidebar"]));
@@ -668,6 +693,11 @@ export const mountTree = (ctx: Ctx) => {
         c.store.dispatch({ type: "select", paths, anchor: treeFocus });
       },
     },
+    {
+      id: "tree.toggleFlatProjects", label: "ファイルツリー：プロジェクトの平滑化表示を切り替え",
+      when: (s) => Boolean(s.workspace),
+      run: (c: Ctx) => void toggleFlatProjects(c),
+    },
   );
 
   // ⌘C, ⌘X and ⌘V may come as the menu's ClipboardEvent instead of, or after, the keydown (I4)
@@ -720,13 +750,13 @@ export const mountTree = (ctx: Ctx) => {
 
   treeMenus.push((path, dir) => {
     const ws = ctx.store.get().workspace;
-    if (!dir || !ws) return [];
+    if (!dir || !ws || isFlatProjects(ctx.config, ws)) return [];
     const neighbors = projectNeighbors(ws, entries, new Set(ctx.projects), ctx.config.projectOrder, path);
     return (["up", "down"] as const).flatMap((direction): MenuItem[] => neighbors[direction]
       ? [{ id: `folder:${direction}`, label: direction === "up" ? "一つ上へ" : "一つ下へ", run: () => {
           ctx.config.projectOrder = moveProject(ws, entries, new Set(ctx.projects), ctx.config.projectOrder, path, direction);
           ctx.refresh(["sidebar"]);
-          projectOrderSave = projectOrderSave.then(() => ctx.saveConfig()).catch((error) => { notifyError(withCause("プロジェクトの並び順を保存できませんでした。もう一度並べ替えてください", error)); });
+          void queueConfigSave(ctx, (error) => { notifyError(withCause("プロジェクトの並び順を保存できませんでした。もう一度並べ替えてください", error)); });
         } }]
       : []);
   });

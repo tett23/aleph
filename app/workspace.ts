@@ -1,6 +1,6 @@
 // Workspaces and the Golem projects in them (docs/adr/0004). Pure functions over the tree.
 import type { Entry } from "./api.ts";
-import { basename, ext } from "./path.ts";
+import { basename, dirname, ext, rel } from "./path.ts";
 import type { Grid } from "./store.ts";
 
 export const TEXT_KINDS = ["gm", "emet", "md", "txt", "tex", "toml", "csv", "tsv", "svg", "mmd", "json", "jsonc", "json5", "jsonl"];
@@ -57,7 +57,7 @@ export const opensOnClick = (path: string) => OPEN_KINDS.includes(kindOf(path));
 const inBuild = (path: string, project: string | null) => project !== null && path.startsWith(`${project}/build/`);
 
 export type Row =
-  | { t: "dir"; entry: Entry; depth: number; project: boolean }
+  | { t: "dir"; entry: Entry; depth: number; project: boolean; parentRel?: string }
   | { t: "file"; entry: Entry; depth: number; project: string | null; plot: boolean };
 
 /** The manifest orders chapter siblings at their real parent, ahead of the plot at the project root. */
@@ -141,4 +141,40 @@ export const workspaceRows = (root: string, entries: Entry[], expanded: Set<stri
   return (knownProjects ? knownProjects.has(root) : isProject(top))
     ? treeRows([top], new Set([...expanded, root]), chaptersOf, 0, null, knownProjects)
     : treeRows(entries, expanded, chaptersOf, 0, null, knownProjects);
+};
+
+/** The tree's rows with non-nested projects flattened to depth 0 in UTF-16 relative-path order (docs/adr/0309). */
+export const flatProjectRows = (
+  root: string,
+  entries: Entry[],
+  expanded: Set<string>,
+  chaptersOf: (project: string) => string[],
+  knownProjects?: ReadonlySet<string>,
+): Row[] => {
+  const top = rootEntry(root, entries);
+  if (knownProjects ? knownProjects.has(root) : isProject(top)) {
+    return treeRows([top], new Set([...expanded, root]), chaptersOf, 0, null, knownProjects);
+  }
+  const projects: Entry[] = [];
+  const collect = (list: Entry[]) => {
+    for (const e of list) {
+      if (!e.dir) continue;
+      if (knownProjects ? knownProjects.has(e.path) : isProject(e)) projects.push(e);
+      else collect(e.children);
+    }
+  };
+  collect(entries);
+  projects.sort((a, b) => {
+    const ra = rel(root, a.path);
+    const rb = rel(root, b.path);
+    return ra < rb ? -1 : ra > rb ? 1 : 0;
+  });
+  return projects.flatMap((e) => {
+    const rows = treeRows([e], expanded, chaptersOf, 0, null, knownProjects);
+    const parent = dirname(e.path);
+    if (parent !== root && rows[0]?.t === "dir") {
+      rows[0] = { ...rows[0], parentRel: rel(root, parent) };
+    }
+    return rows;
+  });
 };
