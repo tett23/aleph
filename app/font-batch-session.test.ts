@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFontBatchSession, type Batch, type BatchEdit, type SaveFrame } from "./font-batch-session.ts";
+import {
+  createFontBatchApplier,
+  createFontBatchSession,
+  formatTrialComposition,
+  previewBatchView,
+  trialComposition,
+  validateSaveDestination,
+  type Batch,
+  type BatchEdit,
+  type SaveFrame,
+} from "./font-batch-session.ts";
+import type { FontBatchView } from "./font-glyph-model.ts";
 
 const origin = {sha256: "c".repeat(64), face: 2};
 const advance: BatchEdit = {op: "setAdvance", glyph: {existing: 1}, value: 480};
@@ -74,4 +85,137 @@ test("ADR 0269 I3: a refused batch shows ktav's operation number and is not show
   session.trial();
   await session.save("/out");
   assert.deepEqual(frames, [{kind: "saving"}, {kind: "failed", message: refusal}]);
+});
+
+const sampleView = (): FontBatchView => ({
+  sha256: origin.sha256,
+  face: origin.face,
+  units_per_em: 1000,
+  characters: {"65": 1, "66": 2, "67": 3},
+  glyphs: [
+    {id: 1, name: "A", advance: 500, left_side_bearing: 20, outline: {kind: "empty"}},
+    {id: 2, name: "B", advance: 520, left_side_bearing: 30, outline: {kind: "empty"}},
+    {id: 3, name: "C", advance: 480, left_side_bearing: 10, outline: {kind: "empty"}},
+  ],
+  pairs: [{left: 1, right: 2, x_advance: -20, lookup: 0, subtable: 0, features: ["kern"]}],
+  conditional_pairs: [],
+  positioning_unavailable: null,
+});
+
+test("ADR 0251 I2, ADR 0269 I1: previewBatchView replays advance and pair edits without mutating the source view", () => {
+  const base = sampleView();
+  const snapshot = JSON.stringify(base);
+  const batch: Batch = {
+    version: 1,
+    sha256: origin.sha256,
+    face: origin.face,
+    edits: [
+      {op: "setAdvance", glyph: {existing: 1}, value: 460},
+      {op: "setPair", left: {existing: 1}, right: {existing: 2}, value: -45},
+      {op: "setPair", left: {existing: 2}, right: {existing: 3}, value: 15},
+    ],
+  };
+  const preview = previewBatchView(base, batch);
+  assert.equal(JSON.stringify(base), snapshot);
+  assert.equal(preview.glyphs[0]?.advance, 460);
+  assert.equal(preview.glyphs[1]?.advance, 520);
+  assert.equal(preview.pairs.length, 2);
+  assert.equal(preview.pairs[0]?.x_advance, -45);
+  assert.equal(preview.pairs[1]?.left, 2);
+  assert.equal(preview.pairs[1]?.right, 3);
+  assert.equal(preview.pairs[1]?.x_advance, 15);
+});
+
+test("ADR 0269 A1: trialComposition computes glyph sequence, pair delta, and total advance", () => {
+  const base = sampleView();
+  const preview = previewBatchView(base, {
+    version: 1,
+    sha256: origin.sha256,
+    face: origin.face,
+    edits: [
+      {op: "setAdvance", glyph: {existing: 1}, value: 480},
+      {op: "setPair", left: {existing: 1}, right: {existing: 2}, value: -40},
+    ],
+  });
+  const result = trialComposition(preview, "AB字");
+  assert.equal(result.glyphs.length, 3);
+  assert.deepEqual(result.glyphs[0], {
+    text: "A", codepoint: 65, id: 1, name: "A", advance: 480, pairDelta: -40, effectiveAdvance: 440,
+  });
+  assert.deepEqual(result.glyphs[1], {
+    text: "B", codepoint: 66, id: 2, name: "B", advance: 520, pairDelta: 0, effectiveAdvance: 520,
+  });
+  assert.deepEqual(result.glyphs[2], {
+    text: "字", codepoint: 0x5b57, id: null, name: null, advance: 0, pairDelta: 0, effectiveAdvance: 0,
+  });
+  assert.equal(result.totalAdvance, 960);
+  assert.equal(formatTrialComposition(result), "A (480 → 440, ペア -40) + B (520) + 字 (U+5B57, 字形なし) · 合計 960");
+  assert.equal(formatTrialComposition(trialComposition(preview, "")), "試し組み文字列を入力してください。");
+});
+
+test("ADR 0269 I1, I2: session helpers track undo, redo, edit count, and whether the current batch was tried", () => {
+  const {session} = recorder(async () => ({font: "/out/Edited.otf", record: "/out/edit.json"}));
+  assert.equal(session.canUndo(), false);
+  assert.equal(session.canRedo(), false);
+  assert.equal(session.editCount(), 0);
+  assert.equal(session.tried(), false);
+
+  session.append([advance]);
+  assert.equal(session.canUndo(), true);
+  assert.equal(session.canRedo(), false);
+  assert.equal(session.editCount(), 1);
+  assert.equal(session.tried(), false);
+
+  session.trial();
+  assert.equal(session.tried(), true);
+
+  session.append([pair]);
+  assert.equal(session.editCount(), 2);
+  assert.equal(session.tried(), false);
+
+  session.undo();
+  assert.equal(session.canUndo(), true);
+  assert.equal(session.canRedo(), true);
+  assert.equal(session.tried(), true);
+
+  session.redo();
+  assert.equal(session.canRedo(), false);
+  assert.equal(session.tried(), false);
+});
+
+test("ADR 0269 I1, I3: createFontBatchApplier invokes library_ktav_batch_apply and rejects relative paths or license refusals", async () => {
+  const calls: [string, unknown][] = [];
+  const applier = createFontBatchApplier("import-font:2", async (command, args) => {
+    calls.push([command, args]);
+    return {font: "/out/Saved/Edited.otf", record: "/out/Saved/edit.json"};
+  });
+  const batch: Batch = {version: 1, sha256: origin.sha256, face: origin.face, edits: [advance, pair]};
+
+  assert.equal(validateSaveDestination(""), "保存先フォルダの絶対パスを入力してください。");
+  assert.equal(validateSaveDestination("relative/out"), "保存先フォルダは絶対パスで指定してください（既存のフォルダは上書きしません）。");
+  assert.equal(validateSaveDestination("/out/Saved"), null);
+
+  const saved = await applier(batch, "/out/Saved");
+  assert.deepEqual(saved, {font: "/out/Saved/Edited.otf", record: "/out/Saved/edit.json"});
+  assert.deepEqual(calls, [["library_ktav_batch_apply", {id: "import-font:2", batch, to: "/out/Saved"}]]);
+
+  const licenseError = "ktav が操作を終えられませんでした。括弧の中の ktav の理由を確かめてから、もう一度操作してください（The edit cannot be exported: license_combination_unverified: Only confirmed OFL 1.1 or MIT fonts are edited.）";
+  const denied = createFontBatchSession(origin, createFontBatchApplier("no-license", async () => { throw licenseError; }), frame => frames.push(frame));
+  const frames: SaveFrame[] = [];
+  denied.append([advance]);
+  denied.trial();
+  await denied.save("/out/NewDir");
+  assert.deepEqual(frames, [{kind: "saving"}, {kind: "failed", message: licenseError}]);
+});
+
+test("ADR 0269 I2, I3: saving with a relative or empty destination does not invoke ktav", async () => {
+  const {session, applied, frames} = recorder(async () => ({font: "f", record: "r"}));
+  session.append([advance]);
+  session.trial();
+  await session.save("relative/dir");
+  assert.deepEqual(applied, []);
+  assert.equal(frames[0]?.kind, "failed");
+  await session.save("   ");
+  assert.deepEqual(applied, []);
+  assert.equal(frames[1]?.kind, "failed");
 });

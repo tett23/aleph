@@ -1,11 +1,48 @@
 import { latestOnly } from "./library-view-model.ts";
 import {
   browserLayout, codesOf, describeState, glyphMarks, glyphProperties, glyphSegments, handlesOf, hitTarget,
-  initialState, menuDefinitions, step, toScreen, toolDefinitions, LINE, ROW,
+  initialState, menuDefinitions, pairsOf, step, toScreen, toolDefinitions, LINE, ROW,
   type BrowserAction, type BrowserLayout, type BrowserState, type FontBatchView, type Point, type Rect, type Segment,
 } from "./font-glyph-model.ts";
+import {
+  createFontBatchSession, formatTrialComposition, previewBatchView, trialComposition,
+  type Batch, type BatchApplyResult,
+} from "./font-batch-session.ts";
 
 export { outlineCommands, type FontBatchView } from "./font-glyph-model.ts";
+
+type ApplyForFont = (id: string, batch: Batch, to: string) => Promise<BatchApplyResult>;
+
+/** Markup of the v3 advance/kerning editor controls shown below the canvas (ADR 0251, ADR 0269). */
+export function editorMarkup(): string {
+  return `<section class="ktav-glyph-editor" aria-label="送り幅とカーニングの編集">
+    <div class="ktav-glyph-editor-row">
+      <label>送り幅 <input type="number" step="1" data-glyph-advance-input aria-label="送り幅"></label>
+      <button type="button" data-glyph-advance-apply>送り幅を変更</button>
+    </div>
+    <div class="ktav-glyph-editor-row">
+      <span data-glyph-pair-left-label class="ktav-glyph-editor-meta">左グリフ</span>
+      <label>右グリフ ID <input type="number" min="0" step="1" data-glyph-pair-right-input aria-label="右グリフ ID"></label>
+      <label>調整値 <input type="number" step="1" data-glyph-pair-value-input aria-label="カーニング調整値"></label>
+      <button type="button" data-glyph-pair-apply>ペア調整を追加</button>
+    </div>
+    <div class="ktav-glyph-editor-row">
+      <button type="button" data-glyph-undo disabled>戻す</button>
+      <button type="button" data-glyph-redo disabled>やり直す</button>
+      <button type="button" data-glyph-trial>試し組み</button>
+      <span data-glyph-edit-state class="ktav-glyph-editor-meta">変更 0 件</span>
+    </div>
+    <div class="ktav-glyph-editor-row">
+      <label>試し組み文字列 <input type="text" autocomplete="off" spellcheck="false" data-glyph-trial-text aria-label="試し組み文字列"></label>
+      <p role="status" aria-live="polite" data-glyph-trial-output></p>
+    </div>
+    <div class="ktav-glyph-editor-row">
+      <label>保存先フォルダ <input type="text" autocomplete="off" spellcheck="false" data-glyph-save-to placeholder="/保存先/新しいフォルダ" aria-label="保存先フォルダの絶対パス"></label>
+      <button type="button" data-glyph-save>別名で保存</button>
+    </div>
+    <p role="status" aria-live="polite" data-glyph-save-status></p>
+  </section>`;
+}
 
 type Frame = {kind: "loading"} | {kind: "ready"; view: FontBatchView} | {kind: "failed"; message: string};
 
@@ -236,12 +273,33 @@ export function paintBrowser(canvas: HTMLCanvasElement, state: BrowserState, rat
   paintChrome(context, state, layout, theme);
 }
 
+function defaultTrialText(view: FontBatchView, glyphIndex: number, pairIndex: number | null): string {
+  const glyph = view.glyphs[glyphIndex];
+  if (!glyph) return "";
+  const charOf = (id: number) => {
+    const entry = Object.entries(view.characters).find(([, glyphId]) => glyphId === id);
+    return entry ? String.fromCodePoint(Number(entry[0])) : "";
+  };
+  const pair = pairIndex === null ? undefined : pairsOf(view, glyph.id)[pairIndex];
+  if (pair) return charOf(pair.left) + charOf(pair.right);
+  const first = charOf(glyph.id);
+  const related = pairsOf(view, glyph.id)[0];
+  if (related) return charOf(related.left) + charOf(related.right);
+  return first;
+}
+
 /**
  * The glyph browser of ADR 0251: one canvas draws every part, and an off-screen input,
  * live region and buttons carry IME input and screen readers without covering it.
+ * When `apply` is provided (v3 editor, ADR 0269), advance/kerning editing, trial
+ * composition, and save-as controls are rendered below the canvas.
  * Returns a function that stops it.
  */
-function showView(content: HTMLElement, view: FontBatchView): () => void {
+function showView(
+  content: HTMLElement,
+  view: FontBatchView,
+  apply?: (batch: Batch, to: string) => Promise<BatchApplyResult>,
+): () => void {
   if (!view.glyphs.length) { content.textContent = "このフェイスに字形がありません。"; return () => {}; }
   const document = content.ownerDocument;
   const window = document.defaultView!;
@@ -252,7 +310,7 @@ function showView(content: HTMLElement, view: FontBatchView): () => void {
       <p id="ktav-glyph-keys">上下の矢印で字形、左右の矢印で点、Alt と上下の矢印でペアを選ぶ。Command と + か - で拡大と縮小、Command と 0 で全体を表示する。</p>
       <p role="status" aria-live="polite" data-glyph-status></p>
       <div role="toolbar" aria-label="字形の操作" data-glyph-actions></div>
-    </div>`;
+    </div>${apply ? editorMarkup() : ""}`;
   const canvas = content.querySelector("canvas")!;
   const input = content.querySelector<HTMLInputElement>("[data-glyph-input]")!;
   const status = content.querySelector<HTMLElement>("[data-glyph-status]")!;
@@ -260,6 +318,8 @@ function showView(content: HTMLElement, view: FontBatchView): () => void {
   const size = () => ({width: Math.max(320, canvas.clientWidth || 720), height: Math.max(240, canvas.clientHeight || 480)});
   let state = initialState(view, size().width, size().height);
   let frame = 0;
+  let disposed = false;
+  let onSelectionChange = () => {};
   function render() {
     frame = 0;
     const ratio = window.devicePixelRatio || 1;
@@ -267,12 +327,156 @@ function showView(content: HTMLElement, view: FontBatchView): () => void {
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     paintBrowser(canvas, state, ratio);
   }
+  function scheduleRender() {
+    if (!frame) frame = window.requestAnimationFrame(render);
+  }
   function dispatch(action: BrowserAction) {
+    const previousGlyph = state.glyph;
+    const previousPair = state.pair;
     const previous = describeState(state);
     state = step(state, action);
     const described = describeState(state);
     if (described !== previous) status.textContent = described;
-    if (!frame) frame = window.requestAnimationFrame(render);
+    if (state.glyph !== previousGlyph || state.pair !== previousPair) onSelectionChange();
+    scheduleRender();
+  }
+
+  if (apply) {
+    const advanceInput = content.querySelector<HTMLInputElement>("[data-glyph-advance-input]")!;
+    const advanceApply = content.querySelector<HTMLButtonElement>("[data-glyph-advance-apply]")!;
+    const pairLeftLabel = content.querySelector<HTMLElement>("[data-glyph-pair-left-label]")!;
+    const pairRightInput = content.querySelector<HTMLInputElement>("[data-glyph-pair-right-input]")!;
+    const pairValueInput = content.querySelector<HTMLInputElement>("[data-glyph-pair-value-input]")!;
+    const pairApply = content.querySelector<HTMLButtonElement>("[data-glyph-pair-apply]")!;
+    const undoButton = content.querySelector<HTMLButtonElement>("[data-glyph-undo]")!;
+    const redoButton = content.querySelector<HTMLButtonElement>("[data-glyph-redo]")!;
+    const trialButton = content.querySelector<HTMLButtonElement>("[data-glyph-trial]")!;
+    const editState = content.querySelector<HTMLElement>("[data-glyph-edit-state]")!;
+    const trialText = content.querySelector<HTMLInputElement>("[data-glyph-trial-text]")!;
+    const trialOutput = content.querySelector<HTMLElement>("[data-glyph-trial-output]")!;
+    const saveTo = content.querySelector<HTMLInputElement>("[data-glyph-save-to]")!;
+    const saveButton = content.querySelector<HTMLButtonElement>("[data-glyph-save]")!;
+    const saveStatus = content.querySelector<HTMLElement>("[data-glyph-save-status]")!;
+    let pairLeftId = state.view.glyphs[state.glyph]?.id ?? 0;
+    let saving = false;
+
+    const glyphLabel = (id: number) => {
+      const glyph = state.view.glyphs.find(candidate => candidate.id === id);
+      return glyph?.name ? `${glyph.name} (${id})` : `グリフ ${id}`;
+    };
+    const updateSessionControls = () => {
+      const count = session.editCount();
+      const statusText = count === 0
+        ? "変更 0 件"
+        : session.tried()
+          ? `変更 ${count} 件 · 試し組み済み`
+          : `変更 ${count} 件 · 未試し組み`;
+      editState.textContent = statusText;
+      undoButton.disabled = saving || !session.canUndo();
+      redoButton.disabled = saving || !session.canRedo();
+      saveButton.disabled = saving;
+    };
+    const renderTrialText = () => {
+      trialOutput.textContent = formatTrialComposition(trialComposition(state.view, trialText.value));
+    };
+    const syncEditorFields = () => {
+      const glyph = state.view.glyphs[state.glyph];
+      if (!glyph) return;
+      advanceInput.value = String(glyph.advance);
+      const pairs = pairsOf(state.view, glyph.id);
+      const selectedPair = state.pair === null ? undefined : pairs[state.pair];
+      if (selectedPair) {
+        pairLeftId = selectedPair.left;
+        pairRightInput.value = String(selectedPair.right);
+        pairValueInput.value = String(selectedPair.x_advance);
+      } else {
+        pairLeftId = glyph.id;
+        const fallbackRight = pairs[0]?.left === glyph.id ? pairs[0]?.right
+          : state.view.glyphs[state.glyph + 1]?.id ?? glyph.id;
+        pairRightInput.value = String(fallbackRight);
+        const existing = state.view.pairs.find(pair => pair.left === pairLeftId && pair.right === fallbackRight);
+        pairValueInput.value = String(existing?.x_advance ?? 0);
+      }
+      pairLeftLabel.textContent = `左 ${glyphLabel(pairLeftId)}`;
+      if (!trialText.value) trialText.value = defaultTrialText(state.view, state.glyph, state.pair);
+      renderTrialText();
+    };
+    const applyPreview = (batch: Batch) => {
+      const previous = describeState(state);
+      const preview = previewBatchView(view, batch);
+      state = {...state, view: preview};
+      const described = describeState(state);
+      if (described !== previous) status.textContent = described;
+      syncEditorFields();
+      updateSessionControls();
+      scheduleRender();
+    };
+    const session = createFontBatchSession(
+      {sha256: view.sha256, face: view.face},
+      apply,
+      saveFrame => {
+        if (disposed) return;
+        saving = saveFrame.kind === "saving";
+        if (saveFrame.kind === "saving") saveStatus.textContent = "別名で保存しています…";
+        else if (saveFrame.kind === "saved") {
+          saveStatus.textContent = `別名で保存しました。フォント: ${saveFrame.font} / 記録: ${saveFrame.record}`;
+        } else saveStatus.textContent = saveFrame.message;
+        updateSessionControls();
+      },
+    );
+    const parseInteger = (raw: string): number | null => {
+      const value = Number(raw.trim());
+      return raw.trim() !== "" && Number.isInteger(value) ? value : null;
+    };
+
+    onSelectionChange = syncEditorFields;
+    advanceApply.addEventListener("click", () => {
+      const glyph = state.view.glyphs[state.glyph];
+      const value = parseInteger(advanceInput.value);
+      if (!glyph || value === null || value < 0) {
+        saveStatus.textContent = "送り幅は 0 以上の整数で入力してください。";
+        return;
+      }
+      saveStatus.textContent = "";
+      session.append([{op: "setAdvance", glyph: {existing: glyph.id}, value}]);
+      applyPreview(session.pending());
+    });
+    pairApply.addEventListener("click", () => {
+      const rightId = parseInteger(pairRightInput.value);
+      const value = parseInteger(pairValueInput.value);
+      if (rightId === null || !view.glyphs.some(glyph => glyph.id === rightId)) {
+        saveStatus.textContent = "右グリフ ID には、このフェイスに存在するグリフの ID を入力してください。";
+        return;
+      }
+      if (value === null) {
+        saveStatus.textContent = "カーニング調整値は整数で入力してください。";
+        return;
+      }
+      saveStatus.textContent = "";
+      session.append([{op: "setPair", left: {existing: pairLeftId}, right: {existing: rightId}, value}]);
+      applyPreview(session.pending());
+    });
+    undoButton.addEventListener("click", () => {
+      session.undo();
+      saveStatus.textContent = "";
+      applyPreview(session.pending());
+    });
+    redoButton.addEventListener("click", () => {
+      session.redo();
+      saveStatus.textContent = "";
+      applyPreview(session.pending());
+    });
+    trialButton.addEventListener("click", () => {
+      const batch = session.trial();
+      saveStatus.textContent = "";
+      applyPreview(batch);
+    });
+    trialText.addEventListener("input", renderTrialText);
+    saveButton.addEventListener("click", () => {
+      void session.save(saveTo.value);
+    });
+    syncEditorFields();
+    updateSessionControls();
   }
   const seen = new Set<string>();
   const commands = [...toolDefinitions, ...menuDefinitions.flatMap(menu => menu.items)].filter(({action}) => {
@@ -364,6 +568,7 @@ function showView(content: HTMLElement, view: FontBatchView): () => void {
   render();
   input.focus({preventScroll: true});
   return () => {
+    disposed = true;
     observer.disconnect();
     if (frame) window.cancelAnimationFrame(frame);
     frame = 0;
@@ -372,7 +577,11 @@ function showView(content: HTMLElement, view: FontBatchView): () => void {
 }
 
 /** Mounts the viewer once per library pane so a specimen redraw does not close it. */
-export function mountFontBatchInspector(root: HTMLElement, inspect: (id: string) => Promise<FontBatchView>) {
+export function mountFontBatchInspector(
+  root: HTMLElement,
+  inspect: (id: string) => Promise<FontBatchView>,
+  options?: {apply?: ApplyForFont},
+) {
   const dialog = root.ownerDocument.createElement("dialog");
   dialog.className = "resource-library-dialog ktav-glyph-dialog";
   dialog.setAttribute("aria-label", "字形");
@@ -381,12 +590,16 @@ export function mountFontBatchInspector(root: HTMLElement, inspect: (id: string)
   root.append(dialog);
   const heading = dialog.querySelector("h3")!;
   const content = dialog.querySelector<HTMLElement>("[data-font-batch-content]")!;
+  let currentId = "";
   let stop = () => {};
   const halt = () => { stop(); stop = () => {}; };
   const inspector = createFontBatchInspector(inspect, frame => {
     halt();
-    if (frame.kind === "ready") stop = showView(content, frame.view);
-    else {
+    if (frame.kind === "ready") {
+      const id = currentId;
+      const apply = options?.apply ? (batch: Batch, to: string) => options.apply!(id, batch, to) : undefined;
+      stop = showView(content, frame.view, apply);
+    } else {
       const message = root.ownerDocument.createElement("p");
       message.setAttribute("role", "status");
       message.textContent = frame.kind === "loading" ? "字形を読み込んでいます…" : frame.message;
@@ -400,6 +613,7 @@ export function mountFontBatchInspector(root: HTMLElement, inspect: (id: string)
   });
   return {
     open(id: string, title: string) {
+      currentId = id;
       heading.textContent = title;
       if (!dialog.open) dialog.showModal();
       void inspector.open(id);

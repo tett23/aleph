@@ -1,5 +1,6 @@
 import { esc } from "./esc.ts";
 import { mountFontBatchInspector, type FontBatchView } from "./font-batch-inspect.ts";
+import type { Batch, BatchApplyResult } from "./font-batch-session.ts";
 import { decodeSpecimenLine, lineCanvas, mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import { defaultSample } from "./font-specimens.ts";
 import { createTypeControls, debounceRedraw, formatAxisValue, typeControlsMarkup, type FeatureChoice, type InspectAxis } from "./library-ktav-type-controls.ts";
@@ -302,6 +303,7 @@ type CatalogActions = {
   // The `ktav font inspect` face of a specimen file (ADR 0198).
   inspect: (path: string, face: number) => Promise<unknown>;
   inspectBatch?: (id: string) => Promise<FontBatchView>;
+  applyBatch?: (id: string, batch: Batch, to: string) => Promise<BatchApplyResult>;
   reveal?: (path: string) => void;
   // A P5 line of the row's family name drawn with its own file, or null (ADR 0167).
   familyName?: (id: string, ppem: number) => Promise<string | null>;
@@ -450,7 +452,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     <section class="ktav-font-detail" aria-label="フォントの詳細" data-ktav-detail></section>
   </div>`;
   mountSelectMenus(root);
-  const glyphs = actions.inspectBatch && mountFontBatchInspector(root, actions.inspectBatch);
+  const glyphs = actions.inspectBatch && mountFontBatchInspector(root, actions.inspectBatch, {apply: actions.applyBatch});
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const form = q<HTMLFormElement>("form");
   const query = q<HTMLInputElement>("input");

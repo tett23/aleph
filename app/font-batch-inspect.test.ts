@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
-import { createFontBatchInspector, outlineCommands, type FontBatchView } from "./font-batch-inspect.ts";
+import { createFontBatchInspector, editorMarkup, outlineCommands, type FontBatchView } from "./font-batch-inspect.ts";
 
 const font = (face: number): FontBatchView => ({
   sha256: "c".repeat(64), face, units_per_em: 1000, characters: {"65": 1},
@@ -50,4 +52,30 @@ test("ADR 0251 I1: consecutive off-curve points expand to a midpoint in font coo
     {op: "quad", control: [80, 20], to: [0, 0]},
     {op: "close"},
   ]);
+});
+
+test("ADR 0251 I1, ADR 0269 I1: editor markup exposes advance, pair, trial, undo/redo, and save-as controls with >= 24px CSS", () => {
+  const html = editorMarkup();
+  for (const attr of [
+    "data-glyph-advance-input",
+    "data-glyph-advance-apply",
+    "data-glyph-pair-right-input",
+    "data-glyph-pair-value-input",
+    "data-glyph-pair-apply",
+    "data-glyph-undo",
+    "data-glyph-redo",
+    "data-glyph-trial",
+    "data-glyph-trial-text",
+    "data-glyph-trial-output",
+    "data-glyph-save-to",
+    "data-glyph-save",
+    "data-glyph-save-status",
+  ]) {
+    assert.ok(html.includes(attr), `missing ${attr}`);
+  }
+  assert.doesNotMatch(html, /<select[\s>]/);
+  const css = fs.readFileSync(path.resolve(import.meta.dirname, "library-view.css"), "utf8");
+  const editorControlBlock = /\.ktav-glyph-editor[\s\S]*?min-height:\s*(2[4-9]|[3-9]\d)px/.exec(css)?.[0] ?? "";
+  assert.ok(editorControlBlock.length > 0, ".ktav-glyph-editor controls must have min-height >= 24px");
+  assert.match(css, /\.ktav-glyph-editor[\s\S]*?appearance:\s*none/, ".ktav-glyph-editor controls must reset native appearance");
 });
