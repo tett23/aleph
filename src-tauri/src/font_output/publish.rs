@@ -136,9 +136,17 @@ pub(super) fn outputs(
     root: &File,
     stage: &Path,
     targets: &BTreeSet<String>,
+    galley: bool,
     files: &[PathBuf],
     recheck: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    let is_output_dir = |name: &str| {
+        if galley {
+            name == "galley" && targets.contains("pdf")
+        } else {
+            targets.contains(name)
+        }
+    };
     let mut expected = BTreeSet::new();
     for path in files {
         let Ok(relative) = path.strip_prefix("build") else {
@@ -149,7 +157,7 @@ pub(super) fn outputs(
         }
         let mut components = relative.iter();
         let target = components.next().and_then(OsStr::to_str);
-        if !target.is_some_and(|target| targets.contains(target))
+        if !target.is_some_and(is_output_dir)
             || components.next().is_none()
             || !expected.insert(path.clone())
         {
@@ -193,7 +201,7 @@ pub(super) fn outputs(
     let previous = optional_directory(root, build).map_err(unread)?;
     if let Some(previous) = &previous {
         for entry in names(previous).map_err(unread)? {
-            if !entry.to_str().is_some_and(|name| targets.contains(name)) {
+            if !entry.to_str().is_some_and(is_output_dir) {
                 copy_entry(
                     previous,
                     &combined,
@@ -207,7 +215,7 @@ pub(super) fn outputs(
 
     for entry in names(&from).map_err(unstaged)? {
         let path = Path::new(build).join(&entry);
-        if !entry.to_str().is_some_and(|name| targets.contains(name)) {
+        if !entry.to_str().is_some_and(is_output_dir) {
             return Err(unplanned(&path));
         }
         copy_entry(&from, &combined, &entry, &path, |file| {
