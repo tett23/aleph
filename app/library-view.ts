@@ -8,6 +8,7 @@ import { isCompositeFont, renderCompositeRecipe } from "./library-composite-reci
 import { chooseSharedLibrary } from "./library-first-open.ts";
 import { dropClientPoint, dropZoneContains } from "./dropin.ts";
 import { esc } from "./esc.ts";
+import { icon } from "./icons.ts";
 import type { FontBatchView } from "./font-batch-inspect.ts";
 import { createFontBatchApplier } from "./font-batch-session.ts";
 import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
@@ -141,26 +142,32 @@ export function mountLibraryView(
   root.innerHTML = `<div class="resource-library-shell">
     <aside class="resource-library-sidebar" aria-label="ライブラリナビゲーション">
       <nav class="resource-library-tree" role="tree" aria-label="カテゴリ">
-        <div class="resource-library-tree-group" data-font-group>
-          <button type="button" class="resource-library-tree-parent" data-act="toggle-font-group" aria-expanded="true">
-            <span class="resource-library-tree-caret" aria-hidden="true">▾</span><span>フォント</span>
-          </button>
-          <div class="resource-library-tree-children" role="group" data-font-children>
-            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="assets">共有アセット</button>
-            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="catalog">検索</button>
-            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="local">取り込み</button>
-            <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="compose">合成フォント</button>
+        <div class="resource-library-tree-section">
+          <div class="resource-library-tree-heading" aria-hidden="true">アセット</div>
+          <div class="resource-library-tree-group" data-font-group>
+            <button type="button" class="resource-library-tree-parent" data-act="toggle-font-group" aria-expanded="true">
+              <span class="resource-library-tree-caret" aria-hidden="true">${icon("chevron-down", 14)}</span><span>フォント</span>
+            </button>
+            <div class="resource-library-tree-children" role="group" data-font-children>
+              <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="assets">共有アセット</button>
+              <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="catalog">検索</button>
+              <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="local">取り込み</button>
+              <button type="button" class="resource-library-tree-child" data-kind="font" data-font-mode="compose">合成フォント</button>
+            </div>
           </div>
+          <button type="button" class="resource-library-tree-item" data-kind="emet">Emet</button>
+          <button type="button" class="resource-library-tree-item" data-kind="plugin">プラグイン</button>
+          <button type="button" class="resource-library-tree-item" data-kind="image">画像</button>
         </div>
-        <button type="button" class="resource-library-tree-item" data-kind="emet">Emet</button>
-        <button type="button" class="resource-library-tree-item" data-kind="plugin">プラグイン</button>
-        <button type="button" class="resource-library-tree-item" data-kind="image">画像</button>
-        <button type="button" class="resource-library-tree-item" data-kind="template">プロジェクトテンプレート</button>
-        <button type="button" class="resource-library-tree-item" data-kind="purpose">用途別</button>
+        <div class="resource-library-tree-section resource-library-tree-section-sep">
+          <div class="resource-library-tree-heading" aria-hidden="true">作成・見本</div>
+          <button type="button" class="resource-library-tree-item" data-kind="template">プロジェクトテンプレート</button>
+          <button type="button" class="resource-library-tree-item" data-kind="purpose">見本の本</button>
+        </div>
       </nav>
       <div class="resource-library-sidebar-foot">
         <button type="button" class="resource-library-manage-btn" data-act="toggle-manage"
-          aria-expanded="false" aria-controls="${managePopoverId}" aria-haspopup="dialog">管理 ▾</button>
+          aria-expanded="false" aria-controls="${managePopoverId}" aria-haspopup="dialog"><span>管理</span><span class="resource-library-manage-caret" aria-hidden="true">${icon("chevron-down", 14)}</span></button>
       </div>
     </aside>
     <div class="resource-library-main">
@@ -465,7 +472,7 @@ export function mountLibraryView(
     const groupBtn = q<HTMLButtonElement>("[data-act=toggle-font-group]");
     const childrenBox = q<HTMLElement>("[data-font-children]");
     groupBtn.setAttribute("aria-expanded", String(fontGroupExpanded));
-    q(".resource-library-tree-caret").textContent = fontGroupExpanded ? "▾" : "▸";
+    q(".resource-library-tree-caret").innerHTML = icon(fontGroupExpanded ? "chevron-down" : "chevron-right", 14);
     childrenBox.hidden = !fontGroupExpanded;
 
     root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach(button => {
@@ -622,7 +629,7 @@ export function mountLibraryView(
     drawDetail(undefined);
     q("[data-library-count]").textContent = "6 用途 / 11 冊";
     const rowsEl = q("[data-library-rows]");
-    rowsEl.innerHTML = "<p>用途別の見本を右の詳細欄から選んでください。</p>";
+    rowsEl.innerHTML = "<p>右の欄で見本の本を絞り込み、プレビューや書き出しができます。</p>";
     if (pubCatalog.length > 0) {
       renderPurposePanel();
       return;
