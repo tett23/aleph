@@ -1,6 +1,6 @@
 # ADR 0318: ライブラリの情報設計を優先度階層（T1〜T4）と 3 ペイン構成に再設計する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
