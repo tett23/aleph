@@ -1,6 +1,6 @@
 # ADR 0312: Qwen4 の分割 GGUF モデルに対応し、llama.cpp を b13507 に上げる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
