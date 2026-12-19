@@ -103,13 +103,17 @@ export const autoDpi = ({ width, ratio, zoom, inches, fixed = 0, padding = 36 }:
 
 export type PdfPreviewTarget = "pdf" | `pdf:${string}`;
 
-/** Where Golem writes the PDF, layout-map.json and pages.json for `target` (docs/adr/0287). */
-export const pdfOutputDir = (project: string, target: PdfPreviewTarget = "pdf"): string =>
-  target === "pdf" ? `${project}/build/pdf` : `${project}/build/pdf-outputs/${target.slice(4)}`;
+/** Where Golem writes the PDF, layout-map.json and pages.json for `target` and `mode` (docs/adr/0287, docs/adr/0245). */
+export const pdfOutputDir = (project: string, target: PdfPreviewTarget = "pdf", mode: ComposeMode = "final"): string =>
+  mode === "galley"
+    ? `${project}/build/galley`
+    : target === "pdf" ? `${project}/build/pdf` : `${project}/build/pdf-outputs/${target.slice(4)}`;
 
 /** `golem build` arguments for the pages preview's PDF target (docs/adr/0287, docs/adr/0245). */
 export const pdfBuildArgs = (target: PdfPreviewTarget = "pdf", mode: ComposeMode = "final"): string[] =>
-  ["build", "--target", target, "--format", "json", ...(mode === "galley" ? ["--galley"] : [])];
+  mode === "galley"
+    ? ["build", "--galley", "--format", "json"]
+    : ["build", "--target", target, "--format", "json"];
 
 /** `shem render`'s arguments: Rust takes only a whole dpi (docs/adr/0203), and paths never read as options (docs/adr/0048). */
 export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media"): string[] =>

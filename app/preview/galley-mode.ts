@@ -257,7 +257,7 @@ export type GalleyPdfOptions = {
  */
 export const galleyPdfRequest = (options: GalleyPdfOptions = {}): { args: string[]; snapshot: GolemRedlineV1[] | null } => {
   const showRedlines = options.showRedlines ?? false;
-  const args = ["build", "--target", "pdf", "--format", "json", "--galley"];
+  const args = ["build", "--galley", "--format", "json"];
   if (!showRedlines) return { args, snapshot: null };
   args.push("--show-redlines");
   if (!options.hasUnsavedOrFiltered) return { args, snapshot: null };
