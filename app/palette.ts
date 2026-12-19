@@ -14,6 +14,7 @@ import { openWindow } from "./preview/mount.ts";
 import { plotReason } from "./plot/availability.ts";
 import { focused, pagesAvailable, previewAvailable, shownDoc, type SidebarPanelId, type RightSidebarPanelId, type PreviewMode, type State } from "./store.ts";
 import { verticalOn, canVertical } from "./toolbar.ts";
+import { dismissOnOutside } from "./ui/dismiss.ts";
 import { openSettingsDialog } from "./ui/settings.ts";
 import { runTreeAct } from "./ui/tree.ts";
 import { uiState } from "./uistate.ts";
@@ -50,10 +51,13 @@ const commandItems = (ctx: Ctx, q: string): PaletteItem[] =>
     run: () => void runCommand(ctx, c),
   }));
 
+let activePaletteClose: (() => void) | undefined;
+
 /** Opens the box with some text in its input (">" for commands); with `alt`, a pick acts as with ⌘↩. */
 export const openCommandPalette = (ctx: Ctx, initial = "", opts: { alt?: boolean } = {}) => {
   // not over a modal dialog (docs/adr/0088)
   if (ctx.store.get().modal) return;
+  activePaletteClose?.();
   document.querySelector(".command-palette")?.remove();
   const back = document.activeElement as HTMLElement | null;
   const box = document.createElement("div");
@@ -64,11 +68,24 @@ export const openCommandPalette = (ctx: Ctx, initial = "", opts: { alt?: boolean
   input.value = initial;
   let items: PaletteItem[] = [];
   let sel = 0;
+  let closed = false;
+  let stopDismiss: () => void = () => {};
+  const opened = performance.now();
+  const lateMousedown = (e: MouseEvent) => {
+    if (performance.now() - opened < 400) e.preventDefault();
+    else document.removeEventListener("mousedown", lateMousedown, true);
+  };
   const close = (restore: boolean) => {
+    if (closed) return;
+    closed = true;
+    stopDismiss();
+    document.removeEventListener("mousedown", lateMousedown, true);
     box.remove();
-    document.removeEventListener("mousedown", outside, true);
+    if (activePaletteClose === closeWithoutRestore) activePaletteClose = undefined;
     if (restore) back?.focus?.();
   };
+  const closeWithoutRestore = () => close(false);
+  activePaletteClose = closeWithoutRestore;
   const draw = () => {
     const { mode, q } = splitQuery(input.value);
     items = mode === "commands" ? commandItems(ctx, q) : (ctx.findSheets?.(q) ?? []);
@@ -101,9 +118,6 @@ export const openCommandPalette = (ctx: Ctx, initial = "", opts: { alt?: boolean
     } else if (e.key === "Enter") {
       e.preventDefault();
       pick(sel, e.metaKey);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      close(true);
     }
     e.stopPropagation();
   });
@@ -116,13 +130,21 @@ export const openCommandPalette = (ctx: Ctx, initial = "", opts: { alt?: boolean
   });
   // under the overlay title bar the press that ran a menu item can arrive after its mouseup (see onPress
   // in ui/dom.ts), so a press just after opening is that one, not one outside the box
-  const opened = performance.now();
-  const outside = (e: MouseEvent) => {
-    // the late press would also take the focus from the input
-    if (performance.now() - opened < 400) return e.preventDefault();
-    if (!box.contains(e.target as Node)) close(false);
-  };
-  document.addEventListener("mousedown", outside, true);
+  stopDismiss = dismissOnOutside({
+    inside: box,
+    ignorePress: (e) => {
+      if (performance.now() - opened < 400) {
+        // the late press would also take the focus from the input
+        e.preventDefault();
+        return true;
+      }
+      return false;
+    },
+    onDismiss: () => close(false),
+    onEscape: () => close(true),
+  });
+  // WKWebView can deliver a late mousedown without a preceding pointerdown/mouseup.
+  document.addEventListener("mousedown", lateMousedown, true);
   document.body.append(box);
   draw();
   input.focus();

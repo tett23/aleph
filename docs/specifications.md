@@ -230,6 +230,8 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 
 長いラベルは折り返す。全項目が見えなければメニュー内をスクロールして選ぶ。可視領域が変わると位置を計算し直し、閉じると監視を解除する。
 
+非モーダルのポップオーバー（ドロップダウンメニュー、コンテキストメニュー、ドリルダウンメニュー、カスタム選択メニュー、コマンドパレット、辞書パネル、Canvas ホバー、ビルド設定ポップアップ、DOM 差分ホバー）は、共通の仕組み（`dismissOnOutside`）で閉じる（[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）。外側押下は `document` の捕捉フェーズで主ボタン（`button === 0`）の `pointerdown` と `mouseup` を監視し、既定動作と伝播を止めずに閉じるため、`pointerdown` で互換マウスイベントを抑止する操作面（Canvas エディタ、ガター、フォント一覧のキャンバス）でも即座に閉じ、クリック先の処理がそのまま進む。副ボタン押下（`button !== 0`）、ポップオーバー本体内、およびアンカー内（ドロップダウン、カスタム選択メニュー、ビルド設定ポップアップ）の押下では閉じず、開いたまま同じアンカーを再押下すると開き直さずに閉じる。`window.blur` でも閉じるため、別ウィンドウへの切り替えや `<iframe>` 内へのクリックでも残り続けない。`Escape` は IME 変換中（`isComposing` または `keyCode === 229`）を無視し、モーダルダイアログと共有する LIFO スタックの最上位にある有効な項目だけが処理して既定動作と伝播を止める。ピン止め中の Canvas ホバーは外側押下と `window.blur` では残し、`Escape` で閉じる。コマンドパレットは表示直後 400ms の遅延押下ガードを保ち、その間の押下を無視して入力欄のフォーカスを維持する。ビルド設定ポップアップは負の座標（`clientX < 0 || clientY < 0`）の押下を無視し、閉じた時点で直ちに監視を解除する。
+
 知らせは、一つの **通知** の仕組みで出す（[ADR 0064](adr/0064-unified-notifications.md)）。
 
 - 通知は、ウィンドウの右下、ステータスバーの上に、下から上へ積む。幅は 360 ピクセル（狭いウィンドウではウィンドウの幅から余白を引いた幅）とする。
@@ -294,7 +296,7 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 Aleph のウィンドウで右クリックか Control＋クリックをすると、操作対象に応じたメニューを表示する。
 項目のない場所ではメニューを出さない。
 メニューの外を主ボタンで押すとメニューが閉じ、押した場所の処理が続く。
-Canvas の本文を押した場合はキャレットがその位置へ移る（[ADR 0143](adr/0143-dismiss-context-menus-on-outside-press.md)）。
+Canvas の本文を押した場合はキャレットがその位置へ移る（[ADR 0143](adr/0143-dismiss-context-menus-on-outside-press.md)、[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）。
 本文では、選択内の右クリックで選択を保ち、切り取り、コピー、貼り付けなどを実行できる。
 Golem の原稿（`.gm`）と Emet（`.emet`）では、Golem LSP がその位置に返した編集を「コードアクション」に加える。
 選択内で開くと、選択範囲全体を LSP に渡す。
@@ -1692,7 +1694,7 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 
 選んでいるシートの Golem のプロジェクトを、Aleph から `golem build` でビルドする（[ADR 0058](adr/0058-build-from-aleph.md)）。
 
-- ツールバーのビルドのボタン（金槌）か `project.buildOptions`（「ビルドの設定」）で、ポップアップを開く。ターゲット（すべて、pdf、html、epub、text、および `manifest.toml` の `[pdf-outputs.<name>]` が定める `pdf:<name>`、既定はすべて）、プロファイル（dev、prod、既定は dev）、トンボ（なし、日本式、西洋式、既定はなし。ターゲットがすべてか pdf か `pdf:<name>` のときだけ出す）を選び、「ビルド」で走らせる。「build/ を Finder で表示」で出力のフォルダを開く。Esc かポップアップの外を押すと閉じる（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。
+- ツールバーのビルドのボタン（金槌）か `project.buildOptions`（「ビルドの設定」）で、ポップアップを開く。ターゲット（すべて、pdf、html、epub、text、および `manifest.toml` の `[pdf-outputs.<name>]` が定める `pdf:<name>`、既定はすべて）、プロファイル（dev、prod、既定は dev）、トンボ（なし、日本式、西洋式、既定はなし。ターゲットがすべてか pdf か `pdf:<name>` のときだけ出す）を選び、「ビルド」で走らせる。「build/ を Finder で表示」で出力のフォルダを開く。Esc、フォーカス喪失、ポップアップの外の主ボタン押下、またはビルドのボタンの再押下で閉じ、閉じた時点で直ちに監視を解除する（[ADR 0287](adr/0287-support-named-pdf-outputs.md)、[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）。
 - 選んだものは `ui` の `buildOptions` に残し、形の違う値と `manifest.toml` から消えた `pdf:<name>` は既定の `all` に戻す。`project.build`（「ビルド」、⇧⌘B）は、ポップアップを開かずに残した選択でビルドする。
 - 引数は `golem build --format json --no-notices --profile <p>` に、すべて以外なら `--target <t>`、トンボがなし以外でターゲットがすべてか pdf か `pdf:<name>` なら `--marks <m>` を足す。
 - 同じプロジェクトのビルドは一つずつ走らせ、走っているあいだの頼みは、終わったあとの一回にまとめる。プレビューの `golem build`（本文とページ）を含め、プロジェクトの `build/` に書く golem は一つずつ走らせる。

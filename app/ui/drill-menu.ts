@@ -1,4 +1,5 @@
 import { esc } from "../esc.ts";
+import { dismissOnOutside } from "./dismiss.ts";
 import { isDrillGroup, visibleDrillItems, type DrillGroup, type DrillItem } from "./drill-menu-model.ts";
 import { menuBounds, menuPosition, submenuPosition } from "./menu-position.ts";
 
@@ -272,17 +273,14 @@ export function openDrillMenu(
 
     el.addEventListener("keydown", event => {
       const key = event.key;
-      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape"].includes(key)) return;
+      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Enter", " "].includes(key)) return;
       event.preventDefault();
       event.stopPropagation();
       if (!valid()) return;
       const panelIndex = panels.indexOf(panel);
       if (panelIndex < 0) return;
 
-      if (key === "Escape") {
-        close();
-        restoreOriginFocus();
-      } else if (key === "ArrowLeft") {
+      if (key === "ArrowLeft") {
         if (panelIndex > 0) {
           const opener = panel.opener;
           closeFrom(panelIndex);
@@ -315,12 +313,17 @@ export function openDrillMenu(
     }
   }, { signal });
 
-  document.addEventListener("pointerdown", event => {
-    if (event.button === 0 && !panels.some(panel => panel.element.contains(event.target as Node))) close();
-  }, { capture: true, signal });
-  document.addEventListener("mouseup", event => {
-    if (event.button === 0 && !panels.some(panel => panel.element.contains(event.target as Node))) close();
-  }, { capture: true, signal });
+  dismissOnOutside({
+    inside: [],
+    anchor: point === true ? anchor : null,
+    isInside: event => panels.some(panel => panel.element.contains(event.target as Node)),
+    onDismiss: close,
+    onEscape: () => {
+      close();
+      restoreOriginFocus();
+    },
+    signal,
+  });
   window.addEventListener("resize", placeAll, { signal });
   viewport?.addEventListener("resize", placeAll, { signal });
   viewport?.addEventListener("scroll", placeAll, { signal });

@@ -1,5 +1,6 @@
 // The choice dialog's markup and its Esc (docs/adr/0278): the options on one row, the one cancel below.
 import { esc } from "../esc.ts";
+import { pushEscapeHandler } from "./dismiss.ts";
 
 /** Two or more options are alike; a lone option is the action a confirmation asks about, so it is the main one. */
 export const choiceDialogHtml = (title: string, message: string, options: string[]): string =>
@@ -9,16 +10,7 @@ export const choiceDialogHtml = (title: string, message: string, options: string
 
 /**
  * Calls `close` on an Esc pressed outside a composition, and keeps that key from every other listener.
- * Listens in the capture phase of `target` (the window) until the returned function is called.
+ * Listens in the capture phase of `target` (the window) on the shared LIFO stack until the returned function is called.
  */
-export const closeOnEscape = (target: EventTarget, close: () => void): (() => void) => {
-  const onKey = (event: Event) => {
-    const e = event as KeyboardEvent;
-    if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    close();
-  };
-  target.addEventListener("keydown", onKey, true);
-  return () => target.removeEventListener("keydown", onKey, true);
-};
+export const closeOnEscape = (target: EventTarget, close: () => void): (() => void) =>
+  pushEscapeHandler(target, close);

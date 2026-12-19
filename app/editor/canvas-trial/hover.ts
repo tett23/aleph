@@ -1,5 +1,6 @@
 import { hoverBounds } from "../../ed/diff-hover-placement.ts";
 import { focusHover, labelHover } from "../../ed/hover-focus.ts";
+import { dismissOnOutside } from "../../ui/dismiss.ts";
 
 type Position = { x: number; y: number };
 type Hover = {
@@ -195,28 +196,24 @@ export const createEditorHover = (scroller: HTMLElement, signal: AbortSignal, ro
     window.visualViewport?.addEventListener("resize", place, life);
     window.visualViewport?.addEventListener("scroll", place, life);
     place();
+    dismissOnOutside({
+      inside: el,
+      canDismiss: reason => reason === "escape" || !pinned(),
+      onDismiss: () => close(),
+      onEscape: () => close(true),
+      signal: state.abort.signal,
+    });
     if (hover.restore) focusHover(el);
     return { el, place };
   };
 
   scroller.addEventListener("scroll", () => { if (current && !pinned()) close(); }, { signal });
-  window.addEventListener("blur", () => { if (current && !pinned()) close(); }, { signal });
-  document.addEventListener("mousedown", event => {
-    if (current && !pinned() && !(event.target instanceof Node && current.el.contains(event.target))) close();
-  }, { signal, capture: true });
   document.addEventListener("focusin", event => {
     const target = event.target;
     if (target instanceof Element && target.closest(".canvas-trial") && !root.contains(target)) close();
   }, { signal });
   document.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
-    if (!current) {
-      generation++;
-      return;
-    }
-    close(true);
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229 && !current) generation++;
   }, { signal, capture: true });
   signal.addEventListener("abort", () => close(), { once: true });
 

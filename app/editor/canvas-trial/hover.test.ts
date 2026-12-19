@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { canScrollHoverRegion } from "./hover.ts";
+import { canScrollHoverRegion, createEditorHover } from "./hover.ts";
 
 const css = readFileSync(new URL("../../style.css", import.meta.url), "utf8");
 
@@ -55,4 +55,135 @@ test("ADR 0301 I1, I2: canScrollHoverRegion allows scrolling within 0.5px subpix
   // Non-overflowing content
   assert.equal(canScrollHoverRegion({ scrollTop: 0, clientHeight: 200, scrollHeight: 200 }, 16), false);
   assert.equal(canScrollHoverRegion({ scrollTop: 0, clientHeight: 200, scrollHeight: 200 }, -16), false);
+});
+
+test("ADR 0314 I1, I4, I5: canvas hover ignores outside press and blur while pinned, closes on Escape", () => {
+  type FakeNode = EventTarget & {
+    className: string;
+    textContent: string;
+    innerHTML: string;
+    type: string;
+    tabIndex: number;
+    offsetHeight: number;
+    dataset: Record<string, string>;
+    attrs: Record<string, string>;
+    children: FakeNode[];
+    style: Record<string, string>;
+    classList: { toggle: () => boolean; contains: () => boolean };
+    append: (...nodes: (FakeNode | string)[]) => void;
+    remove: () => void;
+    setAttribute: (name: string, value: string) => void;
+    removeAttribute: (name: string) => void;
+    focus: () => void;
+    contains: (other: unknown) => boolean;
+    getBoundingClientRect: () => { left: number; top: number; right: number; bottom: number; width: number; height: number };
+  };
+  const bodyChildren: FakeNode[] = [];
+  const makeNode = (): FakeNode => {
+    const node = Object.assign(new EventTarget(), {
+      className: "",
+      textContent: "",
+      innerHTML: "",
+      type: "",
+      tabIndex: 0,
+      offsetHeight: 24,
+      dataset: {} as Record<string, string>,
+      attrs: {} as Record<string, string>,
+      children: [] as FakeNode[],
+      style: { setProperty() {} } as unknown as Record<string, string>,
+      classList: {
+        toggle() { return false; },
+        contains() { return false; },
+      },
+      append(...nodes: (FakeNode | string)[]) {
+        for (const n of nodes) if (typeof n !== "string") node.children.push(n);
+      },
+      remove() {
+        const idx = bodyChildren.indexOf(node);
+        if (idx >= 0) bodyChildren.splice(idx, 1);
+      },
+      setAttribute(name: string, value: string) { node.attrs[name] = value; },
+      removeAttribute(name: string) { delete node.attrs[name]; },
+      focus() {},
+      contains(other: unknown): boolean {
+        if (other === node) return true;
+        return node.children.some((c) => c.contains(other));
+      },
+      getBoundingClientRect() {
+        return { left: 10, top: 10, right: 210, bottom: 110, width: 200, height: 100 };
+      },
+    });
+    return node;
+  };
+  const doc = Object.assign(new EventTarget(), {
+    body: { append: (...nodes: FakeNode[]) => bodyChildren.push(...nodes) },
+    createElement: makeNode,
+  });
+  const win = Object.assign(new EventTarget(), {
+    visualViewport: { offsetLeft: 0, offsetTop: 0, width: 800, height: 600, addEventListener() {}, removeEventListener() {} },
+  });
+  const prev = {
+    document: globalThis.document,
+    window: globalThis.window,
+    innerWidth: globalThis.innerWidth,
+    innerHeight: globalThis.innerHeight,
+    Element: globalThis.Element,
+    Node: globalThis.Node,
+  };
+  Object.assign(globalThis, { document: doc, window: win, innerWidth: 800, innerHeight: 600, Element: EventTarget, Node: EventTarget });
+  try {
+    const aborter = new AbortController();
+    const scroller = makeNode() as unknown as HTMLElement;
+    const hover = createEditorHover(scroller, aborter.signal);
+    const owner = Symbol("test");
+    const openHover = () => {
+      hover.open({
+        owner,
+        label: "テスト",
+        anchor: () => ({ left: 20, top: 20, right: 40, bottom: 40, width: 20, height: 20, x: 20, y: 20, toJSON() {} }),
+        content: "body",
+      });
+    };
+    const press = (type: "pointerdown" | "mouseup", target: object, button = 0) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperties(event, { target: { value: target }, button: { value: button } });
+      return event;
+    };
+    const escEvent = () => {
+      const event = new Event("keydown", { bubbles: true, cancelable: true });
+      Object.defineProperties(event, { key: { value: "Escape" }, isComposing: { value: false }, keyCode: { value: 27 } });
+      return event;
+    };
+
+    // Unpinned hover closes on primary pointerdown outside and on window blur.
+    openHover();
+    assert.equal(hover.active(owner), true);
+    doc.dispatchEvent(press("pointerdown", makeNode(), 0));
+    assert.equal(hover.active(owner), false);
+
+    openHover();
+    win.dispatchEvent(new Event("blur"));
+    assert.equal(hover.active(owner), false);
+
+    // Pinned hover stays open on outside pointerdown and blur, but closes on Escape.
+    openHover();
+    const header = bodyChildren[0].children[0];
+    const pinButton = header.children[1];
+    pinButton.dispatchEvent(new Event("click"));
+    assert.equal(hover.pinned(), true);
+    doc.dispatchEvent(press("pointerdown", makeNode(), 0));
+    assert.equal(hover.active(owner), true);
+    win.dispatchEvent(new Event("blur"));
+    assert.equal(hover.active(owner), true);
+    win.dispatchEvent(escEvent());
+    assert.equal(hover.active(owner), false);
+
+    // Escape when no hover is open advances generation to cancel pending dwells.
+    const before = hover.generation();
+    doc.dispatchEvent(escEvent());
+    assert.equal(hover.generation(), before + 1);
+    aborter.abort();
+  } finally {
+    Object.assign(globalThis, prev);
+  }
 });
