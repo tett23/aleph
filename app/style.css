@@ -401,6 +401,13 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .editor-area { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
 .editor-area .phead { min-height: 32px; height: auto; display: flex; flex-wrap: wrap; align-items: center; padding: 4px 12px; gap: 8px; color: var(--text-2); font-size: 12px; border-bottom: 1px solid var(--border); flex: none; }
 .editor-area .phead .sp { flex: 1; min-width: 0; }
+.editor-area .phead.phead-stacked,
+.pwin .phead.phead-stacked { flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 0; gap: 0; }
+.phead-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 4px 12px; min-height: 34px; overflow-x: auto; overflow-y: hidden; }
+.phead-row > * { flex: none; }
+.phead-row > .sp { flex: 1 1 auto; min-width: 4px; }
+.phead-row > [data-preview-status] { flex: 0 1 auto; min-width: 0; }
+.phead-secondary { background: var(--bg-2); border-top: 1px solid var(--border); min-height: 32px; gap: 6px; }
 .editor-area .pbody { flex: 1; overflow: auto; min-height: 0; }
 .welcome { margin: auto; text-align: center; color: var(--text-2); line-height: 2; }
 .welcome img { width: 96px; margin-bottom: 8px; }
@@ -1448,7 +1455,7 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .frame-mark b { position: absolute; left: 0; top: 0; transform: translateY(-100%); padding: 0 3px; font: 600 10px/1.4 system-ui, sans-serif; color: #fff; background: #1f6fd1; white-space: nowrap; }
 .frame-mark.overflow { border: 2px solid #c62828; background: #c6282818; }
 .frame-mark.overflow b { background: #c62828; }
-.book-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.book-controls { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
 .book-controls button, .book-controls .select-trigger, .book-controls input {
   appearance: none;
   -webkit-appearance: none;
