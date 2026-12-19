@@ -55,7 +55,8 @@ const USAGE = `usage: bench/assistant/run [options]
   env ALEPH_BENCH_CACHE the cache of llama.cpp, the models, the manual and the
                         Golem project (~/Library/Caches/aleph-bench)`;
 
-type Model = { id: string; name: string; repo: string; revision: string; file: string; size: number; sha256: string; license: string };
+type ModelFile = { file: string; size: number; sha256: string };
+type Model = { id: string; name: string; repo: string; revision: string; file: string; size: number; sha256: string; files?: ModelFile[]; license: string; default: boolean; recommended?: boolean; minRamBytes?: number; minFreeDiskBytes?: number };
 type Sources = {
   llamaCpp: { repo: string; tag: string; archive: string; sha256: string };
   manual: { repo: string; tag: string; chapters: Record<string, string> };
@@ -150,7 +151,16 @@ const llamaServer = async () => {
   return bin;
 };
 
-const modelFile = (m: Model) => fetchVerified(`https://huggingface.co/${m.repo}/resolve/${m.revision}/${m.file}`, join(cache, "models", m.file), m.sha256);
+const modelShards = (m: Model): ModelFile[] => (m.files && m.files.length > 0 ? m.files : [{ file: m.file, size: m.size, sha256: m.sha256 }]);
+
+const modelFile = async (m: Model) => {
+  const shards = modelShards(m);
+  const paths: string[] = [];
+  for (const s of shards) {
+    paths.push(await fetchVerified(`https://huggingface.co/${m.repo}/resolve/${m.revision}/${s.file}`, join(cache, "models", s.file), s.sha256));
+  }
+  return paths[0];
+};
 
 const manual = async () => {
   const m = sources.manual;

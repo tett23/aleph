@@ -11,9 +11,13 @@ const m = (id: string, o: Partial<ModelInfo> = {}): ModelInfo => ({
   size: 1_000_000,
   license: "Apache-2.0",
   default: false,
+  recommended: false,
+  isRecommendedForHardware: false,
   installed: false,
   inUse: false,
   downloading: false,
+  shardCount: 1,
+  meetsRequirements: true,
   ...o,
 });
 
@@ -246,4 +250,72 @@ test("ADR 0311 A5: settings render Grok connector row and revoke button when app
   assert.match(revokedHtml, /Grok/);
   assert.match(revokedHtml, /承認していません/);
   assert.doesNotMatch(revokedHtml, /data-revoke="grok"/);
+});
+
+test("ADR 0312 I3: 合算進捗とシャード番号を表示する", () => {
+  const p = {
+    id: "qwen4-35b-a3b-q4_k_m",
+    state: "downloading" as const,
+    receivedBytes: 15_000_000_000,
+    totalBytes: 30_000_000_000,
+    percent: 50,
+    shardIndex: 2,
+    shardCount: 3,
+  };
+  assert.equal(progressLabel(p), "15.0 GB / 30.0 GB (50%)（2/3）");
+  assert.equal(progressLabel({ ...p, state: "verifying" }), "検証中…（2/3）");
+  const bar = progressBarHtml(p);
+  assert.match(bar, /15\.0 GB \/ 30\.0 GB \(50%\)（2\/3）/);
+});
+
+test("ADR 0312 I10: 環境概要、推奨バッジ、要件未満の警告バッジを表示し取得不能時は qwen3.5-4b を推奨表示する", () => {
+  const models48 = [
+    m("qwen3.5-4b", { name: "Qwen3.5-4B", default: true }),
+    m("qwen4-35b-a3b-q2_k", {
+      name: "Qwen4-35B-A3B (Q2_K)",
+      size: 27_864_673_920,
+      recommended: true,
+      isRecommendedForHardware: true,
+      shardCount: 3,
+      meetsRequirements: true,
+    }),
+    m("qwen4-35b-a3b-q4_k_m", {
+      name: "Qwen4-35B-A3B (Q4_K_M)",
+      size: 32_897_838_496,
+      recommended: true,
+      isRecommendedForHardware: false,
+      shardCount: 3,
+      meetsRequirements: false,
+      requirementNote: "メモリ 64 GiB 以上推奨（現在 48 GiB）",
+    }),
+  ];
+  const html48 = modelsHtml(models48, "", [], null, null, true, null, {
+    systemRamBytes: 48 * 1024 ** 3,
+    freeDiskBytes: 50_000_000_000,
+  });
+  assert.match(html48, /メモリ 48 GiB/);
+  assert.match(html48, /空き容量 50\.0 GB/);
+  assert.equal((html48.match(/class="badge recommended">推奨</g) ?? []).length, 1);
+  assert.match(html48, /Qwen4-35B-A3B \(Q2_K\)[\s\S]*?class="badge recommended">推奨</);
+  assert.match(html48, /Qwen4-35B-A3B \(Q4_K_M\)[\s\S]*?class="badge warn">要件超過</);
+  assert.match(html48, /メモリ 64 GiB 以上推奨（現在 48 GiB）/);
+  assert.match(html48, /3 分割/);
+
+  const modelsUnknown = [
+    m("qwen3.5-4b", { name: "Qwen3.5-4B", default: true, isRecommendedForHardware: true }),
+    m("qwen4-35b-a3b-q2_k", {
+      name: "Qwen4-35B-A3B (Q2_K)",
+      recommended: true,
+      shardCount: 3,
+      meetsRequirements: false,
+      requirementNote: "メモリ容量を取得できませんでした",
+    }),
+  ];
+  const htmlUnknown = modelsHtml(modelsUnknown, "", [], null, null, true, null, {
+    systemRamBytes: null,
+    freeDiskBytes: 50_000_000_000,
+  });
+  assert.match(htmlUnknown, /取得できませんでした/);
+  assert.equal((htmlUnknown.match(/class="badge recommended">推奨</g) ?? []).length, 1);
+  assert.match(htmlUnknown, /Qwen3\.5-4B[\s\S]*?class="badge recommended">推奨</);
 });

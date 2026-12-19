@@ -18,7 +18,7 @@ const report = (result: object) => {
 };
 
 const model = (id: string, name: string, inUse = false): ModelInfo =>
-  ({id, name, size: 2.7e9, license: "Apache-2.0", default: inUse, installed: true, inUse, downloading: false});
+  ({id, name, size: 2.7e9, license: "Apache-2.0", default: inUse, recommended: false, isRecommendedForHardware: inUse, installed: true, inUse, downloading: false, shardCount: 1, meetsRequirements: true});
 const number = (key: string, value: number) =>
   `<input class="field num" type="number" min="5" max="200" data-num="${key}" value="${value}">`;
 

@@ -1,7 +1,7 @@
 // Thin wrappers over the Rust commands (docs/adr/0003).
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Outcome } from "./dropin.ts";
-import type { ModelInfo } from "./assistant/models.ts";
+import type { AssistantModelsSnapshot } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
 import type { Diag } from "./ed/diag.ts";
 import type { DepsFound, DepsTree } from "./panini-deps.ts";
@@ -87,7 +87,7 @@ export type OutputFontPermissionInput = Omit<OutputFontChoice, "id"> & {
 
 export type ToolInfo = { path: string; version: string; bundled: string };
 
-/** Progress of a local model download emitted as `aleph:model-download-progress` (docs/adr/0298). */
+/** Progress of a local model download emitted as `aleph:model-download-progress` (docs/adr/0298, docs/adr/0312). */
 export type ModelDownloadState = "downloading" | "verifying" | "completed" | "cancelled" | "failed";
 
 export type ModelDownloadProgress = {
@@ -96,6 +96,8 @@ export type ModelDownloadProgress = {
   receivedBytes: number;
   totalBytes: number;
   percent: number;
+  shardIndex?: number | null;
+  shardCount?: number | null;
   error?: string | null;
 };
 
@@ -310,8 +312,8 @@ export const api = {
   replaceText: (a: { text: string; pattern: string; regex: boolean; caseSensitive: boolean; with: string; only: Spot[] | null }) =>
     invoke<{ text: string; replaced: number; skipped: number }>("replace_text", a),
   replacePreview: (a: { matched: string[]; pattern: string; regex: boolean; caseSensitive: boolean; with: string }) => invoke<string[]>("replace_preview", a),
-  // the assistant's local models and inference (docs/adr/0081); Rust keeps the list, the files and the choice
-  assistantModels: () => invoke<ModelInfo[]>("assistant_models"),
+  // the assistant's local models and inference (docs/adr/0081, docs/adr/0312); Rust keeps the list, the files and the choice
+  assistantModels: () => invoke<AssistantModelsSnapshot>("assistant_models"),
   assistantDownloadModel: (id: string) => invoke<void>("assistant_download_model", { id }),
   assistantCancelModelDownload: () => invoke<boolean>("assistant_cancel_model_download"),
   assistantDeleteModel: (id: string) => invoke<boolean>("assistant_delete_model", { id }),

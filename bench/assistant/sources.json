@@ -1,9 +1,9 @@
 {
   "llamaCpp": {
     "repo": "ggml-org/llama.cpp",
-    "tag": "b12466",
-    "archive": "llama-b12466-bin-macos-arm64.tar.gz",
-    "sha256": "1940fb9b81d85c3a0edba8ebca6b723c9ab85cf98ca7a2ee70077cc26df63441"
+    "tag": "b13507",
+    "archive": "llama-b13507-bin-macos-arm64.tar.gz",
+    "sha256": "b3bd554e745f7549698cdb0bcc70e6bc337641cbf379d46c1f404ba181b70018"
   },
   "manual": {
     "repo": "tett23/golem",

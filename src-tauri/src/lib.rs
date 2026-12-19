@@ -2481,13 +2481,19 @@ fn model_path(app: &AppHandle, m: &models::Model) -> R<PathBuf> {
     models::dest_of(&models_dir(app)?, m)
 }
 
-/// The model the local connector uses now (I10).
+/// The model the local connector uses now (ADR 0312 I7).
 fn model_in_use(app: &AppHandle) -> R<models::Model> {
     let list = models::list();
     let config = kept_config(app);
-    let chosen = config.get(guard::ASSISTANT_MODEL).and_then(|v| v.as_str());
-    let downloaded = models::downloaded(&models_dir(app)?, &list);
-    models::choose(&list, chosen, &downloaded)
+    let chosen = config
+        .get(guard::ASSISTANT_MODEL)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    let dir = models_dir(app)?;
+    let downloaded = models::downloaded(&dir, &list);
+    let ram = models::system_ram_bytes();
+    let free = models::free_disk_bytes(&dir);
+    models::choose_for_environment(&list, chosen, &downloaded, ram, free)
         .cloned()
         .ok_or_else(|| models::NO_DEFAULT.into())
 }
@@ -2500,53 +2506,122 @@ struct ModelInfo {
     size: u64,
     license: String,
     default: bool,
+    recommended: bool,
+    is_recommended_for_hardware: bool,
     installed: bool,
     in_use: bool,
     downloading: bool,
+    shard_count: usize,
+    meets_requirements: bool,
+    requirement_note: Option<String>,
 }
 
-/// The models of the list, which are installed, and which one is in use.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AssistantModelsSnapshot {
+    models: Vec<ModelInfo>,
+    system_ram_bytes: Option<u64>,
+    free_disk_bytes: Option<u64>,
+    recommended_id: String,
+    has_explicit_choice: bool,
+}
+
+/// The models of the list, detected hardware summary, and recommendation (ADR 0312 I10).
 #[tauri::command]
-fn assistant_models(app: AppHandle) -> R<Vec<ModelInfo>> {
+fn assistant_models(app: AppHandle) -> R<AssistantModelsSnapshot> {
     let list = models::list();
-    let downloaded = models::downloaded(&models_dir(&app)?, &list);
-    let in_use = model_in_use(&app)?.id;
+    let dir = models_dir(&app)?;
+    let downloaded = models::downloaded(&dir, &list);
+    let config = kept_config(&app);
+    let chosen = config
+        .get(guard::ASSISTANT_MODEL)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    let ram = models::system_ram_bytes();
+    let free = models::free_disk_bytes(&dir);
+    let recommended_id = models::recommended_for_environment(&list, ram, free)
+        .map(|m| m.id.clone())
+        .ok_or_else(|| models::NO_DEFAULT.to_string())?;
+    let in_use = models::choose_for_environment(&list, chosen, &downloaded, ram, free)
+        .map(|m| m.id.clone())
+        .ok_or_else(|| models::NO_DEFAULT.to_string())?;
     let loading = app.state::<models::DownloadTracker>().active_id();
-    Ok(list
+    let models = list
         .iter()
-        .map(|m| ModelInfo {
-            id: m.id.clone(),
-            name: m.name.clone(),
-            size: m.size,
-            license: m.license.clone(),
-            default: m.default,
-            installed: downloaded.contains(&m.id),
-            in_use: m.id == in_use,
-            downloading: loading.as_deref() == Some(m.id.as_str()),
+        .map(|m| {
+            let (meets_requirements, requirement_note) =
+                models::evaluate_requirements(m, ram, free);
+            ModelInfo {
+                id: m.id.clone(),
+                name: m.name.clone(),
+                size: m.size,
+                license: m.license.clone(),
+                default: m.default,
+                recommended: m.recommended,
+                is_recommended_for_hardware: m.id == recommended_id,
+                installed: downloaded.contains(&m.id),
+                in_use: m.id == in_use,
+                downloading: loading.as_deref() == Some(m.id.as_str()),
+                shard_count: m.shards().len(),
+                meets_requirements,
+                requirement_note,
+            }
         })
-        .collect())
+        .collect();
+    Ok(AssistantModelsSnapshot {
+        models,
+        system_ram_bytes: ram,
+        free_disk_bytes: free,
+        recommended_id,
+        has_explicit_choice: chosen.is_some(),
+    })
 }
 
-/// Downloads a model of the list with /usr/bin/curl from its pinned revision,
-/// checked against its SHA-256 (docs/adr/0081, docs/adr/0298); off the main thread.
+/// Downloads all shards of a model with /usr/bin/curl from its pinned revision,
+/// checking disk space, confirming when above hardware thresholds, and verifying
+/// each shard's SHA-256 (docs/adr/0081, docs/adr/0298, docs/adr/0312); off the main thread.
 #[tauri::command]
 async fn assistant_download_model(app: AppHandle, id: String) -> R<()> {
     blocking(move || {
         let list = models::list();
         let m = models::find(&list, &id)?.clone();
+        let dir = models_dir(&app)?;
+        let ram = models::system_ram_bytes();
+        let free = models::free_disk_bytes(&dir);
+        if let Some(free_bytes) = free {
+            models::check_disk_space(free_bytes, m.size)?;
+        }
+        let (meets, note) = models::evaluate_requirements(&m, ram, free);
+        if !meets && m.recommended {
+            let detail = note.unwrap_or_else(|| {
+                "この Mac の推奨環境を超えています".to_string() // ADR 0189: not an error text
+            });
+            let question = format!(
+                "{} は推奨環境を超えています（{}）。動作が遅くなったり、メモリ不足で停止したりする可能性があります。ダウンロードを続けますか。", // ADR 0189: not an error text
+                m.name, detail
+            );
+            if !confirm(
+                &app,
+                "モデルをダウンロードする", // ADR 0189: not an error text
+                &question,
+                "ダウンロードする", // ADR 0189: not an error text
+            ) {
+                return Ok(());
+            }
+        }
         let cancel = match app.state::<models::DownloadTracker>().try_start(&m.id)? {
             models::StartDownload::AlreadyInProgress => return Ok(()),
             models::StartDownload::Started(cancel) => cancel,
         };
         let out = (|| -> R<()> {
-            let dir = models_dir(&app)?;
-            let url = models::https_url("https://huggingface.co", &m)?;
+            let urls = models::https_urls("https://huggingface.co", &m)?;
             let emitter = app.clone();
             models::download_with_progress(
                 Path::new("/usr/bin/curl"),
-                &url,
+                &urls,
                 &dir,
                 &m,
+                free,
                 &cancel,
                 move |progress| {
                     let _ = emitter.emit("aleph:model-download-progress", progress);
