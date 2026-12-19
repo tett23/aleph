@@ -1,6 +1,6 @@
 # ADR 0316: 下部パネルの Emet REPL に LSP 連携と補完を追加する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
