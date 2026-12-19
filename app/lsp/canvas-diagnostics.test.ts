@@ -86,7 +86,7 @@ test("ADR 0230 I1: the LSP mount passes the Canvas editor only the diagnostics o
   }
 });
 
-test("the LSP mount keeps diagnostic source and code while passing the default bucket key", async () => {
+test("ADR 0319 I1: the LSP mount keeps diagnostic source and code while passing the default bucket key", async () => {
   const { createServer } = await import("vite");
   const previousWindow = globalThis.window;
   Object.assign(globalThis, { window: { addEventListener() {}, setTimeout, clearTimeout } });

@@ -1,6 +1,6 @@
 # ADR 0319: LSP 診断の表示用 source と code を保持し、内部バケット名 default と分離する
 
-Status: proposed
+Status: accepted
 
 ## 文脈
 

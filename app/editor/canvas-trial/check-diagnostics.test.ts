@@ -91,7 +91,7 @@ test("a check's diagnostic is placed at its line and 1-based character column, w
   assert.deepEqual(editorDiagnostics(doc, checks.all()), [{ line: 2, col: 3, severity: "error", message: "p", source: "panini" }]);
 });
 
-test("editorDiagnostics preserves diagnostic source and code while lineDiagnostics keeps the bucket key", () => {
+test("ADR 0319 I2, I3: editorDiagnostics preserves diagnostic source and code while lineDiagnostics keeps the bucket key", () => {
   const { checks } = store();
   checks.set([
     { from: 0, to: 1, severity: "error", message: "golem err", source: "golem", code: "G05004" },
