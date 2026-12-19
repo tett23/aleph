@@ -64,7 +64,9 @@ const materialOf = async (ctx: Ctx, request: string, file: string, target: strin
   return [commandList(commands), ...rankSections(sections, terms(request, target)).map((section) => section.text)];
 };
 
-const connectorName = (id: ConnectorId) => connectors.find((c) => c.id === id)?.name ?? (id === "local" ? "ローカル" : id === "claude" ? "Claude Code" : "Codex");
+const connectorName = (id: ConnectorId) =>
+  connectors.find((c) => c.id === id)?.name ??
+  (id === "local" ? "ローカル" : id === "claude" ? "Claude Code" : id === "codex" ? "Codex" : "Gemini");
 
 const loadConnectors = async () => {
   connectors = await api.assistantConnectors().catch(() => []);
