@@ -1,6 +1,6 @@
 # ADR 0315: 不足フォントの診断行と通知から共有ライブラリを操作できるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
