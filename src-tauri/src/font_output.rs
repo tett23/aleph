@@ -151,7 +151,16 @@ struct LicenseFont {
     manual_confirmation_eligible: bool,
     manual_permission_id: Option<String>,
     #[serde(default)]
+    selection_basis: Option<String>,
+    #[serde(default)]
+    evidence_documents: Vec<Document>,
+    #[serde(default)]
     documents: Vec<RequiredDocument>,
+}
+
+struct LicenseApproval {
+    grant: Option<String>,
+    evidence: Vec<Document>,
 }
 
 #[derive(Deserialize)]
@@ -392,7 +401,35 @@ impl Font {
         Ok(report)
     }
 
-    fn check_license(&self, id: Option<&str>, result: serde_json::Value) -> Result<Option<String>> {
+    fn is_project_document_verified(&self, font: &LicenseFont) -> bool {
+        font.selection_basis.as_deref() == Some("project_document")
+            && font.id.starts_with("project:")
+            && font.path.as_ref() == Some(&self.path)
+            && !font.evidence_documents.is_empty()
+            && font
+                .evidence_documents
+                .iter()
+                .all(|doc| !doc.sha256.is_empty() && local_path(&doc.path).is_ok())
+    }
+
+    fn verify_evidence(&self, root: &File, evidence: &[Document]) -> Result<()> {
+        for doc in evidence {
+            let digest = hash(root, &doc.path).map_err(|reason| self.deny(&reason))?;
+            if digest != doc.sha256 {
+                return Err(self.deny(&format!(
+                    "{} の SHA-256 が、ktav で確かめたときと違います。元のファイルに戻してから、もう一度ビルドしてください",
+                    doc.path.display()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_license(
+        &self,
+        id: Option<&str>,
+        result: serde_json::Value,
+    ) -> Result<LicenseApproval> {
         let report = self.license_report(result)?;
         let font = &report.fonts[0];
         if font.selection.status != "enabled" {
@@ -414,6 +451,9 @@ impl Font {
             return Err(self.deny("ktav が確かめたフォントの SHA-256 が、出力に使うフォントと違います。「出力フォントを確認…」で版を選びなおしてください"));
         }
         let grant = font.manual_permission_id.as_deref();
+        let project_doc = grant.is_none()
+            && id != Some(font.id.as_str())
+            && self.is_project_document_verified(font);
         match grant {
             Some(value)
                 if value.is_empty()
@@ -422,7 +462,7 @@ impl Font {
             {
                 return Err(self.deny("ktav の個別許可の結果を確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください"));
             }
-            None if id != Some(font.id.as_str()) => {
+            None if id != Some(font.id.as_str()) && !project_doc => {
                 return Err(self.deny("出力に使うフォントの版が決まっていません。「出力フォントを確認…」で版を選んでください"));
             }
             _ => (),
@@ -448,7 +488,15 @@ impl Font {
         {
             return Err(self.deny("ktav が求めるライセンス文書を、成果物に含められません。「出力フォントを確認…」で、ライセンス文書のそろった版を選んでください"));
         }
-        Ok(font.manual_permission_id.clone())
+        let evidence = if project_doc {
+            font.evidence_documents.clone()
+        } else {
+            Vec::new()
+        };
+        Ok(LicenseApproval {
+            grant: font.manual_permission_id.clone(),
+            evidence,
+        })
     }
 }
 
@@ -723,9 +771,10 @@ pub(crate) fn build(
     } else {
         optional_hash(&root, Path::new(PERMISSIONS))?
     };
-    let inspection = (|| -> Result<Vec<_>> {
+    let inspection = (|| -> Result<(Vec<_>, Vec<_>)> {
         still_current(&root, &before, &plan)?;
         let mut grants = Vec::new();
+        let mut evidence_checks = Vec::new();
         for font in &plan.fonts {
             let chosen = approvals.get(&(font.path.clone(), font.face));
             if chosen.is_some_and(|chosen| chosen.sha256 != font.sha256) {
@@ -733,16 +782,20 @@ pub(crate) fn build(
             }
             let id = chosen.map(|chosen| chosen.id.as_str());
             let request = font.license_args(project, id)?;
-            if let Some(grant) =
-                font.check_license(id, license(&request).map_err(|reason| font.deny(&reason))?)?
-            {
+            let approval =
+                font.check_license(id, license(&request).map_err(|reason| font.deny(&reason))?)?;
+            if !approval.evidence.is_empty() {
+                font.verify_evidence(&root, &approval.evidence)?;
+                evidence_checks.push((font, approval.evidence));
+            }
+            if let Some(grant) = approval.grant {
                 grants.push((font, id, request, grant));
             }
         }
-        Ok(grants)
+        Ok((grants, evidence_checks))
     })();
-    let grants = match inspection {
-        Ok(grants) => grants,
+    let (grants, evidence_checks) = match inspection {
+        Ok(checked) => checked,
         Err(reason) => {
             let _ = job.reply(&plan, false);
             return Err(reason);
@@ -777,9 +830,12 @@ pub(crate) fn build(
             }
             for (font, id, request, original) in &grants {
                 let report = license(request).map_err(|reason| font.deny(&reason))?;
-                if font.check_license(*id, report)?.as_ref() != Some(original) {
+                if font.check_license(*id, report)?.grant.as_ref() != Some(original) {
                     return Err(font.deny("ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください"));
                 }
+            }
+            for (font, evidence) in &evidence_checks {
+                font.verify_evidence(&root, evidence)?;
             }
             if !grants.is_empty()
                 && optional_hash(&root, Path::new(PERMISSIONS))? != permissions_before
