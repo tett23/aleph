@@ -182,6 +182,24 @@ const styleSelectOptions = (styles: FamilyStyle[], chosen?: number): SelectOptio
   disabled: !style.font,
 }));
 
+export type KtavCatalogStatus = {
+  path: string;
+  is_default: boolean;
+  catalog_available: boolean;
+  catalog_bytes: number | null;
+};
+
+export function formatKtavCatalogStatus(status: KtavCatalogStatus): string {
+  const kind = status.is_default ? "OS 既定" : "明示設定";
+  const file = status.catalog_available && status.catalog_bytes !== null
+    ? `current.zip あり（${formatCacheSize(status.catalog_bytes)}、${status.catalog_bytes.toLocaleString("en-US")} バイト）`
+    : "current.zip なし";
+  return `${esc(status.path)}（${kind}）<br>${file}`;
+}
+
+export const emptyCatalogMarkup = (source: KtavSource, available: boolean): string =>
+  source === "catalog" && !available ? "<p>カタログを取得するとフォントを検索できます。</p>" : "<p>一致するフォントはありません。</p>";
+
 // ADR 0171: the size of the shared library's specimen cache, in the 共有アセット header.
 export function formatCacheSize(bytes: number) {
   if (bytes < 1024) return `${bytes.toLocaleString("en-US")} B`;
@@ -678,7 +696,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
   function render(source: KtavSource, available: boolean) {
     rows.innerHTML = fonts.length ? `<div class="ktav-font-heading"><span>ファミリー</span><span>スタイル</span><span>ライセンス</span>${searchView ? "<span>入手元</span>" : ""}</div>` +
       fonts.map((font, i) => fontRowMarkup(font, i, selected?.id === font.id && selected.origin === font.origin, searchView)).join("")
-      : source === "catalog" && !available ? "<p>カタログを取得するとフォントを検索できます。</p>" : "<p>一致するフォントはありません。</p>";
+      : emptyCatalogMarkup(source, available);
     const request = lookupSequence;
     const familyName = actions.familyName;
     if (familyName) void drawFamilyNames(fonts, id => familyName(id, familyPpem), (index, image) => {

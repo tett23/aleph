@@ -95,26 +95,249 @@ pub(crate) fn path_text(path: &Path) -> Result<String> {
         })
 }
 
-pub(crate) fn run(shared: &Path, ktav: &Path, args: &[String]) -> Result<Value> {
-    run_state(shared, ktav, args).map_err(Failure::text)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KtavCatalog {
+    /// ktavCatalogDir が未設定のため、ktav の OS 既定カタログ先を使う。
+    Default { resolved: PathBuf },
+    /// 利用者がネイティブ選択ダイアログで選んだカタログ先を使う。
+    Custom { path: PathBuf },
 }
 
-fn run_state(shared: &Path, ktav: &Path, args: &[String]) -> std::result::Result<Value, Failure> {
+impl KtavCatalog {
+    pub(crate) fn path(&self) -> &Path {
+        match self {
+            Self::Default { resolved } | Self::Custom { path: resolved } => resolved,
+        }
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        matches!(self, Self::Default { .. })
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct KtavCatalogStatus {
+    pub(crate) path: String,
+    pub(crate) is_default: bool,
+    pub(crate) catalog_available: bool,
+    pub(crate) catalog_bytes: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Os {
+    Mac,
+    Linux,
+    Windows,
+    Other,
+}
+
+const CURRENT_OS: Os = if cfg!(target_os = "macos") {
+    Os::Mac
+} else if cfg!(target_os = "linux") {
+    Os::Linux
+} else if cfg!(target_os = "windows") {
+    Os::Windows
+} else {
+    Os::Other
+};
+
+pub(crate) fn default_catalog_dir_for(
+    os: Os,
+    home: Option<&OsStr>,
+    xdg_data_home: Option<&OsStr>,
+    local_app_data: Option<&OsStr>,
+) -> Option<PathBuf> {
+    let base = match os {
+        Os::Windows => local_app_data
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)?,
+        Os::Mac => {
+            let home = Path::new(home.filter(|home| !home.is_empty())?);
+            home.join("Library/Application Support")
+        }
+        Os::Linux => {
+            let home = Path::new(home.filter(|home| !home.is_empty())?);
+            xdg_data_home
+                .map(Path::new)
+                .filter(|path| path.is_absolute())
+                .map_or_else(|| home.join(".local/share"), Path::to_path_buf)
+        }
+        Os::Other => return None,
+    };
+    Some(base.join("ktav").join("catalog"))
+}
+
+fn default_catalog_dir() -> Option<PathBuf> {
+    default_catalog_dir_for(
+        CURRENT_OS,
+        std::env::var_os("HOME").as_deref(),
+        std::env::var_os("XDG_DATA_HOME").as_deref(),
+        std::env::var_os("LOCALAPPDATA").as_deref(),
+    )
+}
+
+pub(crate) fn validate_custom_catalog_dir(path: &Path) -> Result<String> {
+    if !path.is_absolute() {
+        return Err(format!(
+            "ktav のカタログフォルダ {} が絶対パスではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
+            path.display()
+        ));
+    }
+    let text = path_text(path)?;
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => Ok(text),
+        Ok(_) => Err(format!(
+            "ktav のカタログフォルダ {} が通常のフォルダではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
+            path.display()
+        )),
+        Err(err) => Err(with_cause(
+            &format!(
+                "ktav のカタログフォルダ {} を開けませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
+                path.display()
+            ),
+            err,
+        )),
+    }
+}
+
+pub(crate) fn resolve_catalog(config: &Value) -> Result<KtavCatalog> {
+    resolve_catalog_with_default(config, default_catalog_dir)
+}
+
+fn resolve_catalog_with_default(
+    config: &Value,
+    default_dir: impl FnOnce() -> Option<PathBuf>,
+) -> Result<KtavCatalog> {
+    if let Some(raw) = config
+        .get("ktavCatalogDir")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())
+    {
+        let path = PathBuf::from(raw);
+        validate_custom_catalog_dir(&path)?;
+        return Ok(KtavCatalog::Custom { path });
+    }
+    let resolved = default_dir().ok_or_else(|| {
+        "ktav の既定のカタログフォルダを決められませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」からフォルダを選んでください".to_owned()
+    })?;
+    if !resolved.is_absolute() {
+        return Err(format!(
+            "ktav の既定のカタログフォルダ {} が絶対パスではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」からフォルダを選んでください",
+            resolved.display()
+        ));
+    }
+    path_text(&resolved)?;
+    match fs::symlink_metadata(&resolved) {
+        Ok(metadata) if metadata.is_dir() => Ok(KtavCatalog::Default { resolved }),
+        Ok(_) => Err(format!(
+            "ktav の既定のカタログフォルダ {} が通常のフォルダではありません。その項目を移すか、設定の「共有ライブラリ」の「ktav のカタログフォルダ」で「選ぶ」から別のフォルダを選んでください",
+            resolved.display()
+        )),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(KtavCatalog::Default { resolved }),
+        Err(err) => Err(with_cause(
+            &format!(
+                "ktav の既定のカタログフォルダ {} を開けませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で「選ぶ」から別のフォルダを選ぶか、権限を確かめてください",
+                resolved.display()
+            ),
+            err,
+        )),
+    }
+}
+
+fn catalog_zip_bytes(catalog: &KtavCatalog) -> Option<u64> {
+    fs::symlink_metadata(catalog.path().join("current.zip"))
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .map(|metadata| metadata.len())
+}
+
+pub(crate) fn catalog_available(catalog: &KtavCatalog) -> bool {
+    catalog_zip_bytes(catalog).is_some()
+}
+
+pub(crate) fn catalog_status(config: &Value) -> Result<KtavCatalogStatus> {
+    catalog_status_with_default(config, default_catalog_dir)
+}
+
+fn catalog_status_with_default(
+    config: &Value,
+    default_dir: impl FnOnce() -> Option<PathBuf>,
+) -> Result<KtavCatalogStatus> {
+    let catalog = resolve_catalog_with_default(config, default_dir)?;
+    let catalog_bytes = catalog_zip_bytes(&catalog);
+    Ok(KtavCatalogStatus {
+        path: path_text(catalog.path())?,
+        is_default: catalog.is_default(),
+        catalog_available: catalog_bytes.is_some(),
+        catalog_bytes,
+    })
+}
+
+pub(crate) fn run(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    args: &[String],
+) -> Result<Value> {
+    run_state(shared, ktav, catalog, args).map_err(Failure::text)
+}
+
+fn run_state(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    args: &[String],
+) -> std::result::Result<Value, Failure> {
     let _access = locked(&STATE_ACCESS).map_err(Failure::Aleph)?;
     let state = state_root(shared).map_err(Failure::Aleph)?;
     let mut command = vec![
         "--state-dir".into(),
         path_text(&state).map_err(Failure::Aleph)?,
+        "--catalog-dir".into(),
+        path_text(catalog.path()).map_err(Failure::Aleph)?,
         "--json".into(),
     ];
     command.extend_from_slice(args);
     run_value(ktav, shared, &command)
 }
 
-pub(crate) fn run_project(ktav: &Path, project: &Path, args: &[String]) -> Result<Value> {
-    let mut command = vec!["--json".into()];
+pub(crate) fn run_project(
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    project: &Path,
+    args: &[String],
+) -> Result<Value> {
+    let mut command = vec![
+        "--catalog-dir".into(),
+        path_text(catalog.path())?,
+        "--json".into(),
+    ];
     command.extend_from_slice(args);
     run_json(ktav, project, &command)
+}
+
+pub(crate) fn run_for_output(
+    shared: Option<&Path>,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    project: &Path,
+    args: &[String],
+) -> Result<Value> {
+    match shared {
+        Some(shared) => run(shared, ktav, catalog, args),
+        None => run_project(ktav, catalog, project, args),
+    }
+}
+
+pub(crate) const CATALOG_DIR_UNSUPPORTED: &str = "設定した ktav は --catalog-dir に対応していません。設定の「Golem・shem・ktav・Sofel」で、新しい版の ktav を選んでください";
+
+fn unsupported_catalog_dir_line(message: &str) -> Option<&str> {
+    message.lines().find(|line| {
+        line.contains("--catalog-dir")
+            && (line.contains("unexpected argument")
+                || line.contains("unrecognized")
+                || line.contains("unknown"))
+    })
 }
 
 fn run_json(ktav: &Path, cwd: &Path, args: &[String]) -> Result<Value> {
@@ -145,6 +368,9 @@ impl Failure {
                     Some(path) => format!("{path}: {message}"),
                     None => message,
                 };
+                if let Some(line) = unsupported_catalog_dir_line(&cause) {
+                    return with_cause(CATALOG_DIR_UNSUPPORTED, line.trim());
+                }
                 match cause.is_empty() {
                     false => with_cause("ktav が操作を終えられませんでした。括弧の中の ktav の理由を確かめてから、もう一度操作してください", cause),
                     true => format!("ktav が終了コード {code} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください"),
@@ -181,7 +407,13 @@ fn run_value(ktav: &Path, cwd: &Path, args: &[String]) -> std::result::Result<Va
     })
 }
 
-pub(crate) fn search(shared: &Path, ktav: &Path, query: String, source: Source) -> Result<Value> {
+pub(crate) fn search(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    query: String,
+    source: Source,
+) -> Result<Value> {
     let origin = match source {
         Source::All => None,
         Source::Catalog => Some("catalog"),
@@ -196,7 +428,7 @@ pub(crate) fn search(shared: &Path, ktav: &Path, query: String, source: Source) 
     if !query.trim().is_empty() {
         args.extend(["--".into(), query.clone()]);
     }
-    let Value::Array(fonts) = run(shared, ktav, &args)? else {
+    let Value::Array(fonts) = run(shared, ktav, catalog, &args)? else {
         return Err("ktav の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     };
     // The installed state needs the system fonts even when the scope leaves them out (ADR 0167).
@@ -207,15 +439,14 @@ pub(crate) fn search(shared: &Path, ktav: &Path, query: String, source: Source) 
             if !query.trim().is_empty() {
                 args.extend(["--".into(), query]);
             }
-            match run(shared, ktav, &args) {
+            match run(shared, ktav, catalog, &args) {
                 Ok(Value::Array(system)) => system,
                 _ => Vec::new(),
             }
         }
     };
     let fonts = annotate_rows(shared, fonts, &system);
-    let catalog_available = fs::symlink_metadata(shared.join(".ktav/catalog/current.zip"))
-        .is_ok_and(|metadata| metadata.is_file());
+    let catalog_available = catalog_available(catalog);
     Ok(json!({ "fonts": fonts, "catalog_available": catalog_available }))
 }
 
@@ -431,10 +662,11 @@ fn annotate_rows(shared: &Path, fonts: Vec<Value>, system: &[Value]) -> Vec<Valu
     located.into_iter().map(|(row, _)| row).collect()
 }
 
-pub(crate) fn catalog_update(shared: &Path, ktav: &Path) -> Result<Value> {
+pub(crate) fn catalog_update(shared: &Path, ktav: &Path, catalog: &KtavCatalog) -> Result<Value> {
     run(
         shared,
         ktav,
+        catalog,
         &["catalog".into(), "update".into(), CATALOG_VERSION.into()],
     )
 }
@@ -531,10 +763,17 @@ fn install_result(result: &mut Value, stage: &Path, package: &Path) -> Result<()
     Ok(())
 }
 
-fn copy_edition(shared: &Path, ktav: &Path, id: &str, destination: &Path) -> Result<Value> {
+fn copy_edition(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+    destination: &Path,
+) -> Result<Value> {
     let result = run(
         shared,
         ktav,
+        catalog,
         &[
             "copy".into(),
             "--to".into(),
@@ -549,7 +788,7 @@ fn copy_edition(shared: &Path, ktav: &Path, id: &str, destination: &Path) -> Res
     Ok(result)
 }
 
-pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
+pub(crate) fn copy(shared: &Path, ktav: &Path, catalog: &KtavCatalog, id: &str) -> Result<Value> {
     let digest = catalog_digest(id)?;
     let fonts = fonts_root(shared)?;
     let package = fonts.join(format!("ktav-{digest}"));
@@ -560,7 +799,7 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
         ));
     }
     let temporary = start_stage(&fonts)?;
-    let mut result = copy_edition(shared, ktav, id, &temporary.0)?;
+    let mut result = copy_edition(shared, ktav, catalog, id, &temporary.0)?;
     install_result(&mut result, &temporary.0, &package)?;
     crate::fsops::rename_without_replacing(&temporary.0, &package).map_err(|err| {
         with_cause(&format!("版を {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度「共有アセットに追加」を押してください", package.display()), err)
@@ -570,11 +809,21 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
 
 /// Resolves a searched `system` or `local` font ID via `ktav show` and imports its file
 /// into shared assets without accepting a path from the WebView (ADR 0306).
-pub(crate) fn copy_searched(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
+pub(crate) fn copy_searched(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+) -> Result<Value> {
     if !(id.starts_with("system-") || id.starts_with("system:") || id.starts_with("local-")) {
         return Err("システムフォントまたは手元のフォントではないため、この操作では追加できません。カタログから選ぶか、フォントファイルをドロップして取り込んでください".to_owned());
     }
-    let entry = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
+    let entry = run(
+        shared,
+        ktav,
+        catalog,
+        &["show".into(), "--".into(), id.into()],
+    )?;
     if entry.get("id").and_then(Value::as_str) != Some(id) {
         return Err("ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
@@ -610,7 +859,7 @@ pub(crate) fn copy_searched(shared: &Path, ktav: &Path, id: &str) -> Result<Valu
             err,
         )
     })?;
-    let imported = import(shared, ktav, &resolved)?;
+    let imported = import(shared, ktav, catalog, &resolved)?;
     let font_path = imported
         .as_array()
         .and_then(|rows| rows.first())
@@ -645,13 +894,23 @@ fn specimen_face(entry: &Value, id: &str) -> Result<u32> {
         .ok_or_else(|| "ktav の結果のフェイス番号を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned())
 }
 
-fn imported_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
+fn imported_specimen(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+) -> Result<Specimen> {
     let (package, expected_face) = id
         .split_once(':')
         .filter(|(package, _)| package.strip_prefix("import-").is_some_and(valid_digest))
         .and_then(|(package, face)| face.parse::<u32>().ok().map(|face| (package, face)))
         .ok_or_else(|| internal("取り込み済みフォントの ID の形が違います"))?;
-    let entry = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
+    let entry = run(
+        shared,
+        ktav,
+        catalog,
+        &["show".into(), "--".into(), id.into()],
+    )?;
     let face = specimen_face(&entry, id)?;
     if entry["origin"].as_str() != Some("import") || face != expected_face {
         return Err("ktav の結果が、選んだ取り込み済みフォントと違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
@@ -699,11 +958,16 @@ fn imported_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
     })
 }
 
-pub(crate) fn specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
+pub(crate) fn specimen(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+) -> Result<Specimen> {
     let found = if id.starts_with("import-") {
-        imported_specimen(shared, ktav, id)
+        imported_specimen(shared, ktav, catalog, id)
     } else {
-        checked_catalog_specimen(shared, ktav, id)
+        checked_catalog_specimen(shared, ktav, catalog, id)
     }?;
     remember_specimen(&found)?;
     Ok(found)
@@ -731,7 +995,12 @@ static CHECKED_SPECIMENS: Mutex<BTreeMap<(PathBuf, String), CheckedSpecimen>> =
 
 /// A remembered specimen whose file keeps its size and time within the same epoch, or
 /// else the specimen `catalog_specimen` checks again (ADR 0220 I3).
-fn checked_catalog_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Specimen> {
+fn checked_catalog_specimen(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+) -> Result<Specimen> {
     let key = (shared.to_path_buf(), id.to_owned());
     let epoch = cache_epoch(shared)?;
     let remembered = locked(&CHECKED_SPECIMENS)?.remove(&key).filter(|checked| {
@@ -740,7 +1009,7 @@ fn checked_catalog_specimen(shared: &Path, ktav: &Path, id: &str) -> Result<Spec
     let checked = match remembered {
         Some(checked) => checked,
         None => {
-            let found = catalog_specimen(shared, ktav, id, epoch)?;
+            let found = catalog_specimen(shared, ktav, catalog, id, epoch)?;
             let stamp =
                 file_stamp(Path::new(&found.path)).ok_or_else(|| missing_specimen(&found.path))?;
             CheckedSpecimen {
@@ -791,7 +1060,13 @@ fn first_face(result: Value) -> Result<Value> {
 /// The features and axes of a specimen face, read with `ktav font inspect` from the same
 /// file Sofel draws (ADR 0198). Only pairs `specimen` returned, and only while the file
 /// is there, reach ktav (I4).
-pub(crate) fn inspect(shared: &Path, ktav: &Path, path: &str, face: u32) -> Result<Value> {
+pub(crate) fn inspect(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    path: &str,
+    face: u32,
+) -> Result<Value> {
     if !remembered_specimen(path, face) {
         return Err(internal(
             "見本として開いていないファイルの機能を読もうとしました",
@@ -808,7 +1083,7 @@ pub(crate) fn inspect(shared: &Path, ktav: &Path, path: &str, face: u32) -> Resu
         "--face".into(),
         face.to_string(),
     ];
-    first_face(run(shared, ktav, &args)?)
+    first_face(run(shared, ktav, catalog, &args)?)
 }
 
 /// The text for a configured ktav that has no `font batch` (ktav ADR 0061), such as the
@@ -858,10 +1133,16 @@ fn batch_failure(failure: Failure, edits: Option<&str>) -> String {
 }
 
 /// Read the exact edition and face by ID without fetching a specimen or applying edits.
-pub(crate) fn inspect_batch(shared: &Path, ktav: &Path, id: &str) -> Result<Value> {
+pub(crate) fn inspect_batch(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+) -> Result<Value> {
     run_state(
         shared,
         ktav,
+        catalog,
         &[
             "font".into(),
             "batch".into(),
@@ -898,6 +1179,7 @@ fn supported_batch(batch: &Value) -> bool {
 pub(crate) fn apply_batch(
     shared: &Path,
     ktav: &Path,
+    catalog: &KtavCatalog,
     id: &str,
     batch: &Value,
     to: &Path,
@@ -928,6 +1210,7 @@ pub(crate) fn apply_batch(
     let result = run_state(
         shared,
         ktav,
+        catalog,
         &[
             "font".into(),
             "batch".into(),
@@ -966,10 +1249,21 @@ fn verified_file(shared: &Path, path: &Path, sha256: &str) -> Option<PathBuf> {
 
 /// A catalog specimen: a verified cached or shared copy, or else one new extraction of
 /// that edition, published only if the cache was not cleared since `epoch` (ADR 0171).
-fn catalog_specimen(shared: &Path, ktav: &Path, id: &str, epoch: u64) -> Result<Specimen> {
+fn catalog_specimen(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+    epoch: u64,
+) -> Result<Specimen> {
     let digest = catalog_digest(id)?;
     let _fetch = locked(&SPECIMEN_FETCH)?;
-    let edition = run(shared, ktav, &["show".into(), "--".into(), id.into()])?;
+    let edition = run(
+        shared,
+        ktav,
+        catalog,
+        &["show".into(), "--".into(), id.into()],
+    )?;
     let face = specimen_face(&edition, id)?;
     let sha256 = edition["sha256"]
         .as_str()
@@ -996,7 +1290,7 @@ fn catalog_specimen(shared: &Path, ktav: &Path, id: &str, epoch: u64) -> Result<
         .ok_or_else(|| internal("見本の保存先に親のフォルダがありません"))?
         .to_owned();
     let stage = start_stage(&root)?;
-    let mut result = copy_edition(shared, ktav, id, &stage.0)?;
+    let mut result = copy_edition(shared, ktav, catalog, id, &stage.0)?;
     install_result(&mut result, &stage.0, &target)?;
     if verified_file(shared, &relative_to(shared, &stage.0.join(leaf))?, sha256).is_none() {
         return Err("ktav が取り出したフォントの中身が、ktav の記録と違います。「キャッシュを削除」を押してから、もう一度見本を開いてください".to_owned());
@@ -1007,7 +1301,7 @@ fn catalog_specimen(shared: &Path, ktav: &Path, id: &str, epoch: u64) -> Result<
         drop(stage);
         let _ = fs::remove_dir(&target);
         // The extraction ktav made for this request belongs to the cleared cache too.
-        run(shared, ktav, &["cache".into(), "clear".into()])?;
+        run(shared, ktav, catalog, &["cache".into(), "clear".into()])?;
         return Err("見本を取り出しているあいだに、見本のキャッシュが削除されました。もう一度見本を開いてください".to_owned());
     }
     let unplaced = |err: io::Error| {
@@ -1080,7 +1374,11 @@ pub(crate) fn specimen_cache_size(shared: &Path) -> Result<u64> {
 }
 
 /// Removes the specimens and ktav's extractions, and returns the size left (ADR 0171).
-pub(crate) fn clear_specimen_cache(shared: &Path, ktav: &Path) -> Result<u64> {
+pub(crate) fn clear_specimen_cache(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+) -> Result<u64> {
     {
         let mut epochs = locked(&CACHE_EPOCH)?;
         *epochs.entry(shared.to_path_buf()).or_default() += 1;
@@ -1111,7 +1409,7 @@ pub(crate) fn clear_specimen_cache(shared: &Path, ktav: &Path) -> Result<u64> {
             Err(err) => return Err(unreadable(err)),
         }
     }
-    run(shared, ktav, &["cache".into(), "clear".into()])?;
+    run(shared, ktav, catalog, &["cache".into(), "clear".into()])?;
     specimen_cache_size(shared)
 }
 
@@ -1145,10 +1443,16 @@ pub(crate) fn approved_font_drop(path: &Path, dropped: &[PathBuf]) -> Result<Pat
     Ok(resolved)
 }
 
-pub(crate) fn import(shared: &Path, ktav: &Path, path: &Path) -> Result<Value> {
+pub(crate) fn import(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    path: &Path,
+) -> Result<Value> {
     run(
         shared,
         ktav,
+        catalog,
         &["import".into(), "--".into(), path_text(path)?],
     )
 }
@@ -1238,17 +1542,24 @@ mod tests {
     use super::*;
     use crate::fsops::testdir;
 
+    fn test_catalog(sandbox: &Path) -> KtavCatalog {
+        let dir = sandbox.join("catalog-dir");
+        fs::create_dir_all(&dir).unwrap();
+        KtavCatalog::Custom { path: dir }
+    }
+
     #[test]
     fn adr0181_i1_i3_search_scope_controls_ktav_arguments() {
         use std::os::unix::fs::PermissionsExt;
 
         let shared = testdir::fresh("ktav-search-scopes");
+        let catalog = test_catalog(&shared);
         let ktav = shared.join("ktav");
         fs::write(
             &ktav,
             r#"#!/bin/sh
-[ "$1" = --state-dir ] && [ "$3" = --json ] && [ "$4" = search ] || exit 1
-shift 4
+[ "$1" = --state-dir ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] && [ "$6" = search ] || exit 1
+shift 6
 [ -e args.txt ] || printf '%s\n' "$@" > args.txt
 echo "$*" >> calls.txt
 printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"system"}]\n'
@@ -1267,7 +1578,7 @@ printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"
             let _ = fs::remove_file(shared.join("args.txt"));
             let _ = fs::remove_file(shared.join("calls.txt"));
             let source = serde_json::from_value(json!(scope)).unwrap();
-            let result = search(&shared, &ktav, "-font".into(), source).unwrap();
+            let result = search(&shared, &ktav, &catalog, "-font".into(), source).unwrap();
             let args = fs::read_to_string(shared.join("args.txt")).unwrap();
             // ADR 0167: scopes without system fonts also ask for them, with the same query.
             let calls = fs::read_to_string(shared.join("calls.txt")).unwrap();
@@ -1298,18 +1609,20 @@ printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"
             format!(
                 r#"#!/bin/sh
 log="{log}"
-case "$4" in
+state="$2"
+shift 5
+case "$1" in
 show)
   echo show >> "{shows}"
-  printf '{{"id":"%s","face":1,"path":"fonts/F/Font.ttc","sha256":"{sha}"}}\n' "$6" ;;
+  printf '{{"id":"%s","face":1,"path":"fonts/F/Font.ttc","sha256":"{sha}"}}\n' "$3" ;;
 copy)
   echo copy >> "$log"
-  mkdir -p "$2/cache/fonts/bundle-{digest}"
-  printf 'bundle' > "$2/cache/fonts/bundle-{digest}/blob"
-  printf 'font bytes' > "$6/Font.ttc"
-  printf 'license' > "$6/LICENSE-OFL.txt"
-  printf '{{"font_id":"%s","font":"%s/Font.ttc","documents":["%s/LICENSE-OFL.txt"],"saved":[],"reused":[]}}\n' "$8" "$6" "$6" ;;
-cache) rm -rf "$2"/cache/fonts/bundle-* ; echo 1 ;;
+  mkdir -p "$state/cache/fonts/bundle-{digest}"
+  printf 'bundle' > "$state/cache/fonts/bundle-{digest}/blob"
+  printf 'font bytes' > "$3/Font.ttc"
+  printf 'license' > "$3/LICENSE-OFL.txt"
+  printf '{{"font_id":"%s","font":"%s/Font.ttc","documents":["%s/LICENSE-OFL.txt"],"saved":[],"reused":[]}}\n' "$5" "$3" "$3" ;;
+cache) rm -rf "$state"/cache/fonts/bundle-* ; echo 1 ;;
 *) exit 1 ;;
 esac
 "#,
@@ -1331,31 +1644,34 @@ esac
         let sandbox = testdir::fresh("ktav-specimen-reuse");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let digest = "f".repeat(64);
         let id = format!("catalog:{digest}");
         let ktav = specimen_ktav(&sandbox, &digest);
 
-        let first = specimen(&shared, &ktav, &id).unwrap();
+        let first = specimen(&shared, &ktav, &catalog, &id).unwrap();
         let cached = shared
             .join(".ktav/specimens")
             .join(&digest)
             .join("Font.ttc");
         assert_eq!((Path::new(&first.path), first.face), (cached.as_path(), 1));
-        let again = specimen(&shared, &ktav, &id).unwrap();
+        let again = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(again.path, first.path);
         assert_eq!(copies(&sandbox), 1, "the second opening does not extract");
 
         // A corrupted cache file is extracted again, only for that edition.
         fs::write(&cached, b"broken").unwrap();
-        specimen(&shared, &ktav, &id).unwrap();
+        specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(copies(&sandbox), 2);
         assert_eq!(fs::read(&cached).unwrap(), b"font bytes");
 
         // Two openings at once share one extraction.
         fs::remove_dir_all(shared.join(".ktav/specimens")).unwrap();
-        let (shared_a, ktav_a, id_a) = (shared.clone(), ktav.clone(), id.clone());
-        let other = std::thread::spawn(move || specimen(&shared_a, &ktav_a, &id_a).unwrap());
-        let here = specimen(&shared, &ktav, &id).unwrap();
+        let (shared_a, ktav_a, catalog_a, id_a) =
+            (shared.clone(), ktav.clone(), catalog.clone(), id.clone());
+        let other =
+            std::thread::spawn(move || specimen(&shared_a, &ktav_a, &catalog_a, &id_a).unwrap());
+        let here = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(other.join().unwrap().path, here.path);
         assert_eq!(copies(&sandbox), 3);
 
@@ -1364,7 +1680,7 @@ esac
         let asset = shared.join(format!("fonts/ktav-{digest}"));
         fs::create_dir_all(&asset).unwrap();
         fs::write(asset.join("Font.ttc"), b"font bytes").unwrap();
-        let reused = specimen(&shared, &ktav, &id).unwrap();
+        let reused = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(Path::new(&reused.path), asset.join("Font.ttc"));
         assert_eq!(copies(&sandbox), 3);
     }
@@ -1374,6 +1690,7 @@ esac
         let sandbox = testdir::fresh("ktav-specimen-cache");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let digest = "e".repeat(64);
         let ktav = specimen_ktav(&sandbox, &digest);
         assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
@@ -1390,11 +1707,11 @@ esac
             fs::write(shared.join(path), b"keep me").unwrap();
         }
         assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
-        specimen(&shared, &ktav, &format!("catalog:{digest}")).unwrap();
+        specimen(&shared, &ktav, &catalog, &format!("catalog:{digest}")).unwrap();
         // Font.ttc (10) and LICENSE-OFL.txt (7) in the specimen, and the 6-byte bundle.
         assert_eq!(specimen_cache_size(&shared).unwrap(), 10 + 7 + 6);
 
-        assert_eq!(clear_specimen_cache(&shared, &ktav).unwrap(), 0);
+        assert_eq!(clear_specimen_cache(&shared, &ktav, &catalog).unwrap(), 0);
         assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
         for path in kept {
             assert_eq!(fs::read(shared.join(path)).unwrap(), b"keep me", "{path}");
@@ -1406,18 +1723,19 @@ esac
         let sandbox = testdir::fresh("ktav-specimen-race");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let digest = "d".repeat(64);
         let id = format!("catalog:{digest}");
         let ktav = specimen_ktav(&sandbox, &digest);
         let started = cache_epoch(&shared).unwrap();
-        clear_specimen_cache(&shared, &ktav).unwrap();
-        assert!(catalog_specimen(&shared, &ktav, &id, started).is_err());
+        clear_specimen_cache(&shared, &ktav, &catalog).unwrap();
+        assert!(catalog_specimen(&shared, &ktav, &catalog, &id, started).is_err());
         let specimens = shared.join(".ktav/specimens");
         assert!(fs::read_dir(&specimens).unwrap().next().is_none());
         // ktav's own extraction from that request is cleared too.
         assert_eq!(specimen_cache_size(&shared).unwrap(), 0);
         // A request started after clearing writes the cache again.
-        catalog_specimen(&shared, &ktav, &id, cache_epoch(&shared).unwrap()).unwrap();
+        catalog_specimen(&shared, &ktav, &catalog, &id, cache_epoch(&shared).unwrap()).unwrap();
         assert!(specimen_cache_size(&shared).unwrap() > 0);
     }
 
@@ -1513,6 +1831,7 @@ esac
         let sandbox = testdir::fresh("ktav-search-drawable");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let system_font = sandbox.join("Sys.ttf");
         fs::write(&system_font, b"system").unwrap();
         let ktav = sandbox.join("ktav");
@@ -1520,8 +1839,8 @@ esac
             &ktav,
             format!(
                 r#"#!/bin/sh
-[ "$4" = search ] || exit 1
-if [ "$6" = system ]; then
+[ "$6" = search ] || exit 1
+if [ "$8" = system ]; then
   printf '[{{"id":"system:adr0167","origin":"system","family":"Sys","path":"{}","face":0,"sha256":"s","available":true}}]\n'
 else
   printf '[{{"id":"catalog:{}","origin":"catalog","family":"Sys","path":"p/Sys.ttf","face":0,"sha256":"s","available":true}},{{"id":"catalog:{}","origin":"catalog","family":"None","path":"p/None.ttf","face":0,"sha256":"n","available":false}}]\n'
@@ -1535,7 +1854,7 @@ fi
         .unwrap();
         fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
         let source = serde_json::from_value(json!("catalog")).unwrap();
-        let result = search(&shared, &ktav, "Sys".into(), source).unwrap();
+        let result = search(&shared, &ktav, &catalog, "Sys".into(), source).unwrap();
         let rows = result["fonts"].as_array().unwrap();
         assert_eq!(rows[0]["acquired"], json!(["installed"]));
         assert_eq!(rows[0]["drawable"], true);
@@ -1687,25 +2006,29 @@ fi
         let sandbox = testdir::fresh("ktav-specimen-remembered");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let digest = "c".repeat(64);
         let id = format!("catalog:{digest}");
         let ktav = specimen_ktav(&sandbox, &digest);
 
-        let first = specimen(&shared, &ktav, &id).unwrap();
+        let first = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!((shows(&sandbox), copies(&sandbox)), (1, 1));
-        assert_eq!(specimen(&shared, &ktav, &id).unwrap().path, first.path);
+        assert_eq!(
+            specimen(&shared, &ktav, &catalog, &id).unwrap().path,
+            first.path
+        );
         assert_eq!(shows(&sandbox), 1, "a remembered specimen skips ktav show");
 
         // A changed size goes back to the check, which extracts the edition again.
         fs::write(&first.path, b"broken").unwrap();
-        specimen(&shared, &ktav, &id).unwrap();
+        specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!((shows(&sandbox), copies(&sandbox)), (2, 2));
-        specimen(&shared, &ktav, &id).unwrap();
+        specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(shows(&sandbox), 2);
 
         // A changed modification time goes back to the check, which keeps the file.
         touch_later(Path::new(&first.path));
-        specimen(&shared, &ktav, &id).unwrap();
+        specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!((shows(&sandbox), copies(&sandbox)), (3, 2));
 
         // A new epoch goes back to the check, even with the file unchanged.
@@ -1714,12 +2037,12 @@ fi
             .unwrap()
             .entry(shared.clone())
             .or_default() += 1;
-        specimen(&shared, &ktav, &id).unwrap();
+        specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!((shows(&sandbox), copies(&sandbox)), (4, 2));
 
         // After clearing the cache, the remembered specimen is not returned.
-        clear_specimen_cache(&shared, &ktav).unwrap();
-        let fetched = specimen(&shared, &ktav, &id).unwrap();
+        clear_specimen_cache(&shared, &ktav, &catalog).unwrap();
+        let fetched = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!((shows(&sandbox), copies(&sandbox)), (5, 3));
         assert_eq!(fs::read(&fetched.path).unwrap(), b"font bytes");
     }
@@ -1752,6 +2075,7 @@ fi
 
         let sandbox = testdir::fresh("ktav-imported-specimen");
         let shared = sandbox.join("shared");
+        let catalog = test_catalog(&sandbox);
         let package = format!("import-{}", "a".repeat(64));
         let id = format!("{package}:2");
         let font_dir = shared.join(".ktav/local/fonts").join(&package).join("font");
@@ -1763,7 +2087,7 @@ fi
         fs::write(
             &ktav,
             r#"#!/bin/sh
-[ "$#" -eq 6 ] && [ "$4" = show ] && [ "$5" = -- ] || exit 1
+[ "$#" -eq 8 ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] && [ "$6" = show ] && [ "$7" = -- ] || exit 1
 cat "${0%/*}/response.json"
 "#,
         )
@@ -1782,7 +2106,7 @@ cat "${0%/*}/response.json"
         };
 
         response(&id, "import", 2, &font);
-        let found = specimen(&shared, &ktav, &id).unwrap();
+        let found = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(
             Path::new(&found.path).canonicalize().unwrap(),
             font.canonicalize().unwrap()
@@ -1801,19 +2125,19 @@ cat "${0%/*}/response.json"
         ] {
             response(wrong_id, origin, face, path);
             assert!(
-                specimen(&shared, &ktav, &id).is_err(),
+                specimen(&shared, &ktav, &catalog, &id).is_err(),
                 "{wrong_id}, {origin}, {face}, {path:?}"
             );
         }
         let outside = sandbox.join("outside.ttc");
         fs::write(&outside, b"outside font").unwrap();
         response(&id, "import", 2, &outside);
-        assert!(specimen(&shared, &ktav, &id).is_err());
+        assert!(specimen(&shared, &ktav, &catalog, &id).is_err());
 
         let linked = font_dir.join("linked.ttc");
         symlink(&outside, &linked).unwrap();
         response(&id, "import", 2, &linked);
-        assert!(specimen(&shared, &ktav, &id).is_err());
+        assert!(specimen(&shared, &ktav, &catalog, &id).is_err());
     }
 
     #[test]
@@ -1822,6 +2146,7 @@ cat "${0%/*}/response.json"
 
         let sandbox = testdir::fresh("ktav-inspect");
         let shared = sandbox.join("shared");
+        let catalog = test_catalog(&sandbox);
         let package = format!("import-{}", "c".repeat(64));
         let id = format!("{package}:1");
         let font_dir = shared.join(".ktav/local/fonts").join(&package).join("font");
@@ -1834,7 +2159,7 @@ cat "${0%/*}/response.json"
             &ktav,
             format!(
                 r#"#!/bin/sh
-shift 3
+shift 5
 echo "$*" >> "{log}"
 case "$1" in
 show) printf '{{"id":"{id}","origin":"import","face":1,"path":"{font}"}}\n' ;;
@@ -1852,9 +2177,9 @@ esac
         let path = path_text(&font).unwrap();
 
         // Neither a path nor a face that specimen has not returned reaches ktav.
-        assert!(inspect(&shared, &ktav, &path, 1).is_err());
+        assert!(inspect(&shared, &ktav, &catalog, &path, 1).is_err());
         assert_eq!(calls(), "");
-        let found = specimen(&shared, &ktav, &id).unwrap();
+        let found = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!((found.path.as_str(), found.face), (path.as_str(), 1));
         let shown = calls();
         let other = sandbox.join("Other.ttf");
@@ -1865,14 +2190,14 @@ esac
             ("relative.ttf", 1),
         ] {
             assert!(
-                inspect(&shared, &ktav, path, face).is_err(),
+                inspect(&shared, &ktav, &catalog, path, face).is_err(),
                 "{path} {face}"
             );
         }
         assert_eq!(calls(), shown, "refused pairs do not invoke ktav");
 
         // The remembered pair is read from its file, and the first face is returned.
-        let face = inspect(&shared, &ktav, &path, 1).unwrap();
+        let face = inspect(&shared, &ktav, &catalog, &path, 1).unwrap();
         assert_eq!(face["axes"][0]["tag"], "wght");
         assert_eq!(
             calls().lines().last(),
@@ -1882,7 +2207,7 @@ esac
         // A remembered file that is gone is refused without invoking ktav.
         let before = calls();
         fs::remove_file(&font).unwrap();
-        assert!(inspect(&shared, &ktav, &path, 1).is_err());
+        assert!(inspect(&shared, &ktav, &catalog, &path, 1).is_err());
         assert_eq!(calls(), before);
     }
 
@@ -1893,10 +2218,11 @@ esac
         let sandbox = testdir::fresh("ktav-batch-inspect");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let ktav = sandbox.join("ktav");
         fs::write(&ktav, r#"#!/bin/sh
-test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--json" || exit 2
-shift 3
+test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--catalog-dir" && test "$5" = "--json" || exit 2
+shift 5
 test "$#" = 5 && test "$1 $2 $3 $4" = "font batch inspect --" || exit 3
 case "$5" in
     import-font:2) printf '{"sha256":"%064d","face":2,"units_per_em":1000,"glyphs":[]}\n' 0 ;;
@@ -1907,11 +2233,11 @@ esac
         .unwrap();
         fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let result = inspect_batch(&shared, &ktav, "import-font:2").unwrap();
+        let result = inspect_batch(&shared, &ktav, &catalog, "import-font:2").unwrap();
         assert_eq!(result["face"], 2);
         assert_eq!(result["sha256"], "0".repeat(64));
         // ADR 0189 I2: ktav's diagnostic, with its operation number, follows Aleph's text.
-        let error = inspect_batch(&shared, &ktav, "missing").unwrap_err();
+        let error = inspect_batch(&shared, &ktav, &catalog, "missing").unwrap_err();
         assert!(
             error.ends_with("（Missing.otf: Operation 3: Missing glyph.）"),
             "{error}"
@@ -1928,8 +2254,8 @@ esac
 
         let ktav = sandbox.join("ktav");
         fs::write(&ktav, r#"#!/bin/sh
-test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--json" || exit 2
-shift 3
+test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--catalog-dir" && test "$5" = "--json" || exit 2
+shift 5
 printf '%s\n' "$*" >> "$PWD/../calls"
 case "$1 $2 $3" in
     "font batch inspect") test "$5" = old || exit 4 ;;
@@ -1954,6 +2280,7 @@ esac
         let sandbox = testdir::fresh("ktav-batch-apply");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let ktav = batch_apply_ktav(&sandbox);
         let calls = || fs::read_to_string(sandbox.join("calls")).unwrap_or_default();
         let out = sandbox.join("Saved");
@@ -1967,7 +2294,7 @@ esac
 
         // I1: ktav receives the same batch, in the same order, as a file, and the
         // result names ktav's font and record.
-        let saved = apply_batch(&shared, &ktav, "import-font:2", &batch, &out).unwrap();
+        let saved = apply_batch(&shared, &ktav, &catalog, "import-font:2", &batch, &out).unwrap();
         let to = path_text(&out).unwrap();
         assert_eq!(saved["font"], format!("{to}/Edited.otf"));
         assert_eq!(saved["record"], format!("{to}/edit.json"));
@@ -1981,7 +2308,7 @@ esac
         assert!(!Path::new(words[7]).exists(), "the batch file is removed");
 
         // I3: a refusal names the operation, keeps ktav's text, and hides the batch file.
-        let error = apply_batch(&shared, &ktav, "conflict", &batch, &out).unwrap_err();
+        let error = apply_batch(&shared, &ktav, &catalog, "conflict", &batch, &out).unwrap_err();
         assert!(error.contains("操作 2"), "{error}");
         assert!(
             error.ends_with("（Operation 2: The advance is set more than once.）"),
@@ -1997,9 +2324,17 @@ esac
             json!({"version": 1, "sha256": "c".repeat(64), "face": 2}),
             json!([]),
         ] {
-            assert!(apply_batch(&shared, &ktav, "import-font:2", &wrong, &out).is_err());
+            assert!(apply_batch(&shared, &ktav, &catalog, "import-font:2", &wrong, &out).is_err());
         }
-        assert!(apply_batch(&shared, &ktav, "import-font:2", &batch, Path::new("Saved")).is_err());
+        assert!(apply_batch(
+            &shared,
+            &ktav,
+            &catalog,
+            "import-font:2",
+            &batch,
+            Path::new("Saved")
+        )
+        .is_err());
         assert_eq!(calls(), before);
     }
 
@@ -2008,12 +2343,20 @@ esac
         let sandbox = testdir::fresh("ktav-batch-old");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let ktav = batch_apply_ktav(&sandbox);
         let batch = json!({"version": 1, "sha256": "c".repeat(64), "face": 0, "edits": []});
 
-        let inspected = inspect_batch(&shared, &ktav, "old").unwrap_err();
-        let applied =
-            apply_batch(&shared, &ktav, "old", &batch, &sandbox.join("Saved")).unwrap_err();
+        let inspected = inspect_batch(&shared, &ktav, &catalog, "old").unwrap_err();
+        let applied = apply_batch(
+            &shared,
+            &ktav,
+            &catalog,
+            "old",
+            &batch,
+            &sandbox.join("Saved"),
+        )
+        .unwrap_err();
         for error in [inspected, applied] {
             assert!(error.starts_with(BATCH_UNSUPPORTED), "{error}");
             assert!(
@@ -2028,6 +2371,7 @@ esac
         let sandbox = testdir::fresh("ktav-batch-v2");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let ktav = batch_apply_ktav(&sandbox);
         let calls = || fs::read_to_string(sandbox.join("calls")).unwrap_or_default();
         let out = sandbox.join("Saved");
@@ -2042,7 +2386,15 @@ esac
                 {"op": "setVerticalPair", "left": {"existing": 1}, "right": {"existing": 2}, "value": -30},
             ],
         });
-        let saved = apply_batch(&shared, &ktav, "import-font:2", &v2_with_axes, &out).unwrap();
+        let saved = apply_batch(
+            &shared,
+            &ktav,
+            &catalog,
+            "import-font:2",
+            &v2_with_axes,
+            &out,
+        )
+        .unwrap();
         let to = path_text(&out).unwrap();
         assert_eq!(saved["font"], format!("{to}/Edited.otf"));
         let passed: Value =
@@ -2055,10 +2407,19 @@ esac
             "face": 0,
             "edits": [{"op": "setVerticalAdvance", "glyph": {"existing": 1}, "value": 1000}],
         });
-        assert!(apply_batch(&shared, &ktav, "import-font:2", &v2_without_axes, &out).is_ok());
+        assert!(apply_batch(
+            &shared,
+            &ktav,
+            &catalog,
+            "import-font:2",
+            &v2_without_axes,
+            &out
+        )
+        .is_ok());
 
         // I2: Operation N: error from ktav includes the operation number and hides the temp path.
-        let error = apply_batch(&shared, &ktav, "conflict", &v2_with_axes, &out).unwrap_err();
+        let error =
+            apply_batch(&shared, &ktav, &catalog, "conflict", &v2_with_axes, &out).unwrap_err();
         assert!(error.contains("操作 2"), "{error}");
         assert!(
             error.ends_with("（Operation 2: The advance is set more than once.）"),
@@ -2075,7 +2436,7 @@ esac
             json!({"version": 2, "sha256": "c".repeat(64), "face": 0, "axes": [], "edits": []}),
         ] {
             assert!(
-                apply_batch(&shared, &ktav, "import-font:2", &wrong, &out).is_err(),
+                apply_batch(&shared, &ktav, &catalog, "import-font:2", &wrong, &out).is_err(),
                 "{wrong}"
             );
         }
@@ -2094,7 +2455,7 @@ esac
     }
 
     #[test]
-    fn adr0154_i1_i3_paths_are_derived_and_import_requires_an_exact_drop() {
+    fn adr0317_i3_adr0154_i3_paths_are_derived_and_import_requires_an_exact_drop() {
         let sandbox = testdir::fresh("ktav-library");
         let shared = sandbox.join("shared");
         std::fs::create_dir(&shared).unwrap();
@@ -2112,7 +2473,7 @@ esac
     }
 
     #[test]
-    fn adr0154_i1_i2_management_and_output_do_not_follow_links() {
+    fn adr0317_i3_i6_adr0154_i2_management_and_output_do_not_follow_links() {
         use std::os::unix::fs::symlink;
         let sandbox = testdir::fresh("ktav-library-links");
         let shared = sandbox.join("shared");
@@ -2182,12 +2543,13 @@ esac
     #[test]
     fn adr0189_i2_ktavs_own_text_follows_alephs_in_parentheses() {
         let sandbox = testdir::fresh("adr0189-ktav-text");
+        let catalog = test_catalog(&sandbox);
         let json = failing_ktav(
             &sandbox,
             r#"{"message":"no such edition","path":"/x/y"}"#,
             2,
         );
-        let error = run_project(&json, &sandbox, &[]).unwrap_err();
+        let error = run_project(&json, &catalog, &sandbox, &[]).unwrap_err();
         assert!(
             error.starts_with("ktav が操作を終えられませんでした。"),
             "{error}"
@@ -2197,15 +2559,16 @@ esac
             "{error}"
         );
         let plain = failing_ktav(&sandbox, "broken state", 2);
-        let error = run_project(&plain, &sandbox, &[]).unwrap_err();
+        let error = run_project(&plain, &catalog, &sandbox, &[]).unwrap_err();
         assert!(error.ends_with("ください（broken state）"), "{error}");
     }
 
     #[test]
     fn adr0189_i1_a_ktav_that_stops_without_a_reason_says_to_update_it() {
         let sandbox = testdir::fresh("adr0189-ktav-silent");
+        let catalog = test_catalog(&sandbox);
         let ktav = failing_ktav(&sandbox, "", 3);
-        let error = run_project(&ktav, &sandbox, &[]).unwrap_err();
+        let error = run_project(&ktav, &catalog, &sandbox, &[]).unwrap_err();
         assert!(error.contains("終了コード 3"), "{error}");
         assert!(error.contains("「Golem・shem・ktav・Sofel」"), "{error}");
     }
@@ -2305,6 +2668,7 @@ esac
         let sandbox = testdir::fresh("adr0306-copy-searched");
         let shared = sandbox.join("shared");
         fs::create_dir_all(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let system_font = sandbox.join("SystemFont.ttc");
         let local_font = sandbox.join("LocalFont.ttf");
         fs::write(&system_font, b"sys").unwrap();
@@ -2317,7 +2681,7 @@ esac
             &ktav,
             format!(
                 r#"#!/bin/sh
-shift 3
+shift 5
 echo "$*" >> "{log}"
 case "$1" in
 show)
@@ -2347,9 +2711,9 @@ esac
         .unwrap();
         fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
 
-        let sys_res = copy_searched(&shared, &ktav, "system-abc").unwrap();
+        let sys_res = copy_searched(&shared, &ktav, &catalog, "system-abc").unwrap();
         assert_eq!(sys_res["font"], json!(imported_sys.display().to_string()));
-        let loc_res = copy_searched(&shared, &ktav, "local-xyz:0").unwrap();
+        let loc_res = copy_searched(&shared, &ktav, &catalog, "local-xyz:0").unwrap();
         assert_eq!(loc_res["font"], json!(imported_loc.display().to_string()));
 
         let calls = fs::read_to_string(&log).unwrap();
@@ -2375,6 +2739,7 @@ esac
         let sandbox = testdir::fresh("adr0306-copy-searched-err");
         let shared = sandbox.join("shared");
         fs::create_dir_all(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
         let valid_font = sandbox.join("Valid.ttf");
         fs::write(&valid_font, b"valid").unwrap();
         let log = sandbox.join("calls.log");
@@ -2383,7 +2748,7 @@ esac
             &ktav,
             format!(
                 r#"#!/bin/sh
-shift 3
+shift 5
 echo "$*" >> "{log}"
 case "$1" in
 show) cat "{resp}" ;;
@@ -2399,7 +2764,10 @@ esac
         fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
 
         for bad_id in ["", "catalog:abc", "import-abc:0", "../escape"] {
-            assert!(copy_searched(&shared, &ktav, bad_id).is_err(), "{bad_id}");
+            assert!(
+                copy_searched(&shared, &ktav, &catalog, bad_id).is_err(),
+                "{bad_id}"
+            );
         }
         assert!(!log.exists(), "invalid IDs must not invoke ktav");
 
@@ -2411,44 +2779,447 @@ esac
         write_resp(
             json!({"id": "system-other", "origin": "system", "path": valid_font, "available": true}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
 
         // Disallowed origin
         write_resp(
             json!({"id": "system-1", "origin": "catalog", "path": valid_font, "available": true}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
         write_resp(
             json!({"id": "system-1", "origin": "import", "path": valid_font, "available": true}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
 
         // Unavailable font
         write_resp(
             json!({"id": "system-1", "origin": "system", "path": valid_font, "available": false}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
 
         // Missing or relative or directory path
         write_resp(json!({"id": "system-1", "origin": "system", "available": true}));
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
         write_resp(
             json!({"id": "system-1", "origin": "system", "path": "relative/Font.ttf", "available": true}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
         write_resp(
             json!({"id": "system-1", "origin": "system", "path": sandbox.join("missing.ttf"), "available": true}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
         write_resp(
             json!({"id": "system-1", "origin": "system", "path": &sandbox, "available": true}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
 
         // Empty import output
         write_resp(
             json!({"id": "system-1", "origin": "system", "path": valid_font, "available": true}),
         );
-        assert!(copy_searched(&shared, &ktav, "system-1").is_err());
+        assert!(copy_searched(&shared, &ktav, &catalog, "system-1").is_err());
+    }
+
+    #[test]
+    fn adr0317_i1_default_catalog_dir_resolves_os_defaults_and_allows_missing_dir() {
+        fn os(value: &str) -> Option<&OsStr> {
+            Some(OsStr::new(value))
+        }
+        assert_eq!(
+            default_catalog_dir_for(Os::Mac, os("/Users/u"), os("/xdg"), None).as_deref(),
+            Some(Path::new(
+                "/Users/u/Library/Application Support/ktav/catalog"
+            ))
+        );
+        assert_eq!(
+            default_catalog_dir_for(Os::Linux, os("/home/u"), os("/custom-xdg"), None).as_deref(),
+            Some(Path::new("/custom-xdg/ktav/catalog"))
+        );
+        for xdg in [None, os(""), os("relative/xdg")] {
+            assert_eq!(
+                default_catalog_dir_for(Os::Linux, os("/home/u"), xdg, None).as_deref(),
+                Some(Path::new("/home/u/.local/share/ktav/catalog"))
+            );
+        }
+        assert_eq!(
+            default_catalog_dir_for(Os::Windows, None, None, os(r"C:\Users\u\AppData\Local"))
+                .as_deref(),
+            Some(
+                Path::new(r"C:\Users\u\AppData\Local")
+                    .join("ktav")
+                    .join("catalog")
+                    .as_path()
+            )
+        );
+        for missing_os in [
+            default_catalog_dir_for(Os::Mac, None, os("/xdg"), None),
+            default_catalog_dir_for(Os::Mac, os(""), os("/xdg"), None),
+            default_catalog_dir_for(Os::Linux, None, os("/xdg"), None),
+            default_catalog_dir_for(Os::Windows, os("/h"), None, Some(OsStr::new(""))),
+            default_catalog_dir_for(Os::Other, os("/h"), os("/xdg"), os("C:\\x")),
+        ] {
+            assert_eq!(missing_os, None);
+        }
+
+        // Missing OS default directory is allowed and reports catalog_available = false.
+        let sandbox = testdir::fresh("adr0317-default-missing");
+        let missing_default = sandbox.join("app-support/ktav/catalog");
+        for cfg in [json!({}), json!({ "ktavCatalogDir": "" })] {
+            let resolved =
+                resolve_catalog_with_default(&cfg, || Some(missing_default.clone())).unwrap();
+            assert_eq!(
+                resolved,
+                KtavCatalog::Default {
+                    resolved: missing_default.clone()
+                }
+            );
+            assert!(!catalog_available(&resolved));
+            let status =
+                catalog_status_with_default(&cfg, || Some(missing_default.clone())).unwrap();
+            assert!(status.is_default);
+            assert!(!status.catalog_available);
+            assert_eq!(status.catalog_bytes, None);
+            assert_eq!(Path::new(&status.path), missing_default);
+        }
+
+        // When current.zip exists in the OS default dir, catalog_available is true and its bytes match.
+        fs::create_dir_all(&missing_default).unwrap();
+        fs::write(missing_default.join("current.zip"), b"catalog-zip-bytes").unwrap();
+        let status =
+            catalog_status_with_default(&json!({}), || Some(missing_default.clone())).unwrap();
+        assert!(status.is_default);
+        assert!(status.catalog_available);
+        assert_eq!(status.catalog_bytes, Some(17));
+    }
+
+    #[test]
+    fn adr0317_i1_i2_search_and_output_pass_catalog_dir_directly_without_suffix() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("adr0317-args");
+        let shared = sandbox.join("shared");
+        let project = sandbox.join("project");
+        fs::create_dir_all(&shared).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        // Put a decoy current.zip in shared/.ktav/catalog to prove Aleph checks catalog_dir, not .ktav/catalog.
+        fs::create_dir_all(shared.join(".ktav/catalog")).unwrap();
+        fs::write(shared.join(".ktav/catalog/current.zip"), b"decoy").unwrap();
+
+        let default_dir = sandbox.join("os-default/ktav/catalog");
+        let custom_dir = sandbox.join("direct-custom-dir");
+        fs::create_dir_all(&custom_dir).unwrap();
+        fs::write(custom_dir.join("current.zip"), b"custom-zip").unwrap();
+
+        let log = sandbox.join("args.log");
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!(
+                r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+printf '[]\n'
+"#,
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let default_cat =
+            resolve_catalog_with_default(&json!({}), || Some(default_dir.clone())).unwrap();
+        let res_default = search(
+            &shared,
+            &ktav,
+            &default_cat,
+            String::new(),
+            serde_json::from_value(json!("catalog")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(res_default["catalog_available"], false);
+
+        let custom_cat = resolve_catalog(&json!({
+            "ktavCatalogDir": custom_dir.to_str().unwrap()
+        }))
+        .unwrap();
+        assert_eq!(
+            custom_cat,
+            KtavCatalog::Custom {
+                path: custom_dir.clone()
+            }
+        );
+        let res_custom = search(
+            &shared,
+            &ktav,
+            &custom_cat,
+            String::new(),
+            serde_json::from_value(json!("catalog")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(res_custom["catalog_available"], true);
+
+        // output_font_ktav unified path: shared vs project-only
+        let inspect_args = vec![
+            "font".into(),
+            "inspect".into(),
+            "--".into(),
+            "/tmp/Font.ttf".into(),
+        ];
+        run_for_output(Some(&shared), &ktav, &custom_cat, &project, &inspect_args).unwrap();
+        run_for_output(None, &ktav, &custom_cat, &project, &inspect_args).unwrap();
+        run_for_output(None, &ktav, &default_cat, &project, &inspect_args).unwrap();
+
+        let calls: Vec<String> = fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            calls[0],
+            format!(
+                "--state-dir {} --catalog-dir {} --json search --source catalog",
+                shared.join(".ktav").display(),
+                default_dir.display()
+            )
+        );
+        assert_eq!(
+            calls[2],
+            format!(
+                "--state-dir {} --catalog-dir {} --json search --source catalog",
+                shared.join(".ktav").display(),
+                custom_dir.display()
+            )
+        );
+        assert_eq!(
+            calls[4],
+            format!(
+                "--state-dir {} --catalog-dir {} --json font inspect -- /tmp/Font.ttf",
+                shared.join(".ktav").display(),
+                custom_dir.display()
+            )
+        );
+        assert_eq!(
+            calls[5],
+            format!(
+                "--catalog-dir {} --json font inspect -- /tmp/Font.ttf",
+                custom_dir.display()
+            )
+        );
+        assert_eq!(
+            calls[6],
+            format!(
+                "--catalog-dir {} --json font inspect -- /tmp/Font.ttf",
+                default_dir.display()
+            )
+        );
+    }
+
+    #[test]
+    fn adr0317_i3_shared_state_keeps_imports_and_assets_without_migration() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("adr0317-shared-imports");
+        let shared = sandbox.join("shared");
+        let package = format!("import-{}", "7".repeat(64));
+        let id = format!("{package}:0");
+        let font_dir = shared.join(".ktav/local/fonts").join(&package).join("font");
+        fs::create_dir_all(&font_dir).unwrap();
+        let font = font_dir.canonicalize().unwrap().join("Imported.ttf");
+        fs::write(&font, b"imported-font").unwrap();
+        save_font_memo(&shared, &id, "保持されるメモ").unwrap();
+
+        let default_dir = sandbox.join("os-default/ktav/catalog");
+        fs::create_dir_all(&default_dir).unwrap();
+        let catalog = resolve_catalog_with_default(&json!({}), || Some(default_dir)).unwrap();
+
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!(
+                r#"#!/bin/sh
+[ "$1" = --state-dir ] && [ "$2" -ef "{state}" ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] || exit 1
+shift 5
+case "$1" in
+show) printf '{{"id":"{id}","origin":"import","face":0,"path":"{font}"}}\n' ;;
+*) exit 1 ;;
+esac
+"#,
+                state = shared.join(".ktav").display(),
+                font = font.display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let found = specimen(&shared, &ktav, &catalog, &id).unwrap();
+        assert_eq!(
+            Path::new(&found.path).canonicalize().unwrap(),
+            font.canonicalize().unwrap()
+        );
+        assert_eq!(font_memo(&shared, &id).unwrap(), "保持されるメモ");
+        assert!(font.is_file());
+    }
+
+    #[test]
+    fn adr0317_i4_clear_specimen_cache_leaves_catalog_dir_untouched() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("adr0317-cache-isolation");
+        let shared = sandbox.join("shared");
+        fs::create_dir_all(shared.join(".ktav/specimens/abc")).unwrap();
+        fs::write(shared.join(".ktav/specimens/abc/Sample.ttf"), b"specimen").unwrap();
+        fs::create_dir_all(shared.join(".ktav/cache/fonts/bundle-abc")).unwrap();
+        fs::write(shared.join(".ktav/cache/fonts/bundle-abc/blob"), b"bundle").unwrap();
+
+        let catalog_dir = sandbox.join("os-default/ktav/catalog");
+        fs::create_dir_all(&catalog_dir).unwrap();
+        for (name, bytes) in [
+            ("current.zip", b"zip" as &[u8]),
+            ("search-index.v2", b"search"),
+            ("verified-index.v2", b"verified"),
+        ] {
+            fs::write(catalog_dir.join(name), bytes).unwrap();
+        }
+        let catalog = KtavCatalog::Default {
+            resolved: catalog_dir.clone(),
+        };
+
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!(
+                r#"#!/bin/sh
+[ "$1" = --state-dir ] && [ "$2" -ef "{state}" ] && [ "$3" = --catalog-dir ] && [ "$4" = "{cat}" ] && [ "$5" = --json ] && [ "$6" = cache ] && [ "$7" = clear ] || exit 1
+rm -rf "$2"/cache/fonts/bundle-*
+printf '1\n'
+"#,
+                state = shared.join(".ktav").display(),
+                cat = catalog_dir.display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(clear_specimen_cache(&shared, &ktav, &catalog).unwrap(), 0);
+        assert_eq!(fs::read(catalog_dir.join("current.zip")).unwrap(), b"zip");
+        assert_eq!(
+            fs::read(catalog_dir.join("search-index.v2")).unwrap(),
+            b"search"
+        );
+        assert_eq!(
+            fs::read(catalog_dir.join("verified-index.v2")).unwrap(),
+            b"verified"
+        );
+    }
+
+    #[test]
+    fn adr0317_i6_catalog_validation_and_available_do_not_follow_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let sandbox = testdir::fresh("adr0317-symlinks");
+        let real_dir = sandbox.join("real-dir");
+        fs::create_dir_all(&real_dir).unwrap();
+        let real_zip = sandbox.join("real.zip");
+        fs::write(&real_zip, b"zip").unwrap();
+
+        // Symlink as custom ktavCatalogDir is rejected.
+        let link_dir = sandbox.join("link-dir");
+        symlink(&real_dir, &link_dir).unwrap();
+        assert!(validate_custom_catalog_dir(&link_dir).is_err());
+        assert!(resolve_catalog(&json!({
+            "ktavCatalogDir": link_dir.to_str().unwrap()
+        }))
+        .is_err());
+
+        // Relative path, missing path, and regular file as ktavCatalogDir are rejected.
+        assert!(validate_custom_catalog_dir(Path::new("relative/dir")).is_err());
+        assert!(validate_custom_catalog_dir(&sandbox.join("missing")).is_err());
+        assert!(validate_custom_catalog_dir(&real_zip).is_err());
+
+        // Symlink at OS default catalog directory is rejected.
+        assert!(resolve_catalog_with_default(&json!({}), || Some(link_dir.clone())).is_err());
+
+        // Symlink current.zip inside a valid catalog dir is not followed.
+        symlink(&real_zip, real_dir.join("current.zip")).unwrap();
+        let custom = resolve_catalog(&json!({
+            "ktavCatalogDir": real_dir.to_str().unwrap()
+        }))
+        .unwrap();
+        assert!(!catalog_available(&custom));
+        let status = catalog_status(&json!({
+            "ktavCatalogDir": real_dir.to_str().unwrap()
+        }))
+        .unwrap();
+        assert!(!status.catalog_available);
+        assert_eq!(status.catalog_bytes, None);
+    }
+
+    #[test]
+    fn adr0317_i7_old_ktav_and_unresolvable_catalog_fail_closed_with_next_step() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = testdir::fresh("adr0317-fail-closed");
+        let shared = sandbox.join("shared");
+        let project = sandbox.join("project");
+        fs::create_dir_all(&shared).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        let catalog = test_catalog(&sandbox);
+
+        let log = sandbox.join("calls.log");
+        let old_ktav = sandbox.join("old-ktav");
+        fs::write(
+            &old_ktav,
+            format!(
+                r#"#!/bin/sh
+echo "$*" >> "{log}"
+printf "error: unexpected argument '--catalog-dir' found\n\nUsage: ktav [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n" >&2
+exit 2
+"#,
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&old_ktav, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let err_run = search(
+            &shared,
+            &old_ktav,
+            &catalog,
+            String::new(),
+            serde_json::from_value(json!("catalog")).unwrap(),
+        )
+        .unwrap_err();
+        let err_proj = run_project(
+            &old_ktav,
+            &catalog,
+            &project,
+            &["font".into(), "inspect".into()],
+        )
+        .unwrap_err();
+        let err_batch = inspect_batch(&shared, &old_ktav, &catalog, "import-font:0").unwrap_err();
+        for err in [&err_run, &err_proj, &err_batch] {
+            assert!(err.starts_with(CATALOG_DIR_UNSUPPORTED), "{err}");
+            assert!(
+                err.ends_with("（error: unexpected argument '--catalog-dir' found）"),
+                "{err}"
+            );
+        }
+        // No fallback invocation without --catalog-dir happened (exactly 3 calls total).
+        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 3);
+
+        // Unresolvable OS default returns ADR 0189 error pointing to settings.
+        let unresolvable = resolve_catalog_with_default(&json!({}), || None).unwrap_err();
+        assert!(
+            unresolvable.contains("設定の「共有ライブラリ」の「ktav のカタログフォルダ」"),
+            "{unresolvable}"
+        );
+        assert!(unresolvable.contains("「選ぶ」"), "{unresolvable}");
+
+        // Invalid custom ktavCatalogDir returns ADR 0189 error pointing to settings.
+        let invalid = resolve_catalog(&json!({ "ktavCatalogDir": "relative" })).unwrap_err();
+        assert!(
+            invalid.contains("設定の「共有ライブラリ」の「ktav のカタログフォルダ」"),
+            "{invalid}"
+        );
+        assert!(invalid.contains("「デフォルトに戻す」"), "{invalid}");
     }
 }

@@ -640,11 +640,12 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
 
-const PATHS: [&str; 9] = [
+const PATHS: [&str; 10] = [
     "libraryDir",
     "golemPath",
     "shemPath",
     "ktavPath",
+    "ktavCatalogDir",
     "sofelPath",
     "claudePath",
     "codexPath",
@@ -2248,5 +2249,33 @@ mod tests {
         )
         .is_ok());
         assert!(allowed("golem", &["aleph".into(), "unknown".into()], &ws, &r).is_err());
+    }
+
+    #[test]
+    fn adr0317_i5_ktav_catalog_dir_is_rust_owned_and_not_in_reach() {
+        let d = testdir::fresh("adr0317-guard");
+        let catalog = d.join("ktav-catalog");
+        std::fs::create_dir_all(&catalog).unwrap();
+        let catalog_zip = catalog.join("current.zip");
+        std::fs::write(&catalog_zip, b"zip").unwrap();
+
+        let cur = json!({});
+        assert!(merge(&cur, json!({ "ktavCatalogDir": "/unconfirmed" }))
+            .get("ktavCatalogDir")
+            .is_none());
+
+        let selected = set_path(&cur, "ktavCatalogDir", catalog.to_str().unwrap());
+        assert_eq!(
+            merge(&selected, json!({ "ktavCatalogDir": "/unconfirmed" }))["ktavCatalogDir"],
+            json!(catalog.to_str().unwrap())
+        );
+        assert_eq!(
+            merge(&selected, json!({ "ktavCatalogDir": "" }))["ktavCatalogDir"],
+            json!("")
+        );
+
+        let r = Reach::new(&selected, &d.join("cfg"), &d.join("cache"), &[]);
+        assert!(r.check(&catalog_zip, Access::Read).is_err());
+        assert!(r.check(&catalog_zip, Access::Write).is_err());
     }
 }

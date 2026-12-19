@@ -445,10 +445,16 @@ fn emoji_candidates(face: &Value) -> (bool, bool) {
     (compose, preview)
 }
 
-fn emoji_face(shared: &Path, ktav: &Path, id: &str) -> Result<Value, String> {
+fn emoji_face(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &crate::ktav_library::KtavCatalog,
+    id: &str,
+) -> Result<Value, String> {
     let result = crate::ktav_library::run(
         shared,
         ktav,
+        catalog,
         &["font".into(), "inspect".into(), "--".into(), id.into()],
     )?;
     if result["source"].as_str() != Some(id)
@@ -468,6 +474,7 @@ fn emoji_face(shared: &Path, ktav: &Path, id: &str) -> Result<Value, String> {
 pub(super) fn emoji_search(
     shared: &Path,
     ktav: &Path,
+    catalog: &crate::ktav_library::KtavCatalog,
     query: &str,
     source: crate::ktav_library::Source,
     preview: bool,
@@ -475,7 +482,7 @@ pub(super) fn emoji_search(
     if query.trim().is_empty() || (preview && !cfg!(target_os = "macos")) {
         return Ok(Vec::new());
     }
-    let result = crate::ktav_library::search(shared, ktav, query.into(), source)?;
+    let result = crate::ktav_library::search(shared, ktav, catalog, query.into(), source)?;
     let fonts = result["fonts"]
         .as_array()
         .ok_or("ktav の絵文字の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
@@ -486,7 +493,7 @@ pub(super) fn emoji_search(
         let Some(id) = font["id"].as_str() else {
             continue;
         };
-        match emoji_face(shared, ktav, id) {
+        match emoji_face(shared, ktav, catalog, id) {
             Ok(face) => {
                 inspected = true;
                 let (compose, core_text) = emoji_candidates(&face);
@@ -508,10 +515,11 @@ pub(super) fn emoji_search(
 pub(super) fn render_emoji_preview(
     shared: &Path,
     ktav: &Path,
+    catalog: &crate::ktav_library::KtavCatalog,
     id: &str,
     text: &str,
 ) -> Result<Vec<u8>, String> {
-    if !cfg!(target_os = "macos") || !emoji_candidates(&emoji_face(shared, ktav, id)?).1 {
+    if !cfg!(target_os = "macos") || !emoji_candidates(&emoji_face(shared, ktav, catalog, id)?).1 {
         return Err("この書体の絵文字の見本は、この Mac では描けません。「書体」でほかの書体を選んでください".into());
     }
     let scratch = tempfile::Builder::new()
@@ -533,6 +541,7 @@ pub(super) fn render_emoji_preview(
     crate::ktav_library::run(
         shared,
         ktav,
+        catalog,
         &[
             "font".into(),
             "render".into(),
@@ -565,11 +574,12 @@ fn unsupported_ktav_error(error: String) -> String {
 pub(super) fn compose(
     shared: &Path,
     ktav: &Path,
+    catalog: &crate::ktav_library::KtavCatalog,
     recipe: Recipe,
     kind: CompositeKind,
 ) -> Result<ComposeOutcome, String> {
     if let Some(emoji) = &recipe.emoji {
-        if !emoji_candidates(&emoji_face(shared, ktav, &emoji.font)?).0 {
+        if !emoji_candidates(&emoji_face(shared, ktav, catalog, &emoji.font)?).0 {
             return Err(
                 "選んだ絵文字の書体は、単色のアウトラインを持たないか、ktav が合成を許していないため、合成に使えません。「絵文字」の「合成用の単色書体」で、ほかの書体を選んでください".into(),
             );
@@ -588,7 +598,7 @@ pub(super) fn compose(
         if kind == CompositeKind::Virtual {
             args.push("--virtual".into());
         }
-        crate::ktav_library::run(shared, ktav, &args).map_err(unsupported_ktav_error)
+        crate::ktav_library::run(shared, ktav, catalog, &args).map_err(unsupported_ktav_error)
     })
 }
 

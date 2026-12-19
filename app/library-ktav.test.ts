@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
-  addSearchedFont, bindSampleInput, canAddSearchedFont, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, familyStyles, fontInfoSectionMarkup, formatCacheSize, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
+  addSearchedFont, bindSampleInput, canAddSearchedFont, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, emptyCatalogMarkup, familyStyles, fontInfoSectionMarkup, formatCacheSize, formatKtavCatalogStatus, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
   acquiredAfter, ktavLicenseText, ktavSearch, opensSpecimen, selectionStep, type KtavFontEntry,
 } from "./library-ktav.ts";
 
@@ -431,4 +431,35 @@ test("ADR 0306 I1, I2: available catalog, system, and local fonts can be added a
   assert.equal(sys.font, "/shared/.ktav/local/system-1");
   assert.equal(loc.font, "/shared/.ktav/local/local-1:0");
   assert.deepEqual(acquiredAfter(["installed"], "added"), ["installed", "added"]);
+});
+
+test("ADR 0317 I1, I7: emptyCatalogMarkup shows catalog guidance only when source is catalog and catalog_available is false", () => {
+  assert.equal(
+    emptyCatalogMarkup("catalog", false),
+    "<p>カタログを取得するとフォントを検索できます。</p>",
+  );
+  assert.equal(emptyCatalogMarkup("catalog", true), "<p>一致するフォントはありません。</p>");
+  assert.equal(emptyCatalogMarkup("all", false), "<p>一致するフォントはありません。</p>");
+  assert.equal(emptyCatalogMarkup("local", false), "<p>一致するフォントはありません。</p>");
+});
+
+test("ADR 0317 A5: formatKtavCatalogStatus formats default and custom paths with current.zip size", () => {
+  assert.equal(
+    formatKtavCatalogStatus({
+      path: "/Users/example/Library/Application Support/ktav/catalog",
+      is_default: true,
+      catalog_available: true,
+      catalog_bytes: 31_598_141_741,
+    }),
+    "/Users/example/Library/Application Support/ktav/catalog（OS 既定）<br>current.zip あり（29.4 GB、31,598,141,741 バイト）",
+  );
+  assert.equal(
+    formatKtavCatalogStatus({
+      path: "/Volumes/Fonts/<catalog>",
+      is_default: false,
+      catalog_available: false,
+      catalog_bytes: null,
+    }),
+    "/Volumes/Fonts/&lt;catalog&gt;（明示設定）<br>current.zip なし",
+  );
 });

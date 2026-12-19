@@ -195,3 +195,16 @@ test("ADR 0309 I6: normalize validates flatProjects and setFlatProjects drops fa
   assert.equal(isFlatProjects({ flatProjects: {} }, "toString"), false);
   assert.equal(isFlatProjects({ flatProjects: {} }, "constructor"), false);
 });
+
+test("ADR 0317 I5: ktavCatalogDir defaults to empty string, normalizes strings, and is owned by Rust", () => {
+  assert.equal(defaults().ktavCatalogDir, "");
+  assert.equal(normalize({}).ktavCatalogDir, "");
+  assert.equal(normalize({ ktavCatalogDir: 123 }).ktavCatalogDir, "");
+  assert.equal(normalize({ ktavCatalogDir: "/Volumes/Fonts/ktav-catalog" }).ktavCatalogDir, "/Volumes/Fonts/ktav-catalog");
+
+  const config = defaults();
+  config.theme = "dark";
+  adopt(config, JSON.stringify({ ktavCatalogDir: "/custom/catalog", theme: "light" }));
+  assert.equal(config.ktavCatalogDir, "/custom/catalog");
+  assert.equal(config.theme, "dark");
+});

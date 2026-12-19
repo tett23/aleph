@@ -8,12 +8,13 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { adopt } from "./config.ts";
-import type { Ctx } from "./ctx.ts";
+import type { Ctx, SettingsSection } from "./ctx.ts";
 import { diagHooks } from "./diag/mount.ts";
 import { copyWithProgress, dropClientPoint, dropTarget, type Hit, type Progress } from "./dropin.ts";
 import { esc } from "./esc.ts";
+import { resetEnabled } from "./golem-reload.ts";
 import { icon } from "./icons.ts";
-import { isKtavFontDrop } from "./library-ktav.ts";
+import { formatKtavCatalogStatus, isKtavFontDrop } from "./library-ktav.ts";
 import { FIGURE_KINDS, figureInsert, freeName, installItem, libSubdir, libraryFiles, stateOf, targetIn, type Fs, type LibFile, type LibState } from "./library.ts";
 import { copyMissingFonts, shouldShowRightSidebarCopyButton, type FontsForOpts } from "./missing-fonts.ts";
 import { basename, rel } from "./path.ts";
@@ -331,37 +332,71 @@ export const mountLibrary = (ctx: Ctx) => {
     run: (c) => fontsFor(c, focused(c.store.get())!.project!, false, true, { recheck: true }),
   });
 
-  ctx.settings.push({
-    id: "library",
-    label: "共有ライブラリ",
-    group: "Golem",
-    render: (c) =>
-      item(
-        "共有ライブラリのフォルダ",
-        c.config.libraryDir ? `${esc(c.config.libraryDir)}<br>fonts/、plugins/（.wasm）、functions/（.emet）を置く` : "fonts/、plugins/（.wasm）、functions/（.emet）を置くフォルダ",
-        `<span class="btn" data-lib="pick">選ぶ</span><span class="btn" data-lib="make">作る</span>${c.config.libraryDir ? `<span class="btn" data-lib="clear">外す</span>` : ""} <button type="button" class="btn" data-lib="open">ライブラリで開く</button>`,
-      ),
-    onClick: async (el, c) => {
-      const k = el.closest<HTMLElement>("[data-lib]")?.dataset.lib;
-      if (!k) return false;
-      if (k === "open") {
-        el.closest(".dialog")?.querySelector<HTMLElement>("[data-close]")?.click();
-        c.view.openLibrary?.("common");
-        return false;
-      }
-      if (k === "clear") c.config.libraryDir = "";
-      else {
-        // Rust opens the dialog, makes the folders and keeps the path (docs/adr/0050)
-        const written = await api.chooseLibrary(k === "make").catch(error => {
-          c.notify({ message: String(error), level: "error" });
-          return null;
-        });
-        if (!written) return false;
-        adopt(c.config, written);
-      }
+  ctx.settings.push(librarySettingsSection());
+};
+
+export const librarySettingsSection = (): SettingsSection => ({
+  id: "library",
+  label: "共有ライブラリ",
+  group: "Golem",
+  render: async (c) => {
+    const libraryRow = item(
+      "共有ライブラリのフォルダ",
+      c.config.libraryDir ? `${esc(c.config.libraryDir)}<br>fonts/、plugins/（.wasm）、functions/（.emet）を置く` : "fonts/、plugins/（.wasm）、functions/（.emet）を置くフォルダ",
+      `<span class="btn" data-lib="pick">選ぶ</span><span class="btn" data-lib="make">作る</span>${c.config.libraryDir ? `<span class="btn" data-lib="clear">外す</span>` : ""} <button type="button" class="btn" data-lib="open">ライブラリで開く</button>`,
+    );
+    const catalogNote = await api.ktavCatalogStatus().then(
+      formatKtavCatalogStatus,
+      (error) => `<span class="ng">${esc(String(error))}</span>${c.config.ktavCatalogDir ? `<br>${esc(c.config.ktavCatalogDir)}（明示設定）` : ""}`,
+    );
+    const resetAllowed = resetEnabled(c.config.ktavCatalogDir);
+    const catalogRow = item(
+      "ktav のカタログフォルダ",
+      catalogNote,
+      `<span class="btn" data-ktav-catalog="pick">選ぶ</span><span class="btn${resetAllowed ? "" : " disabled"}" data-ktav-catalog="reset"${resetAllowed ? "" : ` aria-disabled="true"`}>デフォルトに戻す</span>`,
+    );
+    return libraryRow + catalogRow;
+  },
+  onClick: async (el, c) => {
+    const catalogAction = el.closest<HTMLElement>("[data-ktav-catalog]")?.dataset.ktavCatalog;
+    if (catalogAction === "reset") {
+      if (!resetEnabled(c.config.ktavCatalogDir)) return false;
+      c.config.ktavCatalogDir = "";
       await c.saveConfig();
       c.refresh(["sidebar", "rightSidebar", "bottomPanel"]);
       return true;
-    },
-  });
-};
+    }
+    if (catalogAction === "pick") {
+      // Rust opens the native folder dialog and keeps ktavCatalogDir (docs/adr/0317, docs/adr/0050).
+      const written = await api.chooseKtavCatalogDir().catch(error => {
+        c.notify({ message: String(error), level: "error" });
+        return null;
+      });
+      if (!written) return false;
+      adopt(c.config, written);
+      await c.saveConfig();
+      c.refresh(["sidebar", "rightSidebar", "bottomPanel"]);
+      return true;
+    }
+    const k = el.closest<HTMLElement>("[data-lib]")?.dataset.lib;
+    if (!k) return false;
+    if (k === "open") {
+      el.closest(".dialog")?.querySelector<HTMLElement>("[data-close]")?.click();
+      c.view.openLibrary?.("common");
+      return false;
+    }
+    if (k === "clear") c.config.libraryDir = "";
+    else {
+      // Rust opens the dialog, makes the folders and keeps the path (docs/adr/0050)
+      const written = await api.chooseLibrary(k === "make").catch(error => {
+        c.notify({ message: String(error), level: "error" });
+        return null;
+      });
+      if (!written) return false;
+      adopt(c.config, written);
+    }
+    await c.saveConfig();
+    c.refresh(["sidebar", "rightSidebar", "bottomPanel"]);
+    return true;
+  },
+});

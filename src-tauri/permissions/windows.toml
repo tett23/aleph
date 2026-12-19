@@ -169,6 +169,8 @@ permissions = [
   "allow-open-plugins-folder",
   "allow-add-workspace",
   "allow-choose-library",
+  "allow-choose-ktav-catalog-dir",
+  "allow-ktav-catalog-status",
   "allow-visual-regression-open",
   "allow-visual-regression-close",
   "allow-choose-binary",
