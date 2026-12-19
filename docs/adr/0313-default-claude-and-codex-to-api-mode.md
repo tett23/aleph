@@ -1,6 +1,6 @@
 # ADR 0313: Claude Code と Codex のコネクタを API モード既定に変更し、CLI モードを明示選択制にする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
