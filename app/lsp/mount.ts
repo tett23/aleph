@@ -160,10 +160,24 @@ const languageId = (path: string) => path.endsWith(".emet") ? "emet" : path.ends
 
 const severity = (n?: number): Diag["severity"] => (n === 1 ? "error" : n === 2 ? "warning" : n === 4 ? "hint" : "info");
 
+const diagnosticCode = (code: LspDiagnostic["code"]): string | undefined => {
+  if (code === undefined || code === null) return undefined;
+  const value = String(code).trim();
+  return value || undefined;
+};
+
 const toDiagnostics = (text: string, list: LspDiagnostic[]): Diag[] =>
   list.map((d) => {
     const from = offsetOf(text, d.range.start);
-    return { from, to: Math.max(from, offsetOf(text, d.range.end)), severity: severity(d.severity), message: d.message, source: d.source };
+    const code = diagnosticCode(d.code);
+    return {
+      from,
+      to: Math.max(from, offsetOf(text, d.range.end)),
+      severity: severity(d.severity),
+      message: d.message,
+      source: d.source,
+      ...(code === undefined ? {} : { code }),
+    };
   });
 
 /** Draws what the server last sent for a sheet into its editor, if it has one. */

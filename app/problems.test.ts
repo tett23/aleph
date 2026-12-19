@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countProblems, fromGolem, GOLEM_PROBLEM_SOURCES, groupProblems, isMissingFontProblem, MISSING_FONT_CODES, panelHeight, type Problem } from "./problems.ts";
+import { countProblems, fromEditor, fromGolem, GOLEM_PROBLEM_SOURCES, groupProblems, isMissingFontProblem, MISSING_FONT_CODES, panelHeight, problemsCopyText, type Problem } from "./problems.ts";
+import { problemRows } from "./problem-explain.ts";
 import { noteRowHtml } from "./notice-html.ts";
 import type { Note } from "./notify.ts";
 
@@ -107,4 +108,23 @@ test("ADR 0315 I1: isMissingFontProblem matches G08002 and G03010 only for the s
   }
   assert.equal(isMissingFontProblem({ ...p("/w/p/style.toml", 1, "other", "error", "lint"), code: "G07139" }), false);
   assert.equal(isMissingFontProblem({ ...p("/w/p/style.toml", 1, "other", "error", "build"), code: "" }), false);
+});
+
+test("ADR 0319 I4, A1: editor diagnostics keep their source and code without leaking the default bucket name", () => {
+  const out = fromEditor("/w/p/chapter.gm", [
+    { line: 3, col: 2, severity: "error", message: "golem err", source: "golem", code: "G05004" },
+    { line: 4, col: 1, severity: "warning", message: "emet warn", source: "emet", code: "emet/E02102" },
+    { line: 5, col: 1, severity: "hint", message: "bare" },
+  ]);
+  assert.deepEqual(out, [
+    { file: "/w/p/chapter.gm", line: 3, col: 2, severity: "error", message: "golem err", source: "golem", code: "G05004" },
+    { file: "/w/p/chapter.gm", line: 4, col: 1, severity: "warning", message: "emet warn", source: "emet", code: "emet/E02102" },
+    { file: "/w/p/chapter.gm", line: 5, col: 1, severity: "info", message: "bare", source: "", code: "" },
+  ]);
+  const copy = problemsCopyText(groupProblems(out, "/w/p/chapter.gm", "/w"));
+  assert.match(copy, /エラー golem G05004 \[3, 2\] golem err/);
+  assert.match(copy, /警告 emet emet\/E02102 \[4, 1\] emet warn/);
+  assert.match(copy, /情報 \[5, 1\] bare/);
+  assert.doesNotMatch(copy, /\bdefault\b/);
+  assert.deepEqual(problemRows(out, new Set()).map((r) => r.toggle), ["closed", "closed", null]);
 });

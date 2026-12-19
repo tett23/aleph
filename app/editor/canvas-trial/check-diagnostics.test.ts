@@ -90,3 +90,37 @@ test("a check's diagnostic is placed at its line and 1-based character column, w
   assert.deepEqual(line.map((d) => [d.span?.line, d.span?.column, d.source]), [[2, 3, "panini"]]);
   assert.deepEqual(editorDiagnostics(doc, checks.all()), [{ line: 2, col: 3, severity: "error", message: "p", source: "panini" }]);
 });
+
+test("ADR 0319 I2, I3: editorDiagnostics preserves diagnostic source and code while lineDiagnostics keeps the bucket key", () => {
+  const { checks } = store();
+  checks.set([
+    { from: 0, to: 1, severity: "error", message: "golem err", source: "golem", code: "G05004" },
+    { from: 2, to: 3, severity: "warning", message: "emet warn", source: "emet", code: "emet/E02102" },
+    { from: 4, to: 5, severity: "info", message: "no source with code", code: "G01001" },
+    { from: 6, to: 7, severity: "info", message: "bare lsp" },
+  ], "default");
+  checks.set([{ from: 8, to: 9, severity: "info", message: "panini msg (P02005)", rule: "P02005" }], "panini");
+  checks.set([{ from: 10, to: 11, severity: "warning", message: "punct", source: "punctuation" }], "proofread");
+
+  // lineDiagnostics must keep the bucket key ("default") so Canvas LSP code actions keep working.
+  const lines = lineDiagnostics(doc, new Map(), checks.all());
+  assert.deepEqual(lines.get(1)!.map((d) => [d.source, d.code, d.message]), [
+    ["default", "", "golem err"],
+    ["default", "", "emet warn"],
+    ["default", "", "no source with code"],
+    ["default", "", "bare lsp"],
+  ]);
+
+  assert.deepEqual(editorDiagnostics(doc, checks.all()), [
+    { line: 1, col: 1, severity: "error", message: "golem err", source: "golem", code: "G05004" },
+    { line: 1, col: 3, severity: "warning", message: "emet warn", source: "emet", code: "emet/E02102" },
+    { line: 1, col: 5, severity: "info", message: "no source with code", code: "G01001" },
+    { line: 1, col: 7, severity: "info", message: "bare lsp" },
+    { line: 2, col: 1, severity: "info", message: "panini msg (P02005)", source: "panini" },
+    { line: 2, col: 3, severity: "warning", message: "punct", source: "punctuation" },
+  ]);
+
+  // Bucket replacement still isolates "default" from the other buckets.
+  checks.set([], "default");
+  assert.deepEqual(editorDiagnostics(doc, checks.all()).map((d) => d.source), ["panini", "punctuation"]);
+});

@@ -1,6 +1,6 @@
 # ADR 0190: 問題の行を折りたたみ、開くと golem explain の説明を出す
 
-Status: accepted
+Status: superseded [{"part":"実装しないことの「エディタの診断 (LSP) のコードを、問題の行に通すこと」","by":["docs/adr/0319-preserve-lsp-diagnostic-source-and-code.md"],"kind":"replace"}]
 
 ## 文脈
 
