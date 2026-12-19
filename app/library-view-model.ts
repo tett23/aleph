@@ -105,3 +105,138 @@ export function libraryImportFeedback(
   } : null;
   return { footer, toast };
 }
+
+export type LibraryToolbarPrimaryAction =
+  | "none"
+  | "ktav-update"
+  | "pick-font-imports"
+  | "plugin-menu"
+  | "open-template-workspace";
+
+export type LibraryToolbarConfig = {
+  search: { visible: boolean; placeholder: string; ariaLabel: string };
+  scope: boolean;
+  pluginKind: boolean;
+  ktavSource: boolean;
+  purpose: boolean;
+  refresh: boolean;
+  primaryAction: LibraryToolbarPrimaryAction;
+};
+
+export function libraryToolbarConfig(
+  state: Pick<LibraryViewState, "kind" | "fontMode">,
+  options: { hasShared: boolean; hasTemplateWorkspace: boolean; ktavSource?: "all" | "catalog" | "local" | "import" | "system" },
+): LibraryToolbarConfig {
+  if (state.kind === "font") {
+    const mode = state.fontMode ?? "assets";
+    if (mode === "compose") {
+      return {
+        search: { visible: false, placeholder: "", ariaLabel: "" },
+        scope: false,
+        pluginKind: false,
+        ktavSource: false,
+        purpose: false,
+        refresh: false,
+        primaryAction: "none",
+      };
+    }
+    if (mode === "catalog") {
+      const source = options.ktavSource ?? "catalog";
+      return {
+        search: { visible: true, placeholder: "ファミリー名・スタイルで検索", ariaLabel: "フォントを検索" },
+        scope: false,
+        pluginKind: false,
+        ktavSource: true,
+        purpose: false,
+        refresh: false,
+        primaryAction: options.hasShared && (source === "catalog" || source === "all") ? "ktav-update" : "none",
+      };
+    }
+    if (mode === "local") {
+      return {
+        search: { visible: true, placeholder: "ファミリー名・スタイルで検索", ariaLabel: "取り込み済みフォントを検索" },
+        scope: false,
+        pluginKind: false,
+        ktavSource: false,
+        purpose: false,
+        refresh: false,
+        primaryAction: options.hasShared ? "pick-font-imports" : "none",
+      };
+    }
+    return {
+      search: { visible: true, placeholder: "名前・パスで検索", ariaLabel: "共有フォントを検索" },
+      scope: false,
+      pluginKind: false,
+      ktavSource: false,
+      purpose: false,
+      refresh: true,
+      primaryAction: "none",
+    };
+  }
+  if (state.kind === "plugin") {
+    return {
+      search: { visible: true, placeholder: "名前・パス・プロジェクトで検索", ariaLabel: "プラグインを検索" },
+      scope: true,
+      pluginKind: true,
+      ktavSource: false,
+      purpose: false,
+      refresh: true,
+      primaryAction: "plugin-menu",
+    };
+  }
+  if (state.kind === "template") {
+    return {
+      search: { visible: true, placeholder: "テンプレート名・パスで検索", ariaLabel: "テンプレートを検索" },
+      scope: false,
+      pluginKind: false,
+      ktavSource: false,
+      purpose: false,
+      refresh: true,
+      primaryAction: options.hasShared && options.hasTemplateWorkspace ? "open-template-workspace" : "none",
+    };
+  }
+  if (state.kind === "purpose") {
+    return {
+      search: { visible: true, placeholder: "キーワードで検索", ariaLabel: "用途別ライブラリを検索" },
+      scope: false,
+      pluginKind: false,
+      ktavSource: false,
+      purpose: true,
+      refresh: false,
+      primaryAction: "none",
+    };
+  }
+  return {
+    search: {
+      visible: true,
+      placeholder: "名前・パス・プロジェクトで検索",
+      ariaLabel: state.kind === "emet" ? "Emet を検索" : "画像を検索",
+    },
+    scope: true,
+    pluginKind: false,
+    ktavSource: false,
+    purpose: false,
+    refresh: true,
+    primaryAction: "none",
+  };
+}
+
+export const requiresSharedLibrary = (state: Pick<LibraryViewState, "kind" | "fontMode">): boolean =>
+  state.kind === "font" || state.kind === "template";
+
+export const canAcceptLibraryDrop = (kind: LibraryViewState["kind"]): boolean =>
+  kind !== "template" && kind !== "purpose";
+
+export const libraryDropOverlayInfo = (kind: LibraryViewState["kind"]): { destination: string; extensions: string } =>
+  kind === "font"
+    ? {
+        destination: "取り込み",
+        extensions: ".ttf / .otf / .ttc / .otc / .zip / LICENSE",
+      }
+    : {
+        destination: "共有ライブラリ",
+        extensions: ".emet / .wasm / .ttf / .otf / .ttc / .png / .jpg / .svg / .pdf",
+      };
+
+export const libraryMissingSharedGuidance = (): string =>
+  "共有ライブラリが設定されていません。左下の「管理」から「フォルダを選ぶ…」または「フォルダを作る…」で共有ライブラリを設定してから、もう一度操作してください。";
