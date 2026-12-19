@@ -50,3 +50,18 @@ test("ADR 0241 I1: URL values use the monospace family at the prose size", () =>
   }
   assert.equal(glyphFont(prose("t-code", { url: true }), property), glyphFont(prose("t-code"), property));
 });
+
+test("ADR 0304 I1: code and monospace glyphs use fallback until Aleph IBM Plex Mono finishes loading", () => {
+  assert.equal(
+    glyphFont(prose("", { code: true, codeBlockReady: false }), property),
+    `13px ${property("--code-block-fallback")}`,
+  );
+  assert.equal(
+    glyphFont(prose("", { code: true, codeBlockReady: true }), property),
+    `13px ${property("--mono")}`,
+  );
+  assert.equal(
+    glyphFont(prose("t-cmd", { code: false, codeBlockReady: false }), property),
+    `${18 * 0.86}px ${property("--code-block-fallback")}`,
+  );
+});

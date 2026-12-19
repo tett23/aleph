@@ -26,10 +26,11 @@ export const glyphFont = (glyph: GlyphClass, property: (name: string) => string)
     const family = property(glyph.codeBlockReady ? "--code-block-font" : "--code-block-fallback");
     return `${property("--code-block-weight")} ${size}px ${family}`;
   }
-  if (glyph.url && !code && className !== "t-code") return `${size}px ${property("--mono")}`;
+  const monoFamily = () => property(glyph.codeBlockReady ? "--mono" : "--code-block-fallback");
+  if (glyph.url && !code && className !== "t-code") return `${size}px ${monoFamily()}`;
   const monospace = ["t-cmd", "t-expr", "t-keyword", "t-string", "t-code"].includes(className)
     || semanticClass === "cmd" || semanticClass === "expr";
-  const family = property(monospace || code ? "--mono" : "--body");
+  const family = monospace || code ? monoFamily() : property("--body");
   return (semanticClass === "heading" || className === "t-heading" || className === "t-strong"
     ? "600 " : className === "t-em" ? "italic " : "")
     + size * (monospace && !code && className !== "t-code" ? .86 : 1) + "px " + family;
