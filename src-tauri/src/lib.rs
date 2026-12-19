@@ -2814,15 +2814,26 @@ struct ConnectorInfo {
 /// Off the main thread: it may run the login shell.
 #[tauri::command]
 async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
-    use connectors::Connector::{Claude, Codex, Local};
+    use connectors::Connector::{Claude, Codex, Gemini, Local};
     blocking(move || {
         let config = kept_config(&app);
-        Ok([Local, Claude, Codex]
+        let gemini_cfg = connectors::gemini_config_from_value(&config);
+        let gemini_found = match gemini_cfg.mode {
+            connectors::GeminiMode::Api => std::env::var("GEMINI_API_KEY")
+                .ok()
+                .is_some_and(|k| connectors::valid_gemini_api_key(&k)),
+            connectors::GeminiMode::Cli => connector_path(&app, Gemini).is_some(),
+        };
+        Ok([Local, Claude, Codex, Gemini]
             .into_iter()
             .map(|c| ConnectorInfo {
                 id: c,
                 name: c.name().into(),
-                found: c == Local || connector_path(&app, c).is_some(),
+                found: match c {
+                    Local => true,
+                    Gemini => gemini_found,
+                    _ => connector_path(&app, c).is_some(),
+                },
                 approved: c == Local || guard::approved(&config, c.id()),
             })
             .collect())
@@ -2830,8 +2841,9 @@ async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
     .await
 }
 
-/// Revokes the writer's approval of Claude Code or Codex (docs/adr/0089); the
-/// next request asks again in the native dialog. Nothing is written on an error.
+/// Revokes the writer's approval of Claude Code, Codex, or Gemini (docs/adr/0089,
+/// docs/adr/0310); the next request asks again in the native dialog. Nothing is
+/// written on an error.
 #[tauri::command]
 fn assistant_revoke(app: AppHandle, connector: String) -> R<()> {
     let next = guard::revoked(&kept_config(&app), &connector)?;
@@ -2886,10 +2898,30 @@ async fn assistant_ask(
     } = request;
     window_guard::ask(reference.is_some(), &webview)?;
     blocking(move || {
-        let bin = connector_path(&app, connector);
-        if connector != connectors::Connector::Local && bin.is_none() {
-            return Err(connectors::not_found(connector));
-        }
+        let gemini_cfg = (connector == connectors::Connector::Gemini)
+            .then(|| connectors::gemini_config_from_value(&kept_config(&app)));
+        let gemini_key = (gemini_cfg.as_ref().map(|c| c.mode) == Some(connectors::GeminiMode::Api))
+            .then(|| std::env::var("GEMINI_API_KEY").ok())
+            .flatten();
+        let bin = match (connector, gemini_cfg.as_ref().map(|c| c.mode)) {
+            (connectors::Connector::Local, _) => None,
+            (connectors::Connector::Gemini, Some(connectors::GeminiMode::Api)) => {
+                if !gemini_key
+                    .as_deref()
+                    .is_some_and(connectors::valid_gemini_api_key)
+                {
+                    return Err(connectors::not_found(connector));
+                }
+                None
+            }
+            _ => {
+                let path = connector_path(&app, connector);
+                if path.is_none() {
+                    return Err(connectors::not_found(connector));
+                }
+                path
+            }
+        };
         let approved = connector_approved(&app, connector)?;
         let sections = material.unwrap_or_default();
         let manuscript = manuscript.unwrap_or(false);
@@ -2902,18 +2934,12 @@ async fn assistant_ask(
         let mut reference_notes = Vec::new();
         let mut manual_full = None;
         let mut manual_note = None;
-        let answered = connectors::ask_with_material(
-            connector,
-            approved,
-            bin.as_deref(),
-            &std::env::temp_dir(),
-            timeout,
-            llama::SizedRequest {
-                messages: &messages,
-                sections: &sections,
-                manuscript,
-            },
-            |_| {
+        let request = llama::SizedRequest {
+            messages: &messages,
+            sections: &sections,
+            manuscript,
+        };
+        let local_fallback = |_: &[llama::Message]| {
                 let (model, path, server) = local_paths(&app)?;
                 let file = source_file.as_deref().unwrap_or_default();
                 let manual = if golem_assistant_file(file) {
@@ -2984,8 +3010,33 @@ async fn assistant_ask(
                 }
                 manual_full = manual.map(|_| answer.manual_full);
                 Ok((answer.answer, model.name))
-            },
-        )?;
+        };
+        let answered = if let Some(ref cfg) = gemini_cfg {
+            connectors::ask_gemini_with_material(
+                approved,
+                bin.as_deref(),
+                &std::env::temp_dir(),
+                timeout,
+                request,
+                connectors::GeminiOptions {
+                    config: cfg,
+                    api_key: gemini_key.as_deref(),
+                    curl: Path::new(connectors::CURL_PATH),
+                    cancel: None,
+                },
+                local_fallback,
+            )?
+        } else {
+            connectors::ask_with_material(
+                connector,
+                approved,
+                bin.as_deref(),
+                &std::env::temp_dir(),
+                timeout,
+                request,
+                local_fallback,
+            )?
+        };
         Ok(AssistantResponse {
             answered,
             references,
@@ -3026,6 +3077,20 @@ mod tests {
         assert!(!allowed(Connector::Local, "another-model"));
         assert!(!allowed(Connector::Codex, "qwen3.5-4b"));
         assert!(!allowed(Connector::Claude, "qwen3.5-4b"));
+    }
+
+    #[test]
+    fn adr0310_i9_gemini_never_allows_project_reference() {
+        use crate::connectors::Connector;
+
+        assert!(!super::allows_assistant_project_reference(
+            Connector::Gemini,
+            "qwen3.5-4b"
+        ));
+        assert!(!super::allows_assistant_project_reference(
+            Connector::Gemini,
+            "gemini-2.5-flash"
+        ));
     }
 
     #[test]

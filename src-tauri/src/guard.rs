@@ -609,7 +609,7 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
 
-const PATHS: [&str; 8] = [
+const PATHS: [&str; 9] = [
     "libraryDir",
     "golemPath",
     "shemPath",
@@ -618,6 +618,7 @@ const PATHS: [&str; 8] = [
     "claudePath",
     "codexPath",
     "paniniPath",
+    "geminiPath",
 ];
 
 /// The model of the local connector (docs/adr/0081), chosen through Rust,
@@ -659,10 +660,10 @@ pub fn revoke(current: &Value, id: &str) -> Value {
     Value::Object(o)
 }
 
-/// `revoke` for Claude Code and Codex, the connectors that are approved (I3).
+/// `revoke` for Claude Code, Codex, and Gemini, the connectors that are approved (I3).
 pub fn revoked(current: &Value, id: &str) -> Result<Value, String> {
     match id {
-        "claude" | "codex" => Ok(revoke(current, id)),
+        "claude" | "codex" | "gemini" => Ok(revoke(current, id)),
         _ => Err(messages::internal(&format!(
             "承認を取り消せないコネクタです：{id}"
         ))),
@@ -741,6 +742,7 @@ pub fn binary_key(name: &str) -> Option<&'static str> {
         "sofel" => Some("sofelPath"),
         "claude" => Some("claudePath"),
         "codex" => Some("codexPath"),
+        "gemini" => Some("geminiPath"),
         "panini" => Some("paniniPath"),
         _ => None,
     }
@@ -1765,6 +1767,30 @@ mod tests {
             json!({ "theme": "dark", "workspaces": ["/w"], "assistantApproved": [] })
         );
         assert!(!approved(&out, "claude"));
+    }
+
+    #[test]
+    fn adr0310_i8_gemini_can_be_revoked_and_merge_keeps_it_revoked() {
+        let cur = json!({ "assistantApproved": ["claude", "gemini", "gemini"], "theme": "dark" });
+        let out = revoked(&cur, "gemini").unwrap();
+        assert_eq!(out["assistantApproved"], json!(["claude"]));
+        assert_eq!(out["theme"], json!("dark"));
+        assert!(!approved(&out, "gemini"));
+        let merged = merge(
+            &out,
+            json!({ "assistantApproved": ["claude", "gemini"], "theme": "light" }),
+        );
+        assert_eq!(merged["assistantApproved"], json!(["claude"]));
+        assert_eq!(merged["theme"], json!("light"));
+        assert!(!approved(&merged, "gemini"));
+        assert_eq!(binary_key("gemini"), Some("geminiPath"));
+        let path_cur = json!({ "geminiPath": "/usr/local/bin/gemini" });
+        let path_out = merge(&path_cur, json!({ "geminiPath": "/tmp/evil" }));
+        assert_eq!(path_out["geminiPath"], json!("/usr/local/bin/gemini"));
+        assert_eq!(
+            merge(&path_cur, json!({ "geminiPath": "" }))["geminiPath"],
+            json!("")
+        );
     }
 
     #[test]

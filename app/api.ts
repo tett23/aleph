@@ -104,8 +104,8 @@ export type ChatMessage = { role: "system" | "user" | "assistant"; content: stri
 /** The local model's answer: its JSON as written, the model's name, and the time it took. */
 export type LocalAnswer = { content: string; model: string; ms: number };
 export type LocalContextStatus = { active: number | null; limit: number | null; reason: string | null };
-/** The assistant's connectors (docs/adr/0081). */
-export type ConnectorId = "local" | "claude" | "codex";
+/** The assistant's connectors (docs/adr/0081, docs/adr/0310). */
+export type ConnectorId = "local" | "claude" | "codex" | "gemini";
 /** Whether a connector is found and approved; the local connector always is. */
 export type ConnectorInfo = { id: ConnectorId; name: string; found: boolean; approved: boolean };
 /** Why Claude Code or Codex failed and the local connector answered instead (I8). */

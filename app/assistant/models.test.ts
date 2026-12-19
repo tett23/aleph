@@ -209,3 +209,22 @@ test("ADR 0298 I7: progress bar ARIA attributes, cancel button, and retry button
   assert.match(errorBanner, /もう一度「再試行」を押してください/);
   assert.match(errorBanner, /data-retry-download="qwen3\.5-4b">再試行<\/span>/);
 });
+
+test("ADR 0310 A5: settings render Gemini connector row and revoke button when approved", () => {
+  const connectors: ConnectorInfo[] = [
+    { id: "local", name: "ローカル", found: true, approved: true },
+    { id: "gemini", name: "Gemini", found: true, approved: true },
+  ];
+  const approvedHtml = modelsHtml(list, "", connectors);
+  assert.match(approvedHtml, /Gemini/);
+  assert.match(approvedHtml, /承認しています/);
+  assert.match(approvedHtml, /data-revoke="gemini"/);
+
+  const revokedHtml = modelsHtml(list, "", [
+    { id: "local", name: "ローカル", found: true, approved: true },
+    { id: "gemini", name: "Gemini", found: true, approved: false },
+  ]);
+  assert.match(revokedHtml, /Gemini/);
+  assert.match(revokedHtml, /承認していません/);
+  assert.doesNotMatch(revokedHtml, /data-revoke="gemini"/);
+});
