@@ -7,6 +7,7 @@ import type { Ctx } from "./ctx.ts";
 import type { Diagnostic } from "./diag/parse.ts";
 import { esc } from "./esc.ts";
 import { h } from "./icons.ts";
+import { missingFontReruns } from "./libpanel.ts";
 import { withCause } from "./messages.ts";
 import {
   applyMigration,
@@ -22,6 +23,7 @@ import { choiceDialog } from "./ui/dom.ts";
 import { reloadTree } from "./ui/tree.ts";
 
 const results = new Map<string, Diagnostic[]>();
+const lastRules = new Map<string, string[]>();
 
 /** Diagnostics from the last `golem migrate` run or `--check` for a project. */
 export const migrateProblems = (project: string): Problem[] =>
@@ -108,6 +110,7 @@ const openMigrateDialog = (
       checking = true;
       statusEl.textContent = "対象を確認しています…";
       try {
+        lastRules.set(project, selected);
         const res = await checkMigration(
           (args) =>
             withBuildDir(project, () => golem(ctx, project, args)).catch((e) => ({
@@ -184,6 +187,7 @@ export const runMigrateCommand = async (ctx: Ctx, project?: string): Promise<voi
   const selected = await openMigrateDialog(ctx, targetProject, rules);
   if (!selected || selected.length === 0) return;
 
+  lastRules.set(targetProject, selected);
   await applyMigration(
     {
       docs: () => allDocs(ctx.store.get()),
@@ -212,6 +216,23 @@ export const runMigrateCommand = async (ctx: Ctx, project?: string): Promise<voi
 
 /** Registers the "旧記法を移行…" command in the command palette. */
 export const mountMigrate = (ctx: Ctx) => {
+  missingFontReruns.set("migrate", async (c, project) => {
+    const rules = lastRules.get(project);
+    if (!rules?.length) {
+      c.toast("再検査または移行の対象確認を行うと診断が更新されます");
+      return;
+    }
+    const res = await checkMigration(
+      (args) =>
+        withBuildDir(project, () => golem(c, project, args)).catch((e) => ({
+          code: -1,
+          stdout: "",
+          stderr: String(e),
+        })),
+      rules,
+    );
+    setProblems(c, project, res.kind === "error" ? res.diagnostics : []);
+  });
   addCommands(ctx.commands, {
     id: "project.migrate",
     label: "旧記法を移行…",

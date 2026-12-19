@@ -23,6 +23,8 @@ import { markdownHtml } from "./md.ts";
 import { explainer, keptOpen, problemKey, problemRows, toggleOpen, type ProblemRow } from "./problem-explain.ts";
 import { openProblem, problemClickDelay, problemLocation } from "./problem-navigation.ts";
 import { overflowSummary, problemActions, restLocation } from "./frame-overflow.ts";
+import { fontsFor } from "./libpanel.ts";
+import { dispatchMissingFontRowClick, missingFontButtonHtml } from "./missing-fonts.ts";
 import { setFrameFocus } from "./preview/frame-marks.ts";
 import { icon } from "./icons.ts";
 import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
@@ -111,13 +113,13 @@ const overflowHtml = (x: Problem) => {
   }`;
 };
 
-const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null) => {
+const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null, hasProject: boolean, libraryDir: string) => {
   const x = r.problem;
   const location = problemLocation(x);
   const open = location?.at ? "診断の位置へ移動" : "診断のファイルを開く";
   return `<div class="pr sev-${x.severity}" data-g="${g}" data-i="${i}" title="${problemSeverityLabel[x.severity]}">${toggleHtml(r)}${icon(SEV[x.severity], 13)}<span class="msg">${esc(x.message)}</span><small>${esc(
     [x.source, x.code].filter(Boolean).join(" "),
-  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${overflowHtml(x)}${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
+  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${overflowHtml(x)}${missingFontButtonHtml(hasProject, x, libraryDir)}${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
     r.explain ? `<div class="pexp" data-explain>${explanation ?? `<div class="pexp-loading">${LOADING}</div>`}</div>` : ""
   }`;
 };
@@ -251,7 +253,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
             ? history.map(noteRow).join("")
             : `<div class="empty">通知はありません</div>`
           : shownGroups.length
-            ? shownGroups.map((g, gi) => `<div class="pg"><div class="pf">${esc(g.label)}<small>${g.items.length}</small></div>${problemRows(g.items, opened).map((r, i) => rowHtml(r, gi, i, explanation(r))).join("")}</div>`).join("")
+            ? shownGroups.map((g, gi) => `<div class="pg"><div class="pf">${esc(g.label)}<small>${g.items.length}</small></div>${problemRows(g.items, opened).map((r, i) => rowHtml(r, gi, i, explanation(r), !!project, ctx.config.libraryDir)).join("")}</div>`).join("")
             : `<div class="empty">${emptyText(filter)}</div>`
       }</div>`;
     }
@@ -327,6 +329,19 @@ export const mountBottomPanel = (ctx: Ctx) => {
       if (problem && t.closest("[data-overflow-frames], [data-overflow-rest]")) {
         cancelSingleClick?.();
         return void (t.closest("[data-overflow-frames]") ? showFrames(ctx, problem) : openRest(ctx, problem));
+      }
+      // the missing-font copy button does its own work and never the row's (docs/adr/0315)
+      const copyFontsBtn = t.closest<HTMLButtonElement>("[data-copy-missing-fonts]");
+      if (problem && copyFontsBtn) {
+        dispatchMissingFontRowClick({
+          problem,
+          project,
+          libraryDir: ctx.config.libraryDir,
+          disabled: copyFontsBtn.disabled,
+          cancelSingleClick,
+          copy: (p, rerunSource) => fontsFor(ctx, p, false, true, { recheck: true, rerunSource }),
+        });
+        return;
       }
       const location = problem && problemLocation(problem);
       if (!location) return;

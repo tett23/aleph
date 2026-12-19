@@ -9,11 +9,13 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./api.ts";
 import { adopt } from "./config.ts";
 import type { Ctx } from "./ctx.ts";
+import { diagHooks } from "./diag/mount.ts";
 import { copyWithProgress, dropClientPoint, dropTarget, type Hit, type Progress } from "./dropin.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
 import { isKtavFontDrop } from "./library-ktav.ts";
-import { FIGURE_KINDS, copyFonts, figureInsert, fontsWanted, freeName, installItem, libSubdir, libraryFiles, stateOf, targetIn, type Fs, type LibFile, type LibState } from "./library.ts";
+import { FIGURE_KINDS, figureInsert, freeName, installItem, libSubdir, libraryFiles, stateOf, targetIn, type Fs, type LibFile, type LibState } from "./library.ts";
+import { copyMissingFonts, shouldShowRightSidebarCopyButton, type FontsForOpts } from "./missing-fonts.ts";
 import { basename, rel } from "./path.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
 import { confirmDialog } from "./ui/dom.ts";
@@ -94,29 +96,69 @@ const drawProjectContents = async (el: HTMLElement, ctx: Ctx) => {
 
 const drawProject = async (el: HTMLElement, ctx: Ctx) => {
   const project = shownDoc(ctx.store.get())?.project;
+  const showCopy = shouldShowRightSidebarCopyButton(fs, ctx.config.libraryDir, project);
   await drawProjectContents(el, ctx);
   const controls = document.createElement("div");
   controls.className = "sec";
   controls.append(manageButton(ctx, project ? "project:" + project : undefined));
+  if (project && (await showCopy)) {
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "btn";
+    copyButton.dataset.copyMissingFonts = "";
+    copyButton.textContent = "不足フォントをコピー";
+    copyButton.onclick = () => void fontsFor(ctx, project, false, true, { recheck: true });
+    controls.append(copyButton);
+  }
   el.prepend(controls);
 };
 
-const fontsFor = async (ctx: Ctx, project: string, quiet = false, reportMissing = false) => {
-  if (!ctx.config.libraryDir && !reportMissing) return;
+export type { FontsForOpts };
+
+export const missingFontReruns = new Map<
+  string,
+  (ctx: Ctx, project: string) => void | Promise<void>
+>();
+
+export const fontsFor = async (
+  ctx: Ctx,
+  project: string,
+  quiet = false,
+  reportMissing = false,
+  opts?: FontsForOpts,
+): Promise<void> => {
   const exclusive: Fs = { ...fs, copyFile: (from, to) => api.copyFile(from, to, project) };
-  const copied = ctx.config.libraryDir ? await copyFonts(exclusive, ctx.config.libraryDir, project).catch((error) => {
-    if (reportMissing) ctx.notify({ message: withCause("共有ライブラリのフォントをコピーできませんでした。プロジェクトのフォルダに書く権限があるかを確かめてから、もう一度操作してください", error), level: "warning" });
-    return [];
-  }) : [];
-  if (copied.length) ctx.toast(`共有ライブラリからフォントをコピーしました：${copied.map(basename).join("、")}`);
-  if (reportMissing) {
-    const style = await fs.readText(`${project}/style.toml`);
-    const wanted = fontsWanted(style);
-    const present = await Promise.all(wanted.map((font) => fs.exists(`${project}/${font}`)));
-    const missing = wanted.filter((_, i) => !present[i]);
-    if (missing.length)
-      ctx.notify({ message: `style.toml のフォントのうち、プロジェクトにも共有ライブラリにも無いものがあります：${missing.join("、")}。ライブラリでフォントを取り込むか、style.toml のフォントを変えてください`, level: "warning", sticky: true });
-  } else if (!copied.length && !quiet) ctx.toast("足りないフォントはありません");
+  await copyMissingFonts(
+    {
+      libraryDir: ctx.config.libraryDir,
+      fs: exclusive,
+      reloadTree: () => reloadTree(ctx),
+      refresh: (parts) => ctx.refresh(parts as Parameters<Ctx["refresh"]>[0]),
+      recheck: (projects) => diagHooks.recheck(projects),
+      reruns: new Map([...missingFontReruns].map(([source, run]) => [source, (p) => run(ctx, p)])),
+      toast: (msg) => ctx.toast(msg),
+      onCopyError: (error) =>
+        ctx.notify({
+          message: withCause(
+            "共有ライブラリのフォントをコピーできませんでした。プロジェクトのフォルダに書く権限があるかを確かめてから、もう一度操作してください",
+            error,
+          ),
+          level: "warning",
+        }),
+      onMissing: (missing, actions) =>
+        ctx.notify({
+          message: `style.toml のフォントのうち、プロジェクトにも共有ライブラリにも無いものがあります：${missing.join("、")}。ライブラリでフォントを取り込むか、style.toml のフォントを変えてください`,
+          level: "warning",
+          sticky: true,
+          actions,
+        }),
+      openLibrary: (scope, kind) => ctx.view.openLibrary?.(scope, kind),
+    },
+    project,
+    quiet,
+    reportMissing,
+    opts,
+  );
 };
 
 // ---- dropping files ----
@@ -286,7 +328,7 @@ export const mountLibrary = (ctx: Ctx) => {
     label: "共有ライブラリのフォントをコピー",
     icon: "type",
     when: (s) => !!focused(s)?.project && !!ctx.config.libraryDir,
-    run: (c) => fontsFor(c, focused(c.store.get())!.project!),
+    run: (c) => fontsFor(c, focused(c.store.get())!.project!, false, true, { recheck: true }),
   });
 
   ctx.settings.push({
@@ -318,7 +360,7 @@ export const mountLibrary = (ctx: Ctx) => {
         adopt(c.config, written);
       }
       await c.saveConfig();
-      c.refresh(["sidebar", "rightSidebar"]);
+      c.refresh(["sidebar", "rightSidebar", "bottomPanel"]);
       return true;
     },
   });

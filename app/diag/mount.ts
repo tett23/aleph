@@ -5,6 +5,7 @@ import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { icon } from "../icons.ts";
+import { missingFontReruns } from "../libpanel.ts";
 import { basename } from "../path.ts";
 import { allDocs, focused, shownDoc } from "../store.ts";
 import { golem } from "../tools.ts";
@@ -178,6 +179,9 @@ export const mountDiagnostics = (ctx: Ctx) => {
       await background(p);
     }
   };
+  missingFontReruns.set("check", async (c, project) => {
+    await runDiag(c, project, "check");
+  });
   ctx.store.subscribe((s, prev) => {
     for (const d of allDocs(s)) {
       if (!d.project) continue;
