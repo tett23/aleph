@@ -193,6 +193,7 @@ const COMMANDS: &[&str] = &[
     "emet_repl_reset",
     "emet_repl_eval",
     "emet_repl_close",
+    "emet_repl_lsp_start",
 ];
 
 fn main() {

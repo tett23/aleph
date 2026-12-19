@@ -191,6 +191,7 @@ permissions = [
   "allow-emet-repl-reset",
   "allow-emet-repl-eval",
   "allow-emet-repl-close",
+  "allow-emet-repl-lsp-start",
 ]
 
 [[set]]
