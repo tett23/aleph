@@ -94,6 +94,7 @@ fn cache_dir(app: &AppHandle) -> R<PathBuf> {
 #[derive(Default)]
 struct Kept {
     config: std::sync::Mutex<serde_json::Value>,
+    save_lock: std::sync::Mutex<()>,
     dropped: std::sync::Mutex<Vec<PathBuf>>,
     ktav_dropped: std::sync::Mutex<std::collections::HashMap<String, Vec<PathBuf>>>,
 }
@@ -258,10 +259,15 @@ fn config_load(app: AppHandle) -> R<String> {
 
 /// The webview's settings, without adding workspaces or changing paths (docs/adr/0050).
 #[tauri::command]
-fn config_save(app: AppHandle, json: String) -> R<()> {
-    let incoming: serde_json::Value =
-        serde_json::from_str(&json).map_err(app_config::from_screen)?;
-    write_config(&app, guard::merge(&kept_config(&app), incoming)).map(|_| ())
+async fn config_save(app: AppHandle, json: String) -> R<()> {
+    blocking(move || {
+        let kept = app.state::<Kept>();
+        let _guard = kept.save_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let incoming: serde_json::Value =
+            serde_json::from_str(&json).map_err(app_config::from_screen)?;
+        write_config(&app, guard::merge(&kept_config(&app), incoming)).map(|_| ())
+    })
+    .await
 }
 
 /// Work that waits (a program, a walk of a tree) run on a thread of its own: not the main thread, which the
