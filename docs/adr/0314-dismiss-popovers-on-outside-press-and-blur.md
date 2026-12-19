@@ -1,6 +1,6 @@
 # ADR 0314: 非モーダルのポップオーバーを外側押下、フォーカス喪失、Esc で共通に閉じる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
