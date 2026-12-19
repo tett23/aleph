@@ -1,6 +1,6 @@
 # ADR 0289: `golem migrate` で旧記法の原稿を移行する
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
