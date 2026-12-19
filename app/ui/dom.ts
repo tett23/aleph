@@ -2,7 +2,10 @@
 import { esc } from "../esc.ts";
 import { h } from "../icons.ts";
 import { choiceDialogHtml, closeOnEscape } from "./choice-dialog.ts";
+import { dismissOnOutside, type DismissOnOutsideOptions, type DismissReason } from "./dismiss.ts";
 import { openDrillMenu, type DrillMenuOptions } from "./drill-menu.ts";
+
+export { dismissOnOutside, type DismissOnOutsideOptions, type DismissReason };
 import type { DrillItem } from "./drill-menu-model.ts";
 import { menuBounds, menuPosition } from "./menu-position.ts";
 import { notify } from "./notices.ts";
@@ -61,6 +64,7 @@ export const onPress = (el: HTMLElement, f: (e: MouseEvent) => void) =>
   });
 
 let closeMenu: (() => void) | undefined;
+let activeDropdownAnchor: HTMLElement | undefined;
 
 export const dismissMenu = () => {
   closeMenu?.();
@@ -77,7 +81,9 @@ export const drillMenu = (anchor: HTMLElement, items: DrillItem[], point: { x: n
 };
 
 export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: number; y: number } | true) => {
+  const toggleClose = !context && activeDropdownAnchor === anchor;
   dismissMenu();
+  if (toggleClose) return () => {};
   const m = h(`<div class="menu"${context ? ' role="menu"' : ""}></div>`);
   if (context) m.style.width = "260px";
   const previousFocus = document.activeElement;
@@ -95,19 +101,17 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
     m.style.left = `${left}px`;
     m.style.top = `${top}px`;
   };
-  const onOutsidePress = (e: MouseEvent) => {
-    const target = e.target as Node;
-    if (m.contains(target) || (context ? e.button !== 0 : anchor.contains(target))) return;
-    close();
-  };
+  let stopDismiss: () => void = () => {};
   const close = () => {
+    stopDismiss();
     m.remove();
-    if (context) document.removeEventListener("pointerdown", onOutsidePress, { capture: true });
-    document.removeEventListener("mouseup", onOutsidePress, { capture: true });
     window.removeEventListener("resize", place);
     viewport?.removeEventListener("resize", place);
     viewport?.removeEventListener("scroll", place);
-    closeMenu = undefined;
+    if (closeMenu === close) {
+      closeMenu = undefined;
+      activeDropdownAnchor = undefined;
+    }
   };
 
   const appendItem = (it: MenuItem) => {
@@ -135,14 +139,9 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
   document.body.append(m);
   place();
   closeMenu = close;
+  activeDropdownAnchor = context ? undefined : anchor;
   if (context) {
     m.addEventListener("keydown", event => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-        if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });
-      }
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         event.stopPropagation();
@@ -153,8 +152,19 @@ export const menu = (anchor: HTMLElement, items: MenuItem[], context?: { x: numb
     });
     focusable[0]?.focus({ preventScroll: true });
   }
-  if (context) document.addEventListener("pointerdown", onOutsidePress, { capture: true });
-  document.addEventListener("mouseup", onOutsidePress, { capture: true });
+  stopDismiss = dismissOnOutside({
+    inside: m,
+    anchor: context ? null : anchor,
+    onDismiss: () => close(),
+    onEscape: () => {
+      close();
+      if (context && typeof HTMLElement !== "undefined" && previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true });
+      } else if (!context && anchor.isConnected) {
+        anchor.focus?.({ preventScroll: true });
+      }
+    },
+  });
   window.addEventListener("resize", place);
   viewport?.addEventListener("resize", place);
   viewport?.addEventListener("scroll", place);

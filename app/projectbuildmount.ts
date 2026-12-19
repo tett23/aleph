@@ -31,6 +31,7 @@ import { focused, shownDoc } from "./store.ts";
 import { golem } from "./tools.ts";
 import { uiState } from "./uistate.ts";
 import { choiceDialog } from "./ui/dom.ts";
+import { dismissOnOutside } from "./ui/dismiss.ts";
 import { notifications } from "./ui/notices.ts";
 import { reloadTree } from "./ui/tree.ts";
 
@@ -206,7 +207,10 @@ export const mountProjectBuild = (ctx: Ctx) => {
 
   // the popup under the toolbar's button
   let popup: HTMLElement | null = null;
+  let stopPopupDismiss: (() => void) | null = null;
   const closePopup = () => {
+    stopPopupDismiss?.();
+    stopPopupDismiss = null;
     popup?.remove();
     popup = null;
   };
@@ -216,6 +220,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
     if (!project) return ctx.toast("Golem のプロジェクトのシートを開いてから実行してください");
     closePopup();
     const named = await namedPdfOutputs(project);
+    closePopup();
     const targets = buildTargets(named);
     const currentOptions = () => readBuildOptions(uiState().get<unknown>(KEY, {}), named);
     const draw = (o: BuildOptions) => {
@@ -259,18 +264,16 @@ export const mountProjectBuild = (ctx: Ctx) => {
         void run(project);
       }
     });
-    popup.addEventListener("keydown", (e) => e.key === "Escape" && closePopup());
     popup.focus();
     // a press anywhere but on the popup or its button closes it; judged by where it is, not by its target
-    const outside = (e: MouseEvent) => {
-      if (!popup) return document.removeEventListener("mouseup", outside, true);
+    stopPopupDismiss = dismissOnOutside({
+      inside: popup,
+      anchor,
+      isInside: (e) => within(e, popup) || within(e, anchor),
       // a mouseup at (-1, -1) arrives with a press on the popup's button: not a press outside
-      if (e.clientX < 0 || e.clientY < 0) return;
-      if (within(e, popup) || within(e, anchor)) return;
-      closePopup();
-      document.removeEventListener("mouseup", outside, true);
-    };
-    setTimeout(() => document.addEventListener("mouseup", outside, true), 0);
+      ignorePress: (e) => e.clientX < 0 || e.clientY < 0,
+      onDismiss: closePopup,
+    });
   };
 
   // the toolbar's button (drawn by the shell when the sheet is in a project)

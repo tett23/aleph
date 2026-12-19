@@ -7,6 +7,7 @@ import { createExternalConfirm, dictionaryEntries, languageName, runProvider, ty
 import { esc } from "./esc.ts";
 import { h } from "./icons.ts";
 import { confirmDialog, toast, type MenuItem } from "./ui/dom.ts";
+import { dismissOnOutside } from "./ui/dismiss.ts";
 import { drillGroup, type DrillGroup } from "./ui/drill-menu-model.ts";
 
 /** Whether this window offers the dictionaries (the main window, whose capability allows them). */
@@ -21,7 +22,10 @@ const refreshStatus = () => invoke<Status>("dictionary_external_status")
 /** Where a lookup shows: the selection's start, in CSS pixels of the window. */
 export type DictionaryTarget = Target & { at: { x: number; y: number }; restore: () => void };
 
+let activePanelClose: (() => void) | undefined;
+
 const openPanel = (panel: Panel, target: DictionaryTarget, pick: (language: string) => void) => {
+  activePanelClose?.();
   const rows = panel.rows.map(r => `<li class="dictionary-sense"><div><span class="dictionary-lemma">${esc(r.lemma)}</span> <span class="dictionary-part">${esc(r.part)}</span></div>
     <div class="dictionary-gloss">${esc(r.gloss)}</div>${r.synonyms ? `<div class="dictionary-synonyms">類語: ${esc(r.synonyms)}</div>` : ""}</li>`).join("");
   const languages = (panel.languages ?? []).map(l => `<span class="btn" data-language="${esc(l)}">${esc(languageName(l))}</span>`).join("");
@@ -32,22 +36,24 @@ const openPanel = (panel: Panel, target: DictionaryTarget, pick: (language: stri
     ${languages ? `<div class="mbuttons">${languages}</div>` : ""}
     ${panel.source ? `<div class="dictionary-source">${esc(panel.source)}</div>` : ""}
     <div class="mbuttons"><span class="btn" data-x>閉じる</span></div></div>`);
+  let closed = false;
+  let stopDismiss: () => void = () => {};
   const close = () => {
+    if (closed) return;
+    closed = true;
+    stopDismiss();
     box.remove();
-    document.removeEventListener("keydown", onKey, true);
-    document.removeEventListener("mousedown", onOutside, true);
+    if (activePanelClose === close) activePanelClose = undefined;
     target.restore();
   };
-  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
-  const onOutside = (e: MouseEvent) => { if (!box.contains(e.target as Node)) close(); };
+  activePanelClose = close;
   box.addEventListener("click", e => {
     const t = e.target as HTMLElement;
     if (t.closest("[data-x]")) return close();
     const language = t.closest<HTMLElement>("[data-language]")?.dataset.language;
     if (language) { close(); pick(language); }
   });
-  document.addEventListener("keydown", onKey, true);
-  document.addEventListener("mousedown", onOutside, true);
+  stopDismiss = dismissOnOutside({ inside: box, onDismiss: close, onEscape: close });
   document.body.append(box);
   const width = box.offsetWidth, height = box.offsetHeight;
   box.style.left = `${Math.max(8, Math.min(target.at.x, innerWidth - width - 8))}px`;

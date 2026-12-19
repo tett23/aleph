@@ -1,4 +1,5 @@
 import { esc } from "../esc.ts";
+import { dismissOnOutside } from "./dismiss.ts";
 import { menuBounds, menuPosition } from "./menu-position.ts";
 
 export type SelectOption = {
@@ -155,12 +156,12 @@ const openSelectPopup = (trigger: HTMLButtonElement) => {
     listbox.style.top = `${pos.top}px`;
   };
 
+  let stopDismiss: () => void = () => {};
   const close = (restoreFocus = false) => {
     if (!listbox.isConnected) return;
+    stopDismiss();
     listbox.remove();
     trigger.setAttribute("aria-expanded", "false");
-    document.removeEventListener("pointerdown", onOutsidePress, true);
-    document.removeEventListener("mouseup", onOutsidePress, true);
     window.removeEventListener("resize", place);
     viewport?.removeEventListener("resize", place);
     viewport?.removeEventListener("scroll", place);
@@ -182,12 +183,6 @@ const openSelectPopup = (trigger: HTMLButtonElement) => {
     }
   };
 
-  const onOutsidePress = (e: Event) => {
-    const target = e.target as Node | null;
-    if (target && (listbox.contains(target) || trigger.contains(target))) return;
-    close(false);
-  };
-
   for (const item of optionEls) {
     item.addEventListener("mouseup", (e) => {
       if ((e as MouseEvent).button !== 0) return;
@@ -202,12 +197,6 @@ const openSelectPopup = (trigger: HTMLButtonElement) => {
   }
 
   listbox.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      close(true);
-      return;
-    }
     if (e.key === "Tab") {
       close(false);
       return;
@@ -249,8 +238,12 @@ const openSelectPopup = (trigger: HTMLButtonElement) => {
   place();
   activeClose = closePopup;
 
-  document.addEventListener("pointerdown", onOutsidePress, true);
-  document.addEventListener("mouseup", onOutsidePress, true);
+  stopDismiss = dismissOnOutside({
+    inside: listbox,
+    anchor: trigger,
+    onDismiss: () => close(false),
+    onEscape: () => close(true),
+  });
   window.addEventListener("resize", place);
   viewport?.addEventListener("resize", place);
   viewport?.addEventListener("scroll", place);

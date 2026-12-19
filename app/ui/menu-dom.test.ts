@@ -52,6 +52,16 @@ const press = (type: "pointerdown" | "mouseup", target: object, button = 0) => {
   });
   return event;
 };
+const escapeKey = (init: Record<string, unknown> = {}) => {
+  const event = new Event("keydown", { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    key: { value: "Escape" },
+    isComposing: { value: false },
+    keyCode: { value: 27 },
+    ...Object.fromEntries(Object.entries(init).map(([k, v]) => [k, { value: v }])),
+  });
+  return event;
+};
 
 test("ADR 0095 I1, I2, I3, ADR 0143 I1, I2: the menu fits and releases its outside press listeners", async () => {
   const mouseup = new EventTarget();
@@ -111,17 +121,46 @@ test("ADR 0095 I1, I2, I3, ADR 0143 I1, I2: the menu fits and releases its outsi
     assert.deepEqual(runs, []);
 
     // Opening another menu, choosing and pressing outside all release their listeners.
-    menu(anchor, items);
+    const otherAnchor = {
+      getBoundingClientRect: () => ({ left: 20, top: 20, bottom: 35 }),
+      contains: () => false,
+    };
+    // Re-calling menu() with the same anchor toggles it closed and returns a no-op append (I7).
+    const noopAppend = menu(anchor, items);
+    assert.equal(menus.length, 0, "re-pressing the same dropdown anchor toggles it closed");
+    noopAppend([{ label: "ignored", run() {} }]);
+    assert.equal(menus.length, 0, "toggle-closed append does nothing");
+
+    menu(otherAnchor, items);
     const replacement = menus[0];
     replacement.children[2].onmouseup({ button: 0 });
     assert.deepEqual(runs, ["last"]);
+
+    // Dropdowns dismiss on primary pointerdown alone, primary mouseup alone, blur, and non-composing Escape.
     menu(anchor, items);
+    mouseup.dispatchEvent(press("pointerdown", {}, 2));
+    assert.equal(menus.length, 1, "secondary pointerdown does not dismiss a dropdown");
     mouseup.dispatchEvent(press("pointerdown", {}, 0));
-    assert.equal(menus.length, 1, "dropdowns still dismiss on mouseup");
-    mouseup.dispatchEvent(new Event("mouseup"));
-    assert.equal(menus.length, 0);
-    mouseup.dispatchEvent(new Event("mouseup"));
+    assert.equal(menus.length, 0, "pointerdown alone dismisses a dropdown");
     assert.equal(outsideChecks, 1);
+    mouseup.dispatchEvent(press("mouseup", {}, 0));
+    assert.equal(outsideChecks, 1, "closed dropdown releases its outside listeners");
+
+    menu(anchor, items);
+    mouseup.dispatchEvent(press("mouseup", {}, 0));
+    assert.equal(menus.length, 0, "mouseup alone still dismisses a dropdown");
+    assert.equal(outsideChecks, 2);
+
+    menu(anchor, items);
+    win.dispatchEvent(new Event("blur"));
+    assert.equal(menus.length, 0, "window blur dismisses a dropdown");
+
+    menu(anchor, items);
+    win.dispatchEvent(escapeKey({ isComposing: true }));
+    assert.equal(menus.length, 1, "composing Escape does not dismiss a dropdown");
+    win.dispatchEvent(escapeKey());
+    assert.equal(menus.length, 0, "non-composing Escape dismisses a dropdown");
+
     resize.dispatchEvent(new Event("resize"));
     viewportEvents.dispatchEvent(new Event("scroll"));
 

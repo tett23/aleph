@@ -1,4 +1,5 @@
 import { showContextMenu } from "../ui/context-menu.ts";
+import { dismissOnOutside } from "../ui/dismiss.ts";
 import { snapshotCharacterSpans, type GutterSnapshot } from "../difftab/snapshot.ts";
 import { hoverBounds, hoverPosition } from "./diff-hover-placement.ts";
 import type { EditorHover } from "../editor/canvas-trial/hover.ts";
@@ -105,6 +106,7 @@ const createDiffHover = (
   let point: Point = { x: -1, y: -1 };
   let anchor: Rect | null = null;
   let popup: ReturnType<typeof build> | null = null;
+  let stopDismiss: (() => void) | null = null;
   let layout = "";
   // a hover opened from the keyboard (docs/adr/0197): it takes the focus once shown, and Escape gives it back
   let back: (() => void) | null = null;
@@ -113,6 +115,8 @@ const createDiffHover = (
   const close = () => {
     clearTimeout(timer);
     cancelAnimationFrame(frame);
+    stopDismiss?.();
+    stopDismiss = null;
     popup?.hover.remove();
     popup = null;
     timer = frame = 0;
@@ -174,7 +178,18 @@ const createDiffHover = (
       if (e.target === popup?.details) e.preventDefault();
     });
     popup.details.onclick = () => { close(); open(snapshot); };
-    document.body.append(popup.hover);
+    stopDismiss?.();
+    const currentPopup = popup;
+    stopDismiss = dismissOnOutside({
+      inside: currentPopup.hover,
+      onDismiss: close,
+      onEscape: () => {
+        const restore = back;
+        close();
+        restore?.();
+      },
+    });
+    document.body.append(currentPopup.hover);
     place();
   };
   // `next` is the 0-based line of the mark under the pointer, or -1.
@@ -237,17 +252,6 @@ const createDiffHover = (
     if (!r || r.left !== anchor.left || r.top !== anchor.top) close();
   };
   document.addEventListener("mouseleave", close, { signal });
-  window.addEventListener("blur", close, { signal });
-  // The window's IME gate handles cancellation before it reaches this listener.
-  document.addEventListener("keydown", (e) => {
-    if (line !== -1 && e.key === "Escape" && !e.isComposing && e.keyCode !== 229) {
-      const restore = back;
-      close();
-      restore?.();
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
-  }, { signal, capture: true });
   return { move, menu, press, showFocused, openAt, moved, close, signal, destroy: () => { close(); lifecycle.abort(); } };
 };
 

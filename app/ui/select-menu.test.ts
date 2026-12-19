@@ -212,6 +212,10 @@ const createFakeDom = () => {
       const list = winListeners.get(type) ?? [];
       winListeners.set(type, list.filter((x) => x !== fn));
     },
+    dispatchEvent(event: any) {
+      for (const fn of [...(winListeners.get(event.type) ?? [])]) fn(event);
+      return !event.defaultPrevented;
+    },
   };
 
   return { doc, win, bodyChildren, makeEl };
@@ -227,6 +231,9 @@ const ev = (type: string, props: Record<string, any> = {}) => ({
     this.defaultPrevented = true;
   },
   stopPropagation() {
+    this.cancelBubble = true;
+  },
+  stopImmediatePropagation() {
     this.cancelBubble = true;
   },
   ...props,
@@ -291,7 +298,7 @@ test("ADR 0291 I1, I2, I3: custom select menu supports click, keyboard navigatio
     trigger.dispatchEvent(ev("click"));
     const reopened = bodyChildren.find((c) => c.getAttribute("role") === "listbox");
     assert.ok(reopened);
-    reopened.dispatchEvent(ev("keydown", { key: "Escape" }));
+    win.dispatchEvent(ev("keydown", { key: "Escape", isComposing: false, keyCode: 27 }));
     assert.equal(trigger.value, "cmyk");
     assert.deepEqual(changes, ["cmyk"]);
     assert.equal(trigger.getAttribute("aria-expanded"), "false");
@@ -313,6 +320,63 @@ test("ADR 0291 I1, I2, I3: custom select menu supports click, keyboard navigatio
     assert.match(markup, /<button[^>]*type="button"[^>]*aria-haspopup="listbox"[^>]*aria-expanded="false"/);
     assert.match(markup, /<input type="hidden" name="workspace" value="\/ws\/a">/);
     assert.doesNotMatch(markup, /<select/);
+  } finally {
+    Object.assign(globalThis, prev);
+    await server.close();
+  }
+});
+
+test("ADR 0314 I1, I2, I3, I4, I5, I7: select menu dismisses on pointerdown, mouseup, blur, Escape and toggles on anchor", async () => {
+  const { doc, win, bodyChildren, makeEl } = createFakeDom();
+  const prev = { document: globalThis.document, window: globalThis.window, innerWidth: globalThis.innerWidth, HTMLElement: globalThis.HTMLElement };
+  Object.assign(globalThis, { document: doc, window: win, innerWidth: 320, HTMLElement: Object });
+
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
+  try {
+    const mod = await server.ssrLoadModule("/app/ui/select-menu.ts");
+    const trigger = mod.createSelectMenu({
+      ariaLabel: "形式",
+      options: [{ value: "a", label: "A" }, { value: "b", label: "B" }],
+      value: "a",
+    });
+    doc.body.append(trigger);
+    const outside = makeEl("div");
+    const isOpen = () => bodyChildren.some((c) => c.getAttribute("role") === "listbox");
+
+    // Primary pointerdown outside closes; secondary pointerdown does not.
+    trigger.dispatchEvent(ev("click"));
+    assert.equal(isOpen(), true);
+    doc.dispatchEvent(ev("pointerdown", { target: outside, button: 2 }));
+    assert.equal(isOpen(), true);
+    doc.dispatchEvent(ev("pointerdown", { target: trigger, button: 0 }));
+    assert.equal(isOpen(), true);
+    doc.dispatchEvent(ev("pointerdown", { target: outside, button: 0 }));
+    assert.equal(isOpen(), false);
+
+    // Primary mouseup outside closes.
+    trigger.dispatchEvent(ev("click"));
+    assert.equal(isOpen(), true);
+    doc.dispatchEvent(ev("mouseup", { target: outside, button: 0 }));
+    assert.equal(isOpen(), false);
+
+    // window blur closes.
+    trigger.dispatchEvent(ev("click"));
+    assert.equal(isOpen(), true);
+    win.dispatchEvent(ev("blur"));
+    assert.equal(isOpen(), false);
+
+    // Composing Escape does not close; non-composing Escape closes.
+    trigger.dispatchEvent(ev("click"));
+    win.dispatchEvent(ev("keydown", { key: "Escape", isComposing: true, keyCode: 27, stopImmediatePropagation() {} }));
+    assert.equal(isOpen(), true);
+    win.dispatchEvent(ev("keydown", { key: "Escape", isComposing: false, keyCode: 27, stopImmediatePropagation() {} }));
+    assert.equal(isOpen(), false);
+
+    // Anchor re-click toggles closed.
+    trigger.dispatchEvent(ev("click"));
+    assert.equal(isOpen(), true);
+    trigger.dispatchEvent(ev("click"));
+    assert.equal(isOpen(), false);
   } finally {
     Object.assign(globalThis, prev);
     await server.close();
