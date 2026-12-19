@@ -99,6 +99,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0311](adr/0311-add-grok-connector.md) | アシスタントのコネクタに Grok（API 専用モード）を追加する（実装済み、手動受けいれ条件 A2–A5 待ち） |
 | [ADR 0312](adr/0312-qwen4-multishard-models-and-llama-b13507.md) | Qwen4 の分割 GGUF モデルに対応し、`llama.cpp` を `b13507` に上げ、環境に応じた 3 段階の推奨モデル選択と表示を導入する（実装済み、手動受けいれ条件 A1–A5 待ち） |
 | [ADR 0313](adr/0313-default-claude-and-codex-to-api-mode.md) | Claude Code と Codex のコネクタを API モード既定に変更し、CLI モードを明示選択制にする（実装済み、手動受けいれ条件 A2–A5 および実キー確認待ち） |
+| [ADR 0316](adr/0316-add-lsp-and-completion-to-emet-repl.md) | 下部パネルの Emet REPL に専用 `golem lsp` による補完、ホバー、インライン診断受け口、およびキーワードフォールバックを追加する（実装済み、実機確認 A1–A4 待ち） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -536,6 +537,7 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 - **継続入力と複数行編集**：入力が未完のときは継続プロンプト（`....>`）を出し、前の行も編集できる状態で次の行を受け付ける。日本語の変換候補を確定する Enter では評価や継続判定を行わない。入力中の `Ctrl+C` で入力全体を取り消し、確定済みの履歴と定義を保ったまま新しいプロンプトに戻る。
 - **履歴とセッション**：上下キーは複数行入力内のカーソル移動を優先し、先頭行で上・末尾行で下を押すと入力履歴をたどり、複数行の履歴も改行を保ったまま呼び戻す。確定した空でない入力（値評価および診断エラーになった入力を含む）はアプリデータディレクトリの `emet-repl-history.jsonl` に最大 20,000 件まで永続保存し、上限を超えると古いものから破棄してアプリ再起動後も引き継ぐ（[ADR 0308](adr/0308-persist-emet-repl-history.md)）。空白だけの入力と `Ctrl+C` 取り消しは履歴や評価状態を変えず、「リセット」では今回の実行ログと評価状態だけを初期化して永続化した入力履歴は保つ。同じウィンドウで確定した定義はエラーの後も、またタブの切り替えや下部パネルの開閉後も保持し、ウィンドウを閉じると終了する。
 - **評価器と版の表示**：Rust 側で `golem repl emet` をシェルを介さず呼び出して順に処理し、開始時と「リセット」時に Golem と GolemPrelude の版を表示する。評価器を起動できないときや読み込みに失敗したときは、原因と「再試行」ボタンを示して入力を止める。
+- **LSP 連携と補完**：プロジェクト用 `golem lsp` とは分離し、アプリキャッシュ配下の `emet-repl-lsp/` をルートとして `emet_repl_lsp_start` から `temporary = true` の専用 `golem lsp` を起動する（[ADR 0316](adr/0316-add-lsp-and-completion-to-emet-repl.md)）。`.emet` や `manifest.toml` をディスクに書き出さず、`file://<repl_dir>/session-<id>.emet` の VFS 上で受け入れ済み宣言（Rust 側 `EvalOutcome.declarations` が正本）と現在の入力を同期する。裸の式は先頭行を `__aleph_repl_input__ = ` で包んで UTF-16 位置を双方向に変換し、補完候補から `__aleph_repl_input__` を除外する。`didChange` と自動補完（識別子文字、`.`、`::` の 2 文字目の `:`）は 120 ms でデバウンスし、`Ctrl+Space` は即座に発火する。古い応答（`sessionEpoch`、`revision`、`selectionSeq`、`requestSeq` の不一致、または IME 変換中）は破棄する。補完ポップアップは `role="listbox"` / `role="option"`（`min-height: 24px`）で描画し、`dismissOnOutside`（[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）で閉じる。表示中は `ArrowUp` / `ArrowDown` / `Enter` / `Tab` をポップアップ操作に割り当てて履歴移動や送信を抑止し、`Shift+Enter` で閉じて改行する。ホバー（ポインタ停止または `Alt+H`）は [ADR 0301](adr/0301-scroll-and-wrap-editor-hover-content.md) の折り返し・スクロールで表示し、本文を HTML エスケープして描画する。`publishDiagnostics` はセッション URI と完全一致する通知だけを受け入れて範囲を逆変換・HTML エスケープし、`manifest.toml` などの診断を無視する。`golem lsp` が未導入・起動失敗・タイムアウト時は、入力・評価・履歴を止めずに `EMET_KEYWORDS` と受け入れ済み宣言の識別子による前方一致フォールバック補完へ切り替える。リセット時および終了時は `didClose` を送ってから専用サーバーを停止する。
 - **適用**：「適用」を押すと、今のテキストで案を確かめなおし、当てられれば、下の「アシスタントの書き換えを適用する前のコミット」のとおりに尋ねてから、エディタの一つの変更として当てる（⌘Z で一度に戻る）。当てた後にシートを保存し、ワークスペースが Git リポジトリなら、差分のタブを出す。「適用」を押すまで、ファイルもエディタも変えない。
 
 
