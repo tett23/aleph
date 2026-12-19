@@ -18,6 +18,8 @@ import {
   renderReplHighlightWithDiagnostics,
   REPL_INTERNAL_BINDING,
   REPL_INTERNAL_PREFIX,
+  REPL_INTERNAL_SIGNATURE,
+  REPL_LSP_SYNC_SETTLE,
   shouldAutoTriggerCompletion,
   shouldWrapExpression,
   virtualToInputPos,
@@ -89,7 +91,7 @@ const makeMockBridge = (overrides?: Partial<ReplLspBridge>) => {
 test("ADR 0316 I1: リセットとクローズで didClose を送り一時ファイルを書かない", async () => {
   const sched = makeManualScheduler();
   const mock = makeMockBridge();
-  const session = createReplLspSession(mock.bridge, { wait: sched.wait });
+  const session = createReplLspSession(mock.bridge, { wait: sched.wait, syncSettleMs: 0 });
 
   const started = await session.start("s1");
   assert.equal(started, true);
@@ -144,25 +146,27 @@ test("ADR 0316 I2: inputToVirtualPos と virtualToInputPos が宣言付きと接
   const decls = ["double :: Int -> Int\ndouble x = x * 2"];
   const input = "f x";
   const doc = buildReplVirtualDoc(decls, input);
-  assert.equal(doc.inputStartLine, 3);
+  assert.equal(doc.inputStartLine, 4);
   assert.equal(doc.firstLinePrefixLen, REPL_INTERNAL_PREFIX.length);
   assert.equal(doc.internalName, REPL_INTERNAL_BINDING);
+  assert.ok(doc.text.includes(`${REPL_INTERNAL_SIGNATURE}\n${REPL_INTERNAL_PREFIX}f x`));
 
   const vpos = inputToVirtualPos(doc, input, { line: 0, character: 2 });
-  assert.deepEqual(vpos, { line: 3, character: REPL_INTERNAL_PREFIX.length + 2 });
+  assert.deepEqual(vpos, { line: 4, character: REPL_INTERNAL_PREFIX.length + 2 });
   assert.deepEqual(virtualToInputPos(doc, input, vpos!), { line: 0, character: 2 });
 
-  // Prelude line and prefix column return null
+  // Prelude line, synthetic signature line, and prefix column return null
   assert.equal(virtualToInputPos(doc, input, { line: 0, character: 0 }), null);
   assert.equal(virtualToInputPos(doc, input, { line: 2, character: 0 }), null);
+  assert.equal(virtualToInputPos(doc, input, { line: 3, character: 0 }), null);
   assert.equal(
-    virtualToInputPos(doc, input, { line: 3, character: REPL_INTERNAL_PREFIX.length - 1 }),
+    virtualToInputPos(doc, input, { line: 4, character: REPL_INTERNAL_PREFIX.length - 1 }),
     null,
   );
   assert.equal(
     virtualToInputRange(doc, input, {
       start: { line: 1, character: 0 },
-      end: { line: 3, character: REPL_INTERNAL_PREFIX.length + 1 },
+      end: { line: 4, character: REPL_INTERNAL_PREFIX.length + 1 },
     }),
     null,
   );
@@ -209,6 +213,7 @@ test("ADR 0316 I3: revision、selectionSeq、sessionEpoch、requestSeq の不一
   const session = createReplLspSession(mock.bridge, {
     wait: sched.wait,
     isComposing: () => composing,
+    syncSettleMs: 0,
   });
   await session.start("s1");
 
@@ -270,7 +275,7 @@ test("ADR 0316 I4: 内部束縛名 __aleph_repl_input__ を補完候補から除
       { label: "map", source: "lsp" },
     ],
   });
-  const session = createReplLspSession(mock.bridge, { wait: sched.wait });
+  const session = createReplLspSession(mock.bridge, { wait: sched.wait, syncSettleMs: 0 });
   await session.start("s1");
   let got: ReplCompletionItem[] = [];
   session.requestCompletion([], "m", 1, true, (items) => {
@@ -548,7 +553,10 @@ test("ADR 0316 I9: LSP 利用不可時に EMET_KEYWORDS のフォールバック
       throw new Error("textDocument/completion: timeout");
     },
   });
-  const session2 = createReplLspSession(timeoutBridge.bridge, { wait: sched.wait });
+  const session2 = createReplLspSession(timeoutBridge.bridge, {
+    wait: sched.wait,
+    syncSettleMs: 0,
+  });
   await session2.start("s-timeout");
   let items2: ReplCompletionItem[] = [];
   session2.requestCompletion(decls, "im", 2, true, (res) => {
@@ -558,4 +566,66 @@ test("ADR 0316 I9: LSP 利用不可時に EMET_KEYWORDS のフォールバック
   await Promise.resolve();
   await Promise.resolve();
   assert.deepEqual(items2, [{ label: "import", source: "keyword" }]);
+});
+
+test("ADR 0316 I2, I3: ホバーは宣言更新後の仮想文書を同期し、didChange 後の settle 待機を挟んで呼ばれる", async () => {
+  const waits: number[] = [];
+  const tasks: { ms: number; run: () => void; cancelled: boolean }[] = [];
+  const wait = (ms: number, run: () => void) => {
+    waits.push(ms);
+    const task = { ms, run, cancelled: false };
+    tasks.push(task);
+    return () => {
+      task.cancelled = true;
+    };
+  };
+  const flushOne = () => {
+    const t = tasks.shift();
+    if (t && !t.cancelled) t.run();
+  };
+  let clock = 1000;
+  let hoverCalls = 0;
+  const mock = makeMockBridge({
+    hover: async () => {
+      hoverCalls += 1;
+      return "`f :: Nat -> Nat -> Nat`";
+    },
+  });
+  const session = createReplLspSession(mock.bridge, {
+    wait,
+    now: () => clock,
+  });
+  await session.start("s-hover");
+
+  let result: string | null = null;
+  session.requestHover(["f :: Nat -> Nat -> Nat\nf a b = a + b"], "f 1 2", 0, 0, (c) => {
+    result = c;
+  });
+  // First timer: request delay (0ms) -> calls flushSync() -> schedules settle wait
+  flushOne();
+  assert.equal(mock.syncs.length, 1);
+  assert.ok(mock.syncs[0].text.includes("f :: Nat -> Nat -> Nat"));
+  assert.ok(mock.syncs[0].text.includes(`${REPL_INTERNAL_SIGNATURE}\n${REPL_INTERNAL_PREFIX}f 1 2`));
+  assert.equal(hoverCalls, 0);
+  assert.equal(waits.at(-1), REPL_LSP_SYNC_SETTLE);
+
+  // Advance clock past settle delay and flush -> calls bridge.hover
+  clock += REPL_LSP_SYNC_SETTLE;
+  flushOne();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(hoverCalls, 1);
+  assert.equal(result, "`f :: Nat -> Nat -> Nat`");
+
+  // New declaration without calling sync() explicitly must still re-sync because text changed
+  session.requestHover(
+    ["f :: Nat -> Nat -> Nat\nf a b = a + b", "g :: Nat -> Nat\ng x = x"],
+    "f 1 2",
+    0,
+    0,
+    () => {},
+  );
+  flushOne();
+  assert.equal(mock.syncs.length, 2);
+  assert.ok(mock.syncs[1].text.includes("g :: Nat -> Nat"));
 });
