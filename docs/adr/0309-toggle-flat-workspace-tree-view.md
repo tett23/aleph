@@ -1,6 +1,6 @@
 # ADR 0309: ファイルツリーでプロジェクトの平滑化表示を切り替える
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
