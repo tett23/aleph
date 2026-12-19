@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countProblems, fromGolem, groupProblems, panelHeight, type Problem } from "./problems.ts";
+import { countProblems, fromGolem, GOLEM_PROBLEM_SOURCES, groupProblems, isMissingFontProblem, MISSING_FONT_CODES, panelHeight, type Problem } from "./problems.ts";
 import { noteRowHtml } from "./notice-html.ts";
 import type { Note } from "./notify.ts";
 
@@ -93,4 +93,18 @@ test("ADR 0303 I1, I2: noteRowHtml renders <button type=\"button\"> when actions
   const cleared = noteRowHtml({ ...base, actions: [] }, icon, "12:00:00");
   assert.doesNotMatch(cleared, /<button/);
   assert.doesNotMatch(cleared, /class="btns"/);
+});
+
+test("ADR 0315 I1: isMissingFontProblem matches G08002 and G03010 only for the six Golem sources", () => {
+  assert.deepEqual([...MISSING_FONT_CODES].sort(), ["G03010", "G08002"]);
+  assert.deepEqual([...GOLEM_PROBLEM_SOURCES].sort(), ["build", "check", "lint", "migrate", "preflight", "試し組み"]);
+  for (const code of ["G08002", "G03010"]) {
+    for (const source of GOLEM_PROBLEM_SOURCES) {
+      assert.equal(isMissingFontProblem({ ...p("/w/p/style.toml", 1, "missing", "error", source), code }), true, `${source}/${code}`);
+    }
+    assert.equal(isMissingFontProblem({ ...p("/w/p/style.toml", 1, "missing", "error", "emet"), code }), false, `emet/${code}`);
+    assert.equal(isMissingFontProblem({ ...p("/w/p/style.toml", 1, "missing", "error", ""), code }), false, `empty/${code}`);
+  }
+  assert.equal(isMissingFontProblem({ ...p("/w/p/style.toml", 1, "other", "error", "lint"), code: "G07139" }), false);
+  assert.equal(isMissingFontProblem({ ...p("/w/p/style.toml", 1, "other", "error", "build"), code: "" }), false);
 });

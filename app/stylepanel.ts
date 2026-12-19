@@ -11,6 +11,7 @@ import { withBuildDir } from "./buildlock.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { overflowSummary, withFirstAt } from "./frame-overflow.ts";
+import { missingFontReruns } from "./libpanel.ts";
 import { fromGolem, type Problem } from "./problems.ts";
 import { allDocs, focused } from "./store.ts";
 import { ask } from "./ui/dom.ts";
@@ -78,6 +79,7 @@ const draftFiles = (ctx: Ctx, project: string, style: string): Record<string, st
 };
 
 let timer: ReturnType<typeof setTimeout> | null = null;
+let lastHost: HTMLElement | null = null;
 
 /** A new revision of the draft, tried after a short pause; only its own answers are shown. */
 const retry = (ctx: Ctx, el: HTMLElement) => {
@@ -87,7 +89,7 @@ const retry = (ctx: Ctx, el: HTMLElement) => {
   timer = setTimeout(() => void trial(ctx, el, st.revision), 250);
 };
 
-const trial = async (ctx: Ctx, el: HTMLElement, revision: number) => {
+const trial = async (ctx: Ctx, el: HTMLElement | null, revision: number) => {
   const project = st.project;
   const text = draftText();
   if (!project || text === null) return;
@@ -105,7 +107,7 @@ const trial = async (ctx: Ctx, el: HTMLElement, revision: number) => {
   }));
   st.trialProblems = fromGolem(project, "試し組み", located);
   ctx.refresh(["bottomPanel"]);
-  draw(ctx, el);
+  if (el?.isConnected) draw(ctx, el);
 };
 
 const option = (value: string, label: string, selected: boolean): SelectOption => ({ value, label, selected });
@@ -279,6 +281,7 @@ const follow = (ctx: Ctx): boolean => {
 };
 
 const render = async (el: HTMLElement, ctx: Ctx) => {
+  lastHost = el;
   const project = focused(ctx.store.get())?.project ?? null;
   if (project !== st.project) Object.assign(st, { project, base: null, ops: [], result: null, trialProblems: [], caret: null });
   const base = project ? await bufferOf(ctx, project) : null;
@@ -354,6 +357,15 @@ const render = async (el: HTMLElement, ctx: Ctx) => {
 
 export const mountStylePanel = (ctx: Ctx) => {
   ctx.rightSidebar.style = { icon: "type", title: "スタイル", render };
+  missingFontReruns.set("試し組み", async (c, project) => {
+    if (st.project !== project || st.base === null) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    st.running = true;
+    await trial(c, lastHost, ++st.revision);
+  });
   // the caret moves without a redraw of the right sidebar: follow it while the panel is shown
   const onCaret = () => {
     const s = ctx.store.get();

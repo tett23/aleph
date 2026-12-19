@@ -9,6 +9,7 @@ import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { permissionForm, purposeLabel } from "./fontpermission.ts";
 import { h } from "./icons.ts";
+import { missingFontReruns } from "./libpanel.ts";
 import { basename } from "./path.ts";
 import { fromGolem, type Problem } from "./problems.ts";
 import type { Diagnostic } from "./diag/parse.ts";
@@ -278,6 +279,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
 
   // the toolbar's button (drawn by the shell when the sheet is in a project)
   ctx.statusActions.buildOptions = () => (popup ? closePopup() : void openPopup());
+  missingFontReruns.set("build", (_c, project) => run(project));
 
   ctx.status.push((s) => {
     const project = shownDoc(s)?.project;

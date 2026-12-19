@@ -22,6 +22,20 @@ export type Group = { file: string | null; label: string; items: Problem[] };
 
 export const NOWHERE = "（位置のない診断）";
 
+export const MISSING_FONT_CODES: ReadonlySet<string> = new Set(["G08002", "G03010"]);
+export const GOLEM_PROBLEM_SOURCES: ReadonlySet<string> = new Set([
+  "check",
+  "lint",
+  "preflight",
+  "build",
+  "migrate",
+  "試し組み",
+]);
+
+/** Whether a problem is Golem's missing-font diagnostic (docs/adr/0315 I1). */
+export const isMissingFontProblem = (p: Problem): boolean =>
+  MISSING_FONT_CODES.has(p.code) && GOLEM_PROBLEM_SOURCES.has(p.source);
+
 /** golem's results for a project: notices and infos are "info". */
 export const fromGolem = (project: string, source: string, items: Diagnostic[]): Problem[] =>
   items.map(d => {
