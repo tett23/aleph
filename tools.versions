@@ -14,12 +14,18 @@ sofel v1.0.0-rc6 sofel-{tag}-aarch64-apple-darwin.tar.gz a2c9eb7f6bc0f92ab75ea1f
 #
 # llama.cpp, checked against the SHA-256 here (it has no SHA256SUMS)
 # name  tag  archive  repository  sha256  files to copy
-llama.cpp b12466 llama-{tag}-bin-macos-arm64.tar.gz ggml-org/llama.cpp 1940fb9b81d85c3a0edba8ebca6b723c9ab85cf98ca7a2ee70077cc26df63441 llama-server libllama-server-impl.dylib libllama-common.1.dylib libmtmd.1.dylib libllama.1.dylib libggml.1.dylib libggml-base.1.dylib libggml-cpu.1.dylib libggml-blas.1.dylib libggml-metal.1.dylib libggml-rpc.1.dylib LICENSE
+llama.cpp b13507 llama-{tag}-bin-macos-arm64.tar.gz ggml-org/llama.cpp b3bd554e745f7549698cdb0bcc70e6bc337641cbf379d46c1f404ba181b70018 llama-server libllama-server-impl.dylib libllama-common.1.dylib libmtmd.1.dylib libllama.1.dylib libggml.1.dylib libggml-base.1.dylib libggml-cpu.1.dylib libggml-blas.1.dylib libggml-metal.1.dylib libggml-rpc.1.dylib LICENSE
 #
-# the default model of the assistant (docs/adr/0081, docs/adr/0086), from its
-# pinned revision on Hugging Face, checked against the SHA-256 here
+# the default and recommended models of the assistant (docs/adr/0081, docs/adr/0086,
+# docs/adr/0312), from their pinned revisions on Hugging Face, checked against the SHA-256 here
 # model  file  repository  revision  sha256
 model Qwen3.5-4B-Q4_K_M.gguf unsloth/Qwen3.5-4B-GGUF e87f176479d0855a907a41277aca2f8ee7a09523 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+model Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06 3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c
+model Qwen4-35B-A3B-Q4_K_M-00002-of-00003.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06 5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634
+model Qwen4-35B-A3B-Q4_K_M-00003-of-00003.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06 70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7
+model Qwen4-35B-A3B-Q2_K-00001-of-00003.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06 6461af7b5ba3b888925e85cfbd15834705e30e69234c528963170b1ee051efd1
+model Qwen4-35B-A3B-Q2_K-00002-of-00003.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06 71b83f6501e5356adffa7ae5c4dbb485018e2c47b9c1784b44d903cc31af174f
+model Qwen4-35B-A3B-Q2_K-00003-of-00003.gguf ggml-org/Qwen4-35B-A3B-GGUF 3491e7cd686ae33d406931faf76db98fc6cb9c06 92caba995e51efe9f9ccca4752f14d4cf753d893e7ed57d5d171483f66a86f8f
 #
 # Manual sources, pinned by the heading label (ADR 0121); aliases are for older readers.
 manual-manifest tett23/golem db8d46bc666bf34584fa6b30db54db274ed9632dfbf7a88d6ccabafa571523ce

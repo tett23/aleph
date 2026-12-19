@@ -13,28 +13,65 @@ import { item, toggle } from "../ui/item.ts";
 import { selectMenuHtml } from "../ui/select-menu.ts";
 import { EXPERIMENTAL_GROUP, EXPERIMENTAL_NOTE } from "../ui/settings-nav.ts";
 
-/** A model of the list as Rust reports it. */
+/** A model of the list as Rust reports it (docs/adr/0081, docs/adr/0312). */
 export type ModelInfo = {
   id: string;
   name: string;
   size: number;
   license: string;
-  /** The default model, bundled with the app. */
+  /** The fallback default model. */
   default: boolean;
-  /** Bundled or downloaded. */
+  /** Whether the model participates in hardware-aware recommendation. */
+  recommended: boolean;
+  /** Whether this model is the single recommended model for the detected hardware. */
+  isRecommendedForHardware: boolean;
+  /** All shards are downloaded. */
   installed: boolean;
   /** The model the local connector uses now (I10). */
   inUse: boolean;
   downloading: boolean;
+  shardCount: number;
+  meetsRequirements: boolean;
+  requirementNote?: string | null;
+};
+
+export type AssistantModelsSnapshot = {
+  models: ModelInfo[];
+  systemRamBytes?: number | null;
+  freeDiskBytes?: number | null;
+  recommendedId: string;
+  hasExplicitChoice: boolean;
+};
+
+export type HardwareSummary = {
+  systemRamBytes?: number | null;
+  freeDiskBytes?: number | null;
 };
 
 export const sizeLabel = (bytes: number) =>
   bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 
-export const progressLabel = (p: ModelDownloadProgress): string =>
-  p.state === "verifying"
-    ? "検証中…"
-    : `${sizeLabel(p.receivedBytes)} / ${sizeLabel(p.totalBytes)} (${Math.round(p.percent)}%)`;
+export const ramLabel = (bytes: number) => {
+  const gib = bytes / (1024 ** 3);
+  return `${Math.abs(gib - Math.round(gib)) < 0.05 ? Math.round(gib) : gib.toFixed(1)} GiB`;
+};
+
+export const hardwareSummaryHtml = (hardware: HardwareSummary | null | undefined): string => {
+  if (!hardware) return "";
+  const ram = hardware.systemRamBytes == null ? "取得できませんでした" : ramLabel(hardware.systemRamBytes);
+  const disk = hardware.freeDiskBytes == null ? "取得できませんでした" : sizeLabel(hardware.freeDiskBytes);
+  return `<div class="warn-note hardware-summary">この Mac の環境：メモリ ${esc(ram)}・空き容量 ${esc(disk)}</div>`;
+};
+
+export const progressLabel = (p: ModelDownloadProgress): string => {
+  const shardSuffix =
+    p.shardCount != null && p.shardCount > 1 && p.shardIndex != null
+      ? `（${p.shardIndex}/${p.shardCount}）`
+      : "";
+  return p.state === "verifying"
+    ? `検証中…${shardSuffix}`
+    : `${sizeLabel(p.receivedBytes)} / ${sizeLabel(p.totalBytes)} (${Math.round(p.percent)}%)${shardSuffix}`;
+};
 
 export const progressBarHtml = (p: ModelDownloadProgress): string => {
   const pct = Math.max(0, Math.min(100, p.percent));
@@ -83,7 +120,11 @@ const contextNote = (status: LocalContextStatus | null) =>
   (status?.active == null ? "" : `。起動中は ${tokens(status.active)}`) +
   (status?.limit == null ? "" : `。使える上限は ${tokens(status.limit)}${status.reason ? `（${esc(status.reason)}）` : ""}`);
 
-/** The section's body: the enable toggle, the model to use, each model of the list, then the rows of Claude Code and Codex. */
+const modelBadges = (m: ModelInfo): string =>
+  (m.isRecommendedForHardware ? ` <span class="badge recommended">推奨</span>` : "") +
+  (!m.meetsRequirements ? ` <span class="badge warn">要件超過</span>` : "");
+
+/** The section's body: the enable toggle, the hardware summary, the model to use, each model of the list, then the rows of Claude Code and Codex. */
 export const modelsHtml = (
   models: readonly ModelInfo[],
   error = "",
@@ -92,6 +133,7 @@ export const modelsHtml = (
   status: LocalContextStatus | null = null,
   assistantEnabled = false,
   progress: ModelDownloadProgress | null = null,
+  hardware: HardwareSummary | null = null,
 ) => {
   const busy = models.some((m) => m.downloading) || (progress?.state === "downloading" || progress?.state === "verifying");
   const modelOptions = models
@@ -107,10 +149,21 @@ export const modelsHtml = (
   ];
   return (
     (error ? `<p class="ng">${esc(error)}</p>` : "") +
+    hardwareSummaryHtml(hardware) +
     item("アシスタントを有効にする", "有効にすると、ローカルモデルが未配置のときにダウンロードして使えるようにします", toggle("assistantEnabled", assistantEnabled)) +
-    item("使うモデル", "ローカルのコネクタが使うモデル。選んだモデルが無いときは、既定のモデルを使う", selectMenuHtml({ attrs: "data-model", options: modelOptions })) +
+    item("使うモデル", "ローカルのコネクタが使うモデル。選んだモデルが無いときは、推奨モデルを使う", selectMenuHtml({ attrs: "data-model", options: modelOptions })) +
     item("ローカルのコンテキスト長の上限", `入力と答えが収まる長さを、モデルと設定の上限の範囲で選ぶ${contextNote(status)}`, selectMenuHtml({ attrs: "data-assistant-context", options: contextOptions })) +
-    models.map((m) => item(m.name, `${esc(sizeLabel(m.size))}・${esc(m.license)}・${esc(state(m))}`, control(m, busy, progress))).join("") +
+    models
+      .map((m) => {
+        const shardNote = m.shardCount > 1 ? `・${m.shardCount} 分割` : "";
+        const reqNote = !m.meetsRequirements && m.requirementNote ? `・${esc(m.requirementNote)}` : "";
+        return item(
+          m.name,
+          `${esc(sizeLabel(m.size))}${shardNote}・${esc(m.license)}・${esc(state(m))}${reqNote}${modelBadges(m)}`,
+          control(m, busy, progress),
+        );
+      })
+      .join("") +
     connectors
       .filter((c) => c.id !== "local")
       .map(connectorRowHtml)
@@ -210,6 +263,10 @@ export const startModelDownload = async (id: string) => {
   notifyDownloadListeners();
   try {
     await api.assistantDownloadModel(id);
+    if (activeProgress?.id === id) {
+      activeProgress = null;
+      notifyDownloadListeners();
+    }
   } catch (e) {
     if (!downloadError.message) {
       const msg = withCause("モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「再試行」を押してください", e);
@@ -226,12 +283,16 @@ export const cancelModelDownload = async () => {
   await api.assistantCancelModelDownload().catch(() => false);
 };
 
-/** Downloads the active (or default) model if `assistantEnabled` is true and it is missing (I2). */
+/** Downloads the active (or recommended/default) model if `assistantEnabled` is true and it is missing (I2). */
 export const ensureActiveModelDownloaded = async (ctx: Ctx) => {
   if (!ctx.config.assistantEnabled) return;
   ensureDownloadListener();
-  const models = await api.assistantModels().catch(() => []);
-  const target = models.find((m) => m.inUse) ?? models.find((m) => m.default);
+  const snapshot = await api.assistantModels().catch(() => null);
+  if (!snapshot) return;
+  const target =
+    snapshot.models.find((m) => m.inUse) ??
+    snapshot.models.find((m) => m.isRecommendedForHardware) ??
+    snapshot.models.find((m) => m.default);
   if (!target || target.installed || target.downloading) return;
   await startModelDownload(target.id);
 };
@@ -271,8 +332,8 @@ export const mountAssistantSettings = (ctx: Ctx) => {
     // the note first, whether the list was read or not (docs/adr/0225)
     render: async () => `<div class="warn-note">${esc(EXPERIMENTAL_NOTE)}</div>` + await (async () => {
       try {
-        const [models, connectorList, status] = await Promise.all([api.assistantModels(), readConnectors(), api.assistantLocalContext().catch(() => null)]);
-        return modelsHtml(models, lastError, connectorList, ctx.config.assistantContextLimit, status, ctx.config.assistantEnabled, activeProgress);
+        const [snapshot, connectorList, status] = await Promise.all([api.assistantModels(), readConnectors(), api.assistantLocalContext().catch(() => null)]);
+        return modelsHtml(snapshot.models, lastError, connectorList, ctx.config.assistantContextLimit, status, ctx.config.assistantEnabled, activeProgress, snapshot);
       } catch (e) {
         return `<p class="ng">${esc(withCause("アシスタントの設定を読めませんでした。設定を閉じて、開きなおしてください", e))}</p>`;
       }

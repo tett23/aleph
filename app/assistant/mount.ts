@@ -126,8 +126,11 @@ const refreshMissingModel = async (ctx: Ctx) => {
     drawBanner();
     return;
   }
-  const models = await api.assistantModels().catch(() => []);
-  const target = models.find((m) => m.inUse) ?? models.find((m) => m.default);
+  const snapshot = await api.assistantModels().catch(() => null);
+  const target =
+    snapshot?.models.find((m) => m.inUse) ??
+    snapshot?.models.find((m) => m.isRecommendedForHardware) ??
+    snapshot?.models.find((m) => m.default);
   missingModel = target && !target.installed && !target.downloading ? { id: target.id, name: target.name } : null;
   drawBanner();
 };

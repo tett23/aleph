@@ -487,15 +487,43 @@ test("ADR 0298 I1: bundle-tools.sh does not bundle models into resources/models/
   assert.match(r.stdout, /skipped model Fake-Q4_K_M\.gguf/);
 });
 
-// ADR 0081, ADR 0298
+// ADR 0081, ADR 0298, ADR 0312
 test("the model row of tools.versions is the default model of the list", () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const row = readFileSync(join(root, "tools.versions"), "utf8").split("\n").find((l) => l.startsWith("model "));
+  const rows = readFileSync(join(root, "tools.versions"), "utf8")
+    .split("\n")
+    .filter((l) => l.startsWith("model "))
+    .map((l) => l.split(/\s+/));
   const list = JSON.parse(readFileSync(join(root, "bench", "assistant", "models.json"), "utf8")) as {
-    models: { id: string; repo: string; revision: string; file: string; sha256: string; default: boolean }[];
+    models: {
+      id: string;
+      repo: string;
+      revision: string;
+      file: string;
+      size: number;
+      sha256: string;
+      files?: { file: string; size: number; sha256: string }[];
+      default: boolean;
+      recommended?: boolean;
+    }[];
   };
   const d = list.models.filter((m) => m.default);
   assert.equal(d.length, 1);
   assert.equal(d[0].id, "qwen3.5-4b");
-  assert.deepEqual(row?.split(/\s+/), ["model", d[0].file, d[0].repo, d[0].revision, d[0].sha256]);
+  const expected = list.models
+    .filter((m) => m.default || m.recommended)
+    .flatMap((m) =>
+      (m.files && m.files.length > 0 ? m.files : [{ file: m.file, size: m.size, sha256: m.sha256 }]).map((s) => [
+        "model",
+        s.file,
+        m.repo,
+        m.revision,
+        s.sha256,
+      ]),
+    );
+  assert.equal(rows.length, 7);
+  assert.deepEqual(
+    rows.map((r) => r.join(" ")).sort(),
+    expected.map((r) => r.join(" ")).sort(),
+  );
 });

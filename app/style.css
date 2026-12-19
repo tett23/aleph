@@ -1269,6 +1269,9 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .dl-progress .bar, .assistant .as-banner .bar { width: 140px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; flex: none; }
 .dl-progress .bar > i, .assistant .as-banner .bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.1s linear; }
 .dl-progress .dl-text, .assistant .as-banner .dl-text { font-size: 11.5px; color: var(--text-2); white-space: nowrap; }
+.msec .badge { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; line-height: 1.4; vertical-align: baseline; }
+.msec .badge.recommended { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); color: var(--accent); }
+.msec .badge.warn { background: color-mix(in srgb, var(--ng) 16%, var(--bg)); color: var(--ng); }
 .assistant .as-banner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-size: 12px; }
 .assistant .as-banner .as-banner-msg { flex: 1; min-width: 180px; color: var(--text); font-size: 12px; }
 .assistant .as-banner .as-banner-msg.ng { color: var(--ng); }

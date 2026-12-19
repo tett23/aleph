@@ -89,22 +89,43 @@ test("every command of the list is still a command of the app", () => {
   }
 });
 
-// ADR 0081
+// ADR 0081, ADR 0312
 test("the model list has the four candidates, pinned, with the fields the app will need", () => {
   assert.deepEqual(
-    models.map((m) => m.name),
-    ["Qwen3-0.6B", "Qwen3.5-0.8B", "Qwen3.5-2B", "Qwen3.5-4B"],
+    models.map((m) => m.id),
+    ["qwen3-0.6b", "qwen3.5-0.8b", "qwen3.5-2b", "qwen3.5-4b", "qwen4-35b-a3b-q4_k_m", "qwen4-35b-a3b-q2_k"],
   );
   for (const m of models) {
-    assert.match(String(m.repo), /^unsloth\/.+-GGUF$/);
+    assert.match(String(m.repo), /^(unsloth|ggml-org)\/.+-GGUF$/);
     assert.match(String(m.revision), /^[0-9a-f]{40}$/);
-    assert.match(String(m.file), /-Q4_K_M\.gguf$/);
+    assert.match(String(m.file), /\.gguf$/);
     assert.match(String(m.sha256), /^[0-9a-f]{64}$/);
     assert.ok(Number.isInteger(m.size) && (m.size as number) > 0);
     assert.equal(m.license, "Apache-2.0");
     assert.equal(typeof m.default, "boolean");
+    if (Array.isArray(m.files)) {
+      const files = m.files as { file: string; size: number; sha256: string }[];
+      assert.ok(files.length > 0);
+      assert.equal(files[0].file, m.file);
+      assert.equal(files[0].sha256, m.sha256);
+      assert.equal(
+        files.reduce((sum, s) => sum + s.size, 0),
+        m.size,
+      );
+      for (const s of files) {
+        assert.match(s.file, /^[^/\\]+\.gguf$/);
+        assert.match(s.sha256, /^[0-9a-f]{64}$/);
+        assert.ok(Number.isInteger(s.size) && s.size > 0);
+      }
+      assert.equal(new Set(files.map((s) => s.file)).size, files.length);
+    }
   }
   assert.ok(models.some((m) => m.id === sources.budget.model));
+  const llamaRow = readFileSync(join(root, "tools.versions"), "utf8")
+    .split("\n")
+    .find((l) => l.startsWith("llama.cpp "));
+  assert.equal(llamaRow?.split(/\s+/)[1], sources.llamaCpp.tag);
+  assert.equal(llamaRow?.split(/\s+/)[4], sources.llamaCpp.sha256);
 });
 
 test("the manual is taken from the tag of the bundled golem (tools.versions)", () => {
