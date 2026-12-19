@@ -1,6 +1,6 @@
 # ADR 0317: ktav のカタログ参照先に OS 既定または明示設定を使い --catalog-dir で共有ライブラリから分離する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
