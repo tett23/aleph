@@ -167,6 +167,8 @@ const COMMANDS: &[&str] = &[
     "open_plugins_folder",
     "add_workspace",
     "choose_library",
+    "choose_ktav_catalog_dir",
+    "ktav_catalog_status",
     "visual_regression_open",
     "visual_regression_close",
     "choose_binary",

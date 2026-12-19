@@ -7,6 +7,7 @@ import type { Diag } from "./ed/diag.ts";
 import type { DepsFound, DepsTree } from "./panini-deps.ts";
 import type { PlotNumber, PlotTimeline, TargetRow, TimelineRow } from "./plot/data.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
+import type { KtavCatalogStatus } from "./library-ktav.ts";
 
 export type EpubContents = { label: string; index: number | null; children: EpubContents[] };
 export type EpubSnapshot = {
@@ -337,6 +338,8 @@ export const api = {
   /** Paths the writer picks in native dialogs (docs/adr/0050): the settings written, or null. */
   addWorkspace: () => invoke<string | null>("add_workspace"),
   chooseLibrary: (make: boolean) => invoke<string | null>("choose_library", { make }),
+  chooseKtavCatalogDir: () => invoke<string | null>("choose_ktav_catalog_dir"),
+  ktavCatalogStatus: () => invoke<KtavCatalogStatus>("ktav_catalog_status"),
   chooseBinary: (name: ConfigurableTool | "panini") => invoke<string | null>("choose_binary", { name }),
   setBinary: (name: ConfigurableTool | "panini", path: string) => invoke<string | null>("set_binary", { name, path }),
   search: (args: SearchArgs) => invoke<Found>("search_files", { args }),

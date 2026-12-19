@@ -715,12 +715,13 @@ async fn library_add_golem_wasm(app: AppHandle, window: tauri::WebviewWindow) ->
     .await
 }
 
-fn library_ktav_paths(app: &AppHandle) -> R<(PathBuf, PathBuf)> {
+fn library_ktav_paths(app: &AppHandle) -> R<(PathBuf, PathBuf, ktav_library::KtavCatalog)> {
     let config = kept_config(app);
     let shared = guard::shared_library(&config).ok_or_else(resource_library::not_set)?;
     reach(app)?.check(shared, WR)?;
     let ktav = resolve_tool_path(app, "ktav")?;
-    Ok((shared.to_owned(), ktav))
+    let catalog = ktav_library::resolve_catalog(&config)?;
+    Ok((shared.to_owned(), ktav, catalog))
 }
 
 #[tauri::command]
@@ -732,8 +733,8 @@ async fn library_ktav_search(
 ) -> R<serde_json::Value> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::search(&shared, &ktav, query, source)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::search(&shared, &ktav, &catalog, query, source)
     })
     .await
 }
@@ -762,8 +763,8 @@ async fn library_ktav_catalog_update(
 ) -> R<serde_json::Value> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::catalog_update(&shared, &ktav)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::catalog_update(&shared, &ktav, &catalog)
     })
     .await
 }
@@ -776,8 +777,8 @@ async fn library_ktav_copy(
 ) -> R<serde_json::Value> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::copy(&shared, &ktav, &id)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::copy(&shared, &ktav, &catalog, &id)
     })
     .await
 }
@@ -790,8 +791,8 @@ async fn library_ktav_copy_searched(
 ) -> R<serde_json::Value> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::copy_searched(&shared, &ktav, &id)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::copy_searched(&shared, &ktav, &catalog, &id)
     })
     .await
 }
@@ -804,8 +805,8 @@ async fn library_ktav_specimen(
 ) -> R<ktav_library::Specimen> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::specimen(&shared, &ktav, &id)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::specimen(&shared, &ktav, &catalog, &id)
     })
     .await
 }
@@ -820,8 +821,8 @@ async fn library_ktav_inspect(
 ) -> R<serde_json::Value> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::inspect(&shared, &ktav, &path, face)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::inspect(&shared, &ktav, &catalog, &path, face)
     })
     .await
 }
@@ -835,8 +836,8 @@ async fn library_ktav_batch_inspect(
 ) -> R<serde_json::Value> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::inspect_batch(&shared, &ktav, &id)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::inspect_batch(&shared, &ktav, &catalog, &id)
     })
     .await
 }
@@ -852,8 +853,8 @@ async fn library_ktav_batch_apply(
 ) -> R<serde_json::Value> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::apply_batch(&shared, &ktav, &id, &batch, &to)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::apply_batch(&shared, &ktav, &catalog, &id, &batch, &to)
     })
     .await
 }
@@ -863,7 +864,7 @@ async fn library_ktav_batch_apply(
 async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, _) = library_ktav_paths(&app)?;
+        let (shared, _, _) = library_ktav_paths(&app)?;
         ktav_library::specimen_cache_size(&shared)
     })
     .await
@@ -874,8 +875,8 @@ async fn library_ktav_specimen_cache_size(app: AppHandle, window: tauri::Webview
 async fn library_ktav_clear_specimen_cache(app: AppHandle, window: tauri::WebviewWindow) -> R<u64> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::clear_specimen_cache(&shared, &ktav)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::clear_specimen_cache(&shared, &ktav, &catalog)
     })
     .await
 }
@@ -897,8 +898,8 @@ async fn library_ktav_import(
                 dropped.get(&label).map(Vec::as_slice).unwrap_or_default(),
             )?
         };
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_library::import(&shared, &ktav, &path)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::import(&shared, &ktav, &catalog, &path)
     })
     .await
 }
@@ -911,7 +912,7 @@ fn import_approved_fonts(
     if inputs.is_empty() {
         return Ok(font_import::Report::default());
     }
-    let (shared, ktav) = library_ktav_paths(app)?;
+    let (shared, ktav, catalog) = library_ktav_paths(app)?;
     let mut rejected = font_import::Report::default();
     let paths = inputs
         .iter()
@@ -932,7 +933,7 @@ fn import_approved_fonts(
         }
         args.push("--".to_owned());
         args.push(ktav_library::path_text(font)?);
-        ktav_library::run(&shared, &ktav, &args).map(|_| ())
+        ktav_library::run(&shared, &ktav, &catalog, &args).map(|_| ())
     });
     report.errors.append(&mut rejected.errors);
     Ok(report)
@@ -997,7 +998,7 @@ async fn library_ktav_emoji_search(
 ) -> R<Vec<serde_json::Value>> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
         let (origin, query, preview) = match source {
             EmojiSearchSource::Catalog => (ktav_library::Source::Catalog, query.as_str(), false),
             EmojiSearchSource::Import => (ktav_library::Source::Import, query.as_str(), false),
@@ -1005,7 +1006,7 @@ async fn library_ktav_emoji_search(
                 (ktav_library::Source::System, "Apple Color Emoji", true)
             }
         };
-        ktav_compose::emoji_search(&shared, &ktav, query, origin, preview)
+        ktav_compose::emoji_search(&shared, &ktav, &catalog, query, origin, preview)
     })
     .await
 }
@@ -1019,8 +1020,8 @@ async fn library_ktav_emoji_render(
 ) -> R<tauri::ipc::Response> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_compose::render_emoji_preview(&shared, &ktav, &id, &text)
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_compose::render_emoji_preview(&shared, &ktav, &catalog, &id, &text)
             .map(tauri::ipc::Response::new)
     })
     .await
@@ -1035,8 +1036,8 @@ async fn library_ktav_compose(
 ) -> R<ktav_compose::ComposeOutcome> {
     library_window(&window)?;
     blocking(move || {
-        let (shared, ktav) = library_ktav_paths(&app)?;
-        ktav_compose::compose(&shared, &ktav, recipe, kind.unwrap_or_default())
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_compose::compose(&shared, &ktav, &catalog, recipe, kind.unwrap_or_default())
     })
     .await
 }
@@ -2363,6 +2364,28 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
     .map(Some)
 }
 
+/// Picks the ktav catalog folder in a native dialog (docs/adr/0317).
+#[tauri::command]
+async fn choose_ktav_catalog_dir(app: AppHandle) -> R<Option<String>> {
+    let Some(dir) = picked(
+        app.dialog()
+            .file()
+            .set_title("ktav のカタログフォルダ") // ADR 0189: not an error text
+            .blocking_pick_folder(),
+    ) else {
+        return Ok(None);
+    };
+    let path_str = ktav_library::validate_custom_catalog_dir(&dir)?;
+    let config = kept_config(&app);
+    write_config(&app, guard::set_path(&config, "ktavCatalogDir", &path_str)).map(Some)
+}
+
+/// Returns the resolved ktav catalog directory and its current.zip status (docs/adr/0317).
+#[tauri::command]
+async fn ktav_catalog_status(app: AppHandle) -> R<ktav_library::KtavCatalogStatus> {
+    blocking(move || ktav_library::catalog_status(&kept_config(&app))).await
+}
+
 /// Picks an external program from the settings.
 #[tauri::command]
 async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
@@ -3647,12 +3670,12 @@ fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<p
 fn output_font_ktav(app: &AppHandle, project: &Path, args: &[String]) -> R<serde_json::Value> {
     let ktav = resolve_tool_path(app, "ktav")?;
     let config = kept_config(app);
-    if let Some(shared) = guard::shared_library(&config) {
+    let catalog = ktav_library::resolve_catalog(&config)?;
+    let shared = guard::shared_library(&config);
+    if let Some(shared) = shared {
         reach(app)?.check(shared, WR)?;
-        ktav_library::run(shared, &ktav, args)
-    } else {
-        ktav_library::run_project(&ktav, project, args)
     }
+    ktav_library::run_for_output(shared, &ktav, &catalog, project, args)
 }
 
 #[tauri::command]
@@ -4721,6 +4744,8 @@ pub fn run_app() {
             open_plugins_folder,
             add_workspace,
             choose_library,
+            choose_ktav_catalog_dir,
+            ktav_catalog_status,
             visual_regression_open,
             visual_regression_close,
             choose_binary,
