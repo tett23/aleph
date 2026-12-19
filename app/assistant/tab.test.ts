@@ -124,3 +124,16 @@ test("ADR 0310 A5: Gemini is offered in connector choices only when found", () =
   ];
   assert.deepEqual(connectorChoices(missing).map((c) => c.id), ["local"]);
 });
+
+test("ADR 0311 A5: Grok is offered in connector choices only when found", () => {
+  const infos = [
+    { id: "local" as const, name: "ローカル", found: true, approved: true },
+    { id: "grok" as const, name: "Grok", found: true, approved: false },
+  ];
+  assert.deepEqual(connectorChoices(infos).map((c) => c.id), ["local", "grok"]);
+  const missing = [
+    { id: "local" as const, name: "ローカル", found: true, approved: true },
+    { id: "grok" as const, name: "Grok", found: false, approved: false },
+  ];
+  assert.deepEqual(connectorChoices(missing).map((c) => c.id), ["local"]);
+});

@@ -660,10 +660,10 @@ pub fn revoke(current: &Value, id: &str) -> Value {
     Value::Object(o)
 }
 
-/// `revoke` for Claude Code, Codex, and Gemini, the connectors that are approved (I3).
+/// `revoke` for Claude Code, Codex, Gemini, and Grok, the connectors that are approved (I3).
 pub fn revoked(current: &Value, id: &str) -> Result<Value, String> {
     match id {
-        "claude" | "codex" | "gemini" => Ok(revoke(current, id)),
+        "claude" | "codex" | "gemini" | "grok" => Ok(revoke(current, id)),
         _ => Err(messages::internal(&format!(
             "承認を取り消せないコネクタです：{id}"
         ))),
@@ -1791,6 +1791,24 @@ mod tests {
             merge(&path_cur, json!({ "geminiPath": "" }))["geminiPath"],
             json!("")
         );
+    }
+
+    #[test]
+    fn adr0311_i9_grok_can_be_revoked_and_merge_keeps_it_revoked() {
+        let cur = json!({ "assistantApproved": ["claude", "grok", "grok"], "theme": "dark" });
+        let out = revoked(&cur, "grok").unwrap();
+        assert_eq!(out["assistantApproved"], json!(["claude"]));
+        assert_eq!(out["theme"], json!("dark"));
+        assert!(!approved(&out, "grok"));
+        let merged = merge(
+            &out,
+            json!({ "assistantApproved": ["claude", "grok"], "theme": "light" }),
+        );
+        assert_eq!(merged["assistantApproved"], json!(["claude"]));
+        assert_eq!(merged["theme"], json!("light"));
+        assert!(!approved(&merged, "grok"));
+        // API-only connector: no binary path key exists.
+        assert_eq!(binary_key("grok"), None);
     }
 
     #[test]

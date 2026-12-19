@@ -66,7 +66,15 @@ const materialOf = async (ctx: Ctx, request: string, file: string, target: strin
 
 const connectorName = (id: ConnectorId) =>
   connectors.find((c) => c.id === id)?.name ??
-  (id === "local" ? "ローカル" : id === "claude" ? "Claude Code" : id === "codex" ? "Codex" : "Gemini");
+  (id === "local"
+    ? "ローカル"
+    : id === "claude"
+      ? "Claude Code"
+      : id === "codex"
+        ? "Codex"
+        : id === "gemini"
+          ? "Gemini"
+          : "Grok");
 
 const loadConnectors = async () => {
   connectors = await api.assistantConnectors().catch(() => []);

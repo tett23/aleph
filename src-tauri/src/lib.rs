@@ -2814,7 +2814,7 @@ struct ConnectorInfo {
 /// Off the main thread: it may run the login shell.
 #[tauri::command]
 async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
-    use connectors::Connector::{Claude, Codex, Gemini, Local};
+    use connectors::Connector::{Claude, Codex, Gemini, Grok, Local};
     blocking(move || {
         let config = kept_config(&app);
         let gemini_cfg = connectors::gemini_config_from_value(&config);
@@ -2824,7 +2824,10 @@ async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
                 .is_some_and(|k| connectors::valid_gemini_api_key(&k)),
             connectors::GeminiMode::Cli => connector_path(&app, Gemini).is_some(),
         };
-        Ok([Local, Claude, Codex, Gemini]
+        let grok_found = std::env::var("XAI_API_KEY")
+            .ok()
+            .is_some_and(|k| connectors::valid_grok_api_key(&k));
+        Ok([Local, Claude, Codex, Gemini, Grok]
             .into_iter()
             .map(|c| ConnectorInfo {
                 id: c,
@@ -2832,6 +2835,7 @@ async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
                 found: match c {
                     Local => true,
                     Gemini => gemini_found,
+                    Grok => grok_found,
                     _ => connector_path(&app, c).is_some(),
                 },
                 approved: c == Local || guard::approved(&config, c.id()),
@@ -2841,9 +2845,9 @@ async fn assistant_connectors(app: AppHandle) -> R<Vec<ConnectorInfo>> {
     .await
 }
 
-/// Revokes the writer's approval of Claude Code, Codex, or Gemini (docs/adr/0089,
-/// docs/adr/0310); the next request asks again in the native dialog. Nothing is
-/// written on an error.
+/// Revokes the writer's approval of Claude Code, Codex, Gemini, or Grok
+/// (docs/adr/0089, docs/adr/0310, docs/adr/0311); the next request asks again
+/// in the native dialog. Nothing is written on an error.
 #[tauri::command]
 fn assistant_revoke(app: AppHandle, connector: String) -> R<()> {
     let next = guard::revoked(&kept_config(&app), &connector)?;
@@ -2903,6 +2907,12 @@ async fn assistant_ask(
         let gemini_key = (gemini_cfg.as_ref().map(|c| c.mode) == Some(connectors::GeminiMode::Api))
             .then(|| std::env::var("GEMINI_API_KEY").ok())
             .flatten();
+        let grok_cfg = (connector == connectors::Connector::Grok)
+            .then(|| connectors::grok_config_from_value(&kept_config(&app)).map_err(|f| f.message))
+            .transpose()?;
+        let grok_key = (connector == connectors::Connector::Grok)
+            .then(|| std::env::var("XAI_API_KEY").ok())
+            .flatten();
         let bin = match (connector, gemini_cfg.as_ref().map(|c| c.mode)) {
             (connectors::Connector::Local, _) => None,
             (connectors::Connector::Gemini, Some(connectors::GeminiMode::Api)) => {
@@ -2911,6 +2921,15 @@ async fn assistant_ask(
                     .is_some_and(connectors::valid_gemini_api_key)
                 {
                     return Err(connectors::not_found(connector));
+                }
+                None
+            }
+            (connectors::Connector::Grok, _) => {
+                if !grok_key
+                    .as_deref()
+                    .is_some_and(connectors::valid_grok_api_key)
+                {
+                    return Err(connectors::grok_api_key_error().into());
                 }
                 None
             }
@@ -3026,6 +3045,20 @@ async fn assistant_ask(
                 },
                 local_fallback,
             )?
+        } else if let Some(ref cfg) = grok_cfg {
+            connectors::ask_grok_with_material(
+                approved,
+                &std::env::temp_dir(),
+                timeout,
+                request,
+                connectors::GrokOptions {
+                    config: cfg,
+                    api_key: grok_key.as_deref(),
+                    curl: Path::new(connectors::CURL_PATH),
+                    cancel: None,
+                },
+                local_fallback,
+            )?
         } else {
             connectors::ask_with_material(
                 connector,
@@ -3090,6 +3123,20 @@ mod tests {
         assert!(!super::allows_assistant_project_reference(
             Connector::Gemini,
             "gemini-2.5-flash"
+        ));
+    }
+
+    #[test]
+    fn adr0311_i10_grok_never_allows_project_reference() {
+        use crate::connectors::Connector;
+
+        assert!(!super::allows_assistant_project_reference(
+            Connector::Grok,
+            "qwen3.5-4b"
+        ));
+        assert!(!super::allows_assistant_project_reference(
+            Connector::Grok,
+            "grok-4.7"
         ));
     }
 
