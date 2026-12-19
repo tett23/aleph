@@ -2,6 +2,7 @@
 import { api, type PdfInspection, type PptxDocument } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
+import { icon } from "../icons.ts";
 import { golem } from "../tools.ts";
 import { withBuildDir } from "../buildlock.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
@@ -243,18 +244,13 @@ export const drawPublicationOutput = async (
         ? s.markdownFile.slice(project.length + 1)
         : "-";
 
-  head.innerHTML = `<span class="pname">出力形式</span>${selectMenuHtml({
+  head.classList.add("phead-stacked");
+  head.innerHTML = `<div class="phead-row phead-primary"><span class="seg"><span data-pub-back="plain">本文</span><span data-pub-back="pages">ページ</span><span class="on">出力形式</span></span><small data-preview-status class="${s.state.status.startsWith("failed") ? "ng" : ""}">${esc(statusText)}</small><span class="sp"></span><span class="iconbtn" data-pub-act="refresh" title="更新">${icon("refresh-cw", 14)}</span></div><div class="phead-row phead-secondary">${selectMenuHtml({
     className: "small",
     attrs: 'data-pub-format title="出力形式を選ぶ"',
     options: formatOptions,
     value: s.format,
-  })}<span class="seg"><span data-pub-back="plain">本文</span><span data-pub-back="pages">ページ</span><span class="on">出力形式</span></span>
-  <small data-preview-status class="${s.state.status.startsWith("failed") ? "ng" : ""}">${esc(statusText)}</small>
-  <small class="pub-meta">${esc(sourceLabel)} · ${esc(s.profile)} · ${esc(locationLabel)} · ${esc(targetFileLabel)}</small>
-  <span class="sp"></span>
-  ${hasUnsaved ? `<button type="button" class="btn small" data-pub-act="save-refresh">保存して更新</button>` : ""}
-  ${s.format === "PdfUa1" ? `<span class="seg"><span data-pub-ua="print" class="${s.pdfUaVariant === "print" ? "on" : ""}">印刷用</span><span data-pub-ua="screen" class="${s.pdfUaVariant === "screen" ? "on" : ""}">画面用</span></span>` : ""}
-  <button type="button" class="btn small" data-pub-act="refresh">更新</button>`;
+  })}${s.format === "PdfUa1" ? `<span class="seg"><span data-pub-ua="print" class="${s.pdfUaVariant === "print" ? "on" : ""}">印刷用</span><span data-pub-ua="screen" class="${s.pdfUaVariant === "screen" ? "on" : ""}">画面用</span></span>` : ""}<span class="sp"></span>${hasUnsaved ? `<button type="button" class="btn small" data-pub-act="save-refresh">保存して更新</button>` : ""}</div>`;
   mountSelectMenus(head);
 
   head.onchange = (e) => {
@@ -321,14 +317,16 @@ export const drawPublicationOutput = async (
       })
       .join("");
     return `<details class="pub-info"><summary>出力情報</summary>
-      <div>Golem: ${esc(version)} / プロファイル: ${esc(s.profile)}</div>
+      <div>状態: ${esc(sourceLabel)} / プロファイル: ${esc(s.profile)} / 場所: ${esc(locationLabel)}</div>
+      <div>出力先: <code>${esc(targetFileLabel)}</code></div>
+      <div>Golem: ${esc(version)}</div>
       <div>SHA-256: <code>${esc(sha)}</code></div>
       ${stdRows}
     </details>`;
   };
 
   const renderUnsupported = () => {
-    body.innerHTML = `<div class="pbody pub-unsupported">
+    body.innerHTML = `<div class="pub-unsupported">
       <p class="ng">${esc(support.reason ?? "対応していません")}</p>
       <p>利用可能な形式へ切り替えて確認できます。</p>
       ${renderInfoPanel()}
@@ -366,7 +364,7 @@ export const drawPublicationOutput = async (
       if (!shouldAcceptResponse(req, { project, generation: s.generation, format: s.format, outputId: s.fixedPath ?? s.format })) return;
       if (out.code !== 0) {
         s.state = buildPublicationStateOnFailure(s.state, s.format, out.stderr || out.stdout || "ビルドに失敗しました");
-        body.innerHTML = `<div class="pbody"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
+        body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
         return;
       }
       targetPath = await findOutputFile(workDir, s.format);
@@ -374,7 +372,7 @@ export const drawPublicationOutput = async (
 
     if (!targetPath) {
       s.state = buildPublicationStateOnFailure(s.state, s.format, "出力ファイルが見つかりませんでした");
-      body.innerHTML = `<div class="pbody"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
+      body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
       return;
     }
 
@@ -399,7 +397,7 @@ export const drawPublicationOutput = async (
     if (s.format === "PdfX4" || s.format === "PdfA2a" || s.format === "PdfUa1" || s.format === "Pdf17") {
       s.pdfInspection = await api.pdfInspect(targetPath).catch(() => null);
       const rendered = await rasterizePdf(project, targetPath, 150).catch(() => null);
-      body.innerHTML = `<div class="pbody pub-pdf">${renderInfoPanel()}<div class="pub-pages"></div></div>`;
+      body.innerHTML = `<div class="pub-pdf">${renderInfoPanel()}<div class="pub-pages"></div></div>`;
       const pagesEl = body.querySelector(".pub-pages")!;
       if (rendered && rendered.ok) {
         for (const p of rendered.pngs) {
@@ -420,7 +418,7 @@ export const drawPublicationOutput = async (
         renderUnsupported();
         return;
       }
-      body.innerHTML = `<div class="pbody pub-epub"><div class="pub-epub-ed">${esc(ed.label)}</div>${renderInfoPanel()}<div class="pub-epub-host"></div></div>`;
+      body.innerHTML = `<div class="pub-epub"><div class="pub-epub-ed">${esc(ed.label)}</div>${renderInfoPanel()}<div class="pub-epub-host"></div></div>`;
       const host = body.querySelector<HTMLElement>(".pub-epub-host")!;
       const epubPath = targetPath;
       const editor = mountEpubReader(
@@ -439,13 +437,13 @@ export const drawPublicationOutput = async (
         return null;
       });
       if (!doc) {
-        body.innerHTML = `<div class="pbody"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
+        body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
         return;
       }
       s.pptxDoc = doc;
       s.pptxSlide = Math.min(Math.max(1, s.pptxSlide), Math.max(1, doc.slides.length));
       const slide = doc.slides[s.pptxSlide - 1];
-      body.innerHTML = `<div class="pbody pub-pptx">
+      body.innerHTML = `<div class="pub-pptx">
         ${renderInfoPanel()}
         <div class="pub-pptx-bar">
           <button type="button" class="btn small" data-pptx-prev ${s.pptxSlide <= 1 ? "disabled" : ""}>前へ</button>
@@ -473,7 +471,7 @@ export const drawPublicationOutput = async (
       s.markdownFile = s.markdownFile && s.markdownFiles.includes(s.markdownFile) ? s.markdownFile : targetPath;
       s.markdownRaw = await api.readText(s.markdownFile).catch(() => "");
       const sanitized = sanitizeOutputMarkdownHtml(`<pre>${esc(s.markdownRaw)}</pre>`, { outputDir: dir, fileDir: dir });
-      body.innerHTML = `<div class="pbody pub-md">
+      body.innerHTML = `<div class="pub-md">
         ${renderInfoPanel()}
         <div class="pub-md-bar">
           <span class="seg">
