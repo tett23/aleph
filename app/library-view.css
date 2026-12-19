@@ -209,3 +209,64 @@
   height: 1px;
   overflow: hidden;
 }
+
+/* ADR 0251, ADR 0269: v3 advance/kerning editor controls below the canvas. */
+.ktav-glyph-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.ktav-glyph-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ktav-glyph-editor label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+.ktav-glyph-editor input[type="number"],
+.ktav-glyph-editor input[type="text"],
+.ktav-glyph-editor button {
+  appearance: none;
+  box-sizing: border-box;
+  height: var(--library-control-height, 32px);
+  min-height: 24px;
+  min-width: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.ktav-glyph-editor input[type="number"] {
+  width: 5.5rem;
+}
+.ktav-glyph-editor input[data-glyph-trial-text] {
+  width: 10rem;
+}
+.ktav-glyph-editor input[data-glyph-save-to] {
+  flex: 1 1 18rem;
+  min-width: 12rem;
+}
+.ktav-glyph-editor input:focus-visible,
+.ktav-glyph-editor button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ktav-glyph-editor-meta {
+  color: var(--text-2);
+}
+.ktav-glyph-editor p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
