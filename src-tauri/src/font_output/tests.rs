@@ -1044,3 +1044,68 @@ fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
     assert!(err.contains(galley_out), "{err}");
     assert!(!f_plain.root.join(galley_out).exists());
 }
+
+#[test]
+fn project_document_verified_font_builds_without_manual_selection_and_rejects_tampered_evidence() {
+    let f = Fixture::new();
+    let pdf_out = "build/pdf/book.pdf";
+    f.set_golem(&f.plan(&[("pdf", "pdf-subset")], true), pdf_out, "");
+    fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
+    let project_id = format!("project:{}:0", f.digest);
+    let make_report = |evidence_sha: &str| {
+        json!({
+            "format": "pdf",
+            "usage": "embedded",
+            "status": "none",
+            "fonts": [{
+                "id": project_id,
+                "path": FONT,
+                "face": 0,
+                "sha256": f.digest,
+                "status": "none",
+                "selection": { "status": "enabled" },
+                "selection_basis": "project_document",
+                "body_credit_required": false,
+                "manual_confirmation_eligible": false,
+                "evidence_documents": [{ "path": LICENSE, "sha256": evidence_sha, "role": "license" }],
+                "documents": []
+            }],
+            "documents": []
+        })
+    };
+    f.build(Some("pdf"), |_| Ok(make_report(&f.license_digest)))
+        .unwrap();
+    assert!(f.approved());
+    assert!(f.root.join(pdf_out).exists());
+
+    let f_bad = Fixture::new();
+    f_bad.set_golem(&f_bad.plan(&[("pdf", "pdf-subset")], true), pdf_out, "");
+    fs::remove_file(f_bad.root.join(".aleph/font-approvals.json")).unwrap();
+    let bad_id = format!("project:{}:0", f_bad.digest);
+    let err = f_bad
+        .build(Some("pdf"), |_| {
+            Ok(json!({
+                "format": "pdf",
+                "usage": "embedded",
+                "status": "none",
+                "fonts": [{
+                    "id": bad_id,
+                    "path": FONT,
+                    "face": 0,
+                    "sha256": f_bad.digest,
+                    "status": "none",
+                    "selection": { "status": "enabled" },
+                    "selection_basis": "project_document",
+                    "body_credit_required": false,
+                    "manual_confirmation_eligible": false,
+                    "evidence_documents": [{ "path": LICENSE, "sha256": "0".repeat(64), "role": "license" }],
+                    "documents": []
+                }],
+                "documents": []
+            }))
+        })
+        .unwrap_err();
+    assert!(err.contains("SHA-256"), "{err}");
+    assert!(!f_bad.approved());
+    assert!(!f_bad.root.join("build").exists());
+}
