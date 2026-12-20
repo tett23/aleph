@@ -11,6 +11,7 @@ import { prepareBook3d } from "./book3d-host.ts";
 import { mountEpubReader } from "./epub.ts";
 import { drawingRevision } from "../appearance.ts";
 import type { Ctx } from "../ctx.ts";
+import type { Action } from "../notify.ts";
 import type { Editor } from "../editor/types.ts";
 import { stubEditor } from "../editor/stub.ts";
 import { esc } from "../esc.ts";
@@ -369,6 +370,13 @@ type TabPreview = {
   locate: ((path: string) => PageLocation | null) | null;
   stopClicks: () => void;
 };
+const reviewFontsActions = (ctx: Ctx, error: string): Action[] | undefined => {
+  if (!error.includes("「出力フォントを確認…」")) return undefined;
+  const cmd = ctx.commands.find((c) => c.id === "project.reviewOutputFonts");
+  if (!cmd || !cmd.when(ctx.store.get())) return undefined;
+  return [{ label: "出力フォントを確認…", primary: true, run: () => void cmd.run(ctx) }];
+};
+
 const tabs = new WeakMap<HTMLElement, TabPreview>();
 const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview => {
   const existing = tabs.get(body);
@@ -380,11 +388,12 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
     locate: null, stopClicks: bindPageClicks(ctx, body),
     updates: previewPane(body, (error, empty) => {
       tab.error = String(error);
+      const actions = reviewFontsActions(ctx, tab.error);
       if (empty) {
         tab.errorFrame?.();
-        tab.errorFrame = mountIsolatedError(body, tab.error);
+        tab.errorFrame = mountIsolatedError(body, tab.error, actions);
       }
-      ctx.notify({ message: withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", tab.error), level: "error" });
+      ctx.notify({ message: withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", tab.error), level: "error", actions });
       const status = head.querySelector<HTMLElement>("[data-preview-status]");
       if (status) {
         status.textContent = "更新できませんでした";
@@ -601,7 +610,8 @@ const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
     const { args } = galleyPdfRequest({ showRedlines });
     const result = await withBuildDir(project, () => golem(ctx, project, args));
     if (result.code !== 0) {
-      ctx.notify({ message: withCause("ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください", out(result)), level: "error" });
+      const detail = out(result);
+      ctx.notify({ message: withCause("ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください", detail), level: "error", actions: reviewFontsActions(ctx, detail) });
       return;
     }
     ctx.toast("ゲラ PDF を書き出しました");

@@ -409,6 +409,8 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .phead-row > [data-preview-status] { flex: 0 1 auto; min-width: 0; }
 .phead-secondary { background: var(--bg-2); border-top: 1px solid var(--border); min-height: 32px; gap: 6px; }
 .editor-area .pbody { flex: 1; overflow: auto; min-height: 0; }
+.preview-error-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; flex: none; }
+.pub-error .preview-error-actions { padding: 0; }
 .pub-unsupported, .pub-error, .pub-pdf, .pub-epub, .pub-pptx, .pub-md {
   padding: 16px 20px;
   display: flex;

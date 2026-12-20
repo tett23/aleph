@@ -363,8 +363,16 @@ export const drawPublicationOutput = async (
       );
       if (!shouldAcceptResponse(req, { project, generation: s.generation, format: s.format, outputId: s.fixedPath ?? s.format })) return;
       if (out.code !== 0) {
-        s.state = buildPublicationStateOnFailure(s.state, s.format, out.stderr || out.stdout || "ビルドに失敗しました");
-        body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
+        const message = out.stderr || out.stdout || "ビルドに失敗しました";
+        s.state = buildPublicationStateOnFailure(s.state, s.format, message);
+        const cmd = message.includes("「出力フォントを確認…」")
+          ? ctx.commands.find((c) => c.id === "project.reviewOutputFonts")
+          : undefined;
+        const canReview = !!cmd && cmd.when(ctx.store.get());
+        body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${canReview ? `<div class="preview-error-actions"><button type="button" class="btn small pri" data-pub-review-fonts>出力フォントを確認…</button></div>` : ""}${renderInfoPanel()}</div>`;
+        if (canReview && cmd) {
+          body.querySelector("[data-pub-review-fonts]")?.addEventListener("click", () => void cmd.run(ctx));
+        }
         return;
       }
       targetPath = await findOutputFile(workDir, s.format);
