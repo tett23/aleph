@@ -14,3 +14,25 @@ Aleph の性能の予算の一覧である。
 | プロットの保存 | 行が 1000 のプロットに `writePlot` をかける時間の中央値 (ミリ秒) | `<=` | 50 | `bench/plot/run --metric write-ms-median` | [ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md) A2 |
 | プロットの IPC | 表を開いてからセルを一つ編集して保存するまでに、規則のために増える app コマンドの呼び出しの回数 | `<=` | 0 | `bench/plot/run --metric ipc-calls` | [ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md) A2 |
 | テストのスキップ | node --test の skipped と canvas-engine の cargo test の ignored の合計 (件) | `<=` | 0 | `sh scripts/count-test-skips.sh` | [ADR 0297](adr/0297-zero-test-skip-budget.md) A1 |
+| フォントの検索の待ち | ライブラリのフォントの検索を始めてから、終わらない検索を打ち切るまでの上限 (秒) | `<=` | 10 | `sed -n 's/^pub(crate) const SEARCH_LIMIT_SECONDS: u64 = \([0-9]*\);$/\1/p' src-tauri/src/ktav_library.rs` | [ADR 0327](adr/0327-never-leave-the-font-search-waiting-without-end.md) |
+
+## 値の理由
+
+フォントの検索の待ちの上限は、ロックの待ちと ktav の実行を合わせた全体にかかる。
+値は、ふつうの検索の時間を測って決めた。
+2026-12-22 に macOS で、`~/.local/bin/ktav`（1.0.0-rc9）を、使い捨ての `--state-dir` と `--catalog-dir`、カタログ 1（3 件）、システムフォント 689 件で、検索対象ごとに 7 回動かした。
+計測の終わりの 1 分間のロードアベレージは 162 で、ほかのビルドが CPU を使い切っていた。
+
+| 検索対象 | 最短 (秒) | 最長 (秒) |
+| --- | --- | --- |
+| カタログ | 0.007 | 0.010 |
+| 手元のフォント | 0.008 | 0.020 |
+| 取り込み済み | 0.009 | 0.019 |
+| システムフォント | 0.063 | 0.088 |
+| すべて | 0.067 | 0.133 |
+
+カタログが空のときの最長は、システムフォントの 0.149 秒だった。
+写したばかりの ktav の最初の実行は 0.493 秒かかり、二回目は 0.010 秒だった。
+Aleph の一回の検索は、ktav を多くても 2 回動かす。
+そのため 10 秒は、測った中でいちばん遅い実行を 2 回続けた時間（約 1 秒）の約 10 倍で、遅い機械の正しい検索を打ち切りにくい。
+一方、10 秒より長くすると、止まった検索に気づくのがそのぶん遅れる。

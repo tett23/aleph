@@ -6,6 +6,7 @@ use crate::messages;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Out {
@@ -50,6 +51,88 @@ pub fn run_input(program: &Path, cwd: &Path, args: &[String], input: &str) -> Re
         stdout: String::from_utf8_lossy(&o.stdout).into(),
         stderr: String::from_utf8_lossy(&o.stderr).into(),
     })
+}
+
+/// Runs a program like `run`, until `deadline` (docs/adr/0327). None when it had not ended by then: the
+/// program and the processes it started are killed. `started` gets the process id once it runs.
+pub fn run_until(
+    program: &Path,
+    cwd: &Path,
+    args: &[String],
+    deadline: Instant,
+    started: impl FnOnce(u32),
+) -> Result<Option<Out>, String> {
+    use std::process::Stdio;
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // a group of its own, so that what the program started ends with it
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn().map_err(|e| not_started(program, e))?;
+    started(child.id());
+    let stdout = child.stdout.take().map(read_all);
+    let stderr = child.stderr.take().map(read_all);
+    let code = loop {
+        match child.try_wait().map_err(|e| {
+            kill_group(&mut child);
+            not_started(program, e)
+        })? {
+            Some(status) => break status.code().unwrap_or(-1),
+            None if Instant::now() >= deadline => {
+                kill_group(&mut child);
+                return Ok(None);
+            }
+            None => std::thread::sleep(Duration::from_millis(5)),
+        }
+    };
+    // a process the program left behind can keep a pipe open after the program itself ended
+    let text = |pipe: Option<std::sync::mpsc::Receiver<Vec<u8>>>| match pipe {
+        Some(pipe) => pipe
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        None => Some(String::new()),
+    };
+    match (text(stdout), text(stderr)) {
+        (Some(stdout), Some(stderr)) => Ok(Some(Out {
+            code,
+            stdout,
+            stderr,
+        })),
+        _ => {
+            kill_group(&mut child);
+            Ok(None)
+        }
+    }
+}
+
+/// Reads a pipe to its end on another thread.
+fn read_all(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::Receiver<Vec<u8>> {
+    let (done, bytes) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = pipe.read_to_end(&mut all);
+        let _ = done.send(all);
+    });
+    bytes
+}
+
+/// Kills the process group that the child leads, and collects the child.
+fn kill_group(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    if let Ok(group) = i32::try_from(child.id()) {
+        // SAFETY: kill(2) on the process group the child was started to lead
+        unsafe {
+            libc::kill(-group, libc::SIGKILL);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// A program that could not be started, with the OS's reason after Aleph's text (docs/adr/0189).
@@ -221,6 +304,37 @@ mod tests {
         assert_eq!(out.stderr, "done\n");
         assert_eq!(out.code, 3);
         assert!(run_input(&d.join("missing"), &d, &[], "").is_err());
+    }
+
+    // ADR 0327: the font search stops ktav at its limit
+    #[test]
+    fn run_until_answers_like_run_and_stops_at_the_deadline() {
+        use std::time::Duration;
+        let d = testdir::fresh("process-until");
+        let program = d.join("tool");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // more output than a pipe's buffer, on both streams
+            std::fs::write(&program, "#!/bin/sh\n[ \"$1\" = slow ] && exec sleep 600\nhead -c 300000 /dev/zero | tr '\\0' a\nhead -c 300000 /dev/zero | tr '\\0' b >&2\nexit 3\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let far = Instant::now() + Duration::from_secs(60);
+        let mut pid = 0;
+        let out = run_until(&program, &d, &[], far, |id| pid = id)
+            .unwrap()
+            .unwrap();
+        assert_ne!(pid, 0);
+        assert_eq!(out, run(&program, &d, &[]).unwrap());
+        assert_eq!(
+            (out.code, out.stdout.len(), out.stderr.len()),
+            (3, 300_000, 300_000)
+        );
+        let near = Instant::now() + Duration::from_millis(200);
+        assert_eq!(
+            run_until(&program, &d, &["slow".into()], near, |_| ()),
+            Ok(None)
+        );
+        assert!(run_until(&d.join("missing"), &d, &[], far, |_| ()).is_err());
     }
 
     fn roots(d: &Path) -> Roots {

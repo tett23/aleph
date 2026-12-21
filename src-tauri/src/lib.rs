@@ -730,11 +730,19 @@ async fn library_ktav_search(
     window: tauri::WebviewWindow,
     query: String,
     source: ktav_library::Source,
+    waiting: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> R<serde_json::Value> {
     library_window(&window)?;
+    let page = waiting.map(|id| id.channel_on::<_, bool>(window.as_ref().clone()));
+    // The time starts here, before the steps that lead to the lock (docs/adr/0327).
+    let wait = ktav_library::SearchWait::within_limit(move |waiting| {
+        if let Some(page) = &page {
+            let _ = page.send(waiting);
+        }
+    });
     blocking(move || {
         let (shared, ktav, catalog) = library_ktav_paths(&app)?;
-        ktav_library::search(&shared, &ktav, &catalog, query, source)
+        ktav_library::search_within(&shared, &ktav, &catalog, query, source, &wait)
     })
     .await
 }

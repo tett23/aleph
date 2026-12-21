@@ -11,9 +11,9 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex,
+    Mutex, MutexGuard, TryLockError,
 };
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 type Result<T> = std::result::Result<T, String>;
 static STATE_ACCESS: Mutex<()> = Mutex::new(());
@@ -289,16 +289,145 @@ fn run_state(
     args: &[String],
 ) -> std::result::Result<Value, Failure> {
     let _access = locked(&STATE_ACCESS).map_err(Failure::Aleph)?;
-    let state = state_root(shared).map_err(Failure::Aleph)?;
+    let command = state_command(shared, catalog, args).map_err(Failure::Aleph)?;
+    run_value(ktav, shared, &command)
+}
+
+/// The arguments of a ktav run on the shared library's state; the caller holds `STATE_ACCESS`.
+fn state_command(shared: &Path, catalog: &KtavCatalog, args: &[String]) -> Result<Vec<String>> {
+    let state = state_root(shared)?;
     let mut command = vec![
         "--state-dir".into(),
-        path_text(&state).map_err(Failure::Aleph)?,
+        path_text(&state)?,
         "--catalog-dir".into(),
-        path_text(catalog.path()).map_err(Failure::Aleph)?,
+        path_text(catalog.path())?,
         "--json".into(),
     ];
     command.extend_from_slice(args);
-    run_value(ktav, shared, &command)
+    Ok(command)
+}
+
+/// How long a font search may take, its wait for `STATE_ACCESS` included (docs/budgets.md, ADR 0327).
+/// app/library-ktav.ts has the same limit.
+pub(crate) const SEARCH_LIMIT_SECONDS: u64 = 10;
+const LOCK_RETRY: Duration = Duration::from_millis(20);
+static SEARCH: AtomicU64 = AtomicU64::new(1);
+
+fn search_log_line(number: u64, step: &str, at: SystemTime) -> String {
+    let seconds = at
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64());
+    format!("aleph: font search {number}: {step} at {seconds:.3} (UNIX time)")
+}
+
+/// The limit of one font search, and what tells how far it came: the page and the log (ADR 0327).
+pub(crate) struct SearchWait {
+    number: u64,
+    limit: Duration,
+    deadline: Instant,
+    access: &'static Mutex<()>,
+    waiting: Box<dyn Fn(bool) + Send>,
+}
+
+impl SearchWait {
+    /// Starts the time of a search. `waiting` gets true when the search has to wait for another font
+    /// operation, and false when that wait ends with the lock.
+    pub(crate) fn new(limit: Duration, waiting: impl Fn(bool) + Send + 'static) -> Self {
+        let wait = Self {
+            number: SEARCH.fetch_add(1, Ordering::Relaxed),
+            limit,
+            deadline: Instant::now() + limit,
+            access: &STATE_ACCESS,
+            waiting: Box::new(waiting),
+        };
+        wait.log("started");
+        wait
+    }
+
+    pub(crate) fn within_limit(waiting: impl Fn(bool) + Send + 'static) -> Self {
+        Self::new(Duration::from_secs(SEARCH_LIMIT_SECONDS), waiting)
+    }
+
+    #[cfg(test)]
+    fn with_access(mut self, access: &'static Mutex<()>) -> Self {
+        self.access = access;
+        self
+    }
+
+    fn log(&self, step: &str) {
+        eprintln!("{}", search_log_line(self.number, step, SystemTime::now()));
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'static, ()>> {
+        let mut waited = false;
+        loop {
+            // Read before the try, so that the lock is tried once more after the limit.
+            let late = Instant::now() >= self.deadline;
+            match self.access.try_lock() {
+                Ok(access) => {
+                    self.log("lock acquired");
+                    if waited {
+                        (self.waiting)(false);
+                    }
+                    return Ok(access);
+                }
+                // The same text as every other operation on a poisoned lock.
+                Err(TryLockError::Poisoned(_)) => return locked(self.access),
+                Err(TryLockError::WouldBlock) if late => {
+                    return Err(format!(
+                        "ほかのフォントの操作が終わらないため、検索が {} 秒で終わりませんでした。その操作が終わってから、もう一度検索してください",
+                        self.limit.as_secs_f32()
+                    ));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    if !waited {
+                        waited = true;
+                        self.log("waiting for the lock");
+                        (self.waiting)(true);
+                    }
+                    std::thread::sleep(LOCK_RETRY);
+                }
+            }
+        }
+    }
+
+    /// One ktav run of the search, like `run_state`, stopped at the limit.
+    fn run(
+        &self,
+        shared: &Path,
+        ktav: &Path,
+        catalog: &KtavCatalog,
+        args: &[String],
+    ) -> std::result::Result<Value, Failure> {
+        let _access = self.lock().map_err(Failure::Late)?;
+        let command = state_command(shared, catalog, args).map_err(Failure::Aleph)?;
+        self.log("starting ktav");
+        let out = crate::process::run_until(ktav, shared, &command, self.deadline, |pid| {
+            self.log(&format!("ktav started (pid {pid})"));
+        })
+        .inspect_err(|_| self.log("ktav not started"))
+        .map_err(Failure::Aleph)?;
+        match out {
+            Some(out) => {
+                self.log(&format!("ktav ended (exit code {})", out.code));
+                value_of(&out)
+            }
+            None => {
+                self.log("ktav stopped at the limit");
+                Err(Failure::Late(format!(
+                    "検索が {} 秒で終わりませんでした。もう一度検索してください",
+                    self.limit.as_secs_f32()
+                )))
+            }
+        }
+    }
+}
+
+impl Drop for SearchWait {
+    /// A search whose log has no end is one that still waits somewhere.
+    fn drop(&mut self) {
+        self.log("ended");
+    }
 }
 
 pub(crate) fn run_project(
@@ -353,6 +482,8 @@ enum Failure {
         path: Option<String>,
     },
     Aleph(String),
+    /// A font search reached its limit (ADR 0327).
+    Late(String),
 }
 
 impl Failure {
@@ -376,13 +507,16 @@ impl Failure {
                     true => format!("ktav が終了コード {code} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください"),
                 }
             }
-            Failure::Aleph(text) => text,
+            Failure::Aleph(text) | Failure::Late(text) => text,
         }
     }
 }
 
 fn run_value(ktav: &Path, cwd: &Path, args: &[String]) -> std::result::Result<Value, Failure> {
-    let out = crate::process::run(ktav, cwd, args).map_err(Failure::Aleph)?;
+    value_of(&crate::process::run(ktav, cwd, args).map_err(Failure::Aleph)?)
+}
+
+fn value_of(out: &crate::process::Out) -> std::result::Result<Value, Failure> {
     if out.code != 0 {
         let raw = out.stderr.trim();
         let details = serde_json::from_str::<Value>(raw).ok();
@@ -414,6 +548,19 @@ pub(crate) fn search(
     query: String,
     source: Source,
 ) -> Result<Value> {
+    let wait = SearchWait::within_limit(|_| ());
+    search_within(shared, ktav, catalog, query, source, &wait)
+}
+
+/// Searches the fonts; `wait` bounds the whole of it, its waits and its ktav runs (ADR 0327).
+pub(crate) fn search_within(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    query: String,
+    source: Source,
+    wait: &SearchWait,
+) -> Result<Value> {
     let origin = match source {
         Source::All => None,
         Source::Catalog => Some("catalog"),
@@ -428,7 +575,10 @@ pub(crate) fn search(
     if !query.trim().is_empty() {
         args.extend(["--".into(), query.clone()]);
     }
-    let Value::Array(fonts) = run(shared, ktav, catalog, &args)? else {
+    let Value::Array(fonts) = wait
+        .run(shared, ktav, catalog, &args)
+        .map_err(Failure::text)?
+    else {
         return Err("ktav の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     };
     // The installed state needs the system fonts even when the scope leaves them out (ADR 0167).
@@ -439,8 +589,9 @@ pub(crate) fn search(
             if !query.trim().is_empty() {
                 args.extend(["--".into(), query]);
             }
-            match run(shared, ktav, catalog, &args) {
+            match wait.run(shared, ktav, catalog, &args) {
                 Ok(Value::Array(system)) => system,
+                Err(Failure::Late(text)) => return Err(text),
                 _ => Vec::new(),
             }
         }
@@ -1546,6 +1697,168 @@ mod tests {
         let dir = sandbox.join("catalog-dir");
         fs::create_dir_all(&dir).unwrap();
         KtavCatalog::Custom { path: dir }
+    }
+
+    /// A fake ktav that leaves its process id in `pid.txt` beside it and then runs `body`.
+    fn searching_ktav(sandbox: &Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+
+        let ktav = sandbox.join("ktav");
+        fs::write(
+            &ktav,
+            format!(
+                "#!/bin/sh\necho $$ > '{}/pid.txt'\n{body}\n",
+                sandbox.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        ktav
+    }
+
+    fn system_search(sandbox: &Path, ktav: &Path, wait: &SearchWait) -> Result<Value> {
+        let catalog = test_catalog(sandbox);
+        search_within(sandbox, ktav, &catalog, String::new(), Source::System, wait)
+    }
+
+    /// A lock of the test's own, so that the ktav runs of other tests do not use up its limit.
+    fn own_access() -> &'static Mutex<()> {
+        Box::leak(Box::new(Mutex::new(())))
+    }
+
+    /// Holds `STATE_ACCESS` in another thread until the sender is used or dropped.
+    fn hold_state() -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (held, holding) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let _access = STATE_ACCESS.lock();
+            let _ = held.send(());
+            let _ = released.recv();
+        });
+        holding.recv().unwrap();
+        (release, holder)
+    }
+
+    #[test]
+    fn adr0327_i2_a_held_lock_ends_the_search_at_the_limit() {
+        let sandbox = testdir::fresh("adr0327-held");
+        let ktav = searching_ktav(&sandbox, "echo '[]'");
+        let (release, holder) = hold_state();
+        let (told, tells) = std::sync::mpsc::channel();
+        let limit = Duration::from_millis(300);
+        let wait = SearchWait::new(limit, move |waiting| told.send(waiting).unwrap());
+        let started = Instant::now();
+        let result = system_search(&sandbox, &ktav, &wait);
+        let took = started.elapsed();
+        release.send(()).unwrap();
+        holder.join().unwrap();
+
+        let error = result.unwrap_err();
+        assert!(
+            error.contains("ほかのフォントの操作") && error.contains("0.3 秒で終わりませんでした"),
+            "{error}"
+        );
+        assert!(took >= limit, "{took:?}");
+        assert_eq!(tells.try_iter().collect::<Vec<_>>(), [true]);
+        assert!(!sandbox.join("pid.txt").exists(), "ktav must not start");
+    }
+
+    #[test]
+    fn adr0327_i1_a_lock_freed_before_the_limit_lets_the_search_answer() {
+        let sandbox = testdir::fresh("adr0327-freed");
+        let ktav = searching_ktav(&sandbox, r#"echo '[{"origin":"system"}]'"#);
+        let (release, holder) = hold_state();
+        let (told, tells) = std::sync::mpsc::channel();
+        // The lock is freed once the search says that it waits, so the time of the machine does not matter.
+        let release = Mutex::new(Some(release));
+        let wait = SearchWait::new(Duration::from_secs(60), move |waiting| {
+            told.send(waiting).unwrap();
+            drop(release.lock().unwrap().take());
+        });
+        let result = system_search(&sandbox, &ktav, &wait).unwrap();
+        holder.join().unwrap();
+        assert_eq!(result["fonts"].as_array().unwrap().len(), 1);
+        assert_eq!(tells.try_iter().collect::<Vec<_>>(), [true, false]);
+    }
+
+    #[test]
+    fn adr0327_i1_i2_a_lock_is_tried_once_more_at_the_limit() {
+        // Freed in the last sleep before the limit: the last try takes it.
+        let access = own_access();
+        let wait = SearchWait::new(Duration::ZERO, |_| ()).with_access(access);
+        assert!(
+            wait.lock().is_ok(),
+            "a free lock is taken even at the limit"
+        );
+        let _held = access.lock().unwrap();
+        assert!(wait.lock().is_err());
+    }
+
+    #[test]
+    fn adr0327_i1_a_slow_ktav_is_stopped_at_the_limit_with_its_children() {
+        let sandbox = testdir::fresh("adr0327-slow");
+        let children = sandbox.join("child.txt");
+        let ktav = searching_ktav(
+            &sandbox,
+            &format!("sleep 600 &\necho $! > '{}'\nwait", children.display()),
+        );
+        let limit = Duration::from_secs(3);
+        let access = own_access();
+        let started = Instant::now();
+        let wait = SearchWait::new(limit, |_| ()).with_access(access);
+        let error = system_search(&sandbox, &ktav, &wait).unwrap_err();
+        let took = started.elapsed();
+        assert!(
+            error.starts_with("検索が 3 秒で終わりませんでした"),
+            "{error}"
+        );
+        assert!(took >= limit && took < Duration::from_secs(300), "{took:?}");
+        for file in [sandbox.join("pid.txt"), children] {
+            let pid: i32 = fs::read_to_string(&file).unwrap().trim().parse().unwrap();
+            // A killed grandchild stays in the table until launchd or init collects it.
+            let gone = (0..500).any(|_| {
+                std::thread::sleep(Duration::from_millis(10));
+                // SAFETY: signal 0 only asks whether the process exists
+                unsafe { libc::kill(pid, 0) != 0 }
+            });
+            assert!(gone, "{} still runs", file.display());
+        }
+        // The lock is free again for the next operation.
+        assert!(access.try_lock().is_ok());
+    }
+
+    #[test]
+    fn adr0327_i1_the_limit_covers_the_second_ktav_run_too() {
+        let sandbox = testdir::fresh("adr0327-second");
+        // The search of the scope answers at once, and the one for the system fonts does not.
+        let ktav = searching_ktav(
+            &sandbox,
+            r#"case "$*" in *"--source system"*) exec sleep 600;; esac; echo '[]'"#,
+        );
+        let catalog = test_catalog(&sandbox);
+        let error = search_within(
+            &sandbox,
+            &ktav,
+            &catalog,
+            String::new(),
+            Source::Catalog,
+            &SearchWait::new(Duration::from_secs(3), |_| ()).with_access(own_access()),
+        )
+        .unwrap_err();
+        assert!(
+            error.starts_with("検索が 3 秒で終わりませんでした"),
+            "{error}"
+        );
+    }
+
+    // ADR 0327: the log that tells where a search stopped
+    #[test]
+    fn the_search_log_names_the_search_the_step_and_the_time() {
+        let at = std::time::UNIX_EPOCH + Duration::from_millis(1_700_000_000_250);
+        assert_eq!(
+            search_log_line(7, "lock acquired", at),
+            "aleph: font search 7: lock acquired at 1700000000.250 (UNIX time)"
+        );
     }
 
     #[test]
