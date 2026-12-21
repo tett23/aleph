@@ -11,7 +11,7 @@ fn adr0105_a1_i1_i3_repository_lifecycle_requires_identity_before_staging() {
         HeadText::Unborn
     );
     let empty = git2::Config::new().unwrap();
-    let error = commit(&repo, &dir, &empty, "First", false).unwrap_err();
+    let error = commit(&repo, &dir, &empty, "First", None).unwrap_err();
     assert_eq!(error.kind, ErrorKind::IdentityRequired);
     assert!(repo.index().unwrap().is_empty());
     let identity = git2::Config::open(&repo.path().join("test-identity")).unwrap();
@@ -20,7 +20,7 @@ fn adr0105_a1_i1_i3_repository_lifecycle_requires_identity_before_staging() {
     identity
         .set_str("user.email", "tester@example.test")
         .unwrap();
-    let first = commit(&repo, &dir, &identity, "First", false)
+    let first = commit(&repo, &dir, &identity, "First", None)
         .unwrap()
         .commit
         .unwrap();
@@ -35,7 +35,7 @@ fn adr0105_a1_i1_i3_repository_lifecycle_requires_identity_before_staging() {
         head_text(&repo, Path::new("missing.gm")).unwrap(),
         HeadText::Missing
     );
-    assert!(statuses(&repo, &dir).unwrap().is_empty());
+    assert!(statuses(&repo, &dir, None).unwrap().is_empty());
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn adr0105_i2_subdirectory_status_does_not_write_index_or_cross_workspace() {
     std::fs::write(workspace.join("a.gm"), "a").unwrap();
     std::fs::write(dir.join("outside.gm"), "b").unwrap();
     let before = std::fs::read(repo.path().join("index")).ok();
-    let list = statuses(&repo, &workspace).unwrap();
+    let list = statuses(&repo, &workspace, None).unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].path, "a.gm");
     assert_eq!(std::fs::read(repo.path().join("index")).ok(), before);
@@ -173,8 +173,9 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
     assert!(matches!(
         run(Operation::Commit {
             message: "blocked".into(),
-            automatic: true,
-            scope: None
+            scope: Scope::Automatic {
+                exclude: Vec::new(),
+            },
         }),
         Err(Error {
             kind: ErrorKind::IdentityRequired,
@@ -281,8 +282,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
     assert!(matches!(
         run(Operation::Commit {
             message: "filter".into(),
-            automatic: false,
-            scope: None
+            scope: Scope::Workspace
         }),
         Err(Error {
             kind: ErrorKind::UnsupportedFilter,
@@ -294,8 +294,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
     assert!(matches!(
         run(Operation::Commit {
             message: "manual".into(),
-            automatic: false,
-            scope: None
+            scope: Scope::Workspace
         })
         .unwrap(),
         Response::Commit(CommitOutcome {
@@ -310,8 +309,9 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
     assert!(matches!(
         run(Operation::Commit {
             message: "Autosave 2026-11-22".into(),
-            automatic: true,
-            scope: None
+            scope: Scope::Automatic {
+                exclude: Vec::new(),
+            },
         })
         .unwrap(),
         Response::Commit(CommitOutcome {
@@ -323,7 +323,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
         matches!(run(Operation::History).unwrap(), Response::History(entries) if entries.len() == 2)
     );
     assert!(
-        matches!(run(Operation::Status).unwrap(), Response::Status(entries) if entries.is_empty())
+        matches!(run(Operation::Status { exclude: None }).unwrap(), Response::Status(entries) if entries.is_empty())
     );
     assert!(matches!(
         run(Operation::Head { path: "a.gm".into() }).unwrap(),
@@ -348,7 +348,7 @@ fn adr0105_i2_i4_linked_worktree_shares_identity_and_dropped_paths_are_read_only
         .set_str("user.email", "linked@example.test")
         .unwrap();
     std::fs::write(main.join("a.gm"), "text\n").unwrap();
-    commit(&repo, &main, &identity, "Base", false).unwrap();
+    commit(&repo, &main, &identity, "Base", None).unwrap();
     repo.worktree("linked", &linked, None).unwrap();
     let reach = guard::Reach {
         dropped: vec![linked.clone()],
@@ -396,7 +396,7 @@ fn adr0105_i5_named_binary_deleted_and_renamed_files_keep_their_kind() {
     identity.set_str("user.email", "diff@example.test").unwrap();
     std::fs::write(dir.join("旧.gm"), "原稿\n").unwrap();
     std::fs::write(dir.join("削除.gm"), "削除\n").unwrap();
-    commit(&repo, &dir, &identity, "Base", false).unwrap();
+    commit(&repo, &dir, &identity, "Base", None).unwrap();
     std::fs::rename(dir.join("旧.gm"), dir.join("新.gm")).unwrap();
     let mut index = repo.index().unwrap();
     index.remove_path(Path::new("旧.gm")).unwrap();
@@ -404,7 +404,7 @@ fn adr0105_i5_named_binary_deleted_and_renamed_files_keep_their_kind() {
     index.write().unwrap();
     std::fs::remove_file(dir.join("削除.gm")).unwrap();
     std::fs::write(dir.join("binary.bin"), [0, 0xff, 0xbb, 0]).unwrap();
-    let entries = statuses(&repo, &dir).unwrap();
+    let entries = statuses(&repo, &dir, None).unwrap();
     let renamed = entries.iter().find(|entry| entry.path == "新.gm").unwrap();
     assert_eq!(renamed.xy, "R ");
     assert_eq!(renamed.from.as_deref(), Some("旧.gm"));
@@ -440,8 +440,7 @@ fn adr0105_i2_staged_changes_outside_the_registered_workspace_are_refused() {
             &workspace,
             Operation::Commit {
                 message: "outside".into(),
-                automatic: false,
-                scope: Some(Scope::Repository)
+                scope: Scope::Repository
             }
         ),
         Err(Error {
@@ -483,7 +482,7 @@ fn adr0104_i1_head_text_has_the_same_meaning_from_the_root_and_a_subdirectory() 
     identity
         .set_str("user.email", "tester@example.test")
         .unwrap();
-    assert!(commit(&repo, &root, &identity, "Baseline", false)
+    assert!(commit(&repo, &root, &identity, "Baseline", None)
         .unwrap()
         .commit
         .is_some());
@@ -529,8 +528,7 @@ fn adr0105_i2_two_workspaces_of_one_repository_serialize_commits() {
             workspace,
             Operation::Commit {
                 message: "Save current change".into(),
-                automatic: false,
-                scope: Some(Scope::Repository),
+                scope: Scope::Repository,
             },
         )
         .unwrap()
@@ -571,14 +569,14 @@ fn adr0105_a4_i5_file_modified_after_commit_yields_typed_lines() {
         .set_str("user.email", "fixture@example.test")
         .unwrap();
     std::fs::write(root.join("chapter.gm"), "初稿\n").unwrap();
-    commit(&repo, &root, &config, "Base", false).unwrap();
+    commit(&repo, &root, &config, "Base", None).unwrap();
     std::fs::write(root.join("chapter.gm"), "アシスタントの改稿\n").unwrap();
     let reach = guard::Reach {
         roots: vec![root.clone()],
         ..Default::default()
     };
     assert!(
-        matches!(operate(&reach, &root, Operation::Status).unwrap(), Response::Status(files) if files.len() == 1 && files[0].path == "chapter.gm")
+        matches!(operate(&reach, &root, Operation::Status { exclude: None }).unwrap(), Response::Status(files) if files.len() == 1 && files[0].path == "chapter.gm")
     );
     let response = operate(
         &reach,
@@ -669,7 +667,7 @@ fn adr0185_i1_i2_i5_nested_repositories_are_skipped_and_the_rest_staged() {
     std::fs::write(dir.join("plain/a.gm"), "a\n").unwrap();
     std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
 
-    let outcome = commit(&repo, &dir, &config, "With nested", false).unwrap();
+    let outcome = commit(&repo, &dir, &config, "With nested", None).unwrap();
     assert!(outcome.commit.is_some());
     assert_eq!(outcome.skipped, vec!["v-is-for-virtual/".to_owned()]);
     let paths = adr0185_index_paths(&repo);
@@ -684,7 +682,7 @@ fn adr0185_i1_i2_two_nested_repositories_are_both_reported() {
     adr0185_nested(&dir, "b-nested");
     std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
 
-    let outcome = commit(&repo, &dir, &config, "Two nested", false).unwrap();
+    let outcome = commit(&repo, &dir, &config, "Two nested", None).unwrap();
     assert!(outcome.commit.is_some());
     let mut skipped = outcome.skipped;
     skipped.sort();
@@ -696,10 +694,10 @@ fn adr0185_i1_i2_two_nested_repositories_are_both_reported() {
 fn adr0185_i1_only_nested_repository_makes_no_commit_but_reports_it() {
     let (dir, repo, config) = adr0185_repository("adr0185-only");
     std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
-    commit(&repo, &dir, &config, "Base", false).unwrap();
+    commit(&repo, &dir, &config, "Base", None).unwrap();
     adr0185_nested(&dir, "v-is-for-virtual");
 
-    let outcome = commit(&repo, &dir, &config, "Only nested", false).unwrap();
+    let outcome = commit(&repo, &dir, &config, "Only nested", None).unwrap();
     assert!(outcome.commit.is_none());
     assert_eq!(outcome.skipped, vec!["v-is-for-virtual/".to_owned()]);
     assert_eq!(history(&repo).unwrap().len(), 1);
@@ -712,7 +710,8 @@ fn adr0185_i2_automatic_commit_skips_nested_repository() {
     adr0185_nested(&dir, "v-is-for-virtual");
     std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
 
-    let outcome = commit(&repo, &dir, &config, "Autosave 2026-12-07", true).unwrap();
+    let range = Range::new(&dir, &dir, &dir, &[]).unwrap();
+    let outcome = commit(&repo, &dir, &config, "Autosave 2026-12-07", Some(&range)).unwrap();
     assert!(outcome.commit.is_some());
     assert_eq!(outcome.skipped, vec!["v-is-for-virtual/".to_owned()]);
     assert_eq!(adr0185_index_paths(&repo), vec!["章.gm"]);
@@ -722,7 +721,7 @@ fn adr0185_i2_automatic_commit_skips_nested_repository() {
 fn adr0185_i2_without_nested_repositories_nothing_is_skipped() {
     let (dir, repo, config) = adr0185_repository("adr0185-none");
     std::fs::write(dir.join("章.gm"), "本文\n").unwrap();
-    let outcome = commit(&repo, &dir, &config, "Plain", false).unwrap();
+    let outcome = commit(&repo, &dir, &config, "Plain", None).unwrap();
     assert!(outcome.commit.is_some());
     assert!(outcome.skipped.is_empty());
 }
@@ -743,8 +742,7 @@ fn adr0185_i1_operation_reports_skipped_paths_relative_to_the_workspace() {
         &workspace,
         Operation::Commit {
             message: "Scoped".into(),
-            automatic: false,
-            scope: None,
+            scope: Scope::Workspace,
         },
     )
     .unwrap();
@@ -870,7 +868,7 @@ fn adr0246_a2_git_redline_history_distinguishes_uncommitted_and_committed_files(
     let mut identity = git2::Config::open(&repo.path().join("test-identity")).unwrap();
     identity.set_str("user.name", "GitAuthor").unwrap();
     identity.set_str("user.email", "git@example.test").unwrap();
-    commit(&repo, &dir, &identity, "Initial", false).unwrap();
+    commit(&repo, &dir, &identity, "Initial", None).unwrap();
 
     let committed = redline_history(&repo, Path::new("ch01.gm")).unwrap();
     assert_eq!(committed.status, "ok");
@@ -884,4 +882,355 @@ fn adr0246_a2_git_redline_history_distinguishes_uncommitted_and_committed_files(
         .as_deref()
         .unwrap_or("")
         .contains("GitAuthor"));
+}
+
+struct Adr0328 {
+    root: PathBuf,
+    repo: Repository,
+    reach: guard::Reach,
+}
+
+/// A repository with one commit of `files`, every folder of it writable.
+fn adr0328_repository(name: &str, files: &[&str]) -> Adr0328 {
+    let (root, repo, config) = adr0185_repository(name);
+    files
+        .iter()
+        .for_each(|file| adr0328_write(&root, file, "初稿\n"));
+    commit(&repo, &root, &config, "Base", None).unwrap();
+    let reach = guard::Reach {
+        roots: vec![root.clone()],
+        ..Default::default()
+    };
+    Adr0328 { root, repo, reach }
+}
+
+fn adr0328_write(root: &Path, file: &str, text: &str) {
+    let path = root.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn adr0328_stage(repo: &Repository, file: &str) {
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new(file)).unwrap();
+    index.write().unwrap();
+}
+
+impl Adr0328 {
+    fn commit(&self, workspace: &Path, exclude: &[PathBuf]) -> Result<CommitOutcome> {
+        operate(
+            &self.reach,
+            workspace,
+            Operation::Commit {
+                message: "Autosave 2026-12-22".into(),
+                scope: Scope::Automatic {
+                    exclude: exclude.to_vec(),
+                },
+            },
+        )
+        .map(|response| match response {
+            Response::Commit(outcome) => outcome,
+            _ => panic!("expected a commit response"),
+        })
+    }
+
+    fn changes(&self, workspace: &Path, exclude: &[PathBuf]) -> Result<Vec<String>> {
+        operate(
+            &self.reach,
+            workspace,
+            Operation::Status {
+                exclude: Some(exclude.to_vec()),
+            },
+        )
+        .map(|response| match response {
+            Response::Status(entries) => entries.into_iter().map(|entry| entry.path).collect(),
+            _ => panic!("expected a status response"),
+        })
+    }
+
+    /// The paths that differ between HEAD and its parent, a rename as both of its paths.
+    fn committed(&self) -> Vec<String> {
+        let head = self.repo.head().unwrap().peel_to_commit().unwrap();
+        let parent = head.parent(0).unwrap();
+        let diff = self
+            .repo
+            .diff_tree_to_tree(
+                Some(&parent.tree().unwrap()),
+                Some(&head.tree().unwrap()),
+                None,
+            )
+            .unwrap();
+        diff.deltas()
+            .map(|delta| {
+                delta
+                    .new_file()
+                    .path()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    /// What I6 keeps: the bytes of the index and HEAD.
+    fn kept(&self) -> (Vec<u8>, git2::Oid) {
+        (
+            std::fs::read(self.repo.path().join("index")).unwrap(),
+            self.repo.head().unwrap().target().unwrap(),
+        )
+    }
+
+    fn assert_refused(&self, workspace: &Path, exclude: &[PathBuf], message: &str) {
+        let before = self.kept();
+        let error = self.commit(workspace, exclude).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::StagedOutside);
+        assert_eq!(error.message, message);
+        assert!(self.kept() == before);
+    }
+}
+
+#[test]
+fn adr0328_i5_a_subfolder_commits_its_changes_alone_though_the_root_is_writable() {
+    let at = adr0328_repository(
+        "adr0328-sub",
+        &["book/a.gm", "book/gone.gm", "outside.gm", "book-2/a.gm"],
+    );
+    adr0328_write(&at.root, "book/a.gm", "改稿\n");
+    adr0328_write(&at.root, "book/new.gm", "追加\n");
+    std::fs::remove_file(at.root.join("book/gone.gm")).unwrap();
+    adr0328_write(&at.root, "outside.gm", "改稿\n");
+    adr0328_write(&at.root, "book-2/a.gm", "改稿\n");
+    adr0328_write(&at.root, "untracked.gm", "追加\n");
+    let outcome = at.commit(&at.root.join("book"), &[]).unwrap();
+    assert!(outcome.commit.is_some());
+    assert_eq!(at.committed(), ["book/a.gm", "book/gone.gm", "book/new.gm"]);
+}
+
+#[test]
+fn adr0328_i4_i5_the_root_commits_an_inner_folder_that_is_not_excluded() {
+    let at = adr0328_repository("adr0328-root", &["a.gm", "book/a.gm"]);
+    adr0328_write(&at.root, "a.gm", "改稿\n");
+    adr0328_write(&at.root, "book/a.gm", "改稿\n");
+    at.commit(&at.root, &[]).unwrap();
+    assert_eq!(at.committed(), ["a.gm", "book/a.gm"]);
+}
+
+#[test]
+fn adr0328_i5_an_excluded_inner_folder_stays_out_and_a_like_named_one_goes_in() {
+    let at = adr0328_repository(
+        "adr0328-excluded",
+        &["book/a.gm", "book/gone.gm", "book-2/a.gm"],
+    );
+    let book = at.root.join("book");
+    adr0328_write(&at.root, "book/a.gm", "改稿\n");
+    adr0328_write(&at.root, "book/new.gm", "追加\n");
+    std::fs::remove_file(book.join("gone.gm")).unwrap();
+    adr0328_write(&at.root, "book-2/a.gm", "改稿\n");
+    let exclude = [book.clone()];
+    assert_eq!(at.changes(&at.root, &exclude).unwrap(), ["book-2/a.gm"]);
+    at.commit(&at.root, &exclude).unwrap();
+    assert_eq!(at.committed(), ["book-2/a.gm"]);
+    // a folder excluded elsewhere does not narrow the workspace inside it
+    at.commit(
+        &at.root.join("book"),
+        &[at.root.join("book-2"), at.root.clone()],
+    )
+    .unwrap();
+    assert_eq!(at.committed(), ["book/a.gm", "book/gone.gm", "book/new.gm"]);
+}
+
+#[test]
+fn adr0328_i5_a_rename_across_the_range_records_its_own_side_alone() {
+    let at = adr0328_repository("adr0328-rename", &["a.gm", "book/b.gm", "book/c.gm"]);
+    let exclude = [at.root.join("book")];
+    adr0328_write(&at.root, "a.gm", "同じ長い本文\n同じ長い本文\n");
+    adr0328_write(&at.root, "book/b.gm", "別の長い原稿\n別の長い原稿\n");
+    let config = at.repo.config().unwrap();
+    commit(&at.repo, &at.root, &config, "Texts", None).unwrap();
+    std::fs::rename(at.root.join("a.gm"), at.root.join("book/a.gm")).unwrap();
+    assert_eq!(at.changes(&at.root, &exclude).unwrap(), ["a.gm"]);
+    at.commit(&at.root, &exclude).unwrap();
+    assert_eq!(at.committed(), ["a.gm"]);
+    std::fs::rename(at.root.join("book/b.gm"), at.root.join("b.gm")).unwrap();
+    assert_eq!(at.changes(&at.root, &exclude).unwrap(), ["b.gm"]);
+    at.commit(&at.root, &exclude).unwrap();
+    assert_eq!(at.committed(), ["b.gm"]);
+    // from the side of the inner folder
+    at.commit(&at.root.join("book"), &[]).unwrap();
+    assert_eq!(at.committed(), ["book/a.gm", "book/b.gm"]);
+}
+
+#[test]
+fn adr0328_i5_a_symlink_to_an_inner_folder_excludes_it() {
+    let at = adr0328_repository("adr0328-link", &["a.gm", "book/a.gm", "book/b.gm"]);
+    let link = testdir::fresh("adr0328-link-side").join("link");
+    std::os::unix::fs::symlink(at.root.join("book"), &link).unwrap();
+    adr0328_write(&at.root, "a.gm", "改稿\n");
+    adr0328_write(&at.root, "book/a.gm", "改稿\n");
+    at.commit(&at.root, std::slice::from_ref(&link)).unwrap();
+    assert_eq!(at.committed(), ["a.gm"]);
+    // the link stays and the folder it points to is gone
+    std::fs::remove_dir_all(at.root.join("book")).unwrap();
+    adr0328_write(&at.root, "a.gm", "三稿\n");
+    at.commit(&at.root, &[link]).unwrap();
+    assert_eq!(at.committed(), ["a.gm"]);
+}
+
+#[test]
+fn adr0328_i5_a_folder_that_is_gone_is_still_excluded() {
+    let at = adr0328_repository("adr0328-gone", &["a.gm", "part/book/a.gm"]);
+    std::fs::remove_dir_all(at.root.join("part")).unwrap();
+    adr0328_write(&at.root, "a.gm", "改稿\n");
+    let exclude = [at.root.join("part/book")];
+    at.commit(&at.root, &exclude).unwrap();
+    assert_eq!(at.committed(), ["a.gm"]);
+    // a file in the place of the folder's parent would take the folder out of the index
+    adr0328_write(&at.root, "part", "ファイル\n");
+    adr0328_write(&at.root, "a.gm", "三稿\n");
+    at.commit(&at.root, &exclude).unwrap();
+    assert_eq!(at.committed(), ["a.gm"]);
+}
+
+#[test]
+fn adr0328_i5_a_decomposed_name_is_excluded() {
+    let decomposed = "か\u{3099}くふ";
+    let at = adr0328_repository("adr0328-nfd", &["a.gm"]);
+    adr0328_write(&at.root, "a.gm", "改稿\n");
+    adr0328_write(&at.root, &format!("{decomposed}/a.gm"), "追加\n");
+    let exclude = [at.root.join(decomposed)];
+    assert_eq!(at.changes(&at.root, &exclude).unwrap(), ["a.gm"]);
+    at.commit(&at.root, &exclude).unwrap();
+    assert_eq!(at.committed(), ["a.gm"]);
+}
+
+#[test]
+fn adr0328_i5_a_workspace_inside_an_excluded_folder_commits_its_own_changes() {
+    let at = adr0328_repository("adr0328-three", &["a.gm", "mid/a.gm", "mid/in/a.gm"]);
+    for file in ["a.gm", "mid/a.gm", "mid/in/a.gm"] {
+        adr0328_write(&at.root, file, "改稿\n");
+    }
+    let exclude = [at.root.join("mid")];
+    at.commit(&at.root, &exclude).unwrap();
+    assert_eq!(at.committed(), ["a.gm"]);
+    at.commit(&at.root.join("mid/in"), &exclude).unwrap();
+    assert_eq!(at.committed(), ["mid/in/a.gm"]);
+}
+
+#[test]
+fn adr0328_i5_i10_the_same_folder_excluded_by_another_path_has_no_changes() {
+    let at = adr0328_repository("adr0328-same", &["a.gm"]);
+    let link = testdir::fresh("adr0328-same-side").join("link");
+    std::os::unix::fs::symlink(&at.root, &link).unwrap();
+    adr0328_write(&at.root, "a.gm", "改稿\n");
+    let before = at.kept();
+    assert!(at
+        .changes(&at.root, std::slice::from_ref(&link))
+        .unwrap()
+        .is_empty());
+    assert!(at.commit(&at.root, &[link]).unwrap().commit.is_none());
+    assert!(at.kept() == before);
+}
+
+#[test]
+fn adr0328_i6_a_staged_change_outside_the_range_refuses_the_commit() {
+    let at = adr0328_repository("adr0328-staged", &["a.gm", "book/a.gm", "outside.gm"]);
+    let book = at.root.join("book");
+    let name = at.root.file_name().unwrap().to_str().unwrap().to_owned();
+    let refusal = |workspace: &str, path: &str| {
+        format!("{workspace} を自動ではコミットしませんでした。自動コミットの範囲の外の変更（{path} など）がステージにあります。その変更をコミットするか、ステージから外してください")
+    };
+    adr0328_write(&at.root, "outside.gm", "ステージ\n");
+    adr0328_stage(&at.repo, "outside.gm");
+    // without a change inside the range, then with one
+    at.assert_refused(&book, &[], &refusal("book", "outside.gm"));
+    adr0328_write(&at.root, "book/a.gm", "改稿\n");
+    at.assert_refused(&book, &[], &refusal("book", "outside.gm"));
+
+    // the excluded folder's staged change is outside the root's range
+    at.commit(&at.root, &[]).unwrap();
+    adr0328_write(&at.root, "a.gm", "改稿\n");
+    adr0328_write(&at.root, "book/a.gm", "三稿\n");
+    adr0328_stage(&at.repo, "book/a.gm");
+    at.assert_refused(
+        &at.root,
+        std::slice::from_ref(&book),
+        &refusal(&name, "book/a.gm"),
+    );
+}
+
+#[test]
+fn adr0328_i6_a_staged_rename_out_of_the_range_refuses_the_commit() {
+    let at = adr0328_repository("adr0328-staged-rename", &["book/a.gm"]);
+    std::fs::rename(at.root.join("book/a.gm"), at.root.join("a.gm")).unwrap();
+    let mut index = at.repo.index().unwrap();
+    index.remove_path(Path::new("book/a.gm")).unwrap();
+    index.add_path(Path::new("a.gm")).unwrap();
+    index.write().unwrap();
+    let before = at.kept();
+    let error = at.commit(&at.root.join("book"), &[]).unwrap_err();
+    assert_eq!(error.kind, ErrorKind::StagedOutside);
+    assert!(at.kept() == before);
+}
+
+#[test]
+fn adr0328_i5_an_excluded_folder_that_cannot_be_checked_refuses_the_commit() {
+    use std::os::unix::fs::PermissionsExt;
+    let at = adr0328_repository("adr0328-unresolved", &["a.gm", "book/a.gm"]);
+    adr0328_write(&at.root, "a.gm", "改稿\n");
+    let locked = testdir::fresh("adr0328-locked");
+    let link = locked.join("link");
+    std::os::unix::fs::symlink(at.root.join("book"), &link).unwrap();
+    let before = at.kept();
+    let refused = |path: &Path| {
+        let exclude = [path.to_path_buf()];
+        for error in [
+            at.changes(&at.root, &exclude).unwrap_err(),
+            at.commit(&at.root, &exclude).unwrap_err(),
+        ] {
+            assert_eq!(error.kind, ErrorKind::ExcludeUnresolved);
+            assert_eq!(error.message, format!("自動コミットから除くフォルダ {} を確かめられないため、自動ではコミットしませんでした。フォルダの権限を確かめてください", path.display()));
+        }
+    };
+    refused(Path::new("relative/book"));
+    let permissions = |mode| std::fs::set_permissions(&locked, PermissionsExt::from_mode(mode));
+    permissions(0o000).unwrap();
+    // root reads a folder without permissions
+    if std::fs::read_dir(&locked).is_err() {
+        refused(&link);
+    }
+    permissions(0o755).unwrap();
+    assert!(at.kept() == before);
+}
+
+// ADR 0328: the operations as the screen sends them
+#[test]
+fn the_scope_of_a_commit_and_the_exclusion_of_a_status_are_read_from_json() {
+    let read = |value| serde_json::from_value::<Operation>(value);
+    assert!(matches!(
+        read(serde_json::json!({ "kind": "commit", "message": "m", "scope": { "kind": "automatic", "exclude": ["/w/book"] } })),
+        Ok(Operation::Commit { scope: Scope::Automatic { exclude }, .. }) if exclude == [PathBuf::from("/w/book")]
+    ));
+    assert!(matches!(
+        read(
+            serde_json::json!({ "kind": "commit", "message": "m", "scope": { "kind": "workspace" } })
+        ),
+        Ok(Operation::Commit {
+            scope: Scope::Workspace,
+            ..
+        })
+    ));
+    assert!(matches!(
+        read(serde_json::json!({ "kind": "status" })),
+        Ok(Operation::Status { exclude: None })
+    ));
+    // an automatic commit always says what it leaves out
+    assert!(read(
+        serde_json::json!({ "kind": "commit", "message": "m", "scope": { "kind": "automatic" } })
+    )
+    .is_err());
+    assert_eq!(
+        serde_json::to_value([ErrorKind::StagedOutside, ErrorKind::ExcludeUnresolved]).unwrap(),
+        serde_json::json!(["stagedOutside", "excludeUnresolved"])
+    );
 }

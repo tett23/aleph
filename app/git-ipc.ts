@@ -40,9 +40,15 @@ export type GitRedlineHistory = {
   blame: string | null;
 };
 
+/** What a commit stages; the automatic one leaves out the folders turned off (docs/adr/0328). */
+export type CommitScope =
+  | { kind: "workspace" }
+  | { kind: "repository" }
+  | { kind: "automatic"; exclude: string[] };
+
 type Operations = {
   repository: [NoInput, GitRepository | null];
-  status: [NoInput, GitStatus[]];
+  status: [{ exclude?: string[] }, GitStatus[]];
   head: [{ path: string }, GitHead];
   history: [NoInput, GitCommit[]];
   diff: [{ path: string; from?: string }, GitDiff];
@@ -50,7 +56,7 @@ type Operations = {
   initialize: [NoInput, GitRepository];
   identity: [NoInput, GitIdentity | null];
   saveIdentity: [IdentityInput, GitIdentity];
-  commit: [{ message: string; automatic: boolean; scope?: "workspace" | "repository" }, GitCommitOutcome];
+  commit: [{ message: string; scope: CommitScope }, GitCommitOutcome];
   push: [{ credentials?: GitCredentials }, null];
   pull: [{ credentials?: GitCredentials }, null];
 };
