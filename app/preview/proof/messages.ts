@@ -13,7 +13,13 @@ export const PROOF_NOT_WASM = "分版を表示できません。shem.wasm を We
 export const intentFailed = (reason: string) =>
   `PDF の出力インテントで分版できませんでした（${reason}）。「印刷条件を選ぶ」で ICC プロファイルを選ぶか、「通常表示に戻る」を押してください`;
 
-export const profileFailed = (reason: string) =>
+/** The ink readout (docs/adr/0323) has no print condition to pick, so it points to 「分版」. */
+export const readoutIntentFailed = (reason: string) =>
+  `PDF の出力インテントで分版できませんでした（${reason}）。「分版」で印刷条件を選んで確かめてください`;
+
+export const READOUT_NO_PDF = "インキ量を出せません。分版する PDF を開けませんでした。組みなおしてから、もう一度ページを指してください";
+
+export const profileFailed =(reason: string) =>
   `選んだ印刷条件で分版できませんでした（${reason}）。別の CMYK の ICC プロファイルを選ぶか、「通常表示に戻る」を押してください`;
 
 export const P3_UNAVAILABLE = "この画面では Display P3 を使えません（画面かブラウザーの描画が P3 に対応していません）。sRGB で確かめてください";
