@@ -1066,7 +1066,13 @@ fn adr0320_report(
     evidence: serde_json::Value,
     grant: Option<&str>,
 ) -> serde_json::Value {
-    let mut result = f.report("pdf", "embedded", "none", json!({"status": "enabled"}), vec![]);
+    let mut result = f.report(
+        "pdf",
+        "embedded",
+        "none",
+        json!({"status": "enabled"}),
+        vec![],
+    );
     let font = &mut result["fonts"][0];
     font["id"] = json!(id);
     font["path"] = json!(FONT);
