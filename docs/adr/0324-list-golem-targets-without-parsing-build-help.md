@@ -1,6 +1,6 @@
 # ADR 0324: 出力形式のプレビューは golem の対応ターゲットをヘルプの文字列から読まない
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
