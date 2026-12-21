@@ -1,6 +1,6 @@
 # ADR 0321: プレビューのヘッダーを、横にスクロールする 2 段に分ける
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

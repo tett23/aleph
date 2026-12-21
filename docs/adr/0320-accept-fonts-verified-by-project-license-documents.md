@@ -1,6 +1,6 @@
 # ADR 0320: プロジェクトのライセンス文書で ktav が認めたフォントを、版を選ばずに出力に使う
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

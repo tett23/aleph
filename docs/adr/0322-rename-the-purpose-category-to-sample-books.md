@@ -1,6 +1,6 @@
 # ADR 0322: ライブラリの「用途別」を「見本の本」と呼ぶ
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
