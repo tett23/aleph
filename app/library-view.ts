@@ -1,5 +1,5 @@
 // The app-wide library and copy inspection (ADR 0136).
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { withCause } from "./messages.ts";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -278,7 +278,7 @@ export function mountLibraryView(
   const manageBtn = q<HTMLButtonElement>("[data-act=toggle-manage]");
   const managePopover = q<HTMLElement>("[data-library-manage-popover]");
   const dropOverlay = q<HTMLElement>("[data-library-drop-overlay]");
-  const searchKtav = ktavSearch(invoke);
+  const searchKtav = ktavSearch(invoke, onWaiting => new Channel(onWaiting));
   const specimenCache = createSpecimenCacheControl({
     size: () => invoke<number>("library_ktav_specimen_cache_size"),
     clear: () => writeKtav(() => invoke<number>("library_ktav_clear_specimen_cache")),

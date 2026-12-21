@@ -73,8 +73,56 @@ export const isKtavFontDrop = (path: string): boolean => /\.(ttf|otf|ttc|otc)$/i
 export const ktavLicenseText = (font: Pick<KtavFontEntry, "license_unconfirmed" | "license_kind">): string =>
   font.license_unconfirmed ? "未確認" : font.license_kind ?? "未確認";
 
-export const ktavSearch = (invoke: (command: string, args: {query: string; source: KtavSource}) => Promise<Catalog>) =>
-  (query: string, source: KtavSource) => invoke("library_ktav_search", {query: query.trim(), source});
+type OnWaiting = (waiting: boolean) => void;
+
+// `channel` makes the Tauri channel through which Rust tells that the search waits for another font operation (ADR 0327).
+export const ktavSearch = (
+  invoke: (command: string, args: {query: string; source: KtavSource; waiting?: unknown}) => Promise<Catalog>,
+  channel?: (onWaiting: OnWaiting) => unknown,
+) => (query: string, source: KtavSource, onWaiting?: OnWaiting) => invoke("library_ktav_search", {
+  query: query.trim(), source, ...channel && onWaiting ? {waiting: channel(onWaiting)} : {},
+});
+
+/** How long a search may take, its wait for other font operations included (docs/budgets.md, ADR 0327).
+ * src-tauri/src/ktav_library.rs has the same limit. */
+export const ktavSearchLimitSeconds = 10;
+
+const searchFailed = (error: unknown) => "フォントを検索できませんでした。 " + String(error);
+
+/** Runs one search and shows its state until it answers, fails or reaches the limit (ADR 0327).
+ * Gives the answer, or undefined when there is none to list; what comes after the limit, or after
+ * `current` turned false, is dropped. */
+export async function searchWithin(
+  search: (onWaiting: OnWaiting) => Promise<Catalog>,
+  show: (text: string, retry: boolean) => void,
+  current: () => boolean,
+  limitMs = ktavSearchLimitSeconds * 1000,
+): Promise<Catalog | undefined> {
+  let open = true;
+  let waited = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const live = () => open && current();
+  const searching = () => show("検索しています…", false);
+  searching();
+  const late = new Promise<"late">(resolve => { timer = setTimeout(() => resolve("late"), limitMs); });
+  try {
+    const result = await Promise.race([late, search(waiting => {
+      waited = waiting;
+      if (!live()) return;
+      if (waiting) show("ほかのフォントの操作が終わるのを待っています…", false);
+      else searching();
+    })]);
+    if (!live()) return undefined;
+    if (result !== "late") return result;
+    show(`検索が ${limitMs / 1000} 秒で終わりませんでした。${waited ? "ほかのフォントの操作が終わるのを待っていました。" : ""}`, true);
+  } catch (error) {
+    if (live()) show(searchFailed(error), true);
+  } finally {
+    open = false;
+    clearTimeout(timer);
+  }
+  return undefined;
+}
 
 type Specimen = {path: string; face: number};
 type SpecimenState =
@@ -315,6 +363,8 @@ export function addSearchedFont(
 
 type CatalogActions = {
   search: ReturnType<typeof ktavSearch>;
+  // The limit of a search; the check pages shorten it (ADR 0327).
+  searchLimitMs?: number;
   update: () => Promise<string>;
   add: (id: string) => Promise<{font: string}>;
   addSearched?: (id: string) => Promise<{font: string}>;
@@ -753,6 +803,16 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     }, () => active && request === lookupSequence);
   }
 
+  function showSearch(text: string, retry: boolean) {
+    status.textContent = text;
+    if (!retry) return;
+    const button = status.ownerDocument.createElement("button");
+    button.type = "button";
+    button.dataset.ktavRetry = "";
+    button.textContent = "もう一度検索";
+    status.append(" ", button);
+  }
+
   async function lookup(keepSelection = false) {
     const request = ++lookupSequence;
     const source = searchSource();
@@ -761,10 +821,10 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
     rows.replaceChildren();
     select(undefined);
     detail.replaceChildren();
-    status.textContent = "検索しています…";
+    const result = await searchWithin(onWaiting => actions.search(searchValue(), source, onWaiting), showSearch,
+      () => active && request === lookupSequence, actions.searchLimitMs);
+    if (!result) return false;
     try {
-      const result = await actions.search(searchValue(), source);
-      if (!active || request !== lookupSequence) return false;
       fonts = result.fonts;
       // A selected row that became unavailable closes the detail (ADR 0167 I2).
       select(fonts.find(font => font.id === previous?.id && font.origin === previous?.origin && font.available !== false));
@@ -772,7 +832,7 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       status.textContent = "";
       return true;
     } catch (error) {
-      if (active && request === lookupSequence) status.textContent = "フォントを検索できませんでした。 " + String(error);
+      showSearch(searchFailed(error), true);
       return false;
     }
   }
@@ -819,6 +879,8 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       glyphs?.open(selected.id, `${selected.family} ${selected.style} の字形`);
     } else if (button.hasAttribute("data-ktav-specimen") && selected?.origin === "catalog") {
       void specimen.load(selected.id);
+    } else if (button.hasAttribute("data-ktav-retry")) {
+      void lookup();
     } else if (button === updateButton && !updateButton.hidden) {
       updateCatalog();
     } else if (button.hasAttribute("data-ktav-add") && selected && canAddSearchedFont(selected)) {

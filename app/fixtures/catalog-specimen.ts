@@ -265,7 +265,34 @@ async function searchScopes() {
     && find("[data-ktav-font='1']")?.textContent?.includes("システムフォント") === true
     && !find("[data-ktav-font='2']"));
   view.destroy();
+  await searchLimit(systemFont);
   await acquisition();
+}
+
+async function searchLimit(font: KtavFontEntry) {
+  const answers: ((value: {fonts: KtavFontEntry[]; catalog_available: boolean}) => void)[] = [];
+  const view = mountKtavCatalog(root, "catalog", {
+    search: () => new Promise(resolve => { answers.push(resolve); }),
+    searchLimitMs: 200,
+    update: async () => "1",
+    add: async () => ({font: ""}),
+    specimen: async id => ({path: "/specimens/" + id, face: 0}),
+    inspect: async () => ({axes: [], gsub: null, gpos: null}),
+  });
+  const status = () => find<HTMLElement>("[data-ktav-status]")?.textContent ?? "";
+  await until(() => find("[data-ktav-retry]"));
+  check("ADR 0327 I1: a search without an answer stops at the limit and offers a retry",
+    status().startsWith("検索が 0.2 秒で終わりませんでした。") && !status().includes("検索しています"), status());
+  click("[data-ktav-retry]");
+  check("ADR 0327 I1: the retry searches again and removes its button",
+    answers.length === 2 && status() === "検索しています…" && !find("[data-ktav-retry]"), status());
+  answers[0]({fonts: [font, font], catalog_available: true});
+  await wait(30);
+  check("ADR 0327 I1: the late answer of the stopped search does not fill the list", !find("[data-ktav-font]"));
+  answers[1]({fonts: [font], catalog_available: true});
+  await until(() => find("[data-ktav-font='0']"));
+  check("ADR 0327 I1: the retried search lists its answer", !find("[data-ktav-font='1']") && status() === "", status());
+  view.destroy();
 }
 
 async function acquisition() {
