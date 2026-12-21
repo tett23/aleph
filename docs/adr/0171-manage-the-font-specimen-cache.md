@@ -1,6 +1,6 @@
 # ADR 0171: カタログのフォント見本を使い回し、キャッシュの容量を出して消せるようにする
 
-Status: superseded [{"part":"見本を使い回す","by":["docs/adr/0220-cache-library-family-names-and-specimens.md"]}]
+Status: superseded [{"part":"見本を使い回す","by":["docs/adr/0220-cache-library-family-names-and-specimens.md"]},{"part":"容量と削除 の、容量と「キャッシュを削除」のボタンを「共有アセット」のヘッダーに出すこと","by":["docs/adr/0318-redesign-library-information-architecture-and-3-pane-layout.md"]}]
 
 ## 文脈
 

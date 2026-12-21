@@ -1,6 +1,6 @@
 # ADR 0161: 共有アセットの表示範囲とライブラリのレイアウト
 
-Status: superseded [{"part":"受けいれ条件とテスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"}]
+Status: superseded [{"part":"受けいれ条件とテスト設計","by":["docs/adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md"],"kind":"supplement"},{"part":"実装すること の、共有ライブラリのパスと操作をヘッダーに置くことと、一覧と別に高さのあるドロップ領域を置くこと","by":["docs/adr/0318-redesign-library-information-architecture-and-3-pane-layout.md"]},{"part":"不変条件 I2","by":["docs/adr/0318-redesign-library-information-architecture-and-3-pane-layout.md"]}]
 
 ## 文脈
 
