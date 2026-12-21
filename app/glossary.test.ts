@@ -125,12 +125,22 @@ test("the formatting toolbar's row names the code of app/editor/format-toolbar.t
   assert.ok(read("app/editor/panes.ts").includes('class="format-toolbar"'));
 });
 
+// Reads through file URLs, which resolve on Windows as well as on macOS and Linux.
+const urlFiles = (dir: URL): URL[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.isDirectory()) return e.name === "fixtures" ? [] : urlFiles(new URL(`${e.name}/`, dir));
+    return e.name.endsWith(".ts") && !e.name.endsWith(".test.ts") ? [new URL(e.name, dir)] : [];
+  });
+
 test("ADR 0322 I1: the glossary rejects 用途別 for the sample books item, and no UI string of app/ uses it", () => {
-  const row = glossary().find((r) => r["正式な名前"] === "見本の本");
+  const row = parseTable(readFileSync(new URL("../docs/glossary.md", import.meta.url), "utf8")).find((r) => r["正式な名前"] === "見本の本");
   assert.ok(row);
   assert.deepEqual(quoted(row["画面の文言"]), ["見本の本"]);
   assert.deepEqual(quoted(row["使わない名前"]), ["用途別"]);
-  assert.deepEqual(appStrings().filter((x) => x.s.includes("用途別")), []);
+  const sources = urlFiles(new URL("./", import.meta.url));
+  assert.ok(sources.length > 0);
+  const strings = sources.flatMap((u) => uiStrings(readFileSync(u, "utf8")).map((s) => ({ u: u.href, s })));
+  assert.deepEqual(strings.filter((x) => x.s.includes("用途別")), []);
 });
 
 test("ADR 0082 I1: every UI wording of the glossary appears among the UI strings of app/", () => {
