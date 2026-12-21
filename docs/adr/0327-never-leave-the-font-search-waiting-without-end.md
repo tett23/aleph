@@ -1,6 +1,6 @@
 # ADR 0327: ライブラリのフォントの検索を、終わりなく待たせない
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
