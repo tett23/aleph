@@ -1,6 +1,6 @@
 # ADR 0326: 見本の本に本文のフォントを書き、試しの失敗の理由を出す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
