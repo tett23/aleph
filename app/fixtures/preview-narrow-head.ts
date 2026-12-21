@@ -74,7 +74,9 @@ const stackedPagesRows = (book: BookSettings) => `<div class="phead-row phead-pr
     <span class="iconbtn" data-win="pages" title="別のウィンドウに出す">↗</span>
   </div><div class="phead-row phead-secondary">${bookControls(book, "right", "", { allow3d: true })}<span class="sp"></span>${
     book.mode === "book3d" ? "" : zoomControls(1)
-  }<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる">分版</button></div>`;
+  }<button type="button" class="btn small" data-act="ink" aria-pressed="false" title="ポインタの下の版ごとのインキ量を出す"${
+    book.mode === "book3d" ? " disabled" : ""
+  }>インキ量</button><button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる">分版</button></div>`;
 
 const stackedPagesBox = (width: number, book: BookSettings) => {
   const box = document.createElement("div");
@@ -228,7 +230,7 @@ const main = async () => {
 
   run("ADR 0283 I2: preview header text buttons and short labels stay on one line", () => {
     const targets1 = [
-      ...case1.querySelectorAll<HTMLElement>(".seg span, .book-controls button:not(.select-trigger), .book-controls .select-label, [data-preview-status], [data-act='proof']"),
+      ...case1.querySelectorAll<HTMLElement>(".seg span, .book-controls button:not(.select-trigger), .book-controls .select-label, [data-preview-status], [data-act='ink'], [data-act='proof']"),
     ];
     for (const el of targets1) checkNoWrap(el, `case1 ${el.textContent?.trim()}`);
 

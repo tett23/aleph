@@ -32,6 +32,7 @@ import { createWaiter } from "./wait.ts";
 import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
 import { withBuildDir } from "../buildlock.ts";
 import { showProof } from "./proof/view.ts";
+import { createInkReadout, type InkReadout } from "./proof/readout-view.ts";
 import {
   drawPublicationOutput,
   getPublicationSession,
@@ -369,6 +370,8 @@ type TabPreview = {
   // the first line of a sheet on the pages shown, and the clicks on them (docs/adr/0238)
   locate: ((path: string) => PageLocation | null) | null;
   stopClicks: () => void;
+  // 「インキ量」 of the pages (docs/adr/0323): null while the button is off
+  ink: InkReadout | null;
 };
 const reviewFontsActions = (ctx: Ctx, error: string): Action[] | undefined => {
   if (!error.includes("「出力フォントを確認…」")) return undefined;
@@ -383,7 +386,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
   if (existing) return existing;
   const tab: TabPreview = {
     revision: "", focusPath: null, controls: null, error: "", errorFrame: null, book: newBookSettings(), bookProject: "",
-    previousComposeMode: "final", pendingAnchor: null,
+    previousComposeMode: "final", pendingAnchor: null, ink: null,
     stopCopy: bindPreviewCopy(head, body),
     locate: null, stopClicks: bindPageClicks(ctx, body),
     updates: previewPane(body, (error, empty) => {
@@ -464,6 +467,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     setShownPages(null);
     tab.controls?.();
     tab.controls = null;
+    tab.ink?.detach();
     tab.errorFrame?.();
     tab.errorFrame = null;
     head.classList.remove("phead-stacked");
@@ -487,6 +491,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     setShownPages(null);
     tab.controls?.();
     tab.controls = null;
+    tab.ink?.detach();
   }
   if (what === "none" || what === "empty" || (what === "pages" && !doc?.project)) {
     tab.errorFrame?.();
@@ -630,6 +635,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   if (tab.bookProject !== project) {
     tab.bookProject = project;
     tab.book = newBookSettings();
+    tab.ink?.close();
+    tab.ink = null;
   }
   const binding = data?.binding ?? null;
   const view = bookView(tab.book, binding);
@@ -651,8 +658,10 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const revertBtn = hasError && composeMode === "galley"
     ? `<button type="button" class="btn small" data-act="revert-compose-mode">${tab.previousComposeMode === "final" ? "本組に戻る" : "直前のモードに戻る"}</button>`
     : "";
+  const inkTitle = view.book3d ? "製本 3D では使えません。単ページか見開きに切り替えてください" : "ポインタの下の版ごとのインキ量を出す（docs/adr/0323）";
   const modeActions = composeMode === "final"
-    ? `<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button>`
+    ? `<button type="button" class="btn small" data-act="ink" aria-pressed="${!!tab.ink}" title="${inkTitle}"${view.book3d ? " disabled" : ""}>インキ量</button>`
+      + `<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button>`
     : `<button type="button" class="btn small" data-act="galley-pdf" title="ゲラ PDF を書き出す">ゲラ PDF</button>`;
   const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
   head.classList.add("phead-stacked");
@@ -685,6 +694,12 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     if (z !== null) return setZoom(ctx, project, z);
     if (t.closest("[data-act=build]")) return buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim, composeMode, pdfTarget);
     if (t.closest("[data-act=galley-pdf]")) return openGalleyPdfDialog(ctx, project);
+    // the ink readout is turned on and off in memory only (docs/adr/0323)
+    if (composeMode === "final" && !view.book3d && t.closest("[data-act=ink]")) {
+      if (tab.ink) tab.ink.close();
+      tab.ink = tab.ink ? null : createInkReadout();
+      return refreshBook();
+    }
     // the proof separates the built PDF itself, at the pages' dpi (docs/adr/0243)
     if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.parentElement, { pdf: data.pdf, dpi: data.dpi, pages: data.pngs.length });
     if (t.closest("[data-win]")) void openWindow(ctx, "pages", project);
@@ -725,6 +740,13 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     scrollTo: (at) => { tab.updates.moved(); body.scrollLeft = at.x; body.scrollTop = at.y; },
   } : null);
   if (data && !view.book3d) layoutBookPages(body, { settings: tab.book, binding }, data.trim.inches);
+  // the ink readout listens only on the final pages, not in the 3D book (docs/adr/0323)
+  if (tab.ink && composeMode === "final" && !view.book3d && data?.ok && !notice.error) {
+    tab.ink.attach(body, {
+      pdf: data.pdf, dpi: data.dpi, trimmed: isTrimmed, revision: `${data.pdf}\0${notice.generation}`,
+      layout: () => layoutOf(project, composeMode)?.map ?? null,
+    });
+  } else tab.ink?.detach();
   // the focused chain's frames, from this typesetting's own G07139 (docs/adr/0239 I5)
   const stamp = `${composeMode}/${notice.generation}/${isTrimmed}`;
   const marks = () => !view.book3d && data
@@ -882,6 +904,7 @@ export const mountPreview = (ctx: Ctx) => {
     tab.updates.pause();
     tab.controls?.();
     tab.controls = null;
+    tab.ink?.detach();
   };
   ctx.view.closePreviewTab = (body) => {
     const tab = tabs.get(body);
@@ -891,6 +914,7 @@ export const mountPreview = (ctx: Ctx) => {
     tab?.errorFrame?.();
     tab?.updates.close();
     tab?.controls?.();
+    tab?.ink?.close();
     tabs.delete(body);
   };
   mountPageJumps(ctx);

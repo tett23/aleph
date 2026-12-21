@@ -101,3 +101,44 @@ export function proofProfile(name = "Aleph test CMYK"): Uint8Array {
   }
   return profile;
 }
+
+const concat = (parts: Uint8Array[]): Uint8Array => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+
+/**
+ * The ink readout's PDF (docs/adr/0323): a 20 × 10 pt page with a K 100 % square at the left and
+ * a C 40 % M 30 % Y 30 % K 100 % square at the right, both DeviceCMYK, and a CMYK output intent
+ * whose profile is `proofProfile()`.
+ */
+export function inkPdf(): Uint8Array {
+  const content = "0 0 0 1 k 0 0 10 10 re f\n0.4 0.3 0.3 1 k 10 0 10 10 re f";
+  const profile = proofProfile("Aleph ink readout CMYK");
+  const objects: Uint8Array[][] = [
+    [bytes("<< /Type /Catalog /Pages 2 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Aleph test CMYK) /DestOutputProfile 5 0 R >>] >>")],
+    [bytes("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")],
+    [bytes("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 10] /Contents 4 0 R >>")],
+    [bytes(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`)],
+    [bytes(`<< /N 4 /Length ${profile.length} >>\nstream\n`), profile, bytes("\nendstream")],
+  ];
+  const parts: Uint8Array[] = [bytes("%PDF-1.7\n")];
+  let length = parts[0].length;
+  const positions = objects.map((object, index) => {
+    const at = length;
+    const part = concat([bytes(`${index + 1} 0 obj\n`), ...object, bytes("\nendobj\n")]);
+    parts.push(part);
+    length += part.length;
+    return at;
+  });
+  let tail = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const at of positions) tail += `${String(at).padStart(10, "0")} 00000 n \n`;
+  tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`;
+  parts.push(bytes(tail));
+  return concat(parts);
+}

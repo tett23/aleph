@@ -895,7 +895,7 @@ table.grid tr.dragged td { opacity: 0.45; }
 .phead small { color: var(--faint); white-space: nowrap; flex: none; }
 .phead small.ng { color: var(--del); }
 .phead [data-preview-status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: 0 1 auto; }
-.phead .copy-text, .phead [data-act="proof"], .pwin .phead > span:first-child { white-space: nowrap; flex: none; }
+.phead .copy-text, .phead [data-act="proof"], .phead [data-act="ink"], .pwin .phead > span:first-child { white-space: nowrap; flex: none; }
 .pview .hint { color: var(--faint); font: 12px var(--ui); padding: 24px; text-align: center; }
 .pview pre.error { color: var(--del); font: 12px/1.6 var(--mono); white-space: pre-wrap; padding: 16px; margin: 0; user-select: text; -webkit-user-select: text; }
 .plain.evaluated .number { margin-right: 0.3em; }
@@ -1472,6 +1472,9 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .gutter-band { position: absolute; inset-block: 0; pointer-events: none; background: #f6a13c38; }
 .gutter-band[data-edge="left"] { left: 0; border-right: 1px solid #bc5900; }
 .gutter-band[data-edge="right"] { right: 0; border-left: 1px solid #bc5900; }
+/* the ink readout under the pointer (docs/adr/0323): it never takes the pointer's events */
+.ink-readout { position: fixed; z-index: 40; pointer-events: none; max-width: 360px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: 11px/1.5 var(--ui); font-variant-numeric: tabular-nums; white-space: pre-wrap; box-shadow: 0 2px 8px #0000002e; }
+.ink-readout[hidden] { display: none; }
 /* the frames of an overflowing chain, numbered in order; the last has the overflow mark (docs/adr/0239) */
 .frame-mark { position: absolute; box-sizing: border-box; pointer-events: none; border: 1.5px dashed #1f6fd1; background: #1f6fd114; }
 .frame-mark b { position: absolute; left: 0; top: 0; transform: translateY(-100%); padding: 0 3px; font: 600 10px/1.4 system-ui, sans-serif; color: #fff; background: #1f6fd1; white-space: nowrap; }
