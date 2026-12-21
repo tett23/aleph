@@ -1,6 +1,6 @@
 # ADR 0328: 自動コミットをワークスペースごとに選ぶ
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

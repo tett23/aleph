@@ -100,7 +100,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0312](adr/0312-qwen4-multishard-models-and-llama-b13507.md) | Qwen4 の分割 GGUF モデルに対応し、`llama.cpp` を `b13507` に上げ、環境に応じた 3 段階の推奨モデル選択と表示を導入する（実装済み、手動受けいれ条件 A1–A5 待ち） |
 | [ADR 0313](adr/0313-default-claude-and-codex-to-api-mode.md) | Claude Code と Codex のコネクタを API モード既定に変更し、CLI モードを明示選択制にする（実装済み、手動受けいれ条件 A2–A5 および実キー確認待ち） |
 | [ADR 0316](adr/0316-add-lsp-and-completion-to-emet-repl.md) | 下部パネルの Emet REPL に専用 `golem lsp` による補完、ホバー、インライン診断受け口、およびキーワードフォールバックを追加する（実装済み、実機確認 A1–A4 待ち） |
-| [ADR 0328](adr/0328-choose-automatic-commits-per-workspace.md) | 自動コミットをワークスペースごとに切り替え、ステージと保存をそのワークスペースの中に限る（実装済み。手での確かめが残る） |
+| [ADR 0328](adr/0328-choose-automatic-commits-per-workspace.md) | 自動コミットをワークスペースごとに切り替え、ステージと保存をそのワークスペースの中に限る（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
