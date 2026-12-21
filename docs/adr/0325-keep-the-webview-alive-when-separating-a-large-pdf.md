@@ -1,6 +1,6 @@
 # ADR 0325: 「分版」の計算を Worker で行い、画面のスレッドを止めない
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
