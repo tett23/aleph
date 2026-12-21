@@ -7,7 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { api, type Entry } from "../api.ts";
 import { notifyError } from "./notices.ts";
 import { internalError, withCause } from "../messages.ts";
-import { adopt, isFlatProjects, setFlatProjects } from "../config.ts";
+import { autoCommitRow } from "../auto-commit.ts";
+import { adopt, autoCommitChoice, isFlatProjects, setFlatProjects, setWorkspaceAutoCommit } from "../config.ts";
 import type { Ctx } from "../ctx.ts";
 import { forgetGrid, gridOf } from "../docs.ts";
 import { forgetManifest, loadManifest } from "../separator.ts";
@@ -18,6 +19,7 @@ import { basename, dirname, ext, stem } from "../path.ts";
 import { editingWorkspaces, allDocs, focused } from "../store.ts";
 import { collectProjects, flatProjectRows, flatten, FONT_KINDS, IMAGE_KINDS, kindOf, opensOnClick, pluginKindName, projectOf, projectsIn, selectChapters, texOrLockFile, treeRows, workspaceRows, type Row } from "../workspace.ts";
 import { handedOver, zipNames } from "../handover.ts";
+import { gitFailure, gitOperation } from "../git-ipc.ts";
 import { openRepositorySettings } from "../git-settings.ts";
 import { golem } from "../tools.ts";
 import { runMigrateCommand } from "../migratemount.ts";
@@ -636,6 +638,14 @@ const onTreeKey = (ctx: Ctx, el: HTMLElement, e: KeyboardEvent) => {
   ctx.store.dispatch({ type: "expand", path: step.expand, on: step.on });
 };
 
+/** A workspace in the settings: its path, how it is committed automatically, and the switch for that (docs/adr/0328). */
+const workspaceItem = async (ctx: Ctx, ws: string, index: number) => {
+  const read = await gitOperation(ws, "repository", {}).then((repository) => ({ repository }), (error) => ({ failure: gitFailure(error).message }));
+  const { text, on } = autoCommitRow(ctx.config, ws, read);
+  const choice = on === null ? "" : `<span class="auto-commit">自動コミット<button type="button" class="toggle${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(basename(ws))} の自動コミット" data-autows="${esc(ws)}"></button></span>`;
+  return item(basename(ws), `${esc(ws)}<br>${esc(text)}`, `${choice}<span class="btn" data-rmws="${index}">外す</span>`);
+};
+
 export const mountTree = (ctx: Ctx) => {
   // a cut cannot move across workspaces, and its faint row follows it (docs/adr/0109)
   ctx.store.subscribe((s, prev) => { if (s.workspace !== prev.workspace) clip.switched(); });
@@ -853,13 +863,17 @@ export const mountTree = (ctx: Ctx) => {
     id: "workspaces",
     label: "ワークスペース",
     group: "オプション",
-    render: (c) =>
-      c.config.workspaces.map((w, i) => item(basename(w), esc(w), `<span class="btn" data-rmws="${i}">外す</span>`)).join("") +
+    render: async (c) =>
+      (await Promise.all(c.config.workspaces.map((w, i) => workspaceItem(c, w, i)))).join("") +
       item("ワークスペースを足す", "フォルダを一つワークスペースにする。Git のリポジトリなら Git の機能も使える", `<span class="btn" data-addws>フォルダを選ぶ</span>`),
     onClick: async (el, c) => {
-      const t = el.closest<HTMLElement>("[data-rmws],[data-addws]");
+      const t = el.closest<HTMLElement>("[data-rmws],[data-addws],[data-autows]");
       if (!t) return false;
-      if (t.dataset.rmws !== undefined) {
+      if (t.dataset.autows !== undefined) {
+        const ws = t.dataset.autows;
+        c.config.workspaceAutoCommit = setWorkspaceAutoCommit(c.config.workspaceAutoCommit, ws, !autoCommitChoice(c.config, ws));
+        await c.saveConfig();
+      } else if (t.dataset.rmws !== undefined) {
         c.config.workspaces.splice(Number(t.dataset.rmws), 1);
         await c.saveConfig();
       } else await addWorkspace(c);

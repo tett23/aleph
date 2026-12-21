@@ -662,6 +662,9 @@ table.grid td:has(.chips) .cell { height: auto; font-size: 11px; color: var(--fa
 .msec .item > .select-trigger { min-inline-size: 120px; width: auto; }
 .msec .item > .select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .item > .btn, .item > .toggle { flex: none; }
+.item > .auto-commit { display: flex; align-items: center; gap: 8px; flex: none; color: var(--text-2); font-size: 12px; }
+.auto-commit > .toggle { padding: 0; }
+.auto-commit > .toggle.on:hover:not(:disabled) { background: var(--accent); }
 .item input.num { width: 70px; }
 /* a binary row: the label and description on their own line, the path and its three buttons on the next (docs/adr/0112) */
 .item:has(> .binctl) { flex-direction: column; align-items: stretch; gap: 8px; }
