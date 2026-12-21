@@ -1,6 +1,6 @@
 # ADR 0178: PDF、HTML、EPUB の出力前にフォントの許諾と SHA-256 を確認する
 
-Status: accepted
+Status: superseded [{"part":"I3 の、出力に使うフォントが確定した選択に対応すること","by":["docs/adr/0320-accept-fonts-verified-by-project-license-documents.md"],"kind":"supplement"}]
 
 ## 文脈
 
