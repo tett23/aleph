@@ -4,17 +4,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "./api.ts";
+import { checkAutoCommits } from "./auto-commit.ts";
 import type { Ctx } from "./ctx.ts";
 import { diffTextHtml, readStructuredDiff } from "./difftab/text.ts";
 import { MAX_LINES } from "./difftab/read.ts";
 import { historyEmptyText } from "./empty-states.ts";
 import { esc } from "./esc.ts";
-import { autosaveMessage, nestedRepositoryNotice, shouldAutoCommit, ymd } from "./git.ts";
-import { gitFailure, gitOperation, type GitStatus } from "./git-ipc.ts";
+import { autosaveMessage, nestedRepositoryNotice, ymd } from "./git.ts";
+import { gitFailure, gitOperation, type GitCommitOutcome, type GitStatus } from "./git-ipc.ts";
 import { askGitCredentials, mountGitSettings, openRepositorySettings, showIdentityRequired, withPullInProgress } from "./git-settings.ts";
 import { commitWithIdentity, identityWarningKey, withGitCredentials } from "./git-workflow.ts";
 import { icon } from "./icons.ts";
-import { basename, rel } from "./path.ts";
+import { basename } from "./path.ts";
 import { allDocs, dirty, type State } from "./store.ts";
 import { item, toggle } from "./ui/settings.ts";
 import { renderWorkspaceBar } from "./ui/shell.ts";
@@ -59,59 +60,70 @@ const reportFailure = (ctx: Ctx, ws: string, error: unknown, automatic = false) 
   ctx.notify({ message: fail.message, level: "error", sticky: true });
 };
 
-/** Check the author before saving any sheets, then stage and commit in Rust. */
-export const commit = async (ctx: Ctx, ws: string, message: string, opts: { here?: boolean; automatic?: boolean } = {}): Promise<boolean> => {
-  let result;
-  try {
-    result = await commitWithIdentity(async () => {
-      const identity = await gitOperation(ws, "identity", {});
-      if (!identity) throw { kind: "read", message: "ワークスペースに Git のリポジトリが無いため、操作できません。Git のパネルの「初期化する」でリポジトリを作ってください" };
-      if (identity.missing.length) throw {
-        kind: "identityRequired", message: "Git の名前とメールアドレスが無いため、コミットできません。設定の「Git」か、Git のパネルの「Git 設定を開く」で設定してください",
-        repository: identity.repository?.root, identityTarget: identity.target, missing: identity.missing,
-      };
-      if (opts.automatic && identity.repository?.conflicted) throw {
-        kind: "conflict", message: "Git の競合が残っているため、自動ではコミットしませんでした。競合を解消してから、Git のパネルの「コミット」でコミットしてください",
-      };
-    }, () => ctx.save(opts.here ? allDocs(ctx.store.get()).filter((d) => d.workspace === ws).map((d) => d.path) : undefined),
-    () => gitOperation(ws, "commit", { message, automatic: !!opts.automatic, scope: opts.here ? "workspace" : "repository" }));
-  } catch (error) {
-    reportFailure(ctx, ws, error, opts.automatic);
-    return false;
-  }
-  const notice = nestedRepositoryNotice(result.skipped, !!opts.automatic);
+/** Throws when no commit can be made: without a repository or an author, or by itself in a conflict. */
+const checkIdentity = async (ws: string, automatic: boolean) => {
+  const identity = await gitOperation(ws, "identity", {});
+  if (!identity) throw { kind: "read", message: "ワークスペースに Git のリポジトリが無いため、操作できません。Git のパネルの「初期化する」でリポジトリを作ってください" };
+  if (identity.missing.length) throw {
+    kind: "identityRequired", message: "Git の名前とメールアドレスが無いため、コミットできません。設定の「Git」か、Git のパネルの「Git 設定を開く」で設定してください",
+    repository: identity.repository?.root, identityTarget: identity.target, missing: identity.missing,
+  };
+  if (automatic && identity.repository?.conflicted) throw {
+    kind: "conflict", message: "Git の競合が残っているため、自動ではコミットしませんでした。競合を解消してから、Git のパネルの「コミット」でコミットしてください",
+  };
+};
+
+/** Tells of the nested repositories left out, and draws the marks and the panel again after a commit. */
+const afterCommit = async (ctx: Ctx, ws: string, result: GitCommitOutcome, automatic: boolean) => {
+  const notice = nestedRepositoryNotice(result.skipped, automatic);
   // one key per workspace: the hourly automatic commit groups its rows instead of piling them up
   if (notice) ctx.notify({ ...notice, key: `git-nested:${ws}` });
-  if (!result.commit) {
-    if (!opts.automatic) ctx.toast("コミットする変更はありません");
-    return false;
-  }
+  if (!result.commit) return;
   for (const d of allDocs(ctx.store.get())) if (d.workspace === ws) ctx.editors.get(d.path)?.refreshMarks(true);
   await refreshStatus(ws).catch(() => {});
   ctx.refresh(["sidebar"]);
   committed.forEach((f) => f(ws));
-  return true;
 };
 
+/** A commit by hand: check the author before saving any sheets, then stage and commit in Rust. */
+export const commit = async (ctx: Ctx, ws: string, message: string, opts: { here?: boolean } = {}): Promise<boolean> => {
+  let result;
+  try {
+    result = await commitWithIdentity(() => checkIdentity(ws, false),
+      () => ctx.save(opts.here ? allDocs(ctx.store.get()).filter((d) => d.workspace === ws).map((d) => d.path) : undefined),
+      () => gitOperation(ws, "commit", { message, scope: { kind: opts.here ? "workspace" : "repository" } }));
+  } catch (error) {
+    reportFailure(ctx, ws, error);
+    return false;
+  }
+  await afterCommit(ctx, ws, result, false);
+  if (!result.commit) ctx.toast("コミットする変更はありません");
+  return !!result.commit;
+};
+
+const told = new Set<string>();
 const autoCommit = async (ctx: Ctx) => {
   if (!ctx.config.autoCommit) return;
   const now = new Date();
-  for (const ws of ctx.config.workspaces) {
-    try {
-      const repo = await gitOperation(ws, "repository", {});
-      if (!repo || repo.conflicted) continue;
-      const entries = await refreshStatus(ws);
-      const changed = entries.length > 0 || allDocs(ctx.store.get()).some((d) => d.workspace === ws && dirty(d));
-      if (!shouldAutoCommit({ today: ymd(now), last: ctx.config.lastAutoCommit[ws], changed, enabled: ctx.config.autoCommit })) continue;
-      if (await commit(ctx, ws, autosaveMessage(now), { automatic: true })) {
-        ctx.config.lastAutoCommit[ws] = ymd(now);
-        await ctx.saveConfig();
-        ctx.toast(`${basename(ws)} を自動でコミットしました`);
-      }
-    } catch (error) {
-      reportFailure(ctx, ws, error, true);
-    }
-  }
+  await checkAutoCommits({
+    config: () => ctx.config,
+    today: ymd(now),
+    sheets: () => allDocs(ctx.store.get()),
+    repository: (ws) => gitOperation(ws, "repository", {}),
+    // only tells whether there are changes: the tree's marks keep the whole status (docs/adr/0328)
+    status: (ws, exclude) => gitOperation(ws, "status", { exclude }),
+    identity: (ws) => checkIdentity(ws, true),
+    save: (paths) => ctx.save(paths),
+    commit: (ws, exclude) => gitOperation(ws, "commit", { message: autosaveMessage(now), scope: { kind: "automatic", exclude } }),
+    committed: async (ws, result) => {
+      await afterCommit(ctx, ws, result, true);
+      if (!result.commit) return;
+      ctx.config.lastAutoCommit[ws] = ymd(now);
+      await ctx.saveConfig();
+      ctx.toast(`${basename(ws)} を自動でコミットしました`);
+    },
+    failed: (ws, error) => reportFailure(ctx, ws, error, true),
+  }, told);
   ctx.refresh(["sidebar"]);
 };
 
@@ -317,10 +329,7 @@ export const mountGit = (ctx: Ctx) => {
     group: "オプション",
     render: (c) =>
       item("自動保存の間隔", "変更のあるシートを保存する間隔（既定 10 秒）", `<input class="field num" type="number" min="2" max="600" data-num="autosaveSeconds" value="${c.config.autosaveSeconds}"> 秒`) +
-      item("1 日 1 回自動でコミットする", "ワークスペースに変更があればステージして「Autosave 日付」でコミットする。手動では Git のパネルか ⌘⇧K", toggle("autoCommit", c.config.autoCommit)) +
-      Object.entries(c.config.lastAutoCommit)
-        .map(([w, d]) => item(`最後の自動コミット：${esc(basename(w))}`, esc(rel("", w)), esc(d)))
-        .join(""),
+      item("1 日 1 回自動でコミットする", "ワークスペースに変更があればステージして「Autosave 日付」でコミットする。手動では Git のパネルか ⌘⇧K", toggle("autoCommit", c.config.autoCommit)),
     onClick: async (el, c) => {
       if (el.closest<HTMLElement>("[data-toggle]")?.dataset.toggle !== "autoCommit") return false;
       c.config.autoCommit = !c.config.autoCommit;

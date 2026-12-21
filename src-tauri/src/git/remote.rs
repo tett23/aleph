@@ -265,7 +265,7 @@ fn clean(repo: &Repository) -> Result<()> {
             "Git の競合か統合の途中のため、pull できません。競合を解消し、Git のパネルの「コミット」でコミットしてから pull してください",
         ));
     }
-    if !status_entries(repo)?.is_empty() {
+    if !status_entries(repo, true)?.is_empty() {
         return Err(Error::new(ErrorKind::Dirty, "作業ツリーかステージにローカルの変更があるため、pull できません。変更をコミットしてから pull してください"));
     }
     Ok(())

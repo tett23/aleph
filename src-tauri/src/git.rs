@@ -28,6 +28,8 @@ pub enum ErrorKind {
     Conflict,
     Dirty,
     TargetChanged,
+    StagedOutside,
+    ExcludeUnresolved,
 }
 
 #[derive(Debug, Serialize)]
@@ -99,18 +101,24 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// What a commit stages: the workspace, the repository when Aleph may write its
+/// root, or for the daily commit the workspace without the folders whose
+/// automatic commits the writer turned off (docs/adr/0328).
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Scope {
     Workspace,
     Repository,
+    Automatic { exclude: Vec<PathBuf> },
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Operation {
     Repository,
-    Status,
+    Status {
+        exclude: Option<Vec<PathBuf>>,
+    },
     Head {
         path: String,
     },
@@ -131,8 +139,7 @@ pub enum Operation {
     },
     Commit {
         message: String,
-        automatic: bool,
-        scope: Option<Scope>,
+        scope: Scope,
     },
     Push {
         credentials: Option<remote::Credentials>,
@@ -332,7 +339,16 @@ pub fn operate_with_reach(
         Operation::Repository | Operation::Initialize => {
             Ok(Response::Repository(Some(repository_info(&repo)?)))
         }
-        Operation::Status => Ok(Response::Status(statuses(&repo, &workspace)?)),
+        Operation::Status { exclude } => {
+            let range = exclude
+                .map(|exclude| Range::new(&root, &workspace, cwd, &exclude))
+                .transpose()?;
+            Ok(Response::Status(statuses(
+                &repo,
+                &workspace,
+                range.as_ref(),
+            )?))
+        }
         Operation::Head { path: file } => Ok(Response::Head(head_text(&repo, &path(&file)?)?)),
         Operation::History => Ok(Response::History(history(&repo)?)),
         Operation::Diff { path: file, from } => Ok(Response::Diff(diff(
@@ -354,14 +370,20 @@ pub fn operate_with_reach(
         )?)))),
         Operation::Commit {
             message,
-            automatic,
-            scope,
-        } => {
+            scope: Scope::Automatic { exclude },
+        } => Ok(Response::Commit(commit(
+            &repo,
+            &workspace,
+            &repo.config()?,
+            &message,
+            Some(&Range::new(&root, &workspace, cwd, &exclude)?),
+        )?)),
+        Operation::Commit { message, scope } => {
             let can_write_root = reach.check(&root, access).is_ok();
             if !can_write_root {
                 check_scoped_commit(&repo, &root, &workspace)?;
             }
-            let stage = if matches!(scope, Some(Scope::Repository)) && can_write_root {
+            let stage = if matches!(scope, Scope::Repository) && can_write_root {
                 &root
             } else {
                 &workspace
@@ -371,7 +393,7 @@ pub fn operate_with_reach(
                 stage,
                 &repo.config()?,
                 &message,
-                automatic,
+                None,
             )?))
         }
         Operation::Push { credentials } => {
@@ -513,12 +535,122 @@ pub struct StatusEntry {
     from: Option<String>,
 }
 
-fn status_entries(repo: &Repository) -> Result<git2::Statuses<'_>> {
+/// The paths an automatic commit records (docs/adr/0328): those of the workspace,
+/// without the folders turned off that are the workspace itself or inside it.
+struct Range {
+    name: String,
+    root: PathBuf,
+    workspace: PathBuf,
+    excluded: Vec<PathBuf>,
+}
+
+impl Range {
+    /// `root` and `workspace` are canonical; `registered` is the workspace's path as the writer added it.
+    fn new(root: &Path, workspace: &Path, registered: &Path, exclude: &[PathBuf]) -> Result<Self> {
+        let excluded = exclude
+            .iter()
+            .map(|path| {
+                resolve_excluded(path, 8).ok_or_else(|| {
+                    Error::new(
+                        ErrorKind::ExcludeUnresolved,
+                        format!(
+                            "自動コミットから除くフォルダ {} を確かめられないため、自動ではコミットしませんでした。フォルダの権限を確かめてください",
+                            path.display()
+                        ),
+                    )
+                })
+            })
+            .filter(|path| !path.as_ref().is_ok_and(|path| !path.starts_with(workspace)))
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            name: registered.file_name().map_or_else(
+                || registered.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            root: root.to_path_buf(),
+            workspace: workspace.to_path_buf(),
+            excluded,
+        })
+    }
+
+    /// Whether a path of the repository is in the range. A file that took the place of a
+    /// folder above an excluded one is not: staging it would drop the excluded files.
+    fn contains(&self, path: &Path) -> bool {
+        let file = !path.as_os_str().as_bytes().ends_with(b"/");
+        let path = self.root.join(path);
+        // Git may keep a name composed that the disk has decomposed
+        let on_disk = (!self.excluded.is_empty())
+            .then(|| path.parent().and_then(guard::resolve))
+            .flatten();
+        path.starts_with(&self.workspace)
+            && !self.excluded.iter().any(|excluded| {
+                path.starts_with(excluded)
+                    || (file && excluded.starts_with(&path))
+                    || on_disk
+                        .as_ref()
+                        .is_some_and(|parent| parent.starts_with(excluded))
+            })
+    }
+
+    /// Refuses when the index already holds a change outside the range, which the commit would take in.
+    fn check_staged(&self, repo: &Repository, index: &git2::Index) -> Result<()> {
+        let tree = find_head(repo)?
+            .map(|head| head.peel_to_tree())
+            .transpose()?;
+        let diff = repo.diff_tree_to_index(tree.as_ref(), Some(index), None)?;
+        let outside = diff
+            .deltas()
+            .filter(|delta| delta.status() != git2::Delta::Conflicted)
+            .filter_map(|delta| {
+                delta
+                    .new_file()
+                    .path()
+                    .or_else(|| delta.old_file().path())
+                    .map(Path::to_path_buf)
+            })
+            .find(|path| !self.contains(path));
+        outside.map_or(Ok(()), |path| {
+            Err(Error::new(
+                ErrorKind::StagedOutside,
+                format!(
+                    "{} を自動ではコミットしませんでした。自動コミットの範囲の外の変更（{} など）がステージにあります。その変更をコミットするか、ステージから外してください",
+                    self.name,
+                    path.display()
+                ),
+            ))
+        })
+    }
+}
+
+/// Where an excluded folder is or was: a folder that is gone is placed by its parents, and a link
+/// whose target is gone by the target. None when that cannot be told, as without permission.
+fn resolve_excluded(path: &Path, links: usize) -> Option<PathBuf> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match path.canonicalize() {
+        Ok(path) => return Some(path),
+        Err(error) if !matches!(error.kind(), NotFound | NotADirectory) => return None,
+        Err(_) => {}
+    }
+    let dangling = path
+        .ancestors()
+        .find(|path| path.is_symlink() && !path.exists());
+    match dangling {
+        Some(link) => {
+            let target = link.parent()?.join(std::fs::read_link(link).ok()?);
+            let below = path.strip_prefix(link).ok()?;
+            resolve_excluded(&target.join(below), links.checked_sub(1)?)
+        }
+        None => guard::resolve(path),
+    }
+}
+
+/// Without `renames`, a moved file is a deletion and an addition, each with its own path.
+fn status_entries(repo: &Repository, renames: bool) -> Result<git2::Statuses<'_>> {
     let mut opts = StatusOptions::new();
     opts.include_untracked(true)
         .recurse_untracked_dirs(true)
-        .renames_head_to_index(true)
-        .renames_index_to_workdir(true)
+        .renames_head_to_index(renames)
+        .renames_index_to_workdir(renames)
         .update_index(false);
     Ok(repo.statuses(Some(&mut opts))?)
 }
@@ -529,7 +661,12 @@ fn status_code(status: Status, opts: &[(Status, char)]) -> char {
         .unwrap_or(' ')
 }
 
-fn statuses(repo: &Repository, workspace: &Path) -> Result<Vec<StatusEntry>> {
+/// The changes of the workspace, or of an automatic commit's range.
+fn statuses(
+    repo: &Repository,
+    workspace: &Path,
+    range: Option<&Range>,
+) -> Result<Vec<StatusEntry>> {
     let root = repo
         .workdir()
         .ok_or_else(|| Error::internal("Git のリポジトリに作業ツリーがありません"))?
@@ -537,7 +674,7 @@ fn statuses(repo: &Repository, workspace: &Path) -> Result<Vec<StatusEntry>> {
     let prefix = workspace
         .strip_prefix(&root)
         .map_err(|_| Error::invalid(OUTSIDE_WORKTREE))?;
-    let entries = status_entries(repo)?;
+    let entries = status_entries(repo, range.is_none())?;
     Ok(entries
         .iter()
         .filter_map(|entry| {
@@ -548,6 +685,9 @@ fn statuses(repo: &Repository, workspace: &Path) -> Result<Vec<StatusEntry>> {
                 .unwrap_or_else(|| Path::new(std::ffi::OsStr::from_bytes(entry.path_bytes())));
             let raw = current.to_str()?;
             let path = current.strip_prefix(prefix).ok()?.to_str()?;
+            if range.is_some_and(|range| !range.contains(current)) {
+                return None;
+            }
             let status = entry.status();
             let index = [
                 (Status::INDEX_RENAMED, 'R'),
@@ -779,7 +919,7 @@ fn check_scoped_commit(repo: &Repository, root: &Path, workspace: &Path) -> Resu
         .strip_prefix(root)
         .map_err(|_| Error::invalid(OUTSIDE_WORKTREE))?;
     if repo.state() != RepositoryState::Clean
-        || status_entries(repo)?.iter().any(|entry| {
+        || status_entries(repo, true)?.iter().any(|entry| {
             entry.head_to_index().is_some_and(|delta| {
                 delta
                     .old_file()
@@ -795,7 +935,12 @@ fn check_scoped_commit(repo: &Repository, root: &Path, workspace: &Path) -> Resu
     Ok(())
 }
 
-fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result<Vec<String>> {
+fn stage(
+    repo: &Repository,
+    workspace: &Path,
+    index: &mut git2::Index,
+    range: Option<&Range>,
+) -> Result<Vec<String>> {
     let root = repo
         .workdir()
         .ok_or_else(|| Error::internal("Git のリポジトリに作業ツリーがありません"))?
@@ -804,7 +949,7 @@ fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result
         .strip_prefix(&root)
         .map_err(|_| Error::invalid(OUTSIDE_WORKTREE))?;
     let mut skipped = Vec::new();
-    for entry in status_entries(repo)?.iter() {
+    for entry in status_entries(repo, range.is_none())?.iter() {
         let status = entry.status();
         let delta = entry.index_to_workdir();
         if let Some(old) = delta
@@ -819,7 +964,7 @@ fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result
             .as_ref()
             .and_then(|d| d.new_file().path())
             .unwrap_or_else(|| Path::new(std::ffi::OsStr::from_bytes(entry.path_bytes())));
-        if !path.starts_with(prefix) {
+        if !path.starts_with(prefix) || range.is_some_and(|range| !range.contains(path)) {
             continue;
         }
         // libgit2 reports a folder holding its own .git as one entry ending in `/`;
@@ -862,12 +1007,13 @@ fn stage(repo: &Repository, workspace: &Path, index: &mut git2::Index) -> Result
     Ok(skipped)
 }
 
+/// Commits the workspace's changes; an automatic commit gives its range.
 fn commit(
     repo: &Repository,
     workspace: &Path,
     config: &git2::Config,
     message: &str,
-    automatic: bool,
+    range: Option<&Range>,
 ) -> Result<CommitOutcome> {
     let signature = identity::signature(repo, config)?;
     let message = message.trim();
@@ -875,14 +1021,17 @@ fn commit(
         return Err(Error::invalid("コミットメッセージが空のため、コミットできません。Git のパネルでコミットメッセージを書いてください"));
     }
     let state = repo.state();
-    if state != RepositoryState::Clean && (automatic || state != RepositoryState::Merge) {
+    if state != RepositoryState::Clean && (range.is_some() || state != RepositoryState::Merge) {
         return Err(Error::new(
             ErrorKind::Conflict,
             "Git の統合の途中のため、自動ではコミットできません。統合を終えてから、Git のパネルの「コミット」でコミットしてください",
         ));
     }
     let mut index = repo.index()?;
-    let skipped = stage(repo, workspace, &mut index)?;
+    if let Some(range) = range {
+        range.check_staged(repo, &index)?;
+    }
+    let skipped = stage(repo, workspace, &mut index, range)?;
     if index.has_conflicts() {
         return Err(Error::new(ErrorKind::Conflict, "Git の競合が残っているため、コミットできません。競合を解消してから、Git のパネルの「コミット」でコミットしてください"));
     }
