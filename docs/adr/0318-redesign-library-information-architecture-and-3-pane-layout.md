@@ -1,6 +1,6 @@
 # ADR 0318: ライブラリの情報設計を優先度階層（T1〜T4）と 3 ペイン構成に再設計する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"統一カテゴリツリーの項目の名前「用途別」","by":["docs/adr/0322-rename-the-purpose-category-to-sample-books.md"]}]
 
 ## 文脈
 

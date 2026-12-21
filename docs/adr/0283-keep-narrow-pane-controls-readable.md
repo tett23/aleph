@@ -1,6 +1,6 @@
 # ADR 0283: 狭いペイン幅でもプレビューヘッダーとサイドバーの操作表示を読みやすく保つ
 
-Status: accepted
+Status: superseded [{"part":"I1 と I3 のうち、エディタの右のペインのプレビューの見出し","by":["docs/adr/0321-stack-the-pages-preview-head-in-two-scrolling-rows.md"]}]
 
 ## 文脈
 

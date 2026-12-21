@@ -238,3 +238,14 @@ test("ADR 0318 I4, I7: requiresSharedLibrary and drag-drop helpers distinguish s
   assert.equal(libraryDropOverlayInfo("image").destination, "共有ライブラリ");
   assert.match(libraryDropOverlayInfo("image").extensions, /\.wasm/);
 });
+
+test("ADR 0322 I1: the last item of the library's category tree is 見本の本, and it shows the sample books", () => {
+  const view = readFileSync(new URL("./library-view.ts", import.meta.url), "utf8");
+  const items = [...view.matchAll(/<button type="button" class="resource-library-tree-item" data-kind="([a-z]+)">([^<]+)<\/button>/g)];
+  assert.ok(items.length > 0);
+  assert.deepEqual(items.at(-1)?.slice(1), ["purpose", "見本の本"]);
+  assert.equal(view.includes("用途別"), false);
+  const purpose = libraryToolbarConfig({ ...initialLibraryViewState(), kind: "purpose" }, { hasShared: false, hasTemplateWorkspace: false });
+  assert.equal(purpose.purpose, true);
+  assert.equal(purpose.search.placeholder, "見本の本を検索");
+});

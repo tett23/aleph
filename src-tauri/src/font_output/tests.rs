@@ -1045,67 +1045,177 @@ fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
     assert!(!f_plain.root.join(galley_out).exists());
 }
 
-#[test]
-fn project_document_verified_font_builds_without_manual_selection_and_rejects_tampered_evidence() {
-    let f = Fixture::new();
-    let pdf_out = "build/pdf/book.pdf";
-    f.set_golem(&f.plan(&[("pdf", "pdf-subset")], true), pdf_out, "");
-    fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
-    let project_id = format!("project:{}:0", f.digest);
-    let make_report = |evidence_sha: &str| {
-        json!({
-            "format": "pdf",
-            "usage": "embedded",
-            "status": "none",
-            "fonts": [{
-                "id": project_id,
-                "path": FONT,
-                "face": 0,
-                "sha256": f.digest,
-                "status": "none",
-                "selection": { "status": "enabled" },
-                "selection_basis": "project_document",
-                "body_credit_required": false,
-                "manual_confirmation_eligible": false,
-                "evidence_documents": [{ "path": LICENSE, "sha256": evidence_sha, "role": "license" }],
-                "documents": []
-            }],
-            "documents": []
-        })
-    };
-    f.build(Some("pdf"), |_| Ok(make_report(&f.license_digest)))
-        .unwrap();
-    assert!(f.approved());
-    assert!(f.root.join(pdf_out).exists());
+const EVIDENCE: &str = "fonts/LICENSE-project.txt";
 
-    let f_bad = Fixture::new();
-    f_bad.set_golem(&f_bad.plan(&[("pdf", "pdf-subset")], true), pdf_out, "");
-    fs::remove_file(f_bad.root.join(".aleph/font-approvals.json")).unwrap();
-    let bad_id = format!("project:{}:0", f_bad.digest);
-    let err = f_bad
+fn adr0320_fixture(mutate: &str) -> (Fixture, String) {
+    let f = Fixture::new();
+    let output = "build/pdf/book.pdf";
+    fs::write(f.root.join(EVIDENCE), b"project license").unwrap();
+    f.set_golem(&f.plan(&[("pdf", "pdf-subset")], false), output, mutate);
+    fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
+    let old = f.root.join(output);
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    fs::write(&old, "previous output").unwrap();
+    let evidence = crate::sha256::file_hex(&f.root.join(EVIDENCE)).unwrap();
+    (f, evidence)
+}
+
+fn adr0320_report(
+    f: &Fixture,
+    id: &str,
+    evidence: serde_json::Value,
+    grant: Option<&str>,
+) -> serde_json::Value {
+    let mut result = f.report(
+        "pdf",
+        "embedded",
+        "none",
+        json!({"status": "enabled"}),
+        vec![],
+    );
+    let font = &mut result["fonts"][0];
+    font["id"] = json!(id);
+    font["path"] = json!(FONT);
+    font["selection_basis"] = json!("project_document");
+    font["evidence_documents"] = evidence;
+    if let Some(grant) = grant {
+        font["manual_permission_id"] = json!(grant);
+        font["manual_confirmation_eligible"] = json!(true);
+    }
+    result
+}
+
+fn adr0320_unselected(err: &str) {
+    assert!(
+        err.contains("版が決まっていません") && err.contains("出力フォントを確認"),
+        "{err}"
+    );
+}
+
+#[test]
+fn adr0320_i1_a_project_document_verdict_builds_without_a_selection() {
+    let (f, digest) = adr0320_fixture("");
+    let evidence = json!([{ "path": EVIDENCE, "sha256": digest, "role": "license" }]);
+    let result = f
         .build(Some("pdf"), |_| {
-            Ok(json!({
-                "format": "pdf",
-                "usage": "embedded",
-                "status": "none",
-                "fonts": [{
-                    "id": bad_id,
-                    "path": FONT,
-                    "face": 0,
-                    "sha256": f_bad.digest,
-                    "status": "none",
-                    "selection": { "status": "enabled" },
-                    "selection_basis": "project_document",
-                    "body_credit_required": false,
-                    "manual_confirmation_eligible": false,
-                    "evidence_documents": [{ "path": LICENSE, "sha256": "0".repeat(64), "role": "license" }],
-                    "documents": []
-                }],
-                "documents": []
-            }))
+            Ok(adr0320_report(&f, "project:a", evidence.clone(), None))
+        })
+        .unwrap();
+    assert_eq!(result.code, 0);
+    assert!(f.approved());
+    assert_eq!(
+        fs::read_to_string(f.root.join("build/pdf/book.pdf")).unwrap(),
+        "new output"
+    );
+}
+
+#[test]
+fn adr0320_i1_a_verdict_without_usable_evidence_needs_a_selection() {
+    for evidence in [
+        json!([]),
+        json!([{ "path": EVIDENCE, "sha256": "", "role": "license" }]),
+        json!([{ "path": "../LICENSE-project.txt", "sha256": "0".repeat(64), "role": "license" }]),
+        json!([{ "path": "/etc/LICENSE-project.txt", "sha256": "0".repeat(64), "role": "license" }]),
+    ] {
+        let (f, _) = adr0320_fixture("");
+        let err = f
+            .build(Some("pdf"), |_| {
+                Ok(adr0320_report(&f, "project:a", evidence.clone(), None))
+            })
+            .unwrap_err();
+        adr0320_unselected(&err);
+        assert!(!f.approved());
+        assert_eq!(
+            fs::read_to_string(f.root.join("build/pdf/book.pdf")).unwrap(),
+            "previous output"
+        );
+    }
+}
+
+#[test]
+fn adr0320_i1_a_verdict_for_another_path_needs_a_selection() {
+    let (f, digest) = adr0320_fixture("");
+    let evidence = json!([{ "path": EVIDENCE, "sha256": digest, "role": "license" }]);
+    let err = f
+        .build(Some("pdf"), |_| {
+            let mut report = adr0320_report(&f, "project:a", evidence.clone(), None);
+            report["fonts"][0]["path"] = json!("fonts/Other.ttf");
+            Ok(report)
         })
         .unwrap_err();
-    assert!(err.contains("SHA-256"), "{err}");
-    assert!(!f_bad.approved());
-    assert!(!f_bad.root.join("build").exists());
+    adr0320_unselected(&err);
+    assert!(!f.approved());
+}
+
+#[test]
+fn adr0320_i1_i3_a_non_project_id_needs_a_selection() {
+    let (f, digest) = adr0320_fixture("");
+    let evidence = json!([{ "path": EVIDENCE, "sha256": digest, "role": "license" }]);
+    let err = f
+        .build(Some("pdf"), |_| {
+            Ok(adr0320_report(&f, "system:a", evidence.clone(), None))
+        })
+        .unwrap_err();
+    adr0320_unselected(&err);
+    assert!(!f.approved());
+}
+
+#[test]
+fn adr0320_i2_evidence_changed_before_approval_blocks_the_build() {
+    let (f, _) = adr0320_fixture("");
+    let evidence = json!([{ "path": EVIDENCE, "sha256": "0".repeat(64), "role": "license" }]);
+    let err = f
+        .build(Some("pdf"), |_| {
+            Ok(adr0320_report(&f, "project:a", evidence.clone(), None))
+        })
+        .unwrap_err();
+    assert!(err.contains(EVIDENCE) && err.contains("SHA-256"), "{err}");
+    assert!(!f.approved());
+    assert_eq!(
+        fs::read_to_string(f.root.join("build/pdf/book.pdf")).unwrap(),
+        "previous output"
+    );
+}
+
+#[test]
+fn adr0320_i2_evidence_changed_before_publication_keeps_the_previous_output() {
+    let (f, digest) = adr0320_fixture(&format!("printf 'tampered' > {EVIDENCE}"));
+    let evidence = json!([{ "path": EVIDENCE, "sha256": digest, "role": "license" }]);
+    let err = f
+        .build(Some("pdf"), |_| {
+            Ok(adr0320_report(&f, "project:a", evidence.clone(), None))
+        })
+        .unwrap_err();
+    assert!(err.contains(EVIDENCE) && err.contains("SHA-256"), "{err}");
+    assert!(f.approved());
+    assert_eq!(
+        fs::read_to_string(f.root.join("build/pdf/book.pdf")).unwrap(),
+        "previous output"
+    );
+}
+
+#[test]
+fn adr0320_i3_a_manual_permission_is_checked_as_a_manual_permission() {
+    let (f, digest) = adr0320_fixture("");
+    let evidence = json!([{ "path": EVIDENCE, "sha256": digest, "role": "license" }]);
+    let result = f
+        .build(Some("pdf"), |_| {
+            Ok(adr0320_report(
+                &f,
+                "project:a",
+                evidence.clone(),
+                Some("portable-permission"),
+            ))
+        })
+        .unwrap();
+    assert!(result.stdout.contains("個別許可"), "{}", result.stdout);
+    let (f, digest) = adr0320_fixture("");
+    let evidence = json!([{ "path": EVIDENCE, "sha256": digest, "role": "license" }]);
+    let err = f
+        .build(Some("pdf"), |_| {
+            Ok(adr0320_report(&f, "project:a", evidence.clone(), Some("")))
+        })
+        .unwrap_err();
+    assert!(err.contains("個別許可"), "{err}");
+    assert!(!f.approved());
 }

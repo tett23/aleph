@@ -403,11 +403,14 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .editor-area .phead .sp { flex: 1; min-width: 0; }
 .editor-area .phead.phead-stacked,
 .pwin .phead.phead-stacked { flex-direction: column; flex-wrap: nowrap; align-items: stretch; padding: 0; gap: 0; }
-.phead-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 4px 12px; min-height: 34px; overflow-x: auto; overflow-y: hidden; }
+/* each row has a fixed height, so switching the page view does not move the controls (docs/adr/0321 I1) */
+.phead-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 4px 12px; height: 34px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* a scroll bar that takes space would change the height left for the controls (docs/adr/0321 I1) */
+.phead-row::-webkit-scrollbar { display: none; }
 .phead-row > * { flex: none; }
 .phead-row > .sp { flex: 1 1 auto; min-width: 4px; }
 .phead-row > [data-preview-status] { flex: 0 1 auto; min-width: 0; }
-.phead-secondary { background: var(--bg-2); border-top: 1px solid var(--border); min-height: 32px; gap: 6px; }
+.phead-secondary { background: var(--bg-2); border-top: 1px solid var(--border); height: 36px; gap: 6px; }
 .editor-area .pbody { flex: 1; overflow: auto; min-height: 0; }
 .preview-error-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px 0; flex: none; }
 .pub-error .preview-error-actions { padding: 0; }
