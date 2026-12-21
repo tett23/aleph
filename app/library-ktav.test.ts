@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createSpecimenRenderer } from "./font-specimen-canvas.ts";
 import {
   addSearchedFont, bindSampleInput, canAddSearchedFont, catalogSampleDelayMs, createCatalogSpecimenLoader, createFontMemoController, createSpecimenCacheControl, drawFamilyNames, emptyCatalogMarkup, familyStyles, fontInfoSectionMarkup, formatCacheSize, formatKtavCatalogStatus, ktavDetailHeaderMetadata, ktavDetailPathsMarkup, styleOptionsMarkup, fontRowMarkup, isKtavFontDrop,
-  acquiredAfter, ktavLicenseText, ktavSearch, opensSpecimen, selectionStep, type KtavFontEntry,
+  acquiredAfter, ktavLicenseText, ktavSearch, ktavSearchLimitSeconds, opensSpecimen, searchWithin, selectionStep, type KtavFontEntry,
 } from "./library-ktav.ts";
 
 test("ADR 0154 I3: only font files enter the managed import route, and unknown license stays visible", () => {
@@ -483,4 +484,114 @@ test("ADR 0318 I6: ktavDetailHeaderMetadata and ktavDetailPathsMarkup format con
   assert.match(pathsHtml, /catalog:noto/);
   assert.match(pathsHtml, /\/lib\/\.ktav\/specimens\/noto\.ttf/);
   assert.match(pathsHtml, /\/lib\/fonts\/Noto\.ttf/);
+});
+
+// A search driven through searchWithin, as mountKtavCatalog drives it; the test answers it.
+function searching(limitMs = 1000) {
+  type Found = {fonts: KtavFontEntry[]; catalog_available: boolean};
+  const shown: {text: string; retry: boolean}[] = [];
+  let current = true;
+  let answer!: (found: Found) => void;
+  let fail!: (error: Error) => void;
+  let waiting!: (value: boolean) => void;
+  const found = searchWithin(onWaiting => {
+    waiting = onWaiting;
+    return new Promise<Found>((resolve, reject) => { answer = resolve; fail = reject; });
+  }, (text, retry) => { shown.push({text, retry}); }, () => current, limitMs);
+  return {shown, found, answer, fail, waiting, replace: () => { current = false; }};
+}
+const settled = () => new Promise<void>(resolve => { setImmediate(resolve); });
+const andika = {fonts: [catalogRow("catalog:andika", [])], catalog_available: true};
+
+test("ADR 0327 I1: a search that never answers stops at the limit, says so and offers a retry", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  const view = searching();
+  assert.deepEqual(view.shown, [{text: "検索しています…", retry: false}]);
+  t.mock.timers.tick(999);
+  await settled();
+  assert.equal(view.shown.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(await view.found, undefined);
+  assert.deepEqual(view.shown.at(-1), {text: "検索が 1 秒で終わりませんでした。", retry: true});
+});
+
+test("ADR 0327 I1: an answer at once and an answer just before the limit are both listed", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  for (const wait of [0, 999]) {
+    const view = searching();
+    view.waiting(true);
+    t.mock.timers.tick(wait);
+    view.waiting(false);
+    view.answer(andika);
+    assert.deepEqual(await view.found, andika);
+    t.mock.timers.tick(5000);
+    await settled();
+    assert.deepEqual(view.shown.at(-1), {text: "検索しています…", retry: false}, "the limit does not fire after an answer");
+  }
+});
+
+test("ADR 0327 I1: waiting for another font operation is shown, and named when the limit passes", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  const view = searching();
+  view.waiting(true);
+  assert.equal(view.shown.at(-1)?.text, "ほかのフォントの操作が終わるのを待っています…");
+  t.mock.timers.tick(1000);
+  await view.found;
+  assert.deepEqual(view.shown.at(-1), {
+    text: "検索が 1 秒で終わりませんでした。ほかのフォントの操作が終わるのを待っていました。", retry: true,
+  });
+});
+
+test("ADR 0327 I1: an answer, an error or a wait that comes after the limit changes nothing", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  for (const late of ["answer", "fail"] as const) {
+    const view = searching();
+    t.mock.timers.tick(1000);
+    assert.equal(await view.found, undefined);
+    const before = view.shown.length;
+    view.waiting(true);
+    if (late === "answer") view.answer(andika);
+    else view.fail(new Error("late"));
+    await settled();
+    assert.equal(view.shown.length, before);
+  }
+});
+
+test("ADR 0327 I1: a replaced search shows neither its answer, its error, its wait nor its limit", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  for (const end of ["answer", "fail", "limit"] as const) {
+    const view = searching();
+    view.replace();
+    view.waiting(true);
+    if (end === "answer") view.answer(andika);
+    else if (end === "fail") view.fail(new Error("old"));
+    else t.mock.timers.tick(1000);
+    assert.equal(await view.found, undefined);
+    assert.equal(view.shown.length, 1);
+  }
+});
+
+test("ADR 0327 I1: an error is shown with its reason and a retry", async t => {
+  t.mock.timers.enable({apis: ["setTimeout"]});
+  const view = searching();
+  view.fail(new Error("理由"));
+  assert.equal(await view.found, undefined);
+  assert.deepEqual(view.shown.at(-1), {text: "フォントを検索できませんでした。 Error: 理由", retry: true});
+});
+
+test("ADR 0327 I1: the limit of the page, of the Rust side and of the budgets is one value", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const rust = /^pub\(crate\) const SEARCH_LIMIT_SECONDS: u64 = (\d+);$/m.exec(read("../src-tauri/src/ktav_library.rs"));
+  const budget = /^\| フォントの検索の待ち \|[^|]*\| `<=` \| (\d+) \|/m.exec(read("../docs/budgets.md"));
+  assert.equal(Number(rust?.[1]), ktavSearchLimitSeconds);
+  assert.equal(Number(budget?.[1]), ktavSearchLimitSeconds);
+});
+
+test("ADR 0327 I1: a search gives the command a channel for its waits only when asked to", async () => {
+  const calls: Record<string, unknown>[] = [];
+  const search = ktavSearch(async (_command, args) => { calls.push(args); return andika; }, onWaiting => ({onWaiting}));
+  const onWaiting = () => {};
+  await search("", "all", onWaiting);
+  await search("", "all");
+  assert.deepEqual(calls, [{query: "", source: "all", waiting: {onWaiting}}, {query: "", source: "all"}]);
 });
