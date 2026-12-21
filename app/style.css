@@ -1474,7 +1474,9 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .frame-mark b { position: absolute; left: 0; top: 0; transform: translateY(-100%); padding: 0 3px; font: 600 10px/1.4 system-ui, sans-serif; color: #fff; background: #1f6fd1; white-space: nowrap; }
 .frame-mark.overflow { border: 2px solid #c62828; background: #c6282818; }
 .frame-mark.overflow b { background: #c62828; }
-.book-controls { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; }
+.book-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+/* the two rows of the stacked head scroll sideways instead of wrapping; a flat head, as in the preview window, wraps (docs/adr/0283 I1) */
+.phead-row .book-controls { flex-wrap: nowrap; }
 .book-controls button, .book-controls .select-trigger, .book-controls input {
   appearance: none;
   -webkit-appearance: none;

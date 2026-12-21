@@ -248,8 +248,8 @@ async function searchScopes() {
   check("ADR 0181 I2, A2: the imported row loads its own specimen",
     calls.at(-1)?.path === "/specimens/" + importedFont.id && !find("[data-ktav-add]"));
   click("[data-ktav-font='2']");
-  check("ADR 0181 I2: system rows show metadata without catalog actions",
-    detail.textContent?.includes("2") === true && !find("[data-ktav-add]") && !preview());
+  check("ADR 0181 I2, ADR 0306 I1: system rows show metadata and the add button, without the catalog specimen",
+    detail.textContent?.includes("2") === true && !!find("[data-ktav-add]") && !find("[data-ktav-specimen]") && !preview());
   choose("local");
   await until(() => searches[5]);
   searches[5].reject(new Error("Current search failed"));

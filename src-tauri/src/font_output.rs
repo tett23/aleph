@@ -438,14 +438,15 @@ impl Font {
                 Some(reason) => format!("{code}: {reason}"),
                 None => code.to_owned(),
             };
-            let action = if font.manual_confirmation_eligible {
-                "「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください"
+            return Err(self.deny(&if font.manual_confirmation_eligible {
+                format!(
+                    "ktav がこの用途での使用を許可していません。「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください（{detail}）"
+                )
             } else {
-                "「出力フォントを確認…」で別の版を選ぶか、ライセンス表記・配布元のライセンス文書を確認してください（個別許可の対象外です）"
-            };
-            return Err(self.deny(&format!(
-                "ktav がこの用途での使用を許可していません。{action}（{detail}）"
-            )));
+                format!(
+                    "ktav がこの用途での使用を許可していません。「出力フォントを確認…」で別の版を選ぶか、ライセンス表記・配布元のライセンス文書を確認してください（個別許可の対象外です）（{detail}）"
+                )
+            }));
         }
         if font.sha256 != self.sha256 {
             return Err(self.deny("ktav が確かめたフォントの SHA-256 が、出力に使うフォントと違います。「出力フォントを確認…」で版を選びなおしてください"));
@@ -710,11 +711,14 @@ fn missing_plan(out: &Out) -> String {
                     codes.insert(code);
                 }
             }
+            // the summary of Golem's output, put after the text in its brackets
             let summary = if codes.is_empty() {
+                // ADR 0189: not an error text
                 format!("終了コード {}、診断 {} 件", out.code, diagnostics.len())
             } else {
                 let preview = codes.iter().copied().take(5).collect::<Vec<_>>().join(", ");
                 format!(
+                    // ADR 0189: not an error text
                     "終了コード {}、診断 {} 件: {preview}",
                     out.code,
                     diagnostics.len()
