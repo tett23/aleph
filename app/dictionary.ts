@@ -52,10 +52,19 @@ export type ConsentStore = Pick<Storage, "getItem" | "setItem">;
 
 const consentKey = (provider: External) => `aleph.dictionary.consent.${provider}`;
 
+/** The page's localStorage, or null where there is none or reading it throws (a page of no origin). */
+const pageStorage = (): ConsentStore | null => {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+};
+
 /** Remembers per-provider consent so the external hand-over dialog is not repeated. */
 export const createExternalConfirm = (
   confirm: (message: string) => Promise<boolean>,
-  storage: ConsentStore | null | undefined = typeof localStorage === "undefined" ? null : localStorage,
+  storage: ConsentStore | null | undefined = pageStorage(),
 ): ((provider: External, message: string) => Promise<boolean>) => async (provider, message) => {
   try {
     if (storage?.getItem(consentKey(provider)) === "1") return true;

@@ -158,6 +158,23 @@ test("ADR 0256 I2: external dictionary consent is remembered per provider after 
   assert.equal(prompts, 3);
 });
 
+// ADR 0256: a page of no origin, such as a fixture page in a WKWebView, throws on reading
+// localStorage; the consent then asks each time instead of stopping the module from loading
+test("external dictionary consent asks each time where reading localStorage throws", async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("SecurityError"); } });
+  try {
+    let prompts = 0;
+    const confirm = createExternalConfirm(async () => { prompts += 1; return true; });
+    assert.equal(await confirm("system", "notice"), true);
+    assert.equal(await confirm("system", "notice"), true);
+    assert.equal(prompts, 2);
+  } finally {
+    if (before) Object.defineProperty(globalThis, "localStorage", before);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
+
 // ADR 0256: without a language the person picks one, and an unsupported one is named
 test("a lookup without a language asks for one and looks up again in the language picked", async () => {
   const s = sheet("犬", 0, 1);
