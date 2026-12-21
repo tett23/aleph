@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adopt, defaults, flatProjectsOf, isDark, isFlatProjects, normalize, setFlatProjects } from "./config.ts";
+import { adopt, autoCommitChoice, autoCommits, defaults, flatProjectsOf, isDark, isFlatProjects, normalize, setFlatProjects, setWorkspaceAutoCommit } from "./config.ts";
 
 test("an empty or broken config gives the defaults", () => {
   assert.deepEqual(normalize({}), defaults());
@@ -207,4 +207,38 @@ test("ADR 0317 I5: ktavCatalogDir defaults to empty string, normalizes strings, 
   adopt(config, JSON.stringify({ ktavCatalogDir: "/custom/catalog", theme: "light" }));
   assert.equal(config.ktavCatalogDir, "/custom/catalog");
   assert.equal(config.theme, "dark");
+});
+
+test("ADR 0328 I1, I4: a workspace without a choice is on, and a choice is read as it is", () => {
+  const config = normalize({ workspaces: ["/r", "/r/book"], workspaceAutoCommit: { "/r/book": false } });
+  assert.equal(autoCommitChoice(config, "/r"), true);
+  assert.equal(autoCommitChoice(config, "/r/book"), false);
+  assert.equal(autoCommitChoice(config, "constructor"), true);
+  assert.equal(autoCommits(config, "/r"), true);
+  assert.equal(autoCommits(config, "/r/book"), false);
+  assert.equal(autoCommits(config, "/removed"), false);
+  assert.equal(autoCommits({ ...config, autoCommit: false }, "/r"), false);
+});
+
+test("ADR 0328 I4: settings without choices have none, and values that are not booleans are dropped", () => {
+  assert.deepEqual(normalize({}).workspaceAutoCommit, {});
+  for (const raw of [null, [true], "on", 1]) assert.deepEqual(normalize({ workspaceAutoCommit: raw }).workspaceAutoCommit, {});
+  assert.deepEqual(
+    normalize({ workspaceAutoCommit: { "/a": true, "/b": false, "/c": "false", "/d": 0, "/e": null } }).workspaceAutoCommit,
+    { "/a": true, "/b": false },
+  );
+});
+
+test("ADR 0328 I2: the choice outlives the whole switch and the removal of its workspace", () => {
+  const config = normalize({ workspaces: ["/a"], workspaceAutoCommit: { "/a": false } });
+  const removed = normalize({ ...config, autoCommit: false, workspaces: [] });
+  assert.deepEqual(removed.workspaceAutoCommit, { "/a": false });
+  assert.equal(autoCommitChoice(normalize({ ...removed, workspaces: ["/a"] }), "/a"), false);
+});
+
+test("ADR 0328 I3: turning one workspace leaves the others' values", () => {
+  const before = { "/a": true, "/b": false };
+  assert.deepEqual(setWorkspaceAutoCommit(before, "/a", false), { "/a": false, "/b": false });
+  assert.deepEqual(setWorkspaceAutoCommit(before, "/c", true), { "/a": true, "/b": false, "/c": true });
+  assert.deepEqual(before, { "/a": true, "/b": false });
 });

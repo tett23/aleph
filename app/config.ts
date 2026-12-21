@@ -46,8 +46,11 @@ export type Config = {
   autosaveSeconds: number;
   rebuildOnSave: boolean;
   dpi: number; // 0: automatic
+  /** The daily automatic commit of every workspace; off stops them all. */
   autoCommit: boolean;
   lastAutoCommit: Record<string, string>;
+  /** The workspaces whose automatic commit the writer switched, by path; the others are on (docs/adr/0328). */
+  workspaceAutoCommit: Record<string, boolean>;
   disabledPlugins: string[];
   assistantContextLimit: AssistantContextLimit | null;
   /** Whether the assistant is enabled; downloading the default model on enable (docs/adr/0298). */
@@ -100,6 +103,7 @@ export const defaults = (): Config => ({
   dpi: 0,
   autoCommit: true,
   lastAutoCommit: {},
+  workspaceAutoCommit: {},
   disabledPlugins: [],
   assistantContextLimit: null,
   assistantEnabled: false,
@@ -149,6 +153,26 @@ export const setFlatProjects = (flatProjects: FlatProjects, workspace: string, o
   return next;
 };
 
+const workspaceAutoCommitOf = (raw: unknown): Record<string, boolean> =>
+  raw && typeof raw === "object" && !Array.isArray(raw)
+    ? Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"))
+    : {};
+
+/** The writer's choice for a workspace's automatic commit: on unless it was turned off (docs/adr/0328). */
+export const autoCommitChoice = (config: Pick<Config, "workspaceAutoCommit">, workspace: string): boolean =>
+  !Object.hasOwn(config.workspaceAutoCommit, workspace) || config.workspaceAutoCommit[workspace];
+
+/** Whether a workspace is committed automatically: registered, with both switches on. */
+export const autoCommits = (config: Pick<Config, "autoCommit" | "workspaces" | "workspaceAutoCommit">, workspace: string): boolean =>
+  config.autoCommit && config.workspaces.includes(workspace) && autoCommitChoice(config, workspace);
+
+/** The registered workspaces turned off, whose folders stay out of the others' automatic commits. */
+export const autoCommitExcludes = (config: Pick<Config, "workspaces" | "workspaceAutoCommit">): string[] =>
+  config.workspaces.filter((workspace) => !autoCommitChoice(config, workspace));
+
+export const setWorkspaceAutoCommit = (choices: Record<string, boolean>, workspace: string, on: boolean): Record<string, boolean> =>
+  ({ ...choices, [workspace]: on });
+
 /** A config read from JSON, with unknown keys dropped, wrong types replaced and numbers clamped. */
 export const normalize = (raw: unknown): Config => {
   const d = defaults();
@@ -186,6 +210,7 @@ export const normalize = (raw: unknown): Config => {
       r.lastAutoCommit && typeof r.lastAutoCommit === "object"
         ? Object.fromEntries(Object.entries(r.lastAutoCommit).filter((e): e is [string, string] => typeof e[1] === "string"))
         : d.lastAutoCommit,
+    workspaceAutoCommit: workspaceAutoCommitOf(r.workspaceAutoCommit),
     disabledPlugins: Array.isArray(r.disabledPlugins) ? r.disabledPlugins.filter((p): p is string => typeof p === "string") : d.disabledPlugins,
     assistantContextLimit: assistantContextLimitOf(r.assistantContextLimit),
     assistantEnabled: bool(r.assistantEnabled, d.assistantEnabled),
