@@ -1,6 +1,6 @@
 # ADR 0011: 保存と Git
 
-Status: accepted
+Status: superseded [{"part":"1 日 1 回のコミットの設定での切り替え、ステージと保存の範囲","by":["docs/adr/0328-choose-automatic-commits-per-workspace.md"],"kind":"replace"}]
 
 ## 文脈
 
