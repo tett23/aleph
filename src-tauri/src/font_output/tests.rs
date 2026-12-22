@@ -1,5 +1,6 @@
 use super::build;
 use serde_json::json;
+use std::collections::BTreeMap;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, path::PathBuf};
 
 const FONT: &str = "fonts/Body.ttf";
@@ -58,10 +59,25 @@ impl Fixture {
     }
 
     fn set_golem(&self, plan: &serde_json::Value, output: &str, mutate: &str) {
+        self.set_golem_files(plan, &[output], mutate);
+    }
+
+    /// A Golem that writes and reports every one of `outputs`.
+    fn set_golem_files(&self, plan: &serde_json::Value, outputs: &[&str], mutate: &str) {
         let done = json!({
             "type": "build-complete", "version": 1, "planId": "plan-1",
-            "files": [output],
+            "files": outputs,
         });
+        let write = |stage: &str| {
+            outputs
+                .iter()
+                .map(|output| {
+                    format!(
+                        "mkdir -p \"$(dirname \"{stage}{output}\")\"\nprintf 'new output' > \"{stage}{output}\"\n"
+                    )
+                })
+                .collect::<String>()
+        };
         fs::write(
             &self.golem,
             format!(
@@ -75,8 +91,7 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 if [ -z "$stage" ]; then
-    mkdir -p "$(dirname '{output}')"
-    printf 'new output' > '{output}'
+    {unchecked}
     exit 0
 fi
 printf '%s\n' '{plan}'
@@ -87,10 +102,11 @@ case "$decision" in
 esac
 printf 'approved' > '{stamp}'
 {mutate}
-mkdir -p "$(dirname "$stage/{output}")"
-printf 'new output' > "$stage/{output}"
+{staged}
 printf '%s\n' '{done}'
 "#,
+                unchecked = write(""),
+                staged = write("$stage/"),
                 stamp = self.dir.path().join("approved").display(),
             ),
         )
@@ -114,6 +130,37 @@ printf '%s\n' '{done}'
             }],
             "documents": documents,
         })
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    /// Builds `targets` in one command, with a ktav that enables every font.
+    fn build_enabled(&self, targets: &[&str]) -> Result<crate::process::Out, String> {
+        let args = std::iter::once("build")
+            .chain(targets.iter().flat_map(|target| ["--target", target]))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        build(
+            &self.golem,
+            &self.root,
+            &args,
+            &mut |_| Ok(self.enabled_pdf()),
+            &mut |_| None,
+        )
+    }
+
+    fn enabled_pdf(&self) -> serde_json::Value {
+        self.report(
+            "pdf",
+            "embedded",
+            "none",
+            json!({ "status": "enabled" }),
+            vec![],
+        )
     }
 
     fn approved(&self) -> bool {
@@ -1421,4 +1468,274 @@ fn adr0324_i3_a_golem_without_the_list_answers_with_its_code_and_text() {
     );
     assert_eq!((out.code, out.stdout.as_str()), (2, ""));
     assert!(out.stderr.contains("--list-targets"));
+}
+
+/// Every file under `dir`, by its path from `dir`, with its SHA-256; a link with where it points.
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, String> {
+    fn walk(root: &Path, dir: &Path) -> Vec<(PathBuf, String)> {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        entries
+            .flat_map(|entry| {
+                let path = entry.unwrap().path();
+                let name = path.strip_prefix(root).unwrap().to_owned();
+                let kind = fs::symlink_metadata(&path).unwrap().file_type();
+                if kind.is_symlink() {
+                    vec![(
+                        name,
+                        format!("-> {}", fs::read_link(&path).unwrap().display()),
+                    )]
+                } else if kind.is_dir() {
+                    walk(root, &path)
+                } else {
+                    vec![(name, crate::sha256::file_hex(&path).unwrap())]
+                }
+            })
+            .collect()
+    }
+    walk(dir, dir).into_iter().collect()
+}
+
+#[test]
+fn adr0332_i1_only_the_output_folders_of_the_planned_targets_are_replaced() {
+    const PDF: (&str, &str) = ("pdf", "pdf-subset");
+    const BUNKO: (&str, &str) = ("pdf:bunko", "pdf-subset");
+    let new = crate::sha256::hex(b"new output");
+    // the plan, what Golem writes, the files before, and those of them that stay
+    type Row<'a> = (
+        &'a [(&'a str, &'a str)],
+        &'a [&'a str],
+        &'a [&'a str],
+        &'a [&'a str],
+    );
+    let rows: [Row; 5] = [
+        (&[BUNKO], &["pdf-outputs/bunko/book.pdf"], &[], &[]),
+        (
+            &[BUNKO],
+            &["pdf-outputs/bunko/book.pdf", "pdf-outputs/bunko/pages.json"],
+            &["pdf/book.pdf", "pdf-outputs/shinsho/book.pdf"],
+            &["pdf/book.pdf", "pdf-outputs/shinsho/book.pdf"],
+        ),
+        (
+            &[BUNKO],
+            &["pdf-outputs/bunko/book.pdf"],
+            &["pdf-outputs/bunko/old/a.pdf", "pdf-outputs/bunko/old.pdf"],
+            &[],
+        ),
+        (
+            &[PDF, BUNKO],
+            &["pdf/book.pdf", "pdf-outputs/bunko/book.pdf"],
+            &[
+                "pdf/old.pdf",
+                "pdf-outputs/bunko/old.pdf",
+                "pdf-outputs/shinsho/book.pdf",
+            ],
+            &["pdf-outputs/shinsho/book.pdf"],
+        ),
+        (
+            &[PDF],
+            &["pdf/book.pdf"],
+            &["pdf/book.pdf", "pdf-outputs/bunko/book.pdf"],
+            &["pdf-outputs/bunko/book.pdf"],
+        ),
+    ];
+    for (targets, written, before, kept) in rows {
+        let f = Fixture::new();
+        let outputs = written
+            .iter()
+            .map(|path| format!("build/{path}"))
+            .collect::<Vec<_>>();
+        f.set_golem_files(
+            &f.plan(targets, false),
+            &outputs.iter().map(String::as_str).collect::<Vec<_>>(),
+            "",
+        );
+        for path in before {
+            f.write(&format!("build/{path}"), path);
+        }
+        let old = snapshot(&f.root.join("build"));
+        let names = targets
+            .iter()
+            .map(|(target, _)| *target)
+            .collect::<Vec<_>>();
+        f.build_enabled(&names)
+            .unwrap_or_else(|error| panic!("{written:?}: {error}"));
+        let expected = kept
+            .iter()
+            .map(|path| (PathBuf::from(path), old[Path::new(path)].clone()))
+            .chain(written.iter().map(|path| (path.into(), new.clone())))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(snapshot(&f.root.join("build")), expected, "{written:?}");
+    }
+}
+
+#[test]
+fn adr0332_i1_a_galley_replaces_only_its_own_folder() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/galley/book.pdf",
+        "",
+    );
+    for path in [
+        "pdf/book.pdf",
+        "pdf-outputs/bunko/book.pdf",
+        "galley/old.pdf",
+    ] {
+        f.write(&format!("build/{path}"), path);
+    }
+    let mut expected = snapshot(&f.root.join("build"));
+    expected.remove(Path::new("galley/old.pdf"));
+    expected.insert("galley/book.pdf".into(), crate::sha256::hex(b"new output"));
+    let args = ["build", "--galley"].map(str::to_owned);
+    build(
+        &f.golem,
+        &f.root,
+        &args,
+        &mut |_| Ok(f.enabled_pdf()),
+        &mut |_| None,
+    )
+    .unwrap();
+    assert_eq!(snapshot(&f.root.join("build")), expected);
+}
+
+#[test]
+fn adr0332_i2_a_file_outside_the_planned_output_folders_is_refused() {
+    let reported = |path| {
+        (
+            vec!["build/pdf-outputs/bunko/book.pdf", path],
+            String::new(),
+        )
+    };
+    let unreported = |path: &str| {
+        (
+            vec!["build/pdf-outputs/bunko/book.pdf"],
+            format!(
+                "mkdir -p \"$(dirname \"$stage/{path}\")\"; printf 'stray' > \"$stage/{path}\""
+            ),
+        )
+    };
+    for path in [
+        "build/pdf-outputs/shinsho/book.pdf",
+        "build/pdf-outputs/book.pdf",
+        "build/pdf:bunko/book.pdf",
+        "build/pdf/book.pdf",
+        "build/book.pdf",
+    ] {
+        for (outputs, mutate) in [reported(path), unreported(path)] {
+            let f = Fixture::new();
+            f.set_golem_files(
+                &f.plan(&[("pdf:bunko", "pdf-subset")], false),
+                &outputs,
+                &mutate,
+            );
+            f.write("build/pdf-outputs/bunko/book.pdf", "previous");
+            f.write("build/pdf-outputs/shinsho/book.pdf", "previous");
+            let old = snapshot(&f.root.join("build"));
+            let error = f.build_enabled(&["pdf:bunko"]).unwrap_err();
+            assert!(
+                error.contains("確かめた出力の形式と合いません"),
+                "{path}: {error}"
+            );
+            assert_eq!(snapshot(&f.root.join("build")), old, "{path}");
+        }
+    }
+}
+
+#[test]
+fn adr0332_i3_a_plan_without_the_requested_named_pdf_is_not_approved() {
+    // the requested targets, and the planned ones
+    type Row<'a> = (&'a [&'a str], &'a [(&'a str, &'a str)]);
+    let rows: [Row; 2] = [
+        (&["pdf:bunko"], &[]),
+        (&["pdf", "pdf:bunko"], &[("pdf", "pdf-subset")]),
+    ];
+    for (requested, planned) in rows {
+        let f = Fixture::new();
+        f.set_golem(
+            &f.plan(planned, false),
+            "build/pdf-outputs/bunko/book.pdf",
+            "",
+        );
+        f.write("build/pdf-outputs/bunko/book.pdf", "previous");
+        let old = snapshot(&f.root.join("build"));
+        let error = f.build_enabled(requested).unwrap_err();
+        assert!(
+            error.contains("pdf:bunko") && error.contains("対応版"),
+            "{error}"
+        );
+        assert!(!f.approved());
+        assert_eq!(snapshot(&f.root.join("build")), old);
+
+        let args = std::iter::once("build")
+            .chain(requested.iter().flat_map(|target| ["--target", target]))
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let Err(error) = super::review(&f.golem, &f.root, &args, false, |_| {
+            panic!("no font to ask about")
+        }) else {
+            panic!("the review must stop");
+        };
+        assert!(error.contains("pdf:bunko"), "{error}");
+        assert!(!f.approved());
+    }
+}
+
+#[test]
+fn adr0332_i4_a_named_pdf_with_a_disabled_font_is_not_approved() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf:bunko", "pdf-subset")], false),
+        "build/pdf-outputs/bunko/book.pdf",
+        "",
+    );
+    f.write("build/pdf-outputs/bunko/book.pdf", "previous");
+    let old = snapshot(&f.root.join("build"));
+    let error = f
+        .build(Some("pdf:bunko"), |_| {
+            Ok(f.report(
+                "pdf",
+                "embedded",
+                "review",
+                json!({ "status": "disabled", "reason": "embedded_license_unverified" }),
+                vec![],
+            ))
+        })
+        .unwrap_err();
+    assert!(
+        error.contains("pdf:bunko") && error.contains("embedded_license_unverified"),
+        "{error}"
+    );
+    assert!(!f.approved());
+    assert_eq!(snapshot(&f.root.join("build")), old);
+}
+
+#[test]
+fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
+    for link in [false, true] {
+        let f = Fixture::new();
+        f.set_golem(
+            &f.plan(&[("pdf:bunko", "pdf-subset")], false),
+            "build/pdf-outputs/bunko/book.pdf",
+            "",
+        );
+        f.write("build/pdf/book.pdf", "previous");
+        let place = f.root.join("build/pdf-outputs");
+        if link {
+            let elsewhere = f.dir.path().join("elsewhere");
+            fs::create_dir(&elsewhere).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &place).unwrap();
+        } else {
+            fs::write(&place, "a file").unwrap();
+        }
+        let old = snapshot(&f.root.join("build"));
+        let error = f.build_enabled(&["pdf:bunko"]).unwrap_err();
+        assert!(
+            error.contains("build/pdf-outputs") && error.contains("フォルダでない"),
+            "{error}"
+        );
+        assert_eq!(snapshot(&f.root.join("build")), old);
+        assert_eq!(snapshot(&f.dir.path().join("elsewhere")), BTreeMap::new());
+    }
 }

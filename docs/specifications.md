@@ -106,6 +106,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み、手動受けいれ条件 A1 待ち） |
 | [ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md) | Rust が画面へ渡す Windows のパスを `/` の形にそろえ、画面の側はドライブと共有のルートを扱う（実装済み、受けいれ条件 A1 は `src-tauri` の Windows への移植待ち） |
 | [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み、手動受けいれ条件 A1 待ち） |
+| [ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md) | 名前付き PDF を、フォントの検査を通してから `build/pdf-outputs/<name>/` だけに置き、ほかの名前の PDF を残す（実装済み、手動受けいれ条件 A3 待ち。実物の Golem で動かすテスト（A1、A2）は、名前付き PDF を計画に載せる [tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md) を含む Golem を同梱するときに足す） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -1815,6 +1816,8 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 - 版の候補には、ktav の `search` が配布元（`source`）を返さないフォント（ローカルの索引のフォントなど）も含める。候補の説明では、配布元の位置に「配布元: 記録なし」と書く（例：「Example · Regular · 配布元: 記録なし」）。配布元が無いことは、候補から外す理由にも出力を止める理由にもならず、出力してよいかは ktav の判定と個別許可の照合で決まる。[ADR 0275](adr/0275-accept-fonts-without-a-source-as-output-candidates.md)
 - 選択不可、検査不能、必要なライセンス文書の不一致や欠落、フォントの差し替えがある場合は、以前の成果物を保って新規出力を止める。検査が通ったときは、Golem が作業先に生成した成果物を公開前に再検査する。「すべて」のビルドは一件の拒否で全体を止める。出力を生成するプレビューにも同じ検査を適用する。[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)
 - ktav が個別確認を認めた用途では、「出力フォントを確認…」から個別許可を追加、確認、取消できる。許可と共有用の根拠は、Git で追跡するプロジェクトの `.ktav/font-permissions.json` に保存する。同じフォントと文書があれば、別のチェックアウトでも再登録せずに使える。公開前に、利用した許可が取り消されていないことを再確認する。[ADR 0179](adr/0179-confirm-output-permission-for-one-font-edition.md)
+- 検査を通った成果物は、ビルドしたターゲットの出力フォルダにだけ置く。出力フォルダは、`pdf:<name>` が `build/pdf-outputs/<name>/`、ほかのターゲットが `build/<ターゲット>/`、ゲラのビルドが `build/galley/` である。出力フォルダの中身は新しいものに替え、`build/` のほかのファイルと、`build/pdf-outputs/` のほかの名前のフォルダは残す。Golem が出力フォルダの外にファイルを作ったときと、`build/pdf-outputs` がフォルダでないときは、`build/` を変えずに止める。[ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md)
+- 名前付き PDF のビルドと「出力フォントを確認…」には、フォントの計画に名前付き PDF を載せる Golem（[tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md)）が要る。求めた `pdf:<name>` が計画に無ければ、使用を許可せずに止め、Golem を対応版にするよう求める。[ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md)
 - ステータスバーの lint と preflight の右に「● build」を出す。走っているあいだは薄く、終わったらエラーか失敗で赤、警告で黄、それ以外は緑とし、かかった秒数を添える。押すと下部パネルの「ビルドログ」のタブに、そのプロジェクトの最新の手動ビルドのログを開く。実行中は引数と実行中の表示を出し、終了後は終了コード、標準出力、標準エラー出力を分けて表示し、生成した出力ファイルごとに「プレビューで開く」を置く（[ADR 0259](adr/0259-publication-output-previews.md)）。起動に失敗した場合は理由を表示する（[ADR 0069](adr/0069-build-log-and-reveal.md)）。一度もビルドしていなければ出さない。
 - 診断は出どころ `build` として下部パネルに出す。標準エラー出力が JSON の配列として読めないときは失敗とし、出力の先頭の 20 行を位置のない診断にする。成功したら「ビルドしました（n 秒）」、エラーがあれば「ビルドでエラーが n 件あります」、失敗したら「ビルドできませんでした」と通知し、エラーか失敗のときは下部パネルを開く。成功通知の「Finder で表示」は、そのビルドの出力先 `build/` を Finder で選択する。
 
@@ -2769,6 +2772,7 @@ Golem を起動できないときは、種類「道具の実行ファイル」�
 | `この Golem はフォントの検査に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | Golem がフォントの計画を返さないか、計画の種類か版が合わないとき |
 | `Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください（<Golem の出力>）` | Golem が計画を返さずに、診断でない文を出して終わったとき |
 | `Golem が知らせた出力の形式が、指定した形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | Golem の計画の形式が、ビルドで指定した形式の外のとき |
+| `Golem のフォントの計画に <pdf:名前> がないため、この PDF のフォントを確かめられません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | 求めた名前付き PDF が Golem の計画に無いとき（[ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md)） |
 | `Golem が知らせたフォントの出力の形式が、計画の形式にありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | Golem の計画のフォントの形式が、計画の形式に無いとき |
 | `Golem のビルドに使えない引数です：「<引数>」。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、ビルドの設定に無い引数を渡したとき |
 | `Golem に許諾の結果を返す入力がもうありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 許諾の結果を、Golem に二度返そうとしたとき |
@@ -2793,6 +2797,7 @@ Golem を起動できないときは、種類「道具の実行ファイル」�
 | `成果物 <パス> を build フォルダに置けませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください（<下層の文>）` | 成果物を写せないか、build フォルダと入れ替えられないとき |
 | `Golem の成果物を一時フォルダから読めませんでした。もう一度ビルドしてください（<下層の文>）` | Golem が成果物を書いた一時フォルダを読めないとき |
 | `Golem の成果物 <パス> が、確かめた出力の形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | Golem の成果物が、build フォルダの外か、確かめた形式の外にあるとき |
+| `<パス> がフォルダでないため、その中に成果物を置けません。この項目を消すか名前を変えてから、もう一度ビルドしてください` | 前の `build/pdf-outputs` がフォルダでないとき（[ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md)） |
 | `<パス> は通常のファイルでもフォルダでもないため、build フォルダに置けません。この項目を消してから、もう一度ビルドしてください` | 前の成果物か Golem の成果物に、シンボリックリンクなどがあるとき |
 | `Golem が成果物を作りませんでした。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください` | Golem が成果物を知らせたのに、一時フォルダに build フォルダが無いとき |
 | `プロジェクト <パス> の中に一時フォルダを作れませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください（<下層の文>）` | 成果物をまとめる一時フォルダをプロジェクトに作れないとき |

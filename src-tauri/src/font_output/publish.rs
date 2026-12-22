@@ -131,36 +131,91 @@ fn copy_entry_with(
     Ok(())
 }
 
+/// The folder of a target's output, from `build/`: "pdf:bunko" is written to
+/// "pdf-outputs/bunko", "html" to "html" (docs/adr/0332).
+fn output_dir(target: &str) -> PathBuf {
+    match target.strip_prefix("pdf:") {
+        Some(name) => Path::new("pdf-outputs").join(name),
+        None => PathBuf::from(target),
+    }
+}
+
+/// The output folders one build replaces, from `build/`. A galley, which Golem
+/// plans as a PDF, replaces its own folder alone.
+pub(super) fn output_dirs(targets: &BTreeSet<String>, galley: bool) -> BTreeSet<PathBuf> {
+    if galley {
+        targets
+            .contains("pdf")
+            .then(|| PathBuf::from("galley"))
+            .into_iter()
+            .collect()
+    } else {
+        targets.iter().map(|target| output_dir(target)).collect()
+    }
+}
+
+/// Where an entry of a build folder is, seen from the output folders.
+enum Place {
+    Output,
+    /// An entry that has an output folder below it but is not a folder.
+    Blocking,
+    Outside,
+}
+
+/// Takes the entries of `from`, a build folder or the folder `at` in it, into `to`.
+/// A folder that has output folders below it is made in `to` and gone through;
+/// `take` decides what happens to every other entry. `unread` words a failure to
+/// read `from`.
+fn merge(
+    from: &File,
+    to: &File,
+    at: &Path,
+    dirs: &BTreeSet<PathBuf>,
+    unread: &impl Fn(std_io::Error) -> String,
+    take: &mut impl FnMut(&File, &File, &OsStr, &Path, Place) -> Result<()>,
+) -> Result<()> {
+    let shown = |path: &Path| Path::new("build").join(path);
+    for entry in names(from).map_err(unread)? {
+        let path = at.join(&entry);
+        let err = |error| unplaced(&shown(&path), error);
+        let place = if dirs.contains(&path) {
+            Place::Output
+        } else if !dirs.iter().any(|dir| dir.starts_with(&path)) {
+            Place::Outside
+        } else if relative::entry_kind(from, &entry).map_err(unread)? != libc::S_IFDIR {
+            Place::Blocking
+        } else {
+            let source = relative::open_dir(from, &entry).map_err(unread)?;
+            match relative::new_dir(to, &entry, 0o755) {
+                Err(error) if error.kind() != std_io::ErrorKind::AlreadyExists => {
+                    return Err(err(error))
+                }
+                _ => (),
+            }
+            let target = relative::open_dir(to, &entry).map_err(err)?;
+            merge(&source, &target, &path, dirs, unread, take)?;
+            continue;
+        };
+        take(from, to, &entry, &shown(&path), place)?;
+    }
+    Ok(())
+}
+
 pub(super) fn outputs(
     project: &Path,
     root: &File,
     stage: &Path,
-    targets: &BTreeSet<String>,
-    galley: bool,
+    dirs: &BTreeSet<PathBuf>,
     files: &[PathBuf],
     recheck: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    let is_output_dir = |name: &str| {
-        if galley {
-            name == "galley" && targets.contains("pdf")
-        } else {
-            targets.contains(name)
-        }
-    };
     let mut expected = BTreeSet::new();
     for path in files {
-        let Ok(relative) = path.strip_prefix("build") else {
-            return Err(unplanned(path));
-        };
-        if local_path(path).is_err() {
-            return Err(unplanned(path));
-        }
-        let mut components = relative.iter();
-        let target = components.next().and_then(OsStr::to_str);
-        if !target.is_some_and(is_output_dir)
-            || components.next().is_none()
-            || !expected.insert(path.clone())
-        {
+        let inside = path.strip_prefix("build").is_ok_and(|relative| {
+            dirs.iter()
+                .any(|dir| relative != dir && relative.starts_with(dir))
+        });
+        if !inside || local_path(path).is_err() || !expected.insert(path.clone()) {
             return Err(unplanned(path));
         }
     }
@@ -200,34 +255,46 @@ pub(super) fn outputs(
     };
     let previous = optional_directory(root, build).map_err(unread)?;
     if let Some(previous) = &previous {
-        for entry in names(previous).map_err(unread)? {
-            if !entry.to_str().is_some_and(is_output_dir) {
-                copy_entry(
-                    previous,
-                    &combined,
-                    &entry,
-                    &Path::new(build).join(&entry),
-                    |_| Ok(()),
-                )?;
+        merge(
+            previous,
+            &combined,
+            Path::new(""),
+            dirs,
+            &unread,
+            &mut |from, to, entry, path, place| {
+                match place {
+                Place::Output => Ok(()),
+                Place::Blocking => Err(format!(
+                    "{} がフォルダでないため、その中に成果物を置けません。この項目を消すか名前を変えてから、もう一度ビルドしてください",
+                    path.display()
+                )),
+                Place::Outside => copy_entry(from, to, entry, path, |_| Ok(())),
             }
-        }
+            },
+        )?;
     }
 
-    for entry in names(&from).map_err(unstaged)? {
-        let path = Path::new(build).join(&entry);
-        if !entry.to_str().is_some_and(is_output_dir) {
-            return Err(unplanned(&path));
-        }
-        copy_entry(&from, &combined, &entry, &path, |file| {
-            if !expected.remove(file) {
-                return Err(format!(
-                    "Golem の成果物 {} が、完了の知らせにありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
-                    file.display()
-                ));
+    merge(
+        &from,
+        &combined,
+        Path::new(""),
+        dirs,
+        &unstaged,
+        &mut |from, to, entry, path, place| {
+            if !matches!(place, Place::Output) {
+                return Err(unplanned(path));
             }
-            Ok(())
-        })?;
-    }
+            copy_entry(from, to, entry, path, |file| {
+                if !expected.remove(file) {
+                    return Err(format!(
+                        "Golem の成果物 {} が、完了の知らせにありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+                        file.display()
+                    ));
+                }
+                Ok(())
+            })
+        },
+    )?;
     if let Some(missing) = expected.first() {
         return Err(format!(
             "Golem が完了を知らせた成果物 {} が見つかりません。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください",

@@ -524,6 +524,14 @@ impl Plan {
         {
             return Err("Golem が知らせた出力の形式が、指定した形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".to_owned());
         }
+        // a Golem that leaves a named PDF out of the plan writes it unchecked (docs/adr/0332)
+        if let Some(missing) = requested.iter().find(|target| {
+            crate::guard::is_named_pdf_target(target) && !self.targets.contains(*target)
+        }) {
+            return Err(format!(
+                "Golem のフォントの計画に {missing} がないため、この PDF のフォントを確かめられません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください"
+            ));
+        }
         for font in &self.fonts {
             if !self.targets.contains(&font.target) {
                 return Err(font.deny("Golem が知らせたフォントの出力の形式が、計画の形式にありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください"));
@@ -865,8 +873,7 @@ pub(crate) fn build(
         project,
         &root,
         stage.path(),
-        &plan.targets,
-        galley,
+        &publish::output_dirs(&plan.targets, galley),
         &done.files,
         || {
             still_current(&root, &before, &plan)?;
