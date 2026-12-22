@@ -1,6 +1,6 @@
 # ADR 0335: 見本の本の試しで、PDF/X-4 を検査していないことを画面に示す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
