@@ -1,6 +1,7 @@
 //! ktav composite fonts in the shared library (ADR 0155).
 use crate::ktav_library::{unmade_in_library, unopened_library};
 use crate::messages::{internal, internal_with_cause, with_cause};
+use crate::platform::EntryKind;
 use crate::project_init::relative;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -631,7 +632,7 @@ pub(super) fn inspect_recipe(shared: &Path, source: &Path) -> Result<Recipe, Str
     let fonts = relative::open_dir(&shared, fonts).map_err(unread)?;
     let category = relative::open_dir(&fonts, category).map_err(unread)?;
     let family = relative::open_dir(&category, family).map_err(unread)?;
-    if relative::entry_kind(&family, font).map_err(unread)? != libc::S_IFREG {
+    if relative::entry_kind(&family, font).map_err(unread)? != EntryKind::File {
         return Err(format!(
             "合成フォント {} が通常のファイルではありません。合成フォントを作りなおしてください",
             source.display()
@@ -642,7 +643,7 @@ pub(super) fn inspect_recipe(shared: &Path, source: &Path) -> Result<Recipe, Str
     let composition = source.with_file_name(name);
     if relative::entry_kind(&family, name)
         .map_err(|error| unread_composition(&composition, error))?
-        != libc::S_IFREG
+        != EntryKind::File
     {
         return Err(irregular_composition(&composition));
     }

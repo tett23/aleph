@@ -1,5 +1,6 @@
 //! Directory-relative operations keep placement on the verified side of
 //! each directory entry even if another process replaces a path.
+use super::super::EntryKind;
 use std::ffi::{c_char, c_int, CStr, CString, OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Result};
@@ -92,7 +93,7 @@ pub fn open_entry(dir: &File, path: &OsStr) -> Result<File> {
 }
 
 /// Classifies an entry without following it or opening special files.
-pub(crate) fn entry_kind(dir: &File, entry: &OsStr) -> Result<libc::mode_t> {
+pub fn entry_kind(dir: &File, entry: &OsStr) -> Result<EntryKind> {
     let entry = name(entry)?;
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: dir owns the descriptor, and stat is initialized only on success.
@@ -104,10 +105,17 @@ pub(crate) fn entry_kind(dir: &File, entry: &OsStr) -> Result<libc::mode_t> {
             libc::AT_SYMLINK_NOFOLLOW,
         )
     })?;
-    Ok(unsafe { stat.assume_init() }.st_mode & libc::S_IFMT)
+    // SAFETY: the call above succeeded and filled stat.
+    let mode = unsafe { stat.assume_init() }.st_mode;
+    Ok(match mode & libc::S_IFMT {
+        libc::S_IFREG => EntryKind::File,
+        libc::S_IFDIR => EntryKind::Directory,
+        libc::S_IFLNK => EntryKind::Link,
+        _ => EntryKind::Other,
+    })
 }
 
-pub(crate) fn read_link(dir: &File, entry: &OsStr) -> Result<OsString> {
+pub fn read_link(dir: &File, entry: &OsStr) -> Result<OsString> {
     let entry = name(entry)?;
     let mut target = vec![0u8; libc::PATH_MAX as usize + 1];
     // SAFETY: dir owns the descriptor, the name is NUL terminated and the buffer is writable.
@@ -139,7 +147,7 @@ impl Drop for DirectoryStream {
 }
 
 /// Visits names from a held directory without resolving its path again.
-pub(crate) fn names(dir: &File, mut visit: impl FnMut(&OsStr) -> bool) -> Result<()> {
+pub fn names(dir: &File, mut visit: impl FnMut(&OsStr) -> bool) -> Result<()> {
     let descriptor = open_dir(dir, OsStr::new("."))?.into_raw_fd();
     // SAFETY: the descriptor refers to a directory and ownership transfers on success.
     let stream = unsafe { libc::fdopendir(descriptor) };
@@ -208,11 +216,11 @@ pub fn rename_new(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
 }
 
 /// Exchanges two entries atomically within the held directory.
-pub(crate) fn exchange(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
+pub fn exchange(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
     rename_flagged(dir, source, target, RENAME_EXCHANGE)
 }
 
-pub(crate) fn rename_replace(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
+pub fn rename_replace(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
     let (source, target) = (name(source)?, name(target)?);
     let fd = dir.as_raw_fd();
     // SAFETY: the descriptor is held and the paths are NUL terminated.

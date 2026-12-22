@@ -1,11 +1,10 @@
 //! Examine font bundles before handing their files to ktav (ADR 0168).
 
-use crate::messages;
+use crate::{messages, platform};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 
 type Result<T> = std::result::Result<T, String>;
@@ -95,11 +94,7 @@ pub(crate) fn authorize(path: &Path, approved: &[PathBuf]) -> Result<PathBuf> {
 }
 
 fn open_input(path: &Path) -> Result<File> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(unreadable)?;
+    let file = platform::open_nofollow(path).map_err(unreadable)?;
     if !file.metadata().map_err(unreadable)?.is_file() {
         return Err(not_a_font());
     }

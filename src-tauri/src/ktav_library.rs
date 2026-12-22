@@ -1,5 +1,6 @@
 //! Fixed ktav operations for the shared library (ADR 0154).
 use crate::messages::{internal, with_cause};
+use crate::platform::EntryKind;
 use crate::project_init::relative;
 use crate::resource_library::locked;
 use serde::{Deserialize, Serialize};
@@ -630,7 +631,7 @@ fn managed_file(shared: &Path, path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?;
     let anchor = relative::directory(shared).ok()?;
     let dir = relative::parent(&anchor, path).ok()?;
-    (relative::entry_kind(&dir, name).ok()? == libc::S_IFREG).then(|| shared.join(path))
+    (relative::entry_kind(&dir, name).ok()? == EntryKind::File).then(|| shared.join(path))
 }
 
 fn regular_file(path: &Path) -> bool {
@@ -1097,7 +1098,7 @@ fn imported_specimen(
     let anchor = relative::directory(&shared).map_err(|err| unopened_library(&shared, err))?;
     let dir = relative::parent(&anchor, &font_dir.join(file)).map_err(unreadable)?;
     let kind = relative::entry_kind(&dir, file).map_err(unreadable)?;
-    if kind != libc::S_IFREG {
+    if kind != EntryKind::File {
         return Err(format!(
             "取り込み済みフォント {} が通常のファイルではありません。ライブラリの「取り込み」で、フォントを取り込みなおしてください",
             path.display()

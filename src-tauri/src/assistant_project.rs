@@ -1,4 +1,5 @@
 //! Files available to the local assistant in one request (ADR 0122).
+use crate::platform::EntryKind;
 use crate::project_init::relative;
 use serde::Deserialize;
 use std::collections::{HashMap, VecDeque};
@@ -92,7 +93,7 @@ impl Project {
         let mut remaining = target.components().peekable();
         for depth in 0..crate::fsops::MAX_DEPTH {
             if relative::entry_kind(&directory, OsStr::new("manifest.toml"))
-                .is_ok_and(|kind| kind == libc::S_IFREG)
+                .is_ok_and(|kind| kind == EntryKind::File)
             {
                 return Ok(Some(Self {
                     root: directory,
@@ -142,10 +143,10 @@ impl Project {
             }
             let directory = parents.last().expect("project root is retained");
             match relative::entry_kind(directory, &part).map_err(description)? {
-                libc::S_IFDIR if !pending.is_empty() => {
+                EntryKind::Directory if !pending.is_empty() => {
                     parents.push(relative::open_dir(directory, &part).map_err(description)?)
                 }
-                libc::S_IFREG if pending.is_empty() => {
+                EntryKind::File if pending.is_empty() => {
                     let file = relative::open_entry(directory, &part).map_err(description)?;
                     let meta = file.metadata().map_err(description)?;
                     if meta.is_file() {
@@ -153,7 +154,7 @@ impl Project {
                     }
                     return Err(REJECTED.into());
                 }
-                libc::S_IFLNK if links < MAX_LINKS => {
+                EntryKind::Link if links < MAX_LINKS => {
                     links += 1;
                     let target = relative::read_link(directory, &part).map_err(description)?;
                     let target = Path::new(&target);
@@ -197,8 +198,8 @@ impl Project {
                 }
                 let child = path.join(name);
                 match relative::entry_kind(&directory, name) {
-                    Ok(libc::S_IFDIR) => directories.push(child),
-                    Ok(libc::S_IFREG) => {
+                    Ok(EntryKind::Directory) => directories.push(child),
+                    Ok(EntryKind::File) => {
                         if let Some(name) = child
                             .to_str()
                             .and_then(|_| crate::web_path::web_path(&child))

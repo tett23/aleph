@@ -1,0 +1,59 @@
+# The Rust sources outside src-tauri/src/platform/ that still contain code of
+# one operating system (docs/adr/0336 I1). scripts/check-platform-boundary.sh
+# reads the list: remove an entry with the last such code of its file, and add
+# none. One path per line, under the unit of work of ADR 0336 that takes it.
+
+# GA: project_init*, assistant_project.rs, resource_library/*, visual_regression*
+src-tauri/src/assistant_project.rs
+src-tauri/src/project_init.rs
+src-tauri/src/project_init/tests.rs
+src-tauri/src/resource_library/templates.rs
+src-tauri/src/resource_library/tests.rs
+src-tauri/src/resource_library/trash.rs
+src-tauri/src/resource_library/trash/tests.rs
+src-tauri/src/visual_regression_tests.rs
+
+# GB: font_output*, font_import.rs, ktav_compose.rs, ktav_library.rs,
+# sofel_specimen.rs, panini.rs
+src-tauri/src/font_import.rs
+src-tauri/src/font_output/publish.rs
+src-tauri/src/font_output/tests.rs
+src-tauri/src/ktav_compose.rs
+src-tauri/src/ktav_library.rs
+src-tauri/src/panini.rs
+src-tauri/src/sofel_specimen.rs
+
+# GC: connectors.rs, llama*, models.rs, assistant.rs, stall.rs
+src-tauri/src/assistant.rs
+src-tauri/src/connectors.rs
+src-tauri/src/llama.rs
+src-tauri/src/llama/fake_server.rs
+src-tauri/src/models.rs
+src-tauri/src/stall.rs
+
+# GD: git*, plugin_approval.rs, watchfs.rs, fsevents.rs, tree_move*, fsops.rs,
+# guard.rs, dropcopy.rs, chapter_export.rs, mdconvert/tests.rs, emet_wasm.rs,
+# process.rs
+src-tauri/src/chapter_export.rs
+src-tauri/src/dropcopy.rs
+src-tauri/src/emet_wasm.rs
+src-tauri/src/fsevents.rs
+src-tauri/src/fsops.rs
+src-tauri/src/git.rs
+src-tauri/src/git/remote/transport_tests.rs
+src-tauri/src/git/tests.rs
+src-tauri/src/guard.rs
+src-tauri/src/mdconvert/tests.rs
+src-tauri/src/plugin_approval.rs
+src-tauri/src/process.rs
+src-tauri/src/tree_move.rs
+src-tauri/src/tree_move/recovery.rs
+src-tauri/src/tree_move/tests.rs
+src-tauri/src/watchfs.rs
+
+# No unit takes these: their code already has a branch for other systems, or is
+# in tests that only Unix compiles
+src-tauri/src/epub.rs
+src-tauri/src/epub_tests.rs
+src-tauri/src/font_specimens.rs
+src-tauri/src/zipout.rs
