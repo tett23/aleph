@@ -1,14 +1,6 @@
 //! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
 mod publish;
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "helpers of the tests that are windows-pending"
-    )
-)]
 mod tests;
 
 use crate::resource_library::usable_shared_folder;
@@ -914,9 +906,11 @@ fn checked_build<T>(
     Ok((result, Some(placed)))
 }
 
+/// `cache` is the cache of the app, where Windows keeps the lock of the project (docs/adr/0336).
 pub(crate) fn build(
     golem: &Path,
     project: &Path,
+    cache: &Path,
     args: &[String],
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
@@ -939,6 +933,7 @@ pub(crate) fn build(
             publish::outputs(
                 project,
                 staged.root,
+                cache,
                 staged.stage,
                 &staged.dirs,
                 &staged.files,
@@ -993,7 +988,9 @@ pub(crate) struct PreviewBuild {
     code: i32,
     stdout: String,
     stderr: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     dir: PathBuf,
+    #[serde(serialize_with = "crate::web_path::many")]
     files: Vec<PathBuf>,
 }
 
@@ -1053,6 +1050,7 @@ pub(crate) fn preview(
             publish::outputs(
                 &place,
                 &root,
+                &cache,
                 staged.stage,
                 &staged.dirs,
                 &staged.files,
@@ -1254,9 +1252,11 @@ pub(crate) fn revoke_permission(
     ktav(&command).map(|_| ())
 }
 
+/// `cache` is that of [`build`].
 pub(crate) fn remember(
     golem: &Path,
     project: &Path,
+    cache: &Path,
     args: &[String],
     selections: Vec<Choice>,
     mut lookup: impl FnMut(&str) -> Result<serde_json::Value>,
@@ -1305,7 +1305,7 @@ pub(crate) fn remember(
         return Ok(());
     }
 
-    let _lock = publish::lock(&root)?;
+    let _lock = publish::lock(&root, cache)?;
     let mut saved = choices(&root)?;
     saved.extend(changes);
     let bytes =

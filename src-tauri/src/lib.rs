@@ -97,6 +97,14 @@ fn cache_dir(app: &AppHandle) -> R<PathBuf> {
     Ok(dir)
 }
 
+/// The folder of [`cache_dir`] for the locks of a project. Only Windows keeps them there, and makes
+/// the folder then (docs/adr/0336).
+fn lock_cache(app: &AppHandle) -> R<PathBuf> {
+    app.path()
+        .app_cache_dir()
+        .map_err(app_config::cache_dir_failed)
+}
+
 /// What Rust keeps for the webview's reach (docs/adr/0042, docs/adr/0050):
 /// the settings as last written, and the paths dropped from Finder.
 #[derive(Default)]
@@ -3747,6 +3755,7 @@ fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<p
         return font_output::build(
             &program,
             project,
+            &lock_cache(&app)?,
             &args,
             &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
             &mut |id| missing_output_font(&app, project, id),
@@ -3840,6 +3849,7 @@ async fn remember_output_fonts(
         font_output::remember(
             &tool_path(&app, "golem")?,
             Path::new(&cwd),
+            &lock_cache(&app)?,
             &args,
             selections,
             |id| {

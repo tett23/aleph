@@ -9,6 +9,8 @@ use std::io::{self as std_io, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+const BUILD: &str = "build";
+
 /// The project folder that could not be locked: Aleph's text, then the OS's (docs/adr/0189).
 fn unlocked(cause: impl std::fmt::Display) -> String {
     messages::with_cause(
@@ -44,10 +46,18 @@ fn unplanned(path: &Path) -> String {
     )
 }
 
-pub(super) fn lock(root: &File) -> Result<DirLock> {
-    // Unix locks the folder itself. Windows refuses before it reads the second folder; the second
-    // stage of ADR 0336 gives the cache of the app here.
-    platform::lock_dir(root, &std::env::temp_dir()).map_err(unlocked)
+/// Waits for the lock of `root`, and puts back the build folder that a stopped publication set
+/// aside. Windows keeps the lock in `cache`, which has to be the cache of the app for every caller
+/// (docs/adr/0336).
+pub(super) fn lock(root: &File, cache: &Path) -> Result<DirLock> {
+    let lock = platform::lock_dir(root, cache).map_err(unlocked)?;
+    relative::restore_dir(root, OsStr::new(BUILD)).map_err(|error| {
+        messages::with_cause(
+            "前の成果物の build フォルダを元に戻せませんでした。成果物を開いているほかのアプリを閉じてから、もう一度操作してください",
+            error,
+        )
+    })?;
+    Ok(lock)
 }
 
 fn names(dir: &File) -> std_io::Result<Vec<OsString>> {
@@ -186,6 +196,7 @@ fn merge(
 pub(super) fn outputs(
     project: &Path,
     root: &File,
+    cache: &Path,
     stage: &Path,
     dirs: &BTreeSet<PathBuf>,
     files: &[PathBuf],
@@ -201,7 +212,7 @@ pub(super) fn outputs(
             return Err(unplanned(path));
         }
     }
-    let build = OsStr::new("build");
+    let build = OsStr::new(BUILD);
     let staged = relative::directory(stage).map_err(unstaged)?;
     let from = optional_directory(&staged, build).map_err(unstaged)?;
     let Some(from) = from else {
@@ -212,7 +223,7 @@ pub(super) fn outputs(
         };
     };
 
-    let _lock = lock(root)?;
+    let _lock = lock(root, cache)?;
     let unscratched = |error: std_io::Error| {
         messages::with_cause(
             &format!(
@@ -284,16 +295,19 @@ pub(super) fn outputs(
         ));
     }
     let output = Path::new(build);
-    match &previous {
+    let replaced = previous.is_some();
+    // closes the folder that is to be renamed
+    match previous {
         Some(previous) => {
-            combined.set_permissions(previous.metadata().map_err(unread)?.permissions())
+            let permissions = previous.metadata().map_err(unread)?.permissions();
+            platform::set_dir_permissions(&combined, permissions)
         }
         None => platform::share_dir(&combined),
     }
     .map_err(|error| unplaced(output, error))?;
     recheck()?;
-    if previous.is_some() {
-        relative::exchange(root, scratch_name, build)
+    if replaced {
+        relative::replace_dir(root, scratch_name, build)
     } else {
         relative::rename_new(root, scratch_name, build)
     }
