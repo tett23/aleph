@@ -769,6 +769,10 @@ pub(crate) fn build(
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
 ) -> Result<Out> {
+    // the list of targets makes no output, so there is no font to check (docs/adr/0324)
+    if crate::guard::lists_targets(args) {
+        return crate::process::run(golem, project, args);
+    }
     let BuildArgs {
         requested,
         args: guarded_args,

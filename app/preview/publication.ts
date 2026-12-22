@@ -1,6 +1,8 @@
 // Publication output previews (docs/adr/0259): format selection, capability checks,
 // request/generation tracking, PDF standards & check matching, EPUB edition resolution,
 // archive safety limits, and Markdown output sanitization.
+import type { Out } from "../api.ts";
+import { withCause } from "../messages.ts";
 import { within } from "../path.ts";
 import { parseTags } from "./test-tags.ts";
 import { sanitize, type XNode } from "./xhtml.ts";
@@ -160,40 +162,100 @@ export const formatCliTarget = (
   return null;
 };
 
-/** Parses `golem build --help` output to discover supported `--target` values without guessing. */
-export const parseGolemTargets = (helpOutput: string): Set<string> => {
-  const match = /--target\s+([a-z0-9|,-]+)/i.exec(helpOutput);
-  if (!match) return new Set();
-  return new Set(
-    match[1]
-      .split("|")
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
+/** Asks Golem for its targets as JSON (docs/adr/0324, golem root ADR 0774). Rust lets this exact command pass. */
+export const LIST_TARGETS_ARGS = ["build", "--list-targets", "--format", "json"];
+
+/** The targets Golem listed, or why there is no list and what to do next. */
+export type TargetList = { targets: ReadonlySet<string>; failure: null } | { targets: null; failure: string };
+
+const GOLEM_SETTING = "設定の「Golem・shem・ktav・Sofel」で、Golem を";
+
+const noList = (cause: unknown, next = `${GOLEM_SETTING}新しい版にしてください`): TargetList => ({
+  targets: null,
+  failure: withCause(`Golem から、出力できる形式の一覧を得られませんでした。${next}`, cause),
+});
+
+const parseJson = (text: string): { value: unknown } | null => {
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return null;
+  }
 };
+
+const isNamed = (t: unknown): t is { name: string } =>
+  typeof t === "object" && t !== null && "name" in t && typeof t.name === "string";
+
+/** Reads the answer to `LIST_TARGETS_ARGS`; fields and target names Aleph does not know are passed over. */
+export const readTargetList = (out: Out): TargetList => {
+  if (out.code !== 0) {
+    const first = out.stderr.split("\n").map((l) => l.trim()).find(Boolean);
+    return noList(`終了コード ${out.code}${first ? `: ${first}` : ""}`);
+  }
+  const json = parseJson(out.stdout);
+  if (!json) return noList("答えを JSON として読めません");
+  if (typeof json.value !== "object" || json.value === null) return noList("答えが一覧の形ではありません");
+  const { version, targets } = json.value as { version?: unknown; targets?: unknown };
+  if (version !== 1) {
+    return noList(
+      version === undefined ? "一覧に版がありません" : `一覧の版 ${JSON.stringify(version)} を読めません`,
+      `Aleph を新しい版にするか、${GOLEM_SETTING}この Aleph に合う版にしてください`,
+    );
+  }
+  if (!Array.isArray(targets) || !targets.every(isNamed)) return noList("答えが一覧の形ではありません");
+  return { targets: new Set(targets.map((t) => t.name)), failure: null };
+};
+
+/** What the output previews know of the Golem in use; `version` is null when it could not be read. */
+export type GolemDiscovery = TargetList & { version: string | null };
+
+/** Asks each Golem binary once. A list that was not obtained is not kept, so a repaired setting is seen. */
+export const targetDiscovery = (run: {
+  tool: (cwd: string, args: string[]) => Promise<Out>;
+  version: () => Promise<string>;
+}) => {
+  let kept: { bin: string; found: GolemDiscovery } | null = null;
+  return async (bin: string, cwd: string): Promise<GolemDiscovery> => {
+    if (kept?.bin === bin) return kept.found;
+    const [list, version] = await Promise.all([
+      run.tool(cwd, LIST_TARGETS_ARGS).then(readTargetList, noList),
+      run.version().then((v) => v.trim() || null, () => null),
+    ]);
+    const found = { ...list, version };
+    if (found.targets && version) kept = { bin, found };
+    return found;
+  };
+};
+
+/** The lines of 出力情報 about Golem: its version, and why its targets are unknown (docs/adr/0324 I3). */
+export const golemInfoLines = (found: GolemDiscovery): string[] => [
+  `Golem: ${found.version ?? "版を得られません"}`,
+  ...(found.failure === null ? [] : [found.failure]),
+];
 
 export type FormatSupportResult = {
   available: boolean;
-  generatorSupported: boolean;
+  /** null when Golem's targets are not known (docs/adr/0324) */
+  generatorSupported: boolean | null;
   rendererSupported: boolean;
   reason: string | null;
 };
 
 export const formatSupport = (
   format: PublicationFormat,
-  golemTargets: ReadonlySet<string>,
+  golemTargets: ReadonlySet<string> | null,
   megillahEditions: ReadonlySet<EpubEdition> = new Set(["Epub33"]),
 ): FormatSupportResult => {
-  const generatorSupported = formatCliTarget(format, golemTargets) !== null;
+  const generatorSupported = golemTargets && formatCliTarget(format, golemTargets) !== null;
   let rendererSupported = RENDERER_ALWAYS_SUPPORTED.has(format);
   if (format === "Epub201" || format === "Epub30" || format === "Epub33") {
     rendererSupported = megillahEditions.has(format);
   }
   const reasons: string[] = [];
-  if (!generatorSupported) reasons.push("この Golem では出力できません");
+  if (generatorSupported === false) reasons.push("この Golem では出力できません");
   if (!rendererSupported) reasons.push("この Aleph では表示できません");
   return {
-    available: generatorSupported && rendererSupported,
+    available: generatorSupported === true && rendererSupported,
     generatorSupported,
     rendererSupported,
     reason: reasons.length > 0 ? reasons.join(" / ") : null,

@@ -100,6 +100,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0312](adr/0312-qwen4-multishard-models-and-llama-b13507.md) | Qwen4 の分割 GGUF モデルに対応し、`llama.cpp` を `b13507` に上げ、環境に応じた 3 段階の推奨モデル選択と表示を導入する（実装済み、手動受けいれ条件 A1–A5 待ち） |
 | [ADR 0313](adr/0313-default-claude-and-codex-to-api-mode.md) | Claude Code と Codex のコネクタを API モード既定に変更し、CLI モードを明示選択制にする（実装済み、手動受けいれ条件 A2–A5 および実キー確認待ち） |
 | [ADR 0316](adr/0316-add-lsp-and-completion-to-emet-repl.md) | 下部パネルの Emet REPL に専用 `golem lsp` による補完、ホバー、インライン診断受け口、およびキーワードフォールバックを追加する（実装済み、実機確認 A1–A4 待ち） |
+| [ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md) | 出力形式のプレビューが、golem の対応ターゲットを `golem build --list-targets --format json` の一覧から得る（実装済み、手動受けいれ条件 A1 待ち） |
 | [ADR 0328](adr/0328-choose-automatic-commits-per-workspace.md) | 自動コミットをワークスペースごとに切り替え、ステージと保存をそのワークスペースの中に限る（実装済み） |
 | [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み、手動受けいれ条件 A1 待ち） |
 
@@ -140,6 +141,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
   | サブコマンド | オプション | 位置引数 |
   | --- | --- | --- |
   | `golem build` | `--format json`、`--no-notices`、`--profile dev\|prod`、`--target html\|epub\|text\|pdf\|pdf-screen\|pdf:<name>`（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）、`--marks japanese\|western\|none`、`--snapshot-stdin`（[ADR 0254](adr/0254-style-panel.md)）、`--galley`、`--show-redlines`、`--galley-redlines <file>`（[ADR 0245](adr/0245-galley-mode.md)） | なし |
+  | `golem build`（ターゲットの一覧。[ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md)） | `--list-targets --format json`（この順の、この形だけ。ほかのオプションとは組み合わせられない） | なし |
   | `golem check`、`golem lint` | `--format json`、`-v` | なし |
   | `golem preflight` | `--format json`、`--target pdf:<name>`（[ADR 0287](adr/0287-support-named-pdf-outputs.md)） | なし |
   | `golem fmt` | なし | 書けるファイルのパスを一つ |
@@ -1337,6 +1339,8 @@ Megillah の固定版が EPUB を読み、SHA-256、目次、章の表示と診�
 プレビューのタブの見出しに「出力形式」を置き、PDF/X-4、PDF/A-2a、PDF/UA-1、PDF 1.7、EPUB 2.0.1、EPUB 3、EPUB 3.3、PPTX、Markdown の九つの形式を切り替えて実際の出力を確認できる（[ADR 0259](adr/0259-publication-output-previews.md)）。
 
 - **形式と対応状況**：生成器または表示部が未対応の形式も一覧に残し、「この Golem では出力できません」と「この Aleph では表示できません」を区別して表示する。未対応のターゲット名を推測して CLI に渡さない。選択だけでマニフェスト、スタイル、配布用の出力設定は変更しない。
+- **対応ターゲットの一覧**：生成器が作れる形式は、`golem build --list-targets --format json` の答えで決める（[ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md)、[tett23/golem ADR 0774](https://github.com/tett23/golem/blob/main/docs/adr/0774-list-build-targets-as-json.md)）。ヘルプの文は読まない。答えは、終了コードが 0 で、`version` が 1 の JSON のときだけ使い、知らない項目とターゲットの名前は無視する。この呼び出しは出力を作らないので、フォントの検査を通さない。得た一覧は、Golem のバイナリの設定が変わるまで使う。
+- **一覧を得られないとき**：どの形式にも「この Golem では出力できません」を出さず、開いた「出力情報」に、Golem の版と、一覧を得られなかった理由と、次にすることを出す（[ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md)）。版も得られないときは「版を得られません」と出す。得られなかった結果は残さず、「更新」を押すか形式を選びなおすと、Golem にもう一度尋ねる。
 - **取得と更新**：保存済みの入力から配布用の `build/` と分離した作業先で出力を作り、選択中の形式、対象ファイル、ビルドのプロファイル、現在位置、更新状態を常に表示する。未保存の変更があるときは「保存前の変更があります」と「保存して更新」を出す。ビルド結果の「プレビューで開く」から開いた出力は再ビルドせずに読み、保存後は「以前の出力」と表示する。更新失敗時は同じ形式の直前の成功結果に限り「更新失敗・以前の出力」として残し、別形式の結果を流用しない。要求の世代、形式、プロジェクト、出力先の識別子が一致する応答だけを表示する。
 - **PDF の確認と検査**：「出力情報」で Golem の版、出力の SHA-256、規格ごとの宣言（「宣言あり／なし／取得不能」）と検査結果（「未検査／検査通過／不適合／判定不能」）を分けて確認できる。検査通過は同一出力ハッシュ、対象規格、検査条件かつ完全な検査範囲の一致に限り、宣言だけや部分検査では検査通過にしない。PDF/UA-1 では `StructTreeRoot` の構造を読み、取得できない場合は理由を示して画面座標から推定しない。
 - **EPUB、PPTX、Markdown**：EPUB 3.0 互換と 3.3 は出力ハッシュに結び付いた生成記録で区別し、記録がない場合は「EPUB 3・詳細版不明」と表示する。PPTX は Rust 側で `ppt/presentation.xml` の定義順にスライドと寸法を読み、Canvas に描く。Markdown は「原文」「表示」「左右に並べる」を切り替え、相対リンクと画像のみを出力先から解決する。全形式で外部資源の自動取得や埋め込みコードの実行を行わず、EPUB と PPTX のアーカイブには入力 1 GiB、16,384 項目、一項目 256 MiB、展開合計 2 GiB の上限とパス正規化検査を適用する。
