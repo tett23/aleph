@@ -72,10 +72,22 @@ export type TrialDiagnostic = {
   resolved: boolean;
 };
 
+export type TrialStage = "build" | "panini";
+
+/** A failed stage of a trial with the text of the tool that failed (docs/adr/0326). */
+export type TrialFailure = { stage: TrialStage; message: string };
+
+/** What `golem preflight` found, or why it gave no result (docs/adr/0326). */
+export type Preflight =
+  | { status: "unrun"; message: string | null }
+  | { status: "passed" }
+  | { status: "failed"; message: string };
+
 export type TrialResult = {
   target_dir: string;
   build_ok: boolean;
-  preflight_ok: boolean;
+  preflight: Preflight;
+  failures: TrialFailure[];
   status: TrialStatus;
   diagnostics: TrialDiagnostic[];
   spread_pages: string[];
@@ -132,6 +144,17 @@ const TRIAL_STATUS_LABELS: Record<TrialStatus, string> = {
   failed: "失敗",
   passed_zero: "指摘ゼロ",
   passed_with_diagnostics: "指摘あり",
+};
+
+const TRIAL_STAGE_LABELS: Record<TrialStage, string> = {
+  build: "組版",
+  panini: "panini 校正",
+};
+
+const PREFLIGHT_LABELS: Record<Preflight["status"], string> = {
+  unrun: "未実行",
+  passed: "合格",
+  failed: "不合格",
 };
 
 const FEATURE_KIND_LABELS: Record<FeatureKind, string> = {
@@ -216,6 +239,20 @@ export function renderCiExportPlan(
   </section>`;
 }
 
+/** What happened and what to do next, with the tool's text after them (docs/adr/0189, docs/adr/0326). */
+const trialWarning = (happened: string, text: string): string =>
+  `<p class="pub-warning pub-trial-error">${esc(`${happened}。文を読み、見本のファイルか設定を直してから「再検査」を押してください。（${text}）`)}</p>`;
+
+const renderTrialFailures = (failures: readonly TrialFailure[]): string =>
+  failures.map((f) => trialWarning(`${TRIAL_STAGE_LABELS[f.stage]}に失敗しました`, f.message)).join("");
+
+const renderPreflight = (preflight: Preflight): string => {
+  const label = `<p>入稿条件 (preflight): ${PREFLIGHT_LABELS[preflight.status]}</p>`;
+  if (preflight.status === "failed") return label + trialWarning("入稿条件を満たしていません", preflight.message);
+  if (preflight.status === "unrun" && preflight.message) return label + trialWarning("入稿条件を検査できませんでした", preflight.message);
+  return label;
+};
+
 export function renderPublicationPurposePanel(
   bundles: readonly BundleSummary[],
   selectedPurpose: PurposeName | "all",
@@ -282,7 +319,8 @@ export function renderPublicationPurposePanel(
   const trialHtml = trial
     ? `<section class="pub-trial-result">
         <h5>組版・校正の結果: ${esc(trialStatusLabel(trial.status))}</h5>
-        <p>入稿条件 (preflight): ${trial.preflight_ok ? "合格" : "不合格"}</p>
+        ${renderTrialFailures(trial.failures)}
+        ${renderPreflight(trial.preflight)}
         <div class="pub-trial-split">
           <div class="pub-spread">${trial.spread_pages.map((p) => `<span class="pub-page">${esc(p)}</span>`).join("")}</div>
           <ul class="pub-diagnostics">${trial.diagnostics

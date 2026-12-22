@@ -13,7 +13,10 @@ import {
   type BundleSummary,
   type CiExportPlan,
   type EmetRecipeSummary,
+  type Preflight,
   type ResolvedProfile,
+  type TrialFailure,
+  type TrialResult,
 } from "./publication-library.ts";
 
 const sampleBundle: BundleSummary = {
@@ -124,4 +127,55 @@ test("ADR 0247 A2: renderCiExportPlan renders docker command, workflow yaml, inc
   const panelWithPlan = renderPublicationPurposePanel([sampleBundle], "all", sampleBundle.id, [], null, { plan });
   assert.match(panelWithPlan, /pub-ci-plan/);
   assert.equal(parsePubDiagFile("chapters/01.gm:12"), "chapters/01.gm");
+});
+
+const trialHtml = (failures: TrialFailure[], preflight: Preflight): string => {
+  const trial: TrialResult = {
+    target_dir: "/tmp/trial",
+    build_ok: !failures.some((f) => f.stage === "build"),
+    preflight,
+    failures,
+    status: failures.length ? "failed" : "passed_zero",
+    diagnostics: [],
+    spread_pages: [],
+    cleared_previous: false,
+  };
+  return renderPublicationPurposePanel([sampleBundle], "all", sampleBundle.id, [], trial);
+};
+
+test("ADR 0326 I2: a failed trial shows each failed stage, the next step and the escaped text of the tool", () => {
+  const build = { stage: "build", message: "style.toml:1:1: error[G08007]: <本文> のフォントがありません" } as const;
+  const panini = { stage: "panini", message: "panini が見つかりません。" } as const;
+  const unrun = { status: "unrun", message: null } as const;
+
+  const onlyBuild = trialHtml([build], unrun);
+  assert.match(onlyBuild, /組版に失敗しました。[^（]*「再検査」を押してください。（style\.toml:1:1: error\[G08007\]: &lt;本文&gt; のフォントがありません）/);
+  assert.doesNotMatch(onlyBuild, /panini 校正に失敗しました/);
+
+  const onlyPanini = trialHtml([panini], { status: "passed" });
+  assert.match(onlyPanini, /panini 校正に失敗しました。[^（]*（panini が見つかりません。）/);
+  assert.doesNotMatch(onlyPanini, /組版に失敗しました/);
+
+  const both = trialHtml([build, panini], unrun);
+  assert.ok(both.indexOf("組版に失敗しました") < both.indexOf("panini 校正に失敗しました"));
+  assert.doesNotMatch(trialHtml([], { status: "passed" }), /失敗しました/);
+});
+
+test("ADR 0326 I3: the preflight of a trial that was not typeset is shown as not run", () => {
+  const html = trialHtml([{ stage: "build", message: "G08007" }], { status: "unrun", message: null });
+  assert.match(html, /入稿条件 \(preflight\): 未実行/);
+  assert.doesNotMatch(html, /合格/);
+});
+
+// ADR 0326: the preflight shows what golem answered, with its text
+test("the preflight of a trial shows the result and the text of golem", () => {
+  assert.match(trialHtml([], { status: "passed" }), /入稿条件 \(preflight\): 合格/);
+  assert.match(
+    trialHtml([], { status: "failed", message: "error[G09014]" }),
+    /入稿条件 \(preflight\): 不合格[\s\S]*入稿条件を満たしていません。[^（]*（error\[G09014\]）/,
+  );
+  assert.match(
+    trialHtml([], { status: "unrun", message: "golem を動かせませんでした" }),
+    /入稿条件 \(preflight\): 未実行[\s\S]*入稿条件を検査できませんでした。[^（]*（golem を動かせませんでした）/,
+  );
 });

@@ -15,9 +15,10 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 transport="$root/scripts/git-transport-fixtures"
 
-# The Golem tests of docs/adr/0101, run with --ignored --exact.
+# The Golem tests of docs/adr/0101 and docs/adr/0326, run with --ignored --exact.
 golem_tests="project_init::tests::adr0101_i1_bundled_golem_generates_the_manifest_for_the_registered_directory_name
-project_init::tests::adr0101_i3_malformed_generated_manifest_never_reaches_the_root"
+project_init::tests::adr0101_i3_malformed_generated_manifest_never_reaches_the_root
+publication_library::tests::adr0326_i1_bundled_golem_builds_every_sample_book"
 
 # The full names of the tests the transport runners pass to --exact.
 transport_tests() {

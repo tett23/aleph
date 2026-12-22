@@ -435,7 +435,8 @@ async fn library_publication_open_sample(
     library_window(&window)?;
     let dest = PathBuf::from(&dest_dir);
     reach(&app)?.check(&dest, WR)?;
-    blocking(move || publication_library::open_sample_book(&bundle_id, &dest)).await
+    let samples = sample_books_dir(&app);
+    blocking(move || publication_library::open_sample_book(&bundle_id, &dest, &samples)).await
 }
 
 #[tauri::command]
@@ -490,15 +491,25 @@ async fn library_publication_pick_open_sample(
     let dest = picked_dir.join(&bundle_id);
     let dest_for_open = dest.clone();
     let id_for_open = bundle_id.clone();
-    let files =
-        blocking(move || publication_library::open_sample_book(&id_for_open, &dest_for_open))
-            .await?;
+    let samples = sample_books_dir(&app);
+    let files = blocking(move || {
+        publication_library::open_sample_book(&id_for_open, &dest_for_open, &samples)
+    })
+    .await?;
     let config = kept_config(&app);
     write_config(&app, guard::add_workspace(&config, &dest.to_string_lossy()))?;
     Ok(Some(publication_library::SampleOpenResult {
         dest_dir: dest,
         files,
     }))
+}
+
+/// The bundled files of the sample books (docs/adr/0326).
+fn sample_books_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .resource_dir()
+        .map(|d| d.join("resources").join("sample-books"))
+        .unwrap_or_default()
 }
 
 struct AppTrialRunner {
@@ -564,8 +575,10 @@ impl publication_library::TrialRunner for AppTrialRunner {
             .collect())
     }
 
-    fn run_preflight(&self, project_dir: &Path) -> Result<bool, String> {
-        Ok(project_dir.join("preflight.toml").is_file())
+    fn run_preflight(&self, project_dir: &Path) -> Result<publication_library::Preflight, String> {
+        let golem = resolve_tool_path(&self.app, "golem")?;
+        let out = process::run(&golem, project_dir, &["preflight".into()])?;
+        Ok(publication_library::preflight_outcome(&out))
     }
 }
 
@@ -578,8 +591,9 @@ async fn library_publication_run_trial(
     library_window(&window)?;
     blocking(move || {
         let dest = publication_library::create_unique_trial_dir(&bundle_id)?;
+        let samples = sample_books_dir(&app);
         let runner = AppTrialRunner { app };
-        publication_library::run_one_click_trial(&bundle_id, &dest, &runner)
+        publication_library::run_one_click_trial(&bundle_id, &dest, &samples, &runner)
     })
     .await
 }
@@ -621,7 +635,7 @@ async fn library_publication_preview_ci_plan(
     } else {
         blocking(move || {
             let temp_dir = publication_library::create_unique_trial_dir(&bundle_id)?;
-            publication_library::open_sample_book(&bundle_id, &temp_dir)?;
+            publication_library::open_sample_book(&bundle_id, &temp_dir, &sample_books_dir(&app))?;
             let res = publication_library::plan_ci_export(&temp_dir, None, &selected_files);
             let _ = std::fs::remove_dir_all(&temp_dir);
             res
