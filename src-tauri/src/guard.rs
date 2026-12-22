@@ -467,7 +467,17 @@ fn positionals<'a>(
 
 /// A name for `golem new`: one plain folder name, no path.
 fn folder_name(s: &str) -> bool {
-    !s.is_empty() && !s.contains('/') && s != "." && s != ".."
+    !s.is_empty()
+        && !s.contains('/')
+        && s != "."
+        && s != ".."
+        && (cfg!(not(windows)) || windows_folder_name(s))
+}
+
+/// Whether Windows takes the name as it is: it reads `\` and `:` as separators, and drops a period
+/// or a space at the end (docs/adr/0336 I4).
+fn windows_folder_name(s: &str) -> bool {
+    !s.contains(['\\', ':']) && !s.ends_with(['.', ' '])
 }
 
 fn positional(
@@ -487,6 +497,9 @@ fn positional(
     };
     match kind {
         Positional::NewName if folder_name(a) => reach.check(&cwd.join(a), Access::Write),
+        Positional::NewName if cfg!(windows) => Err(format!(
+            "プロジェクトの名前 {a} は使えません。「/」「\\」「:」を含まず、「.」か空白で終わらない一つのフォルダ名にしてください"
+        )),
         Positional::NewName => Err(format!(
             "プロジェクトの名前 {a} は使えません。「/」を含まない一つのフォルダ名にしてください"
         )),
@@ -955,10 +968,12 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn a_link_from_the_workspace_to_the_outside_is_refused() {
         let (d, r) = setup("reach-link");
-        std::os::unix::fs::symlink(d.join("out"), d.join("ws/link")).unwrap();
+        crate::platform::testkit::symlink(d.join("out"), d.join("ws/link"));
         assert!(r.check(&d.join("ws/link/x"), Access::Read).is_err());
         assert!(r.check(&d.join("ws/link/new.gm"), Access::Write).is_err());
     }
@@ -1507,6 +1522,27 @@ mod tests {
             let a = ["new", name, "--no-fonts"];
             assert!(tool_ok("golem", &a, &cwd, &r).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn adr0336_i4_windows_takes_no_other_separator_and_no_period_or_space_at_the_end() {
+        for name in ["a\\b", "\\", "C:x", "a:b", "name.", "name ", "name. "] {
+            assert!(!windows_folder_name(name), "{name:?}");
+        }
+        for name in ["name", "a.b", "a b", ".name", " name", "本"] {
+            assert!(windows_folder_name(name), "{name:?}");
+        }
+        // only Windows refuses them
+        let (_, cwd, r) = tool_setup("adr0336-i4");
+        for name in ["a\\b", "C:x", "name.", "name "] {
+            let a = ["new", name, "--no-fonts"];
+            assert_eq!(
+                tool_ok("golem", &a, &cwd, &r).is_err(),
+                cfg!(windows),
+                "{name:?}"
+            );
+        }
+        assert!(tool_ok("golem", &["new", "name", "--no-fonts"], &cwd, &r).is_ok());
     }
 
     #[test]
@@ -2253,10 +2289,12 @@ mod tests {
         }
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0204_i2_a_link_resolving_into_git_refuses_writes() {
         let (d, r) = git_setup("adr0204-i2");
-        std::os::unix::fs::symlink(d.join("ws/.git"), d.join("ws/link")).unwrap();
+        crate::platform::testkit::symlink(d.join("ws/.git"), d.join("ws/link"));
         assert!(refused_as_git(&r, &d.join("ws/link/config")));
         assert!(refused_as_git(&r, &d.join("ws/link/new")));
     }
@@ -2296,10 +2334,12 @@ mod tests {
         assert!(refused_as_git(&r, &d.join("x/.git/ws/.git/config")));
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0204_i4_reading_inside_git_is_unchanged() {
         let (d, r) = git_setup("adr0204-i4");
-        std::os::unix::fs::symlink(d.join("ws/.git"), d.join("ws/link")).unwrap();
+        crate::platform::testkit::symlink(d.join("ws/.git"), d.join("ws/link"));
         assert!(r.check(&d.join("ws/.git/config"), Access::Read).is_ok());
         assert!(r.check(&d.join("ws/.GIT/config"), Access::Read).is_ok());
         assert!(r.check(&d.join("ws/link/config"), Access::Read).is_ok());

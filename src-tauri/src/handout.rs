@@ -195,6 +195,13 @@ mod mac {
 
 /// The paths of the file URLs among `urls` (docs/adr/0109 I6): other URLs and text are
 /// skipped, and so is a file URL that `resolve` cannot turn into a path.
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "only the pasteboard of macOS is read (docs/adr/0109)"
+    )
+)]
 pub fn file_paths(urls: &[String], resolve: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
     urls.iter()
         .filter(|u| {

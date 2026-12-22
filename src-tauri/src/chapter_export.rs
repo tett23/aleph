@@ -226,11 +226,13 @@ mod tests {
         fs::remove_dir_all(d).unwrap();
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0189_i1_a_symlink_destination_says_to_give_another_name() {
         let d = fresh();
         fs::write(d.join("a.gm"), "A").unwrap();
-        std::os::unix::fs::symlink(d.join("a.gm"), d.join("out.gm")).unwrap();
+        crate::platform::testkit::symlink(d.join("a.gm"), d.join("out.gm"));
         let out = d.canonicalize().unwrap().join("out.gm");
         assert_eq!(
             write_selection(Some(&d.join("out.gm")), &[part(d.join("a.gm"))]).unwrap_err(),
@@ -302,17 +304,19 @@ mod tests {
         fs::remove_dir_all(d).unwrap();
     }
 
+    // windows-pending: ADR 0336 the test takes a permission away with the mode
+    #[cfg(unix)]
     #[test]
     fn adr0189_i1_i2_an_unwritable_destination_puts_the_os_text_after_alephs() {
-        use std::os::unix::fs::PermissionsExt;
+        use crate::platform::testkit::set_mode;
         let d = fresh();
         fs::write(d.join("a.gm"), "A").unwrap();
         let locked = d.join("locked");
         fs::create_dir(&locked).unwrap();
-        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        set_mode(&locked, 0o555);
         let error =
             write_selection(Some(&locked.join("out.gm")), &[part(d.join("a.gm"))]).unwrap_err();
-        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        set_mode(&locked, 0o755);
         let out = locked.canonicalize().unwrap().join("out.gm");
         let head = format!(
             "{} に書けませんでした。保存先の書く権限と空き容量を確かめてから、{AGAIN}（",

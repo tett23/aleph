@@ -3,6 +3,7 @@
 //! searched in order instead of relying on it (docs/adr/0003, docs/adr/0008).
 
 use crate::messages;
+use crate::platform::{self, is_executable};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,6 +56,7 @@ pub fn run_input(program: &Path, cwd: &Path, args: &[String], input: &str) -> Re
 
 /// Runs a program like `run`, until `deadline` (docs/adr/0327). None when it had not ended by then: the
 /// program and the processes it started are killed. `started` gets the process id once it runs.
+/// Windows, which has no process group, refuses instead of leaving those processes (docs/adr/0336).
 pub fn run_until(
     program: &Path,
     cwd: &Path,
@@ -71,9 +73,10 @@ pub fn run_until(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // a group of its own, so that what the program started ends with it
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command.spawn().map_err(|e| not_started(program, e))?;
+    let mut child = platform::spawn_group(&mut command).map_err(|e| match e.kind() {
+        std::io::ErrorKind::Unsupported => e.to_string(),
+        _ => not_started(program, e),
+    })?;
     started(child.id());
     let stdout = child.stdout.take().map(read_all);
     let stderr = child.stderr.take().map(read_all);
@@ -124,13 +127,7 @@ fn read_all(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::R
 
 /// Kills the process group that the child leads, and collects the child.
 fn kill_group(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    if let Ok(group) = i32::try_from(child.id()) {
-        // SAFETY: kill(2) on the process group the child was started to lead
-        unsafe {
-            libc::kill(-group, libc::SIGKILL);
-        }
-    }
+    let _ = platform::kill_group(child);
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -221,12 +218,6 @@ pub const TOOL_ORDER: [Place; 4] = [
     Place::Homebrew,
     Place::Path,
 ];
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p)
-        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
-}
 
 fn candidates(name: &str, place: Place, roots: &Roots) -> Vec<PathBuf> {
     match place {
@@ -277,23 +268,25 @@ mod tests {
     use super::*;
     use crate::fsops::testdir;
 
+    #[cfg(unix)]
+    use crate::platform::testkit::set_mode;
+
+    #[cfg(unix)]
     fn fake(path: &Path, version: &str) {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, format!("#!/bin/sh\necho {version}\n")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        set_mode(path, 0o755);
     }
 
     // ADR 0254: the style panel gives golem its unsaved files on standard input
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn run_input_gives_the_text_on_standard_input() {
         let d = testdir::fresh("process-input");
         let program = d.join("cat-it");
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::write(&program, "#!/bin/sh\ncat\necho done >&2\nexit 3\n").unwrap();
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        std::fs::write(&program, "#!/bin/sh\ncat\necho done >&2\nexit 3\n").unwrap();
+        set_mode(&program, 0o755);
         // larger than a pipe's buffer, so writing and reading must not wait on each other
         let input = format!(
             "{{\"revision\":7,\"files\":{{\"a.gm\":\"{}\"}}}}",
@@ -307,17 +300,16 @@ mod tests {
     }
 
     // ADR 0327: the font search stops ktav at its limit
+    // windows-pending: ADR 0336 a group of processes is refused
+    #[cfg(unix)]
     #[test]
     fn run_until_answers_like_run_and_stops_at_the_deadline() {
         use std::time::Duration;
         let d = testdir::fresh("process-until");
         let program = d.join("tool");
-        {
-            use std::os::unix::fs::PermissionsExt;
-            // more output than a pipe's buffer, on both streams
-            std::fs::write(&program, "#!/bin/sh\n[ \"$1\" = slow ] && exec sleep 600\nhead -c 300000 /dev/zero | tr '\\0' a\nhead -c 300000 /dev/zero | tr '\\0' b >&2\nexit 3\n").unwrap();
-            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        // more output than a pipe's buffer, on both streams
+        std::fs::write(&program, "#!/bin/sh\n[ \"$1\" = slow ] && exec sleep 600\nhead -c 300000 /dev/zero | tr '\\0' a\nhead -c 300000 /dev/zero | tr '\\0' b >&2\nexit 3\n").unwrap();
+        set_mode(&program, 0o755);
         let far = Instant::now() + Duration::from_secs(60);
         let mut pid = 0;
         let out = run_until(&program, &d, &[], far, |id| pid = id)
@@ -337,6 +329,7 @@ mod tests {
         assert!(run_until(&d.join("missing"), &d, &[], far, |_| ()).is_err());
     }
 
+    #[cfg(unix)]
     fn roots(d: &Path) -> Roots {
         Roots {
             home: Some(d.join("home")),
@@ -350,6 +343,8 @@ mod tests {
         }
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn the_order_is_setting_bundled_localbin_homebrew_path() {
         let d = testdir::fresh("find");
@@ -383,6 +378,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn a_missing_configured_path_finds_nothing_instead_of_falling_back() {
         let d = testdir::fresh("missing");
@@ -395,6 +392,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn a_file_that_is_not_executable_is_skipped() {
         let d = testdir::fresh("noexec");
@@ -408,6 +407,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn with_an_empty_path_the_fixed_places_are_still_searched() {
         let d = testdir::fresh("emptypath");
@@ -425,19 +426,18 @@ mod tests {
             .any(|s| s.ends_with("brew/bin/golem")));
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn run_passes_arguments_as_they_are_and_returns_the_streams_and_code() {
         let d = testdir::fresh("run");
         let prog = d.join("echoargs");
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::write(
-                &prog,
-                "#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\necho err >&2\nexit 3\n",
-            )
-            .unwrap();
-            std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        std::fs::write(
+            &prog,
+            "#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\necho err >&2\nexit 3\n",
+        )
+        .unwrap();
+        set_mode(&prog, 0o755);
         let out = run(&prog, &d, &["a b".into(), "日本語".into(), "$HOME".into()]).unwrap();
         assert_eq!(out.stdout, "[a b]\n[日本語]\n[$HOME]\n");
         assert_eq!(out.stderr, "err\n");
@@ -467,6 +467,21 @@ mod tests {
         assert!(
             set.starts_with("golem が設定の場所 /x/golem に見つかりません。"),
             "{set}"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn adr0336_i2_a_run_with_a_deadline_refuses_before_it_starts_the_program() {
+        let program = std::env::current_exe().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let refused = run_until(&program, Path::new("."), &[], deadline, |_| {
+            panic!("the program ran")
+        })
+        .unwrap_err();
+        assert!(
+            refused.starts_with("Windows の Aleph では、まだ"),
+            "{refused}"
         );
     }
 

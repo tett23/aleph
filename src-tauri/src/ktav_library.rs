@@ -3195,6 +3195,8 @@ esac
                 "/Users/u/Library/Application Support/ktav/catalog"
             ))
         );
+        // unix-only: `/custom-xdg` is not absolute on Windows, which has no XDG_DATA_HOME
+        #[cfg(unix)]
         assert_eq!(
             default_catalog_dir_for(Os::Linux, os("/home/u"), os("/custom-xdg"), None).as_deref(),
             Some(Path::new("/custom-xdg/ktav/catalog"))

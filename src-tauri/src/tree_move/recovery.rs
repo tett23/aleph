@@ -3,6 +3,7 @@
 use super::{
     at, cleanup, inside, moved, read_optional, relocate, write_checked, DiskWrite, Result,
 };
+use crate::platform::{self, FileId};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -12,31 +13,21 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 pub struct Identity {
     device: u64,
-    inode: u64,
+    inode: u128,
+}
+
+impl From<FileId> for Identity {
+    fn from(id: FileId) -> Self {
+        Self {
+            device: id.volume,
+            inode: id.index,
+        }
+    }
 }
 
 impl Identity {
-    pub fn of(meta: &fs::Metadata) -> Self {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            Self {
-                device: meta.dev(),
-                inode: meta.ino(),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = meta;
-            Self {
-                device: 0,
-                inode: 0,
-            }
-        }
-    }
-
     fn at(path: &Path) -> Option<Self> {
-        fs::symlink_metadata(path).ok().map(|meta| Self::of(&meta))
+        platform::file_id_at(path).ok().map(Self::from)
     }
 }
 

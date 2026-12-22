@@ -3,7 +3,9 @@
 //! main thread). Each event comes as a dictionary of its path and its file's ID (the inode), so that a
 //! rename's two events can be paired (docs/adr/0108); Aleph's own changes are marked.
 
+use super::Event;
 use std::ffi::{c_char, c_void, CStr, CString};
+use std::io;
 use std::path::PathBuf;
 
 type CFIndex = isize;
@@ -36,13 +38,6 @@ const USE_EXTENDED_DATA: u32 = 0x40;
 const SINCE_NOW: u64 = 0xFFFF_FFFF_FFFF_FFFF;
 const UTF8: u32 = 0x0800_0100;
 const SINT64: CFIndex = 4;
-
-/// The folder must be scanned again: events below it were dropped or merged.
-pub const MUST_SCAN_SUBDIRS: u32 = 0x01;
-/// The item was renamed: a move gives one such event at its old path and one at its new (docs/adr/0108).
-pub const ITEM_RENAMED: u32 = 0x800;
-/// The change was made by this process (the stream marks itself).
-pub const OWN_EVENT: u32 = 0x0008_0000;
 
 #[link(name = "CoreServices", kind = "framework")]
 extern "C" {
@@ -94,16 +89,6 @@ extern "C" {
         work: extern "C" fn(*mut c_void),
     );
     fn dispatch_release(object: *mut c_void);
-}
-
-/// A changed path, the event's flags (`MUST_SCAN_SUBDIRS` among them), its ID (later events have larger
-/// ones), and the inode of the file it is about, when FSEvents gave one.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Event {
-    pub path: String,
-    pub flags: u32,
-    pub id: u64,
-    pub inode: Option<u64>,
 }
 
 /// The text of a CFString.
@@ -224,14 +209,14 @@ pub fn watch(
     roots: &[PathBuf],
     latency: f64,
     on: impl Fn(Vec<Event>) + Send + Sync + 'static,
-) -> Result<Watcher, String> {
+) -> io::Result<Watcher> {
     if roots.is_empty() {
-        return Err("見張るフォルダがありません".into());
+        return Err(io::Error::other("見張るフォルダがありません"));
     }
     let cs: Vec<CString> = roots
         .iter()
-        .map(|r| CString::new(r.to_string_lossy().as_bytes()).map_err(|e| e.to_string()))
-        .collect::<Result<_, _>>()?;
+        .map(|r| CString::new(r.to_string_lossy().as_bytes()).map_err(io::Error::other))
+        .collect::<io::Result<_>>()?;
     let handler: *mut Handler = Box::into_raw(Box::new(Box::new(on)));
     // SAFETY: plain CoreFoundation and FSEvents calls; every object made here is released below or by Drop
     unsafe {
@@ -245,7 +230,7 @@ pub fn watch(
                 .filter(|s| !s.is_null())
                 .for_each(|s| CFRelease(*s));
             drop(Box::from_raw(handler));
-            return Err("フォルダの名前を読めません".into());
+            return Err(io::Error::other("フォルダの名前を読めません"));
         }
         let array = CFArrayRef::from(CFArrayCreate(
             std::ptr::null(),
@@ -273,7 +258,7 @@ pub fn watch(
         CFRelease(array);
         if stream.is_null() {
             drop(Box::from_raw(handler));
-            return Err("FSEvents の見張りを作れません".into());
+            return Err(io::Error::other("FSEvents の見張りを作れません"));
         }
         let queue = dispatch_queue_create(c"dev.tett23.aleph.fsevents".as_ptr(), std::ptr::null());
         FSEventStreamSetDispatchQueue(stream, queue);
@@ -282,7 +267,7 @@ pub fn watch(
             FSEventStreamRelease(stream);
             dispatch_release(queue);
             drop(Box::from_raw(handler));
-            return Err("FSEvents の見張りを始められません".into());
+            return Err(io::Error::other("FSEvents の見張りを始められません"));
         }
         Ok(Watcher {
             stream,
@@ -294,8 +279,9 @@ pub fn watch(
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::tests::Scratch;
+    use super::super::{ITEM_RENAMED, OWN_EVENT};
     use super::*;
-    use crate::fsops::testdir;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -314,7 +300,8 @@ mod tests {
 
     #[test]
     fn a_file_made_changed_removed_or_renamed_is_reported_and_nothing_after_the_watch_stops() {
-        let d = testdir::fresh("fsevents").canonicalize().unwrap();
+        let scratch = Scratch::new();
+        let d = scratch.0.canonicalize().unwrap();
         let (tx, rx) = mpsc::channel();
         let tx = std::sync::Mutex::new(tx);
         let w = watch(std::slice::from_ref(&d), 0.05, move |es| {
@@ -338,7 +325,8 @@ mod tests {
 
     #[test]
     fn adr0108_i1_a_rename_gives_two_events_of_one_inode_and_aleph_s_own_are_marked() {
-        let d = testdir::fresh("fsevents-rename").canonicalize().unwrap();
+        let scratch = Scratch::new();
+        let d = scratch.0.canonicalize().unwrap();
         std::fs::write(d.join("a.gm"), "一").unwrap();
         let (tx, rx) = mpsc::channel();
         let tx = std::sync::Mutex::new(tx);

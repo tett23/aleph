@@ -19,7 +19,6 @@ mod epub;
 mod font_import;
 mod font_output;
 mod font_specimens;
-mod fsevents;
 mod fsops;
 mod git;
 mod guard;
@@ -57,6 +56,13 @@ mod sha256;
 mod sofel_specimen;
 mod soft_proof;
 mod spell;
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "only the processes of WebKit are stopped, on macOS (docs/adr/0226)"
+    )
+)]
 mod stall;
 mod tree_move;
 mod tree_title;
@@ -122,7 +128,7 @@ fn kept_config(app: &AppHandle) -> serde_json::Value {
 
 /// The running FSEvents stream over the workspaces and the shared library.
 #[derive(Default)]
-struct Watching(std::sync::Mutex<Option<fsevents::Watcher>>);
+struct Watching(std::sync::Mutex<Option<platform::watch::Watcher>>);
 
 /// The paths a setting names: a list, or one path.
 fn config_paths(config: &serde_json::Value, k: &str) -> Vec<PathBuf> {
@@ -159,8 +165,8 @@ fn watch_roots_of(config: &serde_json::Value) -> Vec<PathBuf> {
 }
 
 /// Watches the workspaces and the shared library again (at start, and when they change). The changed paths go
-/// to the screen as `aleph:fs`, gathered 0.2 s at a time. False when there is nothing to watch or FSEvents
-/// would not start; the saves still check the disk first.
+/// to the screen as `aleph:fs`, gathered 0.2 s at a time. False when there is nothing to watch or the
+/// system has no watch, an error when FSEvents would not start; the saves still check the disk first.
 #[tauri::command]
 async fn watch_roots(app: AppHandle) -> R<bool> {
     blocking(move || {
@@ -174,13 +180,18 @@ async fn watch_roots(app: AppHandle) -> R<bool> {
         if roots.is_empty() {
             return Ok(false);
         }
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<fsevents::Event>>();
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<platform::watch::Event>>();
         let tx = std::sync::Mutex::new(tx);
-        let watcher = fsevents::watch(&roots, 0.1, move |es| {
+        let watcher = match platform::watch::watch(&roots, 0.1, move |es| {
             if let Ok(t) = tx.lock() {
                 let _ = t.send(es);
             }
-        })?;
+        }) {
+            Ok(watcher) => watcher,
+            // Windows has no watch yet (docs/adr/0336)
+            Err(e) if e.kind() == std::io::ErrorKind::Unsupported => return Ok(false),
+            Err(e) => return Err(e.to_string()),
+        };
         let emitter = app.clone();
         std::thread::spawn(move || {
             let is_project = |p: &Path| p.join("manifest.toml").is_file();
@@ -3550,6 +3561,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn work_off_the_main_thread_gives_what_it_gave_before() {
         // docs/adr/0062: a program run in spawn_blocking returns the same Out, and errors stay errors
@@ -3574,9 +3587,14 @@ mod tests {
     #[test]
     fn reveal_selects_the_absolute_path_in_finder() {
         // docs/adr/0053
+        let file = if cfg!(windows) {
+            "C:/w/p/a.gm"
+        } else {
+            "/w/p/a.gm"
+        };
         assert_eq!(
-            super::reveal_args(std::path::Path::new("/w/p/a.gm")),
-            Some(vec!["-R".to_string(), "/w/p/a.gm".to_string()])
+            super::reveal_args(std::path::Path::new(file)),
+            Some(vec!["-R".to_string(), file.to_string()])
         );
         assert_eq!(super::reveal_args(std::path::Path::new("-a.gm")), None);
         assert_eq!(super::reveal_args(std::path::Path::new("p/a.gm")), None);

@@ -296,8 +296,10 @@ pub fn throttle(min: Duration) -> impl FnMut(Instant, Progress) -> Option<Progre
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+    #[cfg(unix)]
+    use crate::platform::testkit::{set_mode, symlink};
+    use crate::web_path::web_path;
     use std::collections::BTreeMap;
-    use std::os::unix::fs::{symlink, PermissionsExt};
 
     fn put(p: &Path, bytes: &[u8]) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -363,7 +365,7 @@ mod tests {
             out,
             vec![Outcome {
                 name: "a.md".into(),
-                path: Some(d.join("w/novel/a.md").to_string_lossy().to_string()),
+                path: web_path(&d.join("w/novel/a.md")),
                 error: None
             }]
         );
@@ -423,15 +425,17 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0078_i3_symbolic_links_are_neither_copied_nor_followed() {
         let d = testdir::fresh("drop-links");
         put(&d.join("outside/secret.md"), b"secret");
         put(&d.join("outside/dir/deep.md"), b"deep");
         put(&d.join("src/f/x.md"), b"x");
-        symlink(d.join("outside/secret.md"), d.join("src/f/memo.md")).unwrap();
-        symlink(d.join("outside/dir"), d.join("src/f/linked")).unwrap();
-        symlink(d.join("src/f"), d.join("src/f/loop")).unwrap();
+        symlink(d.join("outside/secret.md"), d.join("src/f/memo.md"));
+        symlink(d.join("outside/dir"), d.join("src/f/linked"));
+        symlink(d.join("src/f"), d.join("src/f/loop"));
         std::fs::create_dir_all(d.join("w")).unwrap();
         let (out, _) = run(&d.join("w"), &[d.join("src/f")]);
         assert_eq!(out[0].error, None);
@@ -464,13 +468,15 @@ mod tests {
         assert_eq!(std::fs::metadata(d.join("w/z.md")).unwrap().len(), 0);
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0078_i4_the_sources_stay_as_they_were() {
         let d = testdir::fresh("drop-sources");
         put(&d.join("src/f/a.md"), b"a");
         put(&d.join("src/f/.DS_Store"), b"junk");
         put(&d.join("src/g.md"), b"g");
-        symlink(d.join("src/g.md"), d.join("src/f/link.md")).unwrap();
+        symlink(d.join("src/g.md"), d.join("src/f/link.md"));
         std::fs::create_dir_all(d.join("w")).unwrap();
         let before = snapshot(&d.join("src"));
         run(&d.join("w"), &[d.join("src/f"), d.join("src/g.md")]);
@@ -493,17 +499,17 @@ mod tests {
         assert!(out[0].error.is_some());
     }
 
+    // windows-pending: ADR 0336 the test takes a permission away with the mode
+    #[cfg(unix)]
     #[test]
     fn adr0078_i2_i6_a_readable_and_an_unreadable_file_dropped_together() {
         let d = testdir::fresh("drop-unreadable");
         put(&d.join("src/ok.md"), b"ok");
         put(&d.join("src/ng.md"), b"ng");
-        std::fs::set_permissions(d.join("src/ng.md"), std::fs::Permissions::from_mode(0o000))
-            .unwrap();
+        set_mode(d.join("src/ng.md"), 0o000);
         std::fs::create_dir_all(d.join("w")).unwrap();
         let (out, _) = run(&d.join("w"), &[d.join("src/ng.md"), d.join("src/ok.md")]);
-        std::fs::set_permissions(d.join("src/ng.md"), std::fs::Permissions::from_mode(0o644))
-            .unwrap();
+        set_mode(d.join("src/ng.md"), 0o644);
         assert_eq!(names(&out), vec!["ng.md", "ok.md"]);
         assert!(out[0].error.is_some());
         assert_eq!(out[1].error, None);
@@ -513,17 +519,17 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 the test takes a permission away with the mode
+    #[cfg(unix)]
     #[test]
     fn adr0078_i2_a_folder_failing_midway_keeps_what_was_copied() {
         let d = testdir::fresh("drop-midway");
         put(&d.join("src/f/a.md"), b"a");
         put(&d.join("src/f/b.md"), b"b");
-        std::fs::set_permissions(d.join("src/f/b.md"), std::fs::Permissions::from_mode(0o000))
-            .unwrap();
+        set_mode(d.join("src/f/b.md"), 0o000);
         std::fs::create_dir_all(d.join("w")).unwrap();
         let (out, seen) = run(&d.join("w"), &[d.join("src/f")]);
-        std::fs::set_permissions(d.join("src/f/b.md"), std::fs::Permissions::from_mode(0o644))
-            .unwrap();
+        set_mode(d.join("src/f/b.md"), 0o644);
         assert!(out[0].error.as_deref().unwrap().contains("b.md"));
         assert_eq!(std::fs::read(d.join("w/f/a.md")).unwrap(), b"a");
         // the bar still ends full
@@ -656,7 +662,7 @@ mod tests {
             .map(|t| t.join().unwrap().remove(0).path.unwrap())
             .collect();
         got.sort();
-        let w = d.join("w").to_string_lossy().to_string();
+        let w = web_path(&d.join("w")).unwrap();
         assert_eq!(got, vec![format!("{w}/a-2.md"), format!("{w}/a.md")]);
         assert_eq!(std::fs::read(d.join("w/a.md")).unwrap(), body);
         assert_eq!(std::fs::read(d.join("w/a-2.md")).unwrap(), body);

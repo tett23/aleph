@@ -1117,6 +1117,7 @@ mod tests {
     }
 
     /// A served copy of `body` as `file` under `base`, as Hugging Face lays it out.
+    #[cfg(unix)]
     fn serve(base: &Path, m: &Model, body: &str) -> String {
         let at = base
             .join(&m.repo)
@@ -1128,6 +1129,7 @@ mod tests {
         url(&format!("file://{}", base.display()), m)
     }
 
+    #[cfg(unix)]
     const CURL: &str = "/usr/bin/curl";
 
     // windows-pending: ADR 0336 the models of the assistant are refused

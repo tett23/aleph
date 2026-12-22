@@ -210,8 +210,7 @@ fn adr0105_a3_i6_i7_https_credentials_and_rejected_push() {
     let hook = server.path().join("hooks/pre-receive");
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
     fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::platform::testkit::set_mode(&hook, 0o700);
     let ours = append_file(&client, "local.gm", "ローカル\n");
     let rejected = push(&client, Some(&credentials)).unwrap_err();
     assert_eq!(rejected.message, REJECTED);

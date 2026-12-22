@@ -625,6 +625,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i4_reference_reports_what_was_sent_and_why_some_files_were_omitted() {
         let dir = crate::fsops::testdir::fresh("assistant-reference-result");

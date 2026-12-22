@@ -1,6 +1,7 @@
 //! Process-local approval of plugin permissions (ADR 0120). Only this module
 //! judges permission IDs (docs/adr/0222), `file.open-external` included
 //! (docs/adr/0119).
+use crate::platform::{self, FileId};
 use crate::{guard, messages, sha256, window_guard, R};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -158,7 +159,7 @@ pub struct Opened {
 /// The file a reference names, and which file it was when the writer chose it.
 struct Target {
     path: PathBuf,
-    file: (u64, u64),
+    file: FileId,
 }
 
 struct Binding {
@@ -167,16 +168,14 @@ struct Binding {
     targets: VecDeque<(String, Target)>,
 }
 
-/// The device and inode of a file: a file renamed, moved or replaced under
-/// the same name is not the same.
-fn file_id(path: &Path) -> R<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    let meta =
-        std::fs::symlink_metadata(path).map_err(|e| messages::with_cause(&stale(path), e))?;
-    if !meta.is_file() {
+/// The ID of a regular file: a file renamed, moved or replaced under the same
+/// name is not the same.
+fn file_id(path: &Path) -> R<FileId> {
+    let gone = |e: std::io::Error| messages::with_cause(&stale(path), e);
+    if !std::fs::symlink_metadata(path).map_err(gone)?.is_file() {
         return Err(stale(path));
     }
-    Ok((meta.dev(), meta.ino()))
+    platform::file_id_at(path).map_err(gone)
 }
 
 /// An app the writer set to open one plugin's files of one extension.

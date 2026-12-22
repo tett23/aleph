@@ -7,6 +7,9 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Duration;
+use windows_sys::Win32::Security::Cryptography::{
+    BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
@@ -42,6 +45,16 @@ pub fn file_id(file: &File) -> Result<FileId> {
         volume: info.VolumeSerialNumber,
         index: u128::from_le_bytes(info.FileId.Identifier),
     })
+}
+
+/// The ID of what a path names, without following a reparse point at its last name. Asks for no
+/// access to the content, so it needs no permission to read it.
+pub fn file_id_at(path: &Path) -> Result<FileId> {
+    OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .and_then(|file| file_id(&file))
 }
 
 pub fn stamp(file: &File) -> Result<Stamp> {
@@ -86,6 +99,28 @@ pub fn permission_bits(_metadata: &Metadata) -> u32 {
     0o777
 }
 
+/// Refuses, like [`rename_new`] and [`exchange`].
+pub fn check_atomic_renames() -> Result<()> {
+    refuse_rename()
+}
+
+/// Refuses: ADR 0336 decides no replacement for the rename of Unix.
+pub fn rename_new(_from: &Path, _to: &Path) -> Result<()> {
+    refuse_rename()
+}
+
+/// Refuses: ADR 0336 found no call of Windows that exchanges two items.
+pub fn exchange(_a: &Path, _b: &Path) -> Result<()> {
+    refuse_rename()
+}
+
+fn refuse_rename() -> Result<()> {
+    Err(super::unsupported(
+        // ADR 0189: not an error text
+        "ほかの変更を上書きしない改名と置き換え",
+    ))
+}
+
 /// Creates a new file with the ACL that its folder gives. Do not write a secret to it: what the
 /// ACL lets other users read is not checked.
 pub fn create_private_file(path: &Path) -> Result<File> {
@@ -113,12 +148,18 @@ pub fn assistant_supported() -> Result<()> {
     refuse_assistant()
 }
 
+/// Refuses: without a group, what the program starts would outlive it.
 pub fn spawn_group(_command: &mut Command) -> Result<Child> {
-    refuse_assistant()
+    refuse_group()
 }
 
 pub fn kill_group(_child: &Child) -> Result<()> {
-    refuse_assistant()
+    refuse_group()
+}
+
+fn refuse_group<T>() -> Result<T> {
+    // ADR 0189: not an error text
+    Err(super::unsupported("時間の上限を付けた道具の実行"))
 }
 
 pub fn ask_socket(_socket: &Path, _request: &[u8], _timeout: Duration) -> Result<Vec<u8>> {
@@ -128,6 +169,26 @@ pub fn ask_socket(_socket: &Path, _request: &[u8], _timeout: Duration) -> Result
 /// Unknown: only the assistant asks, to choose a model.
 pub fn free_disk_bytes(_dir: &Path) -> Option<u64> {
     None
+}
+
+/// Fills the buffer with random bytes that nobody can guess.
+pub fn random_bytes(buffer: &mut [u8]) -> Result<()> {
+    let length = u32::try_from(buffer.len()).map_err(io::Error::other)?;
+    // SAFETY: the buffer is writable for the given length, and the generator that the system
+    // prefers takes no handle.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr(),
+            length,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status < 0 {
+        Err(io::Error::other(format!("NTSTATUS {status:#010x}")))
+    } else {
+        Ok(())
+    }
 }
 
 /// Does nothing: a directory already has the ACL that its parent gives.

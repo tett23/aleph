@@ -1,6 +1,6 @@
 //! The Unix side of the platform module.
 use super::{FileId, Stamp};
-use std::ffi::OsString;
+use std::ffi::{CString, OsString};
 use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, Read, Result, Write};
 use std::os::fd::AsRawFd;
@@ -14,6 +14,12 @@ use std::time::Duration;
 
 pub fn file_id(file: &File) -> Result<FileId> {
     file.metadata().map(|metadata| id(&metadata))
+}
+
+/// The ID of what a path names, without following a link at its last name. Needs no permission to
+/// read it.
+pub fn file_id_at(path: &Path) -> Result<FileId> {
+    std::fs::symlink_metadata(path).map(|metadata| id(&metadata))
 }
 
 fn id(metadata: &Metadata) -> FileId {
@@ -55,6 +61,54 @@ pub fn permission_bits(metadata: &Metadata) -> u32 {
     metadata.permissions().mode() & 0o777
 }
 
+/// Whether the system has [`rename_new`] and [`exchange`]. Ask before an operation of several steps
+/// that relies on them, so that it refuses before its first step. Fails only on Windows.
+pub fn check_atomic_renames() -> Result<()> {
+    Ok(())
+}
+
+/// Moves an item, and fails when something already has the new name.
+pub fn rename_new(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let flag = libc::RENAME_EXCL;
+    #[cfg(not(target_os = "macos"))]
+    let flag = libc::RENAME_NOREPLACE;
+    rename_flagged(from, to, flag)
+}
+
+/// Exchanges two items in one step.
+pub fn exchange(a: &Path, b: &Path) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let flag = libc::RENAME_SWAP;
+    #[cfg(not(target_os = "macos"))]
+    let flag = libc::RENAME_EXCHANGE;
+    rename_flagged(a, b, flag)
+}
+
+fn rename_flagged(from: &Path, to: &Path, flags: libc::c_uint) -> Result<()> {
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: both C strings live until the operation returns.
+    #[cfg(target_os = "macos")]
+    let status = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), flags) };
+    // SAFETY: as above.
+    #[cfg(not(target_os = "macos"))]
+    let status = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            flags,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// Creates a new file that only its owner can read and write (0600).
 pub fn create_private_file(path: &Path) -> Result<File> {
     OpenOptions::new()
@@ -79,7 +133,8 @@ pub fn assistant_supported() -> Result<()> {
     Ok(())
 }
 
-/// Starts a program as the leader of a process group of its own.
+/// Starts a program as the leader of a process group of its own, so that what it starts can end
+/// with it.
 pub fn spawn_group(command: &mut Command) -> Result<Child> {
     command.process_group(0).spawn()
 }
@@ -108,7 +163,7 @@ pub fn ask_socket(socket: &Path, request: &[u8], timeout: Duration) -> Result<Ve
 /// The bytes free for `dir`, or for its nearest ancestor that exists (`statvfs`).
 pub fn free_disk_bytes(dir: &Path) -> Option<u64> {
     let target = dir.ancestors().find(|path| path.exists())?;
-    let name = std::ffi::CString::new(target.as_os_str().as_bytes()).ok()?;
+    let name = CString::new(target.as_os_str().as_bytes()).ok()?;
     // SAFETY: statvfs holds only integers, so all zeros are a value of it.
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
     // SAFETY: the name is NUL terminated, and stat is a writable statvfs.
@@ -123,6 +178,11 @@ pub fn free_disk_bytes(dir: &Path) -> Option<u64> {
     (stat.f_bavail as u64).checked_mul(unit)
 }
 
+/// Fills the buffer with random bytes that nobody can guess.
+pub fn random_bytes(buffer: &mut [u8]) -> Result<()> {
+    File::open("/dev/urandom")?.read_exact(buffer)
+}
+
 /// Lets everyone list and enter a directory that was private (0755).
 pub fn share_dir(dir: &File) -> Result<()> {
     dir.set_permissions(std::fs::Permissions::from_mode(0o755))
@@ -134,7 +194,6 @@ pub fn path_bytes(path: &Path) -> Result<Vec<u8>> {
 }
 
 /// The path that the bytes name. Fails only on Windows.
-#[allow(dead_code, reason = "GD of ADR 0336 moves the callers here")]
 pub fn path_from_bytes(bytes: &[u8]) -> Result<PathBuf> {
     Ok(OsString::from_vec(bytes.to_vec()).into())
 }

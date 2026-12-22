@@ -15,6 +15,7 @@ pub mod testkit;
 mod tests;
 #[cfg(unix)]
 mod unix;
+pub mod watch;
 #[cfg(windows)]
 mod windows;
 

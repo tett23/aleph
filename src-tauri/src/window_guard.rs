@@ -2,8 +2,6 @@
 //! of plugin channels and grants (docs/adr/0222).
 use crate::messages::{internal, internal_with_cause};
 use crate::R;
-use std::fs::File;
-use std::io::Read;
 use tauri::Webview;
 
 const MAIN: &str = "main";
@@ -79,8 +77,7 @@ pub(crate) fn ask(referenced: bool, webview: &Webview) -> R<()> {
 /// 128 random bits as lowercase hexadecimal.
 pub(crate) fn id() -> R<String> {
     let mut random = [0u8; 16];
-    File::open("/dev/urandom")
-        .and_then(|mut source| source.read_exact(&mut random))
+    crate::platform::random_bytes(&mut random)
         .map_err(|e| internal_with_cause("プラグインの通信路の識別子を作れませんでした", e))?;
     Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
 }

@@ -1162,6 +1162,7 @@ mod manuscript_context_tests {
     use super::*;
 
     /// The messages of a request whose template counts `n` tokens in the stand-in.
+    #[cfg(unix)]
     fn sized(n: usize) -> Vec<Message> {
         vec![
             Message {

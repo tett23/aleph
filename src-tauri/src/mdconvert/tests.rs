@@ -22,11 +22,11 @@ fn make_reach(root: &Path) -> Reach {
     }
 }
 
+#[cfg(unix)]
 fn fake_script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let path = dir.join(name);
     fs::write(&path, body).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    crate::platform::testkit::set_mode(&path, 0o755);
     path
 }
 
@@ -259,6 +259,8 @@ fn adr0061_i2_raw_preserves_unknown_spans_and_preamble_without_writing() {
     fs::remove_dir_all(root).unwrap();
 }
 
+// windows-pending: ADR 0336 fake tools wait for the second stage
+#[cfg(unix)]
 #[test]
 fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fallback() {
     let root = crate::fsops::testdir::fresh("adr0061_i3_cancel")

@@ -303,6 +303,8 @@ fn adr0138_i1_invalid_or_stale_selection_does_not_write() {
     assert!(!other.join("plugins").exists());
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0138_i2_uses_next_available_name_and_preserves_existing_files() {
     let temp = testdir::fresh("library-wasm-conflict");
