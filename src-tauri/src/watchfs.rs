@@ -3,6 +3,7 @@
 //! events of one file are paired into a move made outside Aleph (docs/adr/0108).
 
 use crate::fsevents::{Event, ITEM_RENAMED, MUST_SCAN_SUBDIRS, OWN_EVENT};
+use crate::web_path::{list, web_path};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, PartialEq)]
@@ -150,6 +151,27 @@ pub struct Batch {
     pub git: bool,
     pub rescan: Vec<String>,
     pub moves: Vec<Move>,
+}
+
+impl Batch {
+    /// The batch with the screen's paths, without those it cannot handle (docs/adr/0334).
+    pub fn for_screen(self) -> Batch {
+        Batch {
+            paths: list(self.paths),
+            git: self.git,
+            rescan: list(self.rescan),
+            moves: self
+                .moves
+                .into_iter()
+                .filter_map(|m| {
+                    Some(Move {
+                        from: web_path(Path::new(&m.from))?,
+                        to: web_path(Path::new(&m.to))?,
+                    })
+                })
+                .collect(),
+        }
+    }
 }
 
 pub fn gather(events: &[Event], is_project: &dyn Fn(&Path) -> bool) -> Batch {

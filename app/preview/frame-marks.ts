@@ -11,8 +11,8 @@ export const frameFocus = (project: string): FrameFocus | null => focuses.get(pr
 export const setFrameFocus = (project: string, focus: FrameFocus) => void focuses.set(project, focus);
 
 /** The PDF build's G07139 with frames, and the message of a build that failed, from its `--format json` output. */
-export const readPagesBuild = (code: number, stderr: string, stdout: string): { overflows: GenerationOverflow[]; error: string | null } => {
-  const r = parseDiagnostics(stderr);
+export const readPagesBuild = (code: number, stderr: string, stdout: string, root = ""): { overflows: GenerationOverflow[]; error: string | null } => {
+  const r = parseDiagnostics(stderr, root);
   const overflows = r.items.flatMap((d) => (d.overflow && d.span ? [{ file: d.span.file, overflow: d.overflow }] : []));
   if (code === 0) return { overflows, error: null };
   const errors = r.items.filter((d) => d.severity === "error")

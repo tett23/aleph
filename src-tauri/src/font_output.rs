@@ -54,6 +54,7 @@ struct Font {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Document {
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
     sha256: String,
 }
@@ -85,9 +86,11 @@ pub(crate) struct Candidate {
 
 #[derive(Serialize)]
 pub(crate) struct Review {
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
     face: u32,
     sha256: String,
+    #[serde(serialize_with = "crate::web_path::set")]
     documents: BTreeSet<PathBuf>,
     candidates: Vec<Candidate>,
     selected: Option<String>,
@@ -102,12 +105,14 @@ struct UseReview {
     reason: Option<String>,
     eligible: bool,
     permissions: Vec<Permission>,
+    #[serde(serialize_with = "crate::web_path::many")]
     documents: Vec<PathBuf>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Permission {
     id: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
     face: u32,
     sha256: String,

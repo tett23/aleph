@@ -1,5 +1,5 @@
 // Cover and jacket generation via `golem cover` (docs/adr/0288).
-import { argPath } from "./path.ts";
+import { argPath, fromTool, isAbsolute } from "./path.ts";
 
 export type CoverPlanRect = {
   leftMm: number;
@@ -153,8 +153,11 @@ export const runCoverOutput = async (
   return { ok: true, pdfPath: coverOutputPdfPath(input.outputDir, input.kind) };
 };
 
-export const resolveInDir = (cwd: string, p: string): string =>
-  p.startsWith("/") ? p : `${cwd.replace(/\/+$/, "")}/${p.replace(/^\.\//, "")}`;
+export const resolveInDir = (cwd: string, p: string): string => {
+  // a path typed on Windows may be `C:\a` (docs/adr/0334)
+  const path = fromTool(cwd, p);
+  return isAbsolute(cwd, path) ? path : `${cwd.replace(/\/+$/, "")}/${path.replace(/^\.\//, "")}`;
+};
 
 export type CoverWorkflowDeps = {
   runTool: CoverToolRunner;

@@ -1,6 +1,7 @@
 // Where pages and columns break in a manuscript, by Golem's layout map (Golem root ADR 0663), and the
 // parts of it each page or column holds (docs/adr/0242). Only a table of the text being edited is read;
 // a break that names no grapheme boundary of the text, or a run of another file, is left out (I3).
+import { toolFiles } from "../path.ts";
 import { manuscriptSha256, type LayoutMap, type MapPage, type Rect } from "../preview/layout-map.ts";
 import { positions } from "../preview/page-jump.ts";
 
@@ -71,9 +72,9 @@ export const breaksOfPagesJson = (entries: readonly PageStartEntry[], file: stri
 };
 
 /** The entries of a pages.json, or [] when it is not one. */
-export const parsePagesJson = (json: string): PageStartEntry[] => {
+export const parsePagesJson = (json: string, root = ""): PageStartEntry[] => {
   try {
-    const v: unknown = JSON.parse(json);
+    const v: unknown = JSON.parse(json, toolFiles(root));
     if (!Array.isArray(v)) return [];
     return v.filter((e): e is PageStartEntry => typeof e === "object" && e !== null
       && Number.isSafeInteger(e.page) && typeof e.file === "string" && Number.isSafeInteger(e.line) && Number.isSafeInteger(e.character));

@@ -28,6 +28,7 @@ pub fn project_at_root() -> String {
 #[derive(Debug, Clone, Serialize)]
 pub struct Template {
     pub name: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub path: PathBuf,
 }
 

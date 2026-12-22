@@ -1,5 +1,6 @@
 //! Git's explicit author configuration, including the origin of included values.
 use super::{Error, ErrorKind, RepositoryInfo, Result};
+use crate::web_path::web_path;
 use git2::{Config, ErrorCode, Repository, Signature};
 use libgit2_sys as raw;
 use serde::Serialize;
@@ -49,6 +50,7 @@ impl<T> From<[Option<T>; 2]> for Values<T> {
 
 #[derive(Serialize)]
 pub struct Identity {
+    #[serde(serialize_with = "crate::web_path::one")]
     target: PathBuf,
     exists: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -94,7 +96,7 @@ pub fn signature<'a>(repo: &Repository, config: &Config) -> Result<Signature<'a>
                 ErrorKind::IdentityRequired,
                 "Git の名前とメールアドレスが無いため、コミットできません。設定の「Git」か、Git のパネルの「Git 設定を開く」で設定してください",
             );
-            error.repository = repo.workdir().map(|dir| dir.display().to_string());
+            error.repository = repo.workdir().and_then(web_path);
             error.identity_target = repo
                 .commondir()
                 .canonicalize()
@@ -152,7 +154,8 @@ fn save(
     global: bool,
     reload: impl FnOnce() -> Result<Identity>,
 ) -> Result<Identity> {
-    if target != info.target {
+    // the screen gives back the path it was given, in its own form (docs/adr/0334)
+    if web_path(target) != web_path(&info.target) {
         return Err(Error::new(
             ErrorKind::TargetChanged,
             "開いた後に Git 設定の保存先が変わったため、保存できません。Git 設定を開き直してから保存してください",

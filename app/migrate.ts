@@ -2,6 +2,7 @@
 // pure parsers, unsaved-edit guard (I3), check/apply flows, and problem reporting.
 import type { Out } from "./api.ts";
 import type { Diagnostic, Severity } from "./diag/parse.ts";
+import { fromTool, isAbsolute } from "./path.ts";
 import { dirty, type Doc } from "./store.ts";
 
 export type MigrateRule = {
@@ -50,7 +51,7 @@ export const parseMigrateList = (stdout: string): MigrateRule[] =>
     });
 
 /** Parses Golem's text diagnostics written to stderr by `golem migrate`. */
-export const parseMigrateDiagnostics = (stderr: string): Diagnostic[] => {
+export const parseMigrateDiagnostics = (stderr: string, root = ""): Diagnostic[] => {
   const items: Diagnostic[] = [];
   for (const rawLine of stderr.split(/\r?\n/)) {
     const line = rawLine.trimEnd();
@@ -61,7 +62,7 @@ export const parseMigrateDiagnostics = (stderr: string): Diagnostic[] => {
         code,
         severity: sev as Severity,
         message,
-        span: { file, line: Number(ln), column: Number(col) },
+        span: { file: fromTool(root, file), line: Number(ln), column: Number(col) },
       });
       continue;
     }
@@ -91,10 +92,10 @@ export const migrateArgs = (
 ];
 
 /** Parses changed file paths (one per line) from `golem migrate` stdout. */
-export const parseMigrateChangedFiles = (stdout: string): string[] =>
+export const parseMigrateChangedFiles = (stdout: string, root = ""): string[] =>
   stdout
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((line) => fromTool(root, line.trim()))
     .filter((line) => line.length > 0);
 
 /** Returns open documents in `project` that have unsaved changes. */
@@ -117,11 +118,12 @@ export const checkMigration = async (
   runGolem: (args: string[]) => Promise<Out>,
   rules: readonly string[],
   files: readonly string[] = [],
+  root = "",
 ): Promise<MigrateCheckResult> => {
   const out = await runGolem(migrateArgs(rules, true, files));
-  const changed = parseMigrateChangedFiles(out.stdout);
+  const changed = parseMigrateChangedFiles(out.stdout, root);
   if (out.stderr.trim()) {
-    return { kind: "error", diagnostics: parseMigrateDiagnostics(out.stderr) };
+    return { kind: "error", diagnostics: parseMigrateDiagnostics(out.stderr, root) };
   }
   if (changed.length > 0) {
     return { kind: "changes", files: changed };
@@ -145,14 +147,14 @@ export const applyMigration = async (
   if (!(await ensureProjectSaved(deps, project))) return false;
   const out = await deps.runGolem(migrateArgs(rules, false, files));
   if (out.code !== 0) {
-    const diagnostics = parseMigrateDiagnostics(out.stderr || out.stdout);
+    const diagnostics = parseMigrateDiagnostics(out.stderr || out.stdout, project);
     deps.setProblems(project, diagnostics);
     deps.openProblems();
     return false;
   }
   deps.setProblems(project, []);
-  const changed = parseMigrateChangedFiles(out.stdout);
-  const changedAbs = new Set(changed.map((p) => (p.startsWith("/") ? p : `${project}/${p}`)));
+  const changed = parseMigrateChangedFiles(out.stdout, project);
+  const changedAbs = new Set(changed.map((p) => (isAbsolute(project, p) ? p : `${project}/${p}`)));
   const openInProject = deps.docs().filter((d) => d.project === project && changedAbs.has(d.path));
   await Promise.all(
     openInProject.map(async (d) => {

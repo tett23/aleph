@@ -652,7 +652,7 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
 
 // ---- the settings Rust alone changes (docs/adr/0050) ----
 
-const PATHS: [&str; 10] = [
+pub const PATHS: [&str; 10] = [
     "libraryDir",
     "golemPath",
     "shemPath",

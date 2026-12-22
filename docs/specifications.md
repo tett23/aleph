@@ -104,6 +104,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0328](adr/0328-choose-automatic-commits-per-workspace.md) | 自動コミットをワークスペースごとに切り替え、ステージと保存をそのワークスペースの中に限る（実装済み） |
 | [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み、手動受けいれ条件 A1 待ち） |
 | [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み、手動受けいれ条件 A1 待ち） |
+| [ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md) | Rust が画面へ渡す Windows のパスを `/` の形にそろえ、画面の側はドライブと共有のルートを扱う（実装済み、受けいれ条件 A1 は `src-tauri` の Windows への移植待ち） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -114,6 +115,13 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
 - 画面の状態（ワークスペース、開いているシートの並び、選択、パネルの表示）は一つの値で持ち、操作を受けて新しい状態を返す関数（リデューサー）だけで変える。開いているシートは、一つでも配列で持つ。
 - Rust の側は、ファイルの読み書き、ディレクトリの一覧、外部のプロセスの実行を受け持つ。外部のプロセスは引数を配列で渡し、シェルを通さない。
 - golem と shem の実行、ワークスペースの走査、Git の処理は、メインスレッドの外で動かす（[ADR 0062](adr/0062-run-programs-off-the-main-thread.md)、[ADR 0105](adr/0105-use-libgit2-without-git-executable.md)）。同じプロジェクトの `build/` に書く組版と `golem fmt` は、画面の側で一つずつ走らせる。Git の書き込みは Rust 側で直列化する。
+- 画面の側で扱うパス（画面のパス）は、区切りを `/` とし、macOS では OS の文字列のまま、Windows では `C:/a/b` か `//server/share/a` とする（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)）。
+  - Rust は、コマンドの戻り値、イベント、設定で画面へ渡すパスを `src-tauri/src/web_path.rs` で画面のパスにする。Windows では、`\\?\C:\` と `\\?\UNC\server\share` の前置きを外し、`\` を `/` にし、ドライブ文字を大文字にする。プロジェクトの中の相対パスも `\` を `/` にする。エラーの文の中のパスは OS の形のままとする。
+  - Windows で、変換すると元のファイルを指さなくなるパス（`\\?\Volume{…}`、`\\.\`、末尾が `.` か空白の名前、`CON` などの予約された名前）は、一覧から除き、一つのパスを返すコマンドは誤りにする。設定のファイルにそのようなパスがあれば、無いものとして読む。
+  - Windows のドライブの直下（`C:/`）は、ワークスペースと共有ライブラリに選べない。
+  - 画面から受けるパスは、変換せずに使う。画面へのドロップのパスは、Tauri のイベントではなく、Rust が変換して送る `aleph:library-native-drop` から受ける。
+  - 画面の側（`app/path.ts`）は `\` を区切りとして扱わない。基準のフォルダが Windows のパスのときだけ、`C:/` と `//server/share/` をルートとし、`..` でその上へ出ず、データのファイルのパスのうち `\` か `:` を含むものも拒む。golem、emet の出力にあるパスは、基準のフォルダが Windows のパスのときだけ `\` を `/` にする。
+  - ファイルの URI は、Windows では `file:///C:/a` と `file://server/share/a` とする。サーバーの名前が `localhost` のときは `file:////localhost/share/a` とする。
 - アイコンは、使うものだけを `app/icons/` に SVG で置く（lucide、ISC ライセンス）。
 - テストは、TypeScript は `node --test`（Node が型を取り除いて実行する）、Rust は `cargo test` で書く。CI の `app` のジョブが macOS で、型検査、`node --test`、Vite のビルド、rustfmt、clippy、`cargo test` を実行する。CI の `app-windows` のジョブが `windows-latest` で、PowerShell から WSL を使わずに型検査、Canvas の Wasm と Vite のビルド、`node --test`、`x86_64-pc-windows-msvc` 向けの `cargo test` と release ビルドを実行し、文書だけの変更では省く（[ADR 0250](adr/0250-native-windows-ci.md)）。
 - テストの名前は、確かめる ADR の不変条件か受けいれ条件の番号で始める。文字列の名前は `ADR NNNN I1: …`、Rust の `#[test]` の関数の名前は `adrNNNN_i1_…` の形にする。不変条件でも受けいれ条件でもない性質を確かめるテストは、名前に ADR の番号を書かず、テストの直前の注釈に書く。CI の `app` のジョブが `scripts/check-test-names.sh` で名前を確かめ、形に合わない名前のファイルと行を出して失敗する。`Golem ADR NNNN` で始まる名前、番号の位置に `${…}` を置くテンプレート文字列、`scripts/check-test-names.allow` に書いた名前でない文字列は確かめない（[ADR 0209](adr/0209-name-invariants-and-tests-by-the-shared-rule.md)）。
@@ -2305,7 +2313,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 
 ### 範囲の制限
 
-対象のファイル：`src-tauri/src/guard.rs`
+対象のファイル：`src-tauri/src/guard.rs`、`src-tauri/src/web_path.rs`
 
 | 文 | 出すとき |
 | --- | --- |
@@ -2331,6 +2339,8 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `<コマンド> の --list は単独で指定してください。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem migrate --list` に他の引数やオプションを合わせて渡そうとしたとき |
 | `golem cover に --plan と --output は同時に渡せません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem cover` に `--plan` と `--output` の両方を渡そうとしたとき |
 | `golem cover には --plan か --output のどちらかが必要です。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem cover` に `--plan` も `--output` も渡さずに動かそうとしたとき |
+| `<パス> は、Aleph で扱えない形のパスです。末尾が「.」か空白の名前と、CON などの Windows が予約した名前を変えるか、別の場所を選んでから、もう一度操作してください` | Windows で、画面へ返すパスを、同じファイルを指す `/` の形にできないとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
+| `<パス> はドライブの直下のため、ワークスペースと共有ライブラリにできません。ドライブの中のフォルダを選んでください` | Windows で、ワークスペースか共有ライブラリにドライブの直下を選んだとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
 
 ### アシスタント
 

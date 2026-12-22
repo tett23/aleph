@@ -4,6 +4,7 @@
 //! (the text is pushed as it is rather than through `NoExpand`).
 
 use crate::search::{files_of, Query};
+use crate::web_path::web_path;
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -122,7 +123,10 @@ pub fn replace_files(
     let mut out = Vec::new();
     for root in roots {
         for path in files_of(root, q.kinds) {
-            let key = path.to_string_lossy().to_string();
+            // the screen names the files of `leave` and `only` as the search gave them
+            let Some(key) = web_path(&path) else {
+                continue;
+            };
             if leave.contains(&key) {
                 continue;
             }

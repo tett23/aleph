@@ -266,7 +266,7 @@ fn catalog_status_with_default(
     let catalog = resolve_catalog_with_default(config, default_dir)?;
     let catalog_bytes = catalog_zip_bytes(&catalog);
     Ok(KtavCatalogStatus {
-        path: path_text(catalog.path())?,
+        path: crate::web_path::shown(Path::new(&path_text(catalog.path())?))?,
         is_default: catalog.is_default(),
         catalog_available: catalog_bytes.is_some(),
         catalog_bytes,
@@ -1120,6 +1120,11 @@ pub(crate) fn specimen(
     } else {
         checked_catalog_specimen(shared, ktav, catalog, id)
     }?;
+    // the pair the page gives back is the one remembered (docs/adr/0334)
+    let found = Specimen {
+        path: crate::web_path::shown(Path::new(&found.path))?,
+        ..found
+    };
     remember_specimen(&found)?;
     Ok(found)
 }

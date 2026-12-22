@@ -49,7 +49,7 @@ export const runDiag = async (ctx: Ctx, project: string, kind: Kind) => {
     ? ["preflight", "--format", "json", ...(target ? ["--target", target] : [])]
     : [kind, "--format", "json", "-v"];
   const out = await golem(ctx, project, args).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
-  const r = parseDiagnostics(out.stderr);
+  const r = parseDiagnostics(out.stderr, project);
   const done = { result: r.raw === "" && out.code !== 0 ? { items: [], raw: out.stdout.trim() || `終了コード ${out.code}` } : r, at: new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) };
   results.set(k, done);
   running.delete(k);

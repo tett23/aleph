@@ -285,7 +285,7 @@ const send = async (ctx: Ctx) => {
         sheet,
         target,
         file: checkedFile(doc),
-        check: async (texts) => (project ? api.assistantGolemCheck(project, doc.path, texts).then((outs) => outs.map(checkDiagnostics), () => texts.map(() => null)) : texts.map(() => null)),
+        check: async (texts) => (project ? api.assistantGolemCheck(project, doc.path, texts).then((outs) => outs.map((o) => checkDiagnostics(o, project)), () => texts.map(() => null)) : texts.map(() => null)),
       });
     }
     e.state = "answered";

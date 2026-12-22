@@ -45,9 +45,9 @@ export const readLayout = async (pdf: string, read: {
 } = { text: api.readText, bytes: api.readBytes }): Promise<PageLayout> => {
   const dir = dirname(pdf);
   const [mapText, pagesText] = await Promise.all([read.text(`${dir}/${LAYOUT_MAP}`).catch(() => ""), read.text(`${dir}/pages.json`).catch(() => "")]);
-  const parsed = mapText ? parseLayoutMap(mapText) : null;
+  const parsed = mapText ? parseLayoutMap(mapText, dir) : null;
   const map = parsed ? mapForPdf(parsed, await sha256Hex(await read.bytes(pdf))) : null;
-  return { map, pagesJson: parsePagesJson(pagesText) };
+  return { map, pagesJson: parsePagesJson(pagesText, dir) };
 };
 
 /** The layout of each project's pages shown (per compose mode), and those that wait for it. */

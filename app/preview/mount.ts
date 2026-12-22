@@ -304,7 +304,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         snapshot = inputs.snapshot();
         // the diagnostics come with the PDF, so its overflowing frames are of this very typesetting (docs/adr/0239)
         const o = await sourceMapBuild(ctx.config.golemPath || "golem", pdfBuildArgs(pdfTarget, composeMode), (args) => golem(ctx, project, args));
-        const built = readPagesBuild(o.code, o.stderr, o.stdout);
+        const built = readPagesBuild(o.code, o.stderr, o.stdout, project);
         if (built.error !== null) throw new Error(built.error);
         overflows = built.overflows;
         if (!current()) return;

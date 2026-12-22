@@ -223,6 +223,7 @@ pub enum Preflight {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialResult {
+    #[serde(serialize_with = "crate::web_path::one")]
     pub target_dir: PathBuf,
     pub build_ok: bool,
     pub preflight: Preflight,
@@ -1330,7 +1331,9 @@ pub fn write_ci_export(
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SampleOpenResult {
+    #[serde(serialize_with = "crate::web_path::one")]
     pub dest_dir: PathBuf,
+    #[serde(serialize_with = "crate::web_path::many")]
     pub files: Vec<PathBuf>,
 }
 

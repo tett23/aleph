@@ -100,9 +100,9 @@ const factRevision = (stderr: string): number | null => {
 };
 
 /** The trial build's answer: its diagnostics and G07139's frames, a Golem without the option, or a build that wrote no diagnostics. */
-export const readTrial = (out: Out): TrialAnswer => {
+export const readTrial = (out: Out, root = ""): TrialAnswer => {
   if (out.code === 2 && UNKNOWN_OPTION.test(out.stderr)) return { kind: "unsupported", reason: TRIAL_UNSUPPORTED };
-  const r = parseDiagnostics(out.stderr);
+  const r = parseDiagnostics(out.stderr, root);
   if (r.raw !== null) return { kind: "failed", message: r.raw || `golem build が終了コード ${out.code} で終わりました` };
   return {
     kind: "ok",
@@ -133,7 +133,7 @@ export const runTrial = async (run: (args: string[], input: string | null) => Pr
   const [k, t] = await Promise.all([run(KINSOKU_ARGS(project), input).catch(fail), run(TRIAL_ARGS, input).catch(fail)]);
   const first = readKinsoku(k);
   const kinsoku = first.kind === "unsupported" ? readKinsoku(await run(["kinsoku", project], null).catch(fail)) : first;
-  return { revision: draft.revision, kinsoku, trial: readTrial(t) };
+  return { revision: draft.revision, kinsoku, trial: readTrial(t, project) };
 };
 
 // ---- the kinsoku of a scope ----

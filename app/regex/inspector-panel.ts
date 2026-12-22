@@ -122,7 +122,7 @@ const runEvalItem = async (
     if (item.sequence !== st.sequence || item.tab !== st.activeTab || item.project !== st.project) {
       return;
     }
-    const parsed = parseRegexMatchesJson(out.stdout, out.stderr, out.code);
+    const parsed = parseRegexMatchesJson(out.stdout, out.stderr, out.code, item.project);
     if (parsed.kind === "unsupported") {
       st.unsupportedReason = parsed.reason;
       st.candidates = [];

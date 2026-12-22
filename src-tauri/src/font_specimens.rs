@@ -50,8 +50,13 @@ pub fn inventory(root: &Path) -> io::Result<Inventory> {
                         .iter()
                         .any(|kind| ext.eq_ignore_ascii_case(kind))
                 }) {
-                    if let Some(relative) = path.strip_prefix(root).ok().and_then(Path::to_str) {
-                        files.push(relative.to_owned());
+                    if let Some(relative) = path
+                        .strip_prefix(root)
+                        .ok()
+                        .filter(|path| path.to_str().is_some())
+                        .and_then(crate::web_path::web_path)
+                    {
+                        files.push(relative);
                     }
                 }
             }

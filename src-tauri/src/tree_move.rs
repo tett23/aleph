@@ -1,5 +1,6 @@
 //! Applies a checked move and its disk edits inside one workspace (ADR 0100).
 use crate::fsops::{rename_without_replacing, Entry, MAX_DEPTH};
+use crate::web_path::web_path;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -20,6 +21,7 @@ fn at(path: &Path, why: impl std::fmt::Display) -> String {
 #[derive(Serialize)]
 pub struct Inventory {
     pub entries: Vec<Entry>,
+    #[serde(serialize_with = "crate::web_path::many")]
     pub projects: Vec<PathBuf>,
 }
 
@@ -75,6 +77,7 @@ pub struct DiskWrite {
 pub struct Outcome {
     pub moved: bool,
     pub error: Option<String>,
+    #[serde(serialize_with = "crate::web_path::many")]
     pub remaining_writes: Vec<PathBuf>,
 }
 
@@ -140,9 +143,9 @@ pub fn inventory(root: &Path) -> Result<Inventory> {
             } else {
                 Vec::new()
             };
-            if include {
+            if let Some(path) = web_path(&e.path).filter(|_| include) {
                 tree.push(Entry {
-                    path: e.path.to_str().unwrap().into(),
+                    path,
                     name: name.into(),
                     dir: is_dir,
                     children: below,

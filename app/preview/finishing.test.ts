@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, sep } from "node:path";
 import test from "node:test";
 import {
   coverClick,
@@ -122,11 +122,12 @@ test("ADR 0286 I3, A1, A2: coverPreviewArgs and coverControls reflect independen
 });
 
 test("ADR 0286 I2, I3: finishing の検証失敗表示と非破壊を切り替える", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "aleph-adr0286-"));
+  // as Rust gives it to the screen (docs/adr/0334): with / on Windows too
+  const dir = mkdtempSync(join(tmpdir(), "aleph-adr0286-")).replaceAll(sep, "/");
   try {
-    const pdfPath = join(dir, "cover.pdf");
-    const finPath = join(dir, "finishing.json");
-    const outDir = join(dir, "tmp");
+    const pdfPath = posix.join(dir, "cover.pdf");
+    const finPath = posix.join(dir, "finishing.json");
+    const outDir = posix.join(dir, "tmp");
     mkdirSync(outDir, { recursive: true });
     const fin = sampleFinishing({ kind: "cover", spine: { widthMm: 8, mode: "explicit" }, finish: "pp-matte" });
     writeFileSync(pdfPath, "%PDF-1.4\ndummy\n");
@@ -136,7 +137,7 @@ test("ADR 0286 I2, I3: finishing の検証失敗表示と非破壊を切り替�
     const finBefore = sha256(finPath);
 
     const settings = newCoverPreviewSettings();
-    const outFirst = join(outDir, "cover-1.png");
+    const outFirst = posix.join(outDir, "cover-1.png");
     const okRes = await renderCoverPreview(
       {
         cwd: dir,
@@ -161,7 +162,7 @@ test("ADR 0286 I2, I3: finishing の検証失敗表示と非破壊を切り替�
     settings.box = "bleed";
     settings.guides = true;
     settings.pp = true;
-    const outSecond = join(outDir, "cover-2.png");
+    const outSecond = posix.join(outDir, "cover-2.png");
     await renderCoverPreview(
       {
         cwd: dir,
@@ -208,7 +209,7 @@ test("ADR 0286 I2, I3: finishing の検証失敗表示と非破壊を切り替�
         cwd: dir,
         pdf: pdfPath,
         finishingPath: finPath,
-        outputPng: join(outDir, "cover-3.png"),
+        outputPng: posix.join(outDir, "cover-3.png"),
         dpi: 150,
         settings,
       },

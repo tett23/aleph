@@ -42,8 +42,11 @@ pub struct EmetDiagnostic {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmetWasmPlan {
+    #[serde(serialize_with = "crate::web_path::one")]
     pub input: PathBuf,
+    #[serde(serialize_with = "crate::web_path::opt")]
     pub project: Option<PathBuf>,
+    #[serde(serialize_with = "crate::web_path::opt")]
     pub destination: Option<PathBuf>,
     pub overwrite: bool,
     pub revision: String,
@@ -54,11 +57,14 @@ pub struct EmetWasmPlan {
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum EmetWasmOutcome {
     Succeeded {
+        #[serde(serialize_with = "crate::web_path::one")]
         input: PathBuf,
+        #[serde(serialize_with = "crate::web_path::one")]
         destination: PathBuf,
         sha256: String,
     },
     Failed {
+        #[serde(serialize_with = "crate::web_path::one")]
         input: PathBuf,
         diagnostics: Vec<EmetDiagnostic>,
         raw_output: String,

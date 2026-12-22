@@ -5,6 +5,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { addPluginDecl, copyFonts, figureInsert, fontsWanted, freeName, imagePreviewMime, installItem, libraryFiles, libSubdir, stateOf, type Fs } from "./library.ts";
 
+/** A path as Rust gives it to the screen (docs/adr/0334): with / on Windows too. */
+const web = (p: string) => p.replaceAll(path.sep, "/");
+
 /** The app's file operations over node:fs, for tests in a temporary directory. */
 const nodeFs: Fs = {
   exists: async (p) => fs.existsSync(p),
@@ -15,10 +18,10 @@ const nodeFs: Fs = {
   readText: async (p) => fs.readFileSync(p, "utf8"),
   writeText: async (p, t) => (fs.mkdirSync(path.dirname(p), { recursive: true }), fs.writeFileSync(p, t)),
   copyFile: async (a, b) => (fs.mkdirSync(path.dirname(b), { recursive: true }), fs.copyFileSync(a, b)),
-  listDir: async (p) => (fs.existsSync(p) ? fs.readdirSync(p).map((n) => path.join(p, n)).sort() : []),
+  listDir: async (p) => (fs.existsSync(p) ? fs.readdirSync(p).map((n) => web(path.join(p, n))).sort() : []),
 };
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "aleph-lib-"));
+const tmp = () => web(fs.mkdtempSync(path.join(os.tmpdir(), "aleph-lib-")));
 const put = (p: string, t: string) => (fs.mkdirSync(path.dirname(p), { recursive: true }), fs.writeFileSync(p, t));
 
 test("state: the same bytes, different bytes, absent", async () => {

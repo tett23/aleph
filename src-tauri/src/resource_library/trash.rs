@@ -18,6 +18,7 @@ static MOVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[derive(Debug, Serialize)]
 pub struct Plan {
     pub name: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub relative: PathBuf,
     pub files: usize,
     pub revision: String,
@@ -26,7 +27,9 @@ pub struct Plan {
 /// Where a trashed asset came from: the shared library and its path there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Origin {
+    #[serde(serialize_with = "crate::web_path::one")]
     pub library: PathBuf,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub relative: PathBuf,
     pub name: String,
 }
@@ -36,8 +39,10 @@ pub struct Origin {
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub id: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub original: PathBuf,
     pub deleted_at: u64,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub workspace: PathBuf,
     pub kind: String,
     pub chapters: Option<serde_json::Value>,

@@ -199,9 +199,12 @@ impl Project {
                 match relative::entry_kind(&directory, name) {
                     Ok(libc::S_IFDIR) => directories.push(child),
                     Ok(libc::S_IFREG) => {
-                        if let Some(name) = child.to_str() {
+                        if let Some(name) = child
+                            .to_str()
+                            .and_then(|_| crate::web_path::web_path(&child))
+                        {
                             bytes += name.len() + 1;
-                            files.push(name.to_owned());
+                            files.push(name);
                         }
                     }
                     _ => {}

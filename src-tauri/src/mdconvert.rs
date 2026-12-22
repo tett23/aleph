@@ -106,8 +106,11 @@ pub struct ImportDiagnostic {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversionPreview {
+    #[serde(serialize_with = "crate::web_path::one")]
     pub source: PathBuf,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub destination: PathBuf,
+    #[serde(serialize_with = "crate::web_path::opt")]
     pub project: Option<PathBuf>,
     pub format: ImportFormat,
     pub overwrite: bool,
@@ -122,7 +125,9 @@ pub struct ConversionPreview {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversionOutcome {
+    #[serde(serialize_with = "crate::web_path::one")]
     pub destination: PathBuf,
+    #[serde(serialize_with = "crate::web_path::opt")]
     pub project: Option<PathBuf>,
     pub chapter_registered: bool,
 }

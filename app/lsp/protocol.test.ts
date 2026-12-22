@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyChanges, classOf, completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, uriOf, type TextEdit } from "./protocol.ts";
+import { pathOfFileUri } from "./file-rename.ts";
 
 test("a URI encodes each part of the path", () => {
   assert.equal(uriOf("/Users/a/灯台守 の冬/chapters/01.gm"), "file:///Users/a/%E7%81%AF%E5%8F%B0%E5%AE%88%20%E3%81%AE%E5%86%AC/chapters/01.gm");
@@ -91,4 +92,19 @@ test("completion starts at the word before the caret, after [ or a space unless 
   assert.equal(completionStart("text", true), 0);
   assert.equal(completionStart("[book.st", false), 1);
   assert.equal(completionStart("", true), 0);
+});
+
+test("ADR 0334 I6: a path is the same after its URI, on Windows and macOS", () => {
+  for (const p of ["C:/本/a b.gm", "C:/", "//srv/share/a", "//SRV/Share/本/a#b?.gm", "//localhost/c$/a.gm", "/w/a\\b", "/C:/a", "/w/50%/a.gm"])
+    assert.equal(pathOfFileUri(uriOf(p)), p, uriOf(p));
+  assert.equal(uriOf("C:/本/a.gm"), "file:///C:/%E6%9C%AC/a.gm");
+  assert.equal(uriOf("//srv/share/a"), "file://srv/share/a");
+  // a server may write the drive in lower case
+  assert.equal(pathOfFileUri("file:///c:/w/a.gm"), "C:/w/a.gm");
+});
+
+// ADR 0334
+test("a URI whose Windows path hides a \\ or has no share is refused", () => {
+  for (const bad of ["file:///C:/w/..%5C..%5Cx", "file://srv/share/..%5Cx", "file://srv/", "file:///C:/a?b", "https://srv/share/a"])
+    assert.throws(() => pathOfFileUri(bad), /Invalid file URI/, bad);
 });

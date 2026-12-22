@@ -1,6 +1,7 @@
 //! Searching the text files of folders (docs/adr/0015): .gitignore is followed,
 //! only the kinds Aleph opens as text are read, and the hits stop at a limit.
 
+use crate::web_path::web_path;
 use ignore::WalkBuilder;
 use regex::RegexBuilder;
 use serde::Serialize;
@@ -81,6 +82,9 @@ pub fn search(roots: &[&Path], q: &Query) -> Result<Found, String> {
     let mut hits = Vec::new();
     for root in roots {
         for path in files_of(root, q.kinds) {
+            let Some(shown) = web_path(&path) else {
+                continue;
+            };
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
@@ -95,7 +99,7 @@ pub fn search(roots: &[&Path], q: &Query) -> Result<Found, String> {
                     let (from, to) = (char_index(line, m.start()), char_index(line, m.end()));
                     let (text, start, end) = excerpt(line, from, to);
                     hits.push(Hit {
-                        path: path.to_string_lossy().into(),
+                        path: shown.clone(),
                         line: n + 1,
                         column: from,
                         text,

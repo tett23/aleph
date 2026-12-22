@@ -2,6 +2,7 @@
 // diagnostics array they write to standard error, its order, and the status
 // bar's colour.
 import { overflowOf, type Overflow } from "../frame-overflow.ts";
+import { fromTool } from "../path.ts";
 
 export type Severity = "error" | "warning" | "notice" | "info";
 export type Diagnostic = {
@@ -26,30 +27,30 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 
 /** A span with a string file and non-negative integer line and column, or nothing (docs/adr/0208). */
-const spanOf = (v: unknown): Span | undefined => {
+const spanOf = (v: unknown, root: string): Span | undefined => {
   if (!isObject(v) || typeof v.file !== "string" || !count(v.line) || !count(v.column)) return undefined;
   return {
-    file: v.file, line: v.line, column: v.column,
+    file: fromTool(root, v.file), line: v.line, column: v.column,
     ...(count(v.start) ? { start: v.start } : {}),
     ...(count(v.end) ? { end: v.end } : {}),
   };
 };
 
 /** A source file with incomplete coordinates, separate from a fully specified span. */
-const fileLocationOf = (v: unknown): Diagnostic["fileLocation"] => {
+const fileLocationOf = (v: unknown, root: string): Diagnostic["fileLocation"] => {
   if (!isObject(v) || typeof v.file !== "string" || !v.file
     || (v.line != null && !count(v.line)) || (v.column != null && !count(v.column))) return undefined;
-  return { file: v.file, ...(count(v.line) ? { line: v.line } : {}) };
+  return { file: fromTool(root, v.file), ...(count(v.line) ? { line: v.line } : {}) };
 };
 
 /** A diagnostic in the shape of its type, from whatever golem wrote; null when it is not an object (docs/adr/0208). */
-const diagnosticOf = (v: unknown): Diagnostic | null => {
+const diagnosticOf = (v: unknown, root: string): Diagnostic | null => {
   if (!isObject(v)) return null;
-  const span = spanOf(v.span);
-  const fileLocation = span ? undefined : fileLocationOf(v.span);
+  const span = spanOf(v.span, root);
+  const fileLocation = span ? undefined : fileLocationOf(v.span, root);
   const related = Array.isArray(v.related)
     ? v.related.filter(isObject).map((r) => {
-        const s = spanOf(r.span);
+        const s = spanOf(r.span, root);
         return { ...(typeof r.message === "string" ? { message: r.message } : {}), ...(s ? { span: s } : {}) };
       })
     : undefined;
@@ -69,11 +70,12 @@ const diagnosticOf = (v: unknown): Diagnostic | null => {
   };
 };
 
-export const parseDiagnostics = (stderr: string): Result => {
+/** The diagnostics golem wrote; their files are read as paths of `root`, the folder it ran in (docs/adr/0334). */
+export const parseDiagnostics = (stderr: string, root = ""): Result => {
   const t = stderr.trim();
   try {
     const v = JSON.parse(t);
-    if (Array.isArray(v)) return { items: v.map(diagnosticOf).filter((d): d is Diagnostic => d !== null), raw: null };
+    if (Array.isArray(v)) return { items: v.map((d) => diagnosticOf(d, root)).filter((d): d is Diagnostic => d !== null), raw: null };
   } catch {
     /* not JSON: shown as it is */
   }

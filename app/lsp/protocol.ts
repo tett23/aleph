@@ -2,6 +2,7 @@
 // semantic tokens (docs/adr/0009). Positions are in UTF-16 units, as CodeMirror's are.
 
 import { textOf } from "../ed/text.ts";
+import { isWindows } from "../path.ts";
 
 export type Position = { line: number; character: number };
 export type Range = { start: Position; end: Position };
@@ -12,8 +13,17 @@ export type SemanticToken = { line: number; start: number; length: number; type:
 export type TokenClass = "cmd" | "expr" | "comment" | "escape" | "mark" | "heading";
 export type TokenRange = { from: number; to: number; cls: TokenClass };
 
-/** The file URI of a path, each part percent-encoded (golem lsp finds Japanese paths only so). */
-export const uriOf = (path: string) => "file://" + path.split("/").map(encodeURIComponent).join("/");
+/**
+ * The file URI of a path, each part percent-encoded (golem lsp finds Japanese paths only so). A drive keeps its
+ * colon, `file:///C:/a`, and a server is the host, `file://server/share/a` (docs/adr/0334); a server named
+ * localhost stays in the path, since that host means this machine.
+ */
+export const uriOf = (path: string) => {
+  const parts = path.split("/").map(encodeURIComponent).join("/");
+  if (!isWindows(path)) return `file://${parts}`;
+  if (path.startsWith("//")) return /^\/\/localhost\//i.test(path) ? `file://${parts}` : `file:${parts}`;
+  return `file:///${path.slice(0, 2)}${parts.slice(parts.indexOf("/"))}`;
+};
 
 /** The offset of a position in `text`; a line or character past the end is clamped. */
 export const offsetOf = (text: string, p: Position): number => {
