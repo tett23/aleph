@@ -1,16 +1,13 @@
 //! Publish a verified output batch with one directory rename.
 use super::{local_path, Result};
-use crate::{messages, platform::EntryKind, project_init::relative};
+use crate::platform::{self, DirLock, EntryKind};
+use crate::{messages, project_init::relative};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self as std_io, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-
-pub(super) struct Lock(File);
 
 /// The project folder that could not be locked: Aleph's text, then the OS's (docs/adr/0189).
 fn unlocked(cause: impl std::fmt::Display) -> String {
@@ -47,25 +44,10 @@ fn unplanned(path: &Path) -> String {
     )
 }
 
-pub(super) fn lock(root: &File) -> Result<Lock> {
-    let root = root.try_clone().map_err(unlocked)?;
-    loop {
-        // SAFETY: root owns the descriptor.
-        if unsafe { libc::flock(root.as_raw_fd(), libc::LOCK_EX) } == 0 {
-            return Ok(Lock(root));
-        }
-        let error = std_io::Error::last_os_error();
-        if error.kind() != std_io::ErrorKind::Interrupted {
-            return Err(unlocked(error));
-        }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        // SAFETY: the guard owns a descriptor of the locked directory.
-        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
-    }
+pub(super) fn lock(root: &File) -> Result<DirLock> {
+    // Unix locks the folder itself. Windows refuses before it reads the second folder; the second
+    // stage of ADR 0336 gives the cache of the app here.
+    platform::lock_dir(root, &std::env::temp_dir()).map_err(unlocked)
 }
 
 fn names(dir: &File) -> std_io::Result<Vec<OsString>> {
@@ -302,13 +284,13 @@ pub(super) fn outputs(
         ));
     }
     let output = Path::new(build);
-    let permissions = match &previous {
-        Some(previous) => previous.metadata().map_err(unread)?.permissions(),
-        None => std::fs::Permissions::from_mode(0o755),
-    };
-    combined
-        .set_permissions(permissions)
-        .map_err(|error| unplaced(output, error))?;
+    match &previous {
+        Some(previous) => {
+            combined.set_permissions(previous.metadata().map_err(unread)?.permissions())
+        }
+        None => platform::share_dir(&combined),
+    }
+    .map_err(|error| unplaced(output, error))?;
     recheck()?;
     if previous.is_some() {
         relative::exchange(root, scratch_name, build)

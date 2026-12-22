@@ -3,10 +3,10 @@
 //! The error texts say what to do next (docs/adr/0189).
 
 use crate::messages::{internal, with_cause};
+use crate::platform;
 use megillah::{Book, ContentsEntry, Limits, Node, Reader, RenderSettings, Target};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -27,14 +27,7 @@ pub fn load(path: &Path, authorize: impl Fn(&Path) -> Result<()>) -> Result<Book
     authorize(path)?;
     let resolved = path.canonicalize().map_err(|e| file_error(path, e))?;
     authorize(&resolved)?;
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let file = options.open(resolved).map_err(|e| file_error(path, e))?;
+    let file = platform::open_nofollow(&resolved).map_err(|e| file_error(path, e))?;
     let metadata = file.metadata().map_err(|e| file_error(path, e))?;
     if !metadata.is_file() {
         return Err(format!(
@@ -336,5 +329,13 @@ impl Readers {
 }
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "helpers of the tests that are windows-pending"
+    )
+)]
 #[path = "epub_tests.rs"]
 mod tests;

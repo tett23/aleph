@@ -385,8 +385,18 @@ pub(crate) fn run_batch(
 }
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "helpers of the tests that are windows-pending"
+    )
+)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::platform::testkit;
     use std::io::Write;
     use zip::write::SimpleFileOptions;
 
@@ -418,8 +428,17 @@ mod tests {
             zip.canonicalize().unwrap()
         );
         assert!(authorize(&font, std::slice::from_ref(&font)).is_ok());
+    }
+
+    // windows-pending: ADR 0336 links in tests wait for the second stage
+    #[cfg(unix)]
+    #[test]
+    fn adr0168_i1_refuses_a_link_to_a_font() {
+        let tmp = tempfile::tempdir().unwrap();
+        let font = tmp.path().join("Example.OTC");
+        fs::write(&font, b"font").unwrap();
         let symlink = tmp.path().join("linked.otf");
-        std::os::unix::fs::symlink(&font, &symlink).unwrap();
+        testkit::symlink(&font, &symlink);
         assert!(authorize(&symlink, std::slice::from_ref(&symlink)).is_err());
     }
 

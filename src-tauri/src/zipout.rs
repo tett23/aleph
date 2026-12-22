@@ -460,9 +460,19 @@ pub fn write(root: &Path, names: &HashMap<String, String>, dest: &Path) -> Resul
 }
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "helpers of the tests that are windows-pending"
+    )
+)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+    #[cfg(unix)]
+    use crate::platform::testkit;
 
     /// One entry as read back by `read_zip`.
     #[derive(Debug)]
@@ -692,33 +702,31 @@ mod tests {
         assert!(!dest.exists());
     }
 
+    // windows-pending: ADR 0336 links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0077_i2_a_symlink_is_neither_followed_nor_listed() {
-        use std::os::unix::fs::symlink;
         let d = testdir::fresh("zip-symlink");
         put(&d.join("outside/secret.txt"), b"s");
         put(&d.join("a/in.txt"), b"i");
-        symlink(d.join("outside"), d.join("a/dir-link")).unwrap();
-        symlink(d.join("outside/secret.txt"), d.join("a/file-link")).unwrap();
+        testkit::symlink(d.join("outside"), d.join("a/dir-link"));
+        testkit::symlink(d.join("outside/secret.txt"), d.join("a/file-link"));
         let (_, read) = zip_of(&d.join("a"));
         assert_eq!(names(&read), vec!["a/", "a/in.txt"]);
     }
 
+    // windows-pending: ADR 0336 a file that cannot be read is made with permission bits
     #[cfg(unix)]
     #[test]
     fn adr0077_i5_an_unreadable_file_stops_the_write_and_keeps_the_old_destination() {
-        use std::os::unix::fs::PermissionsExt;
         let d = testdir::fresh("zip-unreadable");
         put(&d.join("a/1.txt"), b"readable first");
         put(&d.join("a/2.txt"), b"then not");
-        std::fs::set_permissions(d.join("a/2.txt"), std::fs::Permissions::from_mode(0o000))
-            .unwrap();
+        testkit::set_mode(d.join("a/2.txt"), 0o000);
         let dest = d.join("out.zip");
         std::fs::write(&dest, b"before").unwrap();
         let result = write(&d.join("a"), &same(&d.join("a")), &dest);
-        std::fs::set_permissions(d.join("a/2.txt"), std::fs::Permissions::from_mode(0o644))
-            .unwrap();
+        testkit::set_mode(d.join("a/2.txt"), 0o644);
         assert!(result.is_err());
         assert_eq!(std::fs::read(&dest).unwrap(), b"before");
         assert!(leftovers(&d).is_empty());

@@ -23,3 +23,9 @@ pub fn fake_tool(dir: &Path, name: &str, script: &str) -> PathBuf {
     set_mode(&path, 0o755);
     path
 }
+
+/// Whether a process is in the table, a zombie included.
+pub fn process_exists(pid: i32) -> bool {
+    // SAFETY: signal 0 only asks whether the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}

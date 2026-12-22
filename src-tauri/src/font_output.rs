@@ -1,6 +1,14 @@
 //! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
 mod publish;
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "helpers of the tests that are windows-pending"
+    )
+)]
 mod tests;
 
 use crate::resource_library::usable_shared_folder;

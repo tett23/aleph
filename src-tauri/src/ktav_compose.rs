@@ -1,14 +1,13 @@
 //! ktav composite fonts in the shared library (ADR 0155).
 use crate::ktav_library::{unmade_in_library, unopened_library};
 use crate::messages::{internal, internal_with_cause, with_cause};
-use crate::platform::EntryKind;
+use crate::platform::{self, EntryKind};
 use crate::project_init::relative;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ffi::OsStr;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, BufReader, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -401,12 +400,7 @@ fn compose_with(
     let unwritten = |error: io::Error| {
         with_cause(&format!("合成設定のファイル {} を書けませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度「共有ライブラリに作成」を押してください", recipe_path.display()), error)
     };
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&recipe_path)
-        .map_err(unwritten)?;
+    let mut file = platform::create_private_file(&recipe_path).map_err(unwritten)?;
     let _recipe_cleanup = Temporary {
         path: recipe_path.clone(),
         directory: false,
@@ -675,9 +669,19 @@ fn irregular_composition(path: &Path) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "helpers of the tests that are windows-pending"
+    )
+)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+    #[cfg(unix)]
+    use crate::platform::testkit;
 
     fn recipe() -> Recipe {
         serde_json::from_value(serde_json::json!({
@@ -702,6 +706,8 @@ mod tests {
         assert_eq!(parsed["kanji"]["font"].as_str(), Some("catalog:edition-a"));
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0155_i1_i2_adr0158_i1_publishes_into_composites_and_refuses_a_collision() {
         let shared = testdir::fresh("ktav-compose-output");
@@ -741,6 +747,8 @@ mod tests {
         assert!(fs::read(target.parent().unwrap().join("composition.json")).is_ok());
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0155_i2_i3_rejects_escape_links_and_refused_output_without_publishing() {
         let shared = testdir::fresh("ktav-compose-invalid");
@@ -763,11 +771,10 @@ mod tests {
         assert!(failure.contains("license refused"));
         assert!(!shared.join("fonts/composites/Refused Composite").exists());
         assert!(fs::read_dir(shared.join(".ktav")).unwrap().next().is_none());
-        #[cfg(unix)]
         {
             let outside = testdir::fresh("ktav-compose-outside");
             fs::remove_dir(shared.join("fonts/composites")).unwrap();
-            std::os::unix::fs::symlink(&outside, shared.join("fonts/composites")).unwrap();
+            testkit::symlink(&outside, shared.join("fonts/composites"));
             assert!(compose_with(
                 &shared,
                 &recipe,
@@ -778,6 +785,8 @@ mod tests {
             assert!(fs::read_dir(&outside).unwrap().next().is_none());
         }
     }
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0158_i2_reads_only_the_recipe_for_the_selected_font() {
         let shared = testdir::fresh("ktav-read-recipe");
@@ -819,6 +828,8 @@ mod tests {
         }
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0158_i2_does_not_open_symlinked_folders_or_recipe_files() {
         let shared = testdir::fresh("ktav-recipe-link");
@@ -834,8 +845,8 @@ mod tests {
             serde_json::to_vec(&serde_json::json!({ "recipe": recipe() })).unwrap(),
         )
         .unwrap();
-        std::os::unix::fs::symlink(&composition, family.join("composition.json")).unwrap();
-        std::os::unix::fs::symlink(&outside, shared.join("fonts/composites/Linked")).unwrap();
+        testkit::symlink(&composition, family.join("composition.json"));
+        testkit::symlink(&outside, shared.join("fonts/composites/Linked"));
         assert!(inspect_recipe(&shared, &font).is_err());
         assert!(inspect_recipe(&shared, &shared.join("fonts/composites/Linked/font.ttf")).is_err());
         assert!(inspect_recipe(&shared, &outside.join("font.ttf")).is_err());
@@ -854,6 +865,8 @@ mod tests {
         assert!(error.ends_with("ファミリー名を入力してください"), "{error}");
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0189_i1_a_composite_of_the_same_name_says_to_change_the_family_name() {
         let shared = testdir::fresh("adr0189-compose-collision");
@@ -866,6 +879,8 @@ mod tests {
         assert!(error.contains("「共有ライブラリに作成」"), "{error}");
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0189_i1_ktav_output_outside_the_stage_says_to_update_ktav() {
         let shared = testdir::fresh("adr0189-compose-outside");
@@ -878,6 +893,8 @@ mod tests {
         assert!(error.ends_with("ktav を新しい版にしてください"), "{error}");
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0189_i2_an_unreadable_saved_recipe_puts_the_parse_error_after_alephs() {
         let shared = testdir::fresh("adr0189-compose-recipe");
@@ -932,6 +949,8 @@ mod tests {
         assert!(validate_adjustment(&adj, false, false).is_err());
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0295_i2_i3_virtual_compose_validates_config_and_allows_empty_notices() {
         let shared = testdir::fresh("adr0295-virtual-compose");
@@ -972,6 +991,8 @@ mod tests {
         assert!(!outcome.path.with_file_name("font.otf").exists());
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0295_i3_virtual_compose_rejects_outside_virtual_config() {
         let shared = testdir::fresh("adr0295-virtual-outside");
@@ -1013,6 +1034,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0295_i4_inspect_recipe_reads_virtual_composite_toml() {
         let shared = testdir::fresh("adr0295-inspect-virtual");
