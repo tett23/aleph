@@ -182,7 +182,7 @@ fn merge(
             Place::Output
         } else if !dirs.iter().any(|dir| dir.starts_with(&path)) {
             Place::Outside
-        } else if relative::entry_kind(from, &entry).map_err(unread)? != libc::S_IFDIR {
+        } else if relative::entry_kind(from, &entry).map_err(unread)? != EntryKind::Directory {
             Place::Blocking
         } else {
             let source = relative::open_dir(from, &entry).map_err(unread)?;
