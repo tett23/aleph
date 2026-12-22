@@ -3338,6 +3338,36 @@ fn golem_assistant_file(file: &str) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn adr0329_i1_only_a_usable_folder_is_the_shared_library_of_the_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("library");
+        let file = tmp.path().join("file");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&file, "not a directory").unwrap();
+        let chosen = |config: serde_json::Value| {
+            let reach = crate::guard::Reach::new(
+                &config,
+                &tmp.path().join("config"),
+                &tmp.path().join("cache"),
+                &[],
+            );
+            super::shared_for_output(&config, &reach)
+                .map(|shared| shared.map(std::path::Path::to_owned))
+        };
+        assert_eq!(chosen(serde_json::json!({})), Ok(None));
+        let missing = tmp.path().join("missing");
+        assert_eq!(
+            chosen(serde_json::json!({ "libraryDir": missing })),
+            Ok(None)
+        );
+        assert_eq!(chosen(serde_json::json!({ "libraryDir": file })), Ok(None));
+        assert_eq!(
+            chosen(serde_json::json!({ "libraryDir": folder })),
+            Ok(Some(folder.clone()))
+        );
+    }
+
+    #[test]
     fn adr0122_i3_project_reads_require_a_direct_local_qwen_request() {
         use crate::connectors::Connector;
 
@@ -3668,9 +3698,18 @@ fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<p
     let program = tool_path(&app, &name)?;
     if name == "golem" && args.first().is_some_and(|arg| arg == "build") {
         reach.check(project, WR)?;
-        return font_output::build(&program, project, &args, &mut |ktav_args| {
-            output_font_ktav(&app, project, ktav_args)
-        });
+        return font_output::build(
+            &program,
+            project,
+            &args,
+            &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
+            &mut |id| {
+                let config = kept_config(&app);
+                font_output::missing_shared_font(guard::shared_library(&config), id, |ktav_args| {
+                    output_font_ktav(&app, project, ktav_args)
+                })
+            },
+        );
     }
     process::run(&program, project, &args)
 }
@@ -3679,11 +3718,20 @@ fn output_font_ktav(app: &AppHandle, project: &Path, args: &[String]) -> R<serde
     let ktav = resolve_tool_path(app, "ktav")?;
     let config = kept_config(app);
     let catalog = ktav_library::resolve_catalog(&config)?;
-    let shared = guard::shared_library(&config);
-    if let Some(shared) = shared {
-        reach(app)?.check(shared, WR)?;
-    }
+    let shared = shared_for_output(&config, &reach(app)?)?;
     ktav_library::run_for_output(shared, &ktav, &catalog, project, args)
+}
+
+/// The shared library that takes part in checking the output's fonts (docs/adr/0329).
+fn shared_for_output<'a>(
+    config: &'a serde_json::Value,
+    reach: &guard::Reach,
+) -> R<Option<&'a Path>> {
+    let shared = resource_library::usable_shared_folder(guard::shared_library(config));
+    if let Some(shared) = shared {
+        reach.check(shared, WR)?;
+    }
+    Ok(shared)
 }
 
 #[tauri::command]

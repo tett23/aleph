@@ -325,8 +325,13 @@ fn add_declaration(
     });
 }
 
+/// The shared library's folder, if it is one that can be used (docs/adr/0152, docs/adr/0329).
+pub(super) fn usable_shared_folder(shared: Option<&Path>) -> Option<&Path> {
+    shared.filter(|path| path.is_dir())
+}
+
 pub(super) fn offer_shared_folder(opened: &AtomicBool, shared: Option<&Path>) -> bool {
-    !opened.swap(true, Ordering::Relaxed) && !shared.is_some_and(Path::is_dir)
+    !opened.swap(true, Ordering::Relaxed) && usable_shared_folder(shared).is_none()
 }
 
 pub fn inventory(roots: &Roots) -> Inventory {

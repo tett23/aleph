@@ -129,7 +129,7 @@ printf '%s\n' '{done}'
         if let Some(target) = target {
             args.extend(["--target".into(), target.into()]);
         }
-        build(&self.golem, &self.root, &args, &mut license)
+        build(&self.golem, &self.root, &args, &mut license, &mut |_| None)
     }
 }
 
@@ -454,9 +454,13 @@ fn adr0178_i1_a_text_target_cannot_bypass_a_mixed_build() {
     plan["targets"] = json!(["text", "pdf"]);
     f.set_golem(&plan, "build/pdf/book.pdf", "");
     let args = ["build", "--target=text", "--target", "pdf"].map(str::to_owned);
-    let error = build(&f.golem, &f.root, &args, &mut |_| {
-        Err("ktav が使えません".into())
-    })
+    let error = build(
+        &f.golem,
+        &f.root,
+        &args,
+        &mut |_| Err("ktav が使えません".into()),
+        &mut |_| None,
+    )
     .unwrap_err();
     assert!(error.contains("pdf") && error.contains(FONT) && error.contains("ktav"));
     assert!(!f.approved());
@@ -1011,7 +1015,7 @@ fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
         "--profile".to_owned(),
         "dev".to_owned(),
     ];
-    build(&f.golem, &f.root, &args, &mut |_| {
+    let mut license = |_: &[String]| {
         Ok(f.report(
             "pdf",
             "embedded",
@@ -1019,8 +1023,8 @@ fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
             json!({ "status": "enabled", "license_kind": "OFL-1.1" }),
             vec![],
         ))
-    })
-    .unwrap();
+    };
+    build(&f.golem, &f.root, &args, &mut license, &mut |_| None).unwrap();
     assert!(f.approved());
     assert!(f.root.join(galley_out).exists());
 
@@ -1218,4 +1222,161 @@ fn adr0320_i3_a_manual_permission_is_checked_as_a_manual_permission() {
         .unwrap_err();
     assert!(err.contains("個別許可"), "{err}");
     assert!(!f.approved());
+}
+
+const SHARED_FONT: &str = "import-7777:0";
+
+/// The configurations of a shared library that cannot be used, with their folders.
+fn adr0329_unusable(dir: &Path) -> [(&'static str, serde_json::Value); 3] {
+    let file = dir.join("library-file");
+    fs::write(&file, "not a directory").unwrap();
+    [
+        ("unset", json!({})),
+        (
+            "missing",
+            json!({ "libraryDir": dir.join("no-such-library") }),
+        ),
+        ("file", json!({ "libraryDir": file })),
+    ]
+}
+
+/// The ktav call of `output_font_ktav` for `config`, with a fake ktav.
+fn adr0329_ktav(
+    f: &Fixture,
+    config: &serde_json::Value,
+    args: &[String],
+) -> Result<serde_json::Value, String> {
+    let dir = f.dir.path();
+    let reach =
+        crate::guard::Reach::new(config, &dir.join("config"), &dir.join("project/cache"), &[]);
+    let shared = crate::shared_for_output(config, &reach)?;
+    let catalog = crate::ktav_library::KtavCatalog::Custom {
+        path: dir.join("catalog"),
+    };
+    crate::ktav_library::run_for_output(shared, &dir.join("ktav"), &catalog, &f.root, args)
+}
+
+/// A ktav that answers `license check` with `report` and knows no font of a shared library.
+fn adr0329_set_ktav(f: &Fixture, report: &serde_json::Value) {
+    let ktav = f.dir.path().join("ktav");
+    fs::write(
+        &ktav,
+        format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> '{log}'
+case "$*" in
+    *' show '*)
+        printf '%s' '{{"code":"unknown_font","message":"Unknown imported font: {SHARED_FONT}"}}' >&2
+        exit 1 ;;
+esac
+printf '%s\n' '{report}'
+"#,
+            log = f.dir.path().join("ktav.log").display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&ktav, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn adr0329_i1_an_unusable_shared_library_builds_like_an_unset_one() {
+    let outcomes = [0, 1, 2].map(|case| {
+        let (f, digest) = adr0320_fixture("");
+        let evidence = json!([{ "path": EVIDENCE, "sha256": digest, "role": "license" }]);
+        adr0329_set_ktav(&f, &adr0320_report(&f, "project:a", evidence, None));
+        let (name, config) = &adr0329_unusable(f.dir.path())[case];
+        let built = f
+            .build(Some("pdf"), |args| adr0329_ktav(&f, config, args))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let calls = fs::read_to_string(f.dir.path().join("ktav.log")).unwrap();
+        (
+            built.code,
+            built.stdout,
+            fs::read_to_string(f.root.join("build/pdf/book.pdf")).unwrap(),
+            calls.replace(f.dir.path().to_str().unwrap(), ""),
+        )
+    });
+    assert_eq!(outcomes[0].0, 0);
+    assert_eq!(outcomes[0].2, "new output");
+    assert!(!outcomes[0].3.contains("--state-dir"), "{}", outcomes[0].3);
+    assert_eq!(outcomes[1], outcomes[0], "missing");
+    assert_eq!(outcomes[2], outcomes[0], "file");
+}
+
+#[test]
+fn adr0329_i2_an_approved_shared_font_points_to_the_library_and_not_to_workspaces() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    fs::write(
+        f.root.join(".aleph/font-approvals.json"),
+        json!([{ "path": FONT, "face": 0, "sha256": f.digest, "id": SHARED_FONT }]).to_string(),
+    )
+    .unwrap();
+    adr0329_set_ktav(
+        &f,
+        &f.report(
+            "pdf",
+            "embedded",
+            "unknown",
+            json!({ "status": "disabled", "reason": "license_unknown" }),
+            vec![],
+        ),
+    );
+    let args = ["build", "--format", "json", "--target", "pdf"].map(str::to_owned);
+    let [unset, missing, file] = adr0329_unusable(f.dir.path());
+    let error_of = |config: &serde_json::Value| {
+        build(
+            &f.golem,
+            &f.root,
+            &args,
+            &mut |args| adr0329_ktav(&f, config, args),
+            &mut |id| {
+                super::missing_shared_font(crate::guard::shared_library(config), id, |args| {
+                    adr0329_ktav(&f, config, args)
+                })
+            },
+        )
+        .unwrap_err()
+    };
+    for (name, config) in [missing, file] {
+        let error = error_of(&config);
+        assert!(!error.contains("ワークスペース"), "{name}: {error}");
+        assert!(
+            error.contains("ライブラリの「管理」でフォルダを選びなおしてください"),
+            "{name}: {error}"
+        );
+        assert!(
+            error.contains(FONT) && error.contains(config["libraryDir"].as_str().unwrap()),
+            "{name}: {error}"
+        );
+    }
+    assert!(!error_of(&unset.1).contains("管理"));
+    assert!(!f.approved());
+    assert!(!f.root.join("build").exists());
+}
+
+// ADR 0329
+#[test]
+fn only_a_font_of_an_unusable_shared_library_is_reported_as_missing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let gone = tmp.path().join("gone");
+    let unknown = |id: &str| Err(format!("ktav（Unknown imported font: {id}）"));
+    let ask = |shared: Option<&Path>, id: &str| {
+        super::missing_shared_font(shared, id, |args| {
+            assert_eq!(args, ["show", "--", id]);
+            unknown(id)
+        })
+    };
+    assert!(ask(Some(&gone), SHARED_FONT).is_some());
+    assert!(ask(Some(tmp.path()), SHARED_FONT).is_none());
+    assert!(ask(None, SHARED_FONT).is_none());
+    assert!(ask(Some(&gone), "catalog:body").is_none());
+    let found = super::missing_shared_font(Some(&gone), SHARED_FONT, |_| Ok(json!({})));
+    assert!(found.is_none());
+    let broken = super::missing_shared_font(Some(&gone), SHARED_FONT, |_| Err("broken".into()));
+    assert!(broken.is_none());
 }
