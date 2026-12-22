@@ -152,13 +152,13 @@ test("ADR 0326 I2: a failed trial shows each failed stage, the next step and the
   assert.match(onlyBuild, /組版に失敗しました。[^（]*「再検査」を押してください。（style\.toml:1:1: error\[G08007\]: &lt;本文&gt; のフォントがありません）/);
   assert.doesNotMatch(onlyBuild, /panini 校正に失敗しました/);
 
-  const onlyPanini = trialHtml([panini], { status: "passed" });
+  const onlyPanini = trialHtml([panini], { status: "passed", pdf_x_checked: true });
   assert.match(onlyPanini, /panini 校正に失敗しました。[^（]*（panini が見つかりません。）/);
   assert.doesNotMatch(onlyPanini, /組版に失敗しました/);
 
   const both = trialHtml([build, panini], unrun);
   assert.ok(both.indexOf("組版に失敗しました") < both.indexOf("panini 校正に失敗しました"));
-  assert.doesNotMatch(trialHtml([], { status: "passed" }), /失敗しました/);
+  assert.doesNotMatch(trialHtml([], { status: "passed", pdf_x_checked: true }), /失敗しました/);
 });
 
 test("ADR 0326 I3: the preflight of a trial that was not typeset is shown as not run", () => {
@@ -167,9 +167,31 @@ test("ADR 0326 I3: the preflight of a trial that was not typeset is shown as not
   assert.doesNotMatch(html, /合格/);
 });
 
+const PDF_X_GUIDANCE = "印刷所に PDF/X-4（印刷用の PDF の規格）で入稿する本では、preflight.toml の先頭の説明に従って設定を直してください。";
+
+test("ADR 0335 I1: a passed preflight that left PDF/X-4 out says so and what to do", () => {
+  const html = trialHtml([], { status: "passed", pdf_x_checked: false });
+  assert.ok(html.includes(`<p>入稿条件 (preflight): 合格（PDF/X-4 は未検査）</p><p>${PDF_X_GUIDANCE}</p>`), html);
+  assert.doesNotMatch(html, /pub-warning/);
+});
+
+test("ADR 0335 I2: a preflight that checked PDF/X-4, failed or did not run says nothing of PDF/X-4", () => {
+  const cases: [Preflight, string][] = [
+    [{ status: "passed", pdf_x_checked: true }, "合格"],
+    [{ status: "failed", message: "error[G09013]" }, "不合格"],
+    [{ status: "unrun", message: null }, "未実行"],
+    [{ status: "unrun", message: "golem を動かせませんでした" }, "未実行"],
+  ];
+  for (const [preflight, label] of cases) {
+    const html = trialHtml([], preflight);
+    assert.ok(html.includes(`<p>入稿条件 (preflight): ${label}</p>`), html);
+    assert.doesNotMatch(html, /未検査|PDF\/X-4/);
+  }
+});
+
 // ADR 0326: the preflight shows what golem answered, with its text
 test("the preflight of a trial shows the result and the text of golem", () => {
-  assert.match(trialHtml([], { status: "passed" }), /入稿条件 \(preflight\): 合格/);
+  assert.match(trialHtml([], { status: "passed", pdf_x_checked: true }), /入稿条件 \(preflight\): 合格/);
   assert.match(
     trialHtml([], { status: "failed", message: "error[G09014]" }),
     /入稿条件 \(preflight\): 不合格[\s\S]*入稿条件を満たしていません。[^（]*（error\[G09014\]）/,

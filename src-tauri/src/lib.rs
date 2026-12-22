@@ -584,8 +584,9 @@ impl publication_library::TrialRunner for AppTrialRunner {
 
     fn run_preflight(&self, project_dir: &Path) -> Result<publication_library::Preflight, String> {
         let golem = resolve_tool_path(&self.app, "golem")?;
+        let pdf_x_checked = publication_library::pdf_x_checked(project_dir);
         let out = process::run(&golem, project_dir, &["preflight".into()])?;
-        Ok(publication_library::preflight_outcome(&out))
+        Ok(publication_library::preflight_outcome(&out, pdf_x_checked))
     }
 }
 

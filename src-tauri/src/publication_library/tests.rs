@@ -3,6 +3,11 @@ use crate::fsops::testdir;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// A preflight that passed with PDF/X-4 checked.
+const PASSED: Preflight = Preflight::Passed {
+    pdf_x_checked: true,
+};
+
 struct MockTrialRunner {
     fixed_first_run: AtomicBool,
 }
@@ -35,7 +40,7 @@ impl TrialRunner for MockTrialRunner {
     }
 
     fn run_preflight(&self, _project_dir: &Path) -> Result<Preflight, String> {
-        Ok(Preflight::Passed)
+        Ok(PASSED)
     }
 }
 
@@ -80,7 +85,7 @@ fn adr0247_a2_first_run() {
         let result = run_one_click_trial(&bundle.id, &dest, &samples_dir(), &runner)
             .expect("trial succeeds");
         assert!(result.build_ok);
-        assert_eq!(result.preflight, Preflight::Passed);
+        assert_eq!(result.preflight, PASSED);
         assert!(dest.join("publication.lock.json").exists());
         assert!(dest.join("suite.lock.toml").exists());
     }
@@ -100,7 +105,7 @@ fn adr0247_a2_first_run() {
     runner.fixed_first_run.store(true, Ordering::SeqCst);
     let after = recheck_trial(&root.join("recheck-book"), &before, &runner).expect("recheck");
     assert_eq!(after.status, TrialStatus::PassedZero);
-    assert_eq!(after.preflight, Preflight::Passed);
+    assert_eq!(after.preflight, PASSED);
     assert!(after.diagnostics.iter().all(|d| d.resolved));
 
     // CI export: missing distribution image blocks export without breaking trial
@@ -692,6 +697,132 @@ fn adr0331_i2_bundled_golem_preflight_rejects_an_overfull_line() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+#[test]
+fn adr0335_i3_no_sample_book_as_written_has_pdf_x_checked() {
+    let root = testdir::fresh("adr0335_i3_samples");
+    let bundles = bundled_catalog();
+    assert_eq!(bundles.len(), 11);
+    for bundle in bundles {
+        let dir = root.join(&bundle.id);
+        open_sample_book(&bundle.id, &dir, &samples_dir()).expect("write sample book");
+        assert!(!pdf_x_checked(&dir), "{}", bundle.id);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A `preflight.toml` that Golem accepts, none for no file, and whether `pdf-x` runs with it.
+const PDF_X_CASES: [(Option<&str>, bool); 12] = [
+    (None, true),
+    (Some(""), true),
+    (Some("based-on = \"print\"\n"), true),
+    (Some("based-on = \"basic\"\n"), true),
+    (Some("based-on = \"none\"\n"), false),
+    (Some("[pdf-x]\nseverity = \"off\"\n"), false),
+    (Some("based-on = \"print\"\n[pdf-x]\n"), true),
+    (
+        Some("based-on = \"print\"\n[pdf-x]\nseverity = \"off\"\n"),
+        false,
+    ),
+    (
+        Some("based-on = \"basic\"\n[pdf-x]\nseverity = \"off\"\n"),
+        false,
+    ),
+    (
+        Some("based-on = \"print\"\n[pdf-x]\nseverity = \"warning\"\n"),
+        true,
+    ),
+    (
+        Some("based-on = \"none\"\n[pdf-x]\nseverity = \"error\"\n"),
+        true,
+    ),
+    (
+        Some("based-on = \"none\"\n[overfull-lines]\nseverity = \"error\"\n"),
+        false,
+    ),
+];
+
+/// Writes the `preflight.toml` of `dir`, or removes it for none.
+fn set_preflight(dir: &Path, text: Option<&str>) {
+    let path = dir.join("preflight.toml");
+    match text {
+        Some(text) => std::fs::write(path, text).unwrap(),
+        None if path.exists() => std::fs::remove_file(path).unwrap(),
+        None => {}
+    }
+}
+
+// The cases share one folder, so each one is read anew, as 「再検査」 does.
+#[test]
+fn adr0335_i3_pdf_x_checked_follows_severity_then_based_on() {
+    let dir = testdir::fresh("adr0335_i3_rules");
+    for (text, checked) in PDF_X_CASES {
+        set_preflight(&dir, text);
+        assert_eq!(pdf_x_checked(&dir), checked, "{text:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name the bundled Golem executable"]
+fn adr0335_i3_bundled_golem_reports_g09014_exactly_when_pdf_x_is_checked() {
+    let golem = PathBuf::from(std::env::var_os("ALEPH_TEST_GOLEM").unwrap());
+    let root = testdir::fresh("adr0335_i3_golem_preflight");
+    let id = "academic-book";
+    let dir = root.join(id);
+    open_sample_book(id, &dir, &samples_dir()).expect("write sample book");
+    let as_written = std::fs::read_to_string(dir.join("preflight.toml")).unwrap();
+    for (text, checked) in [(Some(as_written.as_str()), false)]
+        .into_iter()
+        .chain(PDF_X_CASES)
+    {
+        set_preflight(&dir, text);
+        let out = crate::process::run(&golem, &dir, &["preflight".into()]).expect("run golem");
+        let reported = out.stderr.contains("[G09014]");
+        println!("{text:?}: exit {}, G09014 {reported}", out.code);
+        assert!(matches!(out.code, 0 | 1), "{text:?}: {}", out.stderr);
+        assert!(!out.stderr.contains("G09001"), "{text:?}: {}", out.stderr);
+        assert_eq!(reported, checked, "{text:?}: {}", out.stderr);
+        assert_eq!(pdf_x_checked(&dir), checked, "{text:?}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+// ADR 0335: settings Aleph does not know or cannot read are not shown as checked
+#[test]
+fn unknown_or_unreadable_preflight_settings_leave_pdf_x_unchecked() {
+    let dir = testdir::fresh("adr0335_unreadable");
+    let path = dir.join("preflight.toml");
+    for bytes in [
+        b"based-on = \"screen\"\n".as_slice(),
+        b"based-on = 1\n",
+        b"based-on = \n",
+        b"# \xff\n",
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        assert!(!pdf_x_checked(&dir), "{}", String::from_utf8_lossy(bytes));
+    }
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(!pdf_x_checked(&dir), "a directory");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ADR 0335
+#[test]
+fn a_passed_preflight_carries_whether_pdf_x_was_checked() {
+    let out = crate::process::Out {
+        code: 0,
+        stdout: String::new(),
+        stderr: String::new(),
+    };
+    for checked in [true, false] {
+        assert_eq!(
+            serde_json::to_value(preflight_outcome(&out, checked)).unwrap(),
+            serde_json::json!({ "status": "passed", "pdf_x_checked": checked })
+        );
+    }
+}
+
 /// A runner whose stages answer what the test gives them.
 struct FixedRunner {
     build: Result<Vec<String>, String>,
@@ -745,7 +876,7 @@ fn adr0326_i2_a_failed_trial_names_each_failed_stage_with_its_text() {
         let runner = FixedRunner {
             build,
             panini,
-            preflight: Ok(Preflight::Passed),
+            preflight: Ok(PASSED),
         };
         let result = execute_trial(Path::new("trial"), None, &runner).unwrap();
         assert_eq!(result.failures, want);
@@ -758,7 +889,7 @@ fn adr0326_i3_a_trial_that_was_not_typeset_leaves_the_preflight_unrun() {
     let runner = FixedRunner {
         build: Err(G08007.into()),
         panini: Ok(vec![]),
-        preflight: Ok(Preflight::Passed),
+        preflight: Ok(PASSED),
     };
     let result = execute_trial(Path::new("trial"), None, &runner).unwrap();
     assert_eq!(result.preflight, Preflight::Unrun { message: None });
@@ -774,16 +905,16 @@ fn preflight_follows_the_exit_code_of_golem() {
         stdout: String::new(),
         stderr: stderr.into(),
     };
-    assert_eq!(preflight_outcome(&out(0, "")), Preflight::Passed);
+    assert_eq!(preflight_outcome(&out(0, ""), true), PASSED);
     assert_eq!(
-        preflight_outcome(&out(1, "error[G09014]\n")),
+        preflight_outcome(&out(1, "error[G09014]\n"), true),
         Preflight::Failed {
             message: "error[G09014]".into()
         }
     );
     for code in [2, -1] {
         assert_eq!(
-            preflight_outcome(&out(code, "")),
+            preflight_outcome(&out(code, ""), true),
             Preflight::Unrun {
                 message: Some(format!(
                     "golem preflight が終了コード {code} で終わりました"

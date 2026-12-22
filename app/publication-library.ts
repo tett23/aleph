@@ -77,10 +77,10 @@ export type TrialStage = "build" | "panini";
 /** A failed stage of a trial with the text of the tool that failed (docs/adr/0326). */
 export type TrialFailure = { stage: TrialStage; message: string };
 
-/** What `golem preflight` found, or why it gave no result (docs/adr/0326). */
+/** What `golem preflight` found, or why it gave no result (docs/adr/0326), and whether a pass covers PDF/X-4 (docs/adr/0335). */
 export type Preflight =
   | { status: "unrun"; message: string | null }
-  | { status: "passed" }
+  | { status: "passed"; pdf_x_checked: boolean }
   | { status: "failed"; message: string };
 
 export type TrialResult = {
@@ -246,7 +246,13 @@ const trialWarning = (happened: string, text: string): string =>
 const renderTrialFailures = (failures: readonly TrialFailure[]): string =>
   failures.map((f) => trialWarning(`${TRIAL_STAGE_LABELS[f.stage]}に失敗しました`, f.message)).join("");
 
+/** A pass that left PDF/X-4 out, and what to do for a book that needs it (docs/adr/0335). */
+const PDF_X_UNCHECKED =
+  `<p>入稿条件 (preflight): ${PREFLIGHT_LABELS.passed}（PDF/X-4 は未検査）</p>` +
+  "<p>印刷所に PDF/X-4（印刷用の PDF の規格）で入稿する本では、preflight.toml の先頭の説明に従って設定を直してください。</p>";
+
 const renderPreflight = (preflight: Preflight): string => {
+  if (preflight.status === "passed" && !preflight.pdf_x_checked) return PDF_X_UNCHECKED;
   const label = `<p>入稿条件 (preflight): ${PREFLIGHT_LABELS[preflight.status]}</p>`;
   if (preflight.status === "failed") return label + trialWarning("入稿条件を満たしていません", preflight.message);
   if (preflight.status === "unrun" && preflight.message) return label + trialWarning("入稿条件を検査できませんでした", preflight.message);

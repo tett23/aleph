@@ -105,6 +105,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み、手動受けいれ条件 A1 待ち） |
 | [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み、手動受けいれ条件 A1 待ち） |
 | [ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md) | Rust が画面へ渡す Windows のパスを `/` の形にそろえ、画面の側はドライブと共有のルートを扱う（実装済み、受けいれ条件 A1 は `src-tauri` の Windows への移植待ち） |
+| [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み、手動受けいれ条件 A1 待ち） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -1680,6 +1681,14 @@ ktav が `available` を偽で返した行は灰色にし、「フォントの�
 試しの組版か panini 校正が失敗したときは、失敗した段の名前、次にすること、道具が出した文を示す（[ADR 0326](adr/0326-give-sample-books-a-body-font-and-show-trial-errors.md)）。両方が失敗したときは、両方を示す。
 
 試しの入稿条件は、見本を組めたときに `golem preflight` を動かし、その終了コードで決める。0 は「合格」、1 は「不合格」とし、「不合格」には golem の文を添える。組めなかったときは `golem preflight` を動かさずに「未実行」とする。`golem preflight` を動かせないか、ほかの終了コードで終わったときも「未実行」とし、その理由を添える。`preflight.toml` が無い見本では、golem が組み込みの `print` の設定で検査する。
+
+「合格」で PDF/X-4 の検査（`pdf-x`）が働いていないときは、「合格（PDF/X-4 は未検査）」と示す（[ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md)）。その下に、PDF/X-4 で入稿する本では `preflight.toml` の先頭の説明に従って設定を直すという案内を、警告にはせずに出す。「不合格」と「未実行」では、どちらも出さない。
+
+`pdf-x` が働くかは、試しと「再検査」のたびに、作業先の `preflight.toml` を読んで次の順で決める。
+
+1. `[pdf-x]` に `severity` があれば、`off` のときは働かず、ほかの値のときは働くとする。
+2. `severity` が無ければ、`based-on` が無いか `print` か `basic` のときは働き、ほかの値のときは働かないとする。`preflight.toml` が無いときは働くとする。
+3. Aleph が `preflight.toml` を読めなければ、働かないとする。
 
 見本の `preflight.toml` は、用途が「論文」の 6 冊では golem の組み込みの設定 `basic` を、ほかの 5 冊では `print` を基にし、どちらでも行のはみ出し（`overfull-lines`）をエラーにする（[ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md)）。PDF/X-4 の検査（`pdf-x`）は、どの見本でも `off` にする。見本が印刷所の指定する ICC プロファイルを持たないためである。したがって、見本の「合格」は、PDF/X-4 の要件を満たすことを意味しない。PDF/X-4 で入稿する本で変える箇所は、`preflight.toml` の注釈に書く。すでに複製した作業先の `preflight.toml` は書き換えない。
 
