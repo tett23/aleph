@@ -3,6 +3,7 @@ mod publish;
 #[cfg(test)]
 mod tests;
 
+use crate::resource_library::usable_shared_folder;
 use crate::{messages, process::Out, project_init::relative, sha256};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -736,11 +737,37 @@ fn missing_plan(out: &Out) -> String {
     )
 }
 
+/// Why the approved font `id` cannot be checked, when it is a font of a shared
+/// library whose folder cannot be used (docs/adr/0329). ktav keeps only the fonts
+/// with these two prefixes in the shared library, and names an unknown one in its text.
+pub(crate) fn missing_shared_font(
+    shared: Option<&Path>,
+    id: &str,
+    ktav: impl FnOnce(&[String]) -> Result<serde_json::Value>,
+) -> Option<String> {
+    let shared = shared.filter(|path| usable_shared_folder(Some(path)).is_none())?;
+    let unknown = match id {
+        _ if id.starts_with("import-") => format!("Unknown imported font: {id}"),
+        _ if id.starts_with("local-") => format!("Unknown local font: {id}"),
+        _ => return None,
+    };
+    ktav(&["show".into(), "--".into(), id.to_owned()])
+        .err()
+        .filter(|error| error.contains(&unknown))
+        .map(|_| {
+            format!(
+                "承認済みの共有フォント「{id}」が見つかりません。共有ライブラリのフォルダ {} が使えません。ライブラリの「管理」でフォルダを選びなおしてください",
+                shared.display()
+            )
+        })
+}
+
 pub(crate) fn build(
     golem: &Path,
     project: &Path,
     args: &[String],
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
+    missing: &mut impl FnMut(&str) -> Option<String>,
 ) -> Result<Out> {
     let BuildArgs {
         requested,
@@ -786,8 +813,13 @@ pub(crate) fn build(
             }
             let id = chosen.map(|chosen| chosen.id.as_str());
             let request = font.license_args(project, id)?;
-            let approval =
-                font.check_license(id, license(&request).map_err(|reason| font.deny(&reason))?)?;
+            let approval = license(&request)
+                .map_err(|reason| font.deny(&reason))
+                .and_then(|report| font.check_license(id, report))
+                .map_err(|reason| {
+                    id.and_then(&mut *missing)
+                        .map_or(reason, |text| font.deny(&text))
+                })?;
             if !approval.evidence.is_empty() {
                 font.verify_evidence(&root, &approval.evidence)?;
                 evidence_checks.push((font, approval.evidence));
