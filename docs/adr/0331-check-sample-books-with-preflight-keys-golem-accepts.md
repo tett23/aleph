@@ -1,6 +1,6 @@
 # ADR 0331: 見本の本の入稿条件を、golem が受け付けるキーで書く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
