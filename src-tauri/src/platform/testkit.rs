@@ -12,6 +12,39 @@ pub fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) {
     std::os::unix::fs::symlink(target, link).unwrap();
 }
 
+/// Makes `link` a symbolic link to `target`, and fails the test when it cannot. Windows has one
+/// kind of link for a folder and one for a file; a target that is not there is taken for a file.
+/// Without the developer mode, Windows gives the right to make a link to an administrator alone.
+#[cfg(windows)]
+pub fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) {
+    let link = link.as_ref();
+    // a relative target with a / leads nowhere
+    let target = PathBuf::from(target.as_ref().to_str().unwrap().replace('/', "\\"));
+    let from_link = link.parent().unwrap().join(&target);
+    let made = if from_link.is_dir() {
+        std::os::windows::fs::symlink_dir(&target, link)
+    } else {
+        std::os::windows::fs::symlink_file(&target, link)
+    };
+    made.unwrap_or_else(|error| {
+        panic!(
+            "cannot make the link {} (is the developer mode on?): {error}",
+            link.display()
+        )
+    });
+}
+
+/// Removes a symbolic link and leaves its target.
+pub fn remove_link(link: &Path) {
+    assert!(link.is_symlink(), "{} is not a link", link.display());
+    // Windows removes a link to a folder as a folder
+    if cfg!(windows) && link.is_dir() {
+        std::fs::remove_dir(link).unwrap();
+    } else {
+        std::fs::remove_file(link).unwrap();
+    }
+}
+
 /// Makes a FIFO.
 #[cfg(unix)]
 pub fn make_fifo(path: &Path) {

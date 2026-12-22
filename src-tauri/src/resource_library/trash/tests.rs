@@ -152,8 +152,6 @@ fn adr0173_i2_a_missing_or_replaced_asset_refuses_the_move() {
     assert_eq!(bin_items(&f), 0);
 }
 
-// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0173_i2_symbolic_links_in_the_path_or_folder_refuse_the_move() {
     let f = fixture("adr0173-i2-links");

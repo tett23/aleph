@@ -669,18 +669,9 @@ fn irregular_composition(path: &Path) -> String {
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "helpers of the tests that are windows-pending"
-    )
-)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
-    #[cfg(unix)]
     use crate::platform::testkit;
 
     fn recipe() -> Recipe {
@@ -745,8 +736,6 @@ mod tests {
         assert!(fs::read(target.parent().unwrap().join("composition.json")).is_ok());
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0155_i2_i3_rejects_escape_links_and_refused_output_without_publishing() {
         let shared = testdir::fresh("ktav-compose-invalid");
@@ -824,8 +813,6 @@ mod tests {
         }
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0158_i2_does_not_open_symlinked_folders_or_recipe_files() {
         let shared = testdir::fresh("ktav-recipe-link");

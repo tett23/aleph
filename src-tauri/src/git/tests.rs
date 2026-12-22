@@ -1065,8 +1065,6 @@ fn adr0328_i5_a_rename_across_the_range_records_its_own_side_alone() {
     assert_eq!(at.committed(), ["book/a.gm", "book/b.gm"]);
 }
 
-// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0328_i5_a_symlink_to_an_inner_folder_excludes_it() {
     let at = adr0328_repository("adr0328-link", &["a.gm", "book/a.gm", "book/b.gm"]);
@@ -1123,8 +1121,6 @@ fn adr0328_i5_a_workspace_inside_an_excluded_folder_commits_its_own_changes() {
     assert_eq!(at.committed(), ["mid/in/a.gm"]);
 }
 
-// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0328_i5_i10_the_same_folder_excluded_by_another_path_has_no_changes() {
     let at = adr0328_repository("adr0328-same", &["a.gm"]);
@@ -1181,7 +1177,7 @@ fn adr0328_i6_a_staged_rename_out_of_the_range_refuses_the_commit() {
     assert!(at.kept() == before);
 }
 
-// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+// windows-pending: ADR 0336 the test takes a permission away with the mode
 #[cfg(unix)]
 #[test]
 fn adr0328_i5_an_excluded_folder_that_cannot_be_checked_refuses_the_commit() {

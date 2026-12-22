@@ -329,13 +329,5 @@ impl Readers {
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "helpers of the tests that are windows-pending"
-    )
-)]
 #[path = "epub_tests.rs"]
 mod tests;

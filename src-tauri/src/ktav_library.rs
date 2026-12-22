@@ -1695,14 +1695,6 @@ pub(crate) fn save_font_memo(shared: &Path, id: &str, memo: &str) -> Result<()> 
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "helpers of the tests that are windows-pending"
-    )
-)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
@@ -2062,8 +2054,6 @@ esac
         assert!(specimen_cache_size(&shared).unwrap() > 0);
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0167_i1_i3_drawable_files_and_states_follow_edition_and_face() {
         let sandbox = testdir::fresh("ktav-drawable");
@@ -2140,7 +2130,7 @@ esac
             locate(&shared, &catalog(&a, "Added.ttf", 0, "x"), &system),
             (vec![], None)
         );
-        fs::remove_file(&added).unwrap();
+        testkit::remove_link(&added);
         assert_eq!(
             locate(&shared, &catalog(&a, "Added.ttf", 0, "x"), &system),
             (vec![], None)
@@ -2366,8 +2356,6 @@ fi
         assert_eq!(fs::read(&fetched.path).unwrap(), b"font bytes");
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0162_i1_i2_specimen_uses_only_its_catalog_edition_and_private_destination() {
         let shared = testdir::fresh("ktav-specimen");
@@ -2390,8 +2378,6 @@ fi
         assert!(fs::read_dir(escaped).unwrap().next().is_none());
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0180_i2_i3_imported_specimens_use_the_selected_managed_font() {
         let sandbox = testdir::fresh("ktav-imported-specimen");
@@ -2780,8 +2766,6 @@ esac
         assert!(approved_font_drop(&wrong, std::slice::from_ref(&wrong)).is_err());
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0317_i3_i6_adr0154_i2_management_and_output_do_not_follow_links() {
         let sandbox = testdir::fresh("ktav-library-links");
@@ -2793,7 +2777,7 @@ esac
         testkit::symlink(&other, shared.join("fonts"));
         assert!(state_root(&shared).is_err());
         assert!(fonts_root(&shared).is_err());
-        std::fs::remove_file(shared.join(".ktav")).unwrap();
+        testkit::remove_link(&shared.join(".ktav"));
         let state = state_root(&shared).unwrap();
         testkit::symlink(&other, state.join("catalog"));
         assert!(state_root(&shared).is_err());
@@ -3396,8 +3380,6 @@ printf '1\n'
         );
     }
 
-    // windows-pending: ADR 0336 links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0317_i6_catalog_validation_and_available_do_not_follow_symlinks() {
         let sandbox = testdir::fresh("adr0317-symlinks");

@@ -328,7 +328,6 @@ fn excerpt(input: impl Read, start: usize, lines: usize) -> Result<String> {
 mod tests {
     use super::*;
     use crate::fsops::testdir;
-    #[cfg(unix)]
     use crate::platform::testkit::symlink;
     use std::fs;
 
@@ -380,8 +379,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i2_project_does_not_follow_links_outside_its_root() {
         let (workspace, root, other) = fixture();
@@ -408,8 +405,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i2_project_does_not_reopen_a_replaced_root_or_return_an_old_snapshot() {
         let (workspace, root, other) = fixture();
@@ -510,8 +505,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i4_small_references_use_complete_text_and_keep_the_project_boundary() {
         let (workspace, root, other) = fixture();

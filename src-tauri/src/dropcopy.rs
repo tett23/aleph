@@ -297,7 +297,8 @@ mod tests {
     use super::*;
     use crate::fsops::testdir;
     #[cfg(unix)]
-    use crate::platform::testkit::{set_mode, symlink};
+    use crate::platform::testkit::set_mode;
+    use crate::platform::testkit::symlink;
     use crate::web_path::web_path;
     use std::collections::BTreeMap;
 
@@ -425,8 +426,6 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0078_i3_symbolic_links_are_neither_copied_nor_followed() {
         let d = testdir::fresh("drop-links");
@@ -468,8 +467,6 @@ mod tests {
         assert_eq!(std::fs::metadata(d.join("w/z.md")).unwrap().len(), 0);
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0078_i4_the_sources_stay_as_they_were() {
         let d = testdir::fresh("drop-sources");

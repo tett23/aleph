@@ -460,18 +460,9 @@ pub fn write(root: &Path, names: &HashMap<String, String>, dest: &Path) -> Resul
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "helpers of the tests that are windows-pending"
-    )
-)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
-    #[cfg(unix)]
     use crate::platform::testkit;
 
     /// One entry as read back by `read_zip`.
@@ -702,8 +693,6 @@ mod tests {
         assert!(!dest.exists());
     }
 
-    // windows-pending: ADR 0336 links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0077_i2_a_symlink_is_neither_followed_nor_listed() {
         let d = testdir::fresh("zip-symlink");

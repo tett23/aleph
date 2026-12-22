@@ -226,8 +226,6 @@ mod tests {
         fs::remove_dir_all(d).unwrap();
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0189_i1_a_symlink_destination_says_to_give_another_name() {
         let d = fresh();

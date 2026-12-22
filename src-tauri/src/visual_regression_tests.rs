@@ -49,8 +49,6 @@ fn adr0253_i2_missing_is_distinct_from_an_added_or_removed_page() {
     );
 }
 
-// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0253_i2_result_never_follows_an_image_symlink() {
     let temp = tempfile::tempdir().unwrap();

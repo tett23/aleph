@@ -66,7 +66,7 @@ fn adr0100_i2_i3_same_parent_root_nested_workspace_and_collision_are_refused() {
     assert!(plan.from.exists());
 }
 
-// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0100_i2_i3_project_nesting_protected_settings_and_symlinks_are_refused() {

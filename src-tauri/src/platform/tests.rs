@@ -961,3 +961,34 @@ fn the_arguments_are_read_out_of_the_text_a_batch_file_has() {
     let out = String::from_utf8(out.stdout).unwrap();
     assert_eq!(out.lines().collect::<Vec<_>>(), DIFFICULT_ARGUMENTS);
 }
+
+// ADR 0336
+#[test]
+fn a_link_of_the_tests_leads_to_its_target_and_goes_without_it() {
+    let scratch = Scratch::new();
+    let folder = scratch.0.join("folder");
+    fs::create_dir(&folder).unwrap();
+    scratch.file("folder/a.txt", "a");
+    for (target, name, content) in [
+        (folder.clone(), "folder-link", "a.txt"),
+        (folder.join("a.txt"), "file-link", ""),
+        (PathBuf::from("folder/a.txt"), "relative-link", ""),
+        (PathBuf::from("missing"), "dangling-link", ""),
+    ] {
+        let link = scratch.0.join(name);
+        testkit::symlink(&target, &link);
+        let there = scratch.0.join(&target).exists();
+        assert_eq!(link.exists(), there, "{name}");
+        if there {
+            let file = if content.is_empty() {
+                link.clone()
+            } else {
+                link.join(content)
+            };
+            assert_eq!(fs::read_to_string(file).unwrap(), "a");
+        }
+        testkit::remove_link(&link);
+        assert!(!link.is_symlink(), "{name}");
+        assert_eq!(scratch.0.join(&target).exists(), there, "{name}");
+    }
+}

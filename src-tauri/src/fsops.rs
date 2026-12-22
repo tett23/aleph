@@ -738,8 +738,6 @@ mod tests {
         assert!(!filtered.contains(&"/build".into()));
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0067_i2_symlinked_gitignore_is_not_read() {
         use crate::platform::testkit::symlink;
@@ -808,8 +806,6 @@ mod tests {
             .collect()
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0255_i1_tree_includes_only_regular_files_and_keeps_visibility_rules() {
         let root = testdir::fresh("tex-tree");
@@ -827,6 +823,8 @@ mod tests {
         }
         write_text(&root.join("book/.gitignore"), "ignored.tex\nbuild/\n").unwrap();
         crate::platform::testkit::symlink("ignored.tex", root.join("book/link.tex"));
+        // unix-only: a folder of Windows has no FIFO
+        #[cfg(unix)]
         crate::platform::testkit::make_fifo(&root.join("book/pipe.tex"));
 
         for (show_hidden, show_ignored) in
@@ -914,8 +912,6 @@ mod tests {
         assert!(!paths.contains(&"novel/a.pdf".to_string()));
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0077_i1_symlinks_in_a_projects_build_are_not_listed() {
         use crate::platform::testkit::symlink;
@@ -1015,11 +1011,8 @@ mod tests {
 mod link_tests {
     // symbolic links are not followed nor written through (docs/adr/0045)
     use super::*;
-    #[cfg(unix)]
     use crate::platform::testkit::symlink;
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn a_looping_link_ends_the_tree_and_is_not_shown() {
         let d = testdir::fresh("loop");
@@ -1032,8 +1025,6 @@ mod link_tests {
         );
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn links_to_the_outside_are_not_shown_nor_listed() {
         let d = testdir::fresh("outlinks");
@@ -1057,8 +1048,6 @@ mod link_tests {
         assert_eq!(depth(&tree(&d)), MAX_DEPTH);
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn writing_through_a_link_is_refused_and_its_target_stays() {
         let d = testdir::fresh("writelink");
