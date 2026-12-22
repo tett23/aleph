@@ -103,6 +103,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md) | 出力形式のプレビューが、golem の対応ターゲットを `golem build --list-targets --format json` の一覧から得る（実装済み、手動受けいれ条件 A1 待ち） |
 | [ADR 0328](adr/0328-choose-automatic-commits-per-workspace.md) | 自動コミットをワークスペースごとに切り替え、ステージと保存をそのワークスペースの中に限る（実装済み） |
 | [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み、手動受けいれ条件 A1 待ち） |
+| [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み、手動受けいれ条件 A1 待ち） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -1671,6 +1672,8 @@ ktav が `available` を偽で返した行は灰色にし、「フォントの�
 試しの組版か panini 校正が失敗したときは、失敗した段の名前、次にすること、道具が出した文を示す（[ADR 0326](adr/0326-give-sample-books-a-body-font-and-show-trial-errors.md)）。両方が失敗したときは、両方を示す。
 
 試しの入稿条件は、見本を組めたときに `golem preflight` を動かし、その終了コードで決める。0 は「合格」、1 は「不合格」とし、「不合格」には golem の文を添える。組めなかったときは `golem preflight` を動かさずに「未実行」とする。`golem preflight` を動かせないか、ほかの終了コードで終わったときも「未実行」とし、その理由を添える。`preflight.toml` が無い見本では、golem が組み込みの `print` の設定で検査する。
+
+見本の `preflight.toml` は、用途が「論文」の 6 冊では golem の組み込みの設定 `basic` を、ほかの 5 冊では `print` を基にし、どちらでも行のはみ出し（`overfull-lines`）をエラーにする（[ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md)）。PDF/X-4 の検査（`pdf-x`）は、どの見本でも `off` にする。見本が印刷所の指定する ICC プロファイルを持たないためである。したがって、見本の「合格」は、PDF/X-4 の要件を満たすことを意味しない。PDF/X-4 で入稿する本で変える箇所は、`preflight.toml` の注釈に書く。すでに複製した作業先の `preflight.toml` は書き換えない。
 
 「CI に書き出す」は公式 Docker イメージの固定コマンドと GitHub Actions の差分を示し、利用者が選んだファイルだけを保存して既存のワークフローを無断で上書きしない。
 

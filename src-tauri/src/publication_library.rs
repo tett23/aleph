@@ -424,6 +424,8 @@ fn toml_string(value: &str) -> String {
     serde_json::to_string(value).expect("a Rust string serializes as a TOML basic string")
 }
 
+/// The files of a sample book but its font. Its preflight leaves PDF/X-4 out, because the
+/// sample has no ICC profile of a real press (docs/adr/0331).
 fn build_sample_files(spec: &SampleSpec) -> BTreeMap<String, Vec<u8>> {
     let language = if spec.id == "paper-english-acl-ieee" {
         "en"
@@ -456,7 +458,14 @@ fn build_sample_files(spec: &SampleSpec) -> BTreeMap<String, Vec<u8>> {
         "[page]\nsize = {{ width = \"{}\", height = \"{}\" }}\nbinding = \"{binding}\"\nwriting-mode = \"{writing_mode}\"\nbleed = \"3mm\"\n\n[page.grid]\n{grid}\n\n[masters.body]\nfolio = {{ position = \"bottom-outside\", format = \"{{n}}\" }}\n\n[fonts.body]\nja = \"{BODY_FONT}\"\n",
         spec.trim[0], spec.trim[1],
     );
-    let preflight = "require_fonts = true\nmax_overfull_pt = 0.0\n".to_owned();
+    let preflight_base = if spec.purpose == "論文" {
+        "basic"
+    } else {
+        "print"
+    };
+    let preflight = format!(
+        "# PDF/X-4 で入稿する本では、style.toml の [color] に intent（印刷所が指定する\n# ICC プロファイル）を書き、based-on を \"print\" にして、[pdf-x] の表を消す。\nbased-on = \"{preflight_base}\"\n\n[pdf-x]\nseverity = \"off\"\n\n[overfull-lines]\nseverity = \"error\"\n"
+    );
     let panini_lint = "lang = \"ja\"\nprofile = \"publication-default\"\n".to_owned();
     let publication = format!(
         "version = 1\n[selection]\nbook = \"{}\"\n[profiles.\"{}\"]\nkind = \"book\"\nstyle = \"style.toml\"\npreflight = \"preflight.toml\"\n",
