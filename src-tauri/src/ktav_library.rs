@@ -1754,7 +1754,7 @@ mod tests {
         (release, holder)
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0327_i2_a_held_lock_ends_the_search_at_the_limit() {
@@ -1780,7 +1780,7 @@ mod tests {
         assert!(!sandbox.join("pid.txt").exists(), "ktav must not start");
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_lock_freed_before_the_limit_lets_the_search_answer() {
@@ -1813,7 +1813,7 @@ mod tests {
         assert!(wait.lock().is_err());
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_slow_ktav_is_stopped_at_the_limit_with_its_children() {
@@ -1847,7 +1847,7 @@ mod tests {
         assert!(access.try_lock().is_ok());
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0327_i1_the_limit_covers_the_second_ktav_run_too() {
@@ -1883,7 +1883,7 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0181_i1_i3_search_scope_controls_ktav_arguments() {
@@ -1973,7 +1973,7 @@ esac
         fs::read_to_string(sandbox.join("copies.log")).map_or(0, |log| log.lines().count())
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0171_i1_verified_specimens_are_reused_and_shared_once() {
@@ -2021,7 +2021,7 @@ esac
         assert_eq!(copies(&sandbox), 3);
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0171_i2_i3_i5_size_and_clear_cover_only_the_specimen_cache() {
@@ -2056,7 +2056,7 @@ esac
         }
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0171_i4_a_request_started_before_clearing_leaves_no_cache() {
@@ -2079,7 +2079,7 @@ esac
         assert!(specimen_cache_size(&shared).unwrap() > 0);
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0167_i1_i3_drawable_files_and_states_follow_edition_and_face() {
@@ -2164,7 +2164,7 @@ esac
         );
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0167_i1_search_rows_carry_states_and_register_only_drawable_files() {
@@ -2268,7 +2268,7 @@ fi
         Mutex::new(FamilyNames(BTreeMap::new()))
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0220_i1_remembered_family_names_neither_read_the_file_nor_run_sofel() {
@@ -2344,7 +2344,7 @@ fi
         fs::read_to_string(sandbox.join("shows.log")).map_or(0, |log| log.lines().count())
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0220_i3_remembered_specimens_skip_show_only_while_size_time_and_epoch_hold() {
@@ -2392,7 +2392,7 @@ fi
         assert_eq!(fs::read(&fetched.path).unwrap(), b"font bytes");
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0162_i1_i2_specimen_uses_only_its_catalog_edition_and_private_destination() {
@@ -2416,7 +2416,7 @@ fi
         assert!(fs::read_dir(escaped).unwrap().next().is_none());
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0180_i2_i3_imported_specimens_use_the_selected_managed_font() {
@@ -2487,7 +2487,7 @@ cat "${0%/*}/response.json"
         assert!(specimen(&shared, &ktav, &catalog, &id).is_err());
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0198_i4_inspect_reads_only_remembered_specimen_files() {
@@ -2558,7 +2558,7 @@ esac
         assert_eq!(calls(), before);
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0269_i2_i3_read_only_batch_uses_the_managed_id_and_propagates_errors() {
@@ -2621,7 +2621,7 @@ esac
         ktav
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0269_i1_i2_i3_apply_passes_the_tried_batch_and_reports_the_operation() {
@@ -2686,7 +2686,7 @@ esac
         assert_eq!(calls(), before);
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0269_i3_a_ktav_without_font_batch_says_what_to_do() {
@@ -2716,7 +2716,7 @@ esac
         }
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0296_i1_i2_apply_batch_accepts_v2_and_rejects_v1_with_axes() {
@@ -2806,8 +2806,6 @@ esac
         );
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0317_i3_adr0154_i3_paths_are_derived_and_import_requires_an_exact_drop() {
         let sandbox = testdir::fresh("ktav-library");
@@ -2826,7 +2824,7 @@ esac
         assert!(approved_font_drop(&wrong, std::slice::from_ref(&wrong)).is_err());
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0317_i3_i6_adr0154_i2_management_and_output_do_not_follow_links() {
@@ -2894,7 +2892,7 @@ esac
         ktav
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0189_i2_ktavs_own_text_follows_alephs_in_parentheses() {
@@ -2919,7 +2917,7 @@ esac
         assert!(error.ends_with("ください（broken state）"), "{error}");
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0189_i1_a_ktav_that_stops_without_a_reason_says_to_update_it() {
@@ -2965,8 +2963,6 @@ esac
         assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0305_i1_font_memo_saves_and_restores_per_font_id() {
         let sandbox = testdir::fresh("adr0305-memo-save");
@@ -2987,8 +2983,6 @@ esac
         assert_eq!(font_memo(&sandbox, "font-b").unwrap(), "本文用");
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0305_i2_empty_memo_deletes_entry() {
         let sandbox = testdir::fresh("adr0305-memo-delete");
@@ -3004,8 +2998,6 @@ esac
         assert_eq!(stored.get("font-b").map(String::as_str), Some("本文用"));
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0305_i3_memo_errors_report_reason_without_corrupting_file() {
         let sandbox = testdir::fresh("adr0305-memo-error");
@@ -3025,7 +3017,7 @@ esac
         assert_eq!(fs::read_to_string(&memos_path).unwrap(), "{broken");
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0306_i1_i2_copy_searched_resolves_system_and_local_via_show_and_imports() {
@@ -3096,7 +3088,7 @@ esac
         );
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0306_i2_copy_searched_rejects_invalid_id_origin_and_missing_path() {
@@ -3258,7 +3250,7 @@ esac
         assert_eq!(status.catalog_bytes, Some(17));
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0317_i1_i2_search_and_output_pass_catalog_dir_directly_without_suffix() {
@@ -3379,7 +3371,7 @@ printf '[]\n'
         );
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0317_i3_shared_state_keeps_imports_and_assets_without_migration() {
@@ -3425,7 +3417,7 @@ esac
         assert!(font.is_file());
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0317_i4_clear_specimen_cache_leaves_catalog_dir_untouched() {
@@ -3519,7 +3511,7 @@ printf '1\n'
         assert_eq!(status.catalog_bytes, None);
     }
 
-    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    // windows-pending: ADR 0336 fake tools wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0317_i7_old_ktav_and_unresolvable_catalog_fail_closed_with_next_step() {

@@ -17,7 +17,7 @@ fn fixture() -> Plan {
     }
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0100_i1_i3_move_preserves_names_and_descendants_without_overwrite() {
@@ -103,7 +103,7 @@ fn adr0100_i2_i5_stale_directory_inventory_or_text_stops_before_moving() {
     assert!(!plan.to.exists());
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0100_i2_i5_i7_failed_metadata_write_rolls_back_reference_and_path() {
@@ -135,7 +135,7 @@ fn adr0100_i2_i5_i7_failed_metadata_write_rolls_back_reference_and_path() {
     assert!(!plan.to.exists());
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0100_i3_i7_external_edits_and_failed_path_restore_are_reported_and_kept() {
@@ -172,7 +172,7 @@ fn adr0100_i3_i7_external_edits_and_failed_path_restore_are_reported_and_kept() 
     assert_eq!(fs::read_to_string(moved_chapter).unwrap(), "outside edit");
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0100_i3_i7_rollback_keeps_external_text_that_happens_to_equal_the_planned_edit() {
@@ -194,7 +194,7 @@ fn adr0100_i3_i7_rollback_keeps_external_text_that_happens_to_equal_the_planned_
     assert_eq!(fs::read_to_string(chapter).unwrap(), "同じ文");
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0100_i4_i7_replaced_destination_is_not_reported_as_the_moved_item() {
@@ -217,7 +217,7 @@ fn adr0100_i4_i7_replaced_destination_is_not_reported_as_the_moved_item() {
     assert!(!plan.to.join("children/page.gm").exists());
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0100_i2_i5_new_reference_in_read_only_dependency_aborts_before_commit() {
@@ -280,7 +280,7 @@ fn written() -> (WritePlan, PathBuf, PathBuf) {
     (plan, a, b)
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0108_i6_the_edits_are_written_and_nothing_moves() {
@@ -307,7 +307,7 @@ fn adr0108_i6_a_text_changed_since_the_plan_stops_before_any_write() {
     assert!(apply_writes(&plan, std::slice::from_ref(&plan.workspace), None).is_err());
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0108_i6_a_failed_write_puts_back_the_ones_written_in_reverse() {
@@ -325,7 +325,7 @@ fn adr0108_i6_a_failed_write_puts_back_the_ones_written_in_reverse() {
     assert_eq!(fs::read_to_string(b).unwrap(), "![](img/a.png)");
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0108_i6_a_write_that_cannot_go_back_is_reported() {
@@ -428,7 +428,7 @@ fn interrupted(plan: &Plan, records: &Path, writes: usize) {
     assert!(result.is_err());
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0071_i1_a1_a_rename_writes_every_planned_reference_and_leaves_no_record() {
@@ -443,7 +443,7 @@ fn adr0071_i1_a1_a_rename_writes_every_planned_reference_and_leaves_no_record() 
     assert_eq!(records_in(&records), 0);
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0071_i1_an_empty_folder_without_references_is_only_renamed() {
@@ -491,7 +491,7 @@ fn a_rename_stays_in_its_folder_and_never_replaces_an_item() {
     assert_eq!(texts(&plan), befores(&plan));
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0071_i3_a1_a_failed_second_write_restores_everything_and_a_retry_completes() {
@@ -556,7 +556,7 @@ fn adr0336_i2_a_move_and_a_write_refuse_before_they_leave_a_record() {
     assert_eq!(records_in(&records), 0);
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0265_i2_a_rename_terminated_before_each_write_is_restored_from_the_record() {
@@ -578,7 +578,7 @@ fn adr0265_i2_a_rename_terminated_before_each_write_is_restored_from_the_record(
     }
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0265_i2_a_pending_record_is_restored_before_the_next_rename_starts() {
@@ -591,7 +591,7 @@ fn adr0265_i2_a_pending_record_is_restored_before_the_next_rename_starts() {
     assert_eq!(records_in(&records), 0);
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
+// windows-pending: ADR 0336 the exchange of two items refuses
 #[cfg(unix)]
 #[test]
 fn adr0265_i2_an_outside_edit_after_the_termination_holds_the_recovery_and_keeps_the_edit() {

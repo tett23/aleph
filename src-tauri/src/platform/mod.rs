@@ -9,7 +9,7 @@ use std::io;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod relative;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 pub mod testkit;
 #[cfg(test)]
 mod tests;
@@ -28,18 +28,15 @@ pub use windows::*;
 
 /// What a name in a directory is, without following it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        reason = "relative on Windows refuses before it can name a kind"
-    )
-)]
 pub enum EntryKind {
     File,
     Directory,
     /// A symbolic link; on Windows any reparse point.
     Link,
+    #[cfg_attr(
+        windows,
+        allow(dead_code, reason = "a folder of Windows has no other kind of entry")
+    )]
     Other,
 }
 

@@ -41,6 +41,11 @@ pub fn stamp(file: &File) -> Result<Stamp> {
     })
 }
 
+/// The stamp of a file that this handle wrote. Closes the handle, which Windows needs.
+pub fn stamp_written(file: File) -> Result<Stamp> {
+    stamp(&file)
+}
+
 /// Opens a file or a directory to read, refusing a symbolic link at its last name. Does not wait
 /// for the writer of a FIFO; the caller checks the kind of what it opened.
 pub fn open_nofollow(path: &Path) -> Result<File> {

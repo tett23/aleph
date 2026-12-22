@@ -8,8 +8,6 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
-// windows-pending: ADR 0336 relative refuses until its second stage
-#[cfg(unix)]
 #[test]
 fn adr0253_i2_missing_is_distinct_from_an_added_or_removed_page() {
     let temp = tempfile::tempdir().unwrap();
@@ -51,7 +49,7 @@ fn adr0253_i2_missing_is_distinct_from_an_added_or_removed_page() {
     );
 }
 
-// windows-pending: ADR 0336 relative refuses until its second stage
+// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0253_i2_result_never_follows_an_image_symlink() {
@@ -83,7 +81,7 @@ fn adr0253_a1_navigate_places_the_differences_from_the_72_dpi_report_in_the_150_
     );
 }
 
-// windows-pending: ADR 0336 relative and the fake tools wait for the second stage
+// windows-pending: ADR 0336 fake tools wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0253_a1_navigate_compares_the_two_renders_at_one_resolution_and_preserves_input_hashes() {
@@ -188,8 +186,6 @@ fn adr0253_a1_navigate_reads_images_through_the_existing_cache_grant() {
     assert_eq!(fs::read(&image).unwrap(), bytes);
 }
 
-// windows-pending: ADR 0336 relative refuses until its second stage
-#[cfg(unix)]
 #[test]
 fn adr0261_i1_i2_legacy_report_preserves_missing_metadata_and_ambiguous_images() {
     let temp = tempfile::tempdir().unwrap();

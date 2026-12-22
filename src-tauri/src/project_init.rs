@@ -421,11 +421,12 @@ fn write_file(
         Ok(())
     })();
     bytes.truncate(offset);
+    let identity = platform::stamp_written(file).map_err(|e| at(&provisional_path, e))?;
     created.push(Created {
         expected: Some(bytes),
         path: provisional_path.clone(),
         parent,
-        identity: platform::stamp(&file).map_err(|e| at(&provisional_path, e))?,
+        identity,
         directory: false,
         externally_changed: false,
     });

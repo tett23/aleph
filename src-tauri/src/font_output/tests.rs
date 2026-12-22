@@ -205,7 +205,7 @@ printf '%s\n' '{done}'
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i1_i3_a1_pdf_html_and_epub_are_approved_for_the_exact_output_use() {
@@ -295,7 +295,7 @@ fn adr0178_i1_i3_a1_pdf_html_and_epub_are_approved_for_the_exact_output_use() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i2_i4_i5_a2_one_disabled_font_blocks_all_targets_and_preserves_output() {
@@ -357,7 +357,7 @@ fn adr0178_i2_i4_i5_a2_one_disabled_font_blocks_all_targets_and_preserves_output
     assert_eq!(fs::read_to_string(old).unwrap(), "previous output");
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i2_i5_a2_unknown_result_and_missing_document_block_the_writer() {
@@ -387,7 +387,7 @@ fn adr0178_i2_i5_a2_unknown_result_and_missing_document_block_the_writer() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i3_a3_a_different_font_at_the_same_path_is_not_approved() {
@@ -411,7 +411,7 @@ fn adr0178_i3_a3_a_different_font_at_the_same_path_is_not_approved() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i4_a3_change_after_approval_leaves_the_previous_artifact() {
@@ -451,7 +451,7 @@ fn adr0178_i4_a3_change_after_approval_leaves_the_previous_artifact() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i1_generic_output_does_not_query_ktav() {
@@ -469,7 +469,7 @@ fn adr0178_i1_generic_output_does_not_query_ktav() {
     assert!(f.root.join(output).is_file());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i2_i3_a3_a_project_without_an_explicit_selection_cannot_build() {
@@ -493,7 +493,7 @@ fn adr0178_i2_i3_a3_a_project_without_an_explicit_selection_cannot_build() {
     assert!(!f.root.join(output).exists());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i2_i3_a3_the_required_document_must_be_the_document_planned_by_golem() {
@@ -511,7 +511,7 @@ fn adr0178_i2_i3_a3_the_required_document_must_be_the_document_planned_by_golem(
     assert!(!f.root.join(output).exists());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i3_i4_the_current_build_only_publishes_listed_regular_files() {
@@ -537,7 +537,7 @@ fn adr0178_i3_i4_the_current_build_only_publishes_listed_regular_files() {
     assert!(!f.root.join(output).exists());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i1_a_text_target_cannot_bypass_a_mixed_build() {
@@ -559,7 +559,7 @@ fn adr0178_i1_a_text_target_cannot_bypass_a_mixed_build() {
     assert!(!f.root.join("build").exists());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i2_old_golem_explains_why_protected_builds_need_an_update() {
@@ -575,7 +575,7 @@ fn adr0178_i2_old_golem_explains_why_protected_builds_need_an_update() {
     assert!(!f.root.join("build").exists());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
@@ -647,7 +647,7 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
     assert!(!f.approved());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0179_i1_a3_portable_permission_needs_no_locally_resolvable_edition() {
@@ -685,7 +685,7 @@ fn adr0179_i1_a3_portable_permission_needs_no_locally_resolvable_edition() {
     assert!(f.root.join(output).is_file());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0179_i2_i3_a4_revocation_or_document_mismatch_preserves_previous_output() {
@@ -753,7 +753,7 @@ fn manual_report(
     result
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0179_i4_native_add_requires_the_current_plan_and_a_nonblank_basis() {
@@ -807,7 +807,7 @@ fn adr0179_i4_native_add_requires_the_current_plan_and_a_nonblank_basis() {
     );
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0179_i4_portable_review_can_open_without_enumerating_system_fonts() {
@@ -832,7 +832,7 @@ fn adr0179_i4_portable_review_can_open_without_enumerating_system_fonts() {
     assert!(review[0].uses[0].eligible);
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0179_i4_an_explicit_edition_search_is_still_available_with_portable_permissions() {
@@ -893,7 +893,7 @@ fn adr0275_ktav(
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0275_i1_a_candidate_without_a_source_is_listed() {
@@ -925,7 +925,7 @@ fn adr0275_i1_a_candidate_without_a_source_is_listed() {
     assert_eq!(ids, ["local:null", "local:missing"]);
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0275_i2_a_candidate_without_a_source_can_be_remembered() {
@@ -1042,7 +1042,7 @@ fn adr0245_i2_galley_options_go_to_golem() {
     assert!(super::build_args(&missing_file).is_err());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0296_i4_spdx_licenses_and_document_free_cc0_pass() {
@@ -1116,7 +1116,7 @@ fn missing_plan_summarizes_json_diagnostics_instead_of_dumping_raw_json() {
     assert!(!message.contains("overfull 1"), "{message}");
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
@@ -1211,7 +1211,7 @@ fn adr0320_unselected(err: &str) {
     );
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0320_i1_a_project_document_verdict_builds_without_a_selection() {
@@ -1230,7 +1230,7 @@ fn adr0320_i1_a_project_document_verdict_builds_without_a_selection() {
     );
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0320_i1_a_verdict_without_usable_evidence_needs_a_selection() {
@@ -1255,7 +1255,7 @@ fn adr0320_i1_a_verdict_without_usable_evidence_needs_a_selection() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0320_i1_a_verdict_for_another_path_needs_a_selection() {
@@ -1272,7 +1272,7 @@ fn adr0320_i1_a_verdict_for_another_path_needs_a_selection() {
     assert!(!f.approved());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0320_i1_i3_a_non_project_id_needs_a_selection() {
@@ -1287,7 +1287,7 @@ fn adr0320_i1_i3_a_non_project_id_needs_a_selection() {
     assert!(!f.approved());
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0320_i2_evidence_changed_before_approval_blocks_the_build() {
@@ -1306,7 +1306,7 @@ fn adr0320_i2_evidence_changed_before_approval_blocks_the_build() {
     );
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0320_i2_evidence_changed_before_publication_keeps_the_previous_output() {
@@ -1325,7 +1325,7 @@ fn adr0320_i2_evidence_changed_before_publication_keeps_the_previous_output() {
     );
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0320_i3_a_manual_permission_is_checked_as_a_manual_permission() {
@@ -1408,7 +1408,7 @@ printf '%s\n' '{report}'
     testkit::set_mode(&ktav, 0o700);
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0329_i1_an_unusable_shared_library_builds_like_an_unset_one() {
@@ -1435,7 +1435,7 @@ fn adr0329_i1_an_unusable_shared_library_builds_like_an_unset_one() {
     assert_eq!(outcomes[2], outcomes[0], "file");
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0329_i2_an_approved_shared_font_points_to_the_library_and_not_to_workspaces() {
@@ -1540,7 +1540,7 @@ fn adr0324_list(f: &Fixture, answer: &str) -> (crate::process::Out, String) {
     (out, fs::read_to_string(noted).unwrap())
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0324_i2_the_target_list_comes_back_without_the_font_check() {
@@ -1550,7 +1550,7 @@ fn adr0324_i2_the_target_list_comes_back_without_the_font_check() {
     assert_eq!(args, "build --list-targets --format json\n");
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0324_i3_a_golem_without_the_list_answers_with_its_code_and_text() {
@@ -1589,7 +1589,7 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, String> {
     walk(dir, dir).into_iter().collect()
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0332_i1_only_the_output_folders_of_the_planned_targets_are_replaced() {
@@ -1664,7 +1664,7 @@ fn adr0332_i1_only_the_output_folders_of_the_planned_targets_are_replaced() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0332_i1_a_galley_replaces_only_its_own_folder() {
@@ -1696,7 +1696,7 @@ fn adr0332_i1_a_galley_replaces_only_its_own_folder() {
     assert_eq!(snapshot(&f.root.join("build")), expected);
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0332_i2_a_file_outside_the_planned_output_folders_is_refused() {
@@ -1741,7 +1741,7 @@ fn adr0332_i2_a_file_outside_the_planned_output_folders_is_refused() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0332_i3_a_plan_without_the_requested_named_pdf_is_not_approved() {
@@ -1782,7 +1782,7 @@ fn adr0332_i3_a_plan_without_the_requested_named_pdf_is_not_approved() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0332_i4_a_named_pdf_with_a_disabled_font_is_not_approved() {
@@ -1813,7 +1813,7 @@ fn adr0332_i4_a_named_pdf_with_a_disabled_font_is_not_approved() {
     assert_eq!(snapshot(&f.root.join("build")), old);
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
@@ -1844,7 +1844,7 @@ fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0330_i1_i5_a_preview_leaves_the_build_folder_and_returns_the_reported_files() {
@@ -1878,7 +1878,7 @@ fn adr0330_i1_i5_a_preview_leaves_the_build_folder_and_returns_the_reported_file
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0330_i2_a_preview_takes_only_its_four_targets_and_two_profiles() {
@@ -1929,7 +1929,7 @@ fn adr0330_i2_a_preview_takes_only_its_four_targets_and_two_profiles() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0330_i5_a_plan_without_fonts_makes_a_preview_without_ktav() {
@@ -1949,7 +1949,7 @@ fn adr0330_i5_a_plan_without_fonts_makes_a_preview_without_ktav() {
     );
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0330_i1_i3_i5_a_refused_or_failed_preview_keeps_the_previous_one() {
@@ -2008,7 +2008,7 @@ fn adr0330_i1_i3_i5_a_refused_or_failed_preview_keeps_the_previous_one() {
     }
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0330_i5_projects_and_targets_have_places_of_their_own() {
@@ -2058,7 +2058,7 @@ fn adr0330_i5_projects_and_targets_have_places_of_their_own() {
     );
 }
 
-// windows-pending: ADR 0336 fake tools and relative wait for the second stage
+// windows-pending: ADR 0336 fake tools, and for a build its lock, wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0330_i7_a_build_of_every_target_accepts_markdown_in_the_plan() {

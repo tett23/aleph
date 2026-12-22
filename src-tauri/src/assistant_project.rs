@@ -84,9 +84,16 @@ impl Project {
 
     fn in_workspace(workspace_path: &Path, target: &Path) -> Result<Option<Self>> {
         let canonical_workspace = workspace_path.canonicalize().map_err(description)?;
-        let mut directory = relative::directory(Path::new("/")).map_err(description)?;
-        for part in canonical_workspace.components().skip(1) {
-            directory = relative::open_dir(&directory, part.as_os_str()).map_err(description)?;
+        // "/" on Unix, the drive or the share on Windows
+        let top = canonical_workspace
+            .ancestors()
+            .last()
+            .unwrap_or(workspace_path);
+        let mut directory = relative::directory(top).map_err(description)?;
+        for part in canonical_workspace.components() {
+            if let Component::Normal(name) = part {
+                directory = relative::open_dir(&directory, name).map_err(description)?;
+            }
         }
 
         let mut prefix = PathBuf::new();
@@ -318,14 +325,6 @@ fn excerpt(input: impl Read, start: usize, lines: usize) -> Result<String> {
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "every test here is pending on Windows"
-    )
-)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
@@ -347,8 +346,6 @@ mod tests {
         (workspace, project, other)
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i1_project_includes_closed_files_and_uses_the_open_snapshot() {
         let (workspace, root, other) = fixture();
@@ -383,7 +380,7 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0122_i2_project_does_not_follow_links_outside_its_root() {
@@ -411,7 +408,7 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0122_i2_project_does_not_reopen_a_replaced_root_or_return_an_old_snapshot() {
@@ -440,8 +437,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i1_no_project_does_not_expand_the_scope_to_its_workspace() {
         let (workspace, _, _) = fixture();
@@ -455,8 +450,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i1_overlapping_workspaces_match_the_editor_project() {
         let (workspace, root, _) = fixture();
@@ -478,8 +471,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i1_does_not_discover_hidden_projects_the_editor_ignores() {
         let (workspace, _, _) = fixture();
@@ -496,8 +487,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i1_reads_only_supported_text_within_the_requested_range() {
         let (workspace, root, _) = fixture();
@@ -521,7 +510,7 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0122_i4_small_references_use_complete_text_and_keep_the_project_boundary() {
@@ -557,8 +546,6 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0122_i4_snapshots_obey_the_same_text_validation_as_disk() {
         let (workspace, root, _) = fixture();

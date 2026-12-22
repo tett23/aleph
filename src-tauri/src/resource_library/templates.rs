@@ -347,8 +347,9 @@ pub fn create(
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+    use crate::platform;
     #[cfg(unix)]
-    use crate::platform::{self, testkit};
+    use crate::platform::testkit;
 
     #[test]
     fn adr0189_i1_a_template_workspace_says_where_to_open_it() {
@@ -363,7 +364,7 @@ mod tests {
         fs::write(path, bytes).unwrap();
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0151_i1_ensures_a_directory_without_following_links() {
@@ -387,8 +388,6 @@ mod tests {
         assert!(fs::read_dir(&elsewhere).unwrap().next().is_none());
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0151_i2_changes_are_used_only_by_future_copies() {
         let temp = testdir::fresh("template-edit-workspace");
@@ -413,8 +412,6 @@ mod tests {
         assert_eq!(fs::read(after.join("chapter.gm")).unwrap(), b"Edited");
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0151_i3_keeps_templates_out_of_the_enclosing_registered_workspace_inventory() {
         let temp = testdir::fresh("template-parent-registered");
@@ -437,8 +434,6 @@ mod tests {
         assert!(create(&roots, &template, &template_root, "Another").is_err());
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
-    #[cfg(unix)]
     #[test]
     fn adr0150_i1_i2_register_and_create_preserve_files_and_exclude_state() {
         let temp = testdir::fresh("project-template");
@@ -454,6 +449,7 @@ mod tests {
         put(&project, "images/logo.png", &[0, 1, 2]);
         put(&project, "fonts/face.ttf", &[3, 4, 5]);
         put(&project, "scripts/run.sh", b"#!/bin/sh\nexit 0\n");
+        #[cfg(unix)]
         testkit::set_mode(project.join("scripts/run.sh"), 0o755);
         put(&project, ".git/config", b"secret");
         put(&project, ".aleph/state", b"state");
@@ -497,7 +493,7 @@ mod tests {
         }
     }
 
-    // windows-pending: ADR 0336 relative refuses until its second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0150_i2_i3_links_and_collisions_leave_source_and_destination_untouched() {
@@ -593,24 +589,5 @@ mod tests {
         let listed = list(&shared, &mut vec![]);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "Good");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn adr0336_i2_registration_refuses_and_leaves_the_library_empty() {
-        let temp = testdir::fresh("template-refused");
-        let (workspace, shared) = (temp.join("workspace"), temp.join("shared"));
-        let project = workspace.join("book");
-        put(&project, "manifest.toml", b"title = 'A'\n");
-        fs::create_dir(&shared).unwrap();
-        let roots = Roots {
-            workspaces: vec![workspace],
-            shared: Some(shared.clone()),
-            plugins: temp.join("plugins"),
-            disabled: vec![],
-        };
-        let error = register(&roots, &project, "Base").unwrap_err();
-        assert!(error.contains("Windows の Aleph では、まだ"), "{error}");
-        assert_eq!(fs::read_dir(&shared).unwrap().count(), 0);
     }
 }
