@@ -2065,3 +2065,29 @@ fn a_preview_names_its_folder_as_the_screen_does() {
     assert_eq!(answer["dir"], crate::web_path::shown(&out.dir).unwrap());
     assert_eq!(answer["files"], json!(["parts/a.pdf"]));
 }
+
+#[test]
+fn adr0333_i2_an_ordinary_build_never_takes_the_options_of_the_trial() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    for target in ["pdf", "text"] {
+        for option in ["--snapshot-stdin", "--no-output"] {
+            let args = ["build", "--target", target, option].map(str::to_owned);
+            let error = build(
+                &f.golem,
+                &f.root,
+                &f.locks(),
+                &args,
+                &mut |_| panic!("Golem must not start"),
+                &mut |_| None,
+            )
+            .unwrap_err();
+            assert!(error.contains(option), "{error}");
+            assert!(!f.root.join("build").exists());
+        }
+    }
+}
