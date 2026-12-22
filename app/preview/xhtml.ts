@@ -3,7 +3,7 @@
 // (docs/adr/0043). The tree comes from DOMParser in the app (xhtmldom.ts);
 // this part takes the tree, so it runs without a DOM.
 import { esc } from "../esc.ts";
-import { within } from "../path.ts";
+import { isWindows, rootOf, within } from "../path.ts";
 
 export type ChapterBody = { html: string; images: string[] };
 
@@ -76,15 +76,16 @@ export const sanitize = (nodes: XNode[], place: Place): ChapterBody => {
 /** The absolute path with `.` and `..` resolved, when it stays under `root`. */
 const under = (root: string, p: string): string | null => {
   const base = root.replace(/\/+$/, "");
-  if (!base.startsWith("/") || !p.startsWith("/")) return null;
+  const top = rootOf(base);
+  if (!top || !p.startsWith(top) || (isWindows(base) && /[\\:]/.test(p.slice(top.length)))) return null;
   const out: string[] = [];
-  for (const part of p.split("/")) {
+  for (const part of p.slice(top.length).split("/")) {
     if (part === "" || part === ".") continue;
     if (part !== "..") out.push(part);
     else if (!out.length) return null;
     else out.pop();
   }
-  const r = `/${out.join("/")}`;
+  const r = top + out.join("/");
   return r.startsWith(`${base}/`) ? r : null;
 };
 

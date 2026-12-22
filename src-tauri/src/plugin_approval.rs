@@ -184,6 +184,7 @@ fn file_id(path: &Path) -> R<(u64, u64)> {
 pub struct OpenApp {
     pub plugin: String,
     pub extension: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub app: PathBuf,
 }
 
@@ -224,6 +225,7 @@ pub fn app_for<'a>(apps: &'a [OpenApp], plugin: &str, path: &Path) -> R<&'a Path
 pub struct Prompt {
     pub id: String,
     name: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
     action: &'static str,
 }

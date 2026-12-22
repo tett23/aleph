@@ -3,6 +3,7 @@
 // golem aleph regex-matches JSON parsing, UTF-8 <-> UTF-16 mapping, highlights, and style.toml patching.
 
 import { parseDiagnostics, type Diagnostic } from "../diag/parse.ts";
+import { fromTool } from "../path.ts";
 import { tomlString } from "../style-toml-patch.ts";
 
 export type RuleSource =
@@ -312,12 +313,12 @@ export const createEvalQueue = <T>() => {
 };
 
 /** Parses `golem aleph regex-matches` JSON stdout/stderr. */
-export const parseRegexMatchesJson = (stdout: string, stderr: string, code: number): RegexMatchesResult => {
+export const parseRegexMatchesJson = (stdout: string, stderr: string, code: number, root = ""): RegexMatchesResult => {
   if (code === 2 && /(未知の引数|未知のオプション|Invalid option|aleph)/i.test(stderr)) {
     return { kind: "unsupported", reason: REGEX_MATCHES_UNSUPPORTED };
   }
   if (code !== 0) {
-    const parsedErr = parseDiagnostics(stderr);
+    const parsedErr = parseDiagnostics(stderr, root);
     if (parsedErr.raw === null && parsedErr.items.length > 0) {
       return { kind: "ok", inputSha256: "", diagnostics: parsedErr.items, candidates: [] };
     }
@@ -329,14 +330,14 @@ export const parseRegexMatchesJson = (stdout: string, stderr: string, code: numb
       return { kind: "failed", message: "regex-matches-v1 の JSON 形式が不正です" };
     }
     const rawDiags = Array.isArray(j.diagnostics) ? j.diagnostics : [];
-    const diagParsed = parseDiagnostics(JSON.stringify(rawDiags));
+    const diagParsed = parseDiagnostics(JSON.stringify(rawDiags), root);
     const rawCands = Array.isArray(j.candidates) ? j.candidates : [];
     const candidates: MatchCandidate[] = rawCands.flatMap((c): MatchCandidate[] => {
       if (!isObject(c)) return [];
       const spans: MatchSpan[] = Array.isArray(c.spans)
         ? c.spans.flatMap((s) =>
             isObject(s) && typeof s.file === "string" && typeof s.start === "number" && typeof s.end === "number"
-              ? [{ file: s.file, start: s.start, end: s.end }]
+              ? [{ file: fromTool(root, s.file), start: s.start, end: s.end }]
               : [],
           )
         : [];

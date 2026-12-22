@@ -92,13 +92,16 @@ pub struct Roots {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Project {
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
+    #[serde(serialize_with = "crate::web_path::one")]
     workspace: PathBuf,
     language: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Declaration {
+    #[serde(serialize_with = "crate::web_path::one")]
     manifest: PathBuf,
     name: String,
     reference: String,
@@ -110,9 +113,13 @@ pub struct Declaration {
 pub struct Asset {
     kind: Kind,
     name: String,
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
+    #[serde(serialize_with = "crate::web_path::one")]
     relative: PathBuf,
+    #[serde(serialize_with = "crate::web_path::opt")]
     workspace: Option<PathBuf>,
+    #[serde(serialize_with = "crate::web_path::opt")]
     project: Option<PathBuf>,
     shared: bool,
     declaration: Option<Declaration>,
@@ -126,7 +133,9 @@ pub struct Inventory {
     pub templates: Vec<templates::Template>,
     pub errors: Vec<String>,
     projects: Vec<Project>,
+    #[serde(serialize_with = "crate::web_path::many")]
     workspaces: Vec<PathBuf>,
+    #[serde(serialize_with = "crate::web_path::opt")]
     shared: Option<PathBuf>,
 }
 
@@ -377,6 +386,11 @@ pub fn inventory(roots: &Roots) -> Inventory {
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         Err(e) => catalog.errors.push(unlisted(&roots.plugins, e)),
     }
+    // what the screen has no path for is not listed (docs/adr/0334)
+    let listed = |path: &Path| crate::web_path::web_path(path).is_some();
+    catalog.items.retain(|asset| listed(&asset.path));
+    catalog.projects.retain(|project| listed(&project.path));
+    catalog.templates.retain(|template| listed(&template.path));
     catalog.items.sort_by(|a, b| {
         (&a.name, &a.path, a.declaration.as_ref().map(|d| &d.name)).cmp(&(
             &b.name,
@@ -443,6 +457,7 @@ fn project_target(roots: &Roots, path: &Path) -> bool {
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Change {
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
     state: &'static str,
     #[serde(rename = "manifest")]
@@ -451,6 +466,7 @@ pub struct Change {
 
 #[derive(Debug, Serialize)]
 pub struct Plan {
+    #[serde(serialize_with = "crate::web_path::one")]
     pub target: PathBuf,
     pub revision: String,
     changes: Vec<Change>,

@@ -62,6 +62,7 @@ mod tree_title;
 mod variants;
 mod visual_regression;
 mod watchfs;
+mod web_path;
 mod window;
 mod window_guard;
 mod zipout;
@@ -104,6 +105,7 @@ fn read_config(app: &AppHandle) -> serde_json::Value {
         .ok()
         .and_then(|d| std::fs::read_to_string(d.join("config.json")).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
+        .map(|config| web_path::settings(config, &guard::PATHS))
         .unwrap_or_else(|| serde_json::json!({}))
 }
 
@@ -202,7 +204,7 @@ async fn watch_roots(app: AppHandle) -> R<bool> {
                     || !batch.rescan.is_empty()
                     || !batch.moves.is_empty()
                 {
-                    let _ = emitter.emit("aleph:fs", batch);
+                    let _ = emitter.emit("aleph:fs", batch.for_screen());
                 }
             }
         });
@@ -253,6 +255,7 @@ fn debug_build() -> bool {
 fn config_load(app: AppHandle) -> R<String> {
     Ok(
         std::fs::read_to_string(config_dir(&app)?.join("config.json"))
+            .map(|text| web_path::settings_text(text, &guard::PATHS))
             .unwrap_or_else(|_| "{}".into()),
     )
 }
@@ -431,12 +434,15 @@ async fn library_publication_open_sample(
     window: tauri::WebviewWindow,
     bundle_id: String,
     dest_dir: String,
-) -> R<Vec<PathBuf>> {
+) -> R<Vec<String>> {
     library_window(&window)?;
     let dest = PathBuf::from(&dest_dir);
     reach(&app)?.check(&dest, WR)?;
     let samples = sample_books_dir(&app);
-    blocking(move || publication_library::open_sample_book(&bundle_id, &dest, &samples)).await
+    blocking(move || {
+        publication_library::open_sample_book(&bundle_id, &dest, &samples).map(web_path::list)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -489,6 +495,7 @@ async fn library_publication_pick_open_sample(
         return Ok(None);
     };
     let dest = picked_dir.join(&bundle_id);
+    let shown = web_path::shown(&dest)?;
     let dest_for_open = dest.clone();
     let id_for_open = bundle_id.clone();
     let samples = sample_books_dir(&app);
@@ -497,7 +504,7 @@ async fn library_publication_pick_open_sample(
     })
     .await?;
     let config = kept_config(&app);
-    write_config(&app, guard::add_workspace(&config, &dest.to_string_lossy()))?;
+    write_config(&app, guard::add_workspace(&config, &shown))?;
     Ok(Some(publication_library::SampleOpenResult {
         dest_dir: dest,
         files,
@@ -648,7 +655,7 @@ async fn library_publication_preview_ci_plan(
 async fn library_prepare_template_workspace(
     app: AppHandle,
     window: tauri::WebviewWindow,
-) -> R<PathBuf> {
+) -> R<String> {
     library_window(&window)?;
     blocking(move || {
         let reach = reach(&app)?;
@@ -657,6 +664,7 @@ async fn library_prepare_template_workspace(
         let shared = guard::shared_library(&config).ok_or_else(resource_library::not_set)?;
         reach.check(shared, WR)?;
         resource_library::templates::ensure_workspace(shared)
+            .and_then(|path| web_path::shown(&path))
     })
     .await
 }
@@ -667,7 +675,7 @@ async fn library_register_template(
     window: tauri::WebviewWindow,
     source: PathBuf,
     name: String,
-) -> R<PathBuf> {
+) -> R<String> {
     library_window(&window)?;
     blocking(move || {
         let roots = library_roots(&app)?;
@@ -679,6 +687,7 @@ async fn library_register_template(
         reach.check(&source, RD)?;
         reach.check(shared, WR)?;
         resource_library::templates::register(&roots, &source, &name)
+            .and_then(|path| web_path::shown(&path))
     })
     .await
 }
@@ -690,7 +699,7 @@ async fn library_create_from_template(
     source: PathBuf,
     workspace: PathBuf,
     name: String,
-) -> R<PathBuf> {
+) -> R<String> {
     library_window(&window)?;
     blocking(move || {
         let roots = library_roots(&app)?;
@@ -698,6 +707,7 @@ async fn library_create_from_template(
         reach.check(&source, RD)?;
         reach.check(&workspace, WR)?;
         resource_library::templates::create(&roots, &source, &workspace, &name)
+            .and_then(|path| web_path::shown(&path))
     })
     .await
 }
@@ -801,6 +811,7 @@ async fn library_ktav_copy(
     blocking(move || {
         let (shared, ktav, catalog) = library_ktav_paths(&app)?;
         ktav_library::copy(&shared, &ktav, &catalog, &id)
+            .and_then(|found| web_path::answer(found, &["font", "record", "path"]))
     })
     .await
 }
@@ -815,6 +826,7 @@ async fn library_ktav_copy_searched(
     blocking(move || {
         let (shared, ktav, catalog) = library_ktav_paths(&app)?;
         ktav_library::copy_searched(&shared, &ktav, &catalog, &id)
+            .and_then(|found| web_path::answer(found, &["font", "record", "path"]))
     })
     .await
 }
@@ -877,6 +889,7 @@ async fn library_ktav_batch_apply(
     blocking(move || {
         let (shared, ktav, catalog) = library_ktav_paths(&app)?;
         ktav_library::apply_batch(&shared, &ktav, &catalog, &id, &batch, &to)
+            .and_then(|found| web_path::answer(found, &["font", "record", "path"]))
     })
     .await
 }
@@ -1118,11 +1131,11 @@ async fn library_font_licenses(
     app: AppHandle,
     window: tauri::WebviewWindow,
     source: PathBuf,
-) -> R<Vec<PathBuf>> {
+) -> R<Vec<String>> {
     library_window(&window)?;
     blocking(move || {
         reach(&app)?.check(&source, RD)?;
-        resource_library::font_licenses(&library_roots(&app)?, &source)
+        resource_library::font_licenses(&library_roots(&app)?, &source).map(web_path::list)
     })
     .await
 }
@@ -1435,7 +1448,11 @@ async fn find_variants(app: AppHandle, project: Option<String>, base: String) ->
             base as u32,
             map.as_ref().map(|m| m as &dyn variants::Coverage),
         );
-        Ok(VariantsFound { font, candidates })
+        let font = font.as_deref().map(|f| web_path::shown(Path::new(f)));
+        Ok(VariantsFound {
+            font: font.transpose()?,
+            candidates,
+        })
     })
     .await
 }
@@ -1719,7 +1736,7 @@ async fn tree_move_write(app: AppHandle, plan: tree_move::WritePlan) -> R<tree_m
 fn trash_dir(app: AppHandle) -> R<String> {
     let d = config_dir(&app).map_err(fsops::trash_failed)?.join("trash");
     std::fs::create_dir_all(&d).map_err(fsops::trash_failed)?;
-    Ok(d.to_string_lossy().into())
+    web_path::shown(&d)
 }
 
 #[tauri::command]
@@ -1917,7 +1934,7 @@ async fn panini_find(app: AppHandle) -> R<String> {
                 Some(&login_shell()),
             )
         })
-        .map(|p| p.to_string_lossy().into_owned())
+        .and_then(|p| web_path::shown(&p))
     })
     .await
 }
@@ -1963,7 +1980,7 @@ fn temp_dir(app: AppHandle, name: String) -> R<String> {
     let d = cache_dir(&app).map_err(fsops::temp_failed)?.join(name);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).map_err(fsops::temp_failed)?;
-    Ok(d.to_string_lossy().into())
+    web_path::shown(&d)
 }
 
 fn plugins_path(app: &AppHandle) -> R<PathBuf> {
@@ -1975,7 +1992,7 @@ fn plugins_path(app: &AppHandle) -> R<PathBuf> {
 /// The folder of Aleph's own plugins (docs/adr/0017), made when missing.
 #[tauri::command]
 fn plugins_dir(app: AppHandle) -> R<String> {
-    Ok(plugins_path(&app)?.to_string_lossy().into())
+    web_path::shown(&plugins_path(&app)?)
 }
 
 #[derive(serde::Deserialize)]
@@ -2052,10 +2069,8 @@ async fn zip_folder(
         return Ok(None);
     };
     let names = names.into_iter().collect();
-    blocking(move || {
-        zipout::write(&root, &names, &dest).map(|()| Some(dest.to_string_lossy().into_owned()))
-    })
-    .await
+    let shown = web_path::shown(&dest)?;
+    blocking(move || zipout::write(&root, &names, &dest).map(|()| Some(shown))).await
 }
 
 /// Runs `f` on the main thread, which AppKit needs, and waits for it off the async runtime.
@@ -2279,13 +2294,14 @@ async fn add_workspace(app: AppHandle) -> R<Option<String>> {
     ) else {
         return Ok(None);
     };
+    let path = web_path::chosen_root(&dir)?;
     let config = kept_config(&app);
     if guard::shared_library(&config)
         .is_some_and(|shared| guard::matches_template_workspace(shared, &dir))
     {
         return Err(resource_library::templates::not_a_workspace());
     }
-    write_config(&app, guard::add_workspace(&config, &dir.to_string_lossy())).map(Some)
+    write_config(&app, guard::add_workspace(&config, &path)).map(Some)
 }
 
 /// Snapshots only the inputs granted by the native dialogs (docs/adr/0253).
@@ -2372,6 +2388,7 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
     } else {
         dir
     };
+    let path = web_path::chosen_root(&lib)?;
     let config = kept_config(&app);
     if config_paths(&config, "workspaces")
         .iter()
@@ -2379,11 +2396,7 @@ async fn choose_library(app: AppHandle, make: bool) -> R<Option<String>> {
     {
         return Err(resource_library::templates::registered_as_workspace());
     }
-    write_config(
-        &app,
-        guard::set_path(&config, "libraryDir", &lib.to_string_lossy()),
-    )
-    .map(Some)
+    write_config(&app, guard::set_path(&config, "libraryDir", &path)).map(Some)
 }
 
 /// Picks the ktav catalog folder in a native dialog (docs/adr/0317).
@@ -2397,7 +2410,8 @@ async fn choose_ktav_catalog_dir(app: AppHandle) -> R<Option<String>> {
     ) else {
         return Ok(None);
     };
-    let path_str = ktav_library::validate_custom_catalog_dir(&dir)?;
+    ktav_library::validate_custom_catalog_dir(&dir)?;
+    let path_str = web_path::shown(&dir)?;
     let config = kept_config(&app);
     write_config(&app, guard::set_path(&config, "ktavCatalogDir", &path_str)).map(Some)
 }
@@ -2420,11 +2434,8 @@ async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
     ) else {
         return Ok(None);
     };
-    write_config(
-        &app,
-        guard::set_path(&kept_config(&app), key, &p.to_string_lossy()),
-    )
-    .map(Some)
+    let path = web_path::shown(&p)?;
+    write_config(&app, guard::set_path(&kept_config(&app), key, &path)).map(Some)
 }
 
 /// A program's path typed in the settings: written after the writer agrees,
@@ -2432,7 +2443,10 @@ async fn choose_binary(app: AppHandle, name: String) -> R<Option<String>> {
 #[tauri::command]
 async fn set_binary(app: AppHandle, name: String, path: String) -> R<Option<String>> {
     let key = guard::binary_key(&name).ok_or_else(|| process::unknown(&name))?;
-    let path = path.trim().to_string();
+    let path = match path.trim() {
+        "" => String::new(),
+        typed => web_path::shown(Path::new(typed))?,
+    };
     if !path.is_empty()
         && !confirm(
             &app,
@@ -3910,7 +3924,9 @@ async fn pick_emet_wasm_destination(app: AppHandle, source: String) -> R<Option<
         Some(parent) => dialog.set_directory(parent),
         None => dialog,
     };
-    Ok(picked(dialog.blocking_save_file()).map(|p| p.to_string_lossy().into_owned()))
+    picked(dialog.blocking_save_file())
+        .map(|p| web_path::shown(&p))
+        .transpose()
 }
 
 #[tauri::command]
@@ -4001,9 +4017,9 @@ async fn proof_save_png(app: AppHandle, request: tauri::ipc::Request<'_>) -> R<O
     ) else {
         return Ok(None);
     };
+    let shown = web_path::shown(&dest)?;
     blocking(move || {
-        let shown = dest.to_string_lossy().into_owned();
-        fsops::write_bytes(&dest, &bytes).map_err(fsops::write_failed(&shown))?;
+        fsops::write_bytes(&dest, &bytes).map_err(fsops::write_failed(&dest.to_string_lossy()))?;
         Ok(Some(shown))
     })
     .await
@@ -4481,7 +4497,7 @@ fn tool_info_now(app: AppHandle, name: String) -> R<ToolInfo> {
         return Err(process::unchecked("ktav", &path, out.code));
     }
     Ok(ToolInfo {
-        path: path.display().to_string(),
+        path: web_path::shown(&path)?,
         version: if name == "sofel" {
             let bundled = roots(&app).resources.map(|d| d.join("sofel"));
             if bundled.as_deref() == Some(path.as_path()) {
@@ -4639,7 +4655,10 @@ pub fn run_app() {
                             let _ = app.emit_to(
                                 tauri::EventTarget::webview(win.label()),
                                 "aleph:library-native-drop",
-                                serde_json::json!({ "paths": paths, "position": position }),
+                                serde_json::json!({
+                                    "paths": web_path::list(paths),
+                                    "position": position,
+                                }),
                             );
                         }
                     }

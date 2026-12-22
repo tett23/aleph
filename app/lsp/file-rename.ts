@@ -1,5 +1,6 @@
 // Validate the WorkspaceEdit returned before a tree rename (Golem ADR 0338).
 import { applyChanges, editsToChanges, uriOf, type Change, type Position, type TextEdit } from "./protocol.ts";
+import { isWindows } from "../path.ts";
 
 export type Snapshot = { text: string; version: number | null };
 export type TextDocumentEdit = { textDocument: { uri: string; version: number | null }; edits: TextEdit[] };
@@ -32,10 +33,18 @@ export const openRenameWikiBuffers = (notify: (method: string, params: unknown) 
   };
 };
 
+/** The path of a file URI; on Windows also `file:///C:/a` and `file://server/share/a` (docs/adr/0334). */
 export const pathOfFileUri = (uri: string): string => {
-  const parsed = new URL(uri);
-  if (parsed.protocol !== "file:" || parsed.hostname || parsed.search || parsed.hash) throw new Error(`Invalid file URI: ${uri}`);
-  return decodeURIComponent(parsed.pathname);
+  const invalid = () => new Error(`Invalid file URI: ${uri}`);
+  // the server is read from the text, since URL lowers its case; localhost is this machine
+  const server = /^file:\/\/(?!localhost\/)([^/?#]+)(?=\/)/i.exec(uri);
+  const parsed = new URL(server ? `file://${uri.slice(server[0].length)}` : uri);
+  if (parsed.protocol !== "file:" || parsed.hostname || parsed.search || parsed.hash) throw invalid();
+  const local = decodeURIComponent(parsed.pathname);
+  if (!server && !/^\/[A-Za-z]:\//.test(parsed.pathname)) return local;
+  const path = server ? `//${decodeURIComponent(server[1])}${local}` : local[1].toUpperCase() + local.slice(2);
+  if (!isWindows(path) || path.includes("\\")) throw invalid();
+  return path;
 };
 
 export const validPosition = (text: string, p: Position | null | undefined): p is Position => {

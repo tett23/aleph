@@ -268,13 +268,11 @@ pub fn copy_into(
                     progress(done);
                 })
             });
+            let shown = copied.and_then(|p| crate::web_path::shown(&p));
             Outcome {
                 name: name.clone(),
-                path: copied
-                    .as_ref()
-                    .ok()
-                    .map(|p| p.to_string_lossy().to_string()),
-                error: copied.err(),
+                path: shown.as_ref().ok().cloned(),
+                error: shown.err(),
             }
         })
         .collect()

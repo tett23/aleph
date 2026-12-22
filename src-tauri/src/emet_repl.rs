@@ -2,6 +2,7 @@
 //! Maintains accepted declarations per `(window_label, session)` in Rust and
 //! evaluates each request deterministically via `golem repl emet` without a shell.
 
+use crate::web_path::{file_uri, web_path};
 use crate::{lsp, messages, process};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -508,13 +509,9 @@ fn percent_encode_segment(segment: &str) -> String {
 }
 
 pub fn file_uri_of(path: &Path) -> String {
-    let raw = path.to_string_lossy();
-    let encoded = raw
-        .split('/')
-        .map(percent_encode_segment)
-        .collect::<Vec<_>>()
-        .join("/");
-    format!("file://{encoded}")
+    // the screen's form is the URI's too; a path without one stays as the OS wrote it (docs/adr/0334)
+    let path = web_path(path).unwrap_or_else(|| path.to_string_lossy().into_owned());
+    file_uri(&path, percent_encode_segment)
 }
 
 pub fn lsp_document_uri(dir: &Path, session_id: &str) -> Result<String, String> {

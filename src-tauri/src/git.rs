@@ -40,7 +40,11 @@ pub struct Error {
     auth_target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     repository: Option<String>,
-    #[serde(rename = "identityTarget", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "identityTarget",
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::web_path::opt"
+    )]
     identity_target: Option<Box<Path>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     missing: Vec<identity::Field>,
@@ -220,7 +224,9 @@ impl RedlineHistoryResult {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RepositoryInfo {
+    #[serde(serialize_with = "crate::web_path::one")]
     root: PathBuf,
+    #[serde(serialize_with = "crate::web_path::one")]
     git_dir: PathBuf,
     linked: bool,
     branch: Option<String>,

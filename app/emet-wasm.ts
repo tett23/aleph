@@ -3,7 +3,7 @@ import { api } from "./api.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { withCause } from "./messages.ts";
-import { basename, dirname } from "./path.ts";
+import { basename, dirname, fromTool } from "./path.ts";
 import type { Problem } from "./problems.ts";
 import { allDocs, dirty, focused } from "./store.ts";
 import { choiceDialog, confirmDialog, type MenuItem } from "./ui/dom.ts";
@@ -58,8 +58,9 @@ export const clearEmetWasmProblems = (sourcePath?: string): void => {
 
 const resolveDiagnosticFile = (baseDir: string, sourcePath: string, file: string | null): string => {
   if (!file) return sourcePath;
-  if (file.startsWith("/") || /^[A-Za-z]:[\\/]/.test(file)) return file;
-  return `${baseDir}/${file.replace(/^\.\//, "")}`;
+  const path = fromTool(baseDir, file);
+  if (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path)) return path;
+  return `${baseDir}/${path.replace(/^\.\//, "")}`;
 };
 
 export const fromEmetDiagnostics = (baseDir: string, sourcePath: string, items: EmetDiagnostic[]): Problem[] =>

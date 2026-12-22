@@ -27,6 +27,7 @@ pub(super) enum CompositeKind {
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct ComposeOutcome {
     pub kind: CompositeKind,
+    #[serde(serialize_with = "crate::web_path::one")]
     pub path: PathBuf,
 }
 

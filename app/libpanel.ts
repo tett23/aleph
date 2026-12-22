@@ -279,21 +279,25 @@ const mountDrops = (ctx: Ctx) => {
     return { x, y, el: document.elementFromPoint(x, y) as HTMLElement | null };
   };
   const overLibrary = (el: HTMLElement | null) => !!el?.closest(".libhost, .right-sidebar .rbody.library");
-  void getCurrentWebview().onDragDropEvent(async (e) => {
+  void getCurrentWebview().onDragDropEvent((e) => {
     const right = document.querySelector<HTMLElement>(".right-sidebar");
     const p = e.payload;
     if (p.type === "leave") {
       markTarget(null, null);
       return void right?.classList.remove("drop-over");
     }
-    const { x, y, el } = at(p.position);
     if (p.type === "over" || p.type === "enter") {
+      const { el } = at(p.position);
       const hit = treeHit(el);
       markTarget(dropTarget(hit, ctx.store.get().workspace), hit);
       return void right?.classList.toggle("drop-over", overLibrary(el));
     }
     markTarget(null, null);
     right?.classList.remove("drop-over");
+  });
+  // the paths come from Aleph's own event, where Rust writes them as the screen's (docs/adr/0334)
+  void getCurrentWebview().listen<{ paths: string[]; position: { x: number; y: number } }>("aleph:library-native-drop", async ({ payload: p }) => {
+    const { x, y, el } = at(p.position);
     if (overLibrary(el)) return dropIntoLibrary(ctx, p.paths);
     // the editor of a .gm: images become figures
     const path = el ? [...ctx.editors.entries()].find(([, ed]) => ed.contains(el))?.[0] : undefined;

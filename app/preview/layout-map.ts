@@ -1,6 +1,7 @@
 // Golem's layout-map.json (Golem root ADR 0663): the runs of a PDF and the starts of its pages
 // and columns, read for the page preview's jumps (docs/adr/0238) and the editor's breaks (docs/adr/0242).
 // A Golem without the table writes none, and Aleph then has nothing to read.
+import { toolFiles } from "../path.ts";
 
 /** [left, bottom, right, top] in the PDF's default user space, each times 65536. */
 export type Rect = [number, number, number, number];
@@ -52,10 +53,10 @@ const page = (v: unknown): v is MapPage =>
   && (v.pageStart === null || start(v.pageStart));
 
 /** The table of a layout-map.json, or null when it is not one of version 1. */
-export const parseLayoutMap = (json: string): LayoutMap | null => {
+export const parseLayoutMap = (json: string, root = ""): LayoutMap | null => {
   let v: unknown;
   try {
-    v = JSON.parse(json);
+    v = JSON.parse(json, toolFiles(root));
   } catch {
     return null;
   }

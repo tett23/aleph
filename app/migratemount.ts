@@ -119,6 +119,8 @@ const openMigrateDialog = (
               stderr: String(e),
             })),
           selected,
+          [],
+          project,
         );
         if (closed) return;
         if (res.kind === "clean") {
@@ -230,6 +232,8 @@ export const mountMigrate = (ctx: Ctx) => {
           stderr: String(e),
         })),
       rules,
+      [],
+      project,
     );
     setProblems(c, project, res.kind === "error" ? res.diagnostics : []);
   });

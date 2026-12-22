@@ -81,6 +81,7 @@ pub enum Verdict {
 
 #[derive(Debug, Serialize)]
 pub struct Image {
+    #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
     width: u32,
     height: u32,

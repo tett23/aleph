@@ -71,8 +71,8 @@ export const retryRequest = (request: string, added: readonly Diagnostic[]) =>
     .join("\n")}`;
 
 /** golem check's diagnostics: the JSON on standard output, or on standard error when the output is empty (golem writes there when there is an error); null when neither is a JSON array. */
-export const checkDiagnostics = (o: { code: number; stdout: string; stderr: string }): Diagnostic[] | null => {
-  const r = parseDiagnostics(o.stdout.trim() !== "" ? o.stdout : o.stderr);
+export const checkDiagnostics = (o: { code: number; stdout: string; stderr: string }, root = ""): Diagnostic[] | null => {
+  const r = parseDiagnostics(o.stdout.trim() !== "" ? o.stdout : o.stderr, root);
   return r.raw === null ? r.items : null;
 };
 

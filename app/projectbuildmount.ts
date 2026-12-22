@@ -156,7 +156,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
     const pending = buildLogs.run(project, args, () => withBuildDir(project, () => golem(ctx, project, args)));
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
-    const read = readBuildResult(o.code, o.stderr, o.stdout);
+    const read = readBuildResult(o.code, o.stderr, o.stdout, project);
     const r: BuildResult = { ...read, items: await locateOverflows(project, read.items), seconds: (performance.now() - started) / 1000 };
     results.set(project, r);
     const buildTree = await api.listTree(`${project}/build`, { showHidden: false, showIgnored: true }).catch(() => []);

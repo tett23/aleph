@@ -1,6 +1,7 @@
 //! Files and directories for the frontend.
 
 use crate::messages;
+use crate::web_path::web_path;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::Match;
 use serde::Serialize;
@@ -115,6 +116,7 @@ fn tree_at(
                     {
                         return None;
                     }
+                    let shown_path = web_path(&path)?;
                     Some(Entry {
                         children: if dir {
                             let mut ancestors = parents.to_vec();
@@ -136,7 +138,7 @@ fn tree_at(
                         } else {
                             vec![]
                         },
-                        path: path.to_string_lossy().into(),
+                        path: shown_path,
                         name,
                         dir,
                     })
@@ -522,7 +524,7 @@ pub fn list_dir(path: &Path) -> Vec<String> {
         .map(|rd| {
             rd.filter_map(Result::ok)
                 .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
-                .map(|e| e.path().to_string_lossy().to_string())
+                .filter_map(|e| web_path(&e.path()))
                 .collect()
         })
         .unwrap_or_default();
