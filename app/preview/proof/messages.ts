@@ -19,7 +19,11 @@ export const readoutIntentFailed = (reason: string) =>
 
 export const READOUT_NO_PDF = "インキ量を出せません。分版する PDF を開けませんでした。組みなおしてから、もう一度ページを指してください";
 
-export const profileFailed =(reason: string) =>
+/** The Worker of 「分版」 ended before it answered (docs/adr/0325). */
+export const proofStopped = (reason: string) =>
+  `分版の処理が途中で止まったため、分版を表示できません。「通常表示に戻る」を押してから、もう一度「分版」を押してください（${reason}）`;
+
+export const profileFailed = (reason: string) =>
   `選んだ印刷条件で分版できませんでした（${reason}）。別の CMYK の ICC プロファイルを選ぶか、「通常表示に戻る」を押してください`;
 
 export const P3_UNAVAILABLE = "この画面では Display P3 を使えません（画面かブラウザーの描画が P3 に対応していません）。sRGB で確かめてください";

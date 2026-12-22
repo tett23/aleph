@@ -121,8 +121,8 @@ export type Backend = {
   supportsPaperColor(): boolean;
   /** Whether the active output ICC profile has a usable media white point. */
   hasMediaWhite(): boolean;
-  /** The exports and the open document, for the WebGL2 approximation. */
-  handle(): { exports: ProofExports; doc: number };
+  /** The colour tables of the WebGL2 approximation of the separated page; null when shem cannot make them. */
+  approximation(): Uint8Array | null;
   close(): void;
 };
 
@@ -189,7 +189,8 @@ export const createShemBackend = (ex: ProofExports, pdf: Uint8Array): Backend =>
     },
     supportsPaperColor: () => hasPaperProofExtension(ex),
     hasMediaWhite: () => (doc && typeof ex.shem_proof_has_media_white === "function" ? ex.shem_proof_has_media_white(doc) === 1 : true),
-    handle: () => ({ exports: ex, doc }),
+    approximation: () =>
+      ex.shem_proof_approx_prepare(doc) ? new Uint8Array(ex.memory.buffer, ex.shem_proof_approx_ptr(doc), ex.shem_proof_approx_len(doc)).slice() : null,
     close() {
       if (doc) ex.shem_close(doc);
       doc = 0;
