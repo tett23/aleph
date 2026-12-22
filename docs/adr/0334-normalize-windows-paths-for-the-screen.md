@@ -1,6 +1,6 @@
 # ADR 0334: Rust が画面へ渡す Windows のパスを `/` の形にそろえる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
