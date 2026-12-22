@@ -1761,6 +1761,140 @@ fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
     }
 }
 
+/// A small book with one frame of two lines of ten characters, two named PDFs and one font.
+/// The font is not approved in the project.
+fn real_book(dir: &Path) -> PathBuf {
+    let root = dir.join("book");
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        "manifest.toml",
+        r#"chapters = ["a.gm"]
+
+[metadata]
+id = "urn:uuid:bf07bc33-f9bb-43c2-aa1e-1e8544cfb2b1"
+title = "book"
+language = "ja"
+date = 2026-01-01
+
+[source]
+paragraph-separator = "line"
+
+[targets.pdf]
+
+[pdf-outputs.bunko]
+from = "pdf"
+
+[pdf-outputs.shinsho]
+from = "pdf-screen"
+"#,
+    );
+    write(
+        "style.toml",
+        r#"[page]
+size = "A5"
+binding = "left"
+writing-mode = "horizontal"
+
+[page.grid]
+font-size = "10pt"
+characters = 12
+lines = 30
+line-pitch = "15pt"
+position = { top = "18mm", gutter = "20mm" }
+
+[fonts.body]
+ja = "fonts/NotoSerifJP-Regular.otf"
+ja-license = "fonts/LICENSE-NotoSerifJP.txt"
+
+[frames.lead]
+x = "20pt"
+y = "20pt"
+width = "100pt"
+height = "25pt"
+"#,
+    );
+    write("a.gm", &framed(20));
+    fs::create_dir_all(root.join("fonts")).unwrap();
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/sample-books/fonts");
+    for name in ["NotoSerifJP-Regular.otf", "LICENSE-NotoSerifJP.txt"] {
+        fs::copy(fonts.join(name), root.join("fonts").join(name)).unwrap();
+    }
+    root
+}
+
+/// A manuscript whose frame holds `count` characters.
+fn framed(count: usize) -> String {
+    format!("前。\n\n@frame lead\n  {}\n\n後。\n", "あ".repeat(count))
+}
+
+/// Builds one target of a real book; ktav answers `status` for the use of each font it is asked about.
+fn build_real_book(root: &Path, target: &str, status: &str) -> Result<crate::process::Out, String> {
+    let golem = PathBuf::from(std::env::var_os("ALEPH_TEST_GOLEM").unwrap());
+    let args = ["build", "--target", target].map(str::to_owned);
+    build(
+        &golem,
+        root,
+        &args,
+        &mut |args| {
+            let value = |name: &str| {
+                let at = args.iter().position(|arg| arg == name).unwrap();
+                args[at + 1].clone()
+            };
+            Ok(json!({
+                "format": "pdf", "usage": "embedded", "status": "none", "documents": [],
+                "fonts": [{
+                    "id": "project:portable", "path": value("--font-path"), "face": 0,
+                    "sha256": value("--sha256"), "status": "none",
+                    "selection": { "status": status, "reason": null },
+                    "documents": [], "body_credit_required": false,
+                    "manual_confirmation_eligible": true, "manual_permission_id": "permission",
+                }],
+            }))
+        },
+        &mut |_| None,
+    )
+}
+
+fn pdfs(root: &Path, dir: &str) -> usize {
+    snapshot(&root.join(dir))
+        .keys()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "pdf"))
+        .count()
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name a Golem that plans named PDFs (Golem root ADR 0775)"]
+fn adr0332_a1_golem_builds_two_named_pdfs_one_after_the_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real_book(dir.path());
+    let bunko = root.join("build/pdf-outputs/bunko");
+    for target in ["pdf:bunko", "pdf:shinsho"] {
+        let before = snapshot(&bunko);
+        let out = build_real_book(&root, target, "enabled").unwrap();
+        assert_eq!(out.code, 0, "{target}: {}", out.stderr);
+        assert!(before.is_empty() || snapshot(&bunko) == before);
+    }
+    assert_eq!(pdfs(&root, "build/pdf-outputs/bunko"), 1);
+    assert_eq!(pdfs(&root, "build/pdf-outputs/shinsho"), 1);
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name a Golem that plans named PDFs (Golem root ADR 0775)"]
+fn adr0332_a2_golem_makes_no_named_pdf_with_a_disabled_font() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real_book(dir.path());
+    let error = build_real_book(&root, "pdf:bunko", "disabled").unwrap_err();
+    assert!(
+        error.contains("NotoSerifJP-Regular.otf") && error.contains("許可していません"),
+        "{error}"
+    );
+    assert!(!root.join("build").exists());
+}
+
 #[test]
 fn adr0330_i1_i5_a_preview_leaves_the_build_folder_and_returns_the_reported_files() {
     for built in [false, true] {
