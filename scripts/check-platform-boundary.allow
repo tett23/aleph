@@ -3,16 +3,6 @@
 # reads the list: remove an entry with the last such code of its file, and add
 # none. One path per line, under the unit of work of ADR 0336 that takes it.
 
-# GB: font_output*, font_import.rs, ktav_compose.rs, ktav_library.rs,
-# sofel_specimen.rs, panini.rs
-src-tauri/src/font_import.rs
-src-tauri/src/font_output/publish.rs
-src-tauri/src/font_output/tests.rs
-src-tauri/src/ktav_compose.rs
-src-tauri/src/ktav_library.rs
-src-tauri/src/panini.rs
-src-tauri/src/sofel_specimen.rs
-
 # GD: git*, plugin_approval.rs, watchfs.rs, fsevents.rs, tree_move*, fsops.rs,
 # guard.rs, dropcopy.rs, chapter_export.rs, mdconvert/tests.rs, emet_wasm.rs,
 # process.rs
@@ -33,9 +23,6 @@ src-tauri/src/tree_move/recovery.rs
 src-tauri/src/tree_move/tests.rs
 src-tauri/src/watchfs.rs
 
-# No unit takes these: their code already has a branch for other systems, or is
-# in tests that only Unix compiles
-src-tauri/src/epub.rs
-src-tauri/src/epub_tests.rs
-src-tauri/src/font_specimens.rs
+# No unit takes this: ADR 0336 leaves it, because its code already has a branch
+# for other systems
 src-tauri/src/zipout.rs

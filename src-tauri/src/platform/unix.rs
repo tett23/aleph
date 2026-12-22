@@ -123,6 +123,11 @@ pub fn free_disk_bytes(dir: &Path) -> Option<u64> {
     (stat.f_bavail as u64).checked_mul(unit)
 }
 
+/// Lets everyone list and enter a directory that was private (0755).
+pub fn share_dir(dir: &File) -> Result<()> {
+    dir.set_permissions(std::fs::Permissions::from_mode(0o755))
+}
+
 /// The bytes of a path as the system keeps them. Fails only on Windows.
 pub fn path_bytes(path: &Path) -> Result<Vec<u8>> {
     Ok(path.as_os_str().as_bytes().to_vec())
@@ -139,7 +144,6 @@ pub fn path_from_bytes(bytes: &[u8]) -> Result<PathBuf> {
 pub struct DirLock(File);
 
 /// Waits for the lock of a directory. `cache` is where Windows is to keep its lock files.
-#[allow(dead_code, reason = "GB of ADR 0336 moves the caller here")]
 pub fn lock_dir(dir: &File, _cache: &Path) -> Result<DirLock> {
     let dir = dir.try_clone()?;
     loop {

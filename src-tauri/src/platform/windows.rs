@@ -130,6 +130,11 @@ pub fn free_disk_bytes(_dir: &Path) -> Option<u64> {
     None
 }
 
+/// Does nothing: a directory already has the ACL that its parent gives.
+pub fn share_dir(_dir: &File) -> Result<()> {
+    Ok(())
+}
+
 /// The path in UTF-8, with its separators as they are. A path with an unpaired surrogate fails.
 pub fn path_bytes(path: &Path) -> Result<Vec<u8>> {
     path.to_str()

@@ -1695,9 +1695,19 @@ pub(crate) fn save_font_memo(shared: &Path, id: &str, memo: &str) -> Result<()> 
 }
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "helpers of the tests that are windows-pending"
+    )
+)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+    #[cfg(unix)]
+    use crate::platform::testkit;
 
     fn test_catalog(sandbox: &Path) -> KtavCatalog {
         let dir = sandbox.join("catalog-dir");
@@ -1706,9 +1716,8 @@ mod tests {
     }
 
     /// A fake ktav that leaves its process id in `pid.txt` beside it and then runs `body`.
+    #[cfg(unix)]
     fn searching_ktav(sandbox: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-
         let ktav = sandbox.join("ktav");
         fs::write(
             &ktav,
@@ -1718,7 +1727,7 @@ mod tests {
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
         ktav
     }
 
@@ -1745,6 +1754,8 @@ mod tests {
         (release, holder)
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0327_i2_a_held_lock_ends_the_search_at_the_limit() {
         let sandbox = testdir::fresh("adr0327-held");
@@ -1769,6 +1780,8 @@ mod tests {
         assert!(!sandbox.join("pid.txt").exists(), "ktav must not start");
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_lock_freed_before_the_limit_lets_the_search_answer() {
         let sandbox = testdir::fresh("adr0327-freed");
@@ -1800,6 +1813,8 @@ mod tests {
         assert!(wait.lock().is_err());
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_slow_ktav_is_stopped_at_the_limit_with_its_children() {
         let sandbox = testdir::fresh("adr0327-slow");
@@ -1824,8 +1839,7 @@ mod tests {
             // A killed grandchild stays in the table until launchd or init collects it.
             let gone = (0..500).any(|_| {
                 std::thread::sleep(Duration::from_millis(10));
-                // SAFETY: signal 0 only asks whether the process exists
-                unsafe { libc::kill(pid, 0) != 0 }
+                !testkit::process_exists(pid)
             });
             assert!(gone, "{} still runs", file.display());
         }
@@ -1833,6 +1847,8 @@ mod tests {
         assert!(access.try_lock().is_ok());
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0327_i1_the_limit_covers_the_second_ktav_run_too() {
         let sandbox = testdir::fresh("adr0327-second");
@@ -1867,10 +1883,10 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0181_i1_i3_search_scope_controls_ktav_arguments() {
-        use std::os::unix::fs::PermissionsExt;
-
         let shared = testdir::fresh("ktav-search-scopes");
         let catalog = test_catalog(&shared);
         let ktav = shared.join("ktav");
@@ -1885,7 +1901,7 @@ printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"
 "#,
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
 
         for (scope, flag) in [
             ("all", None),
@@ -1918,9 +1934,8 @@ printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"
 
     /// A fake ktav that shows one catalog edition, extracts it on copy (counting the
     /// extractions), and clears its extraction cache.
+    #[cfg(unix)]
     fn specimen_ktav(sandbox: &Path, digest: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-
         let ktav = sandbox.join("ktav");
         let sha = crate::sha256::hex(b"font bytes");
         fs::write(
@@ -1950,7 +1965,7 @@ esac
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
         ktav
     }
 
@@ -1958,6 +1973,8 @@ esac
         fs::read_to_string(sandbox.join("copies.log")).map_or(0, |log| log.lines().count())
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0171_i1_verified_specimens_are_reused_and_shared_once() {
         let sandbox = testdir::fresh("ktav-specimen-reuse");
@@ -2004,6 +2021,8 @@ esac
         assert_eq!(copies(&sandbox), 3);
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0171_i2_i3_i5_size_and_clear_cover_only_the_specimen_cache() {
         let sandbox = testdir::fresh("ktav-specimen-cache");
@@ -2037,6 +2056,8 @@ esac
         }
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0171_i4_a_request_started_before_clearing_leaves_no_cache() {
         let sandbox = testdir::fresh("ktav-specimen-race");
@@ -2058,10 +2079,10 @@ esac
         assert!(specimen_cache_size(&shared).unwrap() > 0);
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0167_i1_i3_drawable_files_and_states_follow_edition_and_face() {
-        use std::os::unix::fs::symlink;
-
         let sandbox = testdir::fresh("ktav-drawable");
         let shared = sandbox.join("shared");
         let (a, b, c) = ("a".repeat(64), "b".repeat(64), "c".repeat(64));
@@ -2131,7 +2152,7 @@ esac
         let elsewhere = sandbox.join("elsewhere");
         fs::create_dir(&elsewhere).unwrap();
         fs::write(elsewhere.join("Added.ttf"), b"outside").unwrap();
-        symlink(&elsewhere, &added).unwrap();
+        testkit::symlink(&elsewhere, &added);
         assert_eq!(
             locate(&shared, &catalog(&a, "Added.ttf", 0, "x"), &system),
             (vec![], None)
@@ -2143,10 +2164,10 @@ esac
         );
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0167_i1_search_rows_carry_states_and_register_only_drawable_files() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("ktav-search-drawable");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
@@ -2171,7 +2192,7 @@ fi
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
         let source = serde_json::from_value(json!("catalog")).unwrap();
         let result = search(&shared, &ktav, &catalog, "Sys".into(), source).unwrap();
         let rows = result["fonts"].as_array().unwrap();
@@ -2199,9 +2220,8 @@ fi
     }
 
     /// A fake Sofel that counts its runs and draws one black pixel.
+    #[cfg(unix)]
     fn counting_sofel(sandbox: &Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-
         let sofel = sandbox.join("sofel");
         fs::write(
             &sofel,
@@ -2211,7 +2231,7 @@ fi
             ),
         )
         .unwrap();
-        fs::set_permissions(&sofel, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&sofel, 0o755);
         sofel
     }
 
@@ -2248,10 +2268,10 @@ fi
         Mutex::new(FamilyNames(BTreeMap::new()))
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0220_i1_remembered_family_names_neither_read_the_file_nor_run_sofel() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("ktav-family-name-cache");
         let sofel = counting_sofel(&sandbox);
         let id = "catalog:adr0220-i1-cache";
@@ -2262,9 +2282,9 @@ fi
         assert!(first.is_some());
         assert_eq!(renders(&sandbox), 1);
         // An unreadable file keeps its size and time, so only a remembered image comes back.
-        fs::set_permissions(&font, fs::Permissions::from_mode(0o000)).unwrap();
+        testkit::set_mode(&font, 0o000);
         let again = family_name_in(&names, &sofel, id, 24);
-        fs::set_permissions(&font, fs::Permissions::from_mode(0o644)).unwrap();
+        testkit::set_mode(&font, 0o644);
         assert_eq!(again.unwrap(), first);
         assert_eq!(
             renders(&sandbox),
@@ -2276,6 +2296,8 @@ fi
         assert_eq!(renders(&sandbox), 2);
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0220_i1_a_rewritten_file_is_drawn_again() {
         let sandbox = testdir::fresh("ktav-family-name-rewrite");
@@ -2294,6 +2316,8 @@ fi
         assert_eq!(renders(&sandbox), 2);
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0220_i1_a_full_cache_is_emptied_and_draws_the_same_image() {
         let sandbox = testdir::fresh("ktav-family-name-limit");
@@ -2320,6 +2344,8 @@ fi
         fs::read_to_string(sandbox.join("shows.log")).map_or(0, |log| log.lines().count())
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0220_i3_remembered_specimens_skip_show_only_while_size_time_and_epoch_hold() {
         let sandbox = testdir::fresh("ktav-specimen-remembered");
@@ -2366,6 +2392,8 @@ fi
         assert_eq!(fs::read(&fetched.path).unwrap(), b"font bytes");
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0162_i1_i2_specimen_uses_only_its_catalog_edition_and_private_destination() {
         let shared = testdir::fresh("ktav-specimen");
@@ -2383,15 +2411,15 @@ fi
         let escaped = shared.join("outside");
         fs::create_dir(&escaped).unwrap();
         fs::remove_dir(&base).unwrap();
-        std::os::unix::fs::symlink(&escaped, &base).unwrap();
+        testkit::symlink(&escaped, &base);
         assert!(specimen_root(&shared, &id).is_err());
         assert!(fs::read_dir(escaped).unwrap().next().is_none());
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0180_i2_i3_imported_specimens_use_the_selected_managed_font() {
-        use std::os::unix::fs::{symlink, PermissionsExt};
-
         let sandbox = testdir::fresh("ktav-imported-specimen");
         let shared = sandbox.join("shared");
         let catalog = test_catalog(&sandbox);
@@ -2411,7 +2439,7 @@ cat "${0%/*}/response.json"
 "#,
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
         let response = |id: &str, origin: &str, face: u32, path: &Path| {
             fs::write(
                 sandbox.join("response.json"),
@@ -2454,15 +2482,15 @@ cat "${0%/*}/response.json"
         assert!(specimen(&shared, &ktav, &catalog, &id).is_err());
 
         let linked = font_dir.join("linked.ttc");
-        symlink(&outside, &linked).unwrap();
+        testkit::symlink(&outside, &linked);
         response(&id, "import", 2, &linked);
         assert!(specimen(&shared, &ktav, &catalog, &id).is_err());
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0198_i4_inspect_reads_only_remembered_specimen_files() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("ktav-inspect");
         let shared = sandbox.join("shared");
         let catalog = test_catalog(&sandbox);
@@ -2491,7 +2519,7 @@ esac
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
         let calls = || fs::read_to_string(&log).unwrap_or_default();
         let path = path_text(&font).unwrap();
 
@@ -2530,10 +2558,10 @@ esac
         assert_eq!(calls(), before);
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0269_i2_i3_read_only_batch_uses_the_managed_id_and_propagates_errors() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("ktav-batch-inspect");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
@@ -2550,7 +2578,7 @@ case "$5" in
 esac
 "#)
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
 
         let result = inspect_batch(&shared, &ktav, &catalog, "import-font:2").unwrap();
         assert_eq!(result["face"], 2);
@@ -2568,9 +2596,8 @@ esac
     /// A ktav that follows ktav main's `font batch apply` (ktav ADR 0061): the font and
     /// record paths on success, the JSON diagnostic with the operation number on a
     /// refusal, and the rc7 parse error for a ktav without `font batch`.
+    #[cfg(unix)]
     fn batch_apply_ktav(sandbox: &Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-
         let ktav = sandbox.join("ktav");
         fs::write(&ktav, r#"#!/bin/sh
 test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--catalog-dir" && test "$5" = "--json" || exit 2
@@ -2590,10 +2617,12 @@ case "${7:-$5}" in
 esac
 "#)
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
         ktav
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0269_i1_i2_i3_apply_passes_the_tried_batch_and_reports_the_operation() {
         let sandbox = testdir::fresh("ktav-batch-apply");
@@ -2657,6 +2686,8 @@ esac
         assert_eq!(calls(), before);
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0269_i3_a_ktav_without_font_batch_says_what_to_do() {
         let sandbox = testdir::fresh("ktav-batch-old");
@@ -2685,6 +2716,8 @@ esac
         }
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0296_i1_i2_apply_batch_accepts_v2_and_rejects_v1_with_axes() {
         let sandbox = testdir::fresh("ktav-batch-v2");
@@ -2773,6 +2806,8 @@ esac
         );
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0317_i3_adr0154_i3_paths_are_derived_and_import_requires_an_exact_drop() {
         let sandbox = testdir::fresh("ktav-library");
@@ -2791,21 +2826,22 @@ esac
         assert!(approved_font_drop(&wrong, std::slice::from_ref(&wrong)).is_err());
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0317_i3_i6_adr0154_i2_management_and_output_do_not_follow_links() {
-        use std::os::unix::fs::symlink;
         let sandbox = testdir::fresh("ktav-library-links");
         let shared = sandbox.join("shared");
         let other = sandbox.join("other");
         std::fs::create_dir(&shared).unwrap();
         std::fs::create_dir(&other).unwrap();
-        symlink(&other, shared.join(".ktav")).unwrap();
-        symlink(&other, shared.join("fonts")).unwrap();
+        testkit::symlink(&other, shared.join(".ktav"));
+        testkit::symlink(&other, shared.join("fonts"));
         assert!(state_root(&shared).is_err());
         assert!(fonts_root(&shared).is_err());
         std::fs::remove_file(shared.join(".ktav")).unwrap();
         let state = state_root(&shared).unwrap();
-        symlink(&other, state.join("catalog")).unwrap();
+        testkit::symlink(&other, state.join("catalog"));
         assert!(state_root(&shared).is_err());
         assert!(std::fs::read_dir(&other).unwrap().next().is_none());
     }
@@ -2846,19 +2882,20 @@ esac
     }
 
     /// A fake ktav that writes `stderr` and exits with `code`.
+    #[cfg(unix)]
     fn failing_ktav(sandbox: &Path, stderr: &str, code: i32) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-
         let ktav = sandbox.join("ktav");
         fs::write(
             &ktav,
             format!("#!/bin/sh\nprintf '%s' '{stderr}' >&2\nexit {code}\n"),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
         ktav
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0189_i2_ktavs_own_text_follows_alephs_in_parentheses() {
         let sandbox = testdir::fresh("adr0189-ktav-text");
@@ -2882,6 +2919,8 @@ esac
         assert!(error.ends_with("ください（broken state）"), "{error}");
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0189_i1_a_ktav_that_stops_without_a_reason_says_to_update_it() {
         let sandbox = testdir::fresh("adr0189-ktav-silent");
@@ -2926,6 +2965,8 @@ esac
         assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0305_i1_font_memo_saves_and_restores_per_font_id() {
         let sandbox = testdir::fresh("adr0305-memo-save");
@@ -2946,6 +2987,8 @@ esac
         assert_eq!(font_memo(&sandbox, "font-b").unwrap(), "本文用");
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0305_i2_empty_memo_deletes_entry() {
         let sandbox = testdir::fresh("adr0305-memo-delete");
@@ -2961,6 +3004,8 @@ esac
         assert_eq!(stored.get("font-b").map(String::as_str), Some("本文用"));
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0305_i3_memo_errors_report_reason_without_corrupting_file() {
         let sandbox = testdir::fresh("adr0305-memo-error");
@@ -2980,10 +3025,10 @@ esac
         assert_eq!(fs::read_to_string(&memos_path).unwrap(), "{broken");
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0306_i1_i2_copy_searched_resolves_system_and_local_via_show_and_imports() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("adr0306-copy-searched");
         let shared = sandbox.join("shared");
         fs::create_dir_all(&shared).unwrap();
@@ -3028,7 +3073,7 @@ esac
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
 
         let sys_res = copy_searched(&shared, &ktav, &catalog, "system-abc").unwrap();
         assert_eq!(sys_res["font"], json!(imported_sys.display().to_string()));
@@ -3051,10 +3096,10 @@ esac
         );
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0306_i2_copy_searched_rejects_invalid_id_origin_and_missing_path() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("adr0306-copy-searched-err");
         let shared = sandbox.join("shared");
         fs::create_dir_all(&shared).unwrap();
@@ -3080,7 +3125,7 @@ esac
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
 
         for bad_id in ["", "catalog:abc", "import-abc:0", "../escape"] {
             assert!(
@@ -3211,10 +3256,10 @@ esac
         assert_eq!(status.catalog_bytes, Some(17));
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0317_i1_i2_search_and_output_pass_catalog_dir_directly_without_suffix() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("adr0317-args");
         let shared = sandbox.join("shared");
         let project = sandbox.join("project");
@@ -3242,7 +3287,7 @@ printf '[]\n'
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
 
         let default_cat =
             resolve_catalog_with_default(&json!({}), || Some(default_dir.clone())).unwrap();
@@ -3332,10 +3377,10 @@ printf '[]\n'
         );
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0317_i3_shared_state_keeps_imports_and_assets_without_migration() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("adr0317-shared-imports");
         let shared = sandbox.join("shared");
         let package = format!("import-{}", "7".repeat(64));
@@ -3367,7 +3412,7 @@ esac
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
 
         let found = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(
@@ -3378,10 +3423,10 @@ esac
         assert!(font.is_file());
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0317_i4_clear_specimen_cache_leaves_catalog_dir_untouched() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("adr0317-cache-isolation");
         let shared = sandbox.join("shared");
         fs::create_dir_all(shared.join(".ktav/specimens/abc")).unwrap();
@@ -3416,7 +3461,7 @@ printf '1\n'
             ),
         )
         .unwrap();
-        fs::set_permissions(&ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&ktav, 0o755);
 
         assert_eq!(clear_specimen_cache(&shared, &ktav, &catalog).unwrap(), 0);
         assert_eq!(fs::read(catalog_dir.join("current.zip")).unwrap(), b"zip");
@@ -3430,10 +3475,10 @@ printf '1\n'
         );
     }
 
+    // windows-pending: ADR 0336 links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0317_i6_catalog_validation_and_available_do_not_follow_symlinks() {
-        use std::os::unix::fs::symlink;
-
         let sandbox = testdir::fresh("adr0317-symlinks");
         let real_dir = sandbox.join("real-dir");
         fs::create_dir_all(&real_dir).unwrap();
@@ -3442,7 +3487,7 @@ printf '1\n'
 
         // Symlink as custom ktavCatalogDir is rejected.
         let link_dir = sandbox.join("link-dir");
-        symlink(&real_dir, &link_dir).unwrap();
+        testkit::symlink(&real_dir, &link_dir);
         assert!(validate_custom_catalog_dir(&link_dir).is_err());
         assert!(resolve_catalog(&json!({
             "ktavCatalogDir": link_dir.to_str().unwrap()
@@ -3458,7 +3503,7 @@ printf '1\n'
         assert!(resolve_catalog_with_default(&json!({}), || Some(link_dir.clone())).is_err());
 
         // Symlink current.zip inside a valid catalog dir is not followed.
-        symlink(&real_zip, real_dir.join("current.zip")).unwrap();
+        testkit::symlink(&real_zip, real_dir.join("current.zip"));
         let custom = resolve_catalog(&json!({
             "ktavCatalogDir": real_dir.to_str().unwrap()
         }))
@@ -3472,10 +3517,10 @@ printf '1\n'
         assert_eq!(status.catalog_bytes, None);
     }
 
+    // windows-pending: ADR 0336 fake tools and relative wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0317_i7_old_ktav_and_unresolvable_catalog_fail_closed_with_next_step() {
-        use std::os::unix::fs::PermissionsExt;
-
         let sandbox = testdir::fresh("adr0317-fail-closed");
         let shared = sandbox.join("shared");
         let project = sandbox.join("project");
@@ -3497,7 +3542,7 @@ exit 2
             ),
         )
         .unwrap();
-        fs::set_permissions(&old_ktav, fs::Permissions::from_mode(0o755)).unwrap();
+        testkit::set_mode(&old_ktav, 0o755);
 
         let err_run = search(
             &shared,
