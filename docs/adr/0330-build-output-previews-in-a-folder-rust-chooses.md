@@ -1,6 +1,6 @@
 # ADR 0330: 出力形式のプレビューは、Rust が決めた作業先でビルドする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0332: 名前付き PDF を、フォントの検査を通してから、その名前のフォルダだけに置く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

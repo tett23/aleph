@@ -1,6 +1,6 @@
 # ADR 0333: スタイルパネルの試し組みは、成果物を書かずに診断だけを受け取る
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
