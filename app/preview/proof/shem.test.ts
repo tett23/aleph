@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createProofController } from "./controller.ts";
 import { SPOT_NAMES, proofProfile, spotsPdf } from "./fixture.ts";
 import { initialProof, setBlack, setPaper, setPaperColor, setSpace, solo, toggle, type Proof } from "./state.ts";
-import { createShemBackend, hasPaperProofExtension, instantiateProof, missingProofExports, type ProofExports } from "./wasm.ts";
+import { createShemBackend, hasPaperProofExtension, instantiateProof, missingProofExports, type Backend, type ProofExports } from "./wasm.ts";
 import { PAPER_COLOR_UNAVAILABLE, PROOF_UNAVAILABLE } from "./messages.ts";
 
 const defaultWasmPath = join(dirname(fileURLToPath(import.meta.url)), "../../../src-tauri/resources/shem.wasm");
@@ -17,6 +17,17 @@ const wasm = () => {
   assert.ok(path, "ALEPH_TEST_SHEM_WASM or src-tauri/resources/shem.wasm is required");
   return readFileSync(path);
 };
+
+/** `backend` answering as the Worker does (docs/adr/0325), and the wait for its answers. */
+const later = (backend: Backend) => ({
+  separate: async (input: Parameters<Backend["separate"]>[0]) => {
+    const manifest = backend.separate(input);
+    return { manifest, planes: [], approx: null, supportsPaperColor: backend.supportsPaperColor(), hasMediaWhite: backend.hasMediaWhite() };
+  },
+  confirm: async (proof: Proof) => backend.confirm(proof),
+  close: () => backend.close(),
+});
+const settle = () => new Promise<void>((done) => setImmediate(done));
 
 // a module that exports only its memory, like the shem.wasm of a release before shem ADR 0086
 const OLD = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 5, 3, 1, 0, 1, 7, 10, 1, 6, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79, 2, 0);
@@ -59,13 +70,14 @@ test("ADR 0243 I1: adr0243_i1_planes separates once while only the display chang
   const backend = createShemBackend(r.exports, spotsPdf());
   let separations = 0;
   const counted = { ...backend, separate: (input: Parameters<typeof backend.separate>[0]) => (separations++, backend.separate(input)) };
-  const c = createProofController(counted, { schedule: (f) => f() });
+  const c = createProofController(later(counted), { schedule: (f) => f() });
   await c.open({ page: 0, dpi: 72, profile: proofProfile() });
   const before = backend.plane(4).slice();
   c.update((p) => toggle(p, 4));
   c.update((p) => setPaper(p, true));
   c.update((p) => setSpace(p, "display-p3"));
   c.update((p) => solo(p, 5));
+  await settle();
   await c.open({ page: 0, dpi: 72, profile: proofProfile() });
   assert.equal(separations, 1);
   assert.deepEqual(backend.plane(4), before);
@@ -77,7 +89,7 @@ test("ADR 0243 A1: adr0243_a1_png saves the bytes of shem's confirmed output for
   const r = await instantiateProof(wasm());
   const direct = await instantiateProof(wasm());
   assert.ok("exports" in r && "exports" in direct);
-  const c = createProofController(createShemBackend(r.exports, spotsPdf()), { schedule: (f) => f() });
+  const c = createProofController(later(createShemBackend(r.exports, spotsPdf())), { schedule: (f) => f() });
   await c.open({ page: 0, dpi: 72, profile: proofProfile() });
   const reference = createShemBackend(direct.exports, spotsPdf());
   reference.separate({ page: 0, dpi: 72, profile: proofProfile() });
@@ -91,6 +103,7 @@ test("ADR 0243 A1: adr0243_a1_png saves the bytes of shem's confirmed output for
   }
   for (const change of settings) {
     c.update(change);
+    await settle();
     const s = c.state()!;
     const saved = c.save();
     assert.ok(saved, "a confirmed frame can be saved");
@@ -203,7 +216,7 @@ test("ADR 0284 I1: 用紙色の変更で分版を再利用する", async () => {
       return backend.separate(input);
     },
   };
-  const c = createProofController(counted, { schedule: (f) => f() });
+  const c = createProofController(later(counted), { schedule: (f) => f() });
   const profile = Uint8Array.of(10, 20, 30);
   await c.open({ page: 0, dpi: 72, profile });
   const keyBefore = c.key();
@@ -215,9 +228,11 @@ test("ADR 0284 I1: 用紙色の変更で分版を再利用する", async () => {
   assert.equal(separateCalls, 1);
   assert.equal(ex.getPrepareCalls(), 1);
   assert.equal(c.key(), keyBefore);
+  await settle();
   assert.ok(c.save());
 
   c.update((p) => setPaperColor(p, null));
+  await settle();
   assert.equal(separateCalls, 1);
   assert.equal(ex.getPrepareCalls(), 1);
   assert.equal(c.key(), keyBefore);
@@ -239,10 +254,11 @@ test("ADR 0284 I2: 明示の紙白 XYZ が確定 PNG に反映される", async 
   // Mock check
   const ex = createMockExports(true);
   const backend = createShemBackend(ex, Uint8Array.of(1, 2, 3));
-  const c = createProofController(backend, { schedule: (f) => f() });
+  const c = createProofController(later(backend), { schedule: (f) => f() });
   await c.open({ page: 0, dpi: 72, profile: null });
   const cream: [number, number, number] = [0.95, 0.92, 0.72];
   c.update((p) => setPaperColor(setPaper(p, true), cream));
+  await settle();
   const saved = c.save();
   assert.ok(saved);
   assert.deepEqual(ex.getLastRender().xyz, [
@@ -257,10 +273,11 @@ test("ADR 0284 I2: 明示の紙白 XYZ が確定 PNG に反映される", async 
   const direct = await instantiateProof(wasm());
   assert.ok("exports" in r && "exports" in direct);
   const realBackend = createShemBackend(r.exports, spotsPdf());
-  const rc = createProofController(realBackend, { schedule: (f) => f() });
+  const rc = createProofController(later(realBackend), { schedule: (f) => f() });
   await rc.open({ page: 0, dpi: 72, profile: proofProfile() });
   if (realBackend.supportsPaperColor()) {
     rc.update((p) => setPaperColor(setPaper(p, true), cream));
+    await settle();
     const pngBytes = rc.save();
     assert.ok(pngBytes);
 

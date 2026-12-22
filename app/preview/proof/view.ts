@@ -1,6 +1,7 @@
 // 「分版」 of the page tab (docs/adr/0243): one page of the built PDF separated by shem.wasm
 // (tett23/shem ADR 0086), with the plates, the print condition, the total-ink warning and
 // the finish surface. Without a shem.wasm that has the API, it says so and what to do.
+// shem.wasm runs in a Worker (docs/adr/0325), so a separation of minutes does not stop this thread.
 import { api } from "../../api.ts";
 import { esc } from "../../esc.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../../ui/select-menu.ts";
@@ -17,9 +18,10 @@ import {
   PAPER_COLOR_SOURCE_LABEL, formatThickness, initialPaperForm, paperColorStatus, validatePaperForm,
   type PaperFormValues, type PaperStock, type PaperThickness,
 } from "./paper.ts";
+import { createProofSlot, filesKey, waitText, type ProofFiles } from "./proof-client.ts";
+import { transferOf, type FromWorker, type SeparatedPage } from "./proof-worker.ts";
 import { colorBookName, platesJson, ROLE_LABEL, type Manifest, type PlateUse } from "./plates.ts";
 import { setBlack, setFinish, setLimit, setPaper, setPaperColor, setSpace, showAll, solo, toggle, type Proof } from "./state.ts";
-import { createShemBackend, instantiateProof, type Backend } from "./wasm.ts";
 
 export type ProofTarget = { pdf: string; dpi: number; pages: number };
 
@@ -51,24 +53,40 @@ const ensureStyle = () => {
 const dirname = (p: string) => p.replace(/\/[^/]*$/, "");
 const p3Screen = () => typeof matchMedia === "function" && matchMedia("(color-gamut: p3)").matches;
 
-const shown = new WeakMap<HTMLElement, () => void>();
+/** The one Worker of 「分版」 in this webview, which may outlive its screen (docs/adr/0325). */
+const slot = createProofSlot({
+  now: () => performance.now(),
+  spawn: (events) => {
+    const worker = new Worker(new URL("./proof-worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (e: MessageEvent<FromWorker>) => events.message(e.data);
+    worker.onerror = (e) => events.fail(e.message || "Worker を読み込めませんでした");
+    worker.onmessageerror = () => events.fail("Worker の答えを読み取れませんでした");
+    return { post: (msg) => worker.postMessage(msg, transferOf(msg)), terminate: () => worker.terminate() };
+  },
+});
 
-/** 「分版」 of the page tab: shows the proof over the tab `host`, or brings the open one forward. */
+let shown: { host: HTMLElement; close: () => void } | null = null;
+
+/** 「分版」 of the page tab: shows the proof over the tab `host`, closing the one over another host. */
 export const showProof = (host: HTMLElement, target: ProofTarget) => {
-  if (shown.has(host)) return;
+  if (shown?.host === host) return;
+  shown?.close();
   if (getComputedStyle(host).position === "static") host.style.position = "relative";
-  shown.set(host, openProof(host, target, () => shown.delete(host)));
+  shown = { host, close: openProof(host, target, () => { shown = null; }) };
 };
 
 /** Shows the proof over `host` until 「通常表示に戻る」; returns the function that closes it. */
-export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void): (() => void) => {
+const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void): (() => void) => {
   ensureStyle();
   const root = document.createElement("div");
   root.className = "proof";
   host.append(root);
   let closed = false;
+  /** The Worker ended without an answer: only its text and the way back stay. */
+  let stopped = false;
   let controller: ProofController | null = null;
-  let backend: Backend | null = null;
+  let client: ReturnType<typeof slot.open> | null = null;
+  let separated: SeparatedPage | null = null;
   let manifest: Manifest | null = null;
   let roles = new Map<string, PlateUse>();
   let rolesNote = "";
@@ -100,13 +118,23 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     closed = true;
     height3d?.close();
     height3d = null;
+    clearInterval(clock);
     gpu?.approx?.close();
-    backend?.close();
+    controller?.close();
     root.remove();
     onClose();
   };
 
+  /** The seconds of the wait, while a page is asked for. */
+  const waited = () => {
+    const text = controller?.opening() && client ? waitText(client.status(), performance.now()) : "";
+    const out = root.querySelector<HTMLElement>("[data-proof-wait]");
+    if (out && text) out.textContent = text;
+  };
+  const clock = window.setInterval(waited, 1000);
+
   const fail = (text: string, pickProfile = false) => {
+    if (closed) return;
     root.innerHTML = `<div class="proof-side"><p class="msg ng">${esc(text)}</p>${pickProfile ? `<p><button type="button" class="btn" data-act="pick">印刷条件を選ぶ</button></p>` : ""}<p><button type="button" class="btn" data-act="close">通常表示に戻る</button></p></div>`;
   };
 
@@ -174,21 +202,24 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
   };
 
   const render = () => {
-    if (closed) return;
+    // without the panes a text of a failure stands there, and a late confirmation leaves it
+    if (closed || !root.querySelector(".proof-stage")) return;
     const s = controller?.state();
     if (!s || !manifest) return;
     const proof = s.proof;
     const status = s.pixels.kind === "confirmed" ? "確定" : s.pixels.kind === "failed" ? `描けませんでした（${s.pixels.message}）。設定を変えるか「通常表示に戻る」を押してください` : "概算";
     const intent = !profile;
     const name = intent ? "PDF の出力インテント（名前は shem から受け取りません）" : profileName(profile!) ?? "（名前のないプロファイル）";
-    const supportsPaper = backend?.supportsPaperColor() ?? false;
-    const mediaWhite = backend?.hasMediaWhite() ?? true;
+    const supportsPaper = separated?.supportsPaperColor ?? false;
+    const mediaWhite = separated?.hasMediaWhite ?? true;
     const colorState = paperColorStatus(proof.paper, proof.paperColorXyzD50, mediaWhite);
     const colorLabel = PAPER_COLOR_SOURCE_LABEL[colorState.source];
     const p3ok = p3();
     const side = root.querySelector<HTMLElement>(".proof-side")!;
+    const opening = controller?.opening() ?? false;
     side.innerHTML = `
 <section><button type="button" class="btn" data-act="close">通常表示に戻る</button>
+ ${opening ? `<p class="msg" data-proof-wait></p>` : ""}
  <label>ページ <input type="number" class="field" data-act="page" min="1" max="${target.pages}" value="${page + 1}" style="width:4em"></label></section>
 <section><h4>印刷条件</h4>
  <div>選択元：${intent ? "PDF の出力インテント" : "選んだファイル"}</div><div>名前：${esc(name)}</div>
@@ -266,15 +297,26 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
  <button type="button" class="btn" data-act="save" ${controller?.save() ? "" : `disabled title="${esc(SAVE_UNCONFIRMED)}"`}>PNG を保存</button></section>
 <section><h4>指した画素</h4><div class="msg">${esc(readout())}</div></section>`;
     mountSelectMenus(side);
+    // the page shown is the one before: only the page, the print condition and the way back stay (docs/adr/0325)
+    if (opening) {
+      for (const el of side.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input,button")) {
+        el.disabled ||= !["close", "page", "pick", "intent"].includes(el.dataset.act ?? "");
+      }
+      waited();
+    }
     drawExact();
     drawOverlay();
   };
 
   const approximate = (proof: Proof): boolean => {
-    if (!gpu || gpu.gl.isContextLost()) return false;
+    if (!gpu || !separated?.approx || gpu.gl.isContextLost()) return false;
     try {
       if (!setDrawingSpace(gpu.gl, proof.space)) return false;
-      gpu.approx ??= prepareApproximation(gpu.gl, backend!.handle().exports, backend!.handle().doc, { ...manifest!, plates: manifest!.plates.map((p) => p.hex) }, (f) => linkProgram(gpu!.gl, f), () => new Error("shem"));
+      gpu.approx ??= prepareApproximation(
+        gpu.gl,
+        { width: separated.manifest.width, height: separated.manifest.height, planes: separated.planes, tables: separated.approx },
+        (f) => linkProgram(gpu!.gl, f),
+      );
       gpu.approx.preview(proof);
       return true;
     } catch {
@@ -282,56 +324,78 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     }
   };
 
+  /** Takes a newly separated page in the place of the one before. */
+  const take = (next: SeparatedPage) => {
+    separated = next;
+    manifest = next.manifest;
+    planes = next.planes;
+    roles = new Map();
+    rolesNote = "";
+    profileError = "";
+    gpu?.approx?.close();
+    if (gpu) gpu.approx = null;
+    glCanvas.width = manifest.width;
+    glCanvas.height = manifest.height;
+  };
+
+  /** The panes, and in the side one the wait until the first page comes. */
+  const layout = () => {
+    if (root.querySelector(".proof-stage")) return;
+    root.innerHTML = `<div class="proof-side"><p data-proof-wait>分版を準備しています…</p><p><button type="button" class="btn" data-act="close">通常表示に戻る</button></p></div><div class="proof-stage"><div class="proof-stack"></div></div>`;
+    root.querySelector(".proof-stack")!.append(glCanvas, exact, overlay);
+  };
+
   const separate = async () => {
-    if (!controller || !backend) return;
+    if (!controller || closed || stopped) return;
+    layout();
+    let next: SeparatedPage | null;
     try {
-      gpu?.approx?.close();
-      if (gpu) gpu.approx = null;
-      manifest = await controller.open({ page, dpi: target.dpi, profile });
-      profileError = "";
+      const asked = controller.open({ page, dpi: target.dpi, profile });
+      render();
+      waited();
+      next = await asked;
     } catch (e) {
+      if (closed) return;
       const reason = e instanceof Error ? e.message : String(e);
       if (profile || !manifest) return fail(profile ? profileFailed(reason) : intentFailed(reason), true);
       profileError = profileFailed(reason);
       return render();
     }
-    planes = manifest.plates.map((_, i) => backend!.plane(i));
-    glCanvas.width = manifest.width;
-    glCanvas.height = manifest.height;
+    // a newer request, the closing or the end of the Worker took its place
+    if (!next || closed) return;
     const text = await api.readText(`${dirname(target.pdf)}/plates.json`).catch(() => null);
-    const r = text === null ? null : platesJson(text, manifest.pdfSha256);
+    if (closed || separated !== next) return;
+    const r = text === null ? null : platesJson(text, next.manifest.pdfSha256);
     roles = r && "roles" in r ? r.roles : new Map();
     rolesNote = r && "error" in r ? r.error : "";
     paperStock = { ...paperStock, ...(profile ? { outputIcc: profile } : {}) };
-    if (paperForm.colorMode === "explicit" && backend.supportsPaperColor() && paperStock.colorXyzD50) {
+    if (paperForm.colorMode === "explicit" && next.supportsPaperColor && paperStock.colorXyzD50) {
       controller.update((p) => setPaperColor(p, paperStock.colorXyzD50 ?? null));
     }
-    approximate(controller.state()!.proof);
     render();
   };
 
   const start = async () => {
     root.innerHTML = `<div class="proof-side"><p>分版を準備しています…</p><p><button type="button" class="btn" data-act="close">通常表示に戻る</button></p></div>`;
-    let wasm: Uint8Array;
+    let files: ProofFiles;
     try {
-      wasm = new Uint8Array(await api.proofWasm());
+      const wasm = new Uint8Array(await api.proofWasm());
+      files = { wasm, pdf: new Uint8Array(await api.readBytes(target.pdf)) };
     } catch (e) {
       return fail(String(e));
     }
-    const r = await instantiateProof(wasm);
-    if ("error" in r) return fail(r.error);
-    const pdf = new Uint8Array(await api.readBytes(target.pdf));
-    backend = createShemBackend(r.exports, pdf);
+    const key = await filesKey(files);
+    if (closed) return;
     const gl = glCanvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true });
     gpu = gl ? { gl, approx: null } : null;
     if (!gpu) notice = WEBGL_UNAVAILABLE;
-    controller = createProofController(backend, {
+    client = slot.open(key, files, (text) => { stopped = true; fail(text); });
+    controller = createProofController(client, {
       schedule: (run) => window.setTimeout(run, 0),
+      onPage: take,
       approximate,
       onChange: () => render(),
     });
-    root.innerHTML = `<div class="proof-side"></div><div class="proof-stage"><div class="proof-stack"></div></div>`;
-    root.querySelector(".proof-stack")!.append(glCanvas, exact, overlay);
     await separate();
   };
 
@@ -358,7 +422,7 @@ export const openProof = (host: HTMLElement, target: ProofTarget, onClose: () =>
     paperError = "";
     paperStock = res.stock;
     paperThickness = res.thickness;
-    const color = paperForm.colorMode === "explicit" && backend?.supportsPaperColor() ? (res.stock.colorXyzD50 ?? null) : null;
+    const color = paperForm.colorMode === "explicit" && separated?.supportsPaperColor ? (res.stock.colorXyzD50 ?? null) : null;
     update((p) => setPaperColor(p, color));
   };
 

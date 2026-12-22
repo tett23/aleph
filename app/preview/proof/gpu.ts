@@ -3,7 +3,6 @@
 // wasm/proof-gpu.ts at 3581c752d5dbf6338acba02c06ec6a2dcaef482e (MIT, the same author),
 // which shem does not publish; the composition itself stays shem's (shem ADR 0086).
 import type { Proof } from "./state.ts";
-import type { ProofExports } from "./wasm.ts";
 
 const GRID = 17;
 const CUBE = GRID ** 3;
@@ -110,27 +109,23 @@ void main() {
 }
 `;
 
-type Page = { width: number; height: number; plates: readonly string[] };
+/** A separated page and the colour tables that shem made for it, copied out of its memory (docs/adr/0325). */
+type Page = { width: number; height: number; planes: readonly Uint16Array[]; tables: Uint8Array };
 
 export function prepareApproximation(
   gl: WebGL2RenderingContext,
-  wasm: ProofExports,
-  doc: number,
   page: Page,
   program: (fragment: string) => WebGLProgram,
-  wasmError: () => Error,
 ) {
-  const { width, height } = page;
-  const count = page.plates.length;
+  const { width, height, planes, tables } = page;
+  const count = planes.length;
   if (count > (gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number)) {
     throw new Error(
       "The separated page exceeds the texture array layer limit.",
     );
   }
-  if (!wasm.shem_proof_approx_prepare(doc)) throw wasmError();
-  const ptr = wasm.shem_proof_approx_ptr(doc);
-  const len = wasm.shem_proof_approx_len(doc);
-  const data = new DataView(wasm.memory.buffer, ptr, len);
+  const len = tables.byteLength;
+  const data = new DataView(tables.buffer, tables.byteOffset, len);
   const reverseAt = (27 + 3 * CUBE * GRID) * 8;
   const factorsAt = reverseAt + 2 * REVERSE_VALUES;
   if (len !== factorsAt + 3 * SPOT_STEPS * (count - 4) * 8) {
@@ -177,8 +172,6 @@ export function prepareApproximation(
     ink = texture(gl.TEXTURE_2D_ARRAY);
     gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.R16UI, width, height, count);
     for (let layer = 0; layer < count; layer++) {
-      const samples = wasm.shem_proof_plane_ptr(doc, layer);
-      if (!samples) throw new Error("A proof plane is unavailable.");
       gl.texSubImage3D(
         gl.TEXTURE_2D_ARRAY,
         0,
@@ -190,7 +183,7 @@ export function prepareApproximation(
         1,
         gl.RED_INTEGER,
         gl.UNSIGNED_SHORT,
-        new Uint16Array(wasm.memory.buffer, samples, width * height),
+        planes[layer],
       );
     }
     shown = texture(gl.TEXTURE_2D);
