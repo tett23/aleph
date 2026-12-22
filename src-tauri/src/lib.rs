@@ -3696,7 +3696,7 @@ async fn tool(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R
     blocking(move || tool_now(app, name, cwd, args)).await
 }
 
-/// Runs golem with the style panel's unsaved files on its standard input (docs/adr/0254); a build writes the project's build/.
+/// Runs golem with the style panel's unsaved files on its standard input (docs/adr/0254); its build is a trial that writes no output (docs/adr/0333).
 #[tauri::command]
 async fn tool_input(
     app: AppHandle,
@@ -3707,7 +3707,7 @@ async fn tool_input(
     blocking(move || {
         let reach = reach(&app)?;
         let project = Path::new(&cwd);
-        guard::allowed("golem", &args, project, &reach)?;
+        guard::allowed_input(&args, project, &reach)?;
         let access = if args.first().is_some_and(|a| a == "build") {
             WR
         } else {

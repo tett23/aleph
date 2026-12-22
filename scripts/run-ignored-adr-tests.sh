@@ -15,8 +15,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 transport="$root/scripts/git-transport-fixtures"
 
-# The Golem tests of docs/adr/0101, docs/adr/0326, docs/adr/0331, docs/adr/0332 and docs/adr/0335,
-# run with --ignored --exact.
+# The Golem tests of docs/adr/0101, 0326, 0331, 0332, 0333 and 0335, run with --ignored --exact.
 golem_tests="project_init::tests::adr0101_i1_bundled_golem_generates_the_manifest_for_the_registered_directory_name
 project_init::tests::adr0101_i3_malformed_generated_manifest_never_reaches_the_root
 publication_library::tests::adr0326_i1_bundled_golem_builds_every_sample_book
@@ -24,7 +23,9 @@ publication_library::tests::adr0331_i1_bundled_golem_preflight_passes_every_samp
 publication_library::tests::adr0331_i2_bundled_golem_preflight_rejects_an_overfull_line
 publication_library::tests::adr0335_i3_bundled_golem_reports_g09014_exactly_when_pdf_x_is_checked
 font_output::tests::adr0332_a1_golem_builds_two_named_pdfs_one_after_the_other
-font_output::tests::adr0332_a2_golem_makes_no_named_pdf_with_a_disabled_font"
+font_output::tests::adr0332_a2_golem_makes_no_named_pdf_with_a_disabled_font
+font_output::tests::adr0333_i1_golem_writes_nothing_in_a_trial
+font_output::tests::adr0333_i3_golem_answers_a_trial_the_same_with_and_without_output"
 
 # The full names of the tests the transport runners pass to --exact.
 transport_tests() {

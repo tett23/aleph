@@ -2117,3 +2117,84 @@ fn adr0330_i7_a_build_of_every_target_accepts_markdown_in_the_plan() {
         ]
     );
 }
+
+#[test]
+fn adr0333_i2_an_ordinary_build_never_takes_the_options_of_the_trial() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    for target in ["pdf", "text"] {
+        for option in ["--snapshot-stdin", "--no-output"] {
+            let args = ["build", "--target", target, option].map(str::to_owned);
+            let error = build(
+                &f.golem,
+                &f.root,
+                &args,
+                &mut |_| panic!("Golem must not start"),
+                &mut |_| None,
+            )
+            .unwrap_err();
+            assert!(error.contains(option), "{error}");
+            assert!(!f.root.join("build").exists());
+        }
+    }
+}
+
+/// The style panel's trial of `files` (docs/adr/0254), with or without `--no-output`.
+fn trial(root: &Path, files: serde_json::Value, no_output: bool) -> crate::process::Out {
+    let golem = PathBuf::from(std::env::var_os("ALEPH_TEST_GOLEM").unwrap());
+    let args = "build --target pdf --profile dev --format json --snapshot-stdin"
+        .split(' ')
+        .chain(no_output.then_some("--no-output"))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let input = json!({ "revision": 7, "files": files }).to_string();
+    crate::process::run_input(&golem, root, &args, &input).unwrap()
+}
+
+/// Unsaved files of a trial, its exit code and a part of what Golem answers.
+fn trials() -> [(serde_json::Value, i32, &'static str); 3] {
+    [
+        (json!({}), 0, "[]"),
+        (json!({ "a.gm": framed(21) }), 0, "\"G07139\""),
+        (json!({ "style.toml": "[page\n" }), 1, "\"error\""),
+    ]
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name a Golem with --no-output (Golem root ADR 0776)"]
+fn adr0333_i1_golem_writes_nothing_in_a_trial() {
+    for built in [false, true] {
+        for (files, code, answer) in trials() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = real_book(dir.path());
+            if built {
+                fs::create_dir_all(root.join("build/pdf")).unwrap();
+                fs::write(root.join("build/pdf/book.pdf"), "made with prod").unwrap();
+            }
+            let before = snapshot(&root);
+            let out = trial(&root, files, true);
+            assert_eq!(out.code, code, "{}", out.stderr);
+            assert!(out.stderr.contains(answer), "{}", out.stderr);
+            assert_eq!(snapshot(&root), before);
+            assert_eq!(root.join("build").exists(), built);
+        }
+    }
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name a Golem with --no-output (Golem root ADR 0776)"]
+fn adr0333_i3_golem_answers_a_trial_the_same_with_and_without_output() {
+    for (files, code, answer) in trials() {
+        let [silent, writing] = [true, false].map(|no_output| {
+            let dir = tempfile::tempdir().unwrap();
+            trial(&real_book(dir.path()), files.clone(), no_output)
+        });
+        assert_eq!(silent, writing);
+        assert_eq!(silent.code, code, "{}", silent.stderr);
+        assert!(silent.stderr.contains(answer), "{}", silent.stderr);
+    }
+}
