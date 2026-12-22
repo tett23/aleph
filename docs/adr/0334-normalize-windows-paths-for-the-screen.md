@@ -52,7 +52,7 @@ Status: accepted-pending
 
 ## 実装しないこと
 
-- `src-tauri` を Windows でコンパイルして動かすための移植。ADR 0336 で決める。
+- `src-tauri` を Windows でコンパイルして動かすための移植。[ADR 0336](0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) で決める。
 - `node --test` の残る 17 件の失敗を直すこと。製品のパスの扱いを変えずに直せるので、PR 582 で進める。
 - `app-windows` のジョブの分割、手順の省略、テストの除外とスキップ。
 - [ADR 0250](0250-native-windows-ci.md) の残り（ネイティブの同梱の手順、インストーラーの試験）。
@@ -84,7 +84,7 @@ Status: accepted-pending
 
 - I1、I4、I5 は `app/path.test.ts`、I6 は `app/lsp/` のテストに、`ADR 0334 I1: …` の形の名前で書く。
 - I2 と I3 は Rust の `adr0334_i2_…`、`adr0334_i3_…` とし、macOS の `app` でも動かす。各コマンドが `web_path` を通ることは Windows でだけ差が出るので、`list_tree`、`list_dir`、設定の読み書きのテストを `app-windows` の `cargo test` で動かす。
-- A1 と A2 は、CI の結果で確かめる。A1 は、PR 582 の直しと ADR 0336 の移植がそろってから満たせる。
+- A1 と A2 は、CI の結果で確かめる。A1 は、PR 582 の直しと [ADR 0336](0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) の移植がそろってから満たせる。
 
 ## 案の比較
 
