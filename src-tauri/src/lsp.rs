@@ -259,6 +259,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::testkit;
 
     #[test]
     fn one_message() {
@@ -299,8 +300,6 @@ mod tests {
         assert_eq!(take_messages(&mut b), vec!["{}"]);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn a_server_gets_messages_and_answers() {
         // cat answers each framed message with the same bytes
@@ -310,7 +309,7 @@ mod tests {
         servers
             .start(
                 "t",
-                Path::new("/bin/cat"),
+                &testkit::cat(),
                 &[],
                 Path::new("/"),
                 false,
@@ -327,8 +326,6 @@ mod tests {
         assert!(servers.send("t", "{}").is_err());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0177_i1_i2_i3_an_editing_replacement_stops_only_the_existing_generation() {
         let servers = Servers::default();
@@ -337,7 +334,7 @@ mod tests {
         servers
             .start(
                 "old",
-                Path::new("/bin/cat"),
+                &testkit::cat(),
                 &[],
                 Path::new("/"),
                 false,
@@ -352,7 +349,7 @@ mod tests {
         servers
             .start(
                 "new",
-                Path::new("/bin/cat"),
+                &testkit::cat(),
                 &[],
                 Path::new("/."),
                 false,
@@ -378,8 +375,6 @@ mod tests {
         assert_eq!(live, "{}");
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0177_i1_i2_concurrent_editors_leave_one_child() {
         let servers = Servers::default();
@@ -396,7 +391,7 @@ mod tests {
                     servers
                         .start(
                             &id,
-                            Path::new("/bin/cat"),
+                            &testkit::cat(),
                             &[],
                             Path::new("/"),
                             false,
@@ -423,8 +418,6 @@ mod tests {
         assert_eq!(active, 1);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0177_i4_a_file_operation_reaps_its_own_child() {
         let servers = Servers::default();
@@ -433,7 +426,7 @@ mod tests {
         servers
             .start(
                 editor,
-                Path::new("/bin/cat"),
+                &testkit::cat(),
                 &[],
                 Path::new("/"),
                 false,
@@ -443,7 +436,7 @@ mod tests {
         servers
             .start(
                 op,
-                Path::new("/bin/cat"),
+                &testkit::cat(),
                 &[],
                 Path::new("/"),
                 true,

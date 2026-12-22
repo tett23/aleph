@@ -306,6 +306,11 @@ fn raw_result(code: i32) -> Result<()> {
     Ok(())
 }
 
+/// Whether two paths name one place. On Windows libgit2 gives `C:/…`, and `canonicalize` `\\?\C:\…`.
+fn same_path(a: &Path, b: &Path) -> bool {
+    a == b || web_path(a).is_some_and(|a| web_path(b) == Some(a))
+}
+
 fn cpath(path: &Path) -> Result<CString> {
     CString::new(platform::path_bytes(path)?)
         .map_err(|_| Error::internal("Git の設定ファイルのパスに NUL が含まれています"))
@@ -357,7 +362,7 @@ impl ConfigReader {
             let mut entries = self.entries(field)?;
             entries.sort_by_key(|(level, _)| *level);
             for (_, value) in &entries {
-                if value.source == target {
+                if same_path(&value.source, &target) {
                     local[index] = Some(value.value.clone());
                 } else {
                     inherited[index] = Some(value.clone());

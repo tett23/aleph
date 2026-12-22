@@ -1706,7 +1706,6 @@ pub(crate) fn save_font_memo(shared: &Path, id: &str, memo: &str) -> Result<()> 
 mod tests {
     use super::*;
     use crate::fsops::testdir;
-    #[cfg(unix)]
     use crate::platform::testkit;
 
     fn test_catalog(sandbox: &Path) -> KtavCatalog {
@@ -1716,19 +1715,15 @@ mod tests {
     }
 
     /// A fake ktav that leaves its process id in `pid.txt` beside it and then runs `body`.
-    #[cfg(unix)]
     fn searching_ktav(sandbox: &Path, body: &str) -> PathBuf {
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                "#!/bin/sh\necho $$ > '{}/pid.txt'\n{body}\n",
-                sandbox.display()
+        testkit::fake_tool(
+            sandbox,
+            "ktav",
+            &format!(
+                "echo $$ > {}\n{body}\n",
+                testkit::quoted(&sandbox.join("pid.txt"))
             ),
         )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
-        ktav
     }
 
     fn system_search(sandbox: &Path, ktav: &Path, wait: &SearchWait) -> Result<Value> {
@@ -1754,8 +1749,6 @@ mod tests {
         (release, holder)
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0327_i2_a_held_lock_ends_the_search_at_the_limit() {
         let sandbox = testdir::fresh("adr0327-held");
@@ -1780,7 +1773,7 @@ mod tests {
         assert!(!sandbox.join("pid.txt").exists(), "ktav must not start");
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_lock_freed_before_the_limit_lets_the_search_answer() {
@@ -1813,7 +1806,7 @@ mod tests {
         assert!(wait.lock().is_err());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_slow_ktav_is_stopped_at_the_limit_with_its_children() {
@@ -1821,7 +1814,10 @@ mod tests {
         let children = sandbox.join("child.txt");
         let ktav = searching_ktav(
             &sandbox,
-            &format!("sleep 600 &\necho $! > '{}'\nwait", children.display()),
+            &format!(
+                "sleep 600 &\necho $! > {}\nwait",
+                testkit::quoted(&children)
+            ),
         );
         let limit = Duration::from_secs(3);
         let access = own_access();
@@ -1847,7 +1843,7 @@ mod tests {
         assert!(access.try_lock().is_ok());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0327_i1_the_limit_covers_the_second_ktav_run_too() {
@@ -1883,25 +1879,22 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0181_i1_i3_search_scope_controls_ktav_arguments() {
         let shared = testdir::fresh("ktav-search-scopes");
         let catalog = test_catalog(&shared);
-        let ktav = shared.join("ktav");
-        fs::write(
-            &ktav,
-            r#"#!/bin/sh
-[ "$1" = --state-dir ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] && [ "$6" = search ] || exit 1
+        let ktav = testkit::fake_tool(
+            &shared,
+            "ktav",
+            r#"[ "$1" = --state-dir ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] && [ "$6" = search ] || exit 1
 shift 6
 [ -e args.txt ] || printf '%s\n' "$@" > args.txt
 echo "$*" >> calls.txt
 printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"system"}]\n'
 "#,
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
 
         for (scope, flag) in [
             ("all", None),
@@ -1934,47 +1927,41 @@ printf '[{"origin":"catalog"},{"origin":"local"},{"origin":"import"},{"origin":"
 
     /// A fake ktav that shows one catalog edition, extracts it on copy (counting the
     /// extractions), and clears its extraction cache.
-    #[cfg(unix)]
     fn specimen_ktav(sandbox: &Path, digest: &str) -> PathBuf {
-        let ktav = sandbox.join("ktav");
         let sha = crate::sha256::hex(b"font bytes");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-log="{log}"
-state="$2"
+        testkit::fake_tool(
+            sandbox,
+            "ktav",
+            &format!(
+                r#"{json}state="$2"
 shift 5
 case "$1" in
 show)
-  echo show >> "{shows}"
+  echo show >> {shows}
   printf '{{"id":"%s","face":1,"path":"fonts/F/Font.ttc","sha256":"{sha}"}}\n' "$3" ;;
 copy)
-  echo copy >> "$log"
+  echo copy >> {log}
+  saved=$(json "$3")
   mkdir -p "$state/cache/fonts/bundle-{digest}"
   printf 'bundle' > "$state/cache/fonts/bundle-{digest}/blob"
   printf 'font bytes' > "$3/Font.ttc"
   printf 'license' > "$3/LICENSE-OFL.txt"
-  printf '{{"font_id":"%s","font":"%s/Font.ttc","documents":["%s/LICENSE-OFL.txt"],"saved":[],"reused":[]}}\n' "$5" "$3" "$3" ;;
-cache) rm -rf "$state"/cache/fonts/bundle-* ; echo 1 ;;
+  printf '{{"font_id":"%s","font":"%s/Font.ttc","documents":["%s/LICENSE-OFL.txt"],"saved":[],"reused":[]}}\n' "$5" "$saved" "$saved" ;;
+cache) (cd "$state" && rm -rf cache/fonts/bundle-*) ; echo 1 ;;
 *) exit 1 ;;
 esac
 "#,
-                log = sandbox.join("copies.log").display(),
-                shows = sandbox.join("shows.log").display(),
+                json = testkit::JSON_WORD,
+                log = testkit::quoted(&sandbox.join("copies.log")),
+                shows = testkit::quoted(&sandbox.join("shows.log")),
             ),
         )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
-        ktav
     }
 
     fn copies(sandbox: &Path) -> usize {
         fs::read_to_string(sandbox.join("copies.log")).map_or(0, |log| log.lines().count())
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0171_i1_verified_specimens_are_reused_and_shared_once() {
         let sandbox = testdir::fresh("ktav-specimen-reuse");
@@ -2021,8 +2008,6 @@ esac
         assert_eq!(copies(&sandbox), 3);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0171_i2_i3_i5_size_and_clear_cover_only_the_specimen_cache() {
         let sandbox = testdir::fresh("ktav-specimen-cache");
@@ -2056,8 +2041,6 @@ esac
         }
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0171_i4_a_request_started_before_clearing_leaves_no_cache() {
         let sandbox = testdir::fresh("ktav-specimen-race");
@@ -2164,7 +2147,7 @@ esac
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0167_i1_search_rows_carry_states_and_register_only_drawable_files() {
@@ -2174,25 +2157,22 @@ esac
         let catalog = test_catalog(&sandbox);
         let system_font = sandbox.join("Sys.ttf");
         fs::write(&system_font, b"system").unwrap();
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-[ "$6" = search ] || exit 1
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                r#"[ "$6" = search ] || exit 1
 if [ "$8" = system ]; then
-  printf '[{{"id":"system:adr0167","origin":"system","family":"Sys","path":"{}","face":0,"sha256":"s","available":true}}]\n'
+  printf '[{{"id":"system:adr0167","origin":"system","family":"Sys","path":"%s","face":0,"sha256":"s","available":true}}]\n' {}
 else
   printf '[{{"id":"catalog:{}","origin":"catalog","family":"Sys","path":"p/Sys.ttf","face":0,"sha256":"s","available":true}},{{"id":"catalog:{}","origin":"catalog","family":"None","path":"p/None.ttf","face":0,"sha256":"n","available":false}}]\n'
 fi
 "#,
-                system_font.display(),
+                testkit::quoted(&system_font),
                 "d".repeat(64),
                 "e".repeat(64)
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
         let source = serde_json::from_value(json!("catalog")).unwrap();
         let result = search(&shared, &ktav, &catalog, "Sys".into(), source).unwrap();
         let rows = result["fonts"].as_array().unwrap();
@@ -2220,19 +2200,15 @@ fi
     }
 
     /// A fake Sofel that counts its runs and draws one black pixel.
-    #[cfg(unix)]
     fn counting_sofel(sandbox: &Path) -> PathBuf {
-        let sofel = sandbox.join("sofel");
-        fs::write(
-            &sofel,
-            format!(
-                "#!/bin/sh\necho render >> \"{}\"\nprintf 'P5\\n1 1\\n255\\n\\000'\n",
-                sandbox.join("renders.log").display()
+        testkit::fake_tool(
+            sandbox,
+            "sofel",
+            &format!(
+                "echo render >> {}\nprintf 'P5\\n1 1\\n255\\n\\000'\n",
+                testkit::quoted(&sandbox.join("renders.log"))
             ),
         )
-        .unwrap();
-        testkit::set_mode(&sofel, 0o755);
-        sofel
     }
 
     fn renders(sandbox: &Path) -> usize {
@@ -2268,8 +2244,6 @@ fi
         Mutex::new(FamilyNames(BTreeMap::new()))
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0220_i1_remembered_family_names_neither_read_the_file_nor_run_sofel() {
         let sandbox = testdir::fresh("ktav-family-name-cache");
@@ -2281,10 +2255,16 @@ fi
         let first = family_name_in(&names, &sofel, id, 24).unwrap();
         assert!(first.is_some());
         assert_eq!(renders(&sandbox), 1);
-        // An unreadable file keeps its size and time, so only a remembered image comes back.
-        testkit::set_mode(&font, 0o000);
+        // Another content with the same size and time gives no image, so only a remembered one comes back.
+        let content = fs::read(&font).unwrap();
+        let changed = fs::metadata(&font).unwrap().modified().unwrap();
+        let rewrite = |bytes: &[u8]| {
+            fs::write(&font, bytes).unwrap();
+            testkit::set_modified(&font, changed);
+        };
+        rewrite(&vec![0; content.len()]);
         let again = family_name_in(&names, &sofel, id, 24);
-        testkit::set_mode(&font, 0o644);
+        rewrite(&content);
         assert_eq!(again.unwrap(), first);
         assert_eq!(
             renders(&sandbox),
@@ -2296,8 +2276,6 @@ fi
         assert_eq!(renders(&sandbox), 2);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0220_i1_a_rewritten_file_is_drawn_again() {
         let sandbox = testdir::fresh("ktav-family-name-rewrite");
@@ -2316,8 +2294,6 @@ fi
         assert_eq!(renders(&sandbox), 2);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0220_i1_a_full_cache_is_emptied_and_draws_the_same_image() {
         let sandbox = testdir::fresh("ktav-family-name-limit");
@@ -2344,8 +2320,6 @@ fi
         fs::read_to_string(sandbox.join("shows.log")).map_or(0, |log| log.lines().count())
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0220_i3_remembered_specimens_skip_show_only_while_size_time_and_epoch_hold() {
         let sandbox = testdir::fresh("ktav-specimen-remembered");
@@ -2416,7 +2390,7 @@ fi
         assert!(fs::read_dir(escaped).unwrap().next().is_none());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0180_i2_i3_imported_specimens_use_the_selected_managed_font() {
@@ -2430,16 +2404,13 @@ fi
         let font_dir = font_dir.canonicalize().unwrap();
         let font = font_dir.join("Faces.ttc");
         fs::write(&font, b"registered font").unwrap();
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            r#"#!/bin/sh
-[ "$#" -eq 8 ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] && [ "$6" = show ] && [ "$7" = -- ] || exit 1
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            r#"[ "$#" -eq 8 ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] && [ "$6" = show ] && [ "$7" = -- ] || exit 1
 cat "${0%/*}/response.json"
 "#,
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
         let response = |id: &str, origin: &str, face: u32, path: &Path| {
             fs::write(
                 sandbox.join("response.json"),
@@ -2487,8 +2458,6 @@ cat "${0%/*}/response.json"
         assert!(specimen(&shared, &ktav, &catalog, &id).is_err());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0198_i4_inspect_reads_only_remembered_specimen_files() {
         let sandbox = testdir::fresh("ktav-inspect");
@@ -2501,27 +2470,25 @@ cat "${0%/*}/response.json"
         let font = font_dir.canonicalize().unwrap().join("Variable.ttc");
         fs::write(&font, b"variable font").unwrap();
         let log = sandbox.join("calls.log");
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-shift 5
-echo "$*" >> "{log}"
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                r#"{json}shift 5
+printf '%s\n' "$*" >> {log}
 case "$1" in
-show) printf '{{"id":"{id}","origin":"import","face":1,"path":"{font}"}}\n' ;;
+show) printf '{{"id":"{id}","origin":"import","face":1,"path":"%s"}}\n' "$(json '{font}')" ;;
 font) printf '{{"source":{{}},"faces":[{{"axes":[{{"tag":"wght","min":100,"default":400,"max":900}}],"gsub":null,"gpos":null}}]}}\n' ;;
 *) exit 1 ;;
 esac
 "#,
-                log = log.display(),
+                json = testkit::JSON_WORD,
+                log = testkit::quoted(&log),
                 font = font.display(),
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
         let calls = || fs::read_to_string(&log).unwrap_or_default();
-        let path = path_text(&font).unwrap();
+        let path = crate::web_path::shown(&font).unwrap();
 
         // Neither a path nor a face that specimen has not returned reaches ktav.
         assert!(inspect(&shared, &ktav, &catalog, &path, 1).is_err());
@@ -2558,17 +2525,16 @@ esac
         assert_eq!(calls(), before);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0269_i2_i3_read_only_batch_uses_the_managed_id_and_propagates_errors() {
         let sandbox = testdir::fresh("ktav-batch-inspect");
         let shared = sandbox.join("shared");
         fs::create_dir(&shared).unwrap();
         let catalog = test_catalog(&sandbox);
-        let ktav = sandbox.join("ktav");
-        fs::write(&ktav, r#"#!/bin/sh
-test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--catalog-dir" && test "$5" = "--json" || exit 2
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            r#"test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--catalog-dir" && test "$5" = "--json" || exit 2
 shift 5
 test "$#" = 5 && test "$1 $2 $3 $4" = "font batch inspect --" || exit 3
 case "$5" in
@@ -2576,9 +2542,8 @@ case "$5" in
     missing) printf '%s\n' '{"message":"Operation 3: Missing glyph.","path":"Missing.otf"}' >&2; exit 1 ;;
     *) exit 4 ;;
 esac
-"#)
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+"#,
+        );
 
         let result = inspect_batch(&shared, &ktav, &catalog, "import-font:2").unwrap();
         assert_eq!(result["face"], 2);
@@ -2596,10 +2561,8 @@ esac
     /// A ktav that follows ktav main's `font batch apply` (ktav ADR 0061): the font and
     /// record paths on success, the JSON diagnostic with the operation number on a
     /// refusal, and the rc7 parse error for a ktav without `font batch`.
-    #[cfg(unix)]
     fn batch_apply_ktav(sandbox: &Path) -> PathBuf {
-        let ktav = sandbox.join("ktav");
-        fs::write(&ktav, r#"#!/bin/sh
+        let script = r#"
 test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--catalog-dir" && test "$5" = "--json" || exit 2
 shift 5
 printf '%s\n' "$*" >> "$PWD/../calls"
@@ -2610,19 +2573,16 @@ case "$1 $2 $3" in
     *) exit 4 ;;
 esac
 case "${7:-$5}" in
-    import-font:2) printf '{"font":"%s/Edited.otf","record":"%s/edit.json"}\n' "$5" "$5" ;;
-    conflict) printf '{"code":"invalid_batch","message":"Operation 2: The advance is set more than once.","path":"%s"}\n' "$8" >&2; exit 1 ;;
+    import-font:2) saved=$(json "$5")
+        printf '{"font":"%s/Edited.otf","record":"%s/edit.json"}\n' "$saved" "$saved" ;;
+    conflict) printf '{"code":"invalid_batch","message":"Operation 2: The advance is set more than once.","path":"%s"}\n' "$(json "$8")" >&2; exit 1 ;;
     old) printf "error: unrecognized subcommand 'batch'\n\nUsage: ktav font [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n" >&2; exit 2 ;;
     *) exit 5 ;;
 esac
-"#)
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
-        ktav
+"#;
+        testkit::fake_tool(sandbox, "ktav", &format!("{}{script}", testkit::JSON_WORD))
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0269_i1_i2_i3_apply_passes_the_tried_batch_and_reports_the_operation() {
         let sandbox = testdir::fresh("ktav-batch-apply");
@@ -2686,8 +2646,6 @@ esac
         assert_eq!(calls(), before);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0269_i3_a_ktav_without_font_batch_says_what_to_do() {
         let sandbox = testdir::fresh("ktav-batch-old");
@@ -2716,8 +2674,6 @@ esac
         }
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0296_i1_i2_apply_batch_accepts_v2_and_rejects_v1_with_axes() {
         let sandbox = testdir::fresh("ktav-batch-v2");
@@ -2880,20 +2836,14 @@ esac
     }
 
     /// A fake ktav that writes `stderr` and exits with `code`.
-    #[cfg(unix)]
     fn failing_ktav(sandbox: &Path, stderr: &str, code: i32) -> PathBuf {
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!("#!/bin/sh\nprintf '%s' '{stderr}' >&2\nexit {code}\n"),
+        testkit::fake_tool(
+            sandbox,
+            "ktav",
+            &format!("printf '%s' '{stderr}' >&2\nexit {code}\n"),
         )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
-        ktav
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0189_i2_ktavs_own_text_follows_alephs_in_parentheses() {
         let sandbox = testdir::fresh("adr0189-ktav-text");
@@ -2917,8 +2867,6 @@ esac
         assert!(error.ends_with("ください（broken state）"), "{error}");
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0189_i1_a_ktav_that_stops_without_a_reason_says_to_update_it() {
         let sandbox = testdir::fresh("adr0189-ktav-silent");
@@ -3017,8 +2965,6 @@ esac
         assert_eq!(fs::read_to_string(&memos_path).unwrap(), "{broken");
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0306_i1_i2_copy_searched_resolves_system_and_local_via_show_and_imports() {
         let sandbox = testdir::fresh("adr0306-copy-searched");
@@ -3032,40 +2978,38 @@ esac
         let imported_sys = shared.join(".ktav/local/fonts/import-sys/font/SystemFont.ttc");
         let imported_loc = shared.join(".ktav/local/fonts/import-loc/font/LocalFont.ttf");
         let log = sandbox.join("calls.log");
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-shift 5
-echo "$*" >> "{log}"
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                r#"{json}shift 5
+printf '%s\n' "$*" >> {log}
 case "$1" in
 show)
   case "$3" in
-  system-abc) printf '{{"id":"system-abc","origin":"system","path":"{sys}","available":true}}\n' ;;
-  local-xyz:0) printf '{{"id":"local-xyz:0","origin":"local","path":"{loc}","available":true}}\n' ;;
+  system-abc) printf '{{"id":"system-abc","origin":"system","path":"%s","available":true}}\n' "$(json '{sys}')" ;;
+  local-xyz:0) printf '{{"id":"local-xyz:0","origin":"local","path":"%s","available":true}}\n' "$(json '{loc}')" ;;
   *) exit 1 ;;
   esac
   ;;
 import)
   case "$3" in
-  *SystemFont.ttc) printf '[{{"id":"import-sys:0","origin":"import","path":"{imp_sys}"}}]\n' ;;
-  *LocalFont.ttf) printf '[{{"id":"import-loc:0","origin":"import","path":"{imp_loc}"}}]\n' ;;
+  *SystemFont.ttc) printf '[{{"id":"import-sys:0","origin":"import","path":"%s"}}]\n' "$(json '{imp_sys}')" ;;
+  *LocalFont.ttf) printf '[{{"id":"import-loc:0","origin":"import","path":"%s"}}]\n' "$(json '{imp_loc}')" ;;
   *) exit 1 ;;
   esac
   ;;
 *) exit 1 ;;
 esac
 "#,
-                log = log.display(),
+                json = testkit::JSON_WORD,
+                log = testkit::quoted(&log),
                 sys = system_font.display(),
                 loc = local_font.display(),
                 imp_sys = imported_sys.display(),
                 imp_loc = imported_loc.display(),
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
 
         let sys_res = copy_searched(&shared, &ktav, &catalog, "system-abc").unwrap();
         assert_eq!(sys_res["font"], json!(imported_sys.display().to_string()));
@@ -3088,8 +3032,6 @@ esac
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0306_i2_copy_searched_rejects_invalid_id_origin_and_missing_path() {
         let sandbox = testdir::fresh("adr0306-copy-searched-err");
@@ -3099,25 +3041,22 @@ esac
         let valid_font = sandbox.join("Valid.ttf");
         fs::write(&valid_font, b"valid").unwrap();
         let log = sandbox.join("calls.log");
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-shift 5
-echo "$*" >> "{log}"
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                r#"shift 5
+echo called >> {log}
 case "$1" in
-show) cat "{resp}" ;;
+show) cat {resp} ;;
 import) printf '[]\n' ;;
 *) exit 1 ;;
 esac
 "#,
-                log = log.display(),
-                resp = sandbox.join("response.json").display(),
+                log = testkit::quoted(&log),
+                resp = testkit::quoted(&sandbox.join("response.json")),
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
 
         for bad_id in ["", "catalog:abc", "import-abc:0", "../escape"] {
             assert!(
@@ -3250,7 +3189,7 @@ esac
         assert_eq!(status.catalog_bytes, Some(17));
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0317_i1_i2_search_and_output_pass_catalog_dir_directly_without_suffix() {
@@ -3269,19 +3208,16 @@ esac
         fs::write(custom_dir.join("current.zip"), b"custom-zip").unwrap();
 
         let log = sandbox.join("args.log");
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-printf '%s\n' "$*" >> "{log}"
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                r#"printf '%s\n' "$*" >> {log}
 printf '[]\n'
 "#,
-                log = log.display()
+                log = testkit::quoted(&log)
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
 
         let default_cat =
             resolve_catalog_with_default(&json!({}), || Some(default_dir.clone())).unwrap();
@@ -3371,8 +3307,6 @@ printf '[]\n'
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0317_i3_shared_state_keeps_imports_and_assets_without_migration() {
         let sandbox = testdir::fresh("adr0317-shared-imports");
@@ -3389,24 +3323,22 @@ printf '[]\n'
         fs::create_dir_all(&default_dir).unwrap();
         let catalog = resolve_catalog_with_default(&json!({}), || Some(default_dir)).unwrap();
 
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-[ "$1" = --state-dir ] && [ "$2" -ef "{state}" ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] || exit 1
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                r#"{json}[ "$1" = --state-dir ] && [ "$2" -ef {state} ] && [ "$3" = --catalog-dir ] && [ "$5" = --json ] || exit 1
 shift 5
 case "$1" in
-show) printf '{{"id":"{id}","origin":"import","face":0,"path":"{font}"}}\n' ;;
+show) printf '{{"id":"{id}","origin":"import","face":0,"path":"%s"}}\n' "$(json '{font}')" ;;
 *) exit 1 ;;
 esac
 "#,
-                state = shared.join(".ktav").display(),
+                json = testkit::JSON_WORD,
+                state = testkit::quoted(&shared.join(".ktav")),
                 font = font.display(),
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
 
         let found = specimen(&shared, &ktav, &catalog, &id).unwrap();
         assert_eq!(
@@ -3417,8 +3349,6 @@ esac
         assert!(font.is_file());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0317_i4_clear_specimen_cache_leaves_catalog_dir_untouched() {
         let sandbox = testdir::fresh("adr0317-cache-isolation");
@@ -3441,21 +3371,18 @@ esac
             resolved: catalog_dir.clone(),
         };
 
-        let ktav = sandbox.join("ktav");
-        fs::write(
-            &ktav,
-            format!(
-                r#"#!/bin/sh
-[ "$1" = --state-dir ] && [ "$2" -ef "{state}" ] && [ "$3" = --catalog-dir ] && [ "$4" = "{cat}" ] && [ "$5" = --json ] && [ "$6" = cache ] && [ "$7" = clear ] || exit 1
-rm -rf "$2"/cache/fonts/bundle-*
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                r#"[ "$1" = --state-dir ] && [ "$2" -ef {state} ] && [ "$3" = --catalog-dir ] && [ "$4" = '{cat}' ] && [ "$5" = --json ] && [ "$6" = cache ] && [ "$7" = clear ] || exit 1
+(cd "$2" && rm -rf cache/fonts/bundle-*)
 printf '1\n'
 "#,
-                state = shared.join(".ktav").display(),
+                state = testkit::quoted(&shared.join(".ktav")),
                 cat = catalog_dir.display(),
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&ktav, 0o755);
+        );
 
         assert_eq!(clear_specimen_cache(&shared, &ktav, &catalog).unwrap(), 0);
         assert_eq!(fs::read(catalog_dir.join("current.zip")).unwrap(), b"zip");
@@ -3511,7 +3438,7 @@ printf '1\n'
         assert_eq!(status.catalog_bytes, None);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0317_i7_old_ktav_and_unresolvable_catalog_fail_closed_with_next_step() {
@@ -3523,20 +3450,17 @@ printf '1\n'
         let catalog = test_catalog(&sandbox);
 
         let log = sandbox.join("calls.log");
-        let old_ktav = sandbox.join("old-ktav");
-        fs::write(
-            &old_ktav,
-            format!(
-                r#"#!/bin/sh
-echo "$*" >> "{log}"
+        let old_ktav = testkit::fake_tool(
+            &sandbox,
+            "old-ktav",
+            &format!(
+                r#"echo called >> {log}
 printf "error: unexpected argument '--catalog-dir' found\n\nUsage: ktav [OPTIONS] <COMMAND>\n\nFor more information, try '--help'.\n" >&2
 exit 2
 "#,
-                log = log.display()
+                log = testkit::quoted(&log)
             ),
-        )
-        .unwrap();
-        testkit::set_mode(&old_ktav, 0o755);
+        );
 
         let err_run = search(
             &shared,

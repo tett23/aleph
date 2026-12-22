@@ -73,11 +73,9 @@ fn adr0105_i5_diff_preserves_unicode_and_final_newline() {
     assert_eq!(restored, "猫\n𠮷");
 }
 
-// windows-pending: ADR 0336 fake tools wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
-    use crate::platform::testkit::set_mode;
+    use crate::platform::testkit::{fake_tool, quoted};
     use std::process::Command;
     let key = "ALEPH_ADR0105_TEST_ROOT";
     let Ok(dir) = std::env::var(key) else {
@@ -85,14 +83,9 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
             .canonicalize()
             .unwrap();
         let bin = dir.join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        let fake = bin.join("git");
-        std::fs::write(
-            &fake,
-            "#!/bin/sh\nprintf started > \"$ALEPH_ADR0105_TEST_ROOT/git-started\"\nexit 1\n",
-        )
-        .unwrap();
-        set_mode(&fake, 0o755);
+        let started = dir.join("git-started");
+        let script = format!("printf started > {}\nexit 1\n", quoted(&started));
+        fake_tool(&bin, "git", &script);
         for (index, path) in [
             PathBuf::new(),
             bin,
@@ -113,6 +106,10 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
                 .env(key, &run)
                 .env("HOME", &run)
                 .env("XDG_CONFIG_HOME", run.join("xdg"))
+                // the other homes that libgit2 looks in on Windows
+                .env("USERPROFILE", &run)
+                .env_remove("HOMEDRIVE")
+                .env_remove("HOMEPATH")
                 .env("PATH", path)
                 .env("GIT_AUTHOR_NAME", "wrong author")
                 .env("GIT_AUTHOR_EMAIL", "wrong@example.test")
@@ -125,7 +122,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
-            assert!(!run.join("git-started").exists());
+            assert!(!started.exists());
         }
         return;
     };
@@ -156,13 +153,11 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
     let repo = Repository::open(&workspace).unwrap();
     let mut settings = repo.config().unwrap();
     let marker = dir.join("hostile-started");
-    let script = workspace.join(".git/hooks/pre-commit");
-    std::fs::write(
-        &script,
-        format!("#!/bin/sh\nprintf started > '{}'\n", marker.display()),
-    )
-    .unwrap();
-    set_mode(&script, 0o755);
+    let script = fake_tool(
+        &workspace.join(".git/hooks"),
+        "pre-commit",
+        &format!("printf started > {}\n", quoted(&marker)),
+    );
     for key in [
         "core.fsmonitor",
         "diff.external",
@@ -221,9 +216,10 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
         .unwrap(),
     )
     .unwrap();
+    let source = Path::new(saved["effective"]["name"]["source"].as_str().unwrap());
     assert_eq!(
-        saved["effective"]["name"]["source"],
-        target.to_str().unwrap()
+        crate::web_path::web_path(source),
+        crate::web_path::web_path(&target)
     );
     assert_eq!(saved["effective"]["name"]["value"], "Author");
     assert_eq!(

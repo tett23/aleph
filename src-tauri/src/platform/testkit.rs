@@ -1,9 +1,6 @@
-//! What the tests of the other modules need from the system. Windows has only [`set_modified`]
-//! until the second stage of ADR 0336 is complete, so a test that uses the rest is behind
-//! `#[cfg(unix)]`.
-use std::path::Path;
-#[cfg(unix)]
-use std::path::PathBuf;
+//! What the tests of the other modules need from the system. A test that uses what Windows does
+//! not have here is behind `#[cfg(unix)]` (docs/adr/0336).
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 #[cfg(unix)]
@@ -31,14 +28,142 @@ pub fn set_mode(path: impl AsRef<Path>, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
-/// Writes a shell script that stands in for a program, and gives its path.
+/// Writes a shell script that stands in for a program, and gives the path to run. The script gets
+/// the arguments, the standard input and the environment, and its status is the program's.
 #[cfg(unix)]
 pub fn fake_tool(dir: &Path, name: &str, script: &str) -> PathBuf {
-    let path = dir.join(name);
+    let path = fake_tool_path(dir, name);
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
     set_mode(&path, 0o755);
     path
+}
+
+/// Reads the arguments out of the text that a batch file has as `%*`, the way Rust writes them for
+/// one: an argument with anything but plain letters is in quotes, a quote in it is doubled, and so
+/// are the backslashes before a quote. The shell of Git for Windows would read the same text with
+/// rules of its own, taking `*`, `@` and `'` as special.
+#[cfg(any(windows, test))]
+pub(super) const READ_ARGUMENTS: &str = r#"q='"'
+rest=$ALEPH_FAKE_TOOL_ARGS
+unset ALEPH_FAKE_TOOL_ARGS
+set --
+while :; do
+  rest=${rest#"${rest%%[! ]*}"}
+  [ -n "$rest" ] || break
+  case $rest in
+  "$q"*)
+    rest=${rest#?}
+    word=
+    while :; do
+      part=${rest%%"$q"*}
+      rest=${rest#"$part"}
+      rest=${rest#?}
+      slashes=${part##*[!\\]}
+      word=$word${part%"$slashes"}
+      while [ -n "$slashes" ]; do
+        word=$word\\
+        slashes=${slashes#??}
+      done
+      case $rest in
+      "$q"*) word=$word$q rest=${rest#?} ;;
+      *) break ;;
+      esac
+    done
+    ;;
+  *)
+    word=${rest%% *}
+    rest=${rest#"$word"}
+    ;;
+  esac
+  set -- "$@" "$word"
+done
+unset q rest word part slashes
+"#;
+
+/// Writes a shell script that stands in for a program, and gives the path to run. The script gets
+/// the arguments, the standard input and the environment, and its status is the program's. An
+/// argument with a line break does not reach it: Rust refuses one for a batch file.
+#[cfg(windows)]
+pub fn fake_tool(dir: &Path, name: &str, script: &str) -> PathBuf {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(
+        dir.join(name),
+        format!("#!/bin/sh\nPATH=/usr/bin:$PATH\n{READ_ARGUMENTS}{script}"),
+    )
+    .unwrap();
+    // another script makes another program, for a caller that compares the bytes of the program
+    let mut hash = DefaultHasher::new();
+    script.hash(&mut hash);
+    let path = fake_tool_path(dir, name);
+    let lines = [
+        "@echo off".to_string(),
+        format!("rem {:016x}", hash.finish()),
+        "set ALEPH_FAKE_TOOL_ARGS=%*".to_string(),
+        "set \"ALEPH_FAKE_TOOL=%~dpn0\"".to_string(),
+        format!("\"{}\" \"%ALEPH_FAKE_TOOL:\\=/%\"", shell().display()),
+        "exit %ERRORLEVEL%".to_string(),
+    ];
+    std::fs::write(&path, lines.map(|line| line + "\r\n").concat()).unwrap();
+    path
+}
+
+/// The path that [`fake_tool`] gives.
+pub fn fake_tool_path(dir: &Path, name: &str) -> PathBuf {
+    let extension = if cfg!(windows) { ".cmd" } else { "" };
+    dir.join(format!("{name}{extension}"))
+}
+
+/// `path` as one word of a script, in the form that the shell of Git for Windows takes too.
+pub fn quoted(path: &Path) -> String {
+    let text = path.to_str().unwrap();
+    let text = if cfg!(windows) {
+        text.trim_start_matches(r"\\?\").replace('\\', "/")
+    } else {
+        text.to_owned()
+    };
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// A function of the shell, `json WORD`, that writes a word as the content of a string of JSON, for
+/// a script that answers with a path it was given.
+pub const JSON_WORD: &str = r#"json() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+"#;
+
+/// The shell that runs the scripts of the tests.
+#[cfg(unix)]
+pub fn shell() -> PathBuf {
+    "/bin/sh".into()
+}
+#[cfg(windows)]
+pub fn shell() -> PathBuf {
+    git_for_windows().join("sh.exe")
+}
+
+/// A program that gives back its standard input.
+#[cfg(unix)]
+pub fn cat() -> PathBuf {
+    "/bin/cat".into()
+}
+#[cfg(windows)]
+pub fn cat() -> PathBuf {
+    git_for_windows().join("cat.exe")
+}
+
+/// The Unix programs of Git for Windows. The tests need them, and fail without them.
+#[cfg(windows)]
+fn git_for_windows() -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path = std::env::split_paths(&path)
+        .filter(|dir| dir.join("git.exe").is_file())
+        .flat_map(|dir| dir.ancestors().map(Path::to_owned).collect::<Vec<_>>());
+    let installed = std::env::var_os("ProgramFiles").map(|dir| Path::new(&dir).join("Git"));
+    on_path
+        .chain(installed)
+        .map(|dir| dir.join(r"usr\bin"))
+        .find(|dir| dir.join("sh.exe").is_file())
+        .expect("the tests need the sh.exe of Git for Windows")
 }
 
 /// Whether a process is in the table, a zombie included.

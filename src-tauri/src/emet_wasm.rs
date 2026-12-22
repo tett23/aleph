@@ -503,17 +503,10 @@ pub fn run_emet_wasm_with(
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "every test here is pending on Windows"
-    )
-)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+    use crate::platform::testkit;
     use std::fs;
 
     fn test_reach(dir: &Path, ws: &Path) -> Reach {
@@ -521,12 +514,15 @@ mod tests {
         Reach::new(&cfg, &dir.join("cfg"), &dir.join("cache"), &[])
     }
 
-    #[cfg(unix)]
+    /// The fake emet to run, and the hash of the bundled one, which on Windows is a copy with the
+    /// name that Aleph looks for.
     fn write_fake_emet(dir: &Path, script: &str) -> (PathBuf, String) {
-        let bin = dir.join("emet");
-        fs::write(&bin, script).unwrap();
-        crate::platform::testkit::set_mode(&bin, 0o755);
-        let hash = crate::sha256::file_hex(&bin).unwrap();
+        let bin = testkit::fake_tool(dir, "emet", script);
+        let bundled = dir.join(EMET_BIN);
+        if bin != bundled {
+            fs::copy(&bin, &bundled).unwrap();
+        }
+        let hash = crate::sha256::file_hex(&bundled).unwrap();
         (bin, hash)
     }
 
@@ -553,8 +549,6 @@ mod tests {
         proj
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0252_i1_target_plans_single_file_records_args_and_rejects_unpinned_or_missing_emet() {
         let dir = testdir::fresh("adr0252-i1");
@@ -565,16 +559,19 @@ mod tests {
 
         let log_file = dir.join("emet-invocation.txt");
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"{}\"\nprintf 'EXT_VAR=%s\\n' \"${{EMET_TEST_LEAK:-}}\" >> \"{}\"\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\nprintf '\\000asm\\001\\000\\000\\000' > \"$out\"\n",
-            log_file.display(),
-            log_file.display()
+            "printf '%s\\n' \"$*\" > {}\nprintf 'EXT_VAR=%s\\n' \"${{EMET_TEST_LEAK:-}}\" >> {}\nout=\"\"\nprev=\"\"\nfor a in \"$@\"; do\n  if [ \"$prev\" = \"-o\" ]; then out=\"$a\"; fi\n  prev=\"$a\"\ndone\nprintf '\\000asm\\001\\000\\000\\000' > \"$out\"\n",
+            testkit::quoted(&log_file),
+            testkit::quoted(&log_file)
         );
         let (bin, hash) = write_fake_emet(&res, &script);
 
         assert!(verify_bundled_emet(Some(&dir.join("empty")), Some(&hash)).is_err());
         assert!(verify_bundled_emet(Some(&res), Some(&"0".repeat(64))).is_err());
         assert!(verify_bundled_emet(Some(&res), None).is_err());
-        assert_eq!(verify_bundled_emet(Some(&res), Some(&hash)).unwrap(), bin);
+        assert_eq!(
+            verify_bundled_emet(Some(&res), Some(&hash)).unwrap(),
+            res.join(EMET_BIN)
+        );
 
         let lock_toml = format!(
             "version = 1\n[tools.emet.artifacts.{}]\nname = \"emet.tar.gz\"\nsha256 = \"{}\"\n",
@@ -634,17 +631,16 @@ mod tests {
                 );
                 assert_eq!(sha256.len(), 64);
                 let logged = fs::read_to_string(&log_file).unwrap();
-                assert!(logged.contains(
-                    "build functions/helper.emet --emit wasm --target wasm32-unknown-unknown"
-                ));
+                assert!(logged.contains(&format!(
+                    "build {} --emit wasm --target wasm32-unknown-unknown",
+                    Path::new("functions").join("helper.emet").display()
+                )));
                 assert!(logged.contains("EXT_VAR=\n"));
             }
             other => panic!("expected Succeeded, got {other:?}"),
         }
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0252_i2_cancel_failure_and_moved_source_preserve_existing_output() {
         let dir = testdir::fresh("adr0252-i2");
@@ -659,7 +655,7 @@ mod tests {
         let existing_bytes = b"\0asm\x01\0\0\0old-output";
         fs::write(&dest, existing_bytes).unwrap();
 
-        let fail_script = "#!/bin/sh\necho '{\"code\":\"E02001\",\"severity\":\"error\",\"message\":\"type mismatch\",\"span\":{\"file\":\"functions/helper.emet\",\"line\":2,\"column\":11,\"start\":35,\"end\":40}}' >&2\nexit 1\n";
+        let fail_script = "echo '{\"code\":\"E02001\",\"severity\":\"error\",\"message\":\"type mismatch\",\"span\":{\"file\":\"functions/helper.emet\",\"line\":2,\"column\":11,\"start\":35,\"end\":40}}' >&2\nexit 1\n";
         let (bin, _) = write_fake_emet(&res, fail_script);
 
         let reach = test_reach(&dir, &ws);
@@ -719,8 +715,6 @@ mod tests {
         assert_eq!(fs::read(&dest).unwrap(), existing_bytes);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0252_a1_wasm_compares_success_hash_and_failure_diagnostic_location() {
         let dir = testdir::fresh("adr0252-a1");
@@ -731,9 +725,8 @@ mod tests {
 
         let ok_file = proj.join("functions/helper.emet");
         let bad_file = proj.join("other/helper.emet");
-        let emet_script = r#"#!/bin/sh
-case "$2" in
-  *other/helper.emet)
+        let emet_script = r#"case "$2" in
+  *other[/\\]helper.emet)
     echo '{"code":"E03001","severity":"error","message":"type mismatch","span":{"file":"other/helper.emet","line":2,"column":9,"start":30,"end":35}}' >&2
     exit 1
     ;;

@@ -3561,14 +3561,12 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn work_off_the_main_thread_gives_what_it_gave_before() {
         // docs/adr/0062: a program run in spawn_blocking returns the same Out, and errors stay errors
         let out = tauri::async_runtime::block_on(super::blocking(|| {
             crate::process::run(
-                std::path::Path::new("/bin/sh"),
+                &crate::platform::testkit::shell(),
                 std::path::Path::new("/"),
                 &["-c".into(), "printf out; printf err >&2; exit 3".into()],
             )

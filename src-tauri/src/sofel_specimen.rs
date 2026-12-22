@@ -268,17 +268,8 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "helpers of the tests that are windows-pending"
-    )
-)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::platform::testkit;
 
     const PGM: &[u8] = b"P5\n2 1\n255\n \xff";
@@ -394,20 +385,14 @@ mod tests {
     }
 
     /// A fake Sofel that writes `stderr` and exits with `code`.
-    #[cfg(unix)]
     fn failing_sofel(root: &Path, stderr: &str, code: i32) -> std::path::PathBuf {
-        let sofel = root.join("sofel");
-        std::fs::write(
-            &sofel,
-            format!("#!/bin/sh\nprintf '%s' '{stderr}' >&2\nexit {code}\n"),
+        testkit::fake_tool(
+            root,
+            "sofel",
+            &format!("printf '%s' '{stderr}' >&2\nexit {code}\n"),
         )
-        .unwrap();
-        testkit::set_mode(&sofel, 0o755);
-        sofel
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0189_i2_sofels_own_text_follows_alephs_in_parentheses() {
         let root = crate::fsops::testdir::fresh("adr0189-sofel-text");
