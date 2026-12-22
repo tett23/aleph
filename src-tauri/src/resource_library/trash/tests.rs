@@ -152,19 +152,20 @@ fn adr0173_i2_a_missing_or_replaced_asset_refuses_the_move() {
     assert_eq!(bin_items(&f), 0);
 }
 
+// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0173_i2_symbolic_links_in_the_path_or_folder_refuse_the_move() {
     let f = fixture("adr0173-i2-links");
     let template = f.library.join("templates/Novel");
-    std::os::unix::fs::symlink(f.temp.join("elsewhere"), template.join("link")).unwrap();
+    crate::platform::testkit::symlink(f.temp.join("elsewhere"), template.join("link"));
     let error = plan(&f.roots, &f.library, &template, &[]).unwrap_err();
     assert!(error.contains("シンボリックリンク"), "{error}");
     // a linked folder on the way: the asset is not listed through it
     let real = f.temp.join("real-images");
     put(&real, "pic.png", "png");
     fs::remove_dir_all(f.library.join("images")).unwrap();
-    std::os::unix::fs::symlink(&real, f.library.join("images")).unwrap();
+    crate::platform::testkit::symlink(&real, f.library.join("images"));
     assert!(plan(&f.roots, &f.library, &f.library.join("images/pic.png"), &[]).is_err());
     assert!(real.join("pic.png").exists());
     assert!(template.join("manifest.toml").exists());
@@ -275,7 +276,7 @@ fn failing_write(_: &Path, _: &[u8]) -> io::Result<()> {
 }
 
 fn cross_volume(_: &Path, _: &Path) -> io::Result<()> {
-    Err(io::Error::from_raw_os_error(libc::EXDEV))
+    Err(io::ErrorKind::CrossesDevices.into())
 }
 
 fn failing_copy(from: &Path, to: &Path) -> io::Result<()> {

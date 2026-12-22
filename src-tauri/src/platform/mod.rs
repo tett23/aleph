@@ -7,6 +7,8 @@
 use std::io;
 
 pub mod relative;
+#[cfg(all(test, unix))]
+pub mod testkit;
 #[cfg(test)]
 mod tests;
 #[cfg(unix)]

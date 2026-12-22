@@ -1,6 +1,6 @@
 //! The Windows side of the platform module (docs/adr/0336).
 use super::{FileId, Stamp};
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Result};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
@@ -77,6 +77,11 @@ pub fn is_executable(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
         && std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+}
+
+/// Always 0777: Windows has no permission bits, and what is created takes the ACL of its folder.
+pub fn permission_bits(_metadata: &Metadata) -> u32 {
+    0o777
 }
 
 /// Creates a new file with the ACL that its folder gives. Do not write a secret to it: what the

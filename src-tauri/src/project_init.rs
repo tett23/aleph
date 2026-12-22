@@ -1,9 +1,8 @@
 //! Places a Golem-generated project in an already registered root (ADR 0101).
-use crate::platform;
+use crate::platform::{self, Stamp};
 use std::collections::HashSet;
-use std::fs::{self, File, Metadata};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -197,7 +196,7 @@ fn generated(stage: &Path) -> Result<Vec<Generated>> {
             found.push(Generated {
                 path,
                 data,
-                mode: metadata.permissions().mode() & 0o777,
+                mode: platform::permission_bits(&metadata),
             });
         }
     }
@@ -266,21 +265,13 @@ struct Created {
     expected: Option<Vec<u8>>,
     path: PathBuf,
     parent: File,
-    identity: Metadata,
+    identity: Stamp,
     directory: bool,
     externally_changed: bool,
 }
 
-fn same_file(a: &Metadata, b: &Metadata) -> bool {
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-fn unchanged(a: &Metadata, b: &Metadata) -> bool {
-    same_file(a, b)
-        && a.len() == b.len()
-        && a.mode() == b.mode()
-        && a.mtime() == b.mtime()
-        && a.mtime_nsec() == b.mtime_nsec()
+fn unchanged(a: &Stamp, b: &Stamp) -> bool {
+    (a.id, a.len, a.attributes, a.modified) == (b.id, b.len, b.attributes, b.modified)
 }
 
 fn temp_name() -> String {
@@ -291,21 +282,20 @@ fn temp_name() -> String {
     )
 }
 
-fn same_times(a: &Metadata, b: &Metadata, check_change_time: bool) -> bool {
-    (a.mtime(), a.mtime_nsec()) == (b.mtime(), b.mtime_nsec())
-        && (!check_change_time || (a.ctime(), a.ctime_nsec()) == (b.ctime(), b.ctime_nsec()))
+fn same_times(a: &Stamp, b: &Stamp, check_change_time: bool) -> bool {
+    a.modified == b.modified && (!check_change_time || a.changed == b.changed)
 }
 
-fn current_directory(current: &Metadata, entry: &Created, check_change_time: bool) -> bool {
+/// The attributes tell a directory from a file, so equal ones leave it a directory.
+fn current_directory(current: &Stamp, entry: &Created, check_change_time: bool) -> bool {
     !entry.externally_changed
-        && current.is_dir()
-        && same_file(current, &entry.identity)
-        && current.mode() == entry.identity.mode()
+        && current.id == entry.identity.id
+        && current.attributes == entry.identity.attributes
         && same_times(current, &entry.identity, check_change_time)
 }
 
 fn matches(file: &mut File, entry: &Created, check_change_time: bool) -> io::Result<bool> {
-    let current = file.metadata()?;
+    let current = platform::stamp(file)?;
     let old = &entry.identity;
     if entry.directory {
         return Ok(current_directory(&current, entry, check_change_time));
@@ -315,7 +305,7 @@ fn matches(file: &mut File, entry: &Created, check_change_time: bool) -> io::Res
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
-    Ok(entry.expected.as_ref() == Some(&bytes) && unchanged(&file.metadata()?, old))
+    Ok(entry.expected.as_ref() == Some(&bytes) && unchanged(&platform::stamp(file)?, old))
 }
 
 /// Before changing a child, check whether another operation has already
@@ -332,7 +322,7 @@ fn observe_parent(
         return Ok(None);
     };
     let entry = &mut created[index];
-    if !current_directory(&parent.metadata()?, entry, true) {
+    if !current_directory(&platform::stamp(parent)?, entry, true) {
         entry.externally_changed = true;
         return Err(io::Error::other("作成後に親フォルダが変更されました"));
     }
@@ -341,12 +331,11 @@ fn observe_parent(
 
 fn record_parent(created: &mut [Created], index: usize, parent: &File) {
     let entry = &mut created[index];
-    match parent.metadata() {
-        Ok(metadata)
-            if same_file(&metadata, &entry.identity)
-                && metadata.mode() == entry.identity.mode() =>
+    match platform::stamp(parent) {
+        Ok(stamp)
+            if stamp.id == entry.identity.id && stamp.attributes == entry.identity.attributes =>
         {
-            entry.identity = metadata
+            entry.identity = stamp
         }
         _ => entry.externally_changed = true,
     }
@@ -436,7 +425,7 @@ fn write_file(
         expected: Some(bytes),
         path: provisional_path.clone(),
         parent,
-        identity: file.metadata().map_err(|e| at(&provisional_path, e))?,
+        identity: platform::stamp(&file).map_err(|e| at(&provisional_path, e))?,
         directory: false,
         externally_changed: false,
     });
@@ -504,7 +493,7 @@ fn ensure_directory(
     let temporary_path = path.with_file_name(temporary);
     relative::new_dir(&parent, temporary, mode).map_err(|e| at(&temporary_path, e))?;
     let directory = relative::open_dir(&parent, temporary).map_err(|e| at(&temporary_path, e))?;
-    let identity = directory.metadata().map_err(|e| at(&temporary_path, e))?;
+    let identity = platform::stamp(&directory).map_err(|e| at(&temporary_path, e))?;
     let mut entry = Created {
         expected: None,
         path: temporary_path,
@@ -516,7 +505,7 @@ fn ensure_directory(
     match relative::rename_new(&entry.parent, temporary, name) {
         Ok(()) => {
             entry.path = path.to_owned();
-            entry.identity = directory.metadata().map_err(|e| at(path, e))?;
+            entry.identity = platform::stamp(&directory).map_err(|e| at(path, e))?;
             created.push(entry);
             Ok(())
         }
@@ -537,9 +526,9 @@ fn ensure_directory(
 
 fn validate_placed(root: &Path, anchor: &File, created: &[Created]) -> Result<()> {
     let current_root = relative::directory(root)
-        .and_then(|dir| dir.metadata())
+        .and_then(|dir| platform::file_id(&dir))
         .map_err(|e| at(root, e))?;
-    if !same_file(&current_root, &anchor.metadata().map_err(|e| at(root, e))?) {
+    if current_root != platform::file_id(anchor).map_err(|e| at(root, e))? {
         return Err(at(root, "初期化中にルートが変わりました"));
     }
     for entry in created {

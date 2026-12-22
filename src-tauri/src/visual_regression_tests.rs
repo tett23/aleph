@@ -8,6 +8,8 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0253_i2_missing_is_distinct_from_an_added_or_removed_page() {
     let temp = tempfile::tempdir().unwrap();
@@ -49,6 +51,7 @@ fn adr0253_i2_missing_is_distinct_from_an_added_or_removed_page() {
     );
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
 #[cfg(unix)]
 #[test]
 fn adr0253_i2_result_never_follows_an_image_symlink() {
@@ -59,7 +62,7 @@ fn adr0253_i2_result_never_follows_an_image_symlink() {
     fs::create_dir(&snapshot).unwrap();
     let outside = temp.path().join("outside.png");
     fs::write(&outside, png(3, 4)).unwrap();
-    std::os::unix::fs::symlink(outside, source.join("after/book/page-0001.png")).unwrap();
+    crate::platform::testkit::symlink(outside, source.join("after/book/page-0001.png"));
     fs::write(
         source.join("summary.md"),
         "| book | page-0001 | `added` | | |\n",
@@ -80,10 +83,10 @@ fn adr0253_a1_navigate_places_the_differences_from_the_72_dpi_report_in_the_150_
     );
 }
 
+// windows-pending: ADR 0336 relative and the fake tools wait for the second stage
 #[cfg(unix)]
 #[test]
 fn adr0253_a1_navigate_compares_the_two_renders_at_one_resolution_and_preserves_input_hashes() {
-    use std::os::unix::fs::PermissionsExt;
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("snapshot");
     let before_pdf = temp.path().join("before.pdf");
@@ -122,7 +125,7 @@ esac
 "#,
     )
     .unwrap();
-    fs::set_permissions(&shem, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::platform::testkit::set_mode(&shem, 0o700);
     let result = compare(&shem, &cache, &before_pdf, &after_pdf).unwrap();
     assert_eq!(result.condition.shem_version.as_deref(), Some("stub-1"));
     assert_eq!(result.condition.page_box, Some("media"));
@@ -185,6 +188,8 @@ fn adr0253_a1_navigate_reads_images_through_the_existing_cache_grant() {
     assert_eq!(fs::read(&image).unwrap(), bytes);
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0261_i1_i2_legacy_report_preserves_missing_metadata_and_ambiguous_images() {
     let temp = tempfile::tempdir().unwrap();
