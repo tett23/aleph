@@ -1,4 +1,4 @@
-use super::build;
+use super::{build, preview, PreviewBuild, PreviewProfile, PreviewTarget};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, path::PathBuf};
@@ -149,6 +149,27 @@ printf '%s\n' '{done}'
             &self.root,
             &args,
             &mut |_| Ok(self.enabled_pdf()),
+            &mut |_| None,
+        )
+    }
+
+    fn cache(&self) -> PathBuf {
+        let cache = self.dir.path().join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        cache
+    }
+
+    fn preview(
+        &self,
+        target: PreviewTarget,
+        mut license: impl FnMut(&[String]) -> Result<serde_json::Value, String>,
+    ) -> Result<PreviewBuild, String> {
+        preview(
+            &self.golem,
+            &self.root,
+            &self.cache(),
+            (target, PreviewProfile::Dev),
+            &mut license,
             &mut |_| None,
         )
     }
@@ -1738,4 +1759,227 @@ fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
         assert_eq!(snapshot(&f.root.join("build")), old);
         assert_eq!(snapshot(&f.dir.path().join("elsewhere")), BTreeMap::new());
     }
+}
+
+#[test]
+fn adr0330_i1_i5_a_preview_leaves_the_build_folder_and_returns_the_reported_files() {
+    for built in [false, true] {
+        let f = Fixture::new();
+        f.set_golem_files(
+            &f.plan(&[("pdf", "pdf-subset")], false),
+            &["build/pdf/book.pdf", "build/pdf/parts/a.pdf"],
+            "",
+        );
+        if built {
+            f.write("build/pdf/book.pdf", "made with prod");
+        }
+        let before = snapshot(&f.root);
+        let out = f
+            .preview(PreviewTarget::Pdf, |_| Ok(f.enabled_pdf()))
+            .unwrap();
+        assert_eq!(out.code, 0);
+        assert_eq!(snapshot(&f.root), before);
+        assert_eq!(f.root.join("build").exists(), built);
+        assert!(out.dir.is_absolute() && out.dir.starts_with(f.cache().canonicalize().unwrap()));
+        assert!(out.dir.ends_with("pdf/build/pdf"), "{:?}", out.dir);
+        assert_eq!(
+            out.files,
+            [PathBuf::from("book.pdf"), PathBuf::from("parts/a.pdf")]
+        );
+        assert_eq!(
+            snapshot(&out.dir).into_keys().collect::<Vec<_>>(),
+            out.files
+        );
+    }
+}
+
+#[test]
+fn adr0330_i2_a_preview_takes_only_its_four_targets_and_two_profiles() {
+    let target = |word: &str| serde_json::from_value::<PreviewTarget>(json!(word));
+    let profile = |word: &str| serde_json::from_value::<PreviewProfile>(json!(word));
+    for word in ["html", "text", "pdf:bunko", "PDF", "../pdf", ""] {
+        assert!(target(word).is_err(), "{word}");
+    }
+    for word in ["release", "Dev", ""] {
+        assert!(profile(word).is_err(), "{word}");
+    }
+    for word in ["pdf", "pdf-screen", "epub", "markdown"] {
+        for level in ["dev", "prod"] {
+            let f = Fixture::new();
+            f.set_golem(
+                &json!({ "type": "font-plan", "version": 1, "planId": "plan-1", "targets": [word], "fonts": [] }),
+                &format!("build/{word}/book"),
+                "",
+            );
+            let script = fs::read_to_string(&f.golem).unwrap();
+            let log = f.dir.path().join("arguments");
+            fs::write(
+                &f.golem,
+                script.replacen(
+                    "#!/bin/sh\n",
+                    &format!("#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\n", log.display()),
+                    1,
+                ),
+            )
+            .unwrap();
+            preview(
+                &f.golem,
+                &f.root,
+                &f.cache(),
+                (target(word).unwrap(), profile(level).unwrap()),
+                &mut |_| panic!("no font to ask about"),
+                &mut |_| None,
+            )
+            .unwrap();
+            let arguments = fs::read_to_string(&log).unwrap();
+            assert!(
+                arguments.starts_with(&format!(
+                    "build --format json --no-notices --profile {level} --target {word} --font-approval --staging-dir "
+                )),
+                "{arguments}"
+            );
+        }
+    }
+}
+
+#[test]
+fn adr0330_i5_a_plan_without_fonts_makes_a_preview_without_ktav() {
+    let f = Fixture::new();
+    fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
+    f.set_golem_files(
+        &json!({ "type": "font-plan", "version": 1, "planId": "plan-1", "targets": ["markdown"], "fonts": [] }),
+        &["build/markdown/a.md", "build/markdown/img/a.png"],
+        "",
+    );
+    let out = f
+        .preview(PreviewTarget::Markdown, |_| panic!("no font to ask about"))
+        .unwrap();
+    assert_eq!(
+        out.files,
+        [PathBuf::from("a.md"), PathBuf::from("img/a.png")]
+    );
+}
+
+#[test]
+fn adr0330_i1_i3_i5_a_refused_or_failed_preview_keeps_the_previous_one() {
+    let disabled = |f: &Fixture| {
+        f.report(
+            "pdf",
+            "embedded",
+            "review",
+            json!({ "status": "disabled", "reason": "embedded_license_unverified" }),
+            vec![],
+        )
+    };
+    // what Golem does after the approval, whether ktav enables the font, and the reason shown
+    let rows = [
+        ("", false, "「出力フォントを確認…」"),
+        ("printf 'different' > fonts/Body.ttf", true, "SHA-256"),
+        (
+            r#"mkdir -p "$stage/build/pdf"; printf 'stray' > "$stage/build/pdf/stray.pdf""#,
+            true,
+            "stray.pdf",
+        ),
+        ("exit 3", true, ""),
+    ];
+    for (mutate, enabled, reason) in rows {
+        let f = Fixture::new();
+        let plan = f.plan(&[("pdf", "pdf-subset")], false);
+        let answer = |enabled| {
+            Ok(if enabled {
+                f.enabled_pdf()
+            } else {
+                disabled(&f)
+            })
+        };
+        f.write("build/pdf/book.pdf", "made with prod");
+        let built = snapshot(&f.root.join("build"));
+        f.set_golem(&plan, "build/pdf/first.pdf", "");
+        f.preview(PreviewTarget::Pdf, |_| answer(true)).unwrap();
+        let kept = snapshot(&f.cache());
+        assert_eq!(kept.len(), 1);
+
+        f.set_golem(&plan, "build/pdf/book.pdf", mutate);
+        let second = f.preview(PreviewTarget::Pdf, |_| answer(enabled));
+        if reason.is_empty() {
+            let out = second.unwrap();
+            assert_eq!((out.code, out.files), (3, vec![]));
+        } else {
+            // an ordinary build of the same input is refused for the same reason
+            let error = second.unwrap_err();
+            assert!(error.contains(reason), "{error}");
+            fs::write(f.root.join(FONT), b"first font edition").unwrap();
+            let ordinary = f.build(Some("pdf"), |_| answer(enabled)).unwrap_err();
+            assert_eq!(ordinary, error);
+        }
+        assert_eq!(snapshot(&f.cache()), kept, "{mutate}");
+        assert_eq!(snapshot(&f.root.join("build")), built, "{mutate}");
+    }
+}
+
+#[test]
+fn adr0330_i5_projects_and_targets_have_places_of_their_own() {
+    let (a, b) = (Fixture::new(), Fixture::new());
+    let cache = a.cache();
+    let place = |f: &Fixture, target, word: &str| {
+        f.set_golem(
+            &json!({ "type": "font-plan", "version": 1, "planId": "plan-1", "targets": [word], "fonts": [] }),
+            &format!("build/{word}/book"),
+            "",
+        );
+        preview(
+            &f.golem,
+            &f.root,
+            &cache,
+            (target, PreviewProfile::Prod),
+            &mut |_| unreachable!(),
+            &mut |_| None,
+        )
+        .unwrap()
+        .dir
+    };
+    let places = [
+        place(&a, PreviewTarget::Pdf, "pdf"),
+        place(&a, PreviewTarget::PdfScreen, "pdf-screen"),
+        place(&b, PreviewTarget::Pdf, "pdf"),
+    ];
+    for dir in &places {
+        assert!(dir.join("book").is_file(), "{dir:?}");
+        assert_eq!(places.iter().filter(|other| *other == dir).count(), 1);
+    }
+    let project = crate::sha256::hex(
+        a.root
+            .canonicalize()
+            .unwrap()
+            .as_os_str()
+            .as_encoded_bytes(),
+    );
+    assert_eq!(
+        places[0],
+        cache
+            .canonicalize()
+            .unwrap()
+            .join("publication-preview")
+            .join(project)
+            .join("pdf/build/pdf")
+    );
+}
+
+#[test]
+fn adr0330_i7_a_build_of_every_target_accepts_markdown_in_the_plan() {
+    let f = Fixture::new();
+    let mut plan = f.plan(&[("pdf", "pdf-subset")], false);
+    plan["targets"] = json!(["pdf", "markdown"]);
+    f.set_golem_files(&plan, &["build/pdf/book.pdf", "build/markdown/a.md"], "");
+    let out = f.build(None, |_| Ok(f.enabled_pdf())).unwrap();
+    assert_eq!(out.code, 0);
+    assert_eq!(
+        snapshot(&f.root.join("build"))
+            .into_keys()
+            .collect::<Vec<_>>(),
+        [
+            PathBuf::from("markdown/a.md"),
+            PathBuf::from("pdf/book.pdf")
+        ]
+    );
 }

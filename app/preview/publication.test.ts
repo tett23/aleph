@@ -8,10 +8,13 @@ import {
   PUBLICATION_FORMATS,
   buildPublicationStateOnFailure,
   buildPublicationStateOnSave,
+  drawnStatus,
   evaluateStandardStatus,
   formatCliTarget,
   formatSupport,
   golemInfoLines,
+  previewFile,
+  previewOutcome,
   readTargetList,
   renderCacheKey,
   resolveEpubEdition,
@@ -19,6 +22,7 @@ import {
   restoreLocation,
   sanitizeOutputMarkdownHtml,
   shouldAcceptResponse,
+  statusAfter,
   targetDiscovery,
   validateArchiveManifest,
   type OutputArtifact,
@@ -412,4 +416,89 @@ test("ADR 0324 I3: a list that was not obtained is asked for again, and an obtai
   assert.deepEqual(golemInfoLines(kept), ["Golem: golem 0.1.0-rc4"]);
   assert.equal(asked, 2);
   assert.deepEqual([...((await discover("/other/golem", "/proj/a")).targets ?? [])], ["epub"]);
+});
+
+const priorPdf: PublicationViewState = {
+  format: "PdfX4",
+  source: "FollowProject",
+  status: "fresh",
+  staleLabel: null,
+  artifactSha256: sha("pdf-1"),
+  error: null,
+};
+const previewBuild = { code: 0, stdout: "", stderr: "", dir: "/cache/pdf/build/pdf", files: ["pages.json", "book.pdf"] };
+
+test("ADR 0330 I6: a refused preview is a failure with its reason and the way to the font review", () => {
+  const reason = "pdf のフォント「fonts/Body.ttf」: ktav がこの用途での使用を許可していません。「出力フォントを確認…」で別の版を選んでください";
+  for (const error of [reason, new Error(reason)]) {
+    for (const previous of [null, priorPdf]) {
+      const r = previewOutcome(previous, "PdfX4", { error });
+      assert.ok(r.failed);
+      assert.equal(r.state.status, previous ? "failed-stale" : "failed");
+      assert.equal(r.state.error, reason);
+      assert.equal(r.reviewFonts, true);
+    }
+  }
+  const other = previewOutcome(null, "PdfX4", { error: "Aleph の扱う範囲の外です：/x" });
+  assert.ok(other.failed);
+  assert.equal(other.state.error, "Aleph の扱う範囲の外です：/x");
+  assert.equal(other.reviewFonts, false);
+});
+
+test("ADR 0330 I6: a failed build is a failure with Golem's reason", () => {
+  const failed = (stdout: string, stderr: string) => {
+    const r = previewOutcome(null, "PdfX4", { build: { ...previewBuild, code: 1, files: [], stdout, stderr } });
+    assert.ok(r.failed);
+    assert.equal(r.state.status, "failed");
+    assert.equal(r.reviewFonts, false);
+    return r.state.error;
+  };
+  assert.equal(failed("", "no such file"), "no such file");
+  assert.equal(failed("from stdout", ""), "from stdout");
+  assert.match(failed("", "") ?? "", /終了コード 1/);
+  const diagnostics = JSON.stringify([
+    { code: "G08007", severity: "error", span: { file: "style.toml", start: 0, end: 0, line: 1, column: 1 }, message: "本文のフォントがありません", related: [], fixes: [] },
+    { code: "G03120", severity: "notice", span: null, message: "知らせ", related: [], fixes: [] },
+  ]);
+  assert.equal(failed("", diagnostics), "style.toml:1:1: error[G08007]: 本文のフォントがありません");
+});
+
+test("ADR 0330 I6: a build without a file of the format is a failure", () => {
+  for (const files of [[], ["pages.json"]]) {
+    const r = previewOutcome(null, "PdfX4", { build: { ...previewBuild, files } });
+    assert.ok(r.failed);
+    assert.equal(r.state.status, "failed");
+    assert.ok(r.state.error);
+  }
+});
+
+test("ADR 0259 I1: a fixed build read again after a save still shows 以前の出力", () => {
+  const fixed: PublicationViewState = { ...priorPdf, source: "FixedBuild" };
+  const saved = buildPublicationStateOnSave(fixed, true);
+  for (const [state, unsaved, text] of [[saved, false, "以前の出力"], [fixed, false, "ビルド結果（固定）"], [fixed, true, "保存前の変更があります"]] as const) {
+    const drawn = drawnStatus(state, "FixedBuild", unsaved);
+    assert.equal(drawn, text);
+    // reading the file goes through loading to fresh, and the output is still the one before the save
+    for (const next of [{ ...state, status: "loading" as const }, fixed]) assert.equal(statusAfter(drawn, next, "FixedBuild", unsaved), text);
+  }
+});
+
+test("ADR 0330 I6: the head follows a preview build to its failure", () => {
+  const drawn = drawnStatus(priorPdf, "FollowProject", false);
+  assert.equal(drawn, "最新");
+  const after = (state: PublicationViewState) => statusAfter(drawn, state, "FollowProject", false);
+  assert.equal(after({ ...priorPdf, status: "loading" }), "出力中…");
+  assert.equal(after(buildPublicationStateOnFailure(null, "PdfX4", "x")), "更新失敗");
+  assert.equal(after(buildPublicationStateOnFailure(priorPdf, "PdfX4", "x")), "更新失敗・以前の出力");
+  const failedFixed = buildPublicationStateOnFailure(null, "PdfX4", "x");
+  assert.equal(statusAfter("ビルド結果（固定）", failedFixed, "FixedBuild", false), "更新失敗");
+});
+
+// ADR 0330
+test("a successful preview opens a file of the format from the returned list", () => {
+  assert.deepEqual(previewOutcome(priorPdf, "PdfX4", { build: previewBuild }), { failed: false, file: "/cache/pdf/build/pdf/book.pdf" });
+  const files = ["a.png", "a.epub", "a.pdf", "a.pptx", "a.md", "b.md"];
+  const opened = PUBLICATION_FORMATS.map((f) => previewFile(f.id, files));
+  assert.deepEqual(opened, ["a.pdf", "a.pdf", "a.pdf", "a.pdf", "a.epub", "a.epub", "a.epub", "a.pptx", "a.md"]);
+  assert.equal(previewFile("Markdown", []), null);
 });

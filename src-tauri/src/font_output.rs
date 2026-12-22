@@ -19,7 +19,7 @@ type Result<T> = std::result::Result<T, String>;
 const PERMISSIONS: &str = ".ktav/font-permissions.json";
 const RECORD: &str = ".aleph/font-approvals.json";
 const SETTINGS: [&str; 2] = ["manifest.toml", "style.toml"];
-const TARGETS: [&str; 5] = ["pdf", "pdf-screen", "html", "epub", "text"];
+const TARGETS: [&str; 6] = ["pdf", "pdf-screen", "html", "epub", "text", "markdown"];
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Choice {
@@ -775,36 +775,38 @@ pub(crate) fn missing_shared_font(
         })
 }
 
-pub(crate) fn build(
+/// Outputs that passed every check, still in the folder Golem wrote them to.
+struct Staged<'a> {
+    root: &'a File,
+    stage: &'a Path,
+    /// The output folders, from `build/` (docs/adr/0332).
+    dirs: BTreeSet<PathBuf>,
+    /// The files Golem reported, from the staging folder.
+    files: Vec<PathBuf>,
+}
+
+/// Builds in a temporary folder with the fonts checked, and gives the outputs to `place`
+/// with the check to repeat just before they are put in place. A build that failed places
+/// nothing. An ordinary build and an output preview both go through here (docs/adr/0330).
+fn checked_build<T>(
     golem: &Path,
     project: &Path,
-    args: &[String],
+    BuildArgs { requested, args }: BuildArgs,
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
-) -> Result<Out> {
-    // the list of targets makes no output, so there is no font to check (docs/adr/0324)
-    if crate::guard::lists_targets(args) {
-        return crate::process::run(golem, project, args);
-    }
-    let BuildArgs {
-        requested,
-        args: guarded_args,
-    } = build_args(args)?;
-    if requested.len() == 1 && requested.contains("text") {
-        return crate::process::run(golem, project, args);
-    }
-
+    place: impl FnOnce(&Staged, &mut dyn FnMut() -> Result<()>) -> Result<T>,
+) -> Result<(Out, Option<T>)> {
     let root = project_root(project)?;
     let before = setting_hashes(&root)?;
     let stage = temporary()?;
-    let mut job = Job::start(golem, project, stage.path(), &guarded_args)?;
+    let mut job = Job::start(golem, project, stage.path(), &args)?;
     let Some(first) = job.read()? else {
         let out = job.finish()?;
         if serde_json::from_str::<Vec<serde_json::Value>>(&out.stderr)
             .is_ok_and(|diagnostics| !diagnostics.is_empty())
             && out.code != 0
         {
-            return Ok(out);
+            return Ok((out, None));
         }
         return Err(missing_plan(&out));
     };
@@ -860,7 +862,7 @@ pub(crate) fn build(
         // A native build may catch a change before it reaches the publication step.
         // Report affected font and output when it is still possible to identify them.
         still_current(&root, &before, &plan)?;
-        return Ok(result);
+        return Ok((result, None));
     }
     let done: Completed = serde_json::from_str(&result.stdout)
         .map_err(|_| "Golem からビルドの完了の知らせを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください")?;
@@ -868,42 +870,201 @@ pub(crate) fn build(
         return Err("Golem のビルドの完了の知らせが、確かめた計画と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".into());
     }
 
-    let galley = guarded_args.iter().any(|arg| arg == "--galley");
-    publish::outputs(
-        project,
-        &root,
-        stage.path(),
-        &publish::output_dirs(&plan.targets, galley),
-        &done.files,
-        || {
-            still_current(&root, &before, &plan)?;
-            if !plan.fonts.is_empty() && choices(&root)? != approvals {
-                return Err("ビルドのあいだに出力フォントの選択が変更されたため、出力を止めました。もう一度ビルドしてください".into());
+    let galley = args.iter().any(|arg| arg == "--galley");
+    let staged = Staged {
+        root: &root,
+        stage: stage.path(),
+        dirs: publish::output_dirs(&plan.targets, galley),
+        files: done.files,
+    };
+    let placed = place(&staged, &mut || {
+        still_current(&root, &before, &plan)?;
+        if !plan.fonts.is_empty() && choices(&root)? != approvals {
+            return Err("ビルドのあいだに出力フォントの選択が変更されたため、出力を止めました。もう一度ビルドしてください".into());
+        }
+        for (font, id, request, original) in &grants {
+            let report = license(request).map_err(|reason| font.deny(&reason))?;
+            if font.check_license(*id, report)?.grant.as_ref() != Some(original) {
+                return Err(font.deny("ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください"));
             }
-            for (font, id, request, original) in &grants {
-                let report = license(request).map_err(|reason| font.deny(&reason))?;
-                if font.check_license(*id, report)?.grant.as_ref() != Some(original) {
-                    return Err(font.deny("ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください"));
-                }
-            }
-            for (font, evidence) in &evidence_checks {
-                font.verify_evidence(&root, evidence)?;
-            }
-            if !grants.is_empty()
-                && optional_hash(&root, Path::new(PERMISSIONS))? != permissions_before
-            {
-                return Err(format!("ビルドのあいだに個別許可のファイル {PERMISSIONS} が変更されたため、出力を止めました。もう一度ビルドしてください"));
-            }
-            Ok(())
-        },
-    )?;
+        }
+        for (font, evidence) in &evidence_checks {
+            font.verify_evidence(&root, evidence)?;
+        }
+        if !grants.is_empty() && optional_hash(&root, Path::new(PERMISSIONS))? != permissions_before
+        {
+            return Err(format!("ビルドのあいだに個別許可のファイル {PERMISSIONS} が変更されたため、出力を止めました。もう一度ビルドしてください"));
+        }
+        Ok(())
+    })?;
     result.stdout = grants
         .iter()
         // ADR 0189: not an error text
         .map(|(font, _, _, _)| format!("個別許可: {} ({})", font.label(), font.use_))
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(result)
+    Ok((result, Some(placed)))
+}
+
+pub(crate) fn build(
+    golem: &Path,
+    project: &Path,
+    args: &[String],
+    license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
+    missing: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<Out> {
+    // the list of targets makes no output, so there is no font to check (docs/adr/0324)
+    if crate::guard::lists_targets(args) {
+        return crate::process::run(golem, project, args);
+    }
+    let build_args = build_args(args)?;
+    if build_args.requested.len() == 1 && build_args.requested.contains("text") {
+        return crate::process::run(golem, project, args);
+    }
+    checked_build(
+        golem,
+        project,
+        build_args,
+        license,
+        missing,
+        |staged, recheck| {
+            publish::outputs(
+                project,
+                staged.root,
+                staged.stage,
+                &staged.dirs,
+                &staged.files,
+                recheck,
+            )
+        },
+    )
+    .map(|(out, _)| out)
+}
+
+/// What an output preview builds (docs/adr/0330).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum PreviewTarget {
+    Pdf,
+    PdfScreen,
+    Epub,
+    Markdown,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum PreviewProfile {
+    Dev,
+    Prod,
+}
+
+impl PreviewTarget {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::PdfScreen => "pdf-screen",
+            Self::Epub => "epub",
+            Self::Markdown => "markdown",
+        }
+    }
+}
+
+impl PreviewProfile {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Dev => "dev",
+            Self::Prod => "prod",
+        }
+    }
+}
+
+/// `dir` is the output folder of the preview, and `files` are its files from there;
+/// a build whose `code` is not 0 has none.
+#[derive(Debug, Serialize)]
+pub(crate) struct PreviewBuild {
+    code: i32,
+    stdout: String,
+    stderr: String,
+    dir: PathBuf,
+    files: Vec<PathBuf>,
+}
+
+/// The folder in the app's cache that keeps the last preview of a project's target.
+fn preview_place(cache: &Path, project: &Path, target: PreviewTarget) -> Result<PathBuf> {
+    let project = project
+        .canonicalize()
+        .map_err(|error| unreadable(project, error))?;
+    Ok(cache
+        .join("publication-preview")
+        .join(sha256::hex(project.as_os_str().as_encoded_bytes()))
+        .join(target.word()))
+}
+
+/// Builds one target for the output preview, checked like an ordinary build, and puts it
+/// in the app's cache instead of the project's `build/` (docs/adr/0330).
+pub(crate) fn preview(
+    golem: &Path,
+    project: &Path,
+    cache: &Path,
+    (target, profile): (PreviewTarget, PreviewProfile),
+    license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
+    missing: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<PreviewBuild> {
+    let cache = cache
+        .canonicalize()
+        .map_err(|error| unreadable(cache, error))?;
+    let place = preview_place(&cache, project, target)?;
+    let output = Path::new("build").join(target.word());
+    let args = [
+        "build",
+        "--no-notices",
+        "--profile",
+        profile.word(),
+        "--target",
+        target.word(),
+    ]
+    .map(str::to_owned);
+    let (out, placed) = checked_build(
+        golem,
+        project,
+        build_args(&args)?,
+        license,
+        missing,
+        |staged, recheck| {
+            let root = std::fs::create_dir_all(&place)
+                .and_then(|()| relative::directory(&place))
+                .map_err(|error| {
+                    messages::with_cause(
+                        &format!(
+                            "プレビューの出力を置くフォルダ {} を作れませんでした。書く権限と空き容量を確かめてから、もう一度更新してください",
+                            place.display()
+                        ),
+                        error,
+                    )
+                })?;
+            publish::outputs(
+                &place,
+                &root,
+                staged.stage,
+                &staged.dirs,
+                &staged.files,
+                recheck,
+            )?;
+            Ok(staged
+                .files
+                .iter()
+                .filter_map(|file| file.strip_prefix(&output).ok())
+                .map(Path::to_path_buf)
+                .collect())
+        },
+    )?;
+    Ok(PreviewBuild {
+        code: out.code,
+        stdout: out.stdout,
+        stderr: out.stderr,
+        dir: place.join(&output),
+        files: placed.unwrap_or_default(),
+    })
 }
 
 fn plan_for_review(golem: &Path, project: &Path, args: &[String]) -> Result<Plan> {

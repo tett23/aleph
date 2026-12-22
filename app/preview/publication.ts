@@ -1,7 +1,8 @@
 // Publication output previews (docs/adr/0259): format selection, capability checks,
 // request/generation tracking, PDF standards & check matching, EPUB edition resolution,
 // archive safety limits, and Markdown output sanitization.
-import type { Out } from "../api.ts";
+import type { Out, OutputPreviewBuild } from "../api.ts";
+import { parseDiagnostics } from "../diag/parse.ts";
 import { withCause } from "../messages.ts";
 import { within } from "../path.ts";
 import { parseTags } from "./test-tags.ts";
@@ -271,6 +272,27 @@ export type PublicationViewState = {
   error: string | null;
 };
 
+/** The status in the head of the tab, as it is drawn. */
+export const drawnStatus = (state: PublicationViewState, source: OutputSource, hasUnsaved: boolean): string =>
+  state.staleLabel
+    ? state.staleLabel
+    : state.status === "loading"
+      ? "出力中…"
+      : state.status === "failed"
+        ? "更新失敗"
+        : hasUnsaved
+          ? "保存前の変更があります"
+          : source === "FixedBuild"
+            ? "ビルド結果（固定）"
+            : "最新";
+
+/**
+ * The status in the head once `state` has changed after `drawn` was. A fixed build is only read,
+ * not built again, so it keeps what was drawn unless it fails (docs/adr/0259 I1).
+ */
+export const statusAfter = (drawn: string, state: PublicationViewState, source: OutputSource, hasUnsaved: boolean): string =>
+  source === "FixedBuild" && !state.status.startsWith("failed") ? drawn : drawnStatus(state, source, hasUnsaved);
+
 export const shouldAcceptResponse = (
   current: OutputRequest,
   response: { project: string; generation: number; format: PublicationFormat; outputId: string },
@@ -302,6 +324,55 @@ export const buildPublicationStateOnFailure = (
     artifactSha256: null,
     error,
   };
+};
+
+const FILE_ENDS: Record<PublicationFormat, string> = {
+  PdfX4: ".pdf",
+  PdfA2a: ".pdf",
+  PdfUa1: ".pdf",
+  Pdf17: ".pdf",
+  Epub201: ".epub",
+  Epub30: ".epub",
+  Epub33: ".epub",
+  Pptx: ".pptx",
+  Markdown: ".md",
+};
+
+/** The file to open among those a preview build returned. */
+export const previewFile = (format: PublicationFormat, files: readonly string[]): string | null =>
+  files.find((f) => f.endsWith(FILE_ENDS[format])) ?? null;
+
+/** Why a build failed: Golem's errors, or its output when it wrote none in JSON. */
+const buildFailure = (out: Out): string =>
+  parseDiagnostics(out.stderr).items
+    .filter((d) => d.severity === "error")
+    .map((d) => `${d.span ? `${d.span.file}:${d.span.line}:${d.span.column}: ` : ""}error[${d.code}]: ${d.message}`)
+    .join("\n")
+  || out.stderr.trim() || out.stdout.trim() || `golem build が終了コード ${out.code} で終わりました`;
+
+/** What a preview build answered, or the error of the command: a refusal of the font check is one. */
+export type PreviewAnswer = { build: OutputPreviewBuild } | { error: unknown };
+
+export type PreviewOutcome =
+  | { failed: false; file: string }
+  | { failed: true; state: PublicationViewState; /** offer 「出力フォントを確認…」 */ reviewFonts: boolean };
+
+/** The file to show, or the failure to show with its reason (docs/adr/0330 I6). */
+export const previewOutcome = (
+  previous: PublicationViewState | null,
+  format: PublicationFormat,
+  answer: PreviewAnswer,
+): PreviewOutcome => {
+  const failed = (reason: string): PreviewOutcome => ({
+    failed: true,
+    state: buildPublicationStateOnFailure(previous, format, reason),
+    reviewFonts: reason.includes("「出力フォントを確認…」"),
+  });
+  if ("error" in answer) return failed(answer.error instanceof Error ? answer.error.message : String(answer.error));
+  const { build } = answer;
+  if (build.code !== 0) return failed(buildFailure(build));
+  const file = previewFile(format, build.files);
+  return file === null ? failed("出力ファイルが見つかりませんでした") : { failed: false, file: `${build.dir}/${file}` };
 };
 
 export const buildPublicationStateOnSave = (

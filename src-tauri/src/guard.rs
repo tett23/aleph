@@ -1342,6 +1342,18 @@ mod tests {
     }
 
     #[test]
+    fn adr0330_i4_tool_refuses_a_staging_folder_and_the_markdown_target() {
+        let (_, cwd, r) = tool_setup("adr0330-i4");
+        for a in [
+            &["build", "--target", "markdown"][..],
+            &["build", "--target", "pdf", "--staging-dir", "/tmp/x"],
+            &["build", "--target", "markdown", "--staging-dir", "/tmp/x"],
+        ] {
+            assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
+        }
+    }
+
+    #[test]
     fn adr0203_i3_a_value_outside_the_list_is_refused() {
         let (_, cwd, r) = tool_setup("adr0203-i3");
         let golem: [&[&str]; 6] = [

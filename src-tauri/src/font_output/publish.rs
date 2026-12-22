@@ -234,7 +234,7 @@ pub(super) fn outputs(
     let unscratched = |error: std_io::Error| {
         messages::with_cause(
             &format!(
-                "プロジェクト {} の中に一時フォルダを作れませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
+                "{} の中に一時フォルダを作れませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
                 project.display()
             ),
             error,

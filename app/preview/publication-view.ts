@@ -3,7 +3,6 @@ import { api, type PdfInspection, type PptxDocument } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
-import { golem } from "../tools.ts";
 import { withBuildDir } from "../buildlock.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { mountEpubReader } from "./epub.ts";
@@ -11,19 +10,23 @@ import { rasterizePdf } from "./pdf.ts";
 import {
   PUBLICATION_FORMATS,
   buildPublicationStateOnFailure,
+  drawnStatus,
   evaluateStandardStatus,
   formatCliTarget,
   formatSupport,
   golemInfoLines,
+  previewOutcome,
   resolveEpubEdition,
   sanitizeOutputMarkdownHtml,
   shouldAcceptResponse,
+  statusAfter,
   targetDiscovery,
   type EpubEdition,
   type OutputArtifact,
   type OutputCheck,
   type OutputRequest,
   type OutputSource,
+  type PreviewAnswer,
   type PublicationFormat,
   type PublicationViewState,
 } from "./publication.ts";
@@ -41,6 +44,8 @@ export type PublicationSession = {
   pdfUaVariant: "print" | "screen";
   source: OutputSource;
   fixedPath: string | null;
+  /** Where Rust put the last preview build (docs/adr/0330). */
+  outputDir: string | null;
   profile: "dev" | "prod";
   generation: number;
   state: PublicationViewState;
@@ -49,7 +54,6 @@ export type PublicationSession = {
   pptxDoc: PptxDocument | null;
   pptxSlide: number;
   pptxZoom: number;
-  markdownFiles: string[];
   markdownFile: string | null;
   markdownRaw: string;
   markdownMode: "raw" | "render" | "split";
@@ -78,6 +82,7 @@ export const getPublicationSession = (project: string): PublicationSession => {
       pdfUaVariant: "print",
       source: "FollowProject",
       fixedPath: null,
+      outputDir: null,
       profile: "dev",
       generation: 0,
       state: {
@@ -93,7 +98,6 @@ export const getPublicationSession = (project: string): PublicationSession => {
       pptxDoc: null,
       pptxSlide: 1,
       pptxZoom: 1,
-      markdownFiles: [],
       markdownFile: null,
       markdownRaw: "",
       markdownMode: "split",
@@ -116,46 +120,6 @@ const discoverGolem = targetDiscovery({
   tool: (cwd, args) => api.tool("golem", cwd, args),
   version: async () => (await api.toolInfo("golem")).version,
 });
-
-const previewWorkDir = (project: string, format: PublicationFormat) => `${project}/build/.aleph-preview/${format.toLowerCase()}`;
-
-const findOutputFile = async (dir: string, format: PublicationFormat): Promise<string | null> => {
-  const tree = await api.listTree(dir, { showHidden: false, showIgnored: true }).catch(() => []);
-  const files: string[] = [];
-  const walk = (entries: typeof tree) => {
-    for (const e of entries) {
-      if (e.dir) walk(e.children);
-      else files.push(e.path);
-    }
-  };
-  walk(tree);
-  if (format === "PdfX4" || format === "PdfA2a" || format === "PdfUa1" || format === "Pdf17") {
-    return files.find((f) => f.endsWith(".pdf")) ?? null;
-  }
-  if (format === "Epub201" || format === "Epub30" || format === "Epub33") {
-    return files.find((f) => f.endsWith(".epub")) ?? null;
-  }
-  if (format === "Pptx") {
-    return files.find((f) => f.endsWith(".pptx")) ?? null;
-  }
-  if (format === "Markdown") {
-    return files.find((f) => f.endsWith(".md")) ?? null;
-  }
-  return null;
-};
-
-const listMarkdownFiles = async (dir: string): Promise<string[]> => {
-  const tree = await api.listTree(dir, { showHidden: false, showIgnored: true }).catch(() => []);
-  const files: string[] = [];
-  const walk = (entries: typeof tree) => {
-    for (const e of entries) {
-      if (e.dir) walk(e.children);
-      else if (e.path.endsWith(".md")) files.push(e.path);
-    }
-  };
-  walk(tree);
-  return files.sort();
-};
 
 const renderPptxSlideCanvas = (canvas: HTMLCanvasElement, doc: PptxDocument, slideIndex: number, zoom: number) => {
   const slide = doc.slides[slideIndex - 1];
@@ -214,29 +178,25 @@ export const drawPublicationOutput = async (
     };
   });
 
-  const statusText = s.state.staleLabel
-    ? s.state.staleLabel
-    : s.state.status === "loading"
-      ? "出力中…"
-      : s.state.status === "failed"
-        ? "更新失敗"
-        : hasUnsaved
-          ? "保存前の変更があります"
-          : s.source === "FixedBuild"
-            ? "ビルド結果（固定）"
-            : "最新";
+  const drawn = drawnStatus(s.state, s.source, hasUnsaved);
 
   const sourceLabel = s.source === "FixedBuild" ? "固定ビルド" : "プロジェクト追従";
-  const targetFileLabel = s.fixedPath ?? previewWorkDir(project, s.format);
-  const locationLabel =
+  const locationLabel = () =>
     s.format === "Pptx" && s.pptxDoc
       ? `スライド ${s.pptxSlide}/${s.pptxDoc.slides.length}`
       : s.format === "Markdown" && s.markdownFile
-        ? s.markdownFile.slice(project.length + 1)
+        ? s.markdownFile.slice((s.outputDir ?? project).length + 1)
         : "-";
+  const statusClass = () => (s.state.status.startsWith("failed") ? "ng" : "");
+  const showStatus = () => {
+    const el = head.querySelector<HTMLElement>("[data-preview-status]");
+    if (!el) return;
+    el.textContent = statusAfter(drawn, s.state, s.source, hasUnsaved);
+    el.className = statusClass();
+  };
 
   head.classList.add("phead-stacked");
-  head.innerHTML = `<div class="phead-row phead-primary"><span class="seg"><span data-pub-back="plain">本文</span><span data-pub-back="pages">ページ</span><span class="on">出力形式</span></span><small data-preview-status class="${s.state.status.startsWith("failed") ? "ng" : ""}">${esc(statusText)}</small><span class="sp"></span><span class="iconbtn" data-pub-act="refresh" title="更新">${icon("refresh-cw", 14)}</span></div><div class="phead-row phead-secondary">${selectMenuHtml({
+  head.innerHTML = `<div class="phead-row phead-primary"><span class="seg"><span data-pub-back="plain">本文</span><span data-pub-back="pages">ページ</span><span class="on">出力形式</span></span><small data-preview-status class="${statusClass()}">${esc(drawn)}</small><span class="sp"></span><span class="iconbtn" data-pub-act="refresh" title="更新">${icon("refresh-cw", 14)}</span></div><div class="phead-row phead-secondary">${selectMenuHtml({
     className: "small",
     attrs: 'data-pub-format title="出力形式を選ぶ"',
     options: formatOptions,
@@ -310,8 +270,8 @@ export const drawPublicationOutput = async (
       })
       .join("");
     return `<details class="pub-info"${targets ? "" : " open"}><summary>出力情報</summary>
-      <div>状態: ${esc(sourceLabel)} / プロファイル: ${esc(s.profile)} / 場所: ${esc(locationLabel)}</div>
-      <div>出力先: <code>${esc(targetFileLabel)}</code></div>
+      <div>状態: ${esc(sourceLabel)} / プロファイル: ${esc(s.profile)} / 場所: ${esc(locationLabel())}</div>
+      <div>出力先: <code>${esc(s.fixedPath ?? s.outputDir ?? "-")}</code></div>
       ${golemInfoLines(found).map((line) => `<div>${esc(line)}</div>`).join("")}
       <div>SHA-256: <code>${esc(sha)}</code></div>
       ${stdRows}
@@ -341,7 +301,11 @@ export const drawPublicationOutput = async (
       profile: s.profile,
       outputId: s.fixedPath ?? s.format,
     };
-    s.state = { ...s.state, format: s.format, source: s.source, status: "loading", error: null };
+    // the output of another format is not a previous one of this format (docs/adr/0259 I1)
+    const kept = s.state.format === s.format ? s.state : { ...s.state, artifactSha256: null, staleLabel: null };
+    s.state = { ...kept, format: s.format, source: s.source, status: "loading", error: null };
+    s.outputDir = null;
+    showStatus();
 
     let targetPath = s.fixedPath;
     if (s.source === "FollowProject") {
@@ -350,17 +314,15 @@ export const drawPublicationOutput = async (
         renderUnsupported();
         return;
       }
-      const workDir = previewWorkDir(project, s.format);
-      const out = await withBuildDir(project, () =>
-        golem(ctx, project, ["build", "--format", "json", "--no-notices", "--profile", s.profile, "--target", cliTarget, "--staging-dir", workDir]),
-      );
+      const answer = await withBuildDir(project, () => api.buildOutputPreview(project, cliTarget, s.profile))
+        .then((build): PreviewAnswer => ({ build }), (error): PreviewAnswer => ({ error }));
       if (!shouldAcceptResponse(req, { project, generation: s.generation, format: s.format, outputId: s.fixedPath ?? s.format })) return;
-      if (out.code !== 0) {
-        const message = out.stderr || out.stdout || "ビルドに失敗しました";
-        s.state = buildPublicationStateOnFailure(s.state, s.format, message);
-        const cmd = message.includes("「出力フォントを確認…」")
-          ? ctx.commands.find((c) => c.id === "project.reviewOutputFonts")
-          : undefined;
+      if ("build" in answer) s.outputDir = answer.build.dir;
+      const outcome = previewOutcome(s.state, s.format, answer);
+      if (outcome.failed) {
+        s.state = outcome.state;
+        showStatus();
+        const cmd = outcome.reviewFonts ? ctx.commands.find((c) => c.id === "project.reviewOutputFonts") : undefined;
         const canReview = !!cmd && cmd.when(ctx.store.get());
         body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${canReview ? `<div class="preview-error-actions"><button type="button" class="btn small pri" data-pub-review-fonts>出力フォントを確認…</button></div>` : ""}${renderInfoPanel()}</div>`;
         if (canReview && cmd) {
@@ -368,11 +330,12 @@ export const drawPublicationOutput = async (
         }
         return;
       }
-      targetPath = await findOutputFile(workDir, s.format);
+      targetPath = outcome.file;
     }
 
     if (!targetPath) {
       s.state = buildPublicationStateOnFailure(s.state, s.format, "出力ファイルが見つかりませんでした");
+      showStatus();
       body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
       return;
     }
@@ -394,6 +357,7 @@ export const drawPublicationOutput = async (
       artifactSha256: s.artifact.sha256,
       error: null,
     };
+    showStatus();
 
     if (s.format === "PdfX4" || s.format === "PdfA2a" || s.format === "PdfUa1" || s.format === "Pdf17") {
       s.pdfInspection = await api.pdfInspect(targetPath).catch(() => null);
@@ -468,8 +432,7 @@ export const drawPublicationOutput = async (
 
     if (s.format === "Markdown") {
       const dir = targetPath.replace(/\/[^/]*$/, "");
-      s.markdownFiles = await listMarkdownFiles(dir);
-      s.markdownFile = s.markdownFile && s.markdownFiles.includes(s.markdownFile) ? s.markdownFile : targetPath;
+      s.markdownFile = targetPath;
       s.markdownRaw = await api.readText(s.markdownFile).catch(() => "");
       const sanitized = sanitizeOutputMarkdownHtml(`<pre>${esc(s.markdownRaw)}</pre>`, { outputDir: dir, fileDir: dir });
       body.innerHTML = `<div class="pub-md">
