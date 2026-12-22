@@ -1,6 +1,7 @@
 //! The tests of the platform module use only std, so that scripts/check-windows-platform.sh can
 //! check them for Windows too.
 use super::*;
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -117,11 +118,9 @@ fn adr0336_i3_a_file_without_permission_to_read_still_has_an_id() {
     assert_eq!(file_id_at(&path).unwrap(), id);
 }
 
-// windows-pending: ADR 0336 the atomic renames refuse
-#[cfg(unix)]
+// ADR 0336
 #[test]
-fn a_new_name_replaces_nothing_and_an_exchange_loses_nothing() {
-    check_atomic_renames().unwrap();
+fn a_new_name_replaces_nothing_and_moves_a_link_itself() {
     let scratch = Scratch::new();
     let (a, b) = (scratch.file("a", "first"), scratch.file("b", "second"));
     let read = |path: &Path| fs::read_to_string(path).unwrap();
@@ -130,15 +129,47 @@ fn a_new_name_replaces_nothing_and_an_exchange_loses_nothing() {
         io::ErrorKind::AlreadyExists
     );
     assert_eq!((read(&a), read(&b)), ("first".into(), "second".into()));
-    exchange(&a, &b).unwrap();
-    assert_eq!((read(&a), read(&b)), ("second".into(), "first".into()));
-    let c = scratch.0.join("c");
+    let folder = scratch.0.join("folder");
+    fs::create_dir(&folder).unwrap();
     assert_eq!(
-        exchange(&a, &c).unwrap_err().kind(),
+        rename_new(&a, &folder).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    let c = folder.join("c");
+    assert_eq!(
+        rename_new(&scratch.0.join("missing"), &c)
+            .unwrap_err()
+            .kind(),
         io::ErrorKind::NotFound
     );
     rename_new(&a, &c).unwrap();
-    assert_eq!((a.exists(), read(&c)), (false, "second".into()));
+    assert_eq!((a.exists(), read(&c)), (false, "first".into()));
+
+    let (link, moved) = (scratch.0.join("link"), scratch.0.join("moved"));
+    link_directory(&folder, &link);
+    rename_new(&link, &moved).unwrap();
+    assert!(fs::symlink_metadata(&link).is_err());
+    assert_eq!(read(&moved.join("c")), "first");
+    let renamed = scratch.0.join("renamed");
+    rename_new(&folder, &renamed).unwrap();
+    assert_eq!(read(&renamed.join("c")), "first");
+}
+
+// windows-pending: ADR 0336 the exchange of two items refuses
+#[cfg(unix)]
+#[test]
+fn an_exchange_loses_nothing() {
+    check_atomic_renames().unwrap();
+    let scratch = Scratch::new();
+    let (a, b) = (scratch.file("a", "first"), scratch.file("b", "second"));
+    let read = |path: &Path| fs::read_to_string(path).unwrap();
+    exchange(&a, &b).unwrap();
+    assert_eq!((read(&a), read(&b)), ("second".into(), "first".into()));
+    let missing = scratch.0.join("missing");
+    assert_eq!(
+        exchange(&a, &missing).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
 }
 
 // windows-pending: ADR 0336 a group of processes is refused
@@ -190,6 +221,24 @@ fn a_stamp_changes_with_the_content_the_time_and_the_attributes() {
     fs::set_permissions(&path, writable).unwrap();
     assert_ne!(locked.attributes, old.attributes);
     assert_eq!(locked.modified, old.modified);
+}
+
+// ADR 0336
+#[test]
+fn the_stamp_of_a_written_file_stays_until_the_file_changes() {
+    use std::io::Write;
+    let scratch = Scratch::new();
+    let dir = relative::directory(&scratch.0).unwrap();
+    let mut file = relative::new_file(&dir, OsStr::new("a"), 0o644).unwrap();
+    // the time of writing is later than that of the creation
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    file.write_all(b"abc").unwrap();
+    let written = stamp_written(file).unwrap();
+    assert_eq!(written.len, 3);
+    let read = || stamp(&relative::open_entry(&dir, OsStr::new("a")).unwrap()).unwrap();
+    assert_eq!(read(), written);
+    fs::write(scratch.0.join("a"), "abcd").unwrap();
+    assert_ne!(read(), written);
 }
 
 // ADR 0336
@@ -379,27 +428,16 @@ fn a_refusal_names_the_feature() {
 
 #[cfg(windows)]
 #[test]
-fn adr0336_i2_every_operation_of_relative_and_the_lock_refuse() {
-    use std::ffi::OsStr;
+fn adr0336_i2_the_exchange_in_a_held_folder_and_the_lock_refuse() {
     let scratch = Scratch::new();
     scratch.file("a", "a");
-    let dir = open_nofollow(&scratch.0).unwrap();
-    let (a, b) = (OsStr::new("a"), OsStr::new("b"));
+    scratch.file("b", "b");
+    let dir = relative::directory(&scratch.0).unwrap();
     let results = [
-        ("directory", relative::directory(&scratch.0).map(drop)),
-        ("open_dir", relative::open_dir(&dir, a).map(drop)),
-        ("open_entry", relative::open_entry(&dir, a).map(drop)),
-        ("entry_kind", relative::entry_kind(&dir, a).map(drop)),
-        ("read_link", relative::read_link(&dir, a).map(drop)),
-        ("names", relative::names(&dir, |_| true)),
-        ("parent", relative::parent(&dir, Path::new("a")).map(drop)),
-        ("writable", relative::writable(&dir)),
-        ("new_dir", relative::new_dir(&dir, b, 0o755)),
-        ("new_file", relative::new_file(&dir, b, 0o644).map(drop)),
-        ("rename_new", relative::rename_new(&dir, a, b)),
-        ("exchange", relative::exchange(&dir, a, b)),
-        ("rename_replace", relative::rename_replace(&dir, a, b)),
-        ("remove", relative::remove(&dir, a, false)),
+        (
+            "exchange",
+            relative::exchange(&dir, OsStr::new("a"), OsStr::new("b")),
+        ),
         ("lock_dir", lock_dir(&dir, &scratch.0).map(drop)),
     ];
     for (name, result) in results {
@@ -410,7 +448,7 @@ fn adr0336_i2_every_operation_of_relative_and_the_lock_refuse() {
         );
     }
     assert_eq!(fs::read(scratch.0.join("a")).unwrap(), b"a");
-    assert!(!scratch.0.join("b").exists());
+    assert_eq!(fs::read(scratch.0.join("b")).unwrap(), b"b");
 }
 
 #[cfg(windows)]
@@ -482,13 +520,12 @@ fn a_pid_that_is_not_one_process_is_not_killed() {
 
 #[cfg(windows)]
 #[test]
-fn adr0336_i2_the_atomic_renames_and_the_watch_refuse() {
+fn adr0336_i2_the_exchange_and_the_watch_refuse() {
     let scratch = Scratch::new();
-    let (a, b) = (scratch.file("a", "a"), scratch.0.join("b"));
+    let (a, b) = (scratch.file("a", "a"), scratch.file("b", "b"));
     let results = [
         ("check_atomic_renames", check_atomic_renames()),
-        ("rename_new", rename_new(&a, &b)),
-        ("exchange", exchange(&a, &a)),
+        ("exchange", exchange(&a, &b)),
         (
             "watch",
             watch::watch(std::slice::from_ref(&scratch.0), 0.1, |_| ()).map(drop),
@@ -502,33 +539,287 @@ fn adr0336_i2_the_atomic_renames_and_the_watch_refuse() {
         );
     }
     assert_eq!(fs::read(&a).unwrap(), b"a");
-    assert!(!b.exists());
+    assert_eq!(fs::read(&b).unwrap(), b"b");
 }
 
-// windows-pending: ADR 0336 relative refuses until its second stage
-#[cfg(unix)]
+// ADR 0336
 #[test]
 fn an_entry_is_named_by_its_kind_without_following_it() {
-    use std::ffi::OsStr;
     let scratch = Scratch::new();
     scratch.file("file", "a");
-    fs::create_dir(scratch.0.join("directory")).unwrap();
-    link_directory(Path::new("directory"), &scratch.0.join("link"));
-    link_directory(Path::new("missing"), &scratch.0.join("broken"));
-    testkit::make_fifo(&scratch.0.join("fifo"));
+    for name in ["directory", "missing"] {
+        fs::create_dir(scratch.0.join(name)).unwrap();
+    }
+    link_directory(&scratch.0.join("directory"), &scratch.0.join("link"));
+    link_directory(&scratch.0.join("missing"), &scratch.0.join("broken"));
+    fs::remove_dir(scratch.0.join("missing")).unwrap();
     let dir = relative::directory(&scratch.0).unwrap();
     let kind = |name| relative::entry_kind(&dir, OsStr::new(name));
     assert_eq!(
-        ["file", "directory", "link", "broken", "fifo"].map(|name| kind(name).unwrap()),
+        ["file", "directory", "link", "broken"].map(|name| kind(name).unwrap()),
         [
             EntryKind::File,
             EntryKind::Directory,
             EntryKind::Link,
             EntryKind::Link,
-            EntryKind::Other
         ]
     );
     assert_eq!(kind("missing").unwrap_err().kind(), io::ErrorKind::NotFound);
+    #[cfg(unix)]
+    {
+        testkit::make_fifo(&scratch.0.join("fifo"));
+        assert_eq!(kind("fifo").unwrap(), EntryKind::Other);
+    }
+}
+
+/// The names in a held folder, in order.
+fn listed(dir: &File) -> Vec<String> {
+    let mut names = Vec::new();
+    relative::names(dir, |name| {
+        names.push(name.to_str().unwrap().to_owned());
+        true
+    })
+    .unwrap();
+    names.sort();
+    names
+}
+
+fn text_of(dir: &File, name: &str) -> String {
+    use std::io::Read;
+    let mut text = String::new();
+    relative::open_entry(dir, OsStr::new(name))
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+#[test]
+fn adr0336_i5_no_operation_follows_a_link_at_the_name() {
+    let scratch = Scratch::new();
+    let real = scratch.0.join("real");
+    fs::create_dir(&real).unwrap();
+    fs::write(real.join("a"), "a").unwrap();
+    link_directory(&real, &scratch.0.join("link"));
+    assert!(relative::directory(&scratch.0.join("link")).is_err());
+    let dir = relative::directory(&scratch.0).unwrap();
+    let (link, moved) = (OsStr::new("link"), OsStr::new("moved"));
+    assert!(relative::open_dir(&dir, link).is_err());
+    assert!(relative::open_entry(&dir, link).is_err());
+    assert!(relative::parent(&dir, Path::new("link/a")).is_err());
+    assert_eq!(
+        text_of(&relative::parent(&dir, Path::new("real/a")).unwrap(), "a"),
+        "a"
+    );
+    let target = relative::read_link(&dir, link).unwrap();
+    assert_eq!(
+        fs::canonicalize(target).unwrap(),
+        fs::canonicalize(&real).unwrap()
+    );
+    assert_eq!(
+        relative::read_link(&dir, OsStr::new("real"))
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    for made in [
+        relative::new_file(&dir, link, 0o644).map(drop),
+        relative::new_dir(&dir, link, 0o755),
+        relative::rename_new(&dir, OsStr::new("real"), link),
+    ] {
+        assert_eq!(made.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    }
+
+    // the link itself moves and goes, and a link is no directory to remove
+    relative::rename_new(&dir, link, moved).unwrap();
+    assert_eq!(listed(&dir), ["moved", "real"]);
+    assert!(relative::remove(&dir, moved, true).is_err());
+    relative::remove(&dir, moved, false).unwrap();
+    assert_eq!(listed(&dir), ["real"]);
+    assert_eq!(fs::read_to_string(real.join("a")).unwrap(), "a");
+}
+
+#[test]
+fn adr0336_i5_operations_stay_in_the_held_folder_after_its_path_leads_elsewhere() {
+    use std::io::Write;
+    for linked in [false, true] {
+        let scratch = Scratch::new();
+        let (path, away) = (scratch.0.join("held"), scratch.0.join("away"));
+        let other = scratch.0.join("other");
+        let fill = |folder: &Path, text: &str| {
+            fs::create_dir(folder).unwrap();
+            fs::create_dir(folder.join("sub")).unwrap();
+            for name in ["read", "source", "target", "gone", "sub/a"] {
+                fs::write(folder.join(name), text).unwrap();
+            }
+        };
+        fill(&path, "held");
+        let dir = relative::directory(&path).unwrap();
+        fs::rename(&path, &away).unwrap();
+        if linked {
+            fill(&other, "other");
+            link_directory(&other, &path);
+        } else {
+            fill(&path, "other");
+        }
+
+        let name = |name: &'static str| OsStr::new(name);
+        assert_eq!(text_of(&dir, "read"), "held");
+        let sub = relative::parent(&dir, Path::new("sub/a")).unwrap();
+        assert_eq!(text_of(&sub, "a"), "held");
+        relative::writable(&dir).unwrap();
+        relative::new_file(&dir, name("new"), 0o644)
+            .unwrap()
+            .write_all(b"held")
+            .unwrap();
+        relative::new_dir(&dir, name("made"), 0o755).unwrap();
+        relative::rename_new(&dir, name("new"), name("renamed")).unwrap();
+        relative::rename_replace(&dir, name("source"), name("target")).unwrap();
+        relative::remove(&dir, name("gone"), false).unwrap();
+        relative::new_dir(&sub, name("deep"), 0o755).unwrap();
+
+        let expected = ["made", "read", "renamed", "sub", "target"];
+        assert_eq!(listed(&dir), expected, "linked: {linked}");
+        assert_eq!(listed(&relative::directory(&away).unwrap()), expected);
+        assert!(away.join("sub/deep").is_dir());
+        for file in ["renamed", "target"] {
+            assert_eq!(fs::read_to_string(away.join(file)).unwrap(), "held");
+        }
+        let untouched = fs::canonicalize(&path).unwrap();
+        assert_eq!(
+            listed(&relative::directory(&untouched).unwrap()),
+            ["gone", "read", "source", "sub", "target"]
+        );
+        assert_eq!(fs::read_dir(untouched.join("sub")).unwrap().count(), 1);
+        assert_eq!(
+            fs::read_to_string(untouched.join("target")).unwrap(),
+            "other"
+        );
+    }
+}
+
+// ADR 0336: the callers tell these kinds apart
+#[test]
+fn an_operation_in_a_held_folder_fails_with_the_same_kind_on_every_system() {
+    use io::ErrorKind::{AlreadyExists, DirectoryNotEmpty, NotADirectory, NotFound};
+    let scratch = Scratch::new();
+    scratch.file("file", "file");
+    fs::create_dir(scratch.0.join("full")).unwrap();
+    scratch.file("full/a", "a");
+    let dir = relative::directory(&scratch.0).unwrap();
+    let [file, full, missing] = ["file", "full", "missing"].map(OsStr::new);
+    let results = [
+        (
+            relative::directory(&scratch.0.join("missing")).map(drop),
+            NotFound,
+        ),
+        (
+            relative::directory(&scratch.0.join("file")).map(drop),
+            NotADirectory,
+        ),
+        (relative::open_dir(&dir, missing).map(drop), NotFound),
+        (relative::open_dir(&dir, file).map(drop), NotADirectory),
+        (relative::open_entry(&dir, missing).map(drop), NotFound),
+        (
+            relative::parent(&dir, Path::new("missing/a")).map(drop),
+            NotFound,
+        ),
+        (relative::new_dir(&dir, full, 0o755), AlreadyExists),
+        (relative::new_dir(&dir, file, 0o755), AlreadyExists),
+        (
+            relative::new_file(&dir, file, 0o644).map(drop),
+            AlreadyExists,
+        ),
+        (
+            relative::new_file(&dir, full, 0o644).map(drop),
+            AlreadyExists,
+        ),
+        (relative::rename_new(&dir, file, full), AlreadyExists),
+        (relative::rename_new(&dir, missing, file), NotFound),
+        (relative::rename_replace(&dir, missing, file), NotFound),
+        (relative::remove(&dir, missing, false), NotFound),
+        (relative::remove(&dir, file, true), NotADirectory),
+        (relative::remove(&dir, full, true), DirectoryNotEmpty),
+    ];
+    for (index, (result, expected)) in results.into_iter().enumerate() {
+        assert_eq!(result.unwrap_err().kind(), expected, "{index}");
+    }
+    assert!(relative::remove(&dir, full, false).is_err());
+    assert!(relative::parent(&dir, Path::new("../a")).is_err());
+    assert_eq!(listed(&dir), ["file", "full"]);
+    assert_eq!(text_of(&dir, "file"), "file");
+    assert_eq!(fs::read(scratch.0.join("full/a")).unwrap(), b"a");
+}
+
+// ADR 0336
+#[test]
+fn the_names_of_a_held_folder_are_all_read_each_time_until_the_visit_ends() {
+    let scratch = Scratch::new();
+    let dir = relative::directory(&scratch.0).unwrap();
+    assert!(listed(&dir).is_empty());
+    // more than one answer of Windows holds
+    let expected: Vec<String> = (0..600)
+        .map(|number| format!("{number:03}{}", "原".repeat(80)))
+        .collect();
+    for name in &expected {
+        scratch.file(name, "");
+    }
+    assert_eq!(listed(&dir), expected);
+    assert_eq!(listed(&dir), expected);
+    let mut visited = 0;
+    relative::names(&dir, |_| {
+        visited += 1;
+        visited < 3
+    })
+    .unwrap();
+    assert_eq!(visited, 3);
+}
+
+// ADR 0336
+#[test]
+fn a_file_that_is_open_can_be_replaced_and_removed_in_a_held_folder() {
+    use std::io::Read;
+    let scratch = Scratch::new();
+    let mut held = File::open(scratch.file("target", "old")).unwrap();
+    scratch.file("source", "new");
+    let dir = relative::directory(&scratch.0).unwrap();
+    let target = OsStr::new("target");
+    relative::rename_replace(&dir, OsStr::new("source"), target).unwrap();
+    assert_eq!(listed(&dir), ["target"]);
+    let _new = relative::open_entry(&dir, target).unwrap();
+    relative::remove(&dir, target, false).unwrap();
+    assert!(listed(&dir).is_empty());
+    relative::new_file(&dir, target, 0o644).unwrap();
+    let mut text = String::new();
+    held.read_to_string(&mut text).unwrap();
+    assert_eq!(text, "old");
+}
+
+// ADR 0336: Windows opens such a name only when it is asked to leave the path as it is
+#[cfg(windows)]
+#[test]
+fn a_name_that_windows_would_change_is_read_and_removed_but_not_made() {
+    let scratch = Scratch::new();
+    let odd = OsStr::new("odd.");
+    fs::write(fs::canonicalize(&scratch.0).unwrap().join(odd), "odd").unwrap();
+    let plain = scratch.file("plain", "plain");
+    let dir = relative::directory(&scratch.0).unwrap();
+    assert_eq!(listed(&dir), ["odd.", "plain"]);
+    assert_eq!(text_of(&dir, "odd."), "odd");
+    relative::remove(&dir, odd, false).unwrap();
+    for name in ["odd.", "CON", "plain:stream", r"a\b"].map(OsStr::new) {
+        for result in [
+            relative::new_file(&dir, name, 0o644).map(drop),
+            relative::new_dir(&dir, name, 0o755),
+            relative::rename_new(&dir, OsStr::new("plain"), name),
+            relative::rename_replace(&dir, OsStr::new("plain"), name),
+            rename_new(&plain, &scratch.0.join(name)),
+        ] {
+            assert!(result.is_err(), "{name:?}");
+        }
+    }
+    assert!(relative::open_entry(&dir, OsStr::new("plain:stream")).is_err());
+    assert_eq!(listed(&dir), ["plain"]);
 }
 
 // windows-pending: ADR 0336 the lock refuses until its second stage

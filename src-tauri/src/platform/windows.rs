@@ -1,5 +1,5 @@
 //! The Windows side of the platform module (docs/adr/0336).
-use super::{FileId, Stamp};
+use super::{relative, FileId, Stamp};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{self, Result};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
@@ -11,9 +11,9 @@ use windows_sys::Win32::Security::Cryptography::{
     BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_REPARSE_POINT,
+    FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, DELETE, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
-    FILE_INFO_BY_HANDLE_CLASS,
+    FILE_INFO_BY_HANDLE_CLASS, FILE_READ_ATTRIBUTES,
 };
 
 /// Reads one information class of an open file.
@@ -69,6 +69,15 @@ pub fn stamp(file: &File) -> Result<Stamp> {
     })
 }
 
+/// The stamp of a file that this handle wrote, which it closes: Windows may give a file its time of
+/// writing only when the handles that wrote it are closed.
+pub fn stamp_written(file: File) -> Result<Stamp> {
+    // From the old handle and not from the name, which may lead to another file by now.
+    let same = relative::reopen(&file, FILE_READ_ATTRIBUTES)?;
+    drop(file);
+    stamp(&same)
+}
+
 /// Opens a file or a directory to read, refusing a reparse point at its last name. The caller
 /// checks the kind of what it opened.
 pub fn open_nofollow(path: &Path) -> Result<File> {
@@ -77,6 +86,11 @@ pub fn open_nofollow(path: &Path) -> Result<File> {
         // Without FILE_FLAG_BACKUP_SEMANTICS a directory does not open, as it does on Unix.
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
+    not_reparse_point(file)
+}
+
+/// Gives back what was opened without following it, unless it is a reparse point.
+pub(super) fn not_reparse_point(file: File) -> Result<File> {
     if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -99,26 +113,38 @@ pub fn permission_bits(_metadata: &Metadata) -> u32 {
     0o777
 }
 
-/// Refuses, like [`rename_new`] and [`exchange`].
+/// Refuses, because [`exchange`] does.
 pub fn check_atomic_renames() -> Result<()> {
-    refuse_rename()
+    refuse_exchange()
 }
 
-/// Refuses: ADR 0336 decides no replacement for the rename of Unix.
-pub fn rename_new(_from: &Path, _to: &Path) -> Result<()> {
-    refuse_rename()
+/// Moves an item, and fails when something already has the new name.
+pub fn rename_new(from: &Path, to: &Path) -> Result<()> {
+    let name = to.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    let folder = to
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let folder = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(folder)?;
+    // The item itself, should it be a link.
+    let item = OpenOptions::new()
+        .access_mode(DELETE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(from)?;
+    relative::move_new(&item, &folder, name)
 }
 
 /// Refuses: ADR 0336 found no call of Windows that exchanges two items.
 pub fn exchange(_a: &Path, _b: &Path) -> Result<()> {
-    refuse_rename()
+    refuse_exchange()
 }
 
-fn refuse_rename() -> Result<()> {
-    Err(super::unsupported(
-        // ADR 0189: not an error text
-        "ほかの変更を上書きしない改名と置き換え",
-    ))
+fn refuse_exchange() -> Result<()> {
+    // ADR 0189: not an error text
+    Err(super::unsupported("ほかの変更を上書きしない置き換え"))
 }
 
 /// Creates a new file with the ACL that its folder gives. Do not write a secret to it: what the

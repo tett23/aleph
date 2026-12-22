@@ -576,8 +576,6 @@ mod tests {
         assert!(!root.join("missing").exists());
     }
 
-    // windows-pending: ADR 0336 the atomic renames refuse
-    #[cfg(unix)]
     #[test]
     fn adr0070_i1_protects_only_the_project_root_files() {
         let d = testdir::fresh("rename-protected");
@@ -659,8 +657,6 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 the atomic renames refuse
-    #[cfg(unix)]
     #[test]
     fn adr0070_i3_rename_flag_refuses_a_destination_created_after_validation() {
         let d = testdir::fresh("rename-race");
@@ -677,8 +673,6 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 the atomic renames refuse
-    #[cfg(unix)]
     #[test]
     fn adr0070_i4_folder_rename_keeps_descendant_files() {
         let d = testdir::fresh("rename-folder");

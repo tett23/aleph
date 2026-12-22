@@ -108,7 +108,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md) | 名前付き PDF を、フォントの検査を通してから `build/pdf-outputs/<name>/` だけに置き、ほかの名前の PDF を残す（実装済み、手動受けいれ条件 A3 待ち。実物の Golem で動かすテスト（A1、A2）は、名前付き PDF を計画に載せる [tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md) を含む Golem を同梱するときに足す） |
 | [ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md) | Rust が画面へ渡す Windows のパスを `/` の形にそろえ、画面の側はドライブと共有のルートを扱う（実装済み、受けいれ条件 A1 は `src-tauri` の Windows への移植待ち） |
 | [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み、手動受けいれ条件 A1 待ち） |
-| [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) | OS の違いを `src-tauri/src/platform/` に閉じ、Windows で保てない機能は誤りの文で拒む（第一段の `platform` と境界の検査だけ実装済み。`platform` の外のコードを移す作業と第二段は未実装） |
+| [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) | OS の違いを `src-tauri/src/platform/` に閉じ、Windows で保てない機能は誤りの文で拒む（第一段と、第二段のうち `platform::relative` は実装済み。排他ロックと `build` の入れ替え、Windows で動く偽の道具とシンボリックリンクのテストは未実装） |
 | [ADR 0337](adr/0337-quote-figure-paths-golem-cannot-read-as-words.md) | `@figure` に差し込む画像のパスを、golem の語で書けないときは引用符で囲む（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
@@ -131,10 +131,17 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
 - テストは、TypeScript は `node --test`（Node が型を取り除いて実行する）、Rust は `cargo test` で書く。CI の `app` のジョブが macOS で、型検査、`node --test`、Vite のビルド、rustfmt、clippy、`cargo test` を実行する。CI の `app-windows` のジョブが `windows-latest` で、PowerShell から WSL を使わずに型検査、Canvas の Wasm と Vite のビルド、`node --test`、`x86_64-pc-windows-msvc` 向けの `cargo test` と release ビルドを実行し、文書だけの変更では省く（[ADR 0250](adr/0250-native-windows-ci.md)）。
 - OS ごとに違うコードは、`src-tauri/src/platform/` に置く（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)）。
   - `platform` は、unix と Windows で同じ署名の関数を持つ。ディレクトリを基準にしたファイルの操作（`platform::relative`）、ファイルの同一性（開いたファイルのものと、リンクを辿らないパスのもの）と時刻、リンクを辿らずに開く操作、既存の項目を置き換えない改名と二つの項目の入れ替え、ファイルの変更の見張り（`platform::watch`）、実行できるかの判定、パーミッションのビットの読み取り、所有者だけのファイルとフォルダの作成、フォルダの公開（`0755`）、パスとバイト列の変換、ディレクトリの排他ロック、プロセスグループ、アシスタントが使う UNIX ソケット、ディスクの空きとメモリの容量、プラグインの識別子を作る乱数である。macOS だけの関数（WebKit のプロセスの確かめと停止）は `platform/macos.rs` に、テストのための偽の道具は `platform/testkit.rs` に置く。
-  - Windows の側は、`platform::relative` の操作、排他ロック、既存の項目を置き換えない改名と入れ替え、プロセスグループ、見張りを、`ErrorKind::Unsupported` の「Windows の Aleph では、まだ〈機能〉を使えません。macOS の Aleph で行ってください」で拒む。アシスタントも同じ文で拒む。外部のコネクタは、承認を確かめた後、キーと原稿をファイルに書く前に拒み、ローカルのコネクタにも頼み直さない。ローカルの推論とモデルのダウンロードは、フォルダを作る前に拒む。ディスクの空きとメモリの容量は、取得できないものとして扱う。所有者だけのファイルとフォルダは、親の ACL を継いで作り、フォルダの公開は何もしない。実行できるかは、通常のファイルで拡張子が `exe` であることで決める。パーミッションのビットは無いので、いつも `0777` を返す。`platform::relative` と排他ロックを拒むので、Windows では、フォントを確かめるビルドと出力形式のプレビュー、「出力フォントを確認…」での版の記録、ktav を使う共有ライブラリのフォントの操作、合成フォントの作成とレシピの表示が、この文を添えた誤りで止まる。改名と入れ替えを拒むので、ツリーの項目の移動と改名、参照の更新、gm への変換の書き出しも、始める前に拒む。プロセスグループを拒むので、時間の上限を付けて ktav を動かすフォントの検索も拒む。見張りは始めず、`watch_roots` が `false` を返す。
+  - Windows の側は、排他ロック、二つの項目の入れ替え（`platform::relative` のものを含む）、プロセスグループ、見張りを、`ErrorKind::Unsupported` の「Windows の Aleph では、まだ〈機能〉を使えません。macOS の Aleph で行ってください」で拒む。アシスタントも同じ文で拒む。外部のコネクタは、承認を確かめた後、キーと原稿をファイルに書く前に拒み、ローカルのコネクタにも頼み直さない。ローカルの推論とモデルのダウンロードは、フォルダを作る前に拒む。ディスクの空きとメモリの容量は、取得できないものとして扱う。所有者だけのファイルとフォルダは、親の ACL を継いで作り、フォルダの公開は何もしない。実行できるかは、通常のファイルで拡張子が `exe` であることで決める。パーミッションのビットは無いので、いつも `0777` を返す。排他ロックを拒むので、Windows では、フォントを確かめるビルドと出力形式のプレビュー、「出力フォントを確認…」での版の記録が、この文を添えた誤りで止まる。入れ替えを拒むので、ツリーの項目の移動と改名、参照の更新、gm への変換の書き出しも、始める前に拒む。プロセスグループを拒むので、時間の上限を付けて ktav を動かすフォントの検索も拒む。見張りは始めず、`watch_roots` が `false` を返す。
+  - Windows の `platform::relative` は、開いたフォルダのハンドルを基準に、`NtCreateFile` で名前を一つずつ開く。
+    - 名前が再解析ポイント（シンボリックリンクとジャンクションを含む）なら、辿らずに誤りにする。種類を調べる操作はリンクと答え、リンクの改名と削除はリンクそのものに行う。
+    - フォルダを開いた後にそのパスが別のフォルダを指すようになっても、操作は開いたフォルダの中で起きる。
+    - 名前に `\`、`/`、`:`、NUL を含むもの、空の名前、`.` と `..` は拒む。作る名前と改名の先では、`CON` のような予約された名前と、末尾が `.` か空白の名前も拒む。そのような名前の既存の項目は、読むことと消すことができる。
+    - ファイルの改名での置き換えと削除は、ほかのプロセスが削除の共有を許して開いているファイルにも行える。読み取り専用のファイルは、消せるが、改名で置き換えられない。
+    - ファイルとフォルダは、渡したパーミッションのビットを使わず、親の ACL を継いで作る。
+    - 書いたファイルが後で変わったかを比べる時刻は、書いたハンドルを閉じてから読む。Windows は、書いたハンドルを閉じるまで最後に書いた時刻を確定しないためである。
   - `platform` の外に `std::os::unix`、`std::os::fd`、`std::os::windows`、`libc::`、`windows_sys::`、`extern "C"`、`extern "system"` を書くと、CI の `app` のジョブで `scripts/check-platform-boundary.sh` が失敗する。まだ移していないファイルは `scripts/check-platform-boundary.allow` に挙げる。この一覧に、要らなくなったファイルを残すか、基準のコミットの一覧に無いファイルを足しても、検査は失敗する。
   - `src-tauri/build.rs` は、Windows の MSVC 向けのビルドで、Common Controls 6 を求めるマニフェスト（`src-tauri/windows-manifest.xml`）を、`aleph.exe` とテストの実行ファイルに埋め込む。
-  - `scripts/check-windows-platform.sh` は、`platform` だけを Windows 向けに `cargo check` と `cargo clippy` で確かめる。`scripts/count-windows-pending.sh` は、`// windows-pending:` の印を付けたテストと `platform::unsupported(` の呼び出しの数を出す。`platform::testkit` は、シンボリックリンクと FIFO を作る操作とパーミッションのビットを付ける操作を、unix で動くテストに渡す。
+  - `scripts/check-windows-platform.sh` は、`platform` だけを Windows 向けに `cargo check` と `cargo clippy` で確かめる。`scripts/count-windows-pending.sh` は、`// windows-pending:` の印を付けたテストと `platform::unsupported(` の呼び出しの数を出す。`platform::testkit` は、シンボリックリンクと FIFO を作る操作とパーミッションのビットを付ける操作を、unix で動くテストに渡す。最後に変わった時刻を付ける操作は、Windows で動くテストにも渡す。
 - テストの名前は、確かめる ADR の不変条件か受けいれ条件の番号で始める。文字列の名前は `ADR NNNN I1: …`、Rust の `#[test]` の関数の名前は `adrNNNN_i1_…` の形にする。不変条件でも受けいれ条件でもない性質を確かめるテストは、名前に ADR の番号を書かず、テストの直前の注釈に書く。CI の `app` のジョブが `scripts/check-test-names.sh` で名前を確かめ、形に合わない名前のファイルと行を出して失敗する。`Golem ADR NNNN` で始まる名前、番号の位置に `${…}` を置くテンプレート文字列、`scripts/check-test-names.allow` に書いた名前でない文字列は確かめない（[ADR 0209](adr/0209-name-invariants-and-tests-by-the-shared-rule.md)）。
 - 手で確かめる受けいれ条件を持つ ADR は、実装を終えても、その確かめの結果をすべてプルリクエストか `docs/audits/` に記録するまで `accepted-pending` のままにし、記録する変更で `accepted` にする。手の確かめの結果は `docs/audits/<日付>-adr-<NNNN>-…-manual-checks.md` に、ADR と番号ごとに書く。テスト設計に番号の付いた手順が無い [ADR 0154](adr/0154-manage-shared-fonts-with-ktav.md)、[0155](adr/0155-compose-fonts-from-the-library.md)、[0161](adr/0161-refine-shared-library-layout.md)、[0162](adr/0162-preview-fonts-from-the-catalog.md)、[0172](adr/0172-report-library-import-failures-in-a-toast.md) の手の確かめの手順と、[ADR 0125](adr/0125-preview-project-fonts.md) の不変条件の境界の表は、[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md) が補う（[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md)）。
 - Rust の版は、リポジトリのルートの `rust-toolchain.toml` が `1.100.1` に固定し、rustfmt、clippy、`wasm32-unknown-unknown` のターゲットとともに入れる。CI の `app` のジョブは、`rustup self update` の後に版を渡さない `rustup toolchain install` でこの版を入れ、手元のビルドも同じ版を使う。CI の action は、adr-guard を含め、どれもコミットの SHA で参照する。adr-guard は v0.14.0 のコミットを参照する（[ADR 0258](adr/0258-update-adr-guard-to-v0.14.0.md)）。Node は最新の LTS のままとする（[ADR 0207](adr/0207-pin-ci-actions-toolchain-and-check-scripts.md)）。
@@ -2297,8 +2304,10 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `<エラー>\n元に戻せなかった項目:\n<パスの一覧>` | 初期化を戻すときに、戻せない項目があったとき |
 | `パスに NUL があります` | 生成物のパスに NUL の文字があるとき |
 | `リンク先のパスが長すぎます` | 生成物のリンクの先のパスが長すぎるとき |
-| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「開いたフォルダを基準にしたファイルの操作」「build フォルダの排他ロック」「アシスタント」「ほかの変更を上書きしない改名と置き換え」「時間の上限を付けた道具の実行」のどれか。「ファイルの変更の見張り」もあるが、画面には出さない |
-| `リンクなどの再解析ポイントは開けません` | Windows で、リンクを辿らずに開くパスが再解析ポイントのとき |
+| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「build フォルダの排他ロック」「アシスタント」「ほかの変更を上書きしない置き換え」「時間の上限を付けた道具の実行」のどれか。「ファイルの変更の見張り」もあるが、画面には出さない |
+| `リンクなどの再解析ポイントは開けません` | Windows で、リンクを辿らずに開くパスか、開いたフォルダの中の名前が再解析ポイントのとき |
+| `<名前> は Windows で使えない名前です` | Windows で、開いたフォルダの中の名前が一つの名前でないか、作る名前と改名の先を Windows が別の名前か装置として読むとき |
+| `リンクではありません` | Windows で、リンクの先を読もうとした項目がリンクでないとき |
 | `パスを UTF-8 にできません：<パス>` | Windows で、バイト列として渡すパスが UTF-8 にならないとき |
 | `ファイルの移動の途中のため、ノートを変えられません：<ワークスペース>。移動が終わってから、もう一度操作してください` | 移動の途中に、そのワークスペースのノートを書き換えようとしたとき |
 | `ほかのファイルの移動の途中のため、ノートを移せません。移動が終わってから、もう一度操作してください` | 移動の途中に、別の移動がノートを移そうとしたとき |
