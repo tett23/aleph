@@ -18,6 +18,15 @@ const GOLEM_VERSION: &str = "0.9.0";
 const KTAV_VERSION: &str = "0.5.0";
 const EMET_VERSION: &str = "0.4.0";
 
+/// The body font of the sample books: Noto Serif JP Regular, under the SIL Open Font
+/// License 1.1 (docs/adr/0326). The paths are the same under `resources/sample-books/`
+/// and in the project a sample book is copied to.
+const BODY_FONT: &str = "fonts/NotoSerifJP-Regular.otf";
+const BODY_FONT_SHA256: &str = "2c9a12dbd4f2408c4610c7ee84a108b62d7236c3775baed618c64d9cb44b2f04";
+const BODY_FONT_LICENSE: &str = "fonts/LICENSE-NotoSerifJP.txt";
+const BODY_FONT_LICENSE_TEXT: &[u8] =
+    include_bytes!("../resources/sample-books/fonts/LICENSE-NotoSerifJP.txt");
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureKind {
@@ -187,11 +196,37 @@ pub struct TrialDiagnostic {
     pub resolved: bool,
 }
 
+/// The stage of a trial that failed (docs/adr/0326).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrialStage {
+    Build,
+    Panini,
+}
+
+/// A failed stage with the text of the tool that failed (docs/adr/0326).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrialFailure {
+    pub stage: TrialStage,
+    pub message: String,
+}
+
+/// What `golem preflight` found (docs/adr/0326). `Unrun` has a message when the preflight
+/// was tried and gave no result, and none when there was no typeset book to check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum Preflight {
+    Unrun { message: Option<String> },
+    Passed,
+    Failed { message: String },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialResult {
     pub target_dir: PathBuf,
     pub build_ok: bool,
-    pub preflight_ok: bool,
+    pub preflight: Preflight,
+    pub failures: Vec<TrialFailure>,
     pub status: TrialStatus,
     pub diagnostics: Vec<TrialDiagnostic>,
     pub spread_pages: Vec<String>,
@@ -221,7 +256,7 @@ struct PublicationLock {
 pub trait TrialRunner {
     fn run_build(&self, project_dir: &Path) -> Result<Vec<String>, String>;
     fn run_panini(&self, project_dir: &Path) -> Result<Vec<TrialDiagnostic>, String>;
-    fn run_preflight(&self, project_dir: &Path) -> Result<bool, String>;
+    fn run_preflight(&self, project_dir: &Path) -> Result<Preflight, String>;
 }
 
 struct SampleSpec {
@@ -418,7 +453,7 @@ fn build_sample_files(spec: &SampleSpec) -> BTreeMap<String, Vec<u8>> {
         ),
     };
     let style = format!(
-        "[page]\nsize = {{ width = \"{}\", height = \"{}\" }}\nbinding = \"{binding}\"\nwriting-mode = \"{writing_mode}\"\nbleed = \"3mm\"\n\n[page.grid]\n{grid}\n\n[masters.body]\nfolio = {{ position = \"bottom-outside\", format = \"{{n}}\" }}\n",
+        "[page]\nsize = {{ width = \"{}\", height = \"{}\" }}\nbinding = \"{binding}\"\nwriting-mode = \"{writing_mode}\"\nbleed = \"3mm\"\n\n[page.grid]\n{grid}\n\n[masters.body]\nfolio = {{ position = \"bottom-outside\", format = \"{{n}}\" }}\n\n[fonts.body]\nja = \"{BODY_FONT}\"\n",
         spec.trim[0], spec.trim[1],
     );
     let preflight = "require_fonts = true\nmax_overfull_pt = 0.0\n".to_owned();
@@ -447,6 +482,7 @@ fn build_sample_files(spec: &SampleSpec) -> BTreeMap<String, Vec<u8>> {
             "chapters/01.gm".into(),
             spec.chapter_body.as_bytes().to_vec(),
         ),
+        (BODY_FONT_LICENSE.into(), BODY_FONT_LICENSE_TEXT.to_vec()),
     ])
 }
 
@@ -488,6 +524,7 @@ fn bundle_from_spec(spec: &SampleSpec) -> Bundle {
     let files = raw_files
         .into_iter()
         .map(|(k, v)| (k, sha256::hex(&v)))
+        .chain([(BODY_FONT.to_owned(), BODY_FONT_SHA256.to_owned())])
         .collect();
     Bundle {
         id: spec.id.into(),
@@ -512,12 +549,39 @@ pub fn bundled_catalog() -> Vec<Bundle> {
     SAMPLES.iter().map(bundle_from_spec).collect()
 }
 
-pub fn bundled_sample_files(bundle_id: &str) -> Result<BTreeMap<String, Vec<u8>>, String> {
+/// The bundled body font, checked against its SHA-256.
+fn read_body_font(samples_dir: &Path) -> Result<Vec<u8>, String> {
+    let broken = |cause: String| {
+        crate::messages::with_cause(
+            "見本の本に使う同梱のフォントを読めませんでした。Aleph を入れ直してください",
+            cause,
+        )
+    };
+    let path = samples_dir.join(BODY_FONT);
+    let bytes = fs::read(&path).map_err(|e| broken(format!("{}: {e}", path.display())))?;
+    if sha256::hex(&bytes) == BODY_FONT_SHA256 {
+        Ok(bytes)
+    } else {
+        Err(broken(format!(
+            "{} の SHA-256 が一致しません",
+            path.display()
+        )))
+    }
+}
+
+/// The files of a sample book. `samples_dir` is the bundled `resources/sample-books/`,
+/// which the body font is read from.
+pub fn bundled_sample_files(
+    bundle_id: &str,
+    samples_dir: &Path,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let spec = SAMPLES
         .iter()
         .find(|s| s.id == bundle_id)
         .ok_or_else(|| format!("見本「{bundle_id}」が見つかりません。"))?;
-    Ok(build_sample_files(spec))
+    let mut files = build_sample_files(spec);
+    files.insert(BODY_FONT.into(), read_body_font(samples_dir)?);
+    Ok(files)
 }
 
 pub fn bundled_recipes() -> Vec<EmetRecipe> {
@@ -716,12 +780,16 @@ fn build_publication_lock(
     }
 }
 
-pub fn open_sample_book(bundle_id: &str, dest_dir: &Path) -> Result<Vec<PathBuf>, String> {
+pub fn open_sample_book(
+    bundle_id: &str,
+    dest_dir: &Path,
+    samples_dir: &Path,
+) -> Result<Vec<PathBuf>, String> {
     let bundle = bundled_catalog()
         .into_iter()
         .find(|b| b.id == bundle_id)
         .ok_or_else(|| format!("見本「{bundle_id}」が見つかりません。"))?;
-    let files = bundled_sample_files(bundle_id)?;
+    let files = bundled_sample_files(bundle_id, samples_dir)?;
     let (mut paths, hashes) = write_verified_files(dest_dir, &files)?;
     let lock = build_publication_lock(&bundle, hashes);
     let lock_path = dest_dir.join("publication.lock.json");
@@ -734,9 +802,10 @@ pub fn open_sample_book(bundle_id: &str, dest_dir: &Path) -> Result<Vec<PathBuf>
 pub fn run_one_click_trial(
     bundle_id: &str,
     dest_dir: &Path,
+    samples_dir: &Path,
     runner: &dyn TrialRunner,
 ) -> Result<TrialResult, String> {
-    open_sample_book(bundle_id, dest_dir)?;
+    open_sample_book(bundle_id, dest_dir, samples_dir)?;
     execute_trial(dest_dir, None, runner)
 }
 
@@ -755,23 +824,37 @@ fn execute_trial(
 ) -> Result<TrialResult, String> {
     let build_res = runner.run_build(dest_dir);
     let panini_res = runner.run_panini(dest_dir);
-    let preflight_ok = runner.run_preflight(dest_dir).unwrap_or(false);
-
-    let (build_ok, spread_pages) = match build_res {
-        Ok(pages) => (true, pages),
-        Err(_) => (false, Vec::new()),
+    let build_ok = build_res.is_ok();
+    let preflight = if build_ok {
+        runner
+            .run_preflight(dest_dir)
+            .unwrap_or_else(|message| Preflight::Unrun {
+                message: Some(message),
+            })
+    } else {
+        Preflight::Unrun { message: None }
     };
 
-    let (panini_ok, current_diags) = match panini_res {
-        Ok(diags) => (true, diags),
-        Err(_) => (false, Vec::new()),
-    };
+    let failures: Vec<TrialFailure> = [
+        (TrialStage::Build, build_res.as_ref().err()),
+        (TrialStage::Panini, panini_res.as_ref().err()),
+    ]
+    .into_iter()
+    .filter_map(|(stage, message)| {
+        message
+            .cloned()
+            .map(|message| TrialFailure { stage, message })
+    })
+    .collect();
+    let spread_pages = build_res.unwrap_or_default();
+    let current_diags = panini_res.unwrap_or_default();
 
-    if !build_ok || !panini_ok {
+    if !failures.is_empty() {
         return Ok(TrialResult {
             target_dir: dest_dir.to_path_buf(),
             build_ok,
-            preflight_ok,
+            preflight,
+            failures,
             status: TrialStatus::Failed,
             diagnostics: current_diags,
             spread_pages,
@@ -802,7 +885,8 @@ fn execute_trial(
     Ok(TrialResult {
         target_dir: dest_dir.to_path_buf(),
         build_ok,
-        preflight_ok,
+        preflight,
+        failures: Vec::new(),
         status,
         diagnostics,
         spread_pages,
@@ -1310,15 +1394,33 @@ pub fn ensure_bundled_sample(bundle_id: &str) -> Result<(), String> {
     }
 }
 
+/// What golem wrote, from its standard error if it has any.
+fn golem_text(out: &crate::process::Out) -> &str {
+    match out.stderr.trim() {
+        "" => out.stdout.trim(),
+        text => text,
+    }
+}
+
 pub fn format_golem_build_error(out: &crate::process::Out) -> String {
-    let detail = if !out.stderr.trim().is_empty() {
-        out.stderr.trim()
-    } else {
-        out.stdout.trim()
+    match golem_text(out) {
+        "" => format!("golem build が終了コード {} で失敗しました。", out.code),
+        detail => format!("golem build に失敗しました: {detail}"),
+    }
+}
+
+/// The result of `golem preflight` from its exit code: 0 passed, 1 found errors, and any other
+/// code gave no result (docs/adr/0326).
+pub fn preflight_outcome(out: &crate::process::Out) -> Preflight {
+    let message = match golem_text(out) {
+        "" => format!("golem preflight が終了コード {} で終わりました", out.code),
+        text => text.to_owned(),
     };
-    if detail.is_empty() {
-        format!("golem build が終了コード {} で失敗しました。", out.code)
-    } else {
-        format!("golem build に失敗しました: {detail}")
+    match out.code {
+        0 => Preflight::Passed,
+        1 => Preflight::Failed { message },
+        _ => Preflight::Unrun {
+            message: Some(message),
+        },
     }
 }

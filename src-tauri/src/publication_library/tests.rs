@@ -34,9 +34,14 @@ impl TrialRunner for MockTrialRunner {
         Ok(Vec::new())
     }
 
-    fn run_preflight(&self, project_dir: &Path) -> Result<bool, String> {
-        Ok(project_dir.join("preflight.toml").exists())
+    fn run_preflight(&self, _project_dir: &Path) -> Result<Preflight, String> {
+        Ok(Preflight::Passed)
     }
+}
+
+/// The bundled `resources/sample-books/` in the source tree.
+fn samples_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/sample-books")
 }
 
 #[test]
@@ -72,24 +77,30 @@ fn adr0247_a2_first_run() {
 
     for bundle in &catalog {
         let dest = root.join(&bundle.id);
-        let result = run_one_click_trial(&bundle.id, &dest, &runner).expect("trial succeeds");
+        let result = run_one_click_trial(&bundle.id, &dest, &samples_dir(), &runner)
+            .expect("trial succeeds");
         assert!(result.build_ok);
-        assert!(result.preflight_ok);
+        assert_eq!(result.preflight, Preflight::Passed);
         assert!(dest.join("publication.lock.json").exists());
         assert!(dest.join("suite.lock.toml").exists());
     }
 
     // Check diagnostics before and after fix + recheck on first book
     let first_dest = root.join(&catalog[0].id);
-    let before = run_one_click_trial(&catalog[0].id, &root.join("recheck-book"), &runner)
-        .expect("initial run");
+    let before = run_one_click_trial(
+        &catalog[0].id,
+        &root.join("recheck-book"),
+        &samples_dir(),
+        &runner,
+    )
+    .expect("initial run");
     assert_eq!(before.status, TrialStatus::PassedWithDiagnostics);
     assert_eq!(before.diagnostics.len(), 1);
 
     runner.fixed_first_run.store(true, Ordering::SeqCst);
     let after = recheck_trial(&root.join("recheck-book"), &before, &runner).expect("recheck");
     assert_eq!(after.status, TrialStatus::PassedZero);
-    assert!(after.preflight_ok);
+    assert_eq!(after.preflight, Preflight::Passed);
     assert!(after.diagnostics.iter().all(|d| d.resolved));
 
     // CI export: missing distribution image blocks export without breaking trial
@@ -208,7 +219,7 @@ fn adr0247_i1_cancel() {
     let root = testdir::fresh("adr0247_i1_cancel");
     let catalog = bundled_catalog();
     let first = &catalog[0];
-    let files = bundled_sample_files(&first.id).expect("sample files");
+    let files = bundled_sample_files(&first.id, &samples_dir()).expect("sample files");
 
     // First stage a valid active version
     let active = stage_and_switch_bundle(&root, first, &files, &first.permissions, true)
@@ -415,7 +426,7 @@ fn adr0247_a1_restore() {
     let root = testdir::fresh("adr0247_a1_restore");
     let catalog = bundled_catalog();
     let v1 = catalog[0].clone();
-    let files_v1 = bundled_sample_files(&v1.id).expect("sample files");
+    let files_v1 = bundled_sample_files(&v1.id, &samples_dir()).expect("sample files");
     let ref1 = stage_and_switch_bundle(&root, &v1, &files_v1, &v1.permissions, true).expect("v1");
 
     let mut v2 = v1.clone();
@@ -439,7 +450,7 @@ fn adr0247_a2_academic_three_samples() {
         ("paper-english-acl-ieee", "Abstract"),
     ] {
         let bundle = catalog.iter().find(|b| b.id == id).expect(id);
-        let files = bundled_sample_files(&bundle.id).expect("sample files");
+        let files = bundled_sample_files(&bundle.id, &samples_dir()).expect("sample files");
         let chapter = std::str::from_utf8(files.get("chapters/01.gm").expect("01.gm")).unwrap();
         assert!(
             chapter.contains(needle),
@@ -488,7 +499,7 @@ fn adr0247_a1_a2_sample_files_use_golem_schema_and_build() {
     });
     let root = testdir::fresh("adr0247_a1_a2_golem_build");
     for bundle in bundled_catalog() {
-        let files = bundled_sample_files(&bundle.id).expect("sample files");
+        let files = bundled_sample_files(&bundle.id, &samples_dir()).expect("sample files");
         let manifest = std::str::from_utf8(files.get("manifest.toml").unwrap()).unwrap();
         let style = std::str::from_utf8(files.get("style.toml").unwrap()).unwrap();
         assert!(
@@ -513,7 +524,7 @@ fn adr0247_a1_a2_sample_files_use_golem_schema_and_build() {
             );
         }
         let dir = root.join(&bundle.id);
-        open_sample_book(&bundle.id, &dir).expect("write sample book");
+        open_sample_book(&bundle.id, &dir, &samples_dir()).expect("write sample book");
         if let Some(ref bin) = golem {
             let out = crate::process::run(
                 bin,
@@ -535,4 +546,175 @@ fn adr0247_a1_a2_sample_files_use_golem_schema_and_build() {
         }
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn adr0326_i1_every_sample_book_carries_its_body_font_and_the_license() {
+    let root = testdir::fresh("adr0326_i1_fonts");
+    let catalog = bundled_catalog();
+    assert_eq!(catalog.len(), 11);
+    for bundle in catalog {
+        let dir = root.join(&bundle.id);
+        open_sample_book(&bundle.id, &dir, &samples_dir()).expect("write sample book");
+        let style = std::fs::read_to_string(dir.join("style.toml")).unwrap();
+        assert!(
+            style.contains("[fonts.body]\nja = \"fonts/NotoSerifJP-Regular.otf\"\n"),
+            "{} style has no body font:\n{style}",
+            bundle.id
+        );
+        for (rel, hash) in &bundle.files {
+            assert_eq!(&sha256::file_hex(&dir.join(rel)).unwrap(), hash, "{rel}");
+        }
+        assert!(bundle.files.contains_key(BODY_FONT));
+        let license = std::fs::read_to_string(dir.join(BODY_FONT_LICENSE)).unwrap();
+        assert!(license.contains("SIL OPEN FONT LICENSE Version 1.1"));
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn adr0326_i1_a_missing_or_changed_font_writes_no_sample_book() {
+    let root = testdir::fresh("adr0326_i1_bad_font");
+    let samples = root.join("samples");
+    let dest = root.join("book");
+    let missing = open_sample_book("tech-book", &dest, &samples).unwrap_err();
+    assert!(missing.contains("入れ直してください"), "{missing}");
+    std::fs::create_dir_all(samples.join("fonts")).unwrap();
+    std::fs::write(samples.join(BODY_FONT), "not the font").unwrap();
+    let changed = open_sample_book("tech-book", &dest, &samples).unwrap_err();
+    assert!(changed.contains("入れ直してください"), "{changed}");
+    assert!(!dest.exists());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name the bundled Golem executable"]
+fn adr0326_i1_bundled_golem_builds_every_sample_book() {
+    let golem = PathBuf::from(std::env::var_os("ALEPH_TEST_GOLEM").unwrap());
+    let root = testdir::fresh("adr0326_i1_golem_build");
+    let failed: Vec<String> = bundled_catalog()
+        .iter()
+        .filter_map(|bundle| {
+            let dir = root.join(&bundle.id);
+            open_sample_book(&bundle.id, &dir, &samples_dir()).expect("write sample book");
+            let out = crate::process::run(&golem, &dir, &["build".into()]).expect("run golem");
+            (out.code != 0).then(|| format!("{}: exit {}\n{}", bundle.id, out.code, out.stderr))
+        })
+        .collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A runner whose stages answer what the test gives them.
+struct FixedRunner {
+    build: Result<Vec<String>, String>,
+    panini: Result<Vec<TrialDiagnostic>, String>,
+    preflight: Result<Preflight, String>,
+}
+
+impl TrialRunner for FixedRunner {
+    fn run_build(&self, _: &Path) -> Result<Vec<String>, String> {
+        self.build.clone()
+    }
+    fn run_panini(&self, _: &Path) -> Result<Vec<TrialDiagnostic>, String> {
+        self.panini.clone()
+    }
+    fn run_preflight(&self, _: &Path) -> Result<Preflight, String> {
+        self.preflight.clone()
+    }
+}
+
+const G08007: &str = "golem build に失敗しました: style.toml:1:1: error[G08007]: style.toml に本文のフォントがありません。[fonts.body] を書いてください";
+
+#[test]
+fn adr0326_i2_a_failed_trial_names_each_failed_stage_with_its_text() {
+    let failure = |stage, message: &str| TrialFailure {
+        stage,
+        message: message.into(),
+    };
+    let build_failed = || Err(G08007.to_owned());
+    let panini_failed = || Err("panini が見つかりません。".to_owned());
+    for (build, panini, want) in [
+        (
+            build_failed(),
+            Ok(vec![]),
+            vec![failure(TrialStage::Build, G08007)],
+        ),
+        (
+            Ok(vec!["build/pdf".to_owned()]),
+            panini_failed(),
+            vec![failure(TrialStage::Panini, "panini が見つかりません。")],
+        ),
+        (
+            build_failed(),
+            panini_failed(),
+            vec![
+                failure(TrialStage::Build, G08007),
+                failure(TrialStage::Panini, "panini が見つかりません。"),
+            ],
+        ),
+        (Ok(vec![]), Ok(vec![]), vec![]),
+    ] {
+        let runner = FixedRunner {
+            build,
+            panini,
+            preflight: Ok(Preflight::Passed),
+        };
+        let result = execute_trial(Path::new("trial"), None, &runner).unwrap();
+        assert_eq!(result.failures, want);
+        assert_eq!(result.status == TrialStatus::Failed, !want.is_empty());
+    }
+}
+
+#[test]
+fn adr0326_i3_a_trial_that_was_not_typeset_leaves_the_preflight_unrun() {
+    let runner = FixedRunner {
+        build: Err(G08007.into()),
+        panini: Ok(vec![]),
+        preflight: Ok(Preflight::Passed),
+    };
+    let result = execute_trial(Path::new("trial"), None, &runner).unwrap();
+    assert_eq!(result.preflight, Preflight::Unrun { message: None });
+    let again = execute_trial(Path::new("trial"), Some(&result), &runner).unwrap();
+    assert_eq!(again.preflight, Preflight::Unrun { message: None });
+}
+
+// ADR 0326: the preflight of a typeset book is what golem answered, not the presence of a file
+#[test]
+fn preflight_follows_the_exit_code_of_golem() {
+    let out = |code, stderr: &str| crate::process::Out {
+        code,
+        stdout: String::new(),
+        stderr: stderr.into(),
+    };
+    assert_eq!(preflight_outcome(&out(0, "")), Preflight::Passed);
+    assert_eq!(
+        preflight_outcome(&out(1, "error[G09014]\n")),
+        Preflight::Failed {
+            message: "error[G09014]".into()
+        }
+    );
+    for code in [2, -1] {
+        assert_eq!(
+            preflight_outcome(&out(code, "")),
+            Preflight::Unrun {
+                message: Some(format!(
+                    "golem preflight が終了コード {code} で終わりました"
+                ))
+            }
+        );
+    }
+    let not_started = FixedRunner {
+        build: Ok(vec![]),
+        panini: Err("panini".into()),
+        preflight: Err("golem を動かせませんでした".into()),
+    };
+    assert_eq!(
+        execute_trial(Path::new("trial"), None, &not_started)
+            .unwrap()
+            .preflight,
+        Preflight::Unrun {
+            message: Some("golem を動かせませんでした".into())
+        }
+    );
 }
