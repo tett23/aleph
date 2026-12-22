@@ -114,6 +114,11 @@ export const figurePlan = (image: string, project: string, projects: string[]): 
   return projectOf(image, projects) === project ? { copy: false, path: rel(project, image) } : { copy: true };
 };
 
+/** A string literal of .gm. */
+const gmString = (s: string): string => `"${s.replace(/["\\\n]/g, "\\$&")}"`;
+/** An argument of .gm: a word when golem reads it as one, a string literal otherwise (docs/adr/0337). */
+const gmArgument = (s: string): string => (/^[^ \t\n\r\]:|=["\\%]+$/.test(s) ? s : gmString(s));
+
 /** Where and what to insert after 1-based `line` of `text`: a @figure with an indented caption line per image. */
 export const figureInsert = (text: string, line: number, images: string[]): { at: number; insert: string } => {
   let start = 0;
@@ -127,7 +132,7 @@ export const figureInsert = (text: string, line: number, images: string[]): { at
   const content = text.slice(start, end);
   const at = nl < 0 ? end : nl + 1;
   const pre = (nl < 0 ? "\n" : "") + (content.trim() ? "\n" : "");
-  const body = images.map((p) => `@figure ${p} alt="${stem(p).replace(/"/g, "")}"\n  キャプション`).join("\n\n") + "\n";
+  const body = images.map((p) => `@figure ${gmArgument(p)} alt=${gmString(stem(p))}\n  キャプション`).join("\n\n") + "\n";
   // a blank line separates the figure from what follows, unless one is already there
   const next = text.slice(at, text.indexOf("\n", at) < 0 ? text.length : text.indexOf("\n", at));
   const post = at < text.length && next.trim() !== "" ? "\n" : "";

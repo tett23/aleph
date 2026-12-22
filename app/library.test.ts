@@ -133,3 +133,92 @@ test("an image dragged from the tree: referenced in place within the chapter's p
   assert.equal(figurePlan("/w/novel/images/anim.gif", "/w/novel", projects), null);
   assert.equal(figurePlan("/w/novel/images/x.webp", "/w/novel", projects), null);
 });
+
+/** The characters golem's word (docs/adr/0337) leaves out, listed on their own so that the code's list is checked. */
+const NOT_IN_A_WORD = [" ", "\t", "\n", "\r", "]", ":", "|", "=", "[", '"', "\\"];
+/** Those, and the % that a newer golem may read as a comment. */
+const QUOTED_FOR = [...NOT_IN_A_WORD, "%"];
+
+/** The argument of .gm at `i`, read by golem's rules: a string literal, or a word. */
+const readArgument = (s: string, i: number): { value: string; next: number } => {
+  let value = "";
+  if (s[i] !== '"') {
+    let j = i;
+    while (j < s.length && !NOT_IN_A_WORD.includes(s[j])) value += s[j++];
+    assert.notEqual(value, "", `no argument at ${i} of ${JSON.stringify(s)}`);
+    return { value, next: j };
+  }
+  for (let j = i + 1; j < s.length; j++) {
+    if (s[j] === '"') return { value, next: j + 1 };
+    assert.notEqual(s[j], "\n", `a bare line feed in ${JSON.stringify(s)}`);
+    if (s[j] === "\\") j++;
+    value += s[j];
+  }
+  assert.fail(`an open string literal in ${JSON.stringify(s)}`);
+};
+
+/** The one figure of `insert`, read back: its path, whether that is quoted, and its alt. */
+const readFigure = (insert: string): { path: string; quoted: boolean; alt: string } => {
+  const head = "@figure ";
+  assert.ok(insert.startsWith(head), insert);
+  const p = readArgument(insert, head.length);
+  // nothing but alt comes after the path, so the path is the only positional argument
+  assert.equal(insert.slice(p.next, p.next + 6), ' alt="', insert);
+  const alt = readArgument(insert, p.next + 5);
+  assert.equal(insert.slice(alt.next), "\n  キャプション\n", insert);
+  return { path: p.value, quoted: insert[head.length] === '"', alt: alt.value };
+};
+
+const figureOf = (p: string) => figureInsert("", 1, [p]).insert.replace(/^\n/, "");
+
+test("ADR 0337 I1, I2, I3: paths golem reads as words stay bare", () => {
+  for (const [p, alt] of [
+    ["images/灯台.png", "灯台"],
+    ["images/a#b{c}.png", "a#b{c}"],
+    ["images/全角　空白.png", "全角　空白"],
+  ]) {
+    assert.equal(figureOf(p), `@figure ${p} alt="${alt}"\n  キャプション\n`);
+    assert.deepEqual(readFigure(figureOf(p)), { path: p, quoted: false, alt });
+  }
+});
+
+test("ADR 0337 I1, I2, I3: paths golem cannot read as words are quoted", () => {
+  for (const [p, alt] of [
+    ["images/図 一.png", "図 一"],
+    ["図 版/a.png", "a"],
+    ...["=", "[", "]", ":", "|", "%", "%%", "\t"].map((c) => [`images/a${c}b.png`, `a${c}b`]),
+  ]) {
+    assert.equal(figureOf(p), `@figure "${p}" alt="${alt}"\n  キャプション\n`);
+    assert.deepEqual(readFigure(figureOf(p)), { path: p, quoted: true, alt });
+  }
+});
+
+test("ADR 0337 I1, I2, I3: quotes, backslashes and line feeds are escaped", () => {
+  for (const [p, alt, line] of [
+    ['images/a"b.png', 'a"b', '@figure "images/a\\"b.png" alt="a\\"b"'],
+    ["images/a\\.png", "a\\", '@figure "images/a\\\\.png" alt="a\\\\"'],
+    ["images/a\nb.png", "a\nb", '@figure "images/a\\\nb.png" alt="a\\\nb"'],
+    ["images/a\n\nb.png", "a\n\nb", '@figure "images/a\\\n\\\nb.png" alt="a\\\n\\\nb"'],
+  ]) {
+    assert.equal(figureOf(p), `${line}\n  キャプション\n`);
+    assert.deepEqual(readFigure(figureOf(p)), { path: p, quoted: true, alt });
+  }
+});
+
+test("ADR 0337 I1, I3: of two images, only the one with a space is quoted", () => {
+  const { insert } = figureInsert("\n", 1, ["images/図 一.png", "images/b.png"]);
+  assert.equal(insert, '@figure "images/図 一.png" alt="図 一"\n  キャプション\n\n@figure images/b.png alt="b"\n  キャプション\n');
+});
+
+test("ADR 0337 I1, I2, I3: every printable ASCII character reads back at the head, middle and end of a name", () => {
+  const ascii = Array.from({ length: 0x7f - 0x20 }, (_, i) => String.fromCharCode(0x20 + i)).filter((c) => c !== "/");
+  for (const c of [...ascii, "\t", "\n"])
+    for (const name of [`${c}ab`, `a${c}b`, `ab${c}`, `a${c}${c}b`]) {
+      const p = `images/${name}.png`;
+      assert.deepEqual(readFigure(figureOf(p)), { path: p, quoted: QUOTED_FOR.includes(c), alt: name }, JSON.stringify(p));
+    }
+});
+
+test("ADR 0337 I3: a path with a carriage return is quoted", () => {
+  assert.ok(figureOf("images/a\rb.png").startsWith('@figure "images/a\rb.png" '));
+});
