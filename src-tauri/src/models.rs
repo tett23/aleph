@@ -3,6 +3,7 @@
 //! the list of the models Aleph may install, which one the local connector uses,
 //! and downloading and deleting any of them in `models_dir`.
 
+pub use crate::platform::{free_disk_bytes, system_ram_bytes};
 use std::collections::HashSet;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -187,57 +188,6 @@ pub fn check_disk_space(free_bytes: u64, required_bytes: u64) -> Result<(), Stri
         ));
     }
     Ok(())
-}
-
-/// Reads total physical memory on macOS using `sysctlbyname("hw.memsize")` without extra dependencies.
-#[cfg(target_os = "macos")]
-pub fn system_ram_bytes() -> Option<u64> {
-    let name = std::ffi::CString::new("hw.memsize").ok()?;
-    let mut value: u64 = 0;
-    let mut size = std::mem::size_of::<u64>();
-    let rc = unsafe {
-        libc::sysctlbyname(
-            name.as_ptr(),
-            (&mut value as *mut u64).cast::<libc::c_void>(),
-            &mut size,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if rc == 0 && size == std::mem::size_of::<u64>() && value > 0 {
-        Some(value)
-    } else {
-        None
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn system_ram_bytes() -> Option<u64> {
-    None
-}
-
-/// Reads available disk bytes for `dir` (or its nearest existing ancestor) using `statvfs`.
-#[cfg(unix)]
-pub fn free_disk_bytes(dir: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let target = dir.ancestors().find(|p| p.exists())?;
-    let cpath = std::ffi::CString::new(target.as_os_str().as_bytes()).ok()?;
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::statvfs(cpath.as_ptr(), &mut stat) };
-    if rc != 0 {
-        return None;
-    }
-    let unit = if stat.f_frsize > 0 {
-        stat.f_frsize as u64
-    } else {
-        stat.f_bsize as u64
-    };
-    (stat.f_bavail as u64).checked_mul(unit)
-}
-
-#[cfg(not(unix))]
-pub fn free_disk_bytes(_dir: &Path) -> Option<u64> {
-    None
 }
 
 /// Selects the recommended model for the detected hardware (ADR 0312 I7, I10).
@@ -630,6 +580,8 @@ pub fn download_with_progress(
         stageds.push(staged_of_file(dir, &shard.file)?);
     }
 
+    // a model serves the assistant alone
+    crate::platform::assistant_supported().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     cleanup_temp(&parts, &stageds);
 
@@ -1178,6 +1130,8 @@ mod tests {
 
     const CURL: &str = "/usr/bin/curl";
 
+    // windows-pending: ADR 0336 the models of the assistant are refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i7_a_downloaded_model_that_matches_is_kept_in_models() {
         let d = testdir::fresh("models-download");
@@ -1194,6 +1148,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 the models of the assistant are refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i7_a_downloaded_model_that_does_not_match_leaves_nothing_in_models() {
         let d = testdir::fresh("models-download-bad");
@@ -1205,6 +1161,8 @@ mod tests {
         assert_eq!(std::fs::read_dir(&models).unwrap().count(), 0);
     }
 
+    // windows-pending: ADR 0336 the models of the assistant are refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i7_a_download_that_fails_leaves_nothing_in_models() {
         let d = testdir::fresh("models-download-missing");
@@ -1216,6 +1174,8 @@ mod tests {
         assert_eq!(std::fs::read_dir(&models).unwrap().count(), 0);
     }
 
+    // windows-pending: ADR 0336 the models of the assistant are refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i7_a_download_that_fails_keeps_the_model_already_there() {
         let d = testdir::fresh("models-download-keep");
@@ -1229,6 +1189,17 @@ mod tests {
             std::fs::read_to_string(models.join("small.gguf")).unwrap(),
             "small"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn adr0336_i2_a_model_is_refused_before_a_file_is_written() {
+        let d = testdir::fresh("models-refused");
+        let m = model("small", false);
+        let u = url("https://huggingface.co", &m);
+        let e = download(Path::new("curl.exe"), &u, &d.join("models"), &m).unwrap_err();
+        assert!(e.contains("まだアシスタントを使えません"), "{e}");
+        assert!(!d.join("models").exists());
     }
 
     #[test]
@@ -1258,22 +1229,20 @@ mod tests {
         }
     }
 
+    // windows-pending: ADR 0336 the models of the assistant are refused
+    #[cfg(unix)]
     #[test]
     fn adr0298_i4_cancel_and_hash_mismatch_remove_part_file_and_keep_existing() {
-        use std::os::unix::fs::PermissionsExt;
-
         let d = testdir::fresh("models-cancel");
         let models = d.join("models");
         std::fs::create_dir_all(&models).unwrap();
         std::fs::write(models.join("small.gguf"), "existing-small").unwrap();
 
-        let fake_curl = d.join("fake-curl.sh");
-        std::fs::write(
-            &fake_curl,
-            "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n  shift\ndone\nprintf 'partial' > \"$out\"\nsleep 2\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake_curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fake_curl = crate::platform::testkit::fake_tool(
+            &d,
+            "fake-curl.sh",
+            "out=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n  shift\ndone\nprintf 'partial' > \"$out\"\nsleep 2\n",
+        );
 
         let m = model("small", false);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1458,10 +1427,10 @@ mod tests {
         assert_eq!(downloaded(&d, &l), ["qwen4"]);
     }
 
+    // windows-pending: ADR 0336 the models of the assistant are refused
+    #[cfg(unix)]
     #[test]
     fn adr0312_i3_multishard_progress_aggregates_and_is_monotonic() {
-        use std::os::unix::fs::PermissionsExt;
-
         let p = compute_progress_with_shard(
             "qwen4",
             DownloadState::Downloading,
@@ -1513,13 +1482,11 @@ mod tests {
         let urls = serve_shards(&d.join("hf"), &m, &[&b1, &b2, &b3]);
         let models = d.join("models");
 
-        let fake_curl = d.join("fake-curl-i3.sh");
-        std::fs::write(
-            &fake_curl,
-            "#!/bin/sh\nout=\"\"\nurl=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n  url=\"$1\"\n  shift\ndone\nsrc=\"${url#file://}\"\ncp \"$src\" \"$out\"\nsleep 0.12\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake_curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fake_curl = crate::platform::testkit::fake_tool(
+            &d,
+            "fake-curl-i3.sh",
+            "out=\"\"\nurl=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n  url=\"$1\"\n  shift\ndone\nsrc=\"${url#file://}\"\ncp \"$src\" \"$out\"\nsleep 0.12\n",
+        );
 
         let mut events = Vec::new();
         let dest = download_with_progress(
@@ -1556,10 +1523,10 @@ mod tests {
         assert_eq!(downloaded(&models, std::slice::from_ref(&m)), ["qwen4"]);
     }
 
+    // windows-pending: ADR 0336 the models of the assistant are refused
+    #[cfg(unix)]
     #[test]
     fn adr0312_i4_failure_mismatch_and_cancel_clean_all_temp_files() {
-        use std::os::unix::fs::PermissionsExt;
-
         let d = testdir::fresh("models-i4-cleanup");
         let models = d.join("models");
         std::fs::create_dir_all(&models).unwrap();
@@ -1583,13 +1550,11 @@ mod tests {
 
         // 2. Cancel during shard 2 cleans .staged and .part
         let good_urls = serve_shards(&d.join("hf-good"), &m, &["shard1", "shard2", "shard3"]);
-        let fake_curl = d.join("fake-curl-i4.sh");
-        std::fs::write(
-            &fake_curl,
-            "#!/bin/sh\nout=\"\"\nurl=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n  url=\"$1\"\n  shift\ndone\nsrc=\"${url#file://}\"\ncase \"$url\" in\n  *00002*) printf 'part' > \"$out\"; sleep 2 ;;\n  *) cp \"$src\" \"$out\" ;;\nesac\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake_curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fake_curl = crate::platform::testkit::fake_tool(
+            &d,
+            "fake-curl-i4.sh",
+            "out=\"\"\nurl=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then out=\"$2\"; shift 2; continue; fi\n  url=\"$1\"\n  shift\ndone\nsrc=\"${url#file://}\"\ncase \"$url\" in\n  *00002*) printf 'part' > \"$out\"; sleep 2 ;;\n  *) cp \"$src\" \"$out\" ;;\nesac\n",
+        );
 
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = cancel.clone();

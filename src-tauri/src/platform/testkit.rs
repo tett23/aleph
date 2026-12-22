@@ -1,6 +1,8 @@
 //! What the tests of the other modules need from the system. Only Unix has it until the second
 //! stage of ADR 0336, so a test that uses it is behind `#[cfg(unix)]`.
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub use std::os::unix::net::{UnixListener, UnixStream};
 
 /// Makes `link` a symbolic link to `target`, and fails the test when it cannot.
 pub fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) {
@@ -11,4 +13,13 @@ pub fn symlink(target: impl AsRef<Path>, link: impl AsRef<Path>) {
 pub fn set_mode(path: impl AsRef<Path>, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// Writes a shell script that stands in for a program, and gives its path.
+pub fn fake_tool(dir: &Path, name: &str, script: &str) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+    set_mode(&path, 0o755);
+    path
 }

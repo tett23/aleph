@@ -6,6 +6,8 @@
 //! it for Windows without building the rest of Aleph.
 use std::io;
 
+#[cfg(target_os = "macos")]
+mod macos;
 pub mod relative;
 #[cfg(all(test, unix))]
 pub mod testkit;
@@ -16,6 +18,8 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
+#[cfg(target_os = "macos")]
+pub use macos::*;
 #[cfg(unix)]
 pub use unix::*;
 #[cfg(windows)]
@@ -58,6 +62,12 @@ pub struct Stamp {
     /// serve to be compared with another stamp of the same system.
     pub modified: i128,
     pub changed: i128,
+}
+
+/// The physical memory in bytes: unknown outside macOS.
+#[cfg(not(target_os = "macos"))]
+pub fn system_ram_bytes() -> Option<u64> {
+    None
 }
 
 /// The refusal of a feature that Aleph on Windows does not have yet.

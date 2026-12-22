@@ -6,6 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(target_os = "macos")]
+use crate::platform::executable_path;
+
 /// How long a webview is visible and silent before it counts as stopped.
 pub const STALL: Duration = Duration::from_secs(30);
 /// A longer gap between two watches, or an older record of the main thread, starts the judgment over.
@@ -109,24 +112,9 @@ pub fn path_is(path: &str, process: Process) -> bool {
     })
 }
 
-/// The path of the executable of the process `pid` (`proc_pidpath`).
-#[cfg(target_os = "macos")]
-pub fn executable_path(pid: i32) -> Option<String> {
-    let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    // SAFETY: the buffer is writable for the size given
-    let written = unsafe {
-        libc::proc_pidpath(
-            pid,
-            buffer.as_mut_ptr().cast(),
-            libc::PROC_PIDPATHINFO_MAXSIZE as u32,
-        )
-    };
-    (pid > 0 && written > 0)
-        .then(|| String::from_utf8_lossy(&buffer[..written as usize]).into_owned())
-}
-
+/// Only macOS has the processes of WebKit.
 #[cfg(not(target_os = "macos"))]
-pub fn executable_path(_pid: i32) -> Option<String> {
+fn executable_path(_pid: i32) -> Option<String> {
     None
 }
 
@@ -349,18 +337,19 @@ pub fn tick(
 }
 
 /// Sends `SIGKILL` to `pid` if it is the WebKit process `process`.
+#[cfg(target_os = "macos")]
 pub fn kill_checked(pid: i32, process: Process) -> Sent {
     if !may_kill(pid, process) {
         return Sent::No;
     }
-    // SAFETY: kill(2) with a positive PID of a WebKit process checked just above
-    match unsafe { libc::kill(pid, libc::SIGKILL) } {
-        0 => Sent::Yes,
-        _ => Sent::Failed(std::io::Error::last_os_error().raw_os_error().unwrap_or(0)),
+    match crate::platform::kill_process(pid) {
+        Ok(()) => Sent::Yes,
+        Err(error) => Sent::Failed(error.raw_os_error().unwrap_or(0)),
     }
 }
 
 /// Carries out a step and tells it as the log does.
+#[cfg(target_os = "macos")]
 pub fn carry_out(step: Step) -> Report {
     match step {
         Step::Gpu(pid) => Report::Gpu {
@@ -392,7 +381,7 @@ mod mac {
         let present: bool = unsafe { msg_send![view, respondsToSelector: method] };
         present
             // SAFETY: the method is present, takes no argument and returns a pid_t
-            .then(|| unsafe { view.send_message::<(), libc::pid_t>(method, ()) })
+            .then(|| unsafe { view.send_message::<(), i32>(method, ()) })
             .filter(|pid| *pid > 0)
     }
 

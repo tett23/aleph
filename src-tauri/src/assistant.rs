@@ -123,6 +123,8 @@ mod tests {
     }
 
     // ADR 0081
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn the_copy_has_the_project_without_git_and_links() {
         let root = testdir::fresh("assistant-copy");
@@ -133,7 +135,7 @@ mod tests {
         std::fs::write(from.join("chapters/01.gm"), "# 一\n").unwrap();
         std::fs::write(from.join(".git/HEAD"), "ref").unwrap();
         std::fs::write(root.join("outside.txt"), "secret").unwrap();
-        std::os::unix::fs::symlink(root.join("outside.txt"), from.join("link.txt")).unwrap();
+        crate::platform::testkit::symlink(root.join("outside.txt"), from.join("link.txt"));
         let to = root.join("copy");
         std::fs::create_dir_all(&to).unwrap();
         std::fs::write(to.join("stale.txt"), "old").unwrap();

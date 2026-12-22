@@ -2,11 +2,15 @@
 use super::{FileId, Stamp};
 use std::ffi::OsString;
 use std::fs::{DirBuilder, File, Metadata, OpenOptions};
-use std::io::{self, Result};
+use std::io::{self, Read, Result, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::Duration;
 
 pub fn file_id(file: &File) -> Result<FileId> {
     file.metadata().map(|metadata| id(&metadata))
@@ -63,6 +67,60 @@ pub fn create_private_file(path: &Path) -> Result<File> {
 /// Creates a new directory that only its owner can use (0700).
 pub fn create_private_dir(path: &Path) -> Result<()> {
     DirBuilder::new().mode(0o700).create(path)
+}
+
+/// Leaves an existing directory to its owner alone (0700).
+pub fn keep_to_owner(dir: &Path) -> Result<()> {
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+}
+
+/// Whether this system can run the assistant. Fails only on Windows.
+pub fn assistant_supported() -> Result<()> {
+    Ok(())
+}
+
+/// Starts a program as the leader of a process group of its own.
+pub fn spawn_group(command: &mut Command) -> Result<Child> {
+    command.process_group(0).spawn()
+}
+
+/// Sends `SIGKILL` to the whole group of a child that [`spawn_group`] started.
+pub fn kill_group(child: &Child) -> Result<()> {
+    // SAFETY: kill(2) takes no pointer; the group is the one that the child leads.
+    match unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Sends a request to the UNIX socket at `socket` and reads the answer to its end. `timeout`
+/// bounds each read and each write.
+pub fn ask_socket(socket: &Path, request: &[u8], timeout: Duration) -> Result<Vec<u8>> {
+    let mut stream = UnixStream::connect(socket)?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
+    stream.write_all(request)?;
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer)?;
+    Ok(answer)
+}
+
+/// The bytes free for `dir`, or for its nearest ancestor that exists (`statvfs`).
+pub fn free_disk_bytes(dir: &Path) -> Option<u64> {
+    let target = dir.ancestors().find(|path| path.exists())?;
+    let name = std::ffi::CString::new(target.as_os_str().as_bytes()).ok()?;
+    // SAFETY: statvfs holds only integers, so all zeros are a value of it.
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: the name is NUL terminated, and stat is a writable statvfs.
+    if unsafe { libc::statvfs(name.as_ptr(), &mut stat) } != 0 {
+        return None;
+    }
+    let unit = if stat.f_frsize > 0 {
+        stat.f_frsize as u64
+    } else {
+        stat.f_bsize as u64
+    };
+    (stat.f_bavail as u64).checked_mul(unit)
 }
 
 /// The bytes of a path as the system keeps them. Fails only on Windows.
