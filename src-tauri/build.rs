@@ -145,6 +145,7 @@ const COMMANDS: &[&str] = &[
     "git_save_global_identity",
     "tool",
     "tool_input",
+    "build_output_preview",
     "review_output_fonts",
     "remember_output_fonts",
     "add_output_font_permission",

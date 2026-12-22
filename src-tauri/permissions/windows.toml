@@ -147,6 +147,7 @@ permissions = [
   "allow-git-save-global-identity",
   "allow-tool",
   "allow-tool-input",
+  "allow-build-output-preview",
   "allow-review-output-fonts",
   "allow-remember-output-fonts",
   "allow-add-output-font-permission",

@@ -3732,15 +3732,42 @@ fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<p
             project,
             &args,
             &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
-            &mut |id| {
-                let config = kept_config(&app);
-                font_output::missing_shared_font(guard::shared_library(&config), id, |ktav_args| {
-                    output_font_ktav(&app, project, ktav_args)
-                })
-            },
+            &mut |id| missing_output_font(&app, project, id),
         );
     }
     process::run(&program, project, &args)
+}
+
+/// Builds one target for the output preview, in a folder Rust chooses in the app's cache;
+/// the webview names no path but the project's (docs/adr/0330).
+#[tauri::command]
+async fn build_output_preview(
+    app: AppHandle,
+    project: String,
+    target: font_output::PreviewTarget,
+    profile: font_output::PreviewProfile,
+) -> R<font_output::PreviewBuild> {
+    blocking(move || {
+        may(&app, &project, WR)?;
+        let project = Path::new(&project);
+        font_output::preview(
+            &tool_path(&app, "golem")?,
+            project,
+            &cache_dir(&app)?,
+            (target, profile),
+            &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
+            &mut |id| missing_output_font(&app, project, id),
+        )
+    })
+    .await
+}
+
+/// Why the shared font approved for the output cannot be used (docs/adr/0329).
+fn missing_output_font(app: &AppHandle, project: &Path, id: &str) -> Option<String> {
+    let config = kept_config(app);
+    font_output::missing_shared_font(guard::shared_library(&config), id, |ktav_args| {
+        output_font_ktav(app, project, ktav_args)
+    })
 }
 
 fn output_font_ktav(app: &AppHandle, project: &Path, args: &[String]) -> R<serde_json::Value> {
@@ -4843,6 +4870,7 @@ pub fn run_app() {
             git_save_global_identity,
             tool,
             tool_input,
+            build_output_preview,
             review_output_fonts,
             remember_output_fonts,
             add_output_font_permission,

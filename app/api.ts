@@ -67,6 +67,8 @@ export type Found = { hits: Hit[]; truncated: boolean };
 export type Spot = { line: number; column: number; matched: string };
 export type SearchArgs = { roots: string[]; pattern: string; regex: boolean; case_sensitive: boolean; kinds: string[]; limit: number };
 
+/** An output preview's build (docs/adr/0330): `files` are from `dir`, and empty when `code` is not 0. */
+export type OutputPreviewBuild = Out & { dir: string; files: string[] };
 export type OutputFontChoice = { path: string; face: number; sha256: string; id: string };
 export type OutputFontCandidate = {
   id: string; family: string; style: string; source: string | null; version: string | null;
@@ -279,6 +281,8 @@ export const api = {
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
   /** golem with a text on its standard input: the style panel's unsaved files (docs/adr/0254). */
   toolInput: (cwd: string, args: string[], input: string) => invoke<Out>("tool_input", { cwd, args, input }),
+  buildOutputPreview: (project: string, target: string, profile: "dev" | "prod") =>
+    invoke<OutputPreviewBuild>("build_output_preview", { project, target, profile }),
   reviewOutputFonts: (cwd: string, args: string[], includeEditions = false) =>
     invoke<OutputFontReview[]>("review_output_fonts", { cwd, args, includeEditions }),
   rememberOutputFonts: (cwd: string, args: string[], selections: OutputFontChoice[]) =>
