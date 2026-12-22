@@ -130,10 +130,10 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
 - アイコンは、使うものだけを `app/icons/` に SVG で置く（lucide、ISC ライセンス）。
 - テストは、TypeScript は `node --test`（Node が型を取り除いて実行する）、Rust は `cargo test` で書く。CI の `app` のジョブが macOS で、型検査、`node --test`、Vite のビルド、rustfmt、clippy、`cargo test` を実行する。CI の `app-windows` のジョブが `windows-latest` で、PowerShell から WSL を使わずに型検査、Canvas の Wasm と Vite のビルド、`node --test`、`x86_64-pc-windows-msvc` 向けの `cargo test` と release ビルドを実行し、文書だけの変更では省く（[ADR 0250](adr/0250-native-windows-ci.md)）。
 - OS ごとに違うコードは、`src-tauri/src/platform/` に置く（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)）。
-  - `platform` は、unix と Windows で同じ署名の関数を持つ。ディレクトリを基準にしたファイルの操作（`platform::relative`）、ファイルの同一性と時刻、リンクを辿らずに開く操作、実行できるかの判定、パーミッションのビットの読み取り、所有者だけのファイルとフォルダの作成、フォルダの公開（`0755`）、パスとバイト列の変換、ディレクトリの排他ロック、アシスタントが使うプロセスグループと UNIX ソケット、ディスクの空きとメモリの容量である。macOS だけの関数（WebKit のプロセスの確かめと停止）は `platform/macos.rs` に、テストのための偽の道具は `platform/testkit.rs` に置く。
-  - Windows の側は、`platform::relative` の操作と排他ロックを、`ErrorKind::Unsupported` の「Windows の Aleph では、まだ〈機能〉を使えません。macOS の Aleph で行ってください」で拒む。アシスタントも同じ文で拒む。外部のコネクタは、承認を確かめた後、キーと原稿をファイルに書く前に拒み、ローカルのコネクタにも頼み直さない。ローカルの推論とモデルのダウンロードは、フォルダを作る前に拒む。ディスクの空きとメモリの容量は、取得できないものとして扱う。所有者だけのファイルとフォルダは、親の ACL を継いで作り、フォルダの公開は何もしない。実行できるかは、通常のファイルで拡張子が `exe` であることで決める。パーミッションのビットは無いので、いつも `0777` を返す。`platform::relative` と排他ロックを拒むので、Windows では、フォントを確かめるビルドと出力形式のプレビュー、「出力フォントを確認…」での版の記録、ktav を使う共有ライブラリのフォントの操作、合成フォントの作成とレシピの表示が、この文を添えた誤りで止まる。
+  - `platform` は、unix と Windows で同じ署名の関数を持つ。ディレクトリを基準にしたファイルの操作（`platform::relative`）、ファイルの同一性（開いたファイルのものと、リンクを辿らないパスのもの）と時刻、リンクを辿らずに開く操作、既存の項目を置き換えない改名と二つの項目の入れ替え、ファイルの変更の見張り（`platform::watch`）、実行できるかの判定、パーミッションのビットの読み取り、所有者だけのファイルとフォルダの作成、フォルダの公開（`0755`）、パスとバイト列の変換、ディレクトリの排他ロック、プロセスグループ、アシスタントが使う UNIX ソケット、ディスクの空きとメモリの容量である。macOS だけの関数（WebKit のプロセスの確かめと停止）は `platform/macos.rs` に、テストのための偽の道具は `platform/testkit.rs` に置く。
+  - Windows の側は、`platform::relative` の操作、排他ロック、既存の項目を置き換えない改名と入れ替え、プロセスグループ、見張りを、`ErrorKind::Unsupported` の「Windows の Aleph では、まだ〈機能〉を使えません。macOS の Aleph で行ってください」で拒む。アシスタントも同じ文で拒む。外部のコネクタは、承認を確かめた後、キーと原稿をファイルに書く前に拒み、ローカルのコネクタにも頼み直さない。ローカルの推論とモデルのダウンロードは、フォルダを作る前に拒む。ディスクの空きとメモリの容量は、取得できないものとして扱う。所有者だけのファイルとフォルダは、親の ACL を継いで作り、フォルダの公開は何もしない。実行できるかは、通常のファイルで拡張子が `exe` であることで決める。パーミッションのビットは無いので、いつも `0777` を返す。`platform::relative` と排他ロックを拒むので、Windows では、フォントを確かめるビルドと出力形式のプレビュー、「出力フォントを確認…」での版の記録、ktav を使う共有ライブラリのフォントの操作、合成フォントの作成とレシピの表示が、この文を添えた誤りで止まる。改名と入れ替えを拒むので、ツリーの項目の移動と改名、参照の更新、gm への変換の書き出しも、始める前に拒む。プロセスグループを拒むので、時間の上限を付けて ktav を動かすフォントの検索も拒む。見張りは始めず、`watch_roots` が `false` を返す。
   - `platform` の外に `std::os::unix`、`std::os::fd`、`std::os::windows`、`libc::`、`windows_sys::`、`extern "C"`、`extern "system"` を書くと、CI の `app` のジョブで `scripts/check-platform-boundary.sh` が失敗する。まだ移していないファイルは `scripts/check-platform-boundary.allow` に挙げる。この一覧に、要らなくなったファイルを残すか、基準のコミットの一覧に無いファイルを足しても、検査は失敗する。
-  - `scripts/check-windows-platform.sh` は、`platform` だけを Windows 向けに `cargo check` と `cargo clippy` で確かめる。`scripts/count-windows-pending.sh` は、`// windows-pending:` の印を付けたテストと `platform::unsupported(` の呼び出しの数を出す。`platform::testkit` は、シンボリックリンクを作る操作とパーミッションのビットを付ける操作を、unix で動くテストに渡す。
+  - `scripts/check-windows-platform.sh` は、`platform` だけを Windows 向けに `cargo check` と `cargo clippy` で確かめる。`scripts/count-windows-pending.sh` は、`// windows-pending:` の印を付けたテストと `platform::unsupported(` の呼び出しの数を出す。`platform::testkit` は、シンボリックリンクと FIFO を作る操作とパーミッションのビットを付ける操作を、unix で動くテストに渡す。
 - テストの名前は、確かめる ADR の不変条件か受けいれ条件の番号で始める。文字列の名前は `ADR NNNN I1: …`、Rust の `#[test]` の関数の名前は `adrNNNN_i1_…` の形にする。不変条件でも受けいれ条件でもない性質を確かめるテストは、名前に ADR の番号を書かず、テストの直前の注釈に書く。CI の `app` のジョブが `scripts/check-test-names.sh` で名前を確かめ、形に合わない名前のファイルと行を出して失敗する。`Golem ADR NNNN` で始まる名前、番号の位置に `${…}` を置くテンプレート文字列、`scripts/check-test-names.allow` に書いた名前でない文字列は確かめない（[ADR 0209](adr/0209-name-invariants-and-tests-by-the-shared-rule.md)）。
 - 手で確かめる受けいれ条件を持つ ADR は、実装を終えても、その確かめの結果をすべてプルリクエストか `docs/audits/` に記録するまで `accepted-pending` のままにし、記録する変更で `accepted` にする。手の確かめの結果は `docs/audits/<日付>-adr-<NNNN>-…-manual-checks.md` に、ADR と番号ごとに書く。テスト設計に番号の付いた手順が無い [ADR 0154](adr/0154-manage-shared-fonts-with-ktav.md)、[0155](adr/0155-compose-fonts-from-the-library.md)、[0161](adr/0161-refine-shared-library-layout.md)、[0162](adr/0162-preview-fonts-from-the-catalog.md)、[0172](adr/0172-report-library-import-failures-in-a-toast.md) の手の確かめの手順と、[ADR 0125](adr/0125-preview-project-fonts.md) の不変条件の境界の表は、[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md) が補う（[ADR 0212](adr/0212-complete-manual-acceptance-procedures-and-section-shapes.md)）。
 - Rust の版は、リポジトリのルートの `rust-toolchain.toml` が `1.100.1` に固定し、rustfmt、clippy、`wasm32-unknown-unknown` のターゲットとともに入れる。CI の `app` のジョブは、`rustup self update` の後に版を渡さない `rustup toolchain install` でこの版を入れ、手元のビルドも同じ版を使う。CI の action は、adr-guard を含め、どれもコミットの SHA で参照する。adr-guard は v0.14.0 のコミットを参照する（[ADR 0258](adr/0258-update-adr-guard-to-v0.14.0.md)）。Node は最新の LTS のままとする（[ADR 0207](adr/0207-pin-ci-actions-toolchain-and-check-scripts.md)）。
@@ -1496,7 +1496,7 @@ Canvas のエディタは、lint の結果も同じく行についてずらし�
 - 保存していない変更があるあいだは、ツールバーの題名の横に「●」を出す。
 - 外部で変わったファイルに追従する（[ADR 0063](adr/0063-watch-files-changed-outside.md)）。
   - 保存の前に、そのファイルをディスクから読み、最後に読むか書いた中身と比べる。違えば書かず、下の「外部で変わったとき」に回す。ファイルがなければ書かず、「消えた」とする。自動保存、⌘S、整形してからの保存、シートを閉じるときの保存のどれも、この確かめを通す。比べるのは中身である。
-  - 登録したワークスペースと共有ライブラリのフォルダを、macOS の FSEvents で見張る（FSEvents の C の API を Rust から直接呼ぶ自前のモジュール。外部のライブラリは使わない）。通知は専用のディスパッチキューで受け、0.2 秒のあいだのパスをまとめて画面に送る。プロジェクトの `build/` の下と `.git/` の下は送らず、`.git/HEAD`、`.git/index`、`.git/refs/` の下が変わったときは「Git の状態が変わった」として送る。見張りを始められなかったときは通知で知らせ、ウィンドウが前面に戻ったときに開いているシートを確かめる。
+  - 登録したワークスペースと共有ライブラリのフォルダを、macOS の FSEvents で見張る（FSEvents の C の API を Rust から直接呼ぶ自前のモジュール。外部のライブラリは使わない）。通知は専用のディスパッチキューで受け、0.2 秒のあいだのパスをまとめて画面に送る。プロジェクトの `build/` の下と `.git/` の下は送らず、`.git/HEAD`、`.git/index`、`.git/refs/` の下が変わったときは「Git の状態が変わった」として送る。見張りを始められなかったときは通知で知らせ、ウィンドウが前面に戻ったときに開いているシートを確かめる。Windows では見張らず、始められなかったときと同じに扱う（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)）。
   - 外部で変わったとき、Aleph での変更がないシートは、ディスクの中身を一つの編集として読み込み（カーソルは同じ行と列）、「ほかのアプリで変更されたので読み込みなおしました」と通知する。Aleph での変更があるシートは、最後に読むか書いた中身、Aleph での変更、ほかのアプリでの変更の三つから、行を単位に合わせる（diff3）。合わせる処理と、食い違いの箇所ごとの選び方で決まる全文は、Rust が求める。Rust が合わせているあいだにシートの本文か、最後に読むか書いた中身が変わったときは、その結果を使わず、今の本文で合わせ直す（[ADR 0116](adr/0116-own-domain-logic-in-rust.md)）。食い違いがなければ、合わせた内容を入れ、「元に戻す」付きの通知を出す。食い違いがあれば、そのシートの保存を止め、消えない通知に「ほかのアプリの内容にする」「Aleph の内容で上書きする」「食い違いを直す」を置く。保存を止めているあいだの ⌘S は、同じ三つを選ぶダイアログを出す。
   - 「食い違いを直す」は、食い違いの箇所ごとに、前の 2 行と、「ほかのアプリでの変更」（左）と「Aleph での変更」（右）を並べ、元の内容から変わった字に色を付ける。箇所ごとに「左を使う」「右を使う」「両方残す」（Aleph、ほかのアプリの順）を選び（初めは右）、下に決まる全文を出す。「これで決める」で、決めた内容を一つの編集としてエディタに入れる。画面の文言に Git の言葉は使わない。
   - 開いているシートのファイルが消えたときは、エディタを閉じず、保存を止め、消えない通知に「閉じる」と「この内容で作りなおす」を置く。PDF と画像のシートは、ファイルが変わったら描きなおす。
@@ -2002,7 +2002,7 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 
 ### ファイル
 
-対象のファイル：`src-tauri/src/fsops.rs`、`src-tauri/src/dropcopy.rs`、`src-tauri/src/zipout.rs`、`src-tauri/src/handout.rs`、`app/ui/tree.ts`、`app/tree-clip.ts`、`app/tree-paste.ts`、`app/dragout.ts`、`app/dropin.ts`、`app/pasteimage.ts`、`app/pasteimagemount.ts`、`app/trashpanel.ts`、`app/watchmount.ts`、`src-tauri/src/fsevents.rs`、`app/bookmarkpanel.ts`、`app/ui/copy-displayed-text.ts`
+対象のファイル：`src-tauri/src/fsops.rs`、`src-tauri/src/dropcopy.rs`、`src-tauri/src/zipout.rs`、`src-tauri/src/handout.rs`、`app/ui/tree.ts`、`app/tree-clip.ts`、`app/tree-paste.ts`、`app/dragout.ts`、`app/dropin.ts`、`app/pasteimage.ts`、`app/pasteimagemount.ts`、`app/trashpanel.ts`、`app/watchmount.ts`、`src-tauri/src/platform/watch/macos.rs`、`app/bookmarkpanel.ts`、`app/ui/copy-displayed-text.ts`
 
 ファイルを読み書きする Tauri のコマンド（`read_text`、`write_text`、`rename_path`、`move_path`、`copy_file` など）は `src-tauri/src/lib.rs` にあり、文は `src-tauri/src/fsops.rs` の関数で作る。
 `fsops.rs` は、Aleph が自分で止めた理由（シンボリックリンク、同じ名前など）の文はそのまま出し、OS のエラーは操作ごとの文の後に括弧で添える。
@@ -2023,7 +2023,6 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 | `一時のフォルダの名前として使えない名前です：<名前>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、一つの名前でない一時のフォルダの名前を渡したとき |
 | `画像の書き込みの要求に、書く先のパスか中身がありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 貼り付けた画像の書き込みの要求が壊れているとき |
 | `<パス> はシンボリックリンクのため書きません。リンク先のファイルを開いて編集してください` | シンボリックリンクに書こうとしたとき（[ADR 0045](adr/0045-symlinks.md)） |
-| `この OS では置き換えをしない改名を使えないため、名前を変えられません。macOS の Aleph で名前を変えてください` | macOS と Linux のほかで改名しようとしたとき |
 | `名前が一つの名前ではないため、項目を作れません。ほかの名前を入れてください` | 作る項目の名前が空、`.`、`..` か、区切りを含むとき |
 | `作る項目に親フォルダがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 作る項目のパスに親が無いとき |
 | `項目が <数> 個あり、zip に入れられる 65535 個を超えるため、書き出せません。中のフォルダを分けて書き出してください` | 「zip で書き出す…」で、項目が 65535 を超えるとき（[ADR 0077](adr/0077-hand-sidebar-files-outside.md)） |
@@ -2256,7 +2255,6 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `中断した移動か改名を元に戻せないため、復旧を保留しました。中断した後に変わった項目：<パス>。復旧の記録：<パス>` | 復旧の記録にある項目が、記録の書き込みの前とも後とも違うとき（[ADR 0265](adr/0265-require-a-complete-rename-plan-and-persistent-recovery.md)） |
 | `プロジェクトを入れ子にできません` | プロジェクトを、ほかのプロジェクトの中に移そうとしたとき |
 | `異なるファイルシステムへは移動できません` | 移動の先が、ほかのボリュームにあるとき |
-| `交換をサポートしていません` | macOS と Linux のほかで、書き換えたファイルを入れ替えようとしたとき |
 | `編集後に変更されたため保持しました` | 書き換えたファイルが、戻す前にほかで変わったとき |
 | `<エラー>\n<戻した結果>\n<パス> に保持しました` | 書き換えたファイルを戻せず、元の内容を一時のファイルに残したとき |
 | `計画取得後に本文が変わりました` | 移動の計画を取った後に、対象のファイルが変わったとき |
@@ -2298,7 +2296,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `<エラー>\n元に戻せなかった項目:\n<パスの一覧>` | 初期化を戻すときに、戻せない項目があったとき |
 | `パスに NUL があります` | 生成物のパスに NUL の文字があるとき |
 | `リンク先のパスが長すぎます` | 生成物のリンクの先のパスが長すぎるとき |
-| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「開いたフォルダを基準にしたファイルの操作」か「build フォルダの排他ロック」 |
+| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「開いたフォルダを基準にしたファイルの操作」「build フォルダの排他ロック」「アシスタント」「ほかの変更を上書きしない改名と置き換え」「時間の上限を付けた道具の実行」のどれか。「ファイルの変更の見張り」もあるが、画面には出さない |
 | `リンクなどの再解析ポイントは開けません` | Windows で、リンクを辿らずに開くパスが再解析ポイントのとき |
 | `パスを UTF-8 にできません：<パス>` | Windows で、バイト列として渡すパスが UTF-8 にならないとき |
 | `ファイルの移動の途中のため、ノートを変えられません：<ワークスペース>。移動が終わってから、もう一度操作してください` | 移動の途中に、そのワークスペースのノートを書き換えようとしたとき |
@@ -2355,6 +2353,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `<コマンド> に渡せる位置引数は <数> 個です（渡されたのは <数> 個）。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、サブコマンドの決まりと違う数の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
 | `<コマンド> に空の引数があります。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、空の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
 | `プロジェクトの名前 <名前> は使えません。「/」を含まない一つのフォルダ名にしてください` | `golem new` に渡す名前が、`/` を含むか、空か、`.` か `..` のとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| `プロジェクトの名前 <名前> は使えません。「/」「\\」「:」を含まず、「.」か空白で終わらない一つのフォルダ名にしてください` | Windows で、`golem new` に渡す名前が上の条件に当たるか、`\` か `:` を含むか、`.` か空白で終わるとき（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)） |
 | `診断のコード <コード> は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください` | `golem explain` の引数が、Golem のコード、プラグインのコード、Emet のコードのいずれにも合わないとき |
 | `golem explain に診断のコードがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` を診断のコード無しで動かそうとしたとき |
 | `golem explain に渡せる診断のコードは一つだけです。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` に引数を二つ以上渡そうとしたとき |

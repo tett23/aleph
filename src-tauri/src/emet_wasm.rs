@@ -503,23 +503,29 @@ pub fn run_emet_wasm_with(
 }
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "every test here is pending on Windows"
+    )
+)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     fn test_reach(dir: &Path, ws: &Path) -> Reach {
         let cfg = serde_json::json!({ "workspaces": [ws] });
         Reach::new(&cfg, &dir.join("cfg"), &dir.join("cache"), &[])
     }
 
+    #[cfg(unix)]
     fn write_fake_emet(dir: &Path, script: &str) -> (PathBuf, String) {
         let bin = dir.join("emet");
         fs::write(&bin, script).unwrap();
-        let mut perms = fs::metadata(&bin).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&bin, perms).unwrap();
+        crate::platform::testkit::set_mode(&bin, 0o755);
         let hash = crate::sha256::file_hex(&bin).unwrap();
         (bin, hash)
     }
@@ -547,6 +553,8 @@ mod tests {
         proj
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0252_i1_target_plans_single_file_records_args_and_rejects_unpinned_or_missing_emet() {
         let dir = testdir::fresh("adr0252-i1");
@@ -635,6 +643,8 @@ mod tests {
         }
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0252_i2_cancel_failure_and_moved_source_preserve_existing_output() {
         let dir = testdir::fresh("adr0252-i2");
@@ -709,6 +719,8 @@ mod tests {
         assert_eq!(fs::read(&dest).unwrap(), existing_bytes);
     }
 
+    // windows-pending: ADR 0336 fake tools wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn adr0252_a1_wasm_compares_success_hash_and_failure_diagnostic_location() {
         let dir = testdir::fresh("adr0252-a1");

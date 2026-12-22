@@ -1,6 +1,7 @@
 //! Files and directories for the frontend.
 
 use crate::messages;
+pub(crate) use crate::platform::rename_new as rename_without_replacing;
 use crate::web_path::web_path;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::Match;
@@ -34,18 +35,14 @@ struct Within {
     build: bool,
 }
 
-#[cfg(all(test, unix))]
+/// Whether two paths lead to one file, links followed.
+#[cfg(test)]
 fn same_file(a: &Path, b: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (std::fs::metadata(a), std::fs::metadata(b)) {
-        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
-        _ => false,
-    }
-}
-
-#[cfg(all(test, not(unix)))]
-fn same_file(a: &Path, b: &Path) -> bool {
-    a.canonicalize().ok() == b.canonicalize().ok()
+    let id = |path: &Path| {
+        path.canonicalize()
+            .and_then(|path| crate::platform::file_id_at(&path))
+    };
+    matches!((id(a), id(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// How deep the tree goes (docs/adr/0045).
@@ -340,57 +337,6 @@ pub fn rename_path(from: &Path, to: &Path, workspace: &Path) -> std::io::Result<
     rename_without_replacing(&from, &to)
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn rename_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::ffi::CString;
-    use std::os::raw::{c_char, c_int, c_uint};
-    use std::os::unix::ffi::OsStrExt;
-
-    extern "C" {
-        fn renamex_np(from: *const c_char, to: *const c_char, flags: c_uint) -> c_int;
-    }
-    const RENAME_EXCL: c_uint = 0x0000_0004;
-    let from = CString::new(from.as_os_str().as_bytes())?;
-    let to = CString::new(to.as_os_str().as_bytes())?;
-    // RENAME_EXCL makes the existence check atomic with the rename on macOS.
-    if unsafe { renamex_np(from.as_ptr(), to.as_ptr(), RENAME_EXCL) } == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn rename_without_replacing(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    extern "C" {
-        fn renameat2(
-            from_fd: i32,
-            from: *const std::ffi::c_char,
-            to_fd: i32,
-            to: *const std::ffi::c_char,
-            flags: u32,
-        ) -> i32;
-    }
-    let from = CString::new(from.as_os_str().as_bytes())?;
-    let to = CString::new(to.as_os_str().as_bytes())?;
-    // SAFETY: both C strings live until the operation returns.
-    if unsafe { renameat2(-100, from.as_ptr(), -100, to.as_ptr(), 1) } == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub(crate) fn rename_without_replacing(_: &Path, _: &Path) -> std::io::Result<()> {
-    Err(own(
-        ErrorKind::Unsupported,
-        "この OS では置き換えをしない改名を使えないため、名前を変えられません。macOS の Aleph で名前を変えてください".into(),
-    ))
-}
-
 pub fn create_entry(path: &Path, dir: bool) -> std::io::Result<()> {
     let name = path
         .file_name()
@@ -476,7 +422,7 @@ pub fn move_path(from: &Path, to: &Path) -> std::io::Result<()> {
     }
     match std::fs::rename(from, to) {
         Ok(()) => Ok(()),
-        Err(e) if e.raw_os_error() == Some(18) => copy_then_remove(from, to),
+        Err(e) if e.kind() == ErrorKind::CrossesDevices => copy_then_remove(from, to),
         Err(e) => Err(e),
     }
 }
@@ -630,6 +576,8 @@ mod tests {
         assert!(!root.join("missing").exists());
     }
 
+    // windows-pending: ADR 0336 the atomic renames refuse
+    #[cfg(unix)]
     #[test]
     fn adr0070_i1_protects_only_the_project_root_files() {
         let d = testdir::fresh("rename-protected");
@@ -711,7 +659,8 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
+    // windows-pending: ADR 0336 the atomic renames refuse
+    #[cfg(unix)]
     #[test]
     fn adr0070_i3_rename_flag_refuses_a_destination_created_after_validation() {
         let d = testdir::fresh("rename-race");
@@ -728,6 +677,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 the atomic renames refuse
+    #[cfg(unix)]
     #[test]
     fn adr0070_i4_folder_rename_keeps_descendant_files() {
         let d = testdir::fresh("rename-folder");
@@ -792,14 +743,15 @@ mod tests {
         assert!(!filtered.contains(&"/build".into()));
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0067_i2_symlinked_gitignore_is_not_read() {
-        use std::os::unix::fs::symlink;
+        use crate::platform::testkit::symlink;
         let d = testdir::fresh("gitignore-symlink");
         write_text(&d.join("outside.rules"), "hidden.gm\n").unwrap();
         write_text(&d.join("ws/hidden.gm"), "text").unwrap();
-        symlink(d.join("outside.rules"), d.join("ws/.gitignore")).unwrap();
+        symlink(d.join("outside.rules"), d.join("ws/.gitignore"));
         let paths = tree_with_visibility(&d.join("ws"), false, false);
         assert!(paths.iter().any(|entry| entry.name == "hidden.gm"));
     }
@@ -861,6 +813,7 @@ mod tests {
             .collect()
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0255_i1_tree_includes_only_regular_files_and_keeps_visibility_rules() {
@@ -878,11 +831,8 @@ mod tests {
             write_text(&root.join(path), "text").unwrap();
         }
         write_text(&root.join("book/.gitignore"), "ignored.tex\nbuild/\n").unwrap();
-        std::os::unix::fs::symlink("ignored.tex", root.join("book/link.tex")).unwrap();
-        let fifo =
-            std::ffi::CString::new(root.join("book/pipe.tex").as_os_str().as_encoded_bytes())
-                .unwrap();
-        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        crate::platform::testkit::symlink("ignored.tex", root.join("book/link.tex"));
+        crate::platform::testkit::make_fifo(&root.join("book/pipe.tex"));
 
         for (show_hidden, show_ignored) in
             [(false, false), (false, true), (true, false), (true, true)]
@@ -969,14 +919,15 @@ mod tests {
         assert!(!paths.contains(&"novel/a.pdf".to_string()));
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
     #[cfg(unix)]
     #[test]
     fn adr0077_i1_symlinks_in_a_projects_build_are_not_listed() {
-        use std::os::unix::fs::symlink;
+        use crate::platform::testkit::symlink;
         let d = testdir::fresh("build-symlink");
         write_text(&d.join("novel/manifest.toml"), "x").unwrap();
         write_text(&d.join("novel/build/a.pdf"), "x").unwrap();
-        symlink(d.join("novel/build/a.pdf"), d.join("novel/build/link.pdf")).unwrap();
+        symlink(d.join("novel/build/a.pdf"), d.join("novel/build/link.pdf"));
         let paths = all_paths(&tree(&d), &d);
         assert!(paths.contains(&"novel/build/a.pdf".to_string()));
         assert!(!paths.contains(&"novel/build/link.pdf".to_string()));
@@ -1069,13 +1020,16 @@ mod tests {
 mod link_tests {
     // symbolic links are not followed nor written through (docs/adr/0045)
     use super::*;
-    use std::os::unix::fs::symlink;
+    #[cfg(unix)]
+    use crate::platform::testkit::symlink;
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn a_looping_link_ends_the_tree_and_is_not_shown() {
         let d = testdir::fresh("loop");
         write_text(&d.join("a.gm"), "x").unwrap();
-        symlink(&d, d.join("again")).unwrap();
+        symlink(&d, d.join("again"));
         let t = tree(&d);
         assert_eq!(
             t.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
@@ -1083,13 +1037,15 @@ mod link_tests {
         );
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn links_to_the_outside_are_not_shown_nor_listed() {
         let d = testdir::fresh("outlinks");
         write_text(&d.join("out/secret.md"), "x").unwrap();
         write_text(&d.join("ws/a.md"), "x").unwrap();
-        symlink(d.join("out"), d.join("ws/docs")).unwrap();
-        symlink(d.join("out/secret.md"), d.join("ws/memo.md")).unwrap();
+        symlink(d.join("out"), d.join("ws/docs"));
+        symlink(d.join("out/secret.md"), d.join("ws/memo.md"));
         let names: Vec<_> = tree(&d.join("ws")).into_iter().map(|e| e.name).collect();
         assert_eq!(names, vec!["a.md"]);
         assert_eq!(list_dir(&d.join("ws")).len(), 1);
@@ -1106,12 +1062,14 @@ mod link_tests {
         assert_eq!(depth(&tree(&d)), MAX_DEPTH);
     }
 
+    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+    #[cfg(unix)]
     #[test]
     fn writing_through_a_link_is_refused_and_its_target_stays() {
         let d = testdir::fresh("writelink");
         write_text(&d.join("target.txt"), "original").unwrap();
         write_text(&d.join("src.txt"), "new").unwrap();
-        symlink(d.join("target.txt"), d.join("memo.md")).unwrap();
+        symlink(d.join("target.txt"), d.join("memo.md"));
         assert!(write_text(&d.join("memo.md"), "x").is_err());
         assert!(write_bytes(&d.join("memo.md"), b"x").is_err());
         assert!(copy_file(&d.join("src.txt"), &d.join("memo.md")).is_err());

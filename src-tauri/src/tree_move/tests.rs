@@ -17,6 +17,8 @@ fn fixture() -> Plan {
     }
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0100_i1_i3_move_preserves_names_and_descendants_without_overwrite() {
     let plan = fixture();
@@ -64,6 +66,8 @@ fn adr0100_i2_i3_same_parent_root_nested_workspace_and_collision_are_refused() {
     assert!(plan.from.exists());
 }
 
+// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+#[cfg(unix)]
 #[test]
 fn adr0100_i2_i3_project_nesting_protected_settings_and_symlinks_are_refused() {
     let mut plan = fixture();
@@ -72,7 +76,7 @@ fn adr0100_i2_i3_project_nesting_protected_settings_and_symlinks_are_refused() {
     fs::write(plan.workspace.join("b/manifest.toml"), "project").unwrap();
     assert!(apply(&plan, std::slice::from_ref(&plan.workspace), None).is_err());
     let alias = plan.workspace.join("link");
-    std::os::unix::fs::symlink(plan.to.parent().unwrap(), &alias).unwrap();
+    platform::testkit::symlink(plan.to.parent().unwrap(), &alias);
     plan.to = alias.join("draft");
     assert!(apply(&plan, std::slice::from_ref(&plan.workspace), None).is_err());
     plan.from = project.join(MANIFEST);
@@ -99,6 +103,8 @@ fn adr0100_i2_i5_stale_directory_inventory_or_text_stops_before_moving() {
     assert!(!plan.to.exists());
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0100_i2_i5_i7_failed_metadata_write_rolls_back_reference_and_path() {
     let mut plan = fixture();
@@ -129,6 +135,8 @@ fn adr0100_i2_i5_i7_failed_metadata_write_rolls_back_reference_and_path() {
     assert!(!plan.to.exists());
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0100_i3_i7_external_edits_and_failed_path_restore_are_reported_and_kept() {
     let mut plan = fixture();
@@ -164,6 +172,8 @@ fn adr0100_i3_i7_external_edits_and_failed_path_restore_are_reported_and_kept() 
     assert_eq!(fs::read_to_string(moved_chapter).unwrap(), "outside edit");
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0100_i3_i7_rollback_keeps_external_text_that_happens_to_equal_the_planned_edit() {
     let mut plan = fixture();
@@ -184,6 +194,8 @@ fn adr0100_i3_i7_rollback_keeps_external_text_that_happens_to_equal_the_planned_
     assert_eq!(fs::read_to_string(chapter).unwrap(), "同じ文");
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0100_i4_i7_replaced_destination_is_not_reported_as_the_moved_item() {
     let mut plan = fixture();
@@ -205,6 +217,8 @@ fn adr0100_i4_i7_replaced_destination_is_not_reported_as_the_moved_item() {
     assert!(!plan.to.join("children/page.gm").exists());
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0100_i2_i5_new_reference_in_read_only_dependency_aborts_before_commit() {
     let mut plan = fixture();
@@ -266,6 +280,8 @@ fn written() -> (WritePlan, PathBuf, PathBuf) {
     (plan, a, b)
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0108_i6_the_edits_are_written_and_nothing_moves() {
     let (plan, a, b) = written();
@@ -291,6 +307,8 @@ fn adr0108_i6_a_text_changed_since_the_plan_stops_before_any_write() {
     assert!(apply_writes(&plan, std::slice::from_ref(&plan.workspace), None).is_err());
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0108_i6_a_failed_write_puts_back_the_ones_written_in_reverse() {
     let (plan, a, b) = written();
@@ -307,6 +325,8 @@ fn adr0108_i6_a_failed_write_puts_back_the_ones_written_in_reverse() {
     assert_eq!(fs::read_to_string(b).unwrap(), "![](img/a.png)");
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0108_i6_a_write_that_cannot_go_back_is_reported() {
     let (plan, a, b) = written();
@@ -408,6 +428,8 @@ fn interrupted(plan: &Plan, records: &Path, writes: usize) {
     assert!(result.is_err());
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0071_i1_a1_a_rename_writes_every_planned_reference_and_leaves_no_record() {
     let plan = renamed_chapter();
@@ -421,6 +443,8 @@ fn adr0071_i1_a1_a_rename_writes_every_planned_reference_and_leaves_no_record() 
     assert_eq!(records_in(&records), 0);
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0071_i1_an_empty_folder_without_references_is_only_renamed() {
     let workspace = fresh("tree-rename-empty");
@@ -467,6 +491,8 @@ fn a_rename_stays_in_its_folder_and_never_replaces_an_item() {
     assert_eq!(texts(&plan), befores(&plan));
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0071_i3_a1_a_failed_second_write_restores_everything_and_a_retry_completes() {
     let plan = renamed_chapter();
@@ -497,6 +523,41 @@ fn adr0071_i3_a1_a_failed_second_write_restores_everything_and_a_retry_completes
     assert_eq!(records_in(&records), 0);
 }
 
+// ADR 0336: a record keeps the 128 bits of an ID, and one written before reads as it was
+#[test]
+fn a_record_keeps_the_identity_of_the_moved_item() {
+    for json in [
+        r#"{"device":16777234,"inode":123456789}"#.to_owned(),
+        format!(r#"{{"device":{},"inode":{}}}"#, u64::MAX, u128::MAX),
+    ] {
+        let identity: recovery::Identity = serde_json::from_str(&json).unwrap();
+        assert_eq!(serde_json::to_string(&identity).unwrap(), json);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn adr0336_i2_a_move_and_a_write_refuse_before_they_leave_a_record() {
+    let refusal = |error: String| assert!(error.contains("macOS の Aleph"), "{error}");
+    let plan = renamed_chapter();
+    let records = fresh("refused-records");
+    let registered = std::slice::from_ref(&plan.workspace);
+    refusal(apply(&plan, registered, Some(&records)).err().unwrap());
+    assert!(plan.from.exists() && !plan.to.exists());
+    assert_eq!(texts(&plan), befores(&plan));
+    let (plan, a, _) = written();
+    let registered = std::slice::from_ref(&plan.workspace);
+    refusal(
+        apply_writes(&plan, registered, Some(&records))
+            .err()
+            .unwrap(),
+    );
+    assert_eq!(fs::read_to_string(a).unwrap(), "![](img/a.png)");
+    assert_eq!(records_in(&records), 0);
+}
+
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0265_i2_a_rename_terminated_before_each_write_is_restored_from_the_record() {
     for writes in 0..3 {
@@ -517,6 +578,8 @@ fn adr0265_i2_a_rename_terminated_before_each_write_is_restored_from_the_record(
     }
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0265_i2_a_pending_record_is_restored_before_the_next_rename_starts() {
     let plan = renamed_chapter();
@@ -528,6 +591,8 @@ fn adr0265_i2_a_pending_record_is_restored_before_the_next_rename_starts() {
     assert_eq!(records_in(&records), 0);
 }
 
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
 #[test]
 fn adr0265_i2_an_outside_edit_after_the_termination_holds_the_recovery_and_keeps_the_edit() {
     let plan = renamed_chapter();

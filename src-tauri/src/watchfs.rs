@@ -2,7 +2,7 @@
 //! state changed; not a project's build/ (Aleph's own output) nor the inside of .git. Two rename
 //! events of one file are paired into a move made outside Aleph (docs/adr/0108).
 
-use crate::fsevents::{Event, ITEM_RENAMED, MUST_SCAN_SUBDIRS, OWN_EVENT};
+use crate::platform::watch::{Event, ITEM_RENAMED, MUST_SCAN_SUBDIRS, OWN_EVENT};
 use crate::web_path::{list, web_path};
 use std::path::{Path, PathBuf};
 
@@ -67,8 +67,8 @@ impl Disk for RealDisk {
         )
     }
     fn inode(&self, path: &Path) -> Option<u64> {
-        use std::os::unix::fs::MetadataExt;
-        std::fs::symlink_metadata(path).ok().map(|m| m.ino())
+        let id = crate::platform::file_id_at(path).ok()?;
+        u64::try_from(id.index).ok()
     }
 }
 

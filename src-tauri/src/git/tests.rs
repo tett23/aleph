@@ -73,9 +73,11 @@ fn adr0105_i5_diff_preserves_unicode_and_final_newline() {
     assert_eq!(restored, "猫\n𠮷");
 }
 
+// windows-pending: ADR 0336 fake tools wait for the second stage
+#[cfg(unix)]
 #[test]
 fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
-    use std::os::unix::fs::PermissionsExt;
+    use crate::platform::testkit::set_mode;
     use std::process::Command;
     let key = "ALEPH_ADR0105_TEST_ROOT";
     let Ok(dir) = std::env::var(key) else {
@@ -90,7 +92,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
             "#!/bin/sh\nprintf started > \"$ALEPH_ADR0105_TEST_ROOT/git-started\"\nexit 1\n",
         )
         .unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        set_mode(&fake, 0o755);
         for (index, path) in [
             PathBuf::new(),
             bin,
@@ -160,7 +162,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
         format!("#!/bin/sh\nprintf started > '{}'\n", marker.display()),
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    set_mode(&script, 0o755);
     for key in [
         "core.fsmonitor",
         "diff.external",
@@ -1061,11 +1063,13 @@ fn adr0328_i5_a_rename_across_the_range_records_its_own_side_alone() {
     assert_eq!(at.committed(), ["book/a.gm", "book/b.gm"]);
 }
 
+// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+#[cfg(unix)]
 #[test]
 fn adr0328_i5_a_symlink_to_an_inner_folder_excludes_it() {
     let at = adr0328_repository("adr0328-link", &["a.gm", "book/a.gm", "book/b.gm"]);
     let link = testdir::fresh("adr0328-link-side").join("link");
-    std::os::unix::fs::symlink(at.root.join("book"), &link).unwrap();
+    crate::platform::testkit::symlink(at.root.join("book"), &link);
     adr0328_write(&at.root, "a.gm", "改稿\n");
     adr0328_write(&at.root, "book/a.gm", "改稿\n");
     at.commit(&at.root, std::slice::from_ref(&link)).unwrap();
@@ -1117,11 +1121,13 @@ fn adr0328_i5_a_workspace_inside_an_excluded_folder_commits_its_own_changes() {
     assert_eq!(at.committed(), ["mid/in/a.gm"]);
 }
 
+// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+#[cfg(unix)]
 #[test]
 fn adr0328_i5_i10_the_same_folder_excluded_by_another_path_has_no_changes() {
     let at = adr0328_repository("adr0328-same", &["a.gm"]);
     let link = testdir::fresh("adr0328-same-side").join("link");
-    std::os::unix::fs::symlink(&at.root, &link).unwrap();
+    crate::platform::testkit::symlink(&at.root, &link);
     adr0328_write(&at.root, "a.gm", "改稿\n");
     let before = at.kept();
     assert!(at
@@ -1173,14 +1179,15 @@ fn adr0328_i6_a_staged_rename_out_of_the_range_refuses_the_commit() {
     assert!(at.kept() == before);
 }
 
+// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
+#[cfg(unix)]
 #[test]
 fn adr0328_i5_an_excluded_folder_that_cannot_be_checked_refuses_the_commit() {
-    use std::os::unix::fs::PermissionsExt;
     let at = adr0328_repository("adr0328-unresolved", &["a.gm", "book/a.gm"]);
     adr0328_write(&at.root, "a.gm", "改稿\n");
     let locked = testdir::fresh("adr0328-locked");
     let link = locked.join("link");
-    std::os::unix::fs::symlink(at.root.join("book"), &link).unwrap();
+    crate::platform::testkit::symlink(at.root.join("book"), &link);
     let before = at.kept();
     let refused = |path: &Path| {
         let exclude = [path.to_path_buf()];
@@ -1193,13 +1200,13 @@ fn adr0328_i5_an_excluded_folder_that_cannot_be_checked_refuses_the_commit() {
         }
     };
     refused(Path::new("relative/book"));
-    let permissions = |mode| std::fs::set_permissions(&locked, PermissionsExt::from_mode(mode));
-    permissions(0o000).unwrap();
+    let permissions = |mode| crate::platform::testkit::set_mode(&locked, mode);
+    permissions(0o000);
     // root reads a folder without permissions
     if std::fs::read_dir(&locked).is_err() {
         refused(&link);
     }
-    permissions(0o755).unwrap();
+    permissions(0o755);
     assert!(at.kept() == before);
 }
 

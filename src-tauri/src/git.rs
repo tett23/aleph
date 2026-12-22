@@ -4,10 +4,10 @@ mod remote;
 pub use identity::Identity;
 
 use crate::guard::{self, Access};
-use crate::messages;
+use crate::{messages, platform};
 use git2::{DiffOptions, ErrorCode, Repository, RepositoryState, Status, StatusOptions};
 use serde::{Deserialize, Serialize};
-use std::os::unix::ffi::OsStrExt;
+use std::borrow::Cow;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -582,7 +582,7 @@ impl Range {
     /// Whether a path of the repository is in the range. A file that took the place of a
     /// folder above an excluded one is not: staging it would drop the excluded files.
     fn contains(&self, path: &Path) -> bool {
-        let file = !path.as_os_str().as_bytes().ends_with(b"/");
+        let file = !path.as_os_str().as_encoded_bytes().ends_with(b"/");
         let path = self.root.join(path);
         // Git may keep a name composed that the disk has decomposed
         let on_disk = (!self.excluded.is_empty())
@@ -661,6 +661,17 @@ fn status_entries(repo: &Repository, renames: bool) -> Result<git2::Statuses<'_>
     Ok(repo.statuses(Some(&mut opts))?)
 }
 
+/// Where the file of an entry is now, in the repository. On Windows, a path that is not UTF-8 fails.
+fn path_now<'a>(
+    entry: &git2::StatusEntry<'_>,
+    delta: Option<&git2::DiffDelta<'a>>,
+) -> std::io::Result<Cow<'a, Path>> {
+    delta.and_then(|delta| delta.new_file().path()).map_or_else(
+        || platform::path_from_bytes(entry.path_bytes()).map(Cow::Owned),
+        |path| Ok(Cow::Borrowed(path)),
+    )
+}
+
 fn status_code(status: Status, opts: &[(Status, char)]) -> char {
     opts.iter()
         .find_map(|(flag, symbol)| status.contains(*flag).then_some(*symbol))
@@ -685,10 +696,8 @@ fn statuses(
         .iter()
         .filter_map(|entry| {
             let last_delta = entry.index_to_workdir().or_else(|| entry.head_to_index());
-            let current = last_delta
-                .as_ref()
-                .and_then(|delta| delta.new_file().path())
-                .unwrap_or_else(|| Path::new(std::ffi::OsStr::from_bytes(entry.path_bytes())));
+            let current = path_now(&entry, last_delta.as_ref()).ok()?;
+            let current = current.as_ref();
             let raw = current.to_str()?;
             let path = current.strip_prefix(prefix).ok()?.to_str()?;
             if range.is_some_and(|range| !range.contains(current)) {
@@ -966,16 +975,14 @@ fn stage(
         {
             index.remove_path(old)?;
         }
-        let path = delta
-            .as_ref()
-            .and_then(|d| d.new_file().path())
-            .unwrap_or_else(|| Path::new(std::ffi::OsStr::from_bytes(entry.path_bytes())));
+        let path = path_now(&entry, delta.as_ref())?;
+        let path = path.as_ref();
         if !path.starts_with(prefix) || range.is_some_and(|range| !range.contains(path)) {
             continue;
         }
         // libgit2 reports a folder holding its own .git as one entry ending in `/`;
         // the index refuses it, so it is left out and reported (docs/adr/0185).
-        if path.as_os_str().as_bytes().ends_with(b"/") {
+        if path.as_os_str().as_encoded_bytes().ends_with(b"/") {
             if let Some(relative) = path.strip_prefix(prefix).ok().and_then(Path::to_str) {
                 skipped.push(format!("{}/", relative.trim_end_matches('/')));
             }

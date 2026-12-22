@@ -44,6 +44,16 @@ pub fn file_id(file: &File) -> Result<FileId> {
     })
 }
 
+/// The ID of what a path names, without following a reparse point at its last name. Asks for no
+/// access to the content, so it needs no permission to read it.
+pub fn file_id_at(path: &Path) -> Result<FileId> {
+    OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .and_then(|file| file_id(&file))
+}
+
 pub fn stamp(file: &File) -> Result<Stamp> {
     // SAFETY: FILE_BASIC_INFO is the structure of FileBasicInfo and holds only integers.
     let info: FILE_BASIC_INFO = unsafe { information(file, FileBasicInfo) }?;
@@ -86,6 +96,28 @@ pub fn permission_bits(_metadata: &Metadata) -> u32 {
     0o777
 }
 
+/// Refuses, like [`rename_new`] and [`exchange`].
+pub fn check_atomic_renames() -> Result<()> {
+    refuse_rename()
+}
+
+/// Refuses: ADR 0336 decides no replacement for the rename of Unix.
+pub fn rename_new(_from: &Path, _to: &Path) -> Result<()> {
+    refuse_rename()
+}
+
+/// Refuses: ADR 0336 found no call of Windows that exchanges two items.
+pub fn exchange(_a: &Path, _b: &Path) -> Result<()> {
+    refuse_rename()
+}
+
+fn refuse_rename() -> Result<()> {
+    Err(super::unsupported(
+        // ADR 0189: not an error text
+        "ほかの変更を上書きしない改名と置き換え",
+    ))
+}
+
 /// Creates a new file with the ACL that its folder gives. Do not write a secret to it: what the
 /// ACL lets other users read is not checked.
 pub fn create_private_file(path: &Path) -> Result<File> {
@@ -113,12 +145,18 @@ pub fn assistant_supported() -> Result<()> {
     refuse_assistant()
 }
 
+/// Refuses: without a group, what the program starts would outlive it.
 pub fn spawn_group(_command: &mut Command) -> Result<Child> {
-    refuse_assistant()
+    refuse_group()
 }
 
 pub fn kill_group(_child: &Child) -> Result<()> {
-    refuse_assistant()
+    refuse_group()
+}
+
+fn refuse_group<T>() -> Result<T> {
+    // ADR 0189: not an error text
+    Err(super::unsupported("時間の上限を付けた道具の実行"))
 }
 
 pub fn ask_socket(_socket: &Path, _request: &[u8], _timeout: Duration) -> Result<Vec<u8>> {

@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A new directory that is removed with its content at the end of a test.
-struct Scratch(PathBuf);
+pub(super) struct Scratch(pub PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
             "aleph-platform-{}-{}",
@@ -46,14 +46,6 @@ fn link_directory(target: &Path, link: &Path) {
         .output()
         .unwrap();
     assert!(made.status.success(), "{made:?}");
-}
-
-#[cfg(unix)]
-fn make_fifo(path: &Path) {
-    use std::os::unix::ffi::OsStrExt;
-    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-    // SAFETY: the name is NUL terminated and lives until the call returns.
-    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
 }
 
 fn id_of(path: &Path) -> FileId {
@@ -95,6 +87,78 @@ fn adr0336_i3_a_directory_has_an_id() {
     let id = |path: &Path| file_id(&open_nofollow(path).unwrap()).unwrap();
     assert_eq!(id(&a), id(&a));
     assert_ne!(id(&a), id(&b));
+}
+
+#[test]
+fn adr0336_i3_a_path_gives_the_id_of_its_file_without_following_a_link() {
+    let scratch = Scratch::new();
+    let path = scratch.file("a.txt", "a");
+    assert_eq!(file_id_at(&path).unwrap(), id_of(&path));
+    let (directory, link) = (scratch.0.join("d"), scratch.0.join("link"));
+    fs::create_dir(&directory).unwrap();
+    link_directory(&directory, &link);
+    let id = file_id_at(&directory).unwrap();
+    assert_eq!(id, file_id(&open_nofollow(&directory).unwrap()).unwrap());
+    assert_ne!(file_id_at(&link).unwrap(), id);
+    fs::remove_dir(&directory).unwrap();
+    assert!(file_id_at(&link).is_ok(), "the target is gone");
+    let missing = file_id_at(&directory).unwrap_err();
+    assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+}
+
+// unix-only: Windows has no permission bits
+#[cfg(unix)]
+#[test]
+fn adr0336_i3_a_file_without_permission_to_read_still_has_an_id() {
+    let scratch = Scratch::new();
+    let path = scratch.file("a.txt", "a");
+    let id = id_of(&path);
+    testkit::set_mode(&path, 0o000);
+    assert_eq!(file_id_at(&path).unwrap(), id);
+}
+
+// windows-pending: ADR 0336 the atomic renames refuse
+#[cfg(unix)]
+#[test]
+fn a_new_name_replaces_nothing_and_an_exchange_loses_nothing() {
+    check_atomic_renames().unwrap();
+    let scratch = Scratch::new();
+    let (a, b) = (scratch.file("a", "first"), scratch.file("b", "second"));
+    let read = |path: &Path| fs::read_to_string(path).unwrap();
+    assert_eq!(
+        rename_new(&a, &b).unwrap_err().kind(),
+        io::ErrorKind::AlreadyExists
+    );
+    assert_eq!((read(&a), read(&b)), ("first".into(), "second".into()));
+    exchange(&a, &b).unwrap();
+    assert_eq!((read(&a), read(&b)), ("second".into(), "first".into()));
+    let c = scratch.0.join("c");
+    assert_eq!(
+        exchange(&a, &c).unwrap_err().kind(),
+        io::ErrorKind::NotFound
+    );
+    rename_new(&a, &c).unwrap();
+    assert_eq!((a.exists(), read(&c)), (false, "second".into()));
+}
+
+// windows-pending: ADR 0336 a group of processes is refused
+#[cfg(unix)]
+#[test]
+fn killing_a_group_ends_what_its_leader_started() {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut command = Command::new("/bin/sh");
+    command
+        .args(["-c", "sleep 600 & echo started; wait"])
+        .stdout(Stdio::piped());
+    let mut child = spawn_group(&mut command).unwrap();
+    let mut out = child.stdout.take().unwrap();
+    let mut started = [0; 8];
+    out.read_exact(&mut started).unwrap();
+    kill_group(&child).unwrap();
+    child.wait().unwrap();
+    // the pipe closes only when the sleep that inherited it has ended too
+    assert_eq!(out.read_to_end(&mut Vec::new()).unwrap(), 0);
 }
 
 // ADR 0336
@@ -163,7 +227,7 @@ fn open_nofollow_opens_files_and_directories_and_refuses_links() {
 fn open_nofollow_does_not_wait_for_a_fifo_and_refuses_a_link_to_a_file() {
     let scratch = Scratch::new();
     let fifo = scratch.0.join("fifo");
-    make_fifo(&fifo);
+    testkit::make_fifo(&fifo);
     assert!(!open_nofollow(&fifo).unwrap().metadata().unwrap().is_file());
 
     let link = scratch.0.join("link.txt");
@@ -403,6 +467,31 @@ fn a_pid_that_is_not_one_process_is_not_killed() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn adr0336_i2_the_atomic_renames_and_the_watch_refuse() {
+    let scratch = Scratch::new();
+    let (a, b) = (scratch.file("a", "a"), scratch.0.join("b"));
+    let results = [
+        ("check_atomic_renames", check_atomic_renames()),
+        ("rename_new", rename_new(&a, &b)),
+        ("exchange", exchange(&a, &a)),
+        (
+            "watch",
+            watch::watch(std::slice::from_ref(&scratch.0), 0.1, |_| ()).map(drop),
+        ),
+    ];
+    for (name, result) in results {
+        assert_eq!(
+            result.unwrap_err().kind(),
+            io::ErrorKind::Unsupported,
+            "{name}"
+        );
+    }
+    assert_eq!(fs::read(&a).unwrap(), b"a");
+    assert!(!b.exists());
+}
+
 // windows-pending: ADR 0336 relative refuses until its second stage
 #[cfg(unix)]
 #[test]
@@ -413,7 +502,7 @@ fn an_entry_is_named_by_its_kind_without_following_it() {
     fs::create_dir(scratch.0.join("directory")).unwrap();
     link_directory(Path::new("directory"), &scratch.0.join("link"));
     link_directory(Path::new("missing"), &scratch.0.join("broken"));
-    make_fifo(&scratch.0.join("fifo"));
+    testkit::make_fifo(&scratch.0.join("fifo"));
     let dir = relative::directory(&scratch.0).unwrap();
     let kind = |name| relative::entry_kind(&dir, OsStr::new(name));
     assert_eq!(

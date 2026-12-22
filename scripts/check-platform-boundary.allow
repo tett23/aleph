@@ -3,26 +3,6 @@
 # reads the list: remove an entry with the last such code of its file, and add
 # none. One path per line, under the unit of work of ADR 0336 that takes it.
 
-# GD: git*, plugin_approval.rs, watchfs.rs, fsevents.rs, tree_move*, fsops.rs,
-# guard.rs, dropcopy.rs, chapter_export.rs, mdconvert/tests.rs, emet_wasm.rs,
-# process.rs
-src-tauri/src/chapter_export.rs
-src-tauri/src/dropcopy.rs
-src-tauri/src/emet_wasm.rs
-src-tauri/src/fsevents.rs
-src-tauri/src/fsops.rs
-src-tauri/src/git.rs
-src-tauri/src/git/remote/transport_tests.rs
-src-tauri/src/git/tests.rs
-src-tauri/src/guard.rs
-src-tauri/src/mdconvert/tests.rs
-src-tauri/src/plugin_approval.rs
-src-tauri/src/process.rs
-src-tauri/src/tree_move.rs
-src-tauri/src/tree_move/recovery.rs
-src-tauri/src/tree_move/tests.rs
-src-tauri/src/watchfs.rs
-
 # No unit takes this: ADR 0336 leaves it, because its code already has a branch
 # for other systems
 src-tauri/src/zipout.rs

@@ -1,5 +1,6 @@
 //! Applies a checked move and its disk edits inside one workspace (ADR 0100).
-use crate::fsops::{rename_without_replacing, Entry, MAX_DEPTH};
+use crate::fsops::{Entry, MAX_DEPTH};
+use crate::platform::{self, FileId};
 use crate::web_path::web_path;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -293,8 +294,8 @@ fn moved(path: &Path, from: &Path, to: &Path) -> PathBuf {
 }
 
 fn relocate(from: &Path, to: &Path) -> Result<()> {
-    rename_without_replacing(from, to).map_err(|e| {
-        if e.raw_os_error() == Some(18) {
+    platform::rename_new(from, to).map_err(|e| {
+        if e.kind() == io::ErrorKind::CrossesDevices {
             at(to, "異なるファイルシステムへは移動できません")
         } else {
             at(to, e)
@@ -330,47 +331,6 @@ fn temporary(path: &Path, content: &str, permissions: Option<fs::Permissions>) -
         }
         return Ok(temporary);
     }
-}
-
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-fn swap(a: &Path, b: &Path) -> io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-
-    #[cfg(target_os = "macos")]
-    extern "C" {
-        fn renamex_np(a: *const std::ffi::c_char, b: *const std::ffi::c_char, flags: u32) -> i32;
-    }
-    #[cfg(target_os = "linux")]
-    extern "C" {
-        fn renameat2(
-            from_fd: i32,
-            a: *const std::ffi::c_char,
-            to_fd: i32,
-            b: *const std::ffi::c_char,
-            flags: u32,
-        ) -> i32;
-    }
-    let a = CString::new(a.as_os_str().as_bytes())?;
-    let b = CString::new(b.as_os_str().as_bytes())?;
-    // SAFETY: both C strings live until the operation returns.
-    #[cfg(target_os = "macos")]
-    let status = unsafe { renamex_np(a.as_ptr(), b.as_ptr(), 2) };
-    #[cfg(target_os = "linux")]
-    let status = unsafe { renameat2(-100, a.as_ptr(), -100, b.as_ptr(), 2) };
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn swap(_: &Path, _: &Path) -> io::Result<()> {
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "交換をサポートしていません",
-    ))
 }
 
 fn cleanup(path: &Path, expected: Option<&str>) -> Result<()> {
@@ -423,7 +383,7 @@ fn write_checked(
         *published = true;
         return Ok(());
     }
-    if let Err(error) = swap(path, &temp) {
+    if let Err(error) = platform::exchange(path, &temp) {
         return match cleanup(&temp, Some(after)) {
             Ok(()) => Err(at(path, error)),
             Err(left) => Err(format!("{}\n{left}", at(path, error))),
@@ -433,7 +393,7 @@ fn write_checked(
     if !matches!(displaced, Ok(ref text) if text.as_deref() == before) {
         // Restore the concurrent version only while our new version is still there.
         if read_optional(path)?.as_deref() == Some(after) {
-            swap(path, &temp).map_err(|e| {
+            platform::exchange(path, &temp).map_err(|e| {
                 format!(
                     "{}\n{}",
                     at(path, e),
@@ -462,22 +422,26 @@ impl Drop for Active {
     }
 }
 
-fn item_matches(path: &Path, identity: &fs::Metadata) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|current| {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            current.ino() == identity.ino() && current.dev() == identity.dev()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = (current, identity);
-            false
-        }
-    })
+/// The item that moves, as it is before the move.
+struct Item {
+    id: FileId,
+    directory: bool,
 }
 
-fn check_after_relocation(plan: &Plan, identity: &fs::Metadata, dirs: &[PathBuf]) -> Result<()> {
+impl Item {
+    fn at(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            id: platform::file_id_at(path)?,
+            directory: fs::symlink_metadata(path)?.is_dir(),
+        })
+    }
+
+    fn is_at(&self, path: &Path) -> bool {
+        platform::file_id_at(path).is_ok_and(|id| id == self.id)
+    }
+}
+
+fn check_after_relocation(plan: &Plan, item: &Item, dirs: &[PathBuf]) -> Result<()> {
     for doc in &plan.documents {
         let path = moved(&doc.path, &plan.from, &plan.to);
         let expected = plan
@@ -511,11 +475,7 @@ fn check_after_relocation(plan: &Plan, identity: &fs::Metadata, dirs: &[PathBuf]
         };
         add(
             plan.to.clone(),
-            if identity.is_dir() {
-                "directory"
-            } else {
-                "file"
-            },
+            if item.directory { "directory" } else { "file" },
         );
         for dir in dirs {
             add(dir.clone(), "directory");
@@ -531,7 +491,7 @@ fn check_after_relocation(plan: &Plan, identity: &fs::Metadata, dirs: &[PathBuf]
             ));
         }
     }
-    if !item_matches(&plan.to, identity) {
+    if !item.is_at(&plan.to) {
         return Err(at(&plan.to, "移動した項目を確認できません"));
     }
     Ok(())
@@ -566,7 +526,7 @@ fn stages(
             return Err(at(&edit.path, "計画取得後に本文が変わりました"));
         }
     }
-    let identity = fs::symlink_metadata(&plan.from).map_err(|e| at(&plan.from, e))?;
+    let item = Item::at(&plan.from).map_err(|e| at(&plan.from, e))?;
     let journal = records
         .map(|dir| {
             recovery::Journal::begin(
@@ -576,7 +536,7 @@ fn stages(
                     relocation: Some(recovery::Relocation {
                         from: plan.from.clone(),
                         to: plan.to.clone(),
-                        identity: recovery::Identity::of(&identity),
+                        identity: item.id.into(),
                     }),
                     writes: plan.writes.clone(),
                     folders: recovery::missing_folders(&plan.writes),
@@ -596,7 +556,7 @@ fn stages(
         for edit in &plan.writes {
             let path = moved(&edit.path, &plan.from, &plan.to);
             before_write(&path)?;
-            if !item_matches(&plan.to, &identity) {
+            if !item.is_at(&plan.to) {
                 return Err(at(&plan.to, "移動した項目を確認できません"));
             }
             inside(&plan.workspace, &path, true)?;
@@ -618,7 +578,7 @@ fn stages(
             }
             result?;
         }
-        check_after_relocation(plan, &identity, &dirs)
+        check_after_relocation(plan, &item, &dirs)
     })();
     let Err(error) = edit else {
         return Ok(Outcome {
@@ -630,7 +590,7 @@ fn stages(
     let mut errors = vec![error];
     let mut remaining_writes = Vec::new();
     for (path, edit) in applied.into_iter().rev() {
-        if path.starts_with(&plan.to) && !item_matches(&plan.to, &identity) {
+        if path.starts_with(&plan.to) && !item.is_at(&plan.to) {
             errors.push(at(&path, "移動した項目を確認できないため戻せません"));
             remaining_writes.push(edit.path.clone());
             continue;
@@ -649,7 +609,7 @@ fn stages(
             errors.push(at(&dir, e));
         }
     }
-    if item_matches(&plan.to, &identity) {
+    if item.is_at(&plan.to) {
         if let Err(e) = inside(&plan.workspace, &plan.to, false)
             .and_then(|()| inside(&plan.workspace, &plan.from, true))
             .and_then(|()| relocate(&plan.to, &plan.from))
@@ -657,8 +617,8 @@ fn stages(
             errors.push(e);
         }
     }
-    let moved = item_matches(&plan.to, &identity);
-    if !moved && !item_matches(&plan.from, &identity) {
+    let moved = item.is_at(&plan.to);
+    if !moved && !item.is_at(&plan.from) {
         errors.push(format!(
             "移動した項目の所在を確認できません：{} / {}",
             plan.from.display(),
@@ -820,6 +780,7 @@ pub fn apply_writes(
     registered: &[PathBuf],
     records: Option<&Path>,
 ) -> Result<Outcome> {
+    platform::check_atomic_renames().map_err(|e| at(&plan.workspace, e))?;
     let _active = hold(&plan.workspace)?;
     if let Some(dir) = records {
         recover(dir, &plan.workspace)?;
@@ -829,6 +790,7 @@ pub fn apply_writes(
 
 /// A move (docs/adr/0100) or a rename (docs/adr/0071), recorded with `records` as `apply_writes` is.
 pub fn apply(plan: &Plan, registered: &[PathBuf], records: Option<&Path>) -> Result<Outcome> {
+    platform::check_atomic_renames().map_err(|e| at(&plan.workspace, e))?;
     let _active = hold(&plan.workspace)?;
     if let Some(dir) = records {
         recover(dir, &plan.workspace)?;
@@ -840,4 +802,8 @@ mod recovery;
 pub use recovery::recover;
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(dead_code, reason = "most tests here are pending on Windows")
+)]
 mod tests;
