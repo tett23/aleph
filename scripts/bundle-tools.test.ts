@@ -9,6 +9,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runExecutable } from "./run-executable.ts";
 
 const script = join(dirname(fileURLToPath(import.meta.url)), "bundle-tools.sh");
 const tauriMacConfig = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "tauri.macos.conf.json");
@@ -84,8 +85,8 @@ test("archives that match SHA256SUMS are unpacked into the resources with their 
   const v = "# comment\n\n" + release(base, "golem", "v1", "golem-1") + release(base, "shem", "v2", "shem-2");
   const r = run(v, base);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(execFileSync(join(r.res, "golem"), { encoding: "utf8" }), "golem-1\n");
-  assert.equal(execFileSync(join(r.res, "shem"), { encoding: "utf8" }), "shem-2\n");
+  assert.equal(runExecutable(join(r.res, "golem")), "golem-1\n");
+  assert.equal(runExecutable(join(r.res, "shem")), "shem-2\n");
   assert.ok(existsSync(join(r.res, "licenses", "golem", "LICENSE")));
 });
 
@@ -104,7 +105,7 @@ test("ADR 0206 I2, I5: the flat ktav release uses its own checksum and includes 
   writeFileSync(checksum, `${sha256(archive)}  ${leaf}\n`);
   const ok = run(versions, base);
   assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(execFileSync(join(ok.res, "ktav"), {encoding: "utf8"}), "ktav 1.0.0-rc1\n");
+  assert.equal(runExecutable(join(ok.res, "ktav")), "ktav 1.0.0-rc1\n");
   assert.equal(readFileSync(join(ok.res, "licenses", "ktav", "LICENSE"), "utf8"), "MIT\n");
   writeFileSync(checksum, `${"0".repeat(64)}  ${leaf}\n`);
   const bad = run(versions, base);
@@ -153,10 +154,10 @@ const macosFixture = () => {
 test("ADR 0160 I1: macOS hook checks Sofel and ktav before installing either", () => {
   const {base, versions, resources, checksum, sofelArchive, runMac} = macosFixture();
   assert.equal(runMac().status, 0);
-  assert.equal(execFileSync(join(resources, "sofel"), {encoding: "utf8"}), "sofel\n");
+  assert.equal(runExecutable(join(resources, "sofel")), "sofel\n");
   assert.equal(readFileSync(join(resources, "licenses", "sofel", "LICENSE"), "utf8"), "sofel license\n");
   assert.equal(readFileSync(join(resources, "licenses", "sofel", "THIRD_PARTY_NOTICES.md"), "utf8"), "notices\n");
-  assert.equal(execFileSync(join(resources, "ktav"), {encoding: "utf8"}), "ktav\n");
+  assert.equal(runExecutable(join(resources, "ktav")), "ktav\n");
   writeFileSync(checksum, `${"0".repeat(64)}  ${sofelArchive}\n`);
   assert.equal(runMac().status, 1);
   assert.equal(readFileSync(join(resources, "sofel"), "utf8"), "#!/bin/sh\necho sofel\n");
@@ -188,7 +189,7 @@ test("ADR 0157 I1, I2: --ktav leaves other tools alone and fails without changin
   });
   const success = runKtav();
   assert.equal(success.status, 0, success.stderr);
-  assert.equal(execFileSync(join(resources, "ktav"), {encoding: "utf8"}), "ktav 1.0.0-rc1\n");
+  assert.equal(runExecutable(join(resources, "ktav")), "ktav 1.0.0-rc1\n");
   assert.equal(readFileSync(join(resources, "licenses", "ktav", "LICENSE"), "utf8"), "ktav license\n");
   assert.equal(readFileSync(join(resources, "golem"), "utf8"), "keep golem");
   const wrongArch = spawnSync("sh", [script, "--ktav", versions, resources], {
@@ -244,7 +245,7 @@ test("ADR 0206 I2: an archive matching tools.versions and SHA256SUMS is installe
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^checked golem v1 against tools\.versions$/m);
   assert.match(r.stdout, /^checked shem v2 against tools\.versions$/m);
-  assert.equal(execFileSync(join(r.res, "shem"), { encoding: "utf8" }), "shem-2\n");
+  assert.equal(runExecutable(join(r.res, "shem")), "shem-2\n");
 });
 
 test("ADR 0206 I5: an archive matching tools.versions but not SHA256SUMS stops and installs nothing", () => {
@@ -293,8 +294,8 @@ test("ADR 0206 I2: --macos installs four-field ktav and sofel rows and reports b
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^checked ktav v1 against tools\.versions$/m);
   assert.match(r.stdout, /^checked sofel v1 against tools\.versions$/m);
-  assert.equal(execFileSync(join(resources, "sofel"), {encoding: "utf8"}), "sofel\n");
-  assert.equal(execFileSync(join(resources, "ktav"), {encoding: "utf8"}), "ktav\n");
+  assert.equal(runExecutable(join(resources, "sofel")), "sofel\n");
+  assert.equal(runExecutable(join(resources, "ktav")), "ktav\n");
 });
 
 test("ADR 0206 I4: the tool rows of tools.versions each pin a SHA-256", () => {
@@ -323,9 +324,9 @@ test("a llama.cpp archive and manual chapters that match tools.versions are inst
   const s = fullSet();
   const r = run(s.head + s.chapters, s.base, s);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(execFileSync(join(r.res, "golem"), { encoding: "utf8" }), "golem-1\n");
-  assert.equal(execFileSync(join(r.res, "shem"), { encoding: "utf8" }), "shem-2\n");
-  assert.equal(execFileSync(join(r.res, "llama.cpp", "llama-server"), { encoding: "utf8" }), "llama-7\n");
+  assert.equal(runExecutable(join(r.res, "golem")), "golem-1\n");
+  assert.equal(runExecutable(join(r.res, "shem")), "shem-2\n");
+  assert.equal(runExecutable(join(r.res, "llama.cpp", "llama-server")), "llama-7\n");
   // the library is copied as a file under the name llama-server loads it by
   const lib = join(r.res, "llama.cpp", "libfoo.1.dylib");
   assert.ok(lstatSync(lib).isFile());

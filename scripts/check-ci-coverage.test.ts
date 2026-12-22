@@ -33,10 +33,13 @@ const walk = (dir: string): string[] =>
 
 const lines = (text: string) => text.split("\n").filter(Boolean);
 
+/** A path that sh printed, as Node reads it: the sh of Git for Windows prints D:\\a as /d/a. */
+const nativePath = (path: string) => (process.platform === "win32" ? path.replace(/^\/([a-z])\//i, "$1:/") : path);
+
 const fixturesList = (...dirs: string[]) => {
   const run = spawnSync("sh", [join(root, "scripts/check-fixtures-webkit.sh"), "--list", ...dirs], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  return lines(run.stdout).map((path) => relative(root, path));
+  return lines(run.stdout).map((path) => relative(root, nativePath(path)));
 };
 
 const withPages = (pages: Record<string, string>, body: (dir: string) => void) => {

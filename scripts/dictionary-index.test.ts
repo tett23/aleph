@@ -142,5 +142,6 @@ test("a download that does not match the pinned SHA-256 is refused", () => {
   const out = mkdtempSync(join(tmpdir(), "aleph-dictionary-out-"));
   const fetch = spawnSync("sh", [script, "fetch", out], { encoding: "utf8", env: { ...process.env, ALEPH_WNJA_URL: `file://${site}` } });
   assert.notEqual(fetch.status, 0);
-  assert.match(fetch.stderr, /SHA-256/);
+  const got = createHash("sha256").update("not the release").digest("hex");
+  assert.ok(fetch.stderr.includes(`SHA-256 ${got}, expected `), fetch.stderr);
 });
