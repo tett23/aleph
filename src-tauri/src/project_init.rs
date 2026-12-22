@@ -1,13 +1,14 @@
 //! Places a Golem-generated project in an already registered root (ADR 0101).
+use crate::platform;
 use std::collections::HashSet;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-pub(crate) mod relative;
+pub(crate) use crate::platform::relative;
 #[cfg(test)]
 mod tests;
 
@@ -111,7 +112,7 @@ fn initialize_with(
         .find_map(|_| {
             let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
             let path = cache.join(format!("project-init-{}-{sequence}", std::process::id()));
-            match fs::DirBuilder::new().mode(0o700).create(&path) {
+            match platform::create_private_dir(&path) {
                 Ok(()) => Some(Ok(Staging(path))),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
                 Err(e) => Some(Err(at(&path, e))),

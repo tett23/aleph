@@ -1,4 +1,5 @@
 //! Read-only local visual regression comparison (docs/adr/0253, docs/adr/0261).
+use crate::platform::EntryKind;
 use crate::project_init::relative;
 use crate::{messages, process, sha256};
 use serde::{Deserialize, Serialize};
@@ -133,7 +134,7 @@ fn name(path: &Path) -> Result<&OsStr> {
 }
 
 fn regular_file(dir: &File, name: &OsStr) -> io::Result<File> {
-    if relative::entry_kind(dir, name)? != libc::S_IFREG {
+    if relative::entry_kind(dir, name)? != EntryKind::File {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "通常ファイルを選んでください",

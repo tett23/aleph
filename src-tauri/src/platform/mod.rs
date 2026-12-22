@@ -1,0 +1,73 @@
+//! The differences between operating systems, kept in one place (docs/adr/0336).
+//!
+//! Every function has the same signature on Unix and Windows. Where Windows cannot keep what a
+//! caller relies on, its side refuses with [`unsupported`] instead of doing less in silence.
+//! This module does not refer to `crate::`, so that scripts/check-windows-platform.sh can check
+//! it for Windows without building the rest of Aleph.
+use std::io;
+
+pub mod relative;
+#[cfg(test)]
+mod tests;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+pub use unix::*;
+#[cfg(windows)]
+pub use windows::*;
+
+/// What a name in a directory is, without following it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        reason = "relative on Windows refuses before it can name a kind"
+    )
+)]
+pub enum EntryKind {
+    File,
+    Directory,
+    /// A symbolic link; on Windows any reparse point.
+    Link,
+    Other,
+}
+
+/// Which file a handle refers to: the device and the inode on Unix, the volume's serial number
+/// and the 128-bit file ID on Windows.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct FileId {
+    pub volume: u64,
+    pub index: u128,
+}
+
+/// What tells that an open file was changed or replaced.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Stamp {
+    pub id: FileId,
+    pub len: u64,
+    /// `st_mode` on Unix, the file attributes on Windows.
+    pub attributes: u32,
+    /// The time of the last write, and that of the last change to the content or the metadata:
+    /// nanoseconds since 1970 on Unix, 100-nanosecond steps since 1601 on Windows. They only
+    /// serve to be compared with another stamp of the same system.
+    pub modified: i128,
+    pub changed: i128,
+}
+
+/// The refusal of a feature that Aleph on Windows does not have yet.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "only the Windows side of a feature refuses")
+)]
+pub fn unsupported(feature: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!(
+            "Windows の Aleph では、まだ{feature}を使えません。macOS の Aleph で行ってください"
+        ),
+    )
+}

@@ -136,6 +136,24 @@ jobs:
         if: steps.app.outputs.dir != ''
         working-directory: ${{ steps.app.outputs.dir }}
         run: sh scripts/check-test-names.sh
+      # The code of one operating system stays in src-tauri/src/platform/, and
+      # the list of the files outside it only shrinks from the base commit
+      # (docs/adr/0336)
+      - name: Check the boundary of the platform module
+        if: steps.app.outputs.dir != ''
+        working-directory: ${{ steps.app.outputs.dir }}
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          case "$BASE_SHA" in ''|*[!0]*) ;; *) BASE_SHA= ;; esac
+          base=$(mktemp)
+          if [ -n "$BASE_SHA" ]; then git fetch --no-tags --depth 1 origin "$BASE_SHA"; fi
+          if [ -n "$BASE_SHA" ] && git show "$BASE_SHA:scripts/check-platform-boundary.allow" > "$base"; then
+            sh scripts/check-platform-boundary.sh . "$base"
+          else
+            echo "the base commit has no list to compare with"
+            sh scripts/check-platform-boundary.sh
+          fi
       # The sh tests of invariants (docs/adr/0210): the changes job's check of
       # docs-only changes
       - name: Tests of the shell scripts

@@ -1,12 +1,12 @@
 //! Git's explicit author configuration, including the origin of included values.
 use super::{Error, ErrorKind, RepositoryInfo, Result};
+use crate::platform;
 use crate::web_path::web_path;
 use git2::{Config, ErrorCode, Repository, Signature};
 use libgit2_sys as raw;
 use serde::Serialize;
 use std::ffi::{CStr, CString};
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -216,12 +216,7 @@ fn save(
     let lock = PathBuf::from(lock_name);
     // The same .lock convention as Git. Replacing the file publishes both keys
     // in one rename. libgit2 edits only the private copy in the same directory.
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&lock)?;
+    let mut file = platform::create_private_file(&lock)?;
     let mut pending = Pending {
         path: lock,
         armed: true,
@@ -312,7 +307,7 @@ fn raw_result(code: i32) -> Result<()> {
 }
 
 fn cpath(path: &Path) -> Result<CString> {
-    CString::new(path.as_os_str().as_bytes())
+    CString::new(platform::path_bytes(path)?)
         .map_err(|_| Error::internal("Git の設定ファイルのパスに NUL が含まれています"))
 }
 

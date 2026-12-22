@@ -2,6 +2,7 @@
 use super::{project_target, regular, unlisted, Roots};
 use crate::ktav_library::{unmade_in_library, unopened_library};
 use crate::messages::with_cause;
+use crate::platform::EntryKind;
 use crate::project_init::relative;
 use serde::Serialize;
 use std::fs;
@@ -92,15 +93,15 @@ fn source_files(directory: &File, from: &Path, to: &Path, root: bool) -> Result<
         let target = to.join(&name);
         let kind =
             relative::entry_kind(directory, &name).map_err(|error| unread(&source, error))?;
-        if root && name == "build" && kind == libc::S_IFDIR {
+        if root && name == "build" && kind == EntryKind::Directory {
             continue;
         }
-        if kind == libc::S_IFDIR {
+        if kind == EntryKind::Directory {
             let child =
                 relative::open_dir(directory, &name).map_err(|error| unread(&source, error))?;
             fs::create_dir(&target).map_err(|error| unmade(&target, error))?;
             source_files(&child, &source, &target, false)?;
-        } else if kind == libc::S_IFREG {
+        } else if kind == EntryKind::File {
             let mut input =
                 relative::open_entry(directory, &name).map_err(|error| unread(&source, error))?;
             let metadata = input.metadata().map_err(|error| unread(&source, error))?;
@@ -172,7 +173,7 @@ fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> 
     let held = relative::directory(&source_root).map_err(|error| unopened(source, error))?;
     if relative::entry_kind(&held, std::ffi::OsStr::new("manifest.toml"))
         .map_err(|error| unread(&source.join("manifest.toml"), error))?
-        != libc::S_IFREG
+        != EntryKind::File
     {
         return Err(no_manifest());
     }

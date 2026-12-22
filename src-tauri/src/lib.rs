@@ -37,6 +37,7 @@ mod nav;
 mod output_preview;
 mod panini;
 mod pdf_open;
+mod platform;
 mod plot_data;
 mod plot_timeline;
 mod plugin_approval;

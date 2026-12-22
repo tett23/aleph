@@ -166,24 +166,6 @@ pub fn expected_emet_sha256(resources: Option<&Path>) -> Result<String> {
     parse_suite_lock_emet_sha256(&content, current_target_triple())
 }
 
-fn is_executable_file(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    if !meta.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
-}
-
 /// Resolves and verifies ONLY the bundled `emet` binary; never falls back to PATH.
 pub fn verify_bundled_emet(
     resources: Option<&Path>,
@@ -193,7 +175,7 @@ pub fn verify_bundled_emet(
         "同梱のリソースフォルダが見つからないため、Emet の Wasm 変換は無効です".to_string()
     })?;
     let bin = res.join(EMET_BIN);
-    if !is_executable_file(&bin) {
+    if !crate::platform::is_executable(&bin) {
         return Err(format!(
             "同梱の emet が見つからないため、変換は無効です（PATH 上の別の版は使いません）：{}",
             bin.display()

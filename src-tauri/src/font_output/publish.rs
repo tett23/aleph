@@ -1,6 +1,6 @@
 //! Publish a verified output batch with one directory rename.
 use super::{local_path, Result};
-use crate::{messages, project_init::relative};
+use crate::{messages, platform::EntryKind, project_init::relative};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -104,7 +104,7 @@ fn copy_entry_with(
 ) -> Result<()> {
     let err = |error| unplaced(path, error);
     match relative::entry_kind(from, name).map_err(err)? {
-        libc::S_IFDIR => {
+        EntryKind::Directory => {
             let source = relative::open_dir(from, name).map_err(err)?;
             relative::new_dir(to, name, 0o755).map_err(err)?;
             let target = relative::open_dir(to, name).map_err(err)?;
@@ -112,7 +112,7 @@ fn copy_entry_with(
                 copy_entry_with(&source, &target, &entry, &path.join(&entry), regular)?;
             }
         }
-        libc::S_IFREG => {
+        EntryKind::File => {
             regular(path)?;
             let mut source = relative::open_entry(from, name).map_err(err)?;
             if !source.metadata().map_err(err)?.is_file() {
@@ -182,7 +182,7 @@ fn merge(
             Place::Output
         } else if !dirs.iter().any(|dir| dir.starts_with(&path)) {
             Place::Outside
-        } else if relative::entry_kind(from, &entry).map_err(unread)? != libc::S_IFDIR {
+        } else if relative::entry_kind(from, &entry).map_err(unread)? != EntryKind::Directory {
             Place::Blocking
         } else {
             let source = relative::open_dir(from, &entry).map_err(unread)?;
