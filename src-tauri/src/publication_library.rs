@@ -213,11 +213,12 @@ pub struct TrialFailure {
 
 /// What `golem preflight` found (docs/adr/0326). `Unrun` has a message when the preflight
 /// was tried and gave no result, and none when there was no typeset book to check.
+/// `Passed` says whether PDF/X-4 was checked (docs/adr/0335).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Preflight {
     Unrun { message: Option<String> },
-    Passed,
+    Passed { pdf_x_checked: bool },
     Failed { message: String },
 }
 
@@ -1421,15 +1422,34 @@ pub fn format_golem_build_error(out: &crate::process::Out) -> String {
     }
 }
 
+/// Whether `golem preflight` checks PDF/X-4 with the `preflight.toml` of `project_dir`: the
+/// severity of `pdf-x`, or else the default of `based-on`. Settings that Aleph does not know or
+/// cannot read count as not checked (docs/adr/0335).
+pub fn pdf_x_checked(project_dir: &Path) -> bool {
+    let text = match std::fs::read_to_string(project_dir.join("preflight.toml")) {
+        Ok(text) => text,
+        Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+    };
+    let Ok(rules) = text.parse::<toml::Table>() else {
+        return false;
+    };
+    match rules.get("pdf-x").and_then(|rule| rule.get("severity")) {
+        Some(severity) => severity.as_str() != Some("off"),
+        None => rules
+            .get("based-on")
+            .is_none_or(|base| matches!(base.as_str(), Some("print" | "basic"))),
+    }
+}
+
 /// The result of `golem preflight` from its exit code: 0 passed, 1 found errors, and any other
 /// code gave no result (docs/adr/0326).
-pub fn preflight_outcome(out: &crate::process::Out) -> Preflight {
+pub fn preflight_outcome(out: &crate::process::Out, pdf_x_checked: bool) -> Preflight {
     let message = match golem_text(out) {
         "" => format!("golem preflight が終了コード {} で終わりました", out.code),
         text => text.to_owned(),
     };
     match out.code {
-        0 => Preflight::Passed,
+        0 => Preflight::Passed { pdf_x_checked },
         1 => Preflight::Failed { message },
         _ => Preflight::Unrun {
             message: Some(message),
