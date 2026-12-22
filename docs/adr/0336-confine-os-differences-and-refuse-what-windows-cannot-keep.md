@@ -1,6 +1,6 @@
 # ADR 0336: OS の違いを `platform` に閉じ、Windows で保てない機能は拒む
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
