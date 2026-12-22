@@ -103,8 +103,8 @@ fn linked(path: &Path) -> String {
     )
 }
 
-fn exdev(error: &io::Error) -> bool {
-    error.raw_os_error() == Some(libc::EXDEV)
+fn across_volumes(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::CrossesDevices
 }
 
 fn normal(relative: &Path) -> bool {
@@ -359,7 +359,7 @@ pub(super) fn trash_with(
                 };
             }
         }
-        Err(error) if exdev(&error) => {
+        Err(error) if across_volumes(&error) => {
             // Across volumes: the copy and its record are whole before the source goes.
             if let Err(error) =
                 (io.copy)(&unit.path, &payload).and_then(|_| (io.write)(&dir.join(RECORD), &record))
@@ -472,7 +472,7 @@ pub(super) fn restore_with(roots: &Roots, bin: &Path, id: &str, io: &Io) -> Resu
     };
     match (io.rename)(&payload, &dest) {
         Ok(()) => (),
-        Err(error) if exdev(&error) => {
+        Err(error) if across_volumes(&error) => {
             if let Err(error) = (io.copy)(&payload, &dest) {
                 let _ = crate::fsops::remove_path(&dest);
                 return Err(fail(error));

@@ -218,6 +218,17 @@ fn the_extension_exe_makes_a_file_executable() {
 
 // ADR 0336
 #[test]
+fn permission_bits_leave_out_the_kind_of_the_entry() {
+    let scratch = Scratch::new();
+    let path = scratch.file("a", "a");
+    #[cfg(unix)]
+    testkit::set_mode(&path, 0o750);
+    let expected = if cfg!(unix) { 0o750 } else { 0o777 };
+    assert_eq!(permission_bits(&fs::metadata(&path).unwrap()), expected);
+}
+
+// ADR 0336
+#[test]
 fn private_files_and_directories_are_new() {
     use std::io::Write;
     let scratch = Scratch::new();

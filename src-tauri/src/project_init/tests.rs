@@ -1,6 +1,5 @@
 use super::*;
 use crate::fsops::testdir::fresh;
-use std::os::unix::fs::{symlink, PermissionsExt};
 
 fn generate_fake(
     root: &Path,
@@ -21,6 +20,8 @@ fn template(root: &Path) {
     .unwrap();
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0101_i1_i2_generated_files_join_the_existing_root_with_manifest_last() {
     let root = fresh("initialize-root");
@@ -84,23 +85,25 @@ fn adr0101_i3_preflight_reports_all_conflicts_and_refuses_a_subproject_or_scan_e
     assert!(err.contains("missing"), "{err}");
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0101_i3_i4_permission_symlink_and_racing_collisions_preserve_existing_files() {
     let stage = fresh("initialize-stage");
     template(&stage);
     let root = fresh("initialize-race");
     let outside = fresh("initialize-outside");
-    symlink(&outside, root.join("chapters")).unwrap();
+    platform::testkit::symlink(&outside, root.join("chapters"));
     assert!(install(&root, &stage, |_| panic!("symlink reached placement")).is_err());
     assert!(!outside.join("01.gm").exists());
     fs::remove_file(root.join("chapters")).unwrap();
     fs::create_dir(root.join("chapters")).unwrap();
-    fs::set_permissions(root.join("chapters"), fs::Permissions::from_mode(0o500)).unwrap();
+    platform::testkit::set_mode(root.join("chapters"), 0o500);
     assert!(install(&root, &stage, |_| panic!(
         "unwritable directory reached placement"
     ))
     .is_err());
-    fs::set_permissions(root.join("chapters"), fs::Permissions::from_mode(0o700)).unwrap();
+    platform::testkit::set_mode(root.join("chapters"), 0o700);
     let err = install(&root, &stage, |p| {
         if p == Path::new("style.toml") {
             fs::write(root.join("style.toml"), "racer").unwrap();
@@ -147,6 +150,8 @@ fn adr0101_i3_failed_golem_and_incomplete_generation_never_start_placement() {
     assert_eq!(fs::read_dir(cache).unwrap().count(), 0);
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0101_i1_i4_failure_removes_pristine_items_and_retains_outside_changes() {
     let root = fresh("initialize-removes-pristine");
@@ -179,6 +184,8 @@ fn adr0101_i1_i4_failure_removes_pristine_items_and_retains_outside_changes() {
     assert_eq!(fs::read_dir(root).unwrap().count(), 0);
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0101_i3_i4_second_initialization_and_existing_font_are_preserved() {
     let root = fresh("initialize-twice");
@@ -202,6 +209,8 @@ fn adr0101_i3_i4_second_initialization_and_existing_font_are_preserved() {
     assert_eq!(fs::read_to_string(target).unwrap(), "library font");
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 #[ignore = "ALEPH_TEST_GOLEM must name the bundled Golem executable"]
 fn adr0101_i1_bundled_golem_generates_the_manifest_for_the_registered_directory_name() {
@@ -235,6 +244,8 @@ fn adr0101_i1_bundled_golem_generates_the_manifest_for_the_registered_directory_
     fs::remove_dir_all(folder).unwrap();
 }
 
+// windows-pending: ADR 0336 relative refuses until its second stage
+#[cfg(unix)]
 #[test]
 fn adr0101_i4_rollback_preserves_an_externally_touched_empty_directory() {
     let root = fresh("initialize-touch-directory");
@@ -278,4 +289,19 @@ fn adr0101_i3_malformed_generated_manifest_never_reaches_the_root() {
     .unwrap_err();
     assert!(error.contains("manifest.toml"));
     assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn adr0336_i2_initialization_refuses_and_leaves_the_root_and_the_cache_empty() {
+    let root = fresh("initialize-refused");
+    let cache = fresh("initialize-cache");
+    let error = generate_fake(&root, &cache, |stage, name| {
+        template(&stage.join(name));
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(error.contains("Windows の Aleph では、まだ"), "{error}");
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(cache).unwrap().count(), 0);
 }

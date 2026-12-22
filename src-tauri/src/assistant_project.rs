@@ -318,11 +318,20 @@ fn excerpt(input: impl Read, start: usize, lines: usize) -> Result<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        unused_imports,
+        reason = "every test here is pending on Windows"
+    )
+)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
+    #[cfg(unix)]
+    use crate::platform::testkit::symlink;
     use std::fs;
-    use std::os::unix::fs::symlink;
 
     fn fixture() -> (PathBuf, PathBuf, PathBuf) {
         let workspace = testdir::fresh("assistant-project");
@@ -338,6 +347,8 @@ mod tests {
         (workspace, project, other)
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i1_project_includes_closed_files_and_uses_the_open_snapshot() {
         let (workspace, root, other) = fixture();
@@ -372,11 +383,13 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i2_project_does_not_follow_links_outside_its_root() {
         let (workspace, root, other) = fixture();
-        symlink("common.emet", root.join("internal.emet")).unwrap();
-        symlink("../another-book", root.join("redirect")).unwrap();
+        symlink("common.emet", root.join("internal.emet"));
+        symlink("../another-book", root.join("redirect"));
         let project = Project::for_sheet(
             std::slice::from_ref(&workspace),
             &root.join("chapters/01.gm"),
@@ -398,11 +411,13 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i2_project_does_not_reopen_a_replaced_root_or_return_an_old_snapshot() {
         let (workspace, root, other) = fixture();
         let alias = root.join("alias.emet");
-        symlink("common.emet", &alias).unwrap();
+        symlink("common.emet", &alias);
         let project = Project::for_sheet(
             std::slice::from_ref(&workspace),
             &root.join("chapters/01.gm"),
@@ -415,9 +430,9 @@ mod tests {
         .unwrap();
         let replaced = workspace.join("renamed-book");
         fs::rename(&root, &replaced).unwrap();
-        symlink(&other, &root).unwrap();
+        symlink(&other, &root);
         fs::remove_file(replaced.join("alias.emet")).unwrap();
-        symlink("../another-book/secret.txt", replaced.join("alias.emet")).unwrap();
+        symlink("../another-book/secret.txt", replaced.join("alias.emet"));
         assert!(project.read("alias.emet", 1, 1).is_err());
         assert!(project.read("secret.txt", 1, 1).is_err());
         assert!(!project.list().unwrap().contains(&"secret.txt".into()));
@@ -425,6 +440,8 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i1_no_project_does_not_expand_the_scope_to_its_workspace() {
         let (workspace, _, _) = fixture();
@@ -438,6 +455,8 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i1_overlapping_workspaces_match_the_editor_project() {
         let (workspace, root, _) = fixture();
@@ -459,6 +478,8 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i1_does_not_discover_hidden_projects_the_editor_ignores() {
         let (workspace, _, _) = fixture();
@@ -475,6 +496,8 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i1_reads_only_supported_text_within_the_requested_range() {
         let (workspace, root, _) = fixture();
@@ -498,13 +521,15 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i4_small_references_use_complete_text_and_keep_the_project_boundary() {
         let (workspace, root, other) = fixture();
         fs::write(root.join("fits.gm"), "a".repeat(8192)).unwrap();
         fs::write(root.join("too-large.gm"), "a".repeat(8193)).unwrap();
         fs::write(root.join("binary.bin"), [0, 255]).unwrap();
-        symlink(other.join("secret.txt"), root.join("outside.txt")).unwrap();
+        symlink(other.join("secret.txt"), root.join("outside.txt"));
         let project = Project::for_sheet(
             std::slice::from_ref(&workspace),
             &root.join("chapters/01.gm"),
@@ -532,6 +557,8 @@ mod tests {
         fs::remove_dir_all(workspace).unwrap();
     }
 
+    // windows-pending: ADR 0336 relative refuses until its second stage
+    #[cfg(unix)]
     #[test]
     fn adr0122_i4_snapshots_obey_the_same_text_validation_as_disk() {
         let (workspace, root, _) = fixture();

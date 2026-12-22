@@ -1,26 +1,24 @@
 //! The Unix side of the platform module.
 use super::{FileId, Stamp};
 use std::ffi::OsString;
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io::{self, Result};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-#[allow(dead_code, reason = "GA and GD of ADR 0336 move the callers here")]
 pub fn file_id(file: &File) -> Result<FileId> {
     file.metadata().map(|metadata| id(&metadata))
 }
 
-fn id(metadata: &std::fs::Metadata) -> FileId {
+fn id(metadata: &Metadata) -> FileId {
     FileId {
         volume: metadata.dev(),
         index: metadata.ino().into(),
     }
 }
 
-#[allow(dead_code, reason = "GA of ADR 0336 moves the callers here")]
 pub fn stamp(file: &File) -> Result<Stamp> {
     let nanoseconds =
         |seconds: i64, rest: i64| i128::from(seconds) * 1_000_000_000 + i128::from(rest);
@@ -46,6 +44,11 @@ pub fn open_nofollow(path: &Path) -> Result<File> {
 pub fn is_executable(path: &Path) -> bool {
     std::fs::metadata(path)
         .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
+/// The permission bits (0777), to create a copy of the file or the directory with.
+pub fn permission_bits(metadata: &Metadata) -> u32 {
+    metadata.permissions().mode() & 0o777
 }
 
 /// Creates a new file that only its owner can read and write (0600).
