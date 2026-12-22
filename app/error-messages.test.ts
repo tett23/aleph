@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { normalizeCode, normalizeListed, parseKinds, screenTexts } from "./error-messages-check.ts";
 import { INTERNAL_REPORT } from "./messages.ts";
 import { runProvider } from "./dictionary.ts";
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (p: string) => readFileSync(root + p, "utf8");
 const kinds = parseKinds(read("docs/specifications.md"));
 const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];

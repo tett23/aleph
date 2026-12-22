@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import { addCommand, addCommands, keyedCommands, keyLabel, menuCommands, pushRecent, rankCommands, splitQuery, validId, type Command } from "./commands.ts";
 
 const st = { workspace: "/w" } as never;
@@ -89,7 +90,7 @@ test("every command the ADR lists is registered somewhere in the app", async () 
       const p = `${dir}/${f}`;
       return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") && !p.endsWith(".test.ts") ? [p] : [];
     });
-  const src = files(new URL(".", import.meta.url).pathname).map((p) => readFileSync(p, "utf8")).join("\n");
+  const src = files(fileURLToPath(new URL(".", import.meta.url))).map((p) => readFileSync(p, "utf8")).join("\n");
   const ids = new Set([...src.matchAll(/id: "([\w.-]+)"/g), ...src.matchAll(/\["(editor\.\w+)"/g)].map((m) => m[1]));
   // ids built from the panel and preview tables of palette.ts
   for (const [prefix, table] of [["view.sidebar.", /\["(files|git|diagnostics|library)", "/g], ["view.rightSidebar.", /\["(attach|outline|links|library)", "/g], ["preview.", /\["(plain|pages)", "/g]] as const)
@@ -114,6 +115,6 @@ test("every part of the app registers its commands through addCommand(s)", async
       const p = `${dir}/${f}`;
       return statSync(p).isDirectory() ? files(p) : p.endsWith(".ts") && !p.endsWith(".test.ts") ? [p] : [];
     });
-  const direct = files(new URL(".", import.meta.url).pathname).filter((p) => /\.commands\.push\(/.test(readFileSync(p, "utf8")));
+  const direct = files(fileURLToPath(new URL(".", import.meta.url))).filter((p) => /\.commands\.push\(/.test(readFileSync(p, "utf8")));
   assert.deepEqual(direct, []);
 });
