@@ -7,7 +7,7 @@
 //! may call only the commands its capability (`capabilities/*.json`) allows
 //! through the sets of `permissions/windows.toml`.
 
-use tauri_build::{AppManifest, Attributes};
+use tauri_build::{AppManifest, Attributes, WindowsAttributes};
 
 const COMMANDS: &[&str] = &[
     "watch_roots",
@@ -197,8 +197,28 @@ const COMMANDS: &[&str] = &[
     "emet_repl_lsp_start",
 ];
 
+/// Gives the manifest for Common Controls 6 to every binary of the crate. tauri-build 2.7 gives it
+/// to `aleph.exe` alone, and without it Windows does not start a test that links
+/// `TaskDialogIndirect` (docs/adr/0336).
+fn embed_windows_manifest() {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("windows-manifest.xml");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+    println!("cargo:rustc-link-arg=/MANIFESTUAC:NO");
+    println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+}
+
 fn main() {
-    let attributes = Attributes::new().app_manifest(AppManifest::new().commands(COMMANDS));
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc");
+    let windows = if msvc {
+        embed_windows_manifest();
+        WindowsAttributes::new_without_app_manifest()
+    } else {
+        WindowsAttributes::new()
+    };
+    let attributes = Attributes::new()
+        .app_manifest(AppManifest::new().commands(COMMANDS))
+        .windows_attributes(windows);
     if let Err(error) = tauri_build::try_build(attributes) {
         println!("{error:#}");
         std::process::exit(1);
