@@ -605,6 +605,93 @@ fn adr0326_i1_bundled_golem_builds_every_sample_book() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// The `preflight.toml` of a sample book, parsed.
+fn sample_preflight(id: &str) -> toml::Table {
+    let files = bundled_sample_files(id, &samples_dir()).expect("sample files");
+    toml::from_str(std::str::from_utf8(&files["preflight.toml"]).unwrap()).expect("preflight.toml")
+}
+
+// ADR 0331
+#[test]
+fn sample_preflight_is_based_on_print_except_for_papers() {
+    let bundles = bundled_catalog();
+    assert_eq!(bundles.iter().filter(|b| b.purpose == "論文").count(), 6);
+    for bundle in bundles {
+        let expected = if bundle.purpose == "論文" {
+            "basic"
+        } else {
+            "print"
+        };
+        let preflight = sample_preflight(&bundle.id);
+        assert_eq!(
+            preflight["based-on"].as_str(),
+            Some(expected),
+            "{}",
+            bundle.id
+        );
+        assert_eq!(
+            preflight["overfull-lines"]["severity"].as_str(),
+            Some("error"),
+            "{}",
+            bundle.id
+        );
+    }
+}
+
+#[test]
+fn adr0331_i3_sample_preflight_turns_off_only_pdf_x() {
+    let bundles = bundled_catalog();
+    assert_eq!(bundles.len(), 11);
+    for bundle in bundles {
+        let off: Vec<String> = sample_preflight(&bundle.id)
+            .into_iter()
+            .filter(|(_, rule)| rule.get("severity").and_then(toml::Value::as_str) == Some("off"))
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(off, ["pdf-x"], "{}", bundle.id);
+    }
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name the bundled Golem executable"]
+fn adr0331_i1_bundled_golem_preflight_passes_every_sample_book() {
+    let golem = PathBuf::from(std::env::var_os("ALEPH_TEST_GOLEM").unwrap());
+    let root = testdir::fresh("adr0331_i1_golem_preflight");
+    let bundles = bundled_catalog();
+    assert_eq!(bundles.len(), 11);
+    let failed: Vec<String> = bundles
+        .iter()
+        .filter_map(|bundle| {
+            let dir = root.join(&bundle.id);
+            open_sample_book(&bundle.id, &dir, &samples_dir()).expect("write sample book");
+            let out = crate::process::run(&golem, &dir, &["preflight".into()]).expect("run golem");
+            println!("{}: exit {}", bundle.id, out.code);
+            (out.code != 0).then(|| format!("{}: exit {}\n{}", bundle.id, out.code, out.stderr))
+        })
+        .collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+#[ignore = "ALEPH_TEST_GOLEM must name the bundled Golem executable"]
+fn adr0331_i2_bundled_golem_preflight_rejects_an_overfull_line() {
+    let golem = PathBuf::from(std::env::var_os("ALEPH_TEST_GOLEM").unwrap());
+    let root = testdir::fresh("adr0331_i2_golem_preflight");
+    // One sample based on `print` and one based on `basic`.
+    for id in ["tategumi-bungei", "paper-humanities"] {
+        let dir = root.join(id);
+        open_sample_book(id, &dir, &samples_dir()).expect("write sample book");
+        let chapter = dir.join("chapters/01.gm");
+        let body = std::fs::read_to_string(&chapter).unwrap();
+        std::fs::write(&chapter, format!("{body}{}\n", "W".repeat(200))).unwrap();
+        let out = crate::process::run(&golem, &dir, &["preflight".into()]).expect("run golem");
+        assert_eq!(out.code, 1, "{id}: {}", out.stderr);
+        assert!(out.stderr.contains("error[G09013]"), "{id}: {}", out.stderr);
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 /// A runner whose stages answer what the test gives them.
 struct FixedRunner {
     build: Result<Vec<String>, String>,
