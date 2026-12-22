@@ -1,20 +1,25 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   ARCHIVE_LIMITS,
+  LIST_TARGETS_ARGS,
   PUBLICATION_FORMATS,
   buildPublicationStateOnFailure,
   buildPublicationStateOnSave,
   evaluateStandardStatus,
   formatCliTarget,
   formatSupport,
+  golemInfoLines,
+  readTargetList,
   renderCacheKey,
   resolveEpubEdition,
   resolveOutputAsset,
   restoreLocation,
   sanitizeOutputMarkdownHtml,
   shouldAcceptResponse,
+  targetDiscovery,
   validateArchiveManifest,
   type OutputArtifact,
   type OutputCheck,
@@ -298,4 +303,113 @@ test("ADR 0259 A2: 未対応の表示 — distinguishes generator-only, renderer
   assert.equal(bothUnsupported.rendererSupported, false);
   assert.match(bothUnsupported.reason!, /この Golem では出力できません/);
   assert.match(bothUnsupported.reason!, /この Aleph では表示できません/);
+});
+
+const answered = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+const listOf = (...names: string[]) => answered(`${JSON.stringify({ version: 1, targets: names.map((name) => ({ name, default: "always" })) })}\n`);
+const supportedBy = (out: { code: number; stdout: string; stderr: string }) => {
+  const list = readTargetList(out);
+  assert.ok(list.targets, list.failure ?? "");
+  return PUBLICATION_FORMATS.filter((f) => formatSupport(f.id, list.targets).generatorSupported).map((f) => f.id);
+};
+// what a golem from before golem root ADR 0774 answers
+const OLD_GOLEM = { code: 2, stdout: "", stderr: "未知のオプションです: --list-targets\n\n使い方: golem build [--target TARGET]\n" };
+const NOT_BY_GOLEM = "この Golem では出力できません";
+
+test("ADR 0324 I2: an empty list gives no format a target", () => {
+  assert.deepEqual(supportedBy(listOf()), []);
+  for (const f of PUBLICATION_FORMATS) assert.match(formatSupport(f.id, new Set()).reason ?? "", new RegExp(NOT_BY_GOLEM));
+});
+
+test("ADR 0324 I2: a list of pdf alone gives a target to PDF/X-4, PDF/A-2a and PDF/UA-1 only", () => {
+  assert.deepEqual(supportedBy(listOf("pdf")), ["PdfX4", "PdfA2a", "PdfUa1"]);
+});
+
+test("ADR 0324 I2: a list of the seven candidate targets gives every format a target", () => {
+  const all = listOf("pdf", "pdf-screen", "epub-201", "epub-30", "epub", "pptx", "markdown");
+  assert.deepEqual(supportedBy(all), PUBLICATION_FORMATS.map((f) => f.id));
+  const { targets } = readTargetList(all);
+  for (const f of PUBLICATION_FORMATS) assert.doesNotMatch(formatSupport(f.id, targets).reason ?? "", new RegExp(NOT_BY_GOLEM));
+});
+
+test("ADR 0324 I2: fields and targets Aleph does not know are passed over", () => {
+  const out = answered('{"version":1,"made":"later","targets":[{"name":"pdf","default":"always","more":[1]},{"name":"new-one","default":"never"}]}\n');
+  assert.deepEqual(supportedBy(out), ["PdfX4", "PdfA2a", "PdfUa1"]);
+});
+
+test("ADR 0324 I3: an answer that is not a list of version 1 gives no list and a reason with the next step", () => {
+  const cases: [string, { code: number; stdout: string; stderr: string }, RegExp][] = [
+    ["an old golem", OLD_GOLEM, /（終了コード 2: 未知のオプションです: --list-targets）$/],
+    ["a failure with a list", { ...listOf("pdf"), code: 1 }, /（終了コード 1）$/],
+    ["nothing", answered(""), /JSON/],
+    ["a help text", answered("使い方: golem build [--target html|epub|text|pdf|pdf-screen]"), /JSON/],
+    ["null", answered("null"), /形/],
+    ["no targets", answered('{"version":1}'), /形/],
+    ["a target without a name", answered('{"version":1,"targets":[{"name":"pdf"},{}]}'), /形/],
+    ["names alone", answered('{"version":1,"targets":["pdf"]}'), /形/],
+    ["no version", answered('{"targets":[]}'), /版/],
+    ["a later version", answered('{"version":2,"targets":[{"name":"pdf"}]}'), /版 2 /],
+  ];
+  for (const [name, out, reason] of cases) {
+    const list = readTargetList(out);
+    assert.equal(list.targets, null, name);
+    assert.match(list.failure ?? "", reason, name);
+    assert.match(list.failure ?? "", /設定の「Golem・shem・ktav・Sofel」で、Golem を/, name);
+  }
+});
+
+test("ADR 0324 I3: without a list no format says that this Golem cannot make it", () => {
+  for (const f of PUBLICATION_FORMATS) {
+    const support = formatSupport(f.id, null);
+    assert.equal(support.available, false);
+    assert.equal(support.generatorSupported, null);
+    assert.doesNotMatch(support.reason ?? "", new RegExp(NOT_BY_GOLEM));
+  }
+  assert.equal(formatSupport("PdfX4", null).reason, null);
+  assert.equal(formatSupport("Epub201", null).reason, "この Aleph では表示できません");
+});
+
+test("ADR 0324 I1, I3: a golem whose list command fails shows its version and the reason, and its help is never asked for", async () => {
+  const asked: string[][] = [];
+  const discover = targetDiscovery({
+    tool: async (_cwd, args) => (asked.push(args), OLD_GOLEM),
+    version: async () => "golem 0.1.0-rc4",
+  });
+  const found = await discover("golem", "/proj/a");
+  assert.equal(found.targets, null);
+  assert.deepEqual(asked, [["build", "--list-targets", "--format", "json"]]);
+  const lines = golemInfoLines(found);
+  assert.equal(lines[0], "Golem: golem 0.1.0-rc4");
+  assert.match(lines[1], /一覧を得られませんでした。.*新しい版.*（終了コード 2: 未知のオプションです: --list-targets）$/);
+});
+
+test("ADR 0324 I1: the output previews have no way to read a help text", () => {
+  assert.deepEqual(LIST_TARGETS_ARGS, ["build", "--list-targets", "--format", "json"]);
+  for (const file of ["publication.ts", "publication-view.ts"]) {
+    const code = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.doesNotMatch(code, /--help|parseGolemTargets/, file);
+  }
+});
+
+test("ADR 0324 I3: a golem that does not start gives the reason, with or without a version", async () => {
+  const discover = targetDiscovery({
+    tool: () => Promise.reject("golem が見つかりません"),
+    version: () => Promise.reject("golem が見つかりません"),
+  });
+  const lines = golemInfoLines(await discover("golem", "/proj/a"));
+  assert.equal(lines[0], "Golem: 版を得られません");
+  assert.match(lines[1], /（golem が見つかりません）$/);
+});
+
+test("ADR 0324 I3: a list that was not obtained is asked for again, and an obtained one is kept for its binary", async () => {
+  const answers = [OLD_GOLEM, listOf("pdf"), listOf("epub")];
+  let asked = 0;
+  const discover = targetDiscovery({ tool: async () => answers[asked++], version: async () => "golem 0.1.0-rc4" });
+  assert.equal((await discover("golem", "/proj/a")).targets, null);
+  assert.deepEqual([...((await discover("golem", "/proj/a")).targets ?? [])], ["pdf"]);
+  const kept = await discover("golem", "/proj/b");
+  assert.deepEqual([...(kept.targets ?? [])], ["pdf"]);
+  assert.deepEqual(golemInfoLines(kept), ["Golem: golem 0.1.0-rc4"]);
+  assert.equal(asked, 2);
+  assert.deepEqual([...((await discover("/other/golem", "/proj/a")).targets ?? [])], ["epub"]);
 });

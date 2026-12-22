@@ -14,10 +14,11 @@ import {
   evaluateStandardStatus,
   formatCliTarget,
   formatSupport,
-  parseGolemTargets,
+  golemInfoLines,
   resolveEpubEdition,
   sanitizeOutputMarkdownHtml,
   shouldAcceptResponse,
+  targetDiscovery,
   type EpubEdition,
   type OutputArtifact,
   type OutputCheck,
@@ -56,7 +57,6 @@ export type PublicationSession = {
 };
 
 const sessions = new Map<string, PublicationSession>();
-let cachedGolemTargets: { path: string; targets: Set<string>; version: string } | null = null;
 const checksStore = new Map<string, OutputCheck[]>();
 const fixedOpenHandlers = new Set<(target: FixedBuildTarget) => void>();
 
@@ -112,20 +112,10 @@ export const markPublicationDirtyOnSave = (project: string) => {
   }
 };
 
-const discoverGolem = async (ctx: Ctx, project: string): Promise<{ targets: Set<string>; version: string }> => {
-  const bin = ctx.config.golemPath || "golem";
-  if (cachedGolemTargets && cachedGolemTargets.path === bin) {
-    return { targets: cachedGolemTargets.targets, version: cachedGolemTargets.version };
-  }
-  const [help, ver] = await Promise.all([
-    golem(ctx, project, ["build", "--help"]).catch(() => ({ code: 1, stdout: "", stderr: "" })),
-    golem(ctx, project, ["--version"]).catch(() => ({ code: 1, stdout: "", stderr: "" })),
-  ]);
-  const targets = parseGolemTargets(help.stdout || help.stderr);
-  const version = (ver.stdout || ver.stderr).trim() || "golem";
-  cachedGolemTargets = { path: bin, targets, version };
-  return { targets, version };
-};
+const discoverGolem = targetDiscovery({
+  tool: (cwd, args) => api.tool("golem", cwd, args),
+  version: async () => (await api.toolInfo("golem")).version,
+});
 
 const previewWorkDir = (project: string, format: PublicationFormat) => `${project}/build/.aleph-preview/${format.toLowerCase()}`;
 
@@ -210,7 +200,8 @@ export const drawPublicationOutput = async (
   s.cleanup?.();
   s.cleanup = null;
 
-  const { targets, version } = await discoverGolem(ctx, project);
+  const found = await discoverGolem(ctx.config.golemPath || "golem", project);
+  const { targets } = found;
   const megillahEditions = new Set<EpubEdition>(["Epub33"]);
   const support = formatSupport(s.format, targets, megillahEditions);
 
@@ -218,7 +209,7 @@ export const drawPublicationOutput = async (
     const sup = formatSupport(f.id, targets, megillahEditions);
     return {
       value: f.id,
-      label: sup.available ? f.label : `${f.label}（未対応）`,
+      label: sup.reason === null ? f.label : `${f.label}（未対応）`,
       selected: f.id === s.format,
     };
   });
@@ -285,7 +276,9 @@ export const drawPublicationOutput = async (
     if (act === "refresh") {
       s.source = "FollowProject";
       s.fixedPath = null;
-      void loadAndRender();
+      // without a list, ask Golem again: its setting may have been repaired (docs/adr/0324)
+      if (!targets) void drawPublicationOutput(head, body, ctx, project, hasUnsaved, onSaveAndRefresh, onExitOutputMode);
+      else void loadAndRender();
     }
   };
 
@@ -316,10 +309,10 @@ export const drawPublicationOutput = async (
           <div>手動確認: ${esc(ev.manualChecks.join("・"))}</div>`;
       })
       .join("");
-    return `<details class="pub-info"><summary>出力情報</summary>
+    return `<details class="pub-info"${targets ? "" : " open"}><summary>出力情報</summary>
       <div>状態: ${esc(sourceLabel)} / プロファイル: ${esc(s.profile)} / 場所: ${esc(locationLabel)}</div>
       <div>出力先: <code>${esc(targetFileLabel)}</code></div>
-      <div>Golem: ${esc(version)}</div>
+      ${golemInfoLines(found).map((line) => `<div>${esc(line)}</div>`).join("")}
       <div>SHA-256: <code>${esc(sha)}</code></div>
       ${stdRows}
     </details>`;
@@ -327,8 +320,8 @@ export const drawPublicationOutput = async (
 
   const renderUnsupported = () => {
     body.innerHTML = `<div class="pub-unsupported">
-      <p class="ng">${esc(support.reason ?? "対応していません")}</p>
-      <p>利用可能な形式へ切り替えて確認できます。</p>
+      <p class="ng">${esc(support.reason ?? "出力できる形式が分からないため、表示できません")}</p>
+      ${targets ? "<p>利用可能な形式へ切り替えて確認できます。</p>" : ""}
       ${renderInfoPanel()}
     </div>`;
   };
@@ -352,7 +345,7 @@ export const drawPublicationOutput = async (
 
     let targetPath = s.fixedPath;
     if (s.source === "FollowProject") {
-      const cliTarget = formatCliTarget(s.format, targets, s.pdfUaVariant);
+      const cliTarget = targets && formatCliTarget(s.format, targets, s.pdfUaVariant);
       if (!cliTarget) {
         renderUnsupported();
         return;
@@ -390,7 +383,7 @@ export const drawPublicationOutput = async (
     s.artifact = {
       sha256: digest?.sha256 ?? "",
       resources: digest?.resources ?? [],
-      producerVersion: version,
+      producerVersion: found.version ?? "",
       epubEdition: s.format === "Epub33" ? "Epub33" : s.format === "Epub30" ? "Epub30" : s.format === "Epub201" ? "Epub201" : null,
     };
     s.state = {

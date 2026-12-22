@@ -580,6 +580,11 @@ fn import_args(rest: &[String]) -> Result<(), String> {
     }
 }
 
+/// Exactly the command that lists Golem's targets, which writes no output (docs/adr/0324, golem root ADR 0774).
+pub(crate) fn lists_targets(args: &[String]) -> bool {
+    args == ["build", "--list-targets", "--format", "json"]
+}
+
 /// Whether `args` are an argument list Aleph passes to `program` run in `cwd`: the
 /// subcommand, its options and their values, and its positional arguments, whose
 /// paths `reach` must let be read or written (docs/adr/0042, docs/adr/0190, docs/adr/0203).
@@ -589,6 +594,9 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
             "{program} のサブコマンドがありません"
         )));
     };
+    if program == "golem" && lists_targets(args) {
+        return Ok(());
+    }
     if program == "golem" && sub == "explain" {
         return explain_args(rest);
     }
@@ -1255,6 +1263,31 @@ mod tests {
             Ok(())
         );
         assert!(tool_ok("golem", &["migrate", "./a.gm"], &cwd, &ro_reach).is_err());
+    }
+
+    #[test]
+    fn adr0324_i2_only_the_whole_target_list_command_passes() {
+        let (_, cwd, r) = tool_setup("adr0324-i2");
+        let list = ["build", "--list-targets", "--format", "json"];
+        assert_eq!(tool_ok("golem", &list, &cwd, &r), Ok(()));
+        let refused: [&[&str]; 5] = [
+            &["build", "--list-targets"],
+            &["build", "--format", "json", "--list-targets"],
+            &["build", "--list-targets", "--format", "human"],
+            &[
+                "build",
+                "--list-targets",
+                "--format",
+                "json",
+                "--target",
+                "pdf",
+            ],
+            &["check", "--list-targets", "--format", "json"],
+        ];
+        for a in refused {
+            assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
+        }
+        assert!(tool_ok("shem", &list, &cwd, &r).is_err());
     }
 
     #[test]

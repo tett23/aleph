@@ -1380,3 +1380,45 @@ fn only_a_font_of_an_unusable_shared_library_is_reported_as_missing() {
     let broken = super::missing_shared_font(Some(&gone), SHARED_FONT, |_| Err("broken".into()));
     assert!(broken.is_none());
 }
+
+/// A Golem that notes its arguments, then runs `answer`; and the arguments it was given.
+fn adr0324_list(f: &Fixture, answer: &str) -> (crate::process::Out, String) {
+    let noted = f.dir.path().join("args");
+    fs::write(
+        &f.golem,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" > '{}'\n{answer}\n",
+            noted.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&f.golem, fs::Permissions::from_mode(0o700)).unwrap();
+    let args = ["build", "--list-targets", "--format", "json"].map(str::to_owned);
+    let out = build(
+        &f.golem,
+        &f.root,
+        &args,
+        &mut |_| panic!("the list needs no license"),
+        &mut |_| panic!("the list has no missing font"),
+    )
+    .unwrap();
+    (out, fs::read_to_string(noted).unwrap())
+}
+
+#[test]
+fn adr0324_i2_the_target_list_comes_back_without_the_font_check() {
+    let list = r#"{"version":1,"targets":[{"name":"pdf","default":"always"}]}"#;
+    let (out, args) = adr0324_list(&Fixture::new(), &format!("printf '%s\\n' '{list}'"));
+    assert_eq!((out.code, out.stdout.trim()), (0, list));
+    assert_eq!(args, "build --list-targets --format json\n");
+}
+
+#[test]
+fn adr0324_i3_a_golem_without_the_list_answers_with_its_code_and_text() {
+    let (out, _) = adr0324_list(
+        &Fixture::new(),
+        "echo '未知のオプションです: --list-targets' >&2\nexit 2",
+    );
+    assert_eq!((out.code, out.stdout.as_str()), (2, ""));
+    assert!(out.stderr.contains("--list-targets"));
+}
