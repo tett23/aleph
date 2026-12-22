@@ -1,6 +1,6 @@
 # ADR 0337: 語で書けない画像のパスを、引用符で囲んで `@figure` に書く
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
