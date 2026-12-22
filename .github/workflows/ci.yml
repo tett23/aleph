@@ -324,6 +324,7 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
       - name: Build Canvas and frontend
+        id: frontend
         run: |
           cargo build --manifest-path canvas-engine/Cargo.toml --target wasm32-unknown-unknown --locked --release --target-dir canvas-engine/target
           Copy-Item canvas-engine/target/wasm32-unknown-unknown/release/canvas_editor_core.wasm app/editor/canvas-trial/engine.wasm -Force
@@ -355,16 +356,21 @@ jobs:
             exit 0
           }
           node --test $files
+      # a red step does not hide what the later ones find (docs/adr/0250)
       - name: Test the isolated Canvas engine
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         run: |
           cargo fmt --manifest-path canvas-engine/Cargo.toml --check
           cargo test --manifest-path canvas-engine/Cargo.toml --target x86_64-pc-windows-msvc --locked
       - name: rustfmt
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         working-directory: src-tauri
         run: cargo fmt --check
       - name: Tests of the Rust side
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         working-directory: src-tauri
         run: cargo test --target x86_64-pc-windows-msvc --locked
       - name: Release build of the Tauri app
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         working-directory: src-tauri
         run: cargo build --release --target x86_64-pc-windows-msvc --locked

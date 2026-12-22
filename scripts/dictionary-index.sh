@@ -50,7 +50,11 @@ usage() {
   exit 2
 }
 
-sum() { shasum -a 256 "$1" | cut -d' ' -f1; }
+# From standard input: sha256sum escapes a file name that has a backslash.
+sum() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1" | cut -d' ' -f1
+  else shasum -a 256 < "$1" | cut -d' ' -f1; fi
+}
 
 check() {
   got=$(sum "$1")
@@ -91,8 +95,10 @@ build_ja() {
       gsub(/\r/, ""); s = $1; l = $2; sub(/[ ]+$/, "", s); sub(/^[ ]+/, "", l); sub(/[ ]+$/, "", l)
       if (s ~ /^[0-9]+-[nvar]$/ && l != "") print s "\t" l
     }' "$1" | LC_ALL=C sort -u |
-  LC_ALL=C awk -F '\t' -v defs="$2" '
+  # through the environment: awk -v reads the backslashes of a Windows path as escapes
+  LC_ALL=C defs="$2" awk -F '\t' '
     BEGIN {
+      defs = ENVIRON["defs"]
       while ((getline line < defs) > 0) {
         gsub(/\r/, "", line); n = split(line, f, "\t")
         if (n < 4 || f[4] == "") continue

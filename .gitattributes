@@ -1,0 +1,2 @@
+# Windows checks out the same bytes as macOS and Linux; hashes and line-based tests depend on them
+* text=auto eol=lf

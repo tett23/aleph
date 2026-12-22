@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import test from "node:test";
 
 const scriptSource = join(import.meta.dirname, "count-test-skips.sh");
@@ -43,12 +43,12 @@ const runWithMocks = (options: MockRunOptions) => {
     );
     chmodSync(cargoBin, 0o755);
 
-    return spawnSync("/bin/sh", [join(scriptsDir, "count-test-skips.sh")], {
+    return spawnSync("sh", [join(scriptsDir, "count-test-skips.sh")], {
       cwd: dir,
       encoding: "utf8",
       env: {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+        PATH: [binDir, process.env.PATH ?? "/usr/bin:/bin"].join(delimiter),
       },
     });
   } finally {

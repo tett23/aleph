@@ -3,11 +3,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { screenTexts } from "./error-messages-check.ts";
 import { libraryImportFeedback } from "./library-view-model.ts";
 import { copyTreeAsset } from "./ui/tree-library-copy.ts";
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (p: string) => readFileSync(root + p, "utf8");
 const HEADING = "取り込めなかったファイルがあります。";
 

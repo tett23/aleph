@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { requestToSend } from "./tab.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -32,9 +33,9 @@ test("ADR 0176 I1: the tab has no button or IPC that starts the local model befo
 });
 
 test("ADR 0176 I1: only sending a request calls the IPC that can start the local model", () => {
-  const app = new URL("..", import.meta.url).pathname;
-  const callers = sources(app).filter((path) => !path.endsWith("/api.ts") && [...readFileSync(path, "utf8").matchAll(starting)].length > 0);
-  assert.deepEqual(callers.map((path) => path.slice(app.length)), ["assistant/mount.ts"]);
+  const app = fileURLToPath(new URL("..", import.meta.url));
+  const callers = sources(app).filter((path) => basename(path) !== "api.ts" && [...readFileSync(path, "utf8").matchAll(starting)].length > 0);
+  assert.deepEqual(callers.map((path) => relative(app, path)), [join("assistant", "mount.ts")]);
   const mount = read("./mount.ts");
   // the bodies of send, of the whole manuscript's request and of the requests for ranges
   // (docs/adr/0117), which only send calls

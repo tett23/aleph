@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { codeNames, cssSelectors, parseTable, quoted, stripComments, uiStrings, usesOf } from "./glossary-check.ts";
 
-const root = new URL("../", import.meta.url).pathname;
+const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (p: string) => readFileSync(root + p, "utf8");
 const ADR = "docs/adr/0082-ui-names-and-glossary.md";
 const ADR_0087 = "docs/adr/0087-preview-in-a-tab.md";

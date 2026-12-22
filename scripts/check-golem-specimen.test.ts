@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { runExecutable } from "./run-executable.ts";
 
 const script = fileURLToPath(new URL("./check-golem-specimen.sh", import.meta.url));
 const fixture = (t: { after: (cleanup: () => void) => void }, supportsIvs: boolean) => {
@@ -70,7 +71,7 @@ test("ADR 0267 I1: an unknown ivs prevents the bundled command from qualifying",
 
 test("ADR 0267 I1: recognized font directives do not qualify an unrestricted binary", (t) => {
   const f = fixture(t, true);
-  assert.equal(execFileSync(f.bin, ["--read", join(f.directory, "outside.txt")], { encoding: "utf8" }), "private sentinel\n");
+  assert.equal(runExecutable(f.bin, "--read", join(f.directory, "outside.txt")), "private sentinel\n");
   const result = f.run();
   assert.equal(result.status, 1, result.stderr);
   assert.equal(f.read("font-controls.exit").trim(), "0");
