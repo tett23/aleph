@@ -1,6 +1,6 @@
 //! The Windows side of the platform module (docs/adr/0336).
 use super::{relative, FileId, Stamp};
-use std::fs::{File, Metadata, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Result};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
@@ -13,7 +13,7 @@ use windows_sys::Win32::Security::Cryptography::{
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, DELETE, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
-    FILE_INFO_BY_HANDLE_CLASS, FILE_READ_ATTRIBUTES,
+    FILE_INFO_BY_HANDLE_CLASS, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
 
 /// Reads one information class of an open file.
@@ -222,6 +222,11 @@ pub fn share_dir(_dir: &File) -> Result<()> {
     Ok(())
 }
 
+/// Does nothing: a directory has no permission bits, and its read-only attribute protects nothing.
+pub fn set_dir_permissions(_dir: &File, _permissions: Permissions) -> Result<()> {
+    Ok(())
+}
+
 /// The path in UTF-8, with its separators as they are. A path with an unpaired surrogate fails.
 pub fn path_bytes(path: &Path) -> Result<Vec<u8>> {
     path.to_str()
@@ -241,12 +246,32 @@ pub fn path_from_bytes(bytes: &[u8]) -> Result<PathBuf> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-/// Holds the lock of a directory. No value exists until Windows has the lock.
+/// Holds the lock of a directory until it is dropped.
 #[derive(Debug)]
-pub enum DirLock {}
+pub struct DirLock(File);
 
-/// Refuses until the second stage of ADR 0336 keeps the lock files in `cache`.
-pub fn lock_dir(_dir: &File, _cache: &Path) -> Result<DirLock> {
-    // ADR 0189: not an error text
-    Err(super::unsupported("build フォルダの排他ロック"))
+/// Waits for the lock of a directory: that of a file in `cache` with the name of the directory's
+/// ID, because LockFileEx is only documented for files. Every holder has to give the same `cache`.
+/// The file stays, since a removal could leave two holders with a file each.
+pub fn lock_dir(dir: &File, cache: &Path) -> Result<DirLock> {
+    let FileId { volume, index } = file_id(dir)?;
+    let locks = cache.join("locks");
+    std::fs::create_dir_all(&locks)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        // not FILE_SHARE_DELETE: nobody removes the file of a lock that is held or waited for
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(locks.join(format!("{volume:016x}-{index:032x}")))?;
+    file.lock()?;
+    Ok(DirLock(file))
+}
+
+impl Drop for DirLock {
+    fn drop(&mut self) {
+        // Explicit, because Windows may take its time to unlock a file that is only closed.
+        let _ = self.0.unlock();
+    }
 }

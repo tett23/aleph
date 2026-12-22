@@ -83,7 +83,8 @@ impl Fixture {
             self.dir.path(),
             "golem",
             &format!(
-                r#"stage=
+                r#"printf '%s ' "$@" > {arguments}
+stage=
 while [ "$#" -gt 0 ]; do
     if [ "$1" = --staging-dir ]; then
         shift
@@ -108,6 +109,7 @@ printf '%s\n' '{done}'
 "#,
                 unchecked = write(""),
                 staged = write("$stage/"),
+                arguments = testkit::quoted(&self.dir.path().join("arguments")),
                 stamp = testkit::quoted(&self.dir.path().join("approved")),
             ),
         );
@@ -146,10 +148,21 @@ printf '%s\n' '{done}'
         build(
             &self.golem,
             &self.root,
+            &self.locks(),
             &args,
             &mut |_| Ok(self.enabled_pdf()),
             &mut |_| None,
         )
+    }
+
+    /// The cache where Windows keeps the lock of a build.
+    fn locks(&self) -> PathBuf {
+        self.dir.path().join("cache")
+    }
+
+    /// The previews in the cache.
+    fn previews(&self) -> BTreeMap<PathBuf, String> {
+        snapshot(&self.cache().join("publication-preview"))
     }
 
     fn cache(&self) -> PathBuf {
@@ -196,12 +209,17 @@ printf '%s\n' '{done}'
         if let Some(target) = target {
             args.extend(["--target".into(), target.into()]);
         }
-        build(&self.golem, &self.root, &args, &mut license, &mut |_| None)
+        build(
+            &self.golem,
+            &self.root,
+            &self.locks(),
+            &args,
+            &mut license,
+            &mut |_| None,
+        )
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0178_i1_i3_a1_pdf_html_and_epub_are_approved_for_the_exact_output_use() {
     for (target, purpose, format, use_, output, whole) in [
@@ -400,8 +418,6 @@ fn adr0178_i3_a3_a_different_font_at_the_same_path_is_not_approved() {
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0178_i4_a3_change_after_approval_leaves_the_previous_artifact() {
     for mutate in [
@@ -440,8 +456,6 @@ fn adr0178_i4_a3_change_after_approval_leaves_the_previous_artifact() {
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0178_i1_generic_output_does_not_query_ktav() {
     let f = Fixture::new();
@@ -496,16 +510,20 @@ fn adr0178_i2_i3_a3_the_required_document_must_be_the_document_planned_by_golem(
     assert!(!f.root.join(output).exists());
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0178_i3_i4_the_current_build_only_publishes_listed_regular_files() {
     let f = Fixture::new();
     let output = "build/pdf/book.pdf";
+    // moved and not made by the script: the ln of Git for Windows copies the target
+    let link = f.dir.path().join("link");
+    testkit::symlink("../../../outside.pdf", &link);
     f.set_golem(
         &f.plan(&[("pdf", "pdf-subset")], false),
         output,
-        r#"mkdir -p "$stage/build/pdf"; ln -s "../../../outside.pdf" "$stage/build/pdf/unlisted.pdf""#,
+        &format!(
+            r#"mkdir -p "$stage/build/pdf"; mv {} "$stage/build/pdf/unlisted.pdf""#,
+            testkit::quoted(&link)
+        ),
     );
     let err = f
         .build(Some("pdf"), |_| {
@@ -518,6 +536,7 @@ fn adr0178_i3_i4_the_current_build_only_publishes_listed_regular_files() {
             ))
         })
         .unwrap_err();
+    assert!(!link.is_symlink(), "the script did not move the link");
     assert!(err.contains("unlisted.pdf"), "{err}");
     assert!(!f.root.join(output).exists());
 }
@@ -532,6 +551,7 @@ fn adr0178_i1_a_text_target_cannot_bypass_a_mixed_build() {
     let error = build(
         &f.golem,
         &f.root,
+        &f.locks(),
         &args,
         &mut |_| Err("ktav が使えません".into()),
         &mut |_| None,
@@ -555,8 +575,6 @@ fn adr0178_i2_old_golem_explains_why_protected_builds_need_an_update() {
     assert!(!f.root.join("build").exists());
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
     let f = Fixture::new();
@@ -614,10 +632,18 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
             .unwrap()
             .clone())
     };
-    assert!(super::remember(&f.golem, &f.root, &args, vec![choice.clone()], lookup).is_err());
+    assert!(super::remember(
+        &f.golem,
+        &f.root,
+        &f.locks(),
+        &args,
+        vec![choice.clone()],
+        lookup
+    )
+    .is_err());
     assert!(!record.exists());
     choice.id = FONT_ID.into();
-    super::remember(&f.golem, &f.root, &args, vec![choice], lookup).unwrap();
+    super::remember(&f.golem, &f.root, &f.locks(), &args, vec![choice], lookup).unwrap();
     assert_eq!(
         super::review(&f.golem, &f.root, &args, false, ktav).unwrap()[0]
             .selected
@@ -627,8 +653,6 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
     assert!(!f.approved());
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0179_i1_a3_portable_permission_needs_no_locally_resolvable_edition() {
     let f = Fixture::new();
@@ -665,8 +689,6 @@ fn adr0179_i1_a3_portable_permission_needs_no_locally_resolvable_edition() {
     assert!(f.root.join(output).is_file());
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0179_i2_i3_a4_revocation_or_document_mismatch_preserves_previous_output() {
     for revoke in [false, true] {
@@ -897,8 +919,6 @@ fn adr0275_i1_a_candidate_without_a_source_is_listed() {
     assert_eq!(ids, ["local:null", "local:missing"]);
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0275_i2_a_candidate_without_a_source_can_be_remembered() {
     let f = Fixture::new();
@@ -925,7 +945,7 @@ fn adr0275_i2_a_candidate_without_a_source_can_be_remembered() {
             .unwrap()
             .clone())
     };
-    super::remember(&f.golem, &f.root, &args, vec![choice], lookup).unwrap();
+    super::remember(&f.golem, &f.root, &f.locks(), &args, vec![choice], lookup).unwrap();
     assert_eq!(
         super::review(&f.golem, &f.root, &args, false, adr0275_ktav(&f, json!([]))).unwrap()[0]
             .selected
@@ -1014,8 +1034,6 @@ fn adr0245_i2_galley_options_go_to_golem() {
     assert!(super::build_args(&missing_file).is_err());
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0296_i4_spdx_licenses_and_document_free_cc0_pass() {
     let f = Fixture::new();
@@ -1088,8 +1106,6 @@ fn missing_plan_summarizes_json_diagnostics_instead_of_dumping_raw_json() {
     assert!(!message.contains("overfull 1"), "{message}");
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
     let f = Fixture::new();
@@ -1110,7 +1126,15 @@ fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
             vec![],
         ))
     };
-    build(&f.golem, &f.root, &args, &mut license, &mut |_| None).unwrap();
+    build(
+        &f.golem,
+        &f.root,
+        &f.locks(),
+        &args,
+        &mut license,
+        &mut |_| None,
+    )
+    .unwrap();
     assert!(f.approved());
     assert!(f.root.join(galley_out).exists());
 
@@ -1182,8 +1206,6 @@ fn adr0320_unselected(err: &str) {
     );
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0320_i1_a_project_document_verdict_builds_without_a_selection() {
     let (f, digest) = adr0320_fixture("");
@@ -1269,8 +1291,6 @@ fn adr0320_i2_evidence_changed_before_approval_blocks_the_build() {
     );
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0320_i2_evidence_changed_before_publication_keeps_the_previous_output() {
     let (f, digest) = adr0320_fixture(&format!("printf 'tampered' > {EVIDENCE}"));
@@ -1288,8 +1308,6 @@ fn adr0320_i2_evidence_changed_before_publication_keeps_the_previous_output() {
     );
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0320_i3_a_manual_permission_is_checked_as_a_manual_permission() {
     let (f, digest) = adr0320_fixture("");
@@ -1373,8 +1391,6 @@ printf '%s\n' '{report}'
     );
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0329_i1_an_unusable_shared_library_builds_like_an_unset_one() {
     let outcomes = [0, 1, 2].map(|case| {
@@ -1429,6 +1445,7 @@ fn adr0329_i2_an_approved_shared_font_points_to_the_library_and_not_to_workspace
         build(
             &f.golem,
             &f.root,
+            &f.locks(),
             &args,
             &mut |args| adr0329_ktav(&f, config, args),
             &mut |id| {
@@ -1493,6 +1510,7 @@ fn adr0324_list(f: &Fixture, answer: &str) -> (crate::process::Out, String) {
     let out = build(
         &f.golem,
         &f.root,
+        &f.locks(),
         &args,
         &mut |_| panic!("the list needs no license"),
         &mut |_| panic!("the list has no missing font"),
@@ -1546,8 +1564,6 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, String> {
     walk(dir, dir).into_iter().collect()
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0332_i1_only_the_output_folders_of_the_planned_targets_are_replaced() {
     const PDF: (&str, &str) = ("pdf", "pdf-subset");
@@ -1621,8 +1637,6 @@ fn adr0332_i1_only_the_output_folders_of_the_planned_targets_are_replaced() {
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0332_i1_a_galley_replaces_only_its_own_folder() {
     let f = Fixture::new();
@@ -1645,6 +1659,7 @@ fn adr0332_i1_a_galley_replaces_only_its_own_folder() {
     build(
         &f.golem,
         &f.root,
+        &f.locks(),
         &args,
         &mut |_| Ok(f.enabled_pdf()),
         &mut |_| None,
@@ -1653,8 +1668,6 @@ fn adr0332_i1_a_galley_replaces_only_its_own_folder() {
     assert_eq!(snapshot(&f.root.join("build")), expected);
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0332_i2_a_file_outside_the_planned_output_folders_is_refused() {
     let reported = |path| {
@@ -1678,7 +1691,13 @@ fn adr0332_i2_a_file_outside_the_planned_output_folders_is_refused() {
         "build/pdf/book.pdf",
         "build/book.pdf",
     ] {
-        for (outputs, mutate) in [reported(path), unreported(path)] {
+        // a folder of Windows has no name with a colon, so Golem can only report one there
+        let cases = if cfg!(windows) && path.contains(':') {
+            vec![reported(path)]
+        } else {
+            vec![reported(path), unreported(path)]
+        };
+        for (outputs, mutate) in cases {
             let f = Fixture::new();
             f.set_golem_files(
                 &f.plan(&[("pdf:bunko", "pdf-subset")], false),
@@ -1766,8 +1785,6 @@ fn adr0332_i4_a_named_pdf_with_a_disabled_font_is_not_approved() {
     assert_eq!(snapshot(&f.root.join("build")), old);
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
     for link in [false, true] {
@@ -1788,8 +1805,9 @@ fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
         }
         let old = snapshot(&f.root.join("build"));
         let error = f.build_enabled(&["pdf:bunko"]).unwrap_err();
+        let named = Path::new("build").join("pdf-outputs");
         assert!(
-            error.contains("build/pdf-outputs") && error.contains("フォルダでない"),
+            error.contains(named.to_str().unwrap()) && error.contains("フォルダでない"),
             "{error}"
         );
         assert_eq!(snapshot(&f.root.join("build")), old);
@@ -1797,8 +1815,6 @@ fn adr0332_i5_a_pdf_outputs_that_is_not_a_folder_is_refused() {
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0330_i1_i5_a_preview_leaves_the_build_folder_and_returns_the_reported_files() {
     for built in [false, true] {
@@ -1831,8 +1847,6 @@ fn adr0330_i1_i5_a_preview_leaves_the_build_folder_and_returns_the_reported_file
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0330_i2_a_preview_takes_only_its_four_targets_and_two_profiles() {
     let target = |word: &str| serde_json::from_value::<PreviewTarget>(json!(word));
@@ -1851,17 +1865,6 @@ fn adr0330_i2_a_preview_takes_only_its_four_targets_and_two_profiles() {
                 &format!("build/{word}/book"),
                 "",
             );
-            let script = fs::read_to_string(&f.golem).unwrap();
-            let log = f.dir.path().join("arguments");
-            fs::write(
-                &f.golem,
-                script.replacen(
-                    "#!/bin/sh\n",
-                    &format!("#!/bin/sh\nprintf '%s ' \"$@\" > '{}'\n", log.display()),
-                    1,
-                ),
-            )
-            .unwrap();
             preview(
                 &f.golem,
                 &f.root,
@@ -1871,7 +1874,7 @@ fn adr0330_i2_a_preview_takes_only_its_four_targets_and_two_profiles() {
                 &mut |_| None,
             )
             .unwrap();
-            let arguments = fs::read_to_string(&log).unwrap();
+            let arguments = fs::read_to_string(f.dir.path().join("arguments")).unwrap();
             assert!(
                 arguments.starts_with(&format!(
                     "build --format json --no-notices --profile {level} --target {word} --font-approval --staging-dir "
@@ -1882,8 +1885,6 @@ fn adr0330_i2_a_preview_takes_only_its_four_targets_and_two_profiles() {
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0330_i5_a_plan_without_fonts_makes_a_preview_without_ktav() {
     let f = Fixture::new();
@@ -1902,8 +1903,6 @@ fn adr0330_i5_a_plan_without_fonts_makes_a_preview_without_ktav() {
     );
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0330_i1_i3_i5_a_refused_or_failed_preview_keeps_the_previous_one() {
     let disabled = |f: &Fixture| {
@@ -1940,7 +1939,7 @@ fn adr0330_i1_i3_i5_a_refused_or_failed_preview_keeps_the_previous_one() {
         let built = snapshot(&f.root.join("build"));
         f.set_golem(&plan, "build/pdf/first.pdf", "");
         f.preview(PreviewTarget::Pdf, |_| answer(true)).unwrap();
-        let kept = snapshot(&f.cache());
+        let kept = f.previews();
         assert_eq!(kept.len(), 1);
 
         f.set_golem(&plan, "build/pdf/book.pdf", mutate);
@@ -1956,13 +1955,11 @@ fn adr0330_i1_i3_i5_a_refused_or_failed_preview_keeps_the_previous_one() {
             let ordinary = f.build(Some("pdf"), |_| answer(enabled)).unwrap_err();
             assert_eq!(ordinary, error);
         }
-        assert_eq!(snapshot(&f.cache()), kept, "{mutate}");
+        assert_eq!(f.previews(), kept, "{mutate}");
         assert_eq!(snapshot(&f.root.join("build")), built, "{mutate}");
     }
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0330_i5_projects_and_targets_have_places_of_their_own() {
     let (a, b) = (Fixture::new(), Fixture::new());
@@ -2011,8 +2008,6 @@ fn adr0330_i5_projects_and_targets_have_places_of_their_own() {
     );
 }
 
-// windows-pending: ADR 0336 the lock of a build refuses
-#[cfg(unix)]
 #[test]
 fn adr0330_i7_a_build_of_every_target_accepts_markdown_in_the_plan() {
     let f = Fixture::new();
@@ -2030,4 +2025,43 @@ fn adr0330_i7_a_build_of_every_target_accepts_markdown_in_the_plan() {
             PathBuf::from("pdf/book.pdf")
         ]
     );
+}
+
+// macOS replaces the folder in one step, so it never sets one aside
+#[cfg(windows)]
+#[test]
+fn adr0336_i7_a_build_starts_from_the_outputs_that_a_stopped_one_set_aside() {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    f.write(".aleph-previous-build/html/index.html", "kept");
+    f.build_enabled(&["pdf"]).unwrap();
+    assert_eq!(
+        snapshot(&f.root.join("build")),
+        BTreeMap::from([
+            ("html/index.html".into(), crate::sha256::hex(b"kept")),
+            ("pdf/book.pdf".into(), crate::sha256::hex(b"new output")),
+        ])
+    );
+    assert!(!f.root.join(".aleph-previous-build").exists());
+}
+
+// ADR 0334
+#[test]
+fn a_preview_names_its_folder_as_the_screen_does() {
+    let f = Fixture::new();
+    f.set_golem_files(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        &["build/pdf/parts/a.pdf"],
+        "",
+    );
+    let out = f
+        .preview(PreviewTarget::Pdf, |_| Ok(f.enabled_pdf()))
+        .unwrap();
+    let answer = serde_json::to_value(&out).unwrap();
+    assert_eq!(answer["dir"], crate::web_path::shown(&out.dir).unwrap());
+    assert_eq!(answer["files"], json!(["parts/a.pdf"]));
 }

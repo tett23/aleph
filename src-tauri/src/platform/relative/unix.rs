@@ -215,9 +215,16 @@ pub fn rename_new(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
     rename_flagged(dir, source, target, RENAME_NOREPLACE)
 }
 
-/// Exchanges two entries atomically within the held directory.
-pub fn exchange(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
+/// Puts the folder `source` in the place of the folder `target` in one step, which leaves the old
+/// one at `source`. Windows needs two steps, and removes the old one.
+pub fn replace_dir(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
     rename_flagged(dir, source, target, RENAME_EXCHANGE)
+}
+
+/// Puts back the folder that a stopped [`replace_dir`] took away. Call it with the lock of `dir`
+/// before `target` is read. Only Windows has a step between which it can stop.
+pub fn restore_dir(_dir: &File, _target: &OsStr) -> Result<()> {
+    Ok(())
 }
 
 pub fn rename_replace(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {

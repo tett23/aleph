@@ -108,7 +108,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md) | 名前付き PDF を、フォントの検査を通してから `build/pdf-outputs/<name>/` だけに置き、ほかの名前の PDF を残す（実装済み、手動受けいれ条件 A3 待ち。実物の Golem で動かすテスト（A1、A2）は、名前付き PDF を計画に載せる [tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md) を含む Golem を同梱するときに足す） |
 | [ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md) | Rust が画面へ渡す Windows のパスを `/` の形にそろえ、画面の側はドライブと共有のルートを扱う（実装済み、受けいれ条件 A1 は `src-tauri` の Windows への移植待ち） |
 | [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み、手動受けいれ条件 A1 待ち） |
-| [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) | OS の違いを `src-tauri/src/platform/` に閉じ、Windows で保てない機能は誤りの文で拒む（第一段は実装済み。第二段は、`platform::relative` と、Windows で動く偽の道具とシンボリックリンクのテストが実装済みで、排他ロックと `build` の入れ替えが未実装） |
+| [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) | OS の違いを `src-tauri/src/platform/` に閉じ、Windows で保てない機能は誤りの文で拒む（第一段は実装済み。第二段の四つの単位も実装済み。受けいれ条件 A1 は確かめ待ちで、A3 は満たしていない） |
 | [ADR 0337](adr/0337-quote-figure-paths-golem-cannot-read-as-words.md) | `@figure` に差し込む画像のパスを、golem の語で書けないときは引用符で囲む（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
@@ -130,8 +130,8 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
 - アイコンは、使うものだけを `app/icons/` に SVG で置く（lucide、ISC ライセンス）。
 - テストは、TypeScript は `node --test`（Node が型を取り除いて実行する）、Rust は `cargo test` で書く。CI の `app` のジョブが macOS で、型検査、`node --test`、Vite のビルド、rustfmt、clippy、`cargo test` を実行する。CI の `app-windows` のジョブが `windows-latest` で、PowerShell から WSL を使わずに型検査、Canvas の Wasm と Vite のビルド、`node --test`、`x86_64-pc-windows-msvc` 向けの `cargo test` と release ビルドを実行し、文書だけの変更では省く（[ADR 0250](adr/0250-native-windows-ci.md)）。
 - OS ごとに違うコードは、`src-tauri/src/platform/` に置く（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)）。
-  - `platform` は、unix と Windows で同じ署名の関数を持つ。ディレクトリを基準にしたファイルの操作（`platform::relative`）、ファイルの同一性（開いたファイルのものと、リンクを辿らないパスのもの）と時刻、リンクを辿らずに開く操作、既存の項目を置き換えない改名と二つの項目の入れ替え、ファイルの変更の見張り（`platform::watch`）、実行できるかの判定、パーミッションのビットの読み取り、所有者だけのファイルとフォルダの作成、フォルダの公開（`0755`）、パスとバイト列の変換、ディレクトリの排他ロック、プロセスグループ、アシスタントが使う UNIX ソケット、ディスクの空きとメモリの容量、プラグインの識別子を作る乱数である。macOS だけの関数（WebKit のプロセスの確かめと停止）は `platform/macos.rs` に、テストのための偽の道具は `platform/testkit.rs` に置く。
-  - Windows の側は、排他ロック、二つの項目の入れ替え（`platform::relative` のものを含む）、プロセスグループ、見張りを、`ErrorKind::Unsupported` の「Windows の Aleph では、まだ〈機能〉を使えません。macOS の Aleph で行ってください」で拒む。アシスタントも同じ文で拒む。外部のコネクタは、承認を確かめた後、キーと原稿をファイルに書く前に拒み、ローカルのコネクタにも頼み直さない。ローカルの推論とモデルのダウンロードは、フォルダを作る前に拒む。ディスクの空きとメモリの容量は、取得できないものとして扱う。所有者だけのファイルとフォルダは、親の ACL を継いで作り、フォルダの公開は何もしない。実行できるかは、通常のファイルで拡張子が `exe` であることで決める。パーミッションのビットは無いので、いつも `0777` を返す。排他ロックを拒むので、Windows では、フォントを確かめるビルドと出力形式のプレビュー、「出力フォントを確認…」での版の記録が、この文を添えた誤りで止まる。入れ替えを拒むので、ツリーの項目の移動と改名、参照の更新、gm への変換の書き出しも、始める前に拒む。プロセスグループを拒むので、時間の上限を付けて ktav を動かすフォントの検索も拒む。見張りは始めず、`watch_roots` が `false` を返す。
+  - `platform` は、unix と Windows で同じ署名の関数を持つ。ディレクトリを基準にしたファイルの操作（`platform::relative`）、ファイルの同一性（開いたファイルのものと、リンクを辿らないパスのもの）と時刻、リンクを辿らずに開く操作、既存の項目を置き換えない改名と二つの項目の入れ替え、フォルダの差し替え、ファイルの変更の見張り（`platform::watch`）、実行できるかの判定、パーミッションのビットの読み取り、所有者だけのファイルとフォルダの作成、フォルダの公開（`0755`）、フォルダへのパーミッションの設定、パスとバイト列の変換、ディレクトリの排他ロック、プロセスグループ、アシスタントが使う UNIX ソケット、ディスクの空きとメモリの容量、プラグインの識別子を作る乱数である。macOS だけの関数（WebKit のプロセスの確かめと停止）は `platform/macos.rs` に、テストのための偽の道具は `platform/testkit.rs` に置く。
+  - Windows の側は、二つの項目の入れ替え、プロセスグループ、見張りを、`ErrorKind::Unsupported` の「Windows の Aleph では、まだ〈機能〉を使えません。macOS の Aleph で行ってください」で拒む。アシスタントも同じ文で拒む。外部のコネクタは、承認を確かめた後、キーと原稿をファイルに書く前に拒み、ローカルのコネクタにも頼み直さない。ローカルの推論とモデルのダウンロードは、フォルダを作る前に拒む。ディスクの空きとメモリの容量は、取得できないものとして扱う。所有者だけのファイルとフォルダは、親の ACL を継いで作り、フォルダの公開とパーミッションの設定は何もしない。実行できるかは、通常のファイルで拡張子が `exe` であることで決める。パーミッションのビットは無いので、いつも `0777` を返す。入れ替えを拒むので、Windows では、ツリーの項目の移動と改名、参照の更新、gm への変換の書き出しも、始める前に拒む。プロセスグループを拒むので、時間の上限を付けて ktav を動かすフォントの検索も拒む。見張りは始めず、`watch_roots` が `false` を返す。
   - Windows の `platform::relative` は、開いたフォルダのハンドルを基準に、`NtCreateFile` で名前を一つずつ開く。
     - 名前が再解析ポイント（シンボリックリンクとジャンクションを含む）なら、辿らずに誤りにする。種類を調べる操作はリンクと答え、リンクの改名と削除はリンクそのものに行う。
     - フォルダを開いた後にそのパスが別のフォルダを指すようになっても、操作は開いたフォルダの中で起きる。
@@ -139,6 +139,12 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
     - ファイルの改名での置き換えと削除は、ほかのプロセスが削除の共有を許して開いているファイルにも行える。読み取り専用のファイルは、消せるが、改名で置き換えられない。
     - ファイルとフォルダは、渡したパーミッションのビットを使わず、親の ACL を継いで作る。
     - 書いたファイルが後で変わったかを比べる時刻は、書いたハンドルを閉じてから読む。Windows は、書いたハンドルを閉じるまで最後に書いた時刻を確定しないためである。
+  - フォルダの排他ロックは、`build/` に成果物を置くとき、出力形式のプレビューの結果を置くとき、選んだフォントの版を記録するときに取る。macOS では、フォルダそのものをロックする。Windows では、アプリのキャッシュの `locks/` に、フォルダのボリュームの通し番号とファイルの識別子を名前にしたファイルを置いてロックする。このファイルは、ロックを離しても消さない。
+  - `build/` は、macOS では新しいものと一度に入れ替える。Windows では、排他ロックの下で次の順に差し替える。出力形式のプレビューの置き場も同じである。
+    1. 前の `build/` を、同じフォルダの `.aleph-previous-build` に改名する。
+    2. 新しいフォルダを `build/` に改名する。失敗したら、前のものを `build/` に戻して誤りにする。
+    3. `.aleph-previous-build` を `.aleph-discarded-build` に改名してから消す。消せなくても、差し替えは成功とする。残ったものは、次の差し替えの前に消す。
+  - Windows では、1 と 2 の間に、ほかのプログラムから `build/` が見えない瞬間がある。Aleph がそこで異常終了すると、`build/` が無いまま `.aleph-previous-build` が残る。次に排他ロックを取ったときに `build/` が無く `.aleph-previous-build` があれば、`build/` に戻す。`.aleph-discarded-build` は中身が欠けていることがあるので、戻さない。
   - `platform` の外に `std::os::unix`、`std::os::fd`、`std::os::windows`、`libc::`、`windows_sys::`、`extern "C"`、`extern "system"` を書くと、CI の `app` のジョブで `scripts/check-platform-boundary.sh` が失敗する。まだ移していないファイルは `scripts/check-platform-boundary.allow` に挙げる。この一覧に、要らなくなったファイルを残すか、基準のコミットの一覧に無いファイルを足しても、検査は失敗する。
   - `src-tauri/build.rs` は、Windows の MSVC 向けのビルドで、Common Controls 6 を求めるマニフェスト（`src-tauri/windows-manifest.xml`）を、`aleph.exe` とテストの実行ファイルに埋め込む。
   - `scripts/check-windows-platform.sh` は、`platform` だけを Windows 向けに `cargo check` と `cargo clippy` で確かめる。`scripts/count-windows-pending.sh` は、`// windows-pending:` の印を付けたテストと `platform::unsupported(` の呼び出しの数を出す。`platform::testkit` は、偽の道具とシンボリックリンクを作る操作、シンボリックリンクを消す操作、最後に変わった時刻を付ける操作を、unix と Windows のテストに渡す。FIFO を作る操作とパーミッションのビットを付ける操作は、unix で動くテストだけに渡す。
@@ -2306,7 +2312,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `<エラー>\n元に戻せなかった項目:\n<パスの一覧>` | 初期化を戻すときに、戻せない項目があったとき |
 | `パスに NUL があります` | 生成物のパスに NUL の文字があるとき |
 | `リンク先のパスが長すぎます` | 生成物のリンクの先のパスが長すぎるとき |
-| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「build フォルダの排他ロック」「アシスタント」「ほかの変更を上書きしない置き換え」「時間の上限を付けた道具の実行」のどれか。「ファイルの変更の見張り」もあるが、画面には出さない |
+| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「アシスタント」「ほかの変更を上書きしない置き換え」「時間の上限を付けた道具の実行」のどれか。「ファイルの変更の見張り」もあるが、画面には出さない |
 | `リンクなどの再解析ポイントは開けません` | Windows で、リンクを辿らずに開くパスか、開いたフォルダの中の名前が再解析ポイントのとき |
 | `<名前> は Windows で使えない名前です` | Windows で、開いたフォルダの中の名前が一つの名前でないか、作る名前と改名の先を Windows が別の名前か装置として読むとき |
 | `リンクではありません` | Windows で、リンクの先を読もうとした項目がリンクでないとき |
@@ -2821,6 +2827,7 @@ Golem を起動できないときは、種類「道具の実行ファイル」�
 | `<パス> の版を ktav で確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください（<下層の文>）` | 選んだ版の ktav の情報の形が合わないとき |
 | `出力フォントの選択を JSON にできません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | 選択の記録を書く前に、文字列にできないとき |
 | `プロジェクトのフォルダをロックできませんでした。もう一度操作してください（<下層の文>）` | 成果物か選択の記録を書く前に、プロジェクトのフォルダをロックできないとき |
+| `前の成果物の build フォルダを元に戻せませんでした。成果物を開いているほかのアプリを閉じてから、もう一度操作してください（<下層の文>）` | Windows で、途中で止まった差し替えが退けた前の成果物を、`build/` に戻せないとき（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)） |
 | `成果物 <パス> を build フォルダに置けませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください（<下層の文>）` | 成果物を写せないか、build フォルダと入れ替えられないとき |
 | `Golem の成果物を一時フォルダから読めませんでした。もう一度ビルドしてください（<下層の文>）` | Golem が成果物を書いた一時フォルダを読めないとき |
 | `Golem の成果物 <パス> が、確かめた出力の形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | Golem の成果物が、build フォルダの外か、確かめた形式の外にあるとき |

@@ -1,7 +1,7 @@
 //! The Unix side of the platform module.
 use super::{FileId, Stamp};
 use std::ffi::{CString, OsString};
-use std::fs::{DirBuilder, File, Metadata, OpenOptions};
+use std::fs::{DirBuilder, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Read, Result, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -193,6 +193,11 @@ pub fn share_dir(dir: &File) -> Result<()> {
     dir.set_permissions(std::fs::Permissions::from_mode(0o755))
 }
 
+/// Gives a directory the permissions of another. Windows leaves it the ACL of its parent.
+pub fn set_dir_permissions(dir: &File, permissions: Permissions) -> Result<()> {
+    dir.set_permissions(permissions)
+}
+
 /// The bytes of a path as the system keeps them. Fails only on Windows.
 pub fn path_bytes(path: &Path) -> Result<Vec<u8>> {
     Ok(path.as_os_str().as_bytes().to_vec())
@@ -207,7 +212,7 @@ pub fn path_from_bytes(bytes: &[u8]) -> Result<PathBuf> {
 #[derive(Debug)]
 pub struct DirLock(File);
 
-/// Waits for the lock of a directory. `cache` is where Windows is to keep its lock files.
+/// Waits for the lock of a directory. `cache` is where Windows keeps its lock files.
 pub fn lock_dir(dir: &File, _cache: &Path) -> Result<DirLock> {
     let dir = dir.try_clone()?;
     loop {

@@ -3,6 +3,7 @@
 //! one on the way (OBJ_DONT_REPARSE), so a link put there meanwhile is not followed.
 use super::super::windows::not_reparse_point;
 use super::super::{open_nofollow, EntryKind};
+use super::replace;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Result};
@@ -366,12 +367,17 @@ pub fn rename_new(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
     move_new(&item, dir, target)
 }
 
-/// Refuses: ADR 0336 found no call of Windows that exchanges two items.
-pub fn exchange(_dir: &File, _source: &OsStr, _target: &OsStr) -> Result<()> {
-    Err(super::super::unsupported(
-        // ADR 0189: not an error text
-        "ほかの変更を上書きしない置き換え",
-    ))
+/// Puts the folder `source` in the place of the folder `target` and removes the old one. The caller
+/// holds the lock of `dir`: for a moment nothing has the name `target`. Fails while a program has a
+/// file below either folder open.
+pub fn replace_dir(dir: &File, source: &OsStr, target: &OsStr) -> Result<()> {
+    replace::replace(dir, source, target, &mut || Ok(()))
+}
+
+/// Puts back the folder that a stopped [`replace_dir`] took away. Call it with the lock of `dir`
+/// before `target` is read.
+pub fn restore_dir(dir: &File, target: &OsStr) -> Result<()> {
+    replace::restore(dir, target)
 }
 
 /// Replaces a file even while others have it open and share its removal: they keep the old one.

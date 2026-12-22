@@ -428,25 +428,13 @@ fn a_refusal_names_the_feature() {
 
 #[cfg(windows)]
 #[test]
-fn adr0336_i2_the_exchange_in_a_held_folder_and_the_lock_refuse() {
+fn adr0336_i2_the_exchange_of_two_items_refuses() {
     let scratch = Scratch::new();
-    scratch.file("a", "a");
-    scratch.file("b", "b");
-    let dir = relative::directory(&scratch.0).unwrap();
-    let results = [
-        (
-            "exchange",
-            relative::exchange(&dir, OsStr::new("a"), OsStr::new("b")),
-        ),
-        ("lock_dir", lock_dir(&dir, &scratch.0).map(drop)),
-    ];
-    for (name, result) in results {
-        assert_eq!(
-            result.unwrap_err().kind(),
-            io::ErrorKind::Unsupported,
-            "{name}"
-        );
-    }
+    let (a, b) = (scratch.file("a", "a"), scratch.file("b", "b"));
+    assert_eq!(
+        exchange(&a, &b).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
     assert_eq!(fs::read(scratch.0.join("a")).unwrap(), b"a");
     assert_eq!(fs::read(scratch.0.join("b")).unwrap(), b"b");
 }
@@ -822,19 +810,26 @@ fn a_name_that_windows_would_change_is_read_and_removed_but_not_made() {
     assert_eq!(listed(&dir), ["plain"]);
 }
 
-// windows-pending: ADR 0336 the lock refuses until its second stage
-#[cfg(unix)]
 #[test]
 fn adr0336_i6_a_directory_gives_its_lock_to_one_holder_at_a_time() {
     use std::sync::mpsc;
     use std::time::Duration;
     let scratch = Scratch::new();
-    let lock = |path: &Path| lock_dir(&File::open(path).unwrap(), path).unwrap();
-    let first = lock(&scratch.0);
+    let [project, moved, other] = ["project", "moved", "other"].map(|name| scratch.0.join(name));
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&other).unwrap();
+    // a folder that nothing has made yet
+    let cache = scratch.0.join("cache").join("aleph");
+    let lock = |path: &Path| lock_dir(&relative::directory(path).unwrap(), &cache).unwrap();
+    let first = lock(&project);
+    // the lock belongs to the directory and not to its path
+    fs::rename(&project, &moved).unwrap();
+    drop(lock(&other));
     let (sender, receiver) = mpsc::channel();
     std::thread::scope(|scope| {
+        let (lock, moved) = (&lock, &moved);
         scope.spawn(move || {
-            let second = lock(&scratch.0);
+            let second = lock(moved);
             sender.send(()).unwrap();
             drop(second);
         });
@@ -845,6 +840,102 @@ fn adr0336_i6_a_directory_gives_its_lock_to_one_holder_at_a_time() {
         drop(first);
         receiver.recv_timeout(Duration::from_secs(60)).unwrap();
     });
+}
+
+/// The files below `dir`, by their path from there, with their text.
+fn texts(dir: &Path) -> Vec<(PathBuf, String)> {
+    fn walk(root: &Path, dir: &Path, found: &mut Vec<(PathBuf, String)>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, found);
+            } else {
+                let name = path.strip_prefix(root).unwrap().to_owned();
+                found.push((name, fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(dir, dir, &mut found);
+    found.sort();
+    found
+}
+
+/// Writes two files that name `text` below `folder`: one folder of them alone is not the whole.
+fn write_output(folder: &Path, text: &str) -> Vec<(PathBuf, String)> {
+    for part in ["html", "pdf"] {
+        fs::create_dir_all(folder.join(part)).unwrap();
+        fs::write(folder.join(part).join(format!("{text}.txt")), text).unwrap();
+    }
+    texts(folder)
+}
+
+#[test]
+fn adr0336_i7_a_replacement_stopped_at_any_step_leaves_a_whole_folder_after_the_next_lock() {
+    let (build, new) = (OsStr::new("build"), OsStr::new("new"));
+    // after the first renaming, after the second, and not at all
+    for stop in 0..3 {
+        let scratch = Scratch::new();
+        let project = scratch.0.join("project");
+        let cache = scratch.0.join("cache");
+        let old_output = write_output(&project.join(build), "old");
+        let new_output = write_output(&project.join(new), "new");
+        let dir = relative::directory(&project).unwrap();
+        let lock = lock_dir(&dir, &cache).unwrap();
+        let mut steps = 0;
+        let result = relative::replace::replace(&dir, new, build, &mut || {
+            steps += 1;
+            if steps > stop {
+                Err(io::Error::other("stopped"))
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(result.is_err(), stop < 2, "{stop}");
+        drop(lock);
+
+        let _lock = lock_dir(&dir, &cache).unwrap();
+        relative::replace::restore(&dir, build).unwrap();
+        let expected = if stop == 0 { &old_output } else { &new_output };
+        assert_eq!(&texts(&project.join(build)), expected, "{stop}");
+
+        // what the stopped one left is not in the way of the next one, which clears it
+        let _ = fs::remove_dir_all(project.join(new));
+        let next_output = write_output(&project.join(new), "next");
+        relative::replace::replace(&dir, new, build, &mut || Ok(())).unwrap();
+        assert_eq!(texts(&project.join(build)), next_output, "{stop}");
+        assert_eq!(listed(&dir), ["build"], "{stop}");
+    }
+}
+
+#[test]
+fn adr0336_i7_a_failed_replacement_puts_the_old_folder_back_at_once() {
+    let scratch = Scratch::new();
+    let build = OsStr::new("build");
+    let old_output = write_output(&scratch.0.join(build), "old");
+    let dir = relative::directory(&scratch.0).unwrap();
+    let error = relative::replace::replace(&dir, OsStr::new("missing"), build, &mut || Ok(()));
+    assert_eq!(error.unwrap_err().kind(), io::ErrorKind::NotFound);
+    assert_eq!(texts(&scratch.0.join(build)), old_output);
+    assert_eq!(listed(&dir), ["build"]);
+}
+
+#[test]
+fn adr0336_i7_a_folder_that_was_being_removed_is_not_put_back() {
+    let (build, new) = (OsStr::new("build"), OsStr::new("new"));
+    let scratch = Scratch::new();
+    let dir = relative::directory(&scratch.0).unwrap();
+    // the removal of the old folder stopped halfway, and someone removed the new one
+    write_output(&scratch.0.join(".aleph-discarded-build"), "old");
+    fs::remove_dir_all(scratch.0.join(".aleph-discarded-build").join("pdf")).unwrap();
+    relative::replace::restore(&dir, build).unwrap();
+    assert_eq!(listed(&dir), [".aleph-discarded-build"]);
+
+    write_output(&scratch.0.join(build), "older");
+    let new_output = write_output(&scratch.0.join(new), "new");
+    relative::replace::replace(&dir, new, build, &mut || Ok(())).unwrap();
+    assert_eq!(texts(&scratch.0.join(build)), new_output);
+    assert_eq!(listed(&dir), ["build"]);
 }
 
 /// Runs `program` with `args` and `input`, and gives what it wrote and its status.
