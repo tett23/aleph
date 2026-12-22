@@ -260,7 +260,7 @@ mod tests {
             kinds: &kinds,
             limit: 2000,
         };
-        let open = d.join("open.gm").to_string_lossy().to_string();
+        let open = web_path(&d.join("open.gm")).unwrap();
         let r = replace_files(&[d.as_path()], &q, "母", None, &[open]).unwrap();
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].replaced, 2500);

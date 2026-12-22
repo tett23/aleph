@@ -7,6 +7,9 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Duration;
+use windows_sys::Win32::Security::Cryptography::{
+    BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
@@ -166,6 +169,26 @@ pub fn ask_socket(_socket: &Path, _request: &[u8], _timeout: Duration) -> Result
 /// Unknown: only the assistant asks, to choose a model.
 pub fn free_disk_bytes(_dir: &Path) -> Option<u64> {
     None
+}
+
+/// Fills the buffer with random bytes that nobody can guess.
+pub fn random_bytes(buffer: &mut [u8]) -> Result<()> {
+    let length = u32::try_from(buffer.len()).map_err(io::Error::other)?;
+    // SAFETY: the buffer is writable for the given length, and the generator that the system
+    // prefers takes no handle.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr(),
+            length,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status < 0 {
+        Err(io::Error::other(format!("NTSTATUS {status:#010x}")))
+    } else {
+        Ok(())
+    }
 }
 
 /// Does nothing: a directory already has the ACL that its parent gives.

@@ -5,6 +5,13 @@ use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{App, WebviewWindowBuilder};
 
+/// The origin of the app's own pages.
+const PAGE: &str = if cfg!(windows) {
+    "http://tauri.localhost"
+} else {
+    "tauri://localhost"
+};
+
 fn call(app: &App<MockRuntime>, label: &str) -> Result<Value, String> {
     let window = WebviewWindowBuilder::new(app, label, Default::default())
         .build()
@@ -15,7 +22,7 @@ fn call(app: &App<MockRuntime>, label: &str) -> Result<Value, String> {
             cmd: "plot_timeline".into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
+            url: PAGE.parse().unwrap(),
             body: InvokeBody::Json(json!({
                 "rows": [
                     {"start": "冬至", "end": "春", "subplots": ["本筋", "手紙"]},

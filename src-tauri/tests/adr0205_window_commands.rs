@@ -381,6 +381,13 @@ mod i5 {
     use tauri::webview::InvokeRequest;
     use tauri::{Manager, WebviewWindowBuilder};
 
+    /// The origin of the app's own pages.
+    const PAGE: &str = if cfg!(windows) {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    };
+
     struct Runs(AtomicUsize);
 
     /// Stands in for the `tool` command: the ACL checks the name only.
@@ -400,7 +407,7 @@ mod i5 {
                 cmd: "tool".into(),
                 callback: CallbackFn(0),
                 error: CallbackFn(1),
-                url: "tauri://localhost".parse().unwrap(),
+                url: PAGE.parse().unwrap(),
                 body: InvokeBody::default(),
                 headers: Default::default(),
                 invoke_key: INVOKE_KEY.to_string(),

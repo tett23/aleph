@@ -56,6 +56,13 @@ mod sha256;
 mod sofel_specimen;
 mod soft_proof;
 mod spell;
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "only the processes of WebKit are stopped, on macOS (docs/adr/0226)"
+    )
+)]
 mod stall;
 mod tree_move;
 mod tree_title;
@@ -3580,9 +3587,14 @@ mod tests {
     #[test]
     fn reveal_selects_the_absolute_path_in_finder() {
         // docs/adr/0053
+        let file = if cfg!(windows) {
+            "C:/w/p/a.gm"
+        } else {
+            "/w/p/a.gm"
+        };
         assert_eq!(
-            super::reveal_args(std::path::Path::new("/w/p/a.gm")),
-            Some(vec!["-R".to_string(), "/w/p/a.gm".to_string()])
+            super::reveal_args(std::path::Path::new(file)),
+            Some(vec!["-R".to_string(), file.to_string()])
         );
         assert_eq!(super::reveal_args(std::path::Path::new("-a.gm")), None);
         assert_eq!(super::reveal_args(std::path::Path::new("p/a.gm")), None);

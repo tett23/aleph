@@ -10,6 +10,13 @@ pub struct Crashed(Mutex<HashSet<String>>);
 
 impl Crashed {
     /// Remembers that the webview `label` crashed.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        allow(
+            dead_code,
+            reason = "only WebKit on macOS tells of a crash (docs/adr/0187)"
+        )
+    )]
     pub fn record(&self, label: &str) {
         if let Ok(mut labels) = self.0.lock() {
             labels.insert(label.to_owned());
@@ -26,6 +33,13 @@ impl Crashed {
 }
 
 /// The log line of a crash: the window's label and the time in seconds since the UNIX epoch.
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "only WebKit on macOS tells of a crash (docs/adr/0187)"
+    )
+)]
 pub fn log_line(label: &str, at: SystemTime) -> String {
     let seconds = at
         .duration_since(UNIX_EPOCH)

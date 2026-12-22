@@ -188,7 +188,10 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
 
     let target = dir.join(".gitconfig");
     let global = serde_json::to_value(global_identity().unwrap()).unwrap();
-    assert_eq!(global["target"], target.to_str().unwrap());
+    assert_eq!(
+        global["target"],
+        crate::web_path::web_path(&target).unwrap()
+    );
     assert_eq!(global["exists"], false);
     assert!(save_global_identity(
         target.clone(),
@@ -383,7 +386,7 @@ fn adr0105_i2_i4_linked_worktree_shares_identity_and_dropped_paths_are_read_only
         linked_repo.path().canonicalize().unwrap().as_os_str()
     );
     let info = serde_json::to_value(identity::local(&linked_repo).unwrap()).unwrap();
-    assert_eq!(info["target"], target.to_str().unwrap());
+    assert_eq!(info["target"], crate::web_path::web_path(&target).unwrap());
     assert_eq!(info["effective"]["name"]["value"], "Worktree");
 }
 
@@ -822,7 +825,10 @@ fn adr0204_i6_agreeing_writes_the_same_values_and_returns_them() {
     let target = dir.join(".gitconfig");
     std::fs::write(&target, "[core]\n\teditor = keep-me\n").unwrap();
     let global = serde_json::to_value(global_identity().unwrap()).unwrap();
-    assert_eq!(global["target"], target.to_str().unwrap());
+    assert_eq!(
+        global["target"],
+        crate::web_path::web_path(&target).unwrap()
+    );
 
     let before = std::fs::read(&target).unwrap();
     assert!(save_global_identity_answered(

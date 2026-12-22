@@ -359,6 +359,10 @@ pub fn lookup(
 }
 
 /// The bundle identifier of 辞書 by 物書堂 on macOS.
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "the app is for macOS alone (docs/adr/0256)")
+)]
 pub const MONOKAKIDO_BUNDLE: &str = "jp.monokakido.Dictionaries";
 
 /// Percent-encodes every byte of the UTF-8 of `word` but the unreserved

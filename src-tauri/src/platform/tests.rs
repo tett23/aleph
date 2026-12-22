@@ -444,6 +444,19 @@ fn adr0336_i2_every_operation_of_the_assistant_refuses() {
     }
 }
 
+// ADR 0336: the identifiers of the plugins' channels are made of these
+#[test]
+fn random_bytes_differ_from_call_to_call() {
+    let take = || {
+        let mut bytes = [0u8; 16];
+        random_bytes(&mut bytes).unwrap();
+        bytes
+    };
+    let first = take();
+    assert_ne!(first, [0u8; 16]);
+    assert_ne!(first, take());
+}
+
 // unix-only: the bits of a mode
 #[cfg(unix)]
 #[test]

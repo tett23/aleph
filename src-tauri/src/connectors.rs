@@ -615,7 +615,7 @@ fn strings(a: &[&str]) -> Vec<String> {
 }
 
 /// The answer's schema on one line, for `claude --json-schema`.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn schema_line() -> String {
     crate::llama::answer_schema(false).to_string()
 }
@@ -1730,7 +1730,7 @@ fn run_in_with(
 
 /// Runs Claude Code or Codex on the messages in an empty temporary working
 /// folder under `tmp`, removed afterwards; the answer's JSON or why it failed.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 fn run(
     c: Connector,
     bin: &Path,
@@ -2555,6 +2555,7 @@ printf '%s' '{OK}' > "$out"
 
     // ---- I8 ----
 
+    #[cfg(unix)]
     fn falls_back(c: Connector, make: impl Fn(&Path), timeout: Duration, kind: FailKind) {
         let d = testdir::fresh("i8");
         let bin = d.join("bin").join(c.program().unwrap());
@@ -2761,6 +2762,7 @@ printf '%s' '{OK}' > "$out"
 
     // ---- the arguments, the working folder and the request (docs/adr/0081) ----
 
+    #[cfg(unix)]
     fn record_of(path: &Path) -> (String, Vec<String>, Vec<String>, String) {
         let t = std::fs::read_to_string(path).unwrap();
         let mut parts = t.splitn(3, "--\n");
@@ -2959,6 +2961,7 @@ printf '%s' '{OK}' > "$out"
 
     // ---- finding the CLIs (docs/adr/0081) ----
 
+    #[cfg(unix)]
     fn roots(d: &Path) -> Roots {
         Roots {
             home: Some(d.join("home")),
@@ -3686,6 +3689,7 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
 
     // ---- ADR 0311: Grok connector (API-only) ----
 
+    #[cfg(unix)]
     fn grok_responses_envelope(output_text: &str) -> String {
         serde_json::json!({
             "output": [{
@@ -3700,6 +3704,7 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
         .to_string()
     }
 
+    #[cfg(unix)]
     fn grok_chat_envelope(content: &str) -> String {
         serde_json::json!({
             "choices": [{
@@ -4411,6 +4416,7 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
 
     // ---- ADR 0313: Claude Code & Codex API mode default, opt-in CLI mode ----
 
+    #[cfg(unix)]
     fn claude_messages_envelope(text: &str, stop_reason: &str) -> String {
         serde_json::json!({
             "content": [{ "type": "text", "text": text }],
@@ -4419,10 +4425,12 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         .to_string()
     }
 
+    #[cfg(unix)]
     fn default_claude_cfg() -> ApiConnectorConfig {
         claude_config_from_value(&serde_json::json!({}))
     }
 
+    #[cfg(unix)]
     fn default_codex_cfg() -> ApiConnectorConfig {
         codex_config_from_value(&serde_json::json!({}))
     }

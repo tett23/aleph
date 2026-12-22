@@ -698,6 +698,7 @@ mod tests {
     #[test]
     fn adr0067_i2_visibility_follows_nested_gitignore_and_hidden_conditions() {
         let d = testdir::fresh("visibility");
+        let root = crate::web_path::web_path(&d).unwrap();
         for (path, text) in [
             (".gitignore", "ignored/\n*.md\n!keep.md\n"),
             ("ignored/a.gm", "a"),
@@ -723,7 +724,7 @@ mod tests {
             }
             paths(&tree_with_visibility(&d, hidden, ignored))
                 .iter()
-                .map(|p| p.strip_prefix(d.to_str().unwrap()).unwrap().to_owned())
+                .map(|p| p.strip_prefix(root.as_str()).unwrap().to_owned())
                 .collect::<Vec<_>>()
         };
         let default = names(false, true);

@@ -442,6 +442,11 @@ mod tests {
     fn adr0105_i7_fast_forward_and_dirty_worktree() {
         let dir = testdir::fresh("git-pull");
         let repo = super::super::initialize(&dir).unwrap();
+        // Git for Windows sets it for the whole system, and the text below ends with LF
+        repo.config()
+            .unwrap()
+            .set_bool("core.autocrlf", false)
+            .unwrap();
         let original = add(&repo, "chapter.gm", "第一稿\n");
         let updated = add(&repo, "chapter.gm", "第二稿\n");
         let base = repo.find_object(original, None).unwrap();

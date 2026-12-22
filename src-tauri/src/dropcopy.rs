@@ -298,6 +298,7 @@ mod tests {
     use crate::fsops::testdir;
     #[cfg(unix)]
     use crate::platform::testkit::{set_mode, symlink};
+    use crate::web_path::web_path;
     use std::collections::BTreeMap;
 
     fn put(p: &Path, bytes: &[u8]) {
@@ -364,7 +365,7 @@ mod tests {
             out,
             vec![Outcome {
                 name: "a.md".into(),
-                path: Some(d.join("w/novel/a.md").to_string_lossy().to_string()),
+                path: web_path(&d.join("w/novel/a.md")),
                 error: None
             }]
         );
@@ -661,7 +662,7 @@ mod tests {
             .map(|t| t.join().unwrap().remove(0).path.unwrap())
             .collect();
         got.sort();
-        let w = d.join("w").to_string_lossy().to_string();
+        let w = web_path(&d.join("w")).unwrap();
         assert_eq!(got, vec![format!("{w}/a-2.md"), format!("{w}/a.md")]);
         assert_eq!(std::fs::read(d.join("w/a.md")).unwrap(), body);
         assert_eq!(std::fs::read(d.join("w/a-2.md")).unwrap(), body);

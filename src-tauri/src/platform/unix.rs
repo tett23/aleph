@@ -178,6 +178,11 @@ pub fn free_disk_bytes(dir: &Path) -> Option<u64> {
     (stat.f_bavail as u64).checked_mul(unit)
 }
 
+/// Fills the buffer with random bytes that nobody can guess.
+pub fn random_bytes(buffer: &mut [u8]) -> Result<()> {
+    File::open("/dev/urandom")?.read_exact(buffer)
+}
+
 /// Lets everyone list and enter a directory that was private (0755).
 pub fn share_dir(dir: &File) -> Result<()> {
     dir.set_permissions(std::fs::Permissions::from_mode(0o755))

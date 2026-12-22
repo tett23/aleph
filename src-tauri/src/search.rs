@@ -152,16 +152,14 @@ mod tests {
     #[test]
     fn plain_text_in_characters_skipping_gitignored_and_other_kinds() {
         let d = sample();
+        let root = web_path(&d).unwrap();
         let f = search(&[&d], &q("灯", false, true)).unwrap();
         let got: Vec<_> = f
             .hits
             .iter()
             .map(|h| {
                 (
-                    h.path
-                        .strip_prefix(d.to_str().unwrap())
-                        .unwrap()
-                        .to_string(),
+                    h.path.strip_prefix(root.as_str()).unwrap().to_string(),
                     h.line,
                     h.column,
                 )

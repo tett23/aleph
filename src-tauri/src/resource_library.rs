@@ -656,15 +656,15 @@ fn plugin_edit(roots: &Roots, target: &Path, source: &Path, dest: &Path) -> Resu
     };
     let text = std::str::from_utf8(&before).map_err(|e| malformed(&e))?;
     let parsed = text.parse::<toml::Table>().map_err(|e| malformed(&e))?;
-    let relative = dest
-        .strip_prefix(target)
-        .map_err(|_| {
-            internal(&format!(
-                "配置先 {} がプロジェクトの外にあります",
-                dest.display()
-            ))
-        })?
-        .to_string_lossy();
+    let relative = dest.strip_prefix(target).map_err(|_| {
+        internal(&format!(
+            "配置先 {} がプロジェクトの外にあります",
+            dest.display()
+        ))
+    })?;
+    // manifest.toml has `/` on every OS (docs/adr/0334)
+    let relative = crate::web_path::web_path(relative)
+        .unwrap_or_else(|| relative.to_string_lossy().into_owned());
     if manifest_plugins(&parsed).any(|(_, d)| {
         d.get("path")
             .and_then(toml::Value::as_str)
@@ -694,7 +694,7 @@ fn plugin_edit(roots: &Roots, target: &Path, source: &Path, dest: &Path) -> Resu
     let after = format!(
         "{}\n\n{section}\npath = {}\n",
         text.trim_end_matches(['\r', '\n']),
-        toml::Value::String(relative.into_owned()),
+        toml::Value::String(relative),
     );
     Ok(Some(Edit {
         path,
