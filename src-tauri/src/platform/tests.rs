@@ -846,3 +846,149 @@ fn adr0336_i6_a_directory_gives_its_lock_to_one_holder_at_a_time() {
         receiver.recv_timeout(Duration::from_secs(60)).unwrap();
     });
 }
+
+/// Runs `program` with `args` and `input`, and gives what it wrote and its status.
+fn run_fake(program: &Path, args: &[&str], input: &str) -> (String, i32) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    // a program that does not read may have ended already
+    let _ = stdin.write_all(input.as_bytes());
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    (
+        String::from_utf8(out.stdout).unwrap(),
+        out.status.code().unwrap(),
+    )
+}
+
+/// Arguments that a batch file, its command processor or a shell could change.
+const DIFFICULT_ARGUMENTS: [&str; 22] = [
+    "plain",
+    "a b",
+    "  two  spaces  ",
+    "",
+    "\"q\"",
+    "a\"b c",
+    "日本語 の 引数",
+    "%PATH%",
+    "%",
+    "$HOME `id` $(id)",
+    "it's",
+    "*",
+    "@file",
+    "~",
+    "&|<>^!()",
+    "a=b,c;d",
+    r"C:\Program Files\x\",
+    r"\\?\C:\x",
+    "back\\\"slash",
+    r"two\\ ",
+    "--",
+    r"end\\",
+];
+
+#[test]
+fn adr0336_i8_a_fake_tool_gets_the_arguments_as_they_are() {
+    let scratch = Scratch::new();
+    let tool = testkit::fake_tool(
+        &scratch.0.join("道具 の 場所"),
+        "tool",
+        "for a; do printf '%s\\n' \"$a\"; done\n",
+    );
+    let (out, status) = run_fake(&tool, &DIFFICULT_ARGUMENTS, "");
+    assert_eq!(out.lines().collect::<Vec<_>>(), DIFFICULT_ARGUMENTS);
+    assert_eq!(status, 0);
+    assert_eq!(run_fake(&tool, &[], ""), (String::new(), 0));
+}
+
+// ADR 0336
+#[test]
+fn a_fake_tool_gets_the_input_and_gives_its_status() {
+    let scratch = Scratch::new();
+    let tool = testkit::fake_tool(&scratch.0, "tool", "cat\nprintf ' %s' \"$#\"\nexit 7\n");
+    assert_eq!(
+        run_fake(&tool, &["a b"], "一行\n二行"),
+        ("一行\n二行 1".into(), 7)
+    );
+    let other = testkit::fake_tool(&scratch.0, "other", "exit 0\n");
+    assert_ne!(fs::read(&tool).unwrap(), fs::read(&other).unwrap());
+}
+
+// ADR 0336
+#[cfg(unix)]
+#[test]
+fn the_arguments_are_read_out_of_the_text_a_batch_file_has() {
+    // the rules of Rust for a batch file, in library/std/src/sys/args/windows.rs
+    let text = DIFFICULT_ARGUMENTS
+        .iter()
+        .map(|argument| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || r"#$*+-./:?@\_".contains(c);
+            if !argument.is_empty() && !argument.ends_with('\\') && argument.chars().all(plain) {
+                return argument.to_string();
+            }
+            let mut quoted = String::from("\"");
+            let mut backslashes = 0;
+            for c in argument.chars().chain(['"']) {
+                if c == '"' {
+                    quoted.push_str(&"\\".repeat(backslashes));
+                    quoted.push('"');
+                }
+                backslashes = if c == '\\' { backslashes + 1 } else { 0 };
+                quoted.push(c);
+            }
+            // the last quote ends the argument and is not doubled
+            quoted.pop();
+            quoted
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let script = format!(
+        "{}for a; do printf '%s\\n' \"$a\"; done\n",
+        testkit::READ_ARGUMENTS
+    );
+    let out = std::process::Command::new(testkit::shell())
+        .args(["-c", &script])
+        .env("ALEPH_FAKE_TOOL_ARGS", text)
+        .output()
+        .unwrap();
+    let out = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(out.lines().collect::<Vec<_>>(), DIFFICULT_ARGUMENTS);
+}
+
+// ADR 0336
+#[test]
+fn a_link_of_the_tests_leads_to_its_target_and_goes_without_it() {
+    let scratch = Scratch::new();
+    let folder = scratch.0.join("folder");
+    fs::create_dir(&folder).unwrap();
+    scratch.file("folder/a.txt", "a");
+    for (target, name, content) in [
+        (folder.clone(), "folder-link", "a.txt"),
+        (folder.join("a.txt"), "file-link", ""),
+        (PathBuf::from("folder/a.txt"), "relative-link", ""),
+        (PathBuf::from("missing"), "dangling-link", ""),
+    ] {
+        let link = scratch.0.join(name);
+        testkit::symlink(&target, &link);
+        let there = scratch.0.join(&target).exists();
+        assert_eq!(link.exists(), there, "{name}");
+        if there {
+            let file = if content.is_empty() {
+                link.clone()
+            } else {
+                link.join(content)
+            };
+            assert_eq!(fs::read_to_string(file).unwrap(), "a");
+        }
+        testkit::remove_link(&link);
+        assert!(!link.is_symlink(), "{name}");
+        assert_eq!(scratch.0.join(&target).exists(), there, "{name}");
+    }
+}

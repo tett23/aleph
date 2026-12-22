@@ -90,8 +90,6 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, []).unwrap();
         }
-        // windows-pending: ADR 0336 links in tests wait for the second stage
-        #[cfg(unix)]
         crate::platform::testkit::symlink("/outside.ttf", root.join("link.ttf"));
         let result = inventory(&root).unwrap();
         assert_eq!(result.language.as_deref(), Some("en-US"));

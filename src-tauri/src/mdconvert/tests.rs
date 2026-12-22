@@ -22,14 +22,6 @@ fn make_reach(root: &Path) -> Reach {
     }
 }
 
-#[cfg(unix)]
-fn fake_script(dir: &Path, name: &str, body: &str) -> PathBuf {
-    let path = dir.join(name);
-    fs::write(&path, body).unwrap();
-    crate::platform::testkit::set_mode(&path, 0o755);
-    path
-}
-
 #[test]
 fn adr0116_i2_adr0066_i1_registration_preserves_manifest_layout() {
     let cases = [
@@ -259,8 +251,6 @@ fn adr0061_i2_raw_preserves_unknown_spans_and_preamble_without_writing() {
     fs::remove_dir_all(root).unwrap();
 }
 
-// windows-pending: ADR 0336 fake tools wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fallback() {
     let root = crate::fsops::testdir::fresh("adr0061_i3_cancel")
@@ -274,11 +264,11 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
     fs::write(&source, "# ディスク\n").unwrap();
     fs::write(&manifest, "[source]\nparagraph-separator = \"line\"\n").unwrap();
 
-    let fake_golem = fake_script(&root, "fake-golem", "#!/bin/sh\ncat\n");
-    let old_golem = fake_script(
+    let fake_golem = crate::platform::testkit::fake_tool(&root, "fake-golem", "cat\n");
+    let old_golem = crate::platform::testkit::fake_tool(
         &root,
         "old-golem",
-        "#!/bin/sh\necho '未知のコマンド: import' >&2\nexit 2\n",
+        "echo '未知のコマンド: import' >&2\nexit 2\n",
     );
 
     // Old golem without `import` fails explicitly and does NOT write anything

@@ -49,8 +49,6 @@ fn adr0253_i2_missing_is_distinct_from_an_added_or_removed_page() {
     );
 }
 
-// windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0253_i2_result_never_follows_an_image_symlink() {
     let temp = tempfile::tempdir().unwrap();
@@ -81,32 +79,29 @@ fn adr0253_a1_navigate_places_the_differences_from_the_72_dpi_report_in_the_150_
     );
 }
 
-// windows-pending: ADR 0336 fake tools wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0253_a1_navigate_compares_the_two_renders_at_one_resolution_and_preserves_input_hashes() {
     let temp = tempfile::tempdir().unwrap();
     let cache = temp.path().join("snapshot");
     let before_pdf = temp.path().join("before.pdf");
     let after_pdf = temp.path().join("after.pdf");
-    let shem = temp.path().join("shem");
     fs::create_dir(&cache).unwrap();
     fs::write(&before_pdf, "BEFORE bytes").unwrap();
     fs::write(&after_pdf, "AFTER bytes").unwrap();
     fs::write(cache.join("fixture-before.png"), png(65, 90)).unwrap();
     fs::write(cache.join("fixture-after.png"), png(72, 70)).unwrap();
-    fs::write(
-        &shem,
-        r#"#!/bin/sh
-set -eu
+    let shem = crate::platform::testkit::fake_tool(
+        temp.path(),
+        "shem",
+        r#"set -eu
 case "$1" in
   --version) echo 'shem stub-1' ;;
   render)
     [ "$2 $3 $4 $5" = "--dpi 150 --format png" ] || exit 64
     mkdir "$7"
     case "$6" in
-      */before.pdf) cp fixture-before.png "$7/page-00001.png" ;;
-      */after.pdf)
+      *[/\\]before.pdf) cp fixture-before.png "$7/page-00001.png" ;;
+      *[/\\]after.pdf)
         cp fixture-after.png "$7/page-0001.png"
         cp fixture-after.png "$7/page-0002.png" ;;
       *) exit 64 ;;
@@ -121,9 +116,7 @@ case "$1" in
     exit 1 ;;
 esac
 "#,
-    )
-    .unwrap();
-    crate::platform::testkit::set_mode(&shem, 0o700);
+    );
     let result = compare(&shem, &cache, &before_pdf, &after_pdf).unwrap();
     assert_eq!(result.condition.shem_version.as_deref(), Some("stub-1"));
     assert_eq!(result.condition.page_box, Some("media"));

@@ -1,5 +1,4 @@
 use super::{load, Action, Readers};
-#[cfg(unix)]
 use crate::platform::testkit;
 use std::{fs, io::Write, path::Path};
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
@@ -98,8 +97,6 @@ fn adr0249_i2_local_rejects_external_references_and_other_windows() {
         .is_err());
 }
 
-// windows-pending: ADR 0336 links in tests wait for the second stage
-#[cfg(unix)]
 #[test]
 fn adr0249_i2_local_authorizes_the_resolved_file() {
     let dir = tempfile::tempdir().unwrap();

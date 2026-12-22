@@ -539,11 +539,7 @@ mod tests {
 
     #[cfg(unix)]
     fn script(dir: &Path, body: &str) -> PathBuf {
-        let p = dir.join("bin/panini");
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        testkit::set_mode(&p, 0o755);
-        p
+        testkit::fake_tool(&dir.join("bin"), "panini", &format!("{body}\n"))
     }
 
     fn leftovers(cache: &Path) -> Vec<PathBuf> {
@@ -588,7 +584,7 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0223_i2_i3_a_clean_text_runs_in_the_files_folder_and_leaves_nothing() {
@@ -687,7 +683,7 @@ mod tests {
         assert!(parse(TEXT, 1, missing, "").is_err());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0223_i2_i4_a_run_past_the_timeout_is_stopped_and_leaves_nothing() {
@@ -707,7 +703,7 @@ mod tests {
         assert!(leftovers(&cache).is_empty(), "{:?}", leftovers(&cache));
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0223_i4_a_failing_run_leaves_nothing() {
@@ -807,7 +803,7 @@ mod tests {
         assert_eq!(byte_at(T, T.encode_utf16().count() + 1), None);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0235_i1_a_run_has_eight_arguments_in_the_files_folder_and_leaves_nothing() {
@@ -924,7 +920,7 @@ mod tests {
         assert!(parse_deps(T, from, to, 0, DEPS_JSON, "").unwrap().is_some());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0235_i6_a_run_exiting_2_leaves_nothing() {
@@ -937,7 +933,7 @@ mod tests {
         assert!(leftovers(&cache).is_empty());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0235_i6_a_run_printing_what_is_not_json_leaves_nothing() {
@@ -950,7 +946,7 @@ mod tests {
         assert!(leftovers(&cache).is_empty());
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a group of processes is refused
     #[cfg(unix)]
     #[test]
     fn adr0235_i6_a_run_past_the_timeout_is_stopped_and_leaves_nothing() {

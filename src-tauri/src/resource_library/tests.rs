@@ -103,8 +103,6 @@ fn adr0136_i1_catalog_resolves_scope_and_preserves_distinct_names() {
     put(&b, "book/plugins/mark.wasm", "wasm");
     put(&b, "outside.emet", "workspace-only");
     put(&plugins, "writer.js", "export function activate() {}");
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     crate::platform::testkit::symlink(plugins.join("writer.js"), b.join("escape.emet"));
     let roots = Roots {
         workspaces: vec![a, b],
@@ -292,13 +290,9 @@ fn adr0138_i1_invalid_or_stale_selection_does_not_write() {
     assert!(add_golem_wasm(&shared, Some(&other), &temp.join("picked.wasm")).is_err());
     assert!(add_golem_wasm(&shared, Some(&shared), &temp.join("bad.txt")).is_err());
     assert!(add_golem_wasm(&shared, Some(&shared), &folder).is_err());
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
-    {
-        let symlink = temp.join("linked.wasm");
-        crate::platform::testkit::symlink(temp.join("picked.wasm"), &symlink);
-        assert!(add_golem_wasm(&shared, Some(&shared), &symlink).is_err());
-    }
+    let symlink = temp.join("linked.wasm");
+    crate::platform::testkit::symlink(temp.join("picked.wasm"), &symlink);
+    assert!(add_golem_wasm(&shared, Some(&shared), &symlink).is_err());
     assert!(!shared.join("plugins").exists());
     assert!(!other.join("plugins").exists());
 }

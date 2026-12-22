@@ -348,7 +348,6 @@ mod tests {
     use super::*;
     use crate::fsops::testdir;
     use crate::platform;
-    #[cfg(unix)]
     use crate::platform::testkit;
 
     #[test]
@@ -364,8 +363,6 @@ mod tests {
         fs::write(path, bytes).unwrap();
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0151_i1_ensures_a_directory_without_following_links() {
         let temp = testdir::fresh("template-workspace");
@@ -493,8 +490,6 @@ mod tests {
         }
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0150_i2_i3_links_and_collisions_leave_source_and_destination_untouched() {
         let temp = testdir::fresh("template-invalid");
@@ -551,8 +546,6 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0150_i2_template_folder_link_and_stage_are_not_inventory_entries() {
         let temp = testdir::fresh("template-inventory");
@@ -579,7 +572,7 @@ mod tests {
             "book"
         )
         .is_err());
-        fs::remove_file(shared.join("templates")).unwrap();
+        testkit::remove_link(&shared.join("templates"));
         put(
             &shared,
             "templates/.aleph-template-123/manifest.toml",

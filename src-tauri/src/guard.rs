@@ -968,8 +968,6 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn a_link_from_the_workspace_to_the_outside_is_refused() {
         let (d, r) = setup("reach-link");
@@ -2289,8 +2287,6 @@ mod tests {
         }
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0204_i2_a_link_resolving_into_git_refuses_writes() {
         let (d, r) = git_setup("adr0204-i2");
@@ -2334,8 +2330,6 @@ mod tests {
         assert!(refused_as_git(&r, &d.join("x/.git/ws/.git/config")));
     }
 
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0204_i4_reading_inside_git_is_unchanged() {
         let (d, r) = git_setup("adr0204-i4");

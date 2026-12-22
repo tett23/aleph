@@ -268,25 +268,19 @@ mod tests {
     use super::*;
     use crate::fsops::testdir;
 
-    #[cfg(unix)]
-    use crate::platform::testkit::set_mode;
+    use crate::platform::testkit;
 
     #[cfg(unix)]
     fn fake(path: &Path, version: &str) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!("#!/bin/sh\necho {version}\n")).unwrap();
-        set_mode(path, 0o755);
+        let (dir, name) = (path.parent().unwrap(), path.file_name().unwrap());
+        testkit::fake_tool(dir, name.to_str().unwrap(), &format!("echo {version}\n"));
     }
 
     // ADR 0254: the style panel gives golem its unsaved files on standard input
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn run_input_gives_the_text_on_standard_input() {
         let d = testdir::fresh("process-input");
-        let program = d.join("cat-it");
-        std::fs::write(&program, "#!/bin/sh\ncat\necho done >&2\nexit 3\n").unwrap();
-        set_mode(&program, 0o755);
+        let program = testkit::fake_tool(&d, "cat-it", "cat\necho done >&2\nexit 3\n");
         // larger than a pipe's buffer, so writing and reading must not wait on each other
         let input = format!(
             "{{\"revision\":7,\"files\":{{\"a.gm\":\"{}\"}}}}",
@@ -306,10 +300,8 @@ mod tests {
     fn run_until_answers_like_run_and_stops_at_the_deadline() {
         use std::time::Duration;
         let d = testdir::fresh("process-until");
-        let program = d.join("tool");
         // more output than a pipe's buffer, on both streams
-        std::fs::write(&program, "#!/bin/sh\n[ \"$1\" = slow ] && exec sleep 600\nhead -c 300000 /dev/zero | tr '\\0' a\nhead -c 300000 /dev/zero | tr '\\0' b >&2\nexit 3\n").unwrap();
-        set_mode(&program, 0o755);
+        let program = testkit::fake_tool(&d, "tool", "[ \"$1\" = slow ] && exec sleep 600\nhead -c 300000 /dev/zero | tr '\\0' a\nhead -c 300000 /dev/zero | tr '\\0' b >&2\nexit 3\n");
         let far = Instant::now() + Duration::from_secs(60);
         let mut pid = 0;
         let out = run_until(&program, &d, &[], far, |id| pid = id)
@@ -343,7 +335,7 @@ mod tests {
         }
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a tool is looked for without its .exe
     #[cfg(unix)]
     #[test]
     fn the_order_is_setting_bundled_localbin_homebrew_path() {
@@ -378,7 +370,7 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a tool is looked for without its .exe
     #[cfg(unix)]
     #[test]
     fn a_missing_configured_path_finds_nothing_instead_of_falling_back() {
@@ -392,7 +384,7 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a tool is looked for without its .exe
     #[cfg(unix)]
     #[test]
     fn a_file_that_is_not_executable_is_skipped() {
@@ -407,7 +399,7 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
+    // windows-pending: ADR 0336 a tool is looked for without its .exe
     #[cfg(unix)]
     #[test]
     fn with_an_empty_path_the_fixed_places_are_still_searched() {
@@ -426,18 +418,14 @@ mod tests {
             .any(|s| s.ends_with("brew/bin/golem")));
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn run_passes_arguments_as_they_are_and_returns_the_streams_and_code() {
         let d = testdir::fresh("run");
-        let prog = d.join("echoargs");
-        std::fs::write(
-            &prog,
-            "#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\necho err >&2\nexit 3\n",
-        )
-        .unwrap();
-        set_mode(&prog, 0o755);
+        let prog = testkit::fake_tool(
+            &d,
+            "echoargs",
+            "for a in \"$@\"; do echo \"[$a]\"; done\necho err >&2\nexit 3\n",
+        );
         let out = run(&prog, &d, &["a b".into(), "日本語".into(), "$HOME".into()]).unwrap();
         assert_eq!(out.stdout, "[a b]\n[日本語]\n[$HOME]\n");
         assert_eq!(out.stderr, "err\n");

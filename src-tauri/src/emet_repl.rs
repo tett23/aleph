@@ -1018,8 +1018,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    // windows-pending: ADR 0336 fake tools wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn adr0316_i1_lsp_dir_and_uri_write_no_files_and_start_temporary_server() {
         let nanos = std::time::SystemTime::now()
@@ -1043,7 +1041,7 @@ mod tests {
             &cache_root,
             "sess-1",
             LspLaunch {
-                program: Ok(PathBuf::from("/bin/cat")),
+                program: Ok(crate::platform::testkit::cat()),
                 args: &[],
             },
             (

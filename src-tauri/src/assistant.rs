@@ -123,8 +123,6 @@ mod tests {
     }
 
     // ADR 0081
-    // windows-pending: ADR 0336 symbolic links in tests wait for the second stage
-    #[cfg(unix)]
     #[test]
     fn the_copy_has_the_project_without_git_and_links() {
         let root = testdir::fresh("assistant-copy");
