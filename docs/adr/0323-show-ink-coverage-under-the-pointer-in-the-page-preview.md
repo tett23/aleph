@@ -1,6 +1,6 @@
 # ADR 0323: ページのプレビューで、ポインタの下のインキ量と版を出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
