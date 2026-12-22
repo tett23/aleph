@@ -5,6 +5,8 @@ use std::io::{self, Result};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::time::Duration;
 use windows_sys::Win32::Storage::FileSystem::{
     FileBasicInfo, FileIdInfo, GetFileInformationByHandleEx, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
@@ -94,6 +96,38 @@ pub fn create_private_file(path: &Path) -> Result<File> {
 /// the reason of [`create_private_file`].
 pub fn create_private_dir(path: &Path) -> Result<()> {
     std::fs::create_dir(path)
+}
+
+/// Refuses the assistant, which another ADR is to bring to Windows: it keeps API keys and the
+/// writer's text in private folders, ends groups of processes and talks over a UNIX socket.
+fn refuse_assistant<T>() -> Result<T> {
+    // ADR 0189: not an error text
+    Err(super::unsupported("アシスタント"))
+}
+
+pub fn keep_to_owner(_dir: &Path) -> Result<()> {
+    refuse_assistant()
+}
+
+pub fn assistant_supported() -> Result<()> {
+    refuse_assistant()
+}
+
+pub fn spawn_group(_command: &mut Command) -> Result<Child> {
+    refuse_assistant()
+}
+
+pub fn kill_group(_child: &Child) -> Result<()> {
+    refuse_assistant()
+}
+
+pub fn ask_socket(_socket: &Path, _request: &[u8], _timeout: Duration) -> Result<Vec<u8>> {
+    refuse_assistant()
+}
+
+/// Unknown: only the assistant asks, to choose a model.
+pub fn free_disk_bytes(_dir: &Path) -> Option<u64> {
+    None
 }
 
 /// The path in UTF-8, with its separators as they are. A path with an unpaired surrogate fails.

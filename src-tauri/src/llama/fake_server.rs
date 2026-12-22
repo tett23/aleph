@@ -3,6 +3,7 @@
 //! socket. The chat template is the contents of the messages joined, and one
 //! character is one token, so a test controls the counts by the lengths.
 use super::*;
+use crate::platform::testkit::{fake_tool, UnixListener, UnixStream};
 use std::io::{Read, Write};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -83,7 +84,7 @@ fn arg_after(line: &str, name: &str) -> Option<String> {
     words.next().map(String::from)
 }
 
-fn read_request(c: &mut std::os::unix::net::UnixStream) -> Option<(String, String)> {
+fn read_request(c: &mut UnixStream) -> Option<(String, String)> {
     let mut got = Vec::new();
     let mut buf = [0u8; 65_536];
     loop {
@@ -111,7 +112,7 @@ fn read_request(c: &mut std::os::unix::net::UnixStream) -> Option<(String, Strin
     }
 }
 
-fn respond(c: &mut std::os::unix::net::UnixStream, body: &str) {
+fn respond(c: &mut UnixStream, body: &str) {
     let _ = c.write_all(
         format!(
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
@@ -126,21 +127,15 @@ const ANSWER: &str = r#"{"explanation":"x","edits":[]}"#;
 /// Starts the stand-in. `trained` is the model's `n_ctx_train`. Each chat
 /// completion waits for one message on `gate` when it is given.
 pub fn fake(trained: u32, gate: Option<Receiver<()>>) -> Fake {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = crate::fsops::testdir::fresh("f");
     let record = tmp.join("args");
-    let bin = tmp.join("llama-server");
     let model = tmp.join("model.gguf");
     std::fs::write(&model, "").unwrap();
-    std::fs::write(
-        &bin,
-        format!(
-            "#!/bin/sh\necho \"$@\" >> '{}'\nexec sleep 600\n",
-            record.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let bin = fake_tool(
+        &tmp,
+        "llama-server",
+        &format!("echo \"$@\" >> '{}'\nexec sleep 600\n", record.display()),
+    );
     let events = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let thread = {
@@ -166,7 +161,7 @@ fn serve(
     stop: &std::sync::atomic::AtomicBool,
 ) {
     let mut started = 0;
-    let mut listener: Option<(std::os::unix::net::UnixListener, u32)> = None;
+    let mut listener: Option<(UnixListener, u32)> = None;
     while !stop.load(std::sync::atomic::Ordering::SeqCst) {
         let lines: Vec<String> = std::fs::read_to_string(record)
             .unwrap_or_default()
@@ -179,7 +174,7 @@ fn serve(
             let socket = PathBuf::from(arg_after(line, "--host").unwrap());
             let context: u32 = arg_after(line, "--ctx-size").unwrap().parse().unwrap();
             let _ = std::fs::remove_file(&socket);
-            let l = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            let l = UnixListener::bind(&socket).unwrap();
             l.set_nonblocking(true).unwrap();
             events.lock().unwrap().push(Event::Start(context));
             listener = Some((l, context));

@@ -349,6 +349,60 @@ fn adr0336_i2_every_operation_of_relative_and_the_lock_refuse() {
     assert!(!scratch.0.join("b").exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn adr0336_i2_every_operation_of_the_assistant_refuses() {
+    use std::process::Command;
+    use std::time::Duration;
+    let scratch = Scratch::new();
+    let program = std::env::current_exe().unwrap();
+    let mut child = Command::new(&program).arg("--list").spawn().unwrap();
+    let results = [
+        ("assistant_supported", assistant_supported()),
+        ("keep_to_owner", keep_to_owner(&scratch.0)),
+        (
+            "spawn_group",
+            spawn_group(Command::new(&program).arg("--list")).map(drop),
+        ),
+        ("kill_group", kill_group(&child)),
+        (
+            "ask_socket",
+            ask_socket(&scratch.0.join("s.sock"), b"", Duration::from_secs(1)).map(drop),
+        ),
+    ];
+    child.wait().unwrap();
+    for (name, result) in results {
+        assert_eq!(
+            result.unwrap_err().kind(),
+            io::ErrorKind::Unsupported,
+            "{name}"
+        );
+    }
+}
+
+// unix-only: the bits of a mode
+#[cfg(unix)]
+#[test]
+fn a_directory_kept_to_its_owner_has_no_bits_for_others() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new();
+    fs::set_permissions(&scratch.0, fs::Permissions::from_mode(0o755)).unwrap();
+    keep_to_owner(&scratch.0).unwrap();
+    let mode = fs::metadata(&scratch.0).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
+// ADR 0226: kill(2) reads such a number as a group or as every process
+#[cfg(target_os = "macos")]
+#[test]
+fn a_pid_that_is_not_one_process_is_not_killed() {
+    // i32::MIN names no group either, should the check be gone
+    assert_eq!(
+        kill_process(i32::MIN).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+}
+
 // windows-pending: ADR 0336 relative refuses until its second stage
 #[cfg(unix)]
 #[test]

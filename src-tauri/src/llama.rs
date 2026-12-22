@@ -6,7 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
+// Serves a UNIX socket, so its users are windows-pending
+#[cfg(all(test, unix))]
 pub mod fake_server;
 mod local_request;
 
@@ -269,16 +270,9 @@ pub fn call(
     body: Option<&str>,
     timeout: Duration,
 ) -> Result<(u16, String), String> {
-    use std::io::{Read, Write};
-    let fail = |e: std::io::Error| format!("llama-server ({}): {e}", socket.display());
-    let mut s = std::os::unix::net::UnixStream::connect(socket).map_err(fail)?;
-    s.set_read_timeout(Some(timeout)).map_err(fail)?;
-    s.set_write_timeout(Some(timeout)).map_err(fail)?;
-    s.write_all(&request_bytes(method, path, body))
-        .map_err(fail)?;
-    let mut raw = Vec::new();
-    s.read_to_end(&mut raw).map_err(fail)?;
-    parse_response(&raw)
+    crate::platform::ask_socket(socket, &request_bytes(method, path, body), timeout)
+        .map_err(|e| format!("llama-server ({}): {e}", socket.display()))
+        .and_then(|raw| parse_response(&raw))
 }
 
 /// Whether llama-server has waited long enough to be stopped: no request
@@ -438,6 +432,7 @@ fn halt(mut r: Running) {
 
 /// Starts llama-server with `model` and waits until it answers /health.
 fn start(bin: &Path, model: &Path, tmp: &Path, context: u32) -> Result<Running, String> {
+    crate::platform::assistant_supported().map_err(|e| e.to_string())?;
     if !bin.is_file() {
         return Err(format!(
             "llama-server が同梱されていません（{}）",
@@ -453,10 +448,7 @@ fn start(bin: &Path, model: &Path, tmp: &Path, context: u32) -> Result<Running, 
     let dir = socket_dir(tmp, std::process::id());
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-    }
+    let _ = crate::platform::keep_to_owner(&dir);
     let socket = dir.join("llama.sock");
     let log = dir.join("llama-server.log");
     let child = std::process::Command::new(bin)
@@ -889,12 +881,14 @@ mod tests {
         assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nshort").is_err());
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn a_call_over_the_unix_socket_sends_the_request_and_reads_the_answer() {
         use std::io::{Read, Write};
         let d = testdir::fresh("llama-call");
         let sock = d.join("s.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let listener = crate::platform::testkit::UnixListener::bind(&sock).unwrap();
         let server = std::thread::spawn(move || {
             let (mut c, _) = listener.accept().unwrap();
             let mut got = Vec::new();
@@ -931,6 +925,17 @@ mod tests {
         .is_err());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn adr0336_i2_llama_server_is_refused_before_a_file_is_written() {
+        let d = testdir::fresh("llama-refused");
+        let e = Local::default()
+            .with_server(&d.join("llama-server"), &d.join("a.gguf"), &d, |_| Ok(()))
+            .unwrap_err();
+        assert!(e.contains("まだアシスタントを使えません"), "{e}");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
+    }
+
     #[test]
     fn adr0176_i2_llama_server_never_stops_while_a_request_runs() {
         let t = Instant::now();
@@ -939,6 +944,7 @@ mod tests {
 
     /// A stand-in for llama-server: a child that runs until it is killed,
     /// put in the state as the server of `model` (docs/adr/0176).
+    #[cfg(unix)]
     fn stand_in(local: &Local, name: &str, model: &Path) -> (u32, PathBuf) {
         let dir = testdir::fresh(name);
         let child = std::process::Command::new("sleep")
@@ -957,6 +963,7 @@ mod tests {
         (pid, dir)
     }
 
+    #[cfg(unix)]
     fn alive(pid: u32) -> bool {
         std::process::Command::new("kill")
             .args(["-0", &pid.to_string()])
@@ -975,6 +982,8 @@ mod tests {
         assert!(idle(t, t + Duration::from_secs(70), 0));
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0176_i3_the_server_stops_at_the_first_check_after_sixty_seconds() {
         let local = Local::default();
@@ -992,6 +1001,8 @@ mod tests {
         assert!(!dir.exists());
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0176_i2_a_request_in_progress_keeps_the_server() {
         let local = Local::default();
@@ -1013,6 +1024,8 @@ mod tests {
         local.stop();
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0176_i2_a_waiting_request_keeps_the_server() {
         let local = Local::default();
@@ -1031,6 +1044,8 @@ mod tests {
         assert!(!alive(pid));
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0176_i4_a_request_after_the_stop_never_reaches_the_stopped_server() {
         let local = Local::default();
@@ -1051,6 +1066,8 @@ mod tests {
         assert!(e.contains("llama-server"), "{e}");
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0176_i4_a_send_at_the_stop_uses_a_live_server_once() {
         let local = std::sync::Arc::new(Local::default());
@@ -1140,6 +1157,7 @@ mod smoke {
 
 #[cfg(test)]
 mod manuscript_context_tests {
+    #[cfg(unix)]
     use super::fake_server::{fake, gate, tokens_of};
     use super::*;
 
@@ -1157,6 +1175,7 @@ mod manuscript_context_tests {
         ]
     }
 
+    #[cfg(unix)]
     fn ask(
         local: &Local,
         f: &fake_server::Fake,
@@ -1187,6 +1206,7 @@ mod manuscript_context_tests {
     /// I1 and I2 for every answer the stand-in gave: the server that answered
     /// ran at the length the messages were fitted to, and the messages and the
     /// answer's limit fit in it.
+    #[cfg(unix)]
     fn assert_fitted(f: &fake_server::Fake) {
         let starts = f.starts();
         for (context, max_tokens, tokens, _) in f.chats() {
@@ -1196,6 +1216,8 @@ mod manuscript_context_tests {
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0117_i1_i2_the_answering_server_runs_at_the_length_the_messages_fit() {
         let f = fake(262_144, None);
@@ -1223,6 +1245,8 @@ mod manuscript_context_tests {
         local.stop();
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0117_i2_i3_an_input_over_the_set_limit_is_not_sent_and_says_why() {
         let f = fake(262_144, None);
@@ -1235,6 +1259,8 @@ mod manuscript_context_tests {
         local.stop();
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0117_i1_the_model_limit_caps_the_setting_and_the_settings_show_why() {
         let f = fake(16_384, None);
@@ -1253,6 +1279,8 @@ mod manuscript_context_tests {
         local.stop();
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0117_i1_a_new_length_restarts_the_server_after_the_request_in_progress() {
         let (open, wait) = gate();

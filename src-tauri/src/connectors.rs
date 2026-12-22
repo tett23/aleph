@@ -7,6 +7,7 @@
 //! approved is never started.
 
 use crate::llama::{Message, Role};
+use crate::platform;
 use crate::process::{Place, Roots};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -1136,13 +1137,6 @@ fn claude_answer_for(stdout: &str, manuscript: bool) -> Result<String, String> {
     }
 }
 
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p)
-        .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
-}
-
 /// What `$SHELL -l -c 'command -v <name>'` found: the last line that is an
 /// absolute path to an executable.
 pub fn login_shell_find(shell: &Path, name: &str, timeout: Duration) -> Option<PathBuf> {
@@ -1156,7 +1150,7 @@ pub fn login_shell_find(shell: &Path, name: &str, timeout: Duration) -> Option<P
         .map(str::trim)
         .filter(|l| l.starts_with('/'))
         .map(PathBuf::from)
-        .rfind(|p| is_executable(p))
+        .rfind(|p| platform::is_executable(p))
 }
 
 /// The CLI to run: the configured path alone when set; else ~/.local/bin,
@@ -1205,12 +1199,6 @@ pub(crate) struct Ran {
     pub(crate) stderr: String,
 }
 
-extern "C" {
-    fn kill(pid: i32, sig: i32) -> i32;
-}
-
-const SIGKILL: i32 = 9;
-
 fn reader(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
         let mut b = Vec::new();
@@ -1220,10 +1208,7 @@ fn reader(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> 
 }
 
 fn kill_group(child: &mut std::process::Child) {
-    // SAFETY: kill(2) on the process group the child leads
-    unsafe {
-        kill(-(child.id() as i32), SIGKILL);
-    }
+    let _ = platform::kill_group(child);
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -1260,7 +1245,6 @@ fn run_timed_with(
     timeout: Duration,
     cancel: Option<&AtomicBool>,
 ) -> Result<Ran, RunErr> {
-    use std::os::unix::process::CommandExt;
     if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
         return Err(RunErr::Cancelled);
     }
@@ -1269,15 +1253,14 @@ fn run_timed_with(
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0);
+        .stderr(Stdio::piped());
     if let Some(p) = path_env {
         cmd.env("PATH", p);
     }
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    let mut child = cmd.spawn().map_err(|e| {
+    let mut child = platform::spawn_group(&mut cmd).map_err(|e| {
         RunErr::Failed(fail(FailKind::Start, format!("{}: {e}", program.display())))
     })?;
     let stdin = child.stdin.take();
@@ -1340,7 +1323,6 @@ fn path_with(bin: &Path) -> Option<std::ffi::OsString> {
 
 /// A folder of its own under `tmp`, readable by the writer alone.
 fn scratch(tmp: &Path, c: Connector) -> Result<PathBuf, Failure> {
-    use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);
     let dir = tmp.join(format!(
@@ -1349,8 +1331,8 @@ fn scratch(tmp: &Path, c: Connector) -> Result<PathBuf, Failure> {
         std::process::id(),
         N.fetch_add(1, Ordering::SeqCst)
     ));
-    let made = std::fs::create_dir_all(dir.join("work"))
-        .and_then(|_| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)));
+    let made =
+        std::fs::create_dir_all(dir.join("work")).and_then(|_| platform::keep_to_owner(&dir));
     made.map(|_| dir)
         .map_err(|e| fail(FailKind::Start, format!("一時のフォルダを作れません：{e}")))
 }
@@ -1371,13 +1353,7 @@ fn exited(c: Connector, r: &Ran) -> Result<(), Failure> {
 }
 
 fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(bytes)
+    platform::create_private_file(path)?.write_all(bytes)
 }
 
 fn run_gemini_api(
@@ -2027,6 +2003,8 @@ fn ask_with_options(
         }
         return Err(format!("{} の利用は承認されていません", c.name()));
     }
+    // before a key or the writer's text reaches a file, and without asking the local connector instead
+    platform::assistant_supported().map_err(|e| e.to_string())?;
     // Missing or malformed API keys fail without calling curl or local fallback (ADR 0311 I3, ADR 0313 I4).
     match extra {
         ExtraOptions::Claude(opts)
@@ -2144,11 +2122,10 @@ mod tests {
 
     const OK: &str = r#"{"explanation":"x","edits":[]}"#;
 
+    #[cfg(unix)]
     fn script(path: &Path, body: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!("#!/bin/sh\n{body}")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let name = path.file_name().unwrap().to_str().unwrap();
+        platform::testkit::fake_tool(path.parent().unwrap(), name, body);
     }
 
     fn messages() -> Vec<Message> {
@@ -2183,6 +2160,8 @@ mod tests {
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0117_i4_external_checks_chapter_schema_without_local_model() {
         let dir = testdir::fresh("assistant-large-external");
@@ -2232,6 +2211,8 @@ esac
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0117_i2_i5_a_failed_external_request_is_rebuilt_to_the_local_limit() {
         let dir = testdir::fresh("assistant-external-to-local");
@@ -2308,6 +2289,8 @@ esac
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0176_i1_a_request_to_an_external_connector_does_not_start_the_local_model() {
         let dir = testdir::fresh("assistant-external-no-local");
@@ -2344,6 +2327,8 @@ esac
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0121_i4_a_request_an_external_connector_completes_starts_no_local_prefill() {
         // the local closure is where the app opens the manual and warms the local model
@@ -2395,6 +2380,7 @@ esac
 
     /// A claude that records it was started, its arguments, its working
     /// folder and what it read, then answers.
+    #[cfg(unix)]
     fn recording_claude(path: &Path, record: &Path) {
         script(
             path,
@@ -2414,6 +2400,7 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"","struct
     }
 
     /// A codex that records the same and writes the answer to the `-o` file.
+    #[cfg(unix)]
     fn recording_codex(path: &Path, record: &Path) {
         script(
             path,
@@ -2434,10 +2421,12 @@ printf '%s' '{OK}' > "$out"
         );
     }
 
+    #[cfg(unix)]
     fn exits_non_zero(path: &Path) {
         script(path, "cat > /dev/null\necho 'Not logged in' >&2\nexit 1\n");
     }
 
+    #[cfg(unix)]
     fn malformed(c: Connector, path: &Path) {
         match c {
             Connector::Codex => script(
@@ -2451,6 +2440,7 @@ printf '%s' '{OK}' > "$out"
         }
     }
 
+    #[cfg(unix)]
     fn times_out(path: &Path) {
         script(path, "sleep 30\n");
     }
@@ -2470,6 +2460,8 @@ printf '%s' '{OK}' > "$out"
 
     // ---- I6 ----
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i6_an_unapproved_claude_is_not_started() {
         let d = testdir::fresh("i6-claude");
@@ -2490,6 +2482,8 @@ printf '%s' '{OK}' > "$out"
         assert_eq!(calls.get(), 0, "nothing is asked instead");
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i6_an_unapproved_codex_is_not_started() {
         let d = testdir::fresh("i6-codex");
@@ -2510,6 +2504,8 @@ printf '%s' '{OK}' > "$out"
         assert_eq!(calls.get(), 0);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i6_an_approved_connector_is_started_and_answers() {
         for c in [Connector::Claude, Connector::Codex] {
@@ -2592,16 +2588,22 @@ printf '%s' '{OK}' > "$out"
         assert!(left.is_empty(), "{left:?}");
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_claude_ending_with_a_non_zero_status_falls_back_to_local() {
         falls_back(Connector::Claude, exits_non_zero, TIMEOUT, FailKind::Exit);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_codex_ending_with_a_non_zero_status_falls_back_to_local() {
         falls_back(Connector::Codex, exits_non_zero, TIMEOUT, FailKind::Exit);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_claude_answering_json_off_the_schema_falls_back_to_local() {
         falls_back(
@@ -2612,6 +2614,8 @@ printf '%s' '{OK}' > "$out"
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_codex_answering_json_off_the_schema_falls_back_to_local() {
         falls_back(
@@ -2622,6 +2626,8 @@ printf '%s' '{OK}' > "$out"
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_codex_running_out_of_time_falls_back_to_local() {
         let t0 = std::time::Instant::now();
@@ -2634,6 +2640,8 @@ printf '%s' '{OK}' > "$out"
         assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_claude_running_out_of_time_falls_back_to_local() {
         let t0 = std::time::Instant::now();
@@ -2646,16 +2654,14 @@ printf '%s' '{OK}' > "$out"
         assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_a_cli_that_cannot_start_falls_back_to_local() {
         let d = testdir::fresh("i8-start");
-        std::fs::create_dir_all(d.join("bin")).unwrap();
+        script(&d.join("bin/claude"), "");
+        // the file stays executable
         std::fs::write(d.join("bin/claude"), "#!/no/such/interpreter\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(d.join("bin/claude"), std::fs::Permissions::from_mode(0o755))
-                .unwrap();
-        }
         let calls = Cell::new(0);
         let a = ask(
             Connector::Claude,
@@ -2671,6 +2677,8 @@ printf '%s' '{OK}' > "$out"
         assert_eq!(a.fallback_reason.unwrap().kind, FailKind::Start);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0081_i8_when_the_local_connector_fails_too_both_reasons_are_given_and_it_is_asked_once() {
         let d = testdir::fresh("i8-both");
@@ -2712,6 +2720,26 @@ printf '%s' '{OK}' > "$out"
         assert_eq!(calls.get(), 1);
         assert_eq!(a.connector, Connector::Local);
         assert_eq!(a.fallback_reason, None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn adr0336_i2_an_approved_connector_is_refused_before_a_file_is_written() {
+        let d = testdir::fresh("connector-refused");
+        let calls = Cell::new(0);
+        let e = ask(
+            Connector::Claude,
+            true,
+            Some(&d.join("claude.exe")),
+            &messages(),
+            &d,
+            TIMEOUT,
+            local_ok(&calls),
+        )
+        .unwrap_err();
+        assert!(e.contains("まだアシスタントを使えません"), "{e}");
+        assert_eq!(calls.get(), 0, "nothing is asked instead");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0);
     }
 
     #[test]
@@ -2790,6 +2818,8 @@ printf '%s' '{OK}' > "$out"
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn the_cli_runs_in_an_empty_folder_and_reads_the_request_on_its_standard_input() {
         for c in [Connector::Claude, Connector::Codex] {
@@ -2841,6 +2871,8 @@ printf '%s' '{OK}' > "$out"
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn codex_is_given_the_answer_schema_in_its_file() {
         let d = testdir::fresh("schema");
@@ -2937,6 +2969,7 @@ printf '%s' '{OK}' > "$out"
     }
 
     /// A login shell that records it ran and prints where `name` is.
+    #[cfg(unix)]
     fn shell(d: &Path, found: &Path) -> PathBuf {
         let sh = d.join("sh");
         script(
@@ -2950,6 +2983,8 @@ printf '%s' '{OK}' > "$out"
         sh
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn the_order_is_setting_localbin_homebrew_login_shell() {
         let d = testdir::fresh("find-cli");
@@ -3000,6 +3035,8 @@ printf '%s' '{OK}' > "$out"
         assert_eq!(find(Connector::Local, None, &r, Some(&sh)), None);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn codex_is_found_by_its_own_name() {
         let d = testdir::fresh("find-codex");
@@ -3013,6 +3050,8 @@ printf '%s' '{OK}' > "$out"
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn the_login_shell_gives_nothing_but_an_executable_absolute_path() {
         let d = testdir::fresh("login");
@@ -3063,6 +3102,7 @@ printf '%s' '{OK}' > "$out"
 
     // ---- ADR 0310: Gemini connector ----
 
+    #[cfg(unix)]
     fn recording_curl(path: &Path, record: &Path, body_copy: &Path, response: &str) {
         script(
             path,
@@ -3086,6 +3126,7 @@ cat >> "$r"
         );
     }
 
+    #[cfg(unix)]
     fn recording_gemini_cli(path: &Path, record: &Path, response: &str) {
         script(
             path,
@@ -3106,6 +3147,8 @@ cat >> "$r"
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0310_i1_unapproved_gemini_starts_neither_curl_nor_cli() {
         let d = testdir::fresh("adr0310-i1");
@@ -3169,6 +3212,8 @@ cat >> "$r"
         assert_eq!(calls.get(), 0);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0310_i2_i6_api_key_never_appears_in_argv_or_failure_messages() {
         let secret = "AIzaSySecretKey12345";
@@ -3229,6 +3274,8 @@ cat >> "$r"
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0310_i2_invalid_api_key_is_rejected_without_starting_curl() {
         for bad in [
@@ -3329,6 +3376,8 @@ cat >> "$r"
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0310_i4_cli_mode_uses_empty_dir_no_color_sandbox_and_plan_mode() {
         let d = testdir::fresh("adr0310-i4");
@@ -3397,6 +3446,8 @@ cat >> "$r"
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0310_i5_i6_schema_mismatch_and_http_errors_fall_back_once() {
         let d = testdir::fresh("adr0310-i5-i6");
@@ -3514,6 +3565,8 @@ cat >> "$r"
         assert_eq!(a.fallback_reason.unwrap().kind, FailKind::Schema);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0310_i6_manuscript_context_overflow_retries_without_material_then_errors_without_local() {
         let d = testdir::fresh("adr0310-i6-overflow");
@@ -3561,6 +3614,8 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
         assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "2");
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0310_i7_cancel_flag_kills_process_cleans_tmp_and_skips_local_fallback() {
         let d = testdir::fresh("adr0310-i7");
@@ -3657,6 +3712,8 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
         .to_string()
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i1_unapproved_grok_does_not_start_curl() {
         let d = testdir::fresh("adr0311-i1");
@@ -3688,6 +3745,8 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
         assert_eq!(calls.get(), 0, "local must not be called when unapproved");
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i2_i7_api_key_never_appears_in_argv_body_or_failure_messages() {
         let secret = "xai-SecretKey98765";
@@ -3782,6 +3841,8 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
         assert!(why2.message.contains("[REDACTED]"), "{}", why2.message);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i2_i3_missing_or_invalid_api_key_returns_error_without_curl_or_local() {
         for bad in [
@@ -3830,6 +3891,8 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i4_endpoint_and_model_are_strictly_validated() {
         let default_cfg = grok_config_from_value(&serde_json::json!({})).unwrap();
@@ -3913,6 +3976,8 @@ printf '{{"error":{{"message":"The input token count exceeds the maximum number 
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i5_responses_request_uses_private_files_store_false_no_redirect_and_cleans_up() {
         let d = testdir::fresh("adr0311-i5-responses");
@@ -4013,6 +4078,8 @@ printf '%s\n200' '{env}'
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i5_chat_completions_request_and_response_extraction() {
         let d = testdir::fresh("adr0311-i5-chat");
@@ -4081,6 +4148,8 @@ printf '%s\n200' '{env}'
         );
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i6_i7_schema_mismatch_and_missing_text_fall_back_once() {
         let d = testdir::fresh("adr0311-i6");
@@ -4150,6 +4219,8 @@ printf '%s\n200' '{env}'
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i7_http_errors_response_error_and_timeout_fall_back_once() {
         let d = testdir::fresh("adr0311-i7");
@@ -4225,6 +4296,8 @@ printf '%s\n200' '{env}'
         assert_eq!(why.kind, FailKind::Timeout);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i7_manuscript_context_overflow_retries_without_material_then_errors_without_local() {
         let d = testdir::fresh("adr0311-i7-overflow");
@@ -4271,6 +4344,8 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "2");
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0311_i8_cancel_flag_kills_process_cleans_tmp_and_skips_local_fallback() {
         let d = testdir::fresh("adr0311-i8");
@@ -4352,6 +4427,8 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         codex_config_from_value(&serde_json::json!({}))
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i1_unapproved_api_mode_does_not_start_curl_or_local() {
         for c in [Connector::Claude, Connector::Codex] {
@@ -4402,6 +4479,8 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i2_i7_unapproved_cli_mode_requires_cli_consent_and_does_not_start_cli() {
         for c in [Connector::Claude, Connector::Codex] {
@@ -4457,6 +4536,8 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i3_i9_api_key_is_never_in_argv_and_is_redacted_from_errors_and_fallback() {
         let secret = "sk-secret-value-0313-test";
@@ -4582,6 +4663,8 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i4_missing_or_invalid_api_keys_refuse_without_curl_or_local() {
         for bad in [
@@ -4652,6 +4735,8 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i5_endpoint_and_model_allowlists_reject_invalid_values_without_curl() {
         for bad_endpoint in [
@@ -4736,6 +4821,8 @@ printf '{{"error":{{"message":"context_length_exceeded"}}}}\n400'
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i6_claude_and_codex_api_requests_use_private_files_no_redirect_and_store_false() {
         // Claude API mode
@@ -4944,6 +5031,8 @@ printf '%s\n200' '{env}'
         assert_eq!(codex_config_from_value(&cli).mode, ConnectorMode::Cli);
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i8_i9_claude_stop_reason_and_schema_errors_fall_back_once() {
         let d = testdir::fresh("adr0313-i8-claude");
@@ -5008,6 +5097,8 @@ printf '%s\n200' '{env}'
         }
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i9_manuscript_context_overflow_retries_once_without_local() {
         let d = testdir::fresh("adr0313-i9-overflow");
@@ -5051,6 +5142,8 @@ printf '{{"error":{{"message":"prompt is too long"}}}}\n400'
         assert_eq!(std::fs::read_to_string(&count_file).unwrap().trim(), "2");
     }
 
+    // windows-pending: ADR 0336 the assistant is refused
+    #[cfg(unix)]
     #[test]
     fn adr0313_i10_cancel_flag_stops_api_and_cli_without_local_fallback() {
         // API mode cancel (Codex)

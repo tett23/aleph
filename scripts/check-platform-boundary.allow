@@ -13,14 +13,6 @@ src-tauri/src/ktav_library.rs
 src-tauri/src/panini.rs
 src-tauri/src/sofel_specimen.rs
 
-# GC: connectors.rs, llama*, models.rs, assistant.rs, stall.rs
-src-tauri/src/assistant.rs
-src-tauri/src/connectors.rs
-src-tauri/src/llama.rs
-src-tauri/src/llama/fake_server.rs
-src-tauri/src/models.rs
-src-tauri/src/stall.rs
-
 # GD: git*, plugin_approval.rs, watchfs.rs, fsevents.rs, tree_move*, fsops.rs,
 # guard.rs, dropcopy.rs, chapter_export.rs, mdconvert/tests.rs, emet_wasm.rs,
 # process.rs
