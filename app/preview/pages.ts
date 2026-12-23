@@ -101,7 +101,7 @@ export const MAX_DPI = 1200;
 /** The pane's width when it cannot be measured (docs/adr/0087). */
 const UNKNOWN_WIDTH = 500;
 /** The space between two pages side by side, as style.css's `.pages-facing`. */
-const GAP = 4;
+export const GAP = 4;
 
 /** The device pixels one page has across (docs/adr/0349). */
 export const pageRoom = ({ width, ratio, zoom, padding = 36, facing = false }: DpiInput): number => {

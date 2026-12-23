@@ -6,7 +6,7 @@ import { newBookSettings, type BookSettings } from "../preview/book.ts";
 import { pageFit } from "../preview/page-fit.ts";
 import { autoDpi, type DpiInput, type PixelSize } from "../preview/pages.ts";
 import { closePdf, drawPdf } from "../preview/pdf.ts";
-import { fitPages, preparePages, previewPane } from "../preview/render.ts";
+import { fitPages, pagePosition, preparePages, previewPane } from "../preview/render.ts";
 
 const pane = document.querySelector<HTMLElement>("main")!;
 const result = document.querySelector<HTMLElement>("#result")!;
@@ -48,6 +48,9 @@ const files = new Map<string, PixelSize>();
 api.readBytes = async (path) => pngOf(files.get(path)!);
 
 const figures = () => [...pane.querySelectorAll<HTMLElement>("figure.page")];
+/** The 0-based page of a frame; only the pages near the view have one (docs/adr/0351). */
+const pageOf = (figure: HTMLElement) => Number(figure.dataset.page);
+const figureOf = (page: number) => pane.querySelector<HTMLElement>(`figure.page[data-page="${page}"]`)!;
 type Paper = { inches: number; height: number };
 const A5: Paper = { inches: 148 / 25.4, height: 2 };
 /** The pages of `papers` as shem draws them at the dpi that fits the pane. */
@@ -85,13 +88,14 @@ const checkPixels = async (facing: boolean) => {
   await prepared.mount();
   await settle();
   expect(fit().mode === "exact", `ADR 0349 I1: ${name}: the images are not of the dpi that fits`);
-  figures().forEach((figure, i) => {
+  figures().forEach((figure) => {
+    const i = pageOf(figure);
     const box = figure.getBoundingClientRect();
     expect(Math.abs(box.width * devicePixelRatio - drawn.sizes[i].width) < 0.1 && Math.abs(box.height * devicePixelRatio - drawn.sizes[i].height) < 0.1,
       `ADR 0349 I1: ${name}: page ${i + 1} is ${box.width} x ${box.height}, its image ${drawn.sizes[i].width} x ${drawn.sizes[i].height}`);
   });
   if (facing) {
-    const [, left, right] = figures().map((figure) => figure.getBoundingClientRect());
+    const [left, right] = [1, 2].map((page) => figureOf(page).getBoundingClientRect());
     expect(Math.abs(right.left - left.right - 4) < 1.1, `ADR 0349 I1: ${name}: the pages are ${right.left - left.right} px apart at the gutter`);
   }
   if (bridge) {
@@ -99,7 +103,7 @@ const checkPixels = async (facing: boolean) => {
     seen.push(`${name}: ${found.map(([grey, all]) => `${grey}/${all}`).join(" ")}`);
     expect(found.length > 0 && found.every(([grey, all]) => all > 1000 && grey === 0), `ADR 0349 A2: ${name}: grey pixels ${JSON.stringify(found)}`);
     // the check can tell: the same image one pixel narrower is grey
-    figures()[0].style.setProperty("--across", String(drawn.sizes[0].width - 1));
+    figureOf(0).style.setProperty("--across", String(drawn.sizes[0].width - 1));
     await settle();
     const [[grey, all]] = await greys();
     seen.push(`${name}, one pixel narrower: ${grey}/${all}`);
@@ -114,21 +118,20 @@ const checkFrames = async () => {
   const { drawn, fit } = drawnFor(Array.from({ length: 60 }, (_, i) => (i % 3 === 1 ? wide : A5)), false);
   const prepared = await preparePages(pane, drawn, fit, A5, book(false));
   await prepared.mount();
-  const sizes = () => figures().map((figure) => { const { width, height } = figure.getBoundingClientRect(); return [width, height]; });
-  const first = sizes();
-  expect(first.every(([w, h], i) => Math.abs(w * devicePixelRatio - drawn.sizes[i].width) < 0.1 && Math.abs(h * devicePixelRatio - drawn.sizes[i].height) < 0.1),
-    "ADR 0349 I1, I5: the frames of two sizes are not those of their images before these are read");
+  const sizes = () => new Map(figures().map((figure) => { const { width, height } = figure.getBoundingClientRect(); return [pageOf(figure), [width, height]]; }));
+  const ofImages = () => [...sizes()].every(([i, [w, h]]) => Math.abs(w * devicePixelRatio - drawn.sizes[i].width) < 0.1 && Math.abs(h * devicePixelRatio - drawn.sizes[i].height) < 0.1);
+  expect(ofImages(), "ADR 0349 I1, I5: the frames of two sizes are not those of their images before these are read");
   for (const at of [0, 0.5, 1, 0]) {
     pane.scrollTop = at * (pane.scrollHeight - pane.clientHeight);
     const y = pane.scrollTop;
     await settle();
-    expect(JSON.stringify(sizes()) === JSON.stringify(first), `ADR 0349 I5: a frame changed its size at ${at}`);
+    expect(ofImages(), `ADR 0349 I5: a frame changed its size at ${at}`);
     expect(Math.abs(pane.scrollTop - y) < 1, `ADR 0349 I5: the scroll position moved at ${at}`);
   }
   expect(figures().some((figure) => !figure.querySelector("img")!.getAttribute("src")), "ADR 0349 I5: no image was given back");
   // scaled: the narrow pages stay narrower by the same share
   fitPages(pane, { mode: "auto", zoom: 1, ratio: devicePixelRatio });
-  const [narrow, broad] = sizes();
+  const [narrow, broad] = [0, 1].map((page) => sizes().get(page)!);
   expect(Math.abs(narrow[0] / broad[0] - drawn.sizes[0].width / drawn.sizes[1].width) < 0.01 && Math.abs(narrow[1] / narrow[0] - drawn.sizes[0].height / drawn.sizes[0].width) < 0.01,
     "ADR 0349 I5: a scaled frame lost its share of the width or its proportions");
   prepared.dispose();
@@ -145,10 +148,11 @@ const checkPlace = async () => {
     await settle();
     return fit;
   };
-  const top = () => figures().findIndex((figure) => figure.getBoundingClientRect().bottom > pane.getBoundingClientRect().top);
-  const within = () => { const box = figures()[249].getBoundingClientRect(); return -box.top / box.height; };
+  const top = () => pageOf(figures().find((figure) => figure.getBoundingClientRect().bottom > pane.getBoundingClientRect().top)!);
+  const within = () => { const box = figureOf(249)?.getBoundingClientRect(); return box ? -box.top / box.height : NaN; };
   const fit = await show(1);
-  pane.scrollTop += figures()[249].getBoundingClientRect().top + 40;
+  const start = pagePosition(pane, { page: 250, place: () => ({ left: 0, top: 0, right: 0, bottom: 0 }) }, { x: pane.scrollLeft, y: pane.scrollTop })!;
+  pane.scrollTop = start.y + pane.clientHeight / 3 + 40;
   await settle();
   expect(top() === 249, `ADR 0349 I8: the check starts at page ${top() + 1}`);
   const place = within();

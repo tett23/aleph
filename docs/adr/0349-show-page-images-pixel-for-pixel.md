@@ -1,6 +1,6 @@
 # ADR 0349: ページの画像の 1 画素を、画面の 1 画素に載せる
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"枠の大きさを書き換えるときに、余白も書き直すこと","by":["docs/adr/0351-keep-only-nearby-page-frames-in-the-dom.md"],"kind":"supplement"}]
 
 ## 文脈
 
