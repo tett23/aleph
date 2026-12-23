@@ -25,6 +25,13 @@ const BARE = /^[A-Za-z0-9_-]+$/;
 
 export const tomlString = (s: string): string =>
   `"${s.replace(/[\\"]/g, (c) => `\\${c}`).replace(/\n/g, "\\n").replace(/\t/g, "\\t").replace(/[\u0000-\u001f\u007f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}"`;
+const NUMBER = /^-?\d+(\.\d+)?$/;
+const STRING = /^(?:"(?:[^"\\\u0000-\u001f\u007f]|\\["\\bfnrt])*"|'[^'\u0000-\u001f\u007f]*')$/;
+/** A field's text as TOML source: a number or a string literal as it is, any other text as a string (docs/adr/0345). */
+export const fieldValue = (raw: string): string => {
+  const text = raw.trim();
+  return NUMBER.test(text) || STRING.test(text) ? text : tomlString(text);
+};
 export const tomlArray = (xs: string[]): string => `[${xs.map(tomlString).join(", ")}]`;
 const keyText = (k: string) => (BARE.test(k) ? k : tomlString(k));
 const pathText = (p: Path) => p.map(keyText).join(".");

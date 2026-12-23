@@ -36,7 +36,7 @@ import {
   type Side,
   type StyleAt,
 } from "./style-panel-model.ts";
-import { headerLine, readStrings, replay, tableNames, tomlArray, tomlString, type Op } from "./style-toml-patch.ts";
+import { fieldValue, headerLine, readStrings, replay, tableNames, tomlArray, tomlString, type Op } from "./style-toml-patch.ts";
 
 type PanelState = {
   project: string | null;
@@ -242,8 +242,6 @@ const change = (ctx: Ctx, el: HTMLElement, ops: Op[]) => {
   retry(ctx, el);
 };
 
-const tomlValue = (raw: string) => (/^-?\d+(\.\d+)?$/.test(raw.trim()) ? raw.trim() : tomlString(raw.trim()));
-
 const apply = async (ctx: Ctx, el: HTMLElement) => {
   const project = st.project;
   if (!project || !st.result || !settles(st.result, st.revision) || st.running || !st.ops.length) return;
@@ -329,7 +327,7 @@ const render = async (el: HTMLElement, ctx: Ctx) => {
     if (t.matches("[data-name]")) { st.scope = { kind: st.scope.kind, name: t.value } as Scope; return draw(ctx, el); }
     if (t.matches("[data-key]")) {
       const key = t.dataset.key!;
-      return change(ctx, el, t.value.trim() ? [{ kind: "set", table: tableOf(st.scope), key, value: tomlValue(t.value) }] : [{ kind: "remove", table: tableOf(st.scope), key }]);
+      return change(ctx, el, t.value.trim() ? [{ kind: "set", table: tableOf(st.scope), key, value: fieldValue(t.value) }] : [{ kind: "remove", table: tableOf(st.scope), key }]);
     }
     if (t.matches("[name=kstrength]")) return change(ctx, el, [{ kind: "set", table: ["composition"], key: "kinsoku", value: tomlString(t.value) }]);
     if (t.matches("[data-hanging]")) return change(ctx, el, [{ kind: "set", table: ["composition"], key: "hanging-punctuation", value: String((t as HTMLInputElement).checked) }]);
