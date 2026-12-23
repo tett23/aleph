@@ -116,6 +116,17 @@ export const markPublicationDirtyOnSave = (project: string) => {
   }
 };
 
+/** The last draw begun on each preview region: only it may write the region (docs/adr/0343). `project` is null for the text and the pages. */
+const draws = new WeakMap<HTMLElement, { project: string | null }>();
+
+/** `switched`: the region held another book's output, or none. `live`: whether this draw is still the last one. */
+export const beginPreviewDraw = (body: HTMLElement, project: string | null): { switched: boolean; live: () => boolean } => {
+  const mine = { project };
+  const switched = draws.get(body)?.project !== project;
+  draws.set(body, mine);
+  return { switched, live: () => draws.get(body) === mine };
+};
+
 const discoverGolem = targetDiscovery({
   tool: (cwd, args) => api.tool("golem", cwd, args),
   version: async () => (await api.toolInfo("golem")).version,
@@ -157,14 +168,20 @@ export const drawPublicationOutput = async (
   ctx: Ctx,
   project: string,
   hasUnsaved: boolean,
-  onSaveAndRefresh: () => Promise<void>,
-  onExitOutputMode: () => void,
+  onSave: () => Promise<void>,
+  redrawTab: () => void,
 ) => {
   const s = getPublicationSession(project);
   s.cleanup?.();
   s.cleanup = null;
+  const { switched, live } = beginPreviewDraw(body, project);
+  if (switched) {
+    head.innerHTML = "";
+    body.innerHTML = `<div class="hint">出力中…</div>`;
+  }
 
   const found = await discoverGolem(ctx.config.golemPath || "golem", project);
+  if (!live()) return;
   const { targets } = found;
   const megillahEditions = new Set<EpubEdition>(["Epub33"]);
   const support = formatSupport(s.format, targets, megillahEditions);
@@ -205,39 +222,40 @@ export const drawPublicationOutput = async (
   mountSelectMenus(head);
 
   head.onchange = (e) => {
+    if (!live()) return;
     const el = e.target as HTMLElement;
     if (el instanceof HTMLButtonElement && el.dataset.pubFormat !== undefined) {
       s.format = (el as SelectTriggerElement).value as PublicationFormat;
       s.source = "FollowProject";
       s.fixedPath = null;
-      void drawPublicationOutput(head, body, ctx, project, hasUnsaved, onSaveAndRefresh, onExitOutputMode);
+      void drawPublicationOutput(head, body, ctx, project, hasUnsaved, onSave, redrawTab);
     }
   };
   head.onclick = (e) => {
+    if (!live()) return;
     const t = e.target as HTMLElement;
     if (t.closest("[data-pub-back]")) {
       s.active = false;
-      onExitOutputMode();
+      redrawTab();
       return;
     }
     const ua = t.closest<HTMLElement>("[data-pub-ua]")?.dataset.pubUa as "print" | "screen" | undefined;
     if (ua && ua !== s.pdfUaVariant) {
       s.pdfUaVariant = ua;
-      void drawPublicationOutput(head, body, ctx, project, hasUnsaved, onSaveAndRefresh, onExitOutputMode);
+      void drawPublicationOutput(head, body, ctx, project, hasUnsaved, onSave, redrawTab);
       return;
     }
     const act = t.closest<HTMLElement>("[data-pub-act]")?.dataset.pubAct;
     if (act === "save-refresh") {
-      void onSaveAndRefresh().then(() =>
-        drawPublicationOutput(head, body, ctx, project, false, onSaveAndRefresh, onExitOutputMode),
-      );
+      // the tab may show another book by then (docs/adr/0343)
+      void onSave().then(redrawTab);
       return;
     }
     if (act === "refresh") {
       s.source = "FollowProject";
       s.fixedPath = null;
       // without a list, ask Golem again: its setting may have been repaired (docs/adr/0324)
-      if (!targets) void drawPublicationOutput(head, body, ctx, project, hasUnsaved, onSaveAndRefresh, onExitOutputMode);
+      if (!targets) void drawPublicationOutput(head, body, ctx, project, hasUnsaved, onSave, redrawTab);
       else void loadAndRender();
     }
   };
@@ -287,11 +305,14 @@ export const drawPublicationOutput = async (
   };
 
   const loadAndRender = async () => {
+    if (!live()) return;
     if (!support.available && s.source !== "FixedBuild") {
       renderUnsupported();
       return;
     }
     const gen = ++s.generation;
+    /** Whether the region still waits for this request: checked after every wait (docs/adr/0343). */
+    const current = () => live() && s.generation === gen;
     const req: OutputRequest = {
       project,
       generation: gen,
@@ -314,13 +335,14 @@ export const drawPublicationOutput = async (
         renderUnsupported();
         return;
       }
-      const answer = await withBuildDir(project, () => api.buildOutputPreview(project, cliTarget, s.profile))
-        .then((build): PreviewAnswer => ({ build }), (error): PreviewAnswer => ({ error }));
-      if (!shouldAcceptResponse(req, { project, generation: s.generation, format: s.format, outputId: s.fixedPath ?? s.format })) return;
+      const answer = await withBuildDir(project, async () => (current() ? api.buildOutputPreview(project, cliTarget, s.profile) : null))
+        .then((build): PreviewAnswer | null => build && { build }, (error): PreviewAnswer => ({ error }));
+      if (!answer || !shouldAcceptResponse(req, { project, generation: s.generation, format: s.format, outputId: s.fixedPath ?? s.format })) return;
       if ("build" in answer) s.outputDir = answer.build.dir;
       const outcome = previewOutcome(s.state, s.format, answer);
       if (outcome.failed) {
         s.state = outcome.state;
+        if (!live()) return;
         showStatus();
         const cmd = outcome.reviewFonts ? ctx.commands.find((c) => c.id === "project.reviewOutputFonts") : undefined;
         const canReview = !!cmd && cmd.when(ctx.store.get());
@@ -357,16 +379,21 @@ export const drawPublicationOutput = async (
       artifactSha256: s.artifact.sha256,
       error: null,
     };
+    if (!live()) return;
     showStatus();
 
     if (s.format === "PdfX4" || s.format === "PdfA2a" || s.format === "PdfUa1" || s.format === "Pdf17") {
-      s.pdfInspection = await api.pdfInspect(targetPath).catch(() => null);
+      const inspection = await api.pdfInspect(targetPath).catch(() => null);
+      if (!current()) return;
+      s.pdfInspection = inspection;
       const rendered = await rasterizePdf(project, targetPath, 150).catch(() => null);
+      if (!current()) return;
       body.innerHTML = `<div class="pub-pdf">${renderInfoPanel()}<div class="pub-pages"></div></div>`;
       const pagesEl = body.querySelector(".pub-pages")!;
       if (rendered && rendered.ok) {
         for (const p of rendered.pngs) {
           const bytes = await api.readBytes(p).catch(() => null);
+          if (!current()) return;
           if (!bytes) continue;
           const img = document.createElement("img");
           img.src = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
@@ -398,9 +425,10 @@ export const drawPublicationOutput = async (
 
     if (s.format === "Pptx") {
       const doc = await api.pptxOpen(targetPath).catch((e) => {
-        s.state = buildPublicationStateOnFailure(s.state, s.format, String(e));
+        if (current()) s.state = buildPublicationStateOnFailure(s.state, s.format, String(e));
         return null;
       });
+      if (!current()) return;
       if (!doc) {
         body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
         return;
@@ -433,7 +461,9 @@ export const drawPublicationOutput = async (
     if (s.format === "Markdown") {
       const dir = targetPath.replace(/\/[^/]*$/, "");
       s.markdownFile = targetPath;
-      s.markdownRaw = await api.readText(s.markdownFile).catch(() => "");
+      const raw = await api.readText(targetPath).catch(() => "");
+      if (!current()) return;
+      s.markdownRaw = raw;
       const sanitized = sanitizeOutputMarkdownHtml(`<pre>${esc(s.markdownRaw)}</pre>`, { outputDir: dir, fileDir: dir });
       body.innerHTML = `<div class="pub-md">
         ${renderInfoPanel()}

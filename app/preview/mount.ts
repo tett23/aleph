@@ -34,6 +34,7 @@ import { withBuildDir } from "../buildlock.ts";
 import { showProof } from "./proof/view.ts";
 import { createInkReadout, type InkReadout } from "./proof/readout-view.ts";
 import {
+  beginPreviewDraw,
   drawPublicationOutput,
   getPublicationSession,
   markPublicationDirtyOnSave,
@@ -470,6 +471,9 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     tab.ink?.detach();
     tab.errorFrame?.();
     tab.errorFrame = null;
+    tab.revision = "";
+    tab.error = "";
+    tab.updates.reset();
     head.classList.remove("phead-stacked");
     const project = doc.project;
     const dirty = allDocs(s).some((d) => d.project === project && d.text !== d.saved);
@@ -484,6 +488,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     );
     return;
   }
+  beginPreviewDraw(body, null);
   const what = previewShows(doc, s.previewMode);
   const tab = tabPreview(head, body, ctx);
   if (what !== "pages") {
