@@ -103,7 +103,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md) | 出力形式のプレビューが、golem の対応ターゲットを `golem build --list-targets --format json` の一覧から得る（実装済み） |
 | [ADR 0328](adr/0328-choose-automatic-commits-per-workspace.md) | 自動コミットをワークスペースごとに切り替え、ステージと保存をそのワークスペースの中に限る（実装済み） |
 | [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み） |
-| [ADR 0330](adr/0330-build-output-previews-in-a-folder-rust-chooses.md) | 出力形式のプレビューを、フォントの検査を通して、アプリのキャッシュの中の Rust が決めた置き場に作る（実装済み、手動受けいれ条件 A2 待ち） |
+| [ADR 0330](adr/0330-build-output-previews-in-a-folder-rust-chooses.md) | 出力形式のプレビューを、フォントの検査を通して、アプリのキャッシュの中の Rust が決めた置き場に作る（実装済み） |
 | [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み） |
 | [ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md) | 名前付き PDF を、フォントの検査を通してから `build/pdf-outputs/<name>/` だけに置き、ほかの名前の PDF を残す（実装済み、手動受けいれ条件 A3 待ち。実物の Golem で動かすテスト（A1、A2）は、名前付き PDF を計画に載せる [tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md) を含む Golem の v1 を同梱するときに足す） |
 | [ADR 0333](adr/0333-run-the-style-panel-trial-without-writing-output.md) | スタイルパネルの試し組みを `--no-output` で走らせ、成果物を書かずに診断だけを受け取る（実装済み。実物の Golem で動かすテスト（I1、I3）は、[tett23/golem ADR 0776](https://github.com/tett23/golem/blob/main/docs/adr/0776-try-a-snapshot-without-writing-output.md) を含む Golem の v1 を同梱するときに足す） |
@@ -111,15 +111,15 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み） |
 | [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) | OS の違いを `src-tauri/src/platform/` に閉じ、Windows で保てない機能は誤りの文で拒む（第一段は実装済み。第二段の四つの単位も実装済み。受けいれ条件 A1 は確かめ待ちで、A3 は満たしていない） |
 | [ADR 0337](adr/0337-quote-figure-paths-golem-cannot-read-as-words.md) | `@figure` に差し込む画像のパスを、golem の語で書けないときは引用符で囲む（実装済み） |
-| [ADR 0338](adr/0338-find-tools-by-their-windows-file-names.md) | Windows では道具を `.exe` の名前で探し、どの OS でも絶対パスの場所だけを探す（実装済み。受けいれ条件 A1 と A2 は Windows の CI で確かめる） |
-| [ADR 0339](adr/0339-exchange-files-on-windows-by-three-renames.md) | Windows では、二つのファイルの入れ替えを三つの改名で行い、中断した分を戻す。ワークスペースごとのロックで、二つの Aleph が同時に書き換えることを防ぐ（実装済み。受けいれ条件 A1 と A2 は、CI の `app-windows` での確かめ待ち） |
-| [ADR 0340](adr/0340-stop-process-trees-on-windows-with-job-objects.md) | Windows では、時間の上限を付けた道具を Job Object に入れて子孫ごと止め、ログインシェルに道具の場所を尋ねない（実装済み。受けいれ条件 A1 は確かめ待ち） |
+| [ADR 0338](adr/0338-find-tools-by-their-windows-file-names.md) | Windows では道具を `.exe` の名前で探し、どの OS でも絶対パスの場所だけを探す（実装済み） |
+| [ADR 0339](adr/0339-exchange-files-on-windows-by-three-renames.md) | Windows では、二つのファイルの入れ替えを三つの改名で行い、中断した分を戻す。ワークスペースごとのロックで、二つの Aleph が同時に書き換えることを防ぐ（実装済み） |
+| [ADR 0340](adr/0340-stop-process-trees-on-windows-with-job-objects.md) | Windows では、時間の上限を付けた道具を Job Object に入れて子孫ごと止め、ログインシェルに道具の場所を尋ねない（実装済み） |
 | [ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md) | Windows では、リンクとファイルをシェルの API で開き、プラグインから別のアプリで開く操作を拒む（実装済み。受けいれ条件 A1 は Windows の CI で、A4 は Windows の画面で確かめる） |
 | [ADR 0342](adr/0342-move-a-file-whose-own-references-change.md) | 動かした項目の本文も書き換えた移動や改名を、失敗と中断から元に戻せるようにする（実装済み） |
-| [ADR 0343](adr/0343-let-only-the-latest-draw-write-the-preview.md) | プレビューの見出しと本体に書けるのを最後に始めた描画だけにし、別の本や別の表示へ変えた後に前の結果を出さない（実装済み、手動受けいれ条件 A2 待ち） |
-| [ADR 0344](adr/0344-enable-build-commands-for-the-followed-sheet.md) | ビルドの三つのコマンドを使えるかを映すタブのシートで決め、プレビューのタブを選んでいるあいだも使えるようにする（実装済み、手動受けいれ条件 A2 待ち） |
-| [ADR 0345](adr/0345-keep-quoted-values-typed-in-the-style-panel.md) | スタイルパネルの欄に書いた数と TOML の文字列を、引用符で囲みなおさずにそのまま値にする（実装済み、手動受けいれ条件 A2 待ち） |
-| [ADR 0346](adr/0346-say-why-a-style-draft-cannot-be-applied.md) | スタイルパネルで「適用」を押せない理由を、選んでいる対象によらず「適用」の上に出す（実装済み、手動受けいれ条件 A2 待ち） |
+| [ADR 0343](adr/0343-let-only-the-latest-draw-write-the-preview.md) | プレビューの見出しと本体に書けるのを最後に始めた描画だけにし、別の本や別の表示へ変えた後に前の結果を出さない（実装済み） |
+| [ADR 0344](adr/0344-enable-build-commands-for-the-followed-sheet.md) | ビルドの三つのコマンドを使えるかを映すタブのシートで決め、プレビューのタブを選んでいるあいだも使えるようにする（実装済み） |
+| [ADR 0345](adr/0345-keep-quoted-values-typed-in-the-style-panel.md) | スタイルパネルの欄に書いた数と TOML の文字列を、引用符で囲みなおさずにそのまま値にする（実装済み） |
+| [ADR 0346](adr/0346-say-why-a-style-draft-cannot-be-applied.md) | スタイルパネルで「適用」を押せない理由を、選んでいる対象によらず「適用」の上に出す（実装済み） |
 | [ADR 0347](adr/0347-draw-the-markdown-output-instead-of-its-source.md) | 出力形式の Markdown の「表示」に、ルビ、脚注、表、画像を含めて描いた本文を出し、表示の切り替えでビルドを始めない（実装済み、手動受けいれ条件 A2 待ち） |
 | [ADR 0348](adr/0348-show-the-pdf-that-was-just-built.md) | `pdf` か `pdf:<name>` のビルドが成功すると、その PDF をページプレビューに出す（実装済み、手動受けいれ条件 A2 待ち） |
 

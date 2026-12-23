@@ -1,6 +1,6 @@
 # ADR 0346: スタイルパネルで「適用」を押せない理由を、必ずパネルに出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
