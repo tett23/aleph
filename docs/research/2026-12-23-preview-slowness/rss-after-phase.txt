@@ -1,0 +1,19 @@
+各区間の終わりの WebContent の RSS (MB)。ps.jsonl から採った。
+m600-a open 1148
+m600-a scroll 1413
+m600-a jump 1235
+m600-a zoom 1308
+m600-a edit0 1925
+m600-a edit1 2351
+m600-a end 2355
+manual-0-1 open 958
+manual-0-1 scroll 1238
+manual-0-1 jump 1138
+manual-0-1 zoom 1403
+manual-0-1 edit0 1720
+manual-0-1 edit1 1820
+manual-0-1 end 1820
+old-manual-600-1 open 430
+old-manual-600-1 edit0 710
+old-manual-600-1 edit1 721
+old-manual-600-1 end 721
