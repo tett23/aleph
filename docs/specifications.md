@@ -100,15 +100,15 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0312](adr/0312-qwen4-multishard-models-and-llama-b13507.md) | Qwen4 の分割 GGUF モデルに対応し、`llama.cpp` を `b13507` に上げ、環境に応じた 3 段階の推奨モデル選択と表示を導入する（実装済み、手動受けいれ条件 A1–A5 待ち） |
 | [ADR 0313](adr/0313-default-claude-and-codex-to-api-mode.md) | Claude Code と Codex のコネクタを API モード既定に変更し、CLI モードを明示選択制にする（実装済み、手動受けいれ条件 A2–A5 および実キー確認待ち） |
 | [ADR 0316](adr/0316-add-lsp-and-completion-to-emet-repl.md) | 下部パネルの Emet REPL に専用 `golem lsp` による補完、ホバー、インライン診断受け口、およびキーワードフォールバックを追加する（実装済み、実機確認 A1–A4 待ち） |
-| [ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md) | 出力形式のプレビューが、golem の対応ターゲットを `golem build --list-targets --format json` の一覧から得る（実装済み、手動受けいれ条件 A1 待ち） |
+| [ADR 0324](adr/0324-list-golem-targets-without-parsing-build-help.md) | 出力形式のプレビューが、golem の対応ターゲットを `golem build --list-targets --format json` の一覧から得る（実装済み） |
 | [ADR 0328](adr/0328-choose-automatic-commits-per-workspace.md) | 自動コミットをワークスペースごとに切り替え、ステージと保存をそのワークスペースの中に限る（実装済み） |
-| [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み、手動受けいれ条件 A1 待ち） |
-| [ADR 0330](adr/0330-build-output-previews-in-a-folder-rust-chooses.md) | 出力形式のプレビューを、フォントの検査を通して、アプリのキャッシュの中の Rust が決めた置き場に作る（実装済み、手動受けいれ条件 A1–A2 待ち） |
-| [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み、手動受けいれ条件 A1 待ち） |
+| [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み） |
+| [ADR 0330](adr/0330-build-output-previews-in-a-folder-rust-chooses.md) | 出力形式のプレビューを、フォントの検査を通して、アプリのキャッシュの中の Rust が決めた置き場に作る（実装済み、手動受けいれ条件 A2 待ち） |
+| [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み） |
 | [ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md) | 名前付き PDF を、フォントの検査を通してから `build/pdf-outputs/<name>/` だけに置き、ほかの名前の PDF を残す（実装済み、手動受けいれ条件 A3 待ち。実物の Golem で動かすテスト（A1、A2）は、名前付き PDF を計画に載せる [tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md) を含む Golem の v1 を同梱するときに足す） |
-| [ADR 0333](adr/0333-run-the-style-panel-trial-without-writing-output.md) | スタイルパネルの試し組みを `--no-output` で走らせ、成果物を書かずに診断だけを受け取る（実装済み、手動受けいれ条件 A1 待ち。実物の Golem で動かすテスト（I1、I3）は、[tett23/golem ADR 0776](https://github.com/tett23/golem/blob/main/docs/adr/0776-try-a-snapshot-without-writing-output.md) を含む Golem の v1 を同梱するときに足す） |
+| [ADR 0333](adr/0333-run-the-style-panel-trial-without-writing-output.md) | スタイルパネルの試し組みを `--no-output` で走らせ、成果物を書かずに診断だけを受け取る（実装済み。実物の Golem で動かすテスト（I1、I3）は、[tett23/golem ADR 0776](https://github.com/tett23/golem/blob/main/docs/adr/0776-try-a-snapshot-without-writing-output.md) を含む Golem の v1 を同梱するときに足す） |
 | [ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md) | Rust が画面へ渡す Windows のパスを `/` の形にそろえ、画面の側はドライブと共有のルートを扱う（実装済み） |
-| [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み、手動受けいれ条件 A1 待ち） |
+| [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み） |
 | [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) | OS の違いを `src-tauri/src/platform/` に閉じ、Windows で保てない機能は誤りの文で拒む（第一段は実装済み。第二段の四つの単位も実装済み。受けいれ条件 A1 は確かめ待ちで、A3 は満たしていない） |
 | [ADR 0337](adr/0337-quote-figure-paths-golem-cannot-read-as-words.md) | `@figure` に差し込む画像のパスを、golem の語で書けないときは引用符で囲む（実装済み） |
 
