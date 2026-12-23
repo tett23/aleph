@@ -25,6 +25,8 @@ export const limitPosition = (at: Position, max: Position): Position =>
 
 type Prepared = {
   mount: () => void | Promise<unknown>;
+  /** Asked once mounted: the place that the new content is to show, over the place read and the sheet's start (docs/adr/0245). */
+  place?: () => Position | null;
   dispose: () => void;
 };
 
@@ -107,7 +109,9 @@ export const createPreviewUpdates = (port: PreviewPort) => {
     const ready = next.mount();
     display = { key, target, generation, content: next };
     previous?.dispose();
-    const destination = anchor?.() ?? at;
+    const place = next.place?.() ?? null;
+    if (place) following = null;
+    const destination = place ?? anchor?.() ?? at;
     const monitor = { target, actual: port.write(destination, target), moved: false };
     restoring = monitor;
     if (following) following = monitor;

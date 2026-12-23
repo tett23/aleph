@@ -467,11 +467,12 @@ type TabPreview = {
   bookProject: string;
   /** the project whose pages the tab shows, or null, and the images in its frames (docs/adr/0349) */
   pagesOf: string | null;
-  frames: { data: Pages & PageSize; drawn: Rasterized } | null;
+  frames: { project: string; data: Pages & PageSize; drawn: Rasterized } | null;
   watch: ReturnType<typeof watchFit>;
   previousComposeMode: ComposeMode;
   /** The place to show after a switch of the mode; `source` comes from the table of the mode before (docs/adr/0352). */
-  pendingAnchor: { mode: ComposeMode; source: Promise<Source | null>; file: string | null } | null;
+  /** the switch of the mode whose pages are not in place yet, and the text that was in the middle (docs/adr/0245) */
+  pendingAnchor: ModeSwitch | null;
   // the first line of a sheet on the pages shown, and the clicks on them (docs/adr/0238)
   locate: ((path: string) => PageLocation | null) | null;
   stopClicks: () => void;
@@ -697,6 +698,9 @@ const updateTab = (tab: TabPreview, target: PreviewTarget, content: string, load
 
 const sectionsOf = (docs: Doc[]) => docs.map((x) => ({ path: x.path, title: stem(x.path), html: html.get(x.path) ?? plainHtml(x.saved) }));
 
+/** `path`: the sheet shown at the switch; `top` and `left`: the scroll position that `source` was taken at. */
+type ModeSwitch = { mode: ComposeMode; path: string; file: string | null; source: Promise<Source | null>; top: number; left: number };
+
 /** The source in the middle of the pane: the place is taken now, and its runs are asked. */
 const captureCenterAnchor = async (body: HTMLElement, project: string, composeMode: ComposeMode, dpi: number, trimmed: boolean): Promise<Source | null> => {
   const map = layoutOf(project, composeMode)?.map;
@@ -722,12 +726,34 @@ const captureCenterAnchor = async (body: HTMLElement, project: string, composeMo
 };
 
 /** Where the pages of the mode switched to are shown from: the anchor's run in their table, or the file's or the book's start. */
-const landingOf = async (map: LayoutIndex | null | undefined, anchor: TabPreview["pendingAnchor"]): Promise<{ map: LayoutIndex; run: Run } | null> => {
-  if (!map || !anchor) return null;
+const landingOf = async (map: LayoutIndex | null | undefined, anchor: ModeSwitch): Promise<{ map: LayoutIndex; run: Run } | null> => {
+  if (!map) return null;
   const source = await anchor.source;
   const touching = source && await api.layoutMapTouching(map.id, source.file, source.start.byte, source.end.byte).catch(() => null);
   const run = resolveTargetPlace(map, touching ?? [], source, anchor.file);
   return run && { map, run };
+};
+
+/** The switch to `mode` from the pages in the pane, whichever mode these are of; null when it shows none of the sheet's project. */
+const switchFrom = (body: HTMLElement, tab: TabPreview, doc: Doc | null, mode: ComposeMode): ModeSwitch | null => {
+  const root = body.querySelector<HTMLElement>(":scope > .pages");
+  if (!doc?.project || !root || tab.frames?.project !== doc.project) return null;
+  const from: ComposeMode = root.dataset.generation?.startsWith("galley/") ? "galley" : "final";
+  return {
+    mode, path: doc.path, file: mapFileOf(doc.project, doc.path), top: body.scrollTop, left: body.scrollLeft,
+    source: captureCenterAnchor(body, doc.project, from, tab.frames.drawn.dpi, root.dataset.trimmed === "true"),
+  };
+};
+
+/** After a switch of the mode by any button: notes the text in the middle, and draws the tab for the mode (docs/adr/0245). */
+const composeModeSwitched = (ctx: Ctx, s: State, prev: State) => {
+  const body = document.querySelector<HTMLElement>(".preview-tab .pbody");
+  const tab = body ? tabs.get(body) : undefined;
+  if (body && tab) {
+    tab.previousComposeMode = prev.composeMode;
+    tab.pendingAnchor = switchFrom(body, tab, shownDoc(s), s.composeMode);
+  }
+  ctx.refresh(["previewTab"]);
 };
 
 const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
@@ -815,9 +841,6 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     const t = e.target as HTMLElement;
     const nextCompose = t.closest<HTMLElement>("[data-compose-mode]")?.dataset.composeMode as ComposeMode | undefined;
     if (nextCompose && nextCompose !== composeMode) {
-      const source = data && !view.book3d ? captureCenterAnchor(body, project, composeMode, data.dpi, view.trim && !!data.trimmed?.ok) : Promise.resolve(null);
-      tab.previousComposeMode = composeMode;
-      tab.pendingAnchor = { mode: nextCompose, source, file: mapFileOf(project, doc.path) };
       ctx.store.dispatch({ type: "composeMode", mode: nextCompose });
       return;
     }
@@ -902,31 +925,38 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     }
     const drawn: Rasterized = isTrimmed ? data!.trimmed! : data!;
     const fit = () => pageFit(dpiInput(ctx, tabView(project, binding), data!), drawn.dpi, drawn.sizes);
-    const anchor = tab.pendingAnchor?.mode === composeMode ? tab.pendingAnchor : null;
-    const landing = landingOf(layoutOf(project, composeMode)?.map, anchor);
+    // a sheet chosen after the switch is followed instead (docs/adr/0238)
+    const anchor = tab.pendingAnchor?.mode === composeMode && tab.pendingAnchor.path === doc.path ? tab.pendingAnchor : null;
+    const landingFrom = (from: ModeSwitch) => landingOf(layoutOf(project, composeMode)?.map, from);
+    const landing = anchor && landingFrom(anchor);
     const prepared = await preparePages(body, { paths: drawn.pngs, sizes: drawn.sizes, dpi: drawn.dpi }, fit, size!, {
       settings: tab.book, binding, trimmed: isTrimmed,
     });
-    const landed = await landing;
+    let landed = await landing;
+    // the reader scrolled the old pages meanwhile: the text now in the middle is the one to keep
+    for (let from = anchor; from && (from.top !== body.scrollTop || from.left !== body.scrollLeft);) {
+      from = switchFrom(body, tab, doc, composeMode);
+      if (from) landed = await landingFrom(from);
+    }
     return {
       ...prepared,
       mount: () => {
         const mounted = prepared.mount();
-        tab.frames = { data: data!, drawn };
+        tab.frames = { project, data: data!, drawn };
         const root = body.querySelector<HTMLElement>(".pview.pages");
         if (root) root.dataset.generation = stamp;
         applyFrameMarks(body, stamp, marks());
-        if (anchor && tab.pendingAnchor === anchor) {
-          tab.pendingAnchor = null;
-          if (landed) {
-            const { map, run } = landed;
-            const pageBox = isTrimmed ? map.pages[run.page - 1].trimBox : map.pages[run.page - 1].mediaBox;
-            const geom = geometryFor({ pdfSha256: map.pdfSha256, page: run.page, box: pageBox, dpi: data!.dpi });
-            const at = pagePosition(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, { x: body.scrollLeft, y: body.scrollTop });
-            if (at) scrollPane(body, at);
-          }
-        }
+        tab.pendingAnchor = null;
         return mounted;
+      },
+      place: () => {
+        if (!anchor) return null;
+        // nothing to tell the text by: the start of the book
+        if (!landed) return { x: 0, y: 0 };
+        const { map, run } = landed;
+        const pageBox = isTrimmed ? map.pages[run.page - 1].trimBox : map.pages[run.page - 1].mediaBox;
+        const geom = geometryFor({ pdfSha256: map.pdfSha256, page: run.page, box: pageBox, dpi: data!.dpi });
+        return pagePosition(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, { x: body.scrollLeft, y: body.scrollTop });
       },
     };
   } : undefined, head);
@@ -1117,6 +1147,7 @@ export const mountPreview = (ctx: Ctx) => {
 
   // after a save: the text is built again; the pages too when the setting says so, once the input has stopped (docs/adr/0056)
   ctx.store.subscribe((s, prev, action) => {
+    if (s.composeMode !== prev.composeMode) composeModeSwitched(ctx, s, prev);
     if (action.type === "saved") {
       const before = allDocs(prev).find((d) => d.path === action.path);
       if (before?.project) {
