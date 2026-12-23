@@ -28,7 +28,7 @@ import {
   type BuildOptions,
   type BuildResult,
 } from "./projectbuild.ts";
-import { focused, shownDoc } from "./store.ts";
+import { shownDoc } from "./store.ts";
 import { golem } from "./tools.ts";
 import { uiState } from "./uistate.ts";
 import { choiceDialog } from "./ui/dom.ts";
@@ -88,7 +88,7 @@ export const mountProjectBuild = (ctx: Ctx) => {
     return (await api.manifestSettings(manifest).catch(() => ({ pdfOutputs: [] }))).pdfOutputs ?? [];
   };
   const optionsFor = async (project: string) => readBuildOptions(uiState().get<unknown>(KEY, {}), await namedPdfOutputs(project));
-  // the toolbar's build button follows the shown sheet (docs/adr/0087)
+  // the toolbar's build button and the commands follow the shown sheet (docs/adr/0087, docs/adr/0344)
   const projectNow = () => shownDoc(ctx.store.get())?.project ?? null;
 
   const reviewing = new Set<string>();
@@ -290,11 +290,11 @@ export const mountProjectBuild = (ctx: Ctx) => {
 
   addCommands(
     ctx.commands,
-    { id: "project.build", label: "ビルド", icon: "hammer", keys: ["Mod-Shift-b"], menu: true, when: (s) => !!focused(s)?.project, run: build },
-    { id: "project.reviewOutputFonts", label: "出力フォントを確認…", icon: "hammer", when: (s) => !!focused(s)?.project, run: () => {
+    { id: "project.build", label: "ビルド", icon: "hammer", keys: ["Mod-Shift-b"], menu: true, when: (s) => !!shownDoc(s)?.project, run: build },
+    { id: "project.reviewOutputFonts", label: "出力フォントを確認…", icon: "hammer", when: (s) => !!shownDoc(s)?.project, run: () => {
       const project = projectNow();
       if (project) void reviewFonts(project);
     } },
-    { id: "project.buildOptions", label: "ビルドの設定", icon: "hammer", when: (s) => !!focused(s)?.project, run: openPopup },
+    { id: "project.buildOptions", label: "ビルドの設定", icon: "hammer", when: (s) => !!shownDoc(s)?.project, run: openPopup },
   );
 };
