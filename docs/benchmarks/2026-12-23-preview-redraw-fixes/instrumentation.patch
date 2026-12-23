@@ -1,0 +1,287 @@
+diff --git a/app/main.ts b/app/main.ts
+index d0cd9337..e74ec12e 100644
+--- a/app/main.ts
++++ b/app/main.ts
+@@ -1,6 +1,7 @@
+ import { mountVisualRegression } from "./visual-regression-mount.ts";
+ // Entry of the main window: the settings, the store and the frame drawn from it.
+ import "./style.css";
++import { perfDrive, perfWrap } from "./perfdrive.ts";
+ import { api } from "./api.ts";
+ import { getCurrentWindow } from "@tauri-apps/api/window";
+ import { mountFullscreenMark } from "./window-buttons.ts";
+@@ -88,6 +89,7 @@ const keep = (s: State) => uiState().merge(Object.fromEntries(KEPT.map((k) => [k
+ const kept = (ui: Record<string, unknown>): Partial<State> => ({ ...Object.fromEntries(KEPT.filter((k) => k in ui).map((k) => [k, ui[k]])), previewMode: readPreviewMode(ui.previewMode) });
+ 
+ const start = async () => {
++  perfWrap();
+   const config = normalize(JSON.parse(await api.configLoad().catch(() => "{}")));
+   applyTheme(config);
+   // a drawing coloured by the theme (a Mermaid figure) is drawn again; the frame is drawn later
+@@ -336,6 +338,7 @@ const start = async () => {
+   keepTabs(ctx);
+   // plugins load last: a slow or failing one does not hold up the window
+   void mountPlugins(ctx);
++  void perfDrive(ctx);
+ };
+ 
+ // links never move a window; http(s) opens in the browser after asking (docs/adr/0044)
+diff --git a/app/perfdrive.ts b/app/perfdrive.ts
+new file mode 100644
+index 00000000..9366c21d
+--- /dev/null
++++ b/app/perfdrive.ts
+@@ -0,0 +1,199 @@
++// Measurement driver for the investigation of 2026-12-23. Not for main.
++import { api } from "./api.ts";
++import type { Ctx } from "./ctx.ts";
++
++type Row = Record<string, unknown>;
++const rows: Row[] = [];
++const t = () => performance.timeOrigin + performance.now();
++const log = (kind: string, more: Row = {}) => void rows.push({ kind, at: t(), ...more });
++const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
++const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
++
++export const perfWrap = () => {
++  const a = api as unknown as Record<string, (...x: unknown[]) => unknown>;
++  for (const k of Object.keys(a)) {
++    const f = a[k];
++    if (typeof f !== "function" || k === "webviewHeartbeat") continue;
++    a[k] = (...x: unknown[]) => {
++      const s = t();
++      const r = f(...x);
++      if (r instanceof Promise) {
++        const done = (v: unknown) => {
++          const size = v instanceof ArrayBuffer ? v.byteLength : typeof v === "string" ? v.length : undefined;
++          rows.push({ kind: "ipc", at: s, ms: t() - s, name: k, arg: String(k === "tool" ? [x[0], JSON.stringify(x[2])].join(" ") : x[0]).slice(-160), size });
++        };
++        r.then(done, () => done(undefined));
++      }
++      return r;
++    };
++  }
++  const parse = JSON.parse;
++  JSON.parse = function (text: string, ...rest: []) {
++    const s = t();
++    const v = parse(text, ...rest);
++    const ms = t() - s;
++    if (ms > 2) rows.push({ kind: "json", at: s, ms, size: text.length });
++    return v;
++  } as typeof JSON.parse;
++  const decode = HTMLImageElement.prototype.decode;
++  HTMLImageElement.prototype.decode = function () {
++    const s = t();
++    return decode.call(this).finally(() => rows.push({ kind: "decode", at: s, ms: t() - s, w: this.naturalWidth, h: this.naturalHeight }));
++  };
++  let last = performance.now();
++  setInterval(() => {
++    const now = performance.now();
++    if (now - last > 40) rows.push({ kind: "stall", at: performance.timeOrigin + last, ms: now - last });
++    last = now;
++  }, 8);
++};
++
++const body = () => document.querySelector<HTMLElement>(".preview-tab .pbody")!;
++const inView = () => {
++  const b = body().getBoundingClientRect();
++  return [...body().querySelectorAll<HTMLElement>("figure.page")].filter((f) => {
++    const r = f.getBoundingClientRect();
++    return r.bottom > b.top && r.top < b.bottom;
++  });
++};
++const ready = (f: HTMLElement) => { const i = f.querySelector("img")!; return !!i.getAttribute("src") && i.complete && i.naturalWidth > 0; };
++const until = async (what: string, ok: () => boolean, limit = 240000) => {
++  const s = t();
++  while (!ok()) {
++    if (t() - s > limit) { log("timeout", { what }); return -1; }
++    await sleep(10);
++  }
++  await frame(); await frame();
++  const ms = t() - s;
++  log("until", { what, ms });
++  return ms;
++};
++let outPath = "";
++const phase = async (name: string) => {
++  if (rows.length > 3) await api.writeText(outPath, rows.map((r) => JSON.stringify(r)).join("\n") + "\n").catch(() => {});
++  if (rows.length > 3) await sleep(1500);
++  log("phase", { name });
++  await api.tempDir("perf-phase-" + name + "-" + Math.round(t())).catch((e) => log("error", { e: String(e) }));
++};
++/** Runs `step` once per frame and records the frame intervals and the frames with an unread page in view. */
++const frames = async (name: string, n: number, step: (i: number) => void, look = false) => {
++  const gaps: number[] = []; let blank = 0; const script: number[] = [];
++  let last = await frame();
++  for (let i = 0; i < n; i++) {
++    const s = performance.now(); step(i); script.push(performance.now() - s);
++    const now = await frame(); gaps.push(now - last); last = now;
++    if (look && inView().some((f) => !ready(f))) blank++;
++  }
++  const q = (x: number[], p: number) => [...x].sort((a, b) => a - b)[Math.min(x.length - 1, Math.floor(x.length * p))];
++  log("frames", { name, n, total: gaps.reduce((a, b) => a + b, 0), p50: q(gaps, 0.5), p95: q(gaps, 0.95), max: Math.max(...gaps), over50: gaps.filter((g) => g > 50).length, blank, scriptP50: q(script, 0.5), scriptMax: Math.max(...script) });
++};
++const gen = () => body()?.querySelector<HTMLElement>(".pview.pages")?.dataset.generation ?? "";
++
++export const perfDrive = async (ctx: Ctx) => {
++  const p = (ctx.config.ui as { perf?: { out: string; doc: string; steps: string[] } }).perf;
++  if (!p) return;
++  outPath = p.out;
++  const has = (s: string) => p.steps.includes(s);
++  const info = () => ({ pages: body()?.querySelectorAll("figure.page").length, pane: [body()?.clientWidth, body()?.clientHeight], ratio: devicePixelRatio, visible: document.visibilityState, dpi: ctx.config.dpi, natural: [inView()[0]?.querySelector("img")?.naturalWidth, inView()[0]?.querySelector("img")?.naturalHeight], nodes: document.getElementsByTagName("*").length });
++  const edit = (tag: string) => {
++    const ed = ctx.editors.get(p.doc)!;
++    ed.setText(ed.text().replace(/\n?$/, `\n計測${tag}\n`));
++  };
++  try {
++    document.addEventListener("visibilitychange", () => log("visibility", { state: document.visibilityState }));
++    log("start", { origin: performance.timeOrigin });
++    await phase("open");
++    await until("open", () => !!body() && inView().length > 0 && inView().every(ready));
++    log("info", info());
++    await sleep(3000);
++    if (has("idle")) { await phase("idle"); await sleep(15000); }
++    if (has("scroll")) {
++      body().scrollTop = 0; await sleep(500);
++      await phase("scroll");
++      await frames("scroll", 300, () => { body().scrollTop += 60; });
++      await frames("scroll-fast", 120, () => { body().scrollTop += 600; });
++      await sleep(1500);
++    }
++    if (has("jump")) {
++      await phase("jump");
++      for (const at of [0.25, 0.75, 0.5, 0.95, 0.05]) {
++        body().scrollTop = body().scrollHeight * at; await frame(); await frame();
++        await until("jump", () => inView().length > 0 && inView().every(ready)); await sleep(500);
++      }
++    }
++    if (has("zoom")) {
++      await phase("zoom");
++      const wheel = (d: number) => body().dispatchEvent(new WheelEvent("wheel", { deltaY: d, ctrlKey: true, cancelable: true, bubbles: true }));
++      await frames("zoom-in", 40, () => wheel(-2)); await frames("zoom-out", 40, () => wheel(2)); await sleep(1500);
++    }
++    if (has("edit")) {
++      for (let k = 0; k < 2; k++) {
++        await phase("edit" + k);
++        const g = gen(); edit(String(k)); log("edited");
++        await ctx.save(undefined, { explicit: true } as never); log("saved");
++        await until("rebuild", () => gen() !== g && inView().length > 0 && inView().every(ready)); await sleep(3000);
++      }
++    }
++    if (has("resave")) {
++      // a save during the build of the save before (docs/adr/0353)
++      const status = () => document.querySelector(".preview-tab [data-preview-status]")?.textContent ?? "";
++      for (let k = 0; k < 2; k++) {
++        await phase("resave" + k);
++        const g = gen(); edit("resave-a" + k); await ctx.save(undefined, { explicit: true } as never); log("saved-first");
++        await sleep(4000);
++        log("resave-state", { swapped: gen() !== g, status: status() });
++        edit("resave-b" + k); await ctx.save(undefined, { explicit: true } as never); log("saved-second");
++        await sleep(300);
++        const s = t();
++        let ok = 0; let quiet = t();
++        while (ok < 100 && t() - s < 240000) {
++          if (status() || gen() === g || !inView().length || !inView().every(ready)) { ok = 0; quiet = t(); } else ok++;
++          await sleep(10);
++        }
++        log("resave-done", { ms: quiet - s + 300, swapped: gen() !== g });
++        await sleep(3000);
++      }
++    }
++    if (has("switch")) {
++      // galley and back, by the buttons (docs/adr/0245, docs/adr/0352)
++      const middle = () => {
++        const b = body().getBoundingClientRect(); const y = b.top + b.height / 2; const x = b.left + b.width / 2;
++        const f = inView().find((e) => { const r = e.querySelector("img")!.getBoundingClientRect(); return r.top <= y && r.bottom >= y; });
++        const r = f?.querySelector("img")!.getBoundingClientRect();
++        return f && r ? { page: Number(f.dataset.page) + 1, y: (y - r.top) / r.height, x: (x - r.left) / r.width } : null;
++      };
++      body().scrollTop = body().scrollHeight * 0.4; await sleep(3000);
++      for (const mode of ["galley", "final", "galley"] as const) {
++        await phase("switch-" + mode);
++        const from = middle(); const g = gen(); const s = t(); const tops: [number, number][] = [];
++        const top = () => { const y = body().scrollTop; if (tops.at(-1)?.[1] !== y) tops.push([Math.round(t() - s), y]); };
++        top();
++        document.querySelector<HTMLElement>(`.preview-tab [data-compose-mode="${mode}"]`)!.click();
++        const w = t(); let ok = 0;
++        while (ok < 100 && t() - w < 240000) { top(); if (gen() !== g && inView().length && inView().every(ready)) ok++; else ok = 0; await sleep(10); }
++        log("switched", { mode, ms: t() - s, from, to: middle(), tops: tops.slice(0, 40), found: ok >= 100 });
++        if (mode === "galley") { body().scrollTop += 4000; await sleep(3000); }
++      }
++    }
++    if (has("type")) {
++      // typing while the pages are built again
++      await phase("type");
++      const g = gen(); edit("type"); await ctx.save(undefined, { explicit: true } as never);
++      const lat: number[] = [];
++      for (let i = 0; i < 60; i++) { const s = performance.now(); edit(""); await frame(); await frame(); lat.push(performance.now() - s); await sleep(120); }
++      lat.sort((a, b) => a - b);
++      log("typing", { p50: lat[30], p95: lat[57], max: lat[59] });
++      await until("rebuild-type", () => gen() !== g, 240000); await sleep(12000);
++    }
++    if (has("plain")) {
++      await phase("plain");
++      ctx.store.dispatch({ type: "previewMode", mode: "plain" });
++      await until("plain", () => !!body().querySelector(".pview.plain-stack .plain") && !document.querySelector(".preview-tab [data-preview-status]")?.textContent);
++      log("info", info());
++      edit("plain"); await ctx.save(undefined, { explicit: true } as never); await sleep(300);
++      await until("plain-rebuild", () => !document.querySelector(".preview-tab [data-preview-status]")?.textContent);
++    }
++  } catch (e) { log("error", { e: String(e) }); }
++  await phase("end");
++  await api.writeText(p.out, rows.map((r) => JSON.stringify(r)).join("\n") + "\n").catch((e) => console.error(e));
++};
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 28b5c5a3..ff572bd1 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -4904,6 +4904,49 @@ pub fn run_app() {
+             }
+         })
+         .setup(|app| {
++            #[cfg(target_os = "macos")]
++            {
++                app.set_activation_policy(tauri::ActivationPolicy::Prohibited);
++                if let Some(w) = app.get_webview_window("main") {
++                    let _ = w.with_webview(|v| unsafe {
++                        let web = v.inner() as *mut objc2::runtime::AnyObject;
++                        let _: () = objc2::msg_send![web, _setWindowOcclusionDetectionEnabled: false];
++                        let conf: *mut objc2::runtime::AnyObject = objc2::msg_send![web, configuration];
++                        let prefs: *mut objc2::runtime::AnyObject = objc2::msg_send![conf, preferences];
++                        let _: () = objc2::msg_send![prefs, _setHiddenPageDOMTimerThrottlingEnabled: false];
++                        let _: () = objc2::msg_send![prefs, _setPageVisibilityBasedProcessSuppressionEnabled: false];
++                    });
++                    let beat = app.handle().clone();
++                    std::thread::spawn(move || loop {
++                        let asked = std::time::Instant::now();
++                        let (send, done) = std::sync::mpsc::channel();
++                        if beat.run_on_main_thread(move || { let _ = send.send(()); }).is_err() || done.recv().is_err() { break; }
++                        let ms = asked.elapsed().as_millis();
++                        if ms > 30 {
++                            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
++                            eprintln!("mainstall {at} {ms}");
++                        }
++                        std::thread::sleep(std::time::Duration::from_millis(5));
++                    });
++                    let h = app.handle().clone();
++                    std::thread::spawn(move || {
++                        std::thread::sleep(std::time::Duration::from_millis(400));
++                        let h2 = h.clone();
++                        let _ = h.run_on_main_thread(move || {
++                            let Some(w) = h2.get_webview_window("main") else { return };
++                            let _ = w.set_size(tauri::LogicalSize::new(2588.0, 1539.0));
++                            let _ = w.set_position(tauri::LogicalPosition::new(1098.0, 378.0));
++                            if let Ok(ns) = w.ns_window() {
++                                unsafe {
++                                    let ns = ns as *mut objc2::runtime::AnyObject;
++                                    let nil: *mut objc2::runtime::AnyObject = std::ptr::null_mut();
++                                    let _: () = objc2::msg_send![ns, orderBack: nil];
++                                }
++                            }
++                        });
++                    });
++                }
++            }
+             let config = read_config(app.handle());
+             // before the screen can read the workspaces (docs/adr/0339 I5)
+             if let Ok(records) = tree_move_records(app.handle()) {
