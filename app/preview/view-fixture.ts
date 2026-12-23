@@ -203,9 +203,20 @@ export const startViews = async () => {
       const sheet = { id: 1, open: [doc], focus: 0, plot: null };
       const preview = { id: 2, open: [], focus: 0, plot: null, preview: true };
       const s = { open: [doc], focus: 0, pane: 0, followed: 1, workspace: "/", previewMode: "pages", composeMode: "final", vertical: {}, panes: [{ active: 0, tabs: [sheet] }, { active: 0, tabs: [preview] }] };
+      type Mode = { type: string; mode: string };
+      const heard = new Set<(now: typeof s, prev: typeof s, action: Mode) => void>();
       const base: Record<string | symbol, unknown> = {
         config: { dpi: options.dpi ?? 0, golemPath: "" }, view: {}, kindViews: {}, settings: [], commands: [], status: [], statusActions: {}, titles: new Map(),
-        store: { get: () => s, subscribe() {}, dispatch() {} },
+        // the mode is the only thing these tests dispatch; as in the app, what follows from it is up to the subscribers
+        store: {
+          get: () => s, subscribe: (f: (now: typeof s, prev: typeof s, action: Mode) => void) => { heard.add(f); },
+          dispatch: (action: Mode) => {
+            if (action.type !== "composeMode" || action.mode === s.composeMode) return;
+            const prev = { ...s };
+            s.composeMode = action.mode;
+            heard.forEach((f) => f(s, prev, action));
+          },
+        },
         toast() {}, notify() {},
         refresh: (what: string[] = ["previewTab"]) => {
           if (what.includes("previewTab")) (base.view as { previewTab: (...a: unknown[]) => void }).previewTab(head, body, ctx);

@@ -302,20 +302,22 @@ const withFrames = (body: FakeNode) => {
 };
 /** The scroll that shows a line 57 pt down on the page `n` a third of the way down the pane. */
 const scrollTo = (n: number) => topOf(n) + 57 * (WIDTH / 420) - 300 / 3;
+/** The sum of the frames before the page differs in its last bits by how it is added up. */
+const near = (at: number | undefined, expected: number, message?: string) =>
+  assert.ok(at !== undefined && Math.abs(at - expected) < 1e-6, `${message ?? "the scroll"}: ${at}, not ${expected}`);
 const lineAt = rectPt(40, 526, 380, 538);
 const three = (files: [string, number, number][]) => buildMap({ "a.gm": TEXT, "b.gm": TEXT }, files.map(([file, from, to]) => ({ runs: [{ file, from, to, rect: lineAt }] })));
 const FINAL = three([["b.gm", 0, 4], ["a.gm", 0, 2], ["a.gm", 2, 4]]);
 const GALLEY = three([["a.gm", 0, 2], ["b.gm", 0, 4], ["a.gm", 2, 4]]);
 
-const openTables = async () => {
-  const rust = startRust((pdf) => (pdf.includes("/galley") ? GALLEY : FINAL));
+const openTables = async (galley: LayoutMap | null = GALLEY) => {
+  const rust = startRust((pdf) => (pdf.includes("/galley") ? galley : FINAL));
   views.commands.list_dir = ((list) => (a: Parameters<typeof list>[0]) => (a.path.endsWith("/build/galley") ? [`${a.path}/book.pdf`] : list(a)))(views.commands.list_dir);
   const paper = Array.from({ length: PAGES }, () => ({ media: A5, trim: A5 }));
   const book = await views.openBook(960, { dpi: 72, paper });
   views.papers.set(`${book.project}/build/galley/book.pdf`, paper);
-  const store = (book.ctx as unknown as { store: { get: () => Record<string, unknown>; dispatch: (a: { type: string; mode: string }) => void } }).store;
-  store.dispatch = ({ type, mode }) => { if (type === "composeMode") { store.get().composeMode = mode; book.ctx.refresh(); } };
-  return { rust, book, state: store.get() };
+  const { store } = book.ctx as unknown as { store: { get: () => Record<string, unknown>; dispatch: (a: { type: string; mode: string }) => void } };
+  return { rust, book, state: store.get(), switchTo: (mode: string) => store.dispatch({ type: "composeMode", mode }) };
 };
 
 test("ADR 0352 I5: a build that fails to draw, or that a newer one replaces, leaves only the table of the pages shown", async () => {
@@ -382,7 +384,7 @@ for (const [when, first] of [["before", true], ["after", false]] as const) {
       await settled();
     }
     assert.notEqual(book.pages(), shown);
-    assert.ok(writes.includes(scrollTo(3)), String(writes));
+    near(writes.at(-1), scrollTo(3), String(writes));
   });
 }
 
@@ -394,6 +396,152 @@ test("ADR 0352 I1: a switch of the mode without an answer shows the sheet's firs
   writes.length = 0;
   book.click("compose-mode", "galley");
   await settled();
-  assert.ok(writes.includes(Math.max(0, scrollTo(1))), String(writes));
-  assert.ok(!writes.includes(scrollTo(3)), String(writes));
+  near(writes.at(-1), scrollTo(1), String(writes));
+});
+
+// ---- the switch of the mode (docs/adr/0245) ----
+
+/** 丙丁 on the first page, the sheet's first line on the last: neither is where the final pages have it. */
+const APART = three([["a.gm", 2, 4], ["b.gm", 0, 4], ["a.gm", 0, 2]]);
+/** The final pages with 丙丁, on their page 3, at the top, and what runs `golem` from now on. */
+const openSwitch = async (galley: LayoutMap | null = APART) => {
+  const opened = await openTables(galley);
+  const writes = withFrames(opened.book.body);
+  const pane = opened.book.body as unknown as { scrollTop: number };
+  pane.scrollTop = topOf(3);
+  const golem: string[] = [];
+  const { tool } = views.commands;
+  views.commands.tool = (a) => { if (a.name === "golem") golem.push(a.args.includes("--galley") ? "galley" : "final"); return tool(a); };
+  const settle = async () => { await settled(); await settled(); };
+  return { ...opened, writes, pane, golem, settle, end: () => { views.commands.tool = tool; } };
+};
+/** The button in the preview's head, and what the button over the editor does. */
+const WAYS = [
+  ["the preview's button", (o: Awaited<ReturnType<typeof openSwitch>>, mode: string) => o.book.click("compose-mode", mode)],
+  ["the editor's button", (o: Awaited<ReturnType<typeof openSwitch>>, mode: string) => o.switchTo(mode)],
+] as const;
+
+for (const [way, to] of WAYS) {
+  test(`ADR 0245 I1: ${way} draws the other mode's pages without another cause`, async () => {
+    const o = await openSwitch();
+    const shown = o.book.pages();
+    to(o, "galley");
+    await o.settle();
+    assert.deepEqual(o.golem, ["galley"]);
+    assert.notEqual(o.book.pages(), shown);
+    assert.match(o.book.pages()!.dataset.generation, /^galley\//);
+    to(o, "final");
+    await o.settle();
+    assert.deepEqual(o.golem, ["galley"], "the final pages are kept");
+    assert.match(o.book.pages()!.dataset.generation, /^final\//);
+    o.end();
+  });
+
+  test(`ADR 0245 A1: ${way} leaves the text of the middle in view, built or kept`, async () => {
+    const o = await openSwitch();
+    to(o, "galley");
+    await o.settle();
+    near(o.pane.scrollTop, scrollTo(1), "not built yet");
+    to(o, "final");
+    await o.settle();
+    near(o.pane.scrollTop, scrollTo(3), "back to pages that are kept");
+    to(o, "galley");
+    await o.settle();
+    near(o.pane.scrollTop, scrollTo(1), "kept pages of the galley");
+    o.end();
+  });
+}
+
+test("ADR 0245 A1: a switch taken back before the other pages come leaves the text in view", async () => {
+  const o = await openSwitch();
+  let end = () => {};
+  views.state.held = new Promise((done) => { end = done; });
+  o.switchTo("galley");
+  await o.settle();
+  o.switchTo("final");
+  await o.settle();
+  near(o.pane.scrollTop, scrollTo(3));
+  views.state.held = null;
+  end();
+  await o.settle();
+  assert.match(o.book.pages()!.dataset.generation, /^final\//);
+  near(o.pane.scrollTop, scrollTo(3));
+  o.end();
+});
+
+test("ADR 0245 A1: a scroll while the other mode is built is kept: its text is the one shown", async () => {
+  const o = await openSwitch();
+  let end = () => {};
+  views.state.held = new Promise((done) => { end = done; });
+  o.switchTo("galley");
+  await o.settle();
+  o.pane.scrollTop = topOf(1);
+  views.state.held = null;
+  end();
+  await o.settle();
+  near(o.pane.scrollTop, scrollTo(2), "b.gm, on the second page of the galley");
+  o.end();
+});
+
+test("ADR 0245 A1, ADR 0097 I3: a scroll after the other pages are in place is not written over", async () => {
+  const o = await openSwitch();
+  const { fonts } = (globalThis as unknown as { document: { fonts: { ready: Promise<void> } } }).document;
+  const { ready } = fonts;
+  let end = () => {};
+  fonts.ready = new Promise((done) => { end = done; });
+  o.switchTo("galley");
+  await o.settle();
+  near(o.pane.scrollTop, scrollTo(1));
+  o.pane.scrollTop = 777;
+  end();
+  fonts.ready = ready;
+  await o.settle();
+  assert.equal(o.pane.scrollTop, 777);
+  o.end();
+});
+
+test("ADR 0245 A1: without a table of the other mode, its pages are shown from the start of the book", async () => {
+  const o = await openSwitch(null);
+  o.switchTo("galley");
+  await o.settle();
+  assert.match(o.book.pages()!.dataset.generation, /^galley\//);
+  assert.equal(o.pane.scrollTop, 0);
+  o.pane.scrollTop = 900;
+  o.switchTo("final");
+  await o.settle();
+  near(o.pane.scrollTop, scrollTo(2), "the galley cannot tell its text: the sheet's first line");
+  o.end();
+});
+
+test("ADR 0097 I1, ADR 0245 A1: pages built again after a switch keep the place read", async () => {
+  const o = await openSwitch();
+  o.switchTo("galley");
+  await o.settle();
+  o.pane.scrollTop = 1500;
+  o.book.click("act", "build");
+  await o.settle();
+  assert.deepEqual(o.golem, ["galley", "galley"]);
+  assert.equal(o.pane.scrollTop, 1500);
+  o.end();
+});
+
+test("ADR 0238 I1, ADR 0245 A1: a sheet chosen while the other mode is built is shown from its first line", async () => {
+  const chapters = views.commands.manifest_settings;
+  views.commands.manifest_settings = () => ({ chapters: ["a.gm", "b.gm"], pdfOutputs: [] });
+  const o = await openSwitch();
+  let end = () => {};
+  views.state.held = new Promise((done) => { end = done; });
+  o.switchTo("galley");
+  await o.settle();
+  const { panes } = o.state as { panes: { tabs: { open: { path: string }[] }[] }[] };
+  const [a] = panes[0].tabs[0].open;
+  panes[0].tabs[0].open = [{ ...a, path: `${o.book.project}/b.gm` }];
+  o.state.open = panes[0].tabs[0].open;
+  o.book.ctx.refresh();
+  views.state.held = null;
+  end();
+  await o.settle();
+  near(o.pane.scrollTop, scrollTo(2));
+  o.end();
+  views.commands.manifest_settings = chapters;
 });

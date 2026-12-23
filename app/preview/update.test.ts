@@ -222,3 +222,23 @@ test("ADR 0238 I3: a window feed rejects responses for another focus at the same
   assert.equal(take(a, 7, true), false);
   assert.equal(take(b, 8, true), true);
 });
+
+test("ADR 0245 A1: the place that new content asks for wins over the place read and the sheet's start, until a scroll", async () => {
+  const v = view(() => ({ x: 0, y: 300 }));
+  const a = followTarget("/w/book/a/chapter.gm", false);
+  const at = (name: string, y: number, ready?: Promise<void>) => ({ ...v.loaded(name, undefined, ready), place: () => ({ x: 0, y }) });
+  await v.updates.request(a, 1, async () => at("first", 120));
+  assert.deepEqual(v.position(), { x: 0, y: 120 });
+  await v.updates.request(a, 2, async () => at("second", 480));
+  assert.deepEqual(v.position(), { x: 0, y: 480 });
+  const fonts = deferred<void>();
+  const pending = v.updates.request(a, 3, async () => at("third", 60, fonts.promise));
+  await Promise.resolve();
+  v.scroll(0, 240);
+  fonts.resolve();
+  await pending;
+  assert.deepEqual(v.position(), { x: 0, y: 240 });
+  // the sheet chosen next is followed as before
+  assert.equal(v.updates.followDisplayed(followTarget("/w/book/b/chapter.gm", false), 4), true);
+  assert.deepEqual(v.position(), { x: 0, y: 300 });
+});
