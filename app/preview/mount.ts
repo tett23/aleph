@@ -963,6 +963,13 @@ export const mountPreview = (ctx: Ctx) => {
     else htmlBuilds.delete(project);
     if (waiter.waiting(project)) ctx.refresh(["previewTab"]);
   };
+  // the last of the head's choice and a successful build decides the PDF (docs/adr/0348)
+  ctx.pdfBuilt = (project, target, outputs) => {
+    projectPdfOutputs.set(project, outputs);
+    selectedPdfOutput.set(project, target);
+    // another book, or 出力形式, does not show this PDF, and drawing 出力形式 again would build its output
+    if (shownDoc(ctx.store.get())?.project === project && !getPublicationSession(project).active) ctx.refresh(["previewTab"]);
+  };
   ctx.previewInputsChanged = (paths, rescan) =>
     projectInputs.changed(paths, rescan, (project, changes) => rebuildInput(project, changes, "automatic"));
 

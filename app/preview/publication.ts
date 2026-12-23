@@ -509,6 +509,13 @@ export const resolveOutputAsset = (outputDir: string, fileDir: string, relPath: 
   return within(outputDir, fileDir, trimmed);
 };
 
+/** The folder of the whole Markdown output, which images must stay under: the build's, or `build/markdown` of a fixed build (docs/adr/0347). */
+export const markdownOutputRoot = (project: string, file: string, outputDir: string | null): string => {
+  if (outputDir) return outputDir;
+  const at = file.indexOf("/build/markdown/", file.startsWith(`${project}/`) ? project.length : 0);
+  return at < 0 ? file.replace(/\/[^/]*$/, "") : `${file.slice(0, at)}/build/markdown`;
+};
+
 const htmlNodes = (rawHtml: string): XNode[] => {
   if (typeof DOMParser !== "undefined") {
     const doc = new DOMParser().parseFromString(rawHtml, "text/html");

@@ -431,6 +431,10 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .pub-pptx-bar, .pub-md-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pub-md-panes { display: flex; gap: 12px; min-width: 0; }
 .pub-md-raw, .pub-md-rendered { flex: 1 1 0; min-width: 0; overflow: auto; margin: 0; }
+.pub-md-rendered img { max-width: 100%; }
+.pub-md-rendered .align-left { text-align: left; }
+.pub-md-rendered .align-center { text-align: center; }
+.pub-md-rendered .align-right { text-align: right; }
 .welcome { margin: auto; text-align: center; color: var(--text-2); line-height: 2; }
 .welcome img { width: 96px; margin-bottom: 8px; }
 /* the editor (docs/adr/0019): one view for horizontal and vertical writing; logical properties put the gutter left of each line, or above it */

@@ -8,6 +8,7 @@ import type { SpecimenSample } from "./font-specimens.ts";
 import type { LspAnswer, LspQuery } from "./sheet-messages.ts";
 import type { Doc, FontSpecimen, SidebarPanelId, RightSidebarPanelId, State, Store } from "./store.ts";
 import type { PlotGate } from "./plot/availability.ts";
+import type { NamedPdfTarget } from "./projectbuild.ts";
 
 export type SaveOptions = { explicit?: boolean; pageSave?: "automatic" | "intermediate"; beforeFormat?: string };
 
@@ -108,6 +109,8 @@ export type Ctx = {
   gitChanged: (() => void)[];
   /** The preview also reads watched inputs that have no open editor. */
   previewInputsChanged?: (paths: string[], rescan: string[]) => void;
+  /** A build of "pdf" or "pdf:<name>" succeeded: the page preview shows that PDF (docs/adr/0348). */
+  pdfBuilt?: (project: string, target: "pdf" | NamedPdfTarget, outputs: string[]) => void;
   settings: SettingsSection[];
   commands: Command[];
   /** The sheets for the ⌘P box (docs/adr/0022); null until that finder is mounted. */

@@ -3,10 +3,13 @@ import { api, type PdfInspection, type PptxDocument } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { esc } from "../esc.ts";
 import { icon } from "../icons.ts";
+import { markdownHtml } from "../md.ts";
+import { withCause } from "../messages.ts";
 import { withBuildDir } from "../buildlock.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { mountEpubReader } from "./epub.ts";
 import { rasterizePdf } from "./pdf.ts";
+import { prepareMarkdownHtml, renderHint } from "./render.ts";
 import {
   PUBLICATION_FORMATS,
   buildPublicationStateOnFailure,
@@ -15,6 +18,7 @@ import {
   formatCliTarget,
   formatSupport,
   golemInfoLines,
+  markdownOutputRoot,
   previewOutcome,
   resolveEpubEdition,
   sanitizeOutputMarkdownHtml,
@@ -459,32 +463,47 @@ export const drawPublicationOutput = async (
     }
 
     if (s.format === "Markdown") {
-      const dir = targetPath.replace(/\/[^/]*$/, "");
-      s.markdownFile = targetPath;
-      const raw = await api.readText(targetPath).catch(() => "");
+      const file = targetPath;
+      const place = { outputDir: markdownOutputRoot(project, file, s.outputDir), fileDir: file.replace(/\/[^/]*$/, "") };
+      s.markdownFile = file;
+      const raw = await api.readText(file).catch(() => "");
       if (!current()) return;
       s.markdownRaw = raw;
-      const sanitized = sanitizeOutputMarkdownHtml(`<pre>${esc(s.markdownRaw)}</pre>`, { outputDir: dir, fileDir: dir });
+      const rendered = document.createElement("div");
+      rendered.className = "pub-md-rendered";
+      const prepared = await prepareMarkdownHtml(rendered, async () => sanitizeOutputMarkdownHtml(await markdownHtml(raw, { output: true }), place), false, file)
+        .catch((error) => void renderHint(rendered, withCause("「表示」を描けませんでした。「更新」でもう一度作ってください", error), true));
+      if (!current()) {
+        prepared?.dispose();
+        return;
+      }
+      s.cleanup?.();
+      s.cleanup = prepared?.dispose ?? null;
+      void prepared?.mount();
       body.innerHTML = `<div class="pub-md">
         ${renderInfoPanel()}
         <div class="pub-md-bar">
           <span class="seg">
-            <span data-md-mode="raw" class="${s.markdownMode === "raw" ? "on" : ""}">原文</span>
-            <span data-md-mode="render" class="${s.markdownMode === "render" ? "on" : ""}">表示</span>
-            <span data-md-mode="split" class="${s.markdownMode === "split" ? "on" : ""}">左右に並べる</span>
+            <span data-md-mode="raw">原文</span>
+            <span data-md-mode="render">表示</span>
+            <span data-md-mode="split">左右に並べる</span>
           </span>
         </div>
-        <div class="pub-md-panes">
-          ${s.markdownMode !== "render" ? `<pre class="pub-md-raw">${esc(s.markdownRaw)}</pre>` : ""}
-          ${s.markdownMode !== "raw" ? `<div class="pub-md-rendered">${sanitized}</div>` : ""}
-        </div>
+        <div class="pub-md-panes"><pre class="pub-md-raw">${esc(raw)}</pre></div>
       </div>`;
+      body.querySelector(".pub-md-panes")!.append(rendered);
+      /** Both sides are drawn: a switch only hides one (docs/adr/0347). */
+      const showMode = () => {
+        body.querySelector<HTMLElement>(".pub-md-raw")!.hidden = s.markdownMode === "render";
+        rendered.hidden = s.markdownMode === "raw";
+        for (const el of body.querySelectorAll<HTMLElement>("[data-md-mode]")) el.classList.toggle("on", el.dataset.mdMode === s.markdownMode);
+      };
+      showMode();
       body.onclick = (e) => {
-        const mode = (e.target as HTMLElement).closest<HTMLElement>("[data-md-mode]")?.dataset.mdMode as "raw" | "render" | "split" | undefined;
-        if (mode) {
-          s.markdownMode = mode;
-          void loadAndRender();
-        }
+        const mode = (e.target as HTMLElement).closest<HTMLElement>("[data-md-mode]")?.dataset.mdMode as PublicationSession["markdownMode"] | undefined;
+        if (!mode) return;
+        s.markdownMode = mode;
+        if (live()) showMode(); // the draw under way shows it otherwise
       };
     }
   };

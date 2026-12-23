@@ -161,11 +161,12 @@ export const api = {
   readText: (path: string) => invoke<string>("read_text", { path }),
   /** The heading a row of the tree shows, read from the head of a gm or md sheet (docs/adr/0186). */
   treeTitle: (path: string) => invoke<string | null>("tree_title", { path }),
-  parseMarkdown: (text: string) => invoke<Block[]>("parse_markdown", { text }),
+  /** `output`: the text is Golem's Markdown output, which also has HTML tags and notes (docs/adr/0347). */
+  parseMarkdown: (text: string, output = false) => invoke<Block[]>("parse_markdown", { text, output }),
   plotTargets: (rows: TargetRow[]) => invoke<Record<string, PlotNumber>>("plot_targets", { rows }),
   plotTimeline: (rows: TimelineRow[], calendar: string[], visible: number[], subplots: string[]) =>
     invoke<PlotTimeline>("plot_timeline", { rows, calendar, visible, subplots }),
-  parseMarkdownTable: (rows: string[]) => invoke<{ head: Inline[][]; body: Inline[][][]; aligns: ("left" | "center" | "right" | null)[] }>("parse_markdown_table", { rows }),
+  parseMarkdownTable: (rows: string[], output = false) => invoke<{ head: Inline[][]; body: Inline[][][]; aligns: ("left" | "center" | "right" | null)[] }>("parse_markdown_table", { rows, output }),
   countMarkdown: (text: string) => invoke<string[]>("count_markdown", { text }),
   /** The three-way merge by lines, by Rust (docs/adr/0063, docs/adr/0116): base last read or written, ours the editor's, theirs the disk's. */
   mergeThreeWay: (base: string, ours: string, theirs: string) => invoke<Merge>("merge_three_way", { base, ours, theirs }),

@@ -147,41 +147,105 @@ test("ADR 0343 I1, I3: a PDF's pages do not appear after EPUB 3.3 is chosen", as
   assert.match(body.innerHTML, /EPUB の理由/);
 });
 
-test("ADR 0343 I3: a second switch of the Markdown view during the read is the one shown", async () => {
-  const { body, draw } = region();
-  view.getPublicationSession("/md").format = "Markdown";
-  const file = "/cache/md/book.md";
-  await draw("/md");
-  await fixture.answer("build", "/md");
+/** The Markdown view: the modes that are on, and which of its two sides are shown. */
+const markdownView = (body: ReturnType<typeof fakeElement>) => {
+  const [rendered] = body.querySelector(".pub-md-panes")!.children;
+  return {
+    on: body.querySelectorAll("[data-md-mode]").filter((el) => el.className === "on").map((el) => el.dataset.mdMode),
+    shown: [body.querySelector(".pub-md-raw")!, rendered].map((el) => !el.hidden),
+    html: rendered.children[0]?.innerHTML,
+  };
+};
+
+/** Draws the Markdown of a book up to the answer of its read. */
+const drawMarkdown = async (project: string, text?: string) => {
+  const { head, body, draw } = region();
+  view.getPublicationSession(project).format = "Markdown";
+  const file = `/cache${project}/book.md`;
+  if (text !== undefined) fixture.texts.set(file, text);
+  await draw(project);
+  await fixture.answer("build", project);
   await fixture.answer("read", file);
-  body.onclick!(clickOn("md-mode", "raw"));
-  await settle();
-  await fixture.answer("build", "/md");
-  body.onclick!(clickOn("md-mode", "render"));
-  await settle();
-  await fixture.answer("build", "/md");
+  return { head, body, draw, file };
+};
+
+test("ADR 0343 I3: a second refresh of the Markdown during the read is the one shown", async () => {
+  const { head, body, file } = await drawMarkdown("/md", "初め");
+  for (const _ of [1, 2]) {
+    head.onclick!(clickOn("pub-act", "refresh"));
+    await settle();
+    await fixture.answer("build", "/md");
+  }
   assert.equal(fixture.waits("read", file), 2);
-  const shown = body.innerHTML;
-  await fixture.answer("read", file); // of the first switch
-  assert.equal(body.innerHTML, shown);
+  fixture.texts.set(file, "一回目");
   await fixture.answer("read", file);
-  assert.match(body.innerHTML, /data-md-mode="render" class="on"/);
-  assert.match(body.innerHTML, /pub-md-rendered/);
+  assert.equal(markdownView(body).html, "<p>初め</p>");
+  fixture.texts.set(file, "二回目");
+  await fixture.answer("read", file);
+  assert.equal(markdownView(body).html, "<p>二回目</p>");
+  assert.match(body.innerHTML, /<pre class="pub-md-raw">二回目<\/pre>/);
 });
 
 test("ADR 0343 I1: a switch pressed on the old Markdown does not stop the draw under way", async () => {
-  const { body, draw } = region();
-  view.getPublicationSession("/md-old").format = "Markdown";
-  const file = "/cache/md-old/book.md";
-  await draw("/md-old");
-  await fixture.answer("build", "/md-old");
-  await fixture.answer("read", file);
+  const { body, draw, file } = await drawMarkdown("/md-old");
   await draw("/md-old");
   body.onclick!(clickOn("md-mode", "raw"));
+  assert.deepEqual(markdownView(body).on, ["split"], "the old draw does not write the region");
   await settle();
   await fixture.answer("build", "/md-old");
   await fixture.answer("read", file);
-  assert.match(body.innerHTML, /data-md-mode="raw" class="on"/);
+  assert.deepEqual(markdownView(body).on, ["raw"]);
+});
+
+test("ADR 0347 I5: 原文, 表示 and 左右に並べる start no build and no read", async () => {
+  const { body, file } = await drawMarkdown("/md-modes");
+  for (const [mode, shown] of [["raw", [true, false]], ["render", [false, true]], ["split", [true, true]]] as const) {
+    body.onclick!(clickOn("md-mode", mode));
+    await settle();
+    assert.deepEqual(markdownView(body).on, [mode]);
+    assert.deepEqual(markdownView(body).shown, shown);
+    assert.equal(fixture.waits("build", "/md-modes"), 0);
+    assert.equal(fixture.waits("read", file), 0);
+  }
+});
+
+// ADR 0347
+test("an image that cannot be read puts the reason in 表示 and leaves 原文", async () => {
+  const { body } = await drawMarkdown("/md-broken", "![](art/pond.png)");
+  await fixture.refuse("image", "/cache/md-broken/art/pond.png", "読めない理由");
+  assert.match(markdownView(body).html!, /読めない理由/);
+  assert.match(body.innerHTML, /<pre class="pub-md-raw">!\[\]\(art\/pond.png\)<\/pre>/);
+});
+
+test("ADR 0343 I1, I3: a Markdown whose images end after another book is drawn leaves that book", async () => {
+  const { body, draw } = await drawMarkdown("/md-left", "![](art/pond.png)");
+  await draw("/md-next");
+  await fixture.refuse("build", "/md-next", "次の理由");
+  await fixture.answer("image", "/cache/md-left/art/pond.png");
+  assert.match(body.innerHTML, /次の理由/);
+});
+
+// ADR 0347
+test("the URLs of the images are released when the Markdown is drawn again or was left", async (t) => {
+  const released = t.mock.method(URL, "revokeObjectURL");
+  const image = "/cache/md-urls/art/pond.png";
+  const { head, draw, file } = await drawMarkdown("/md-urls", "![](art/pond.png)");
+  await fixture.answer("image", image);
+  assert.equal(released.mock.callCount(), 0);
+  head.onclick!(clickOn("pub-act", "refresh"));
+  await settle();
+  await fixture.answer("build", "/md-urls");
+  await fixture.answer("read", file);
+  assert.equal(released.mock.callCount(), 0, "the shown images stay until the next ones are ready");
+  await fixture.answer("image", image);
+  assert.equal(released.mock.callCount(), 1);
+  await draw("/md-urls");
+  assert.equal(released.mock.callCount(), 2);
+  await fixture.answer("build", "/md-urls");
+  await fixture.answer("read", file);
+  await draw("/md-urls-next");
+  await fixture.answer("image", image);
+  assert.equal(released.mock.callCount(), 3, "what a left draw prepared");
 });
 
 test("ADR 0343 I1, I4: a draw left while it waits for the targets starts no build", async () => {
