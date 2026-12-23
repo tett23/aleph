@@ -117,6 +117,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md) | Windows では、リンクとファイルをシェルの API で開き、プラグインから別のアプリで開く操作を拒む（実装済み。受けいれ条件 A1 は Windows の CI で、A4 は Windows の画面で確かめる） |
 | [ADR 0342](adr/0342-move-a-file-whose-own-references-change.md) | 動かした項目の本文も書き換えた移動や改名を、失敗と中断から元に戻せるようにする（実装済み） |
 | [ADR 0343](adr/0343-let-only-the-latest-draw-write-the-preview.md) | プレビューの見出しと本体に書けるのを最後に始めた描画だけにし、別の本や別の表示へ変えた後に前の結果を出さない（実装済み、手動受けいれ条件 A2 待ち） |
+| [ADR 0344](adr/0344-enable-build-commands-for-the-followed-sheet.md) | ビルドの三つのコマンドを使えるかを映すタブのシートで決め、プレビューのタブを選んでいるあいだも使えるようにする（実装済み、手動受けいれ条件 A2 待ち） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -1885,10 +1886,11 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 
 ## ビルド
 
-選んでいるシートの Golem のプロジェクトを、Aleph から `golem build` でビルドする（[ADR 0058](adr/0058-build-from-aleph.md)）。
+映すタブのシートの Golem のプロジェクトを、Aleph から `golem build` でビルドする（[ADR 0058](adr/0058-build-from-aleph.md)）。
 
 - ツールバーのビルドのボタン（金槌）か `project.buildOptions`（「ビルドの設定」）で、ポップアップを開く。ターゲット（すべて、pdf、html、epub、text、および `manifest.toml` の `[pdf-outputs.<name>]` が定める `pdf:<name>`、既定はすべて）、プロファイル（dev、prod、既定は dev）、トンボ（なし、日本式、西洋式、既定はなし。ターゲットがすべてか pdf か `pdf:<name>` のときだけ出す）を選び、「ビルド」で走らせる。「build/ を Finder で表示」で出力のフォルダを開く。Esc、フォーカス喪失、ポップアップの外の主ボタン押下、またはビルドのボタンの再押下で閉じ、閉じた時点で直ちに監視を解除する（[ADR 0287](adr/0287-support-named-pdf-outputs.md)、[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）。
 - 選んだものは `ui` の `buildOptions` に残し、形の違う値と `manifest.toml` から消えた `pdf:<name>` は既定の `all` に戻す。`project.build`（「ビルド」、⇧⌘B）は、ポップアップを開かずに残した選択でビルドする。
+- `project.build`、`project.reviewOutputFonts`（「出力フォントを確認…」）、`project.buildOptions` は、映すタブのシートのプロジェクトを対象にする。プレビューのタブやプロットのタブを選んでいるあいだも使え、映すタブのシートがプロジェクトに入っていないときと、映すタブが無いときは使えない（[ADR 0344](adr/0344-enable-build-commands-for-the-followed-sheet.md)）。
 - 引数は `golem build --format json --no-notices --profile <p>` に、すべて以外なら `--target <t>`、トンボがなし以外でターゲットがすべてか pdf か `pdf:<name>` なら `--marks <m>` を足す。
 - 同じプロジェクトのビルドは一つずつ走らせ、走っているあいだの頼みは、終わったあとの一回にまとめる。プレビューの `golem build`（本文とページ）を含め、プロジェクトの `build/` に書く golem は一つずつ走らせる。
 - PDF、HTML、EPUB のビルドでは、Golem が提示したフォントの実体、フェイス、用途について、Rust が ktav の判定とファイルの SHA-256 を照合する。ビルド設定の「出力フォントを確認…」では、使用する版を確定してプロジェクトに記録する。明示的に確定した版が変わった場合は、再び確定するまで停止する。[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)
