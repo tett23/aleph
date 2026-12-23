@@ -100,9 +100,23 @@ pub fn settle(journal: Option<Journal>) -> Result<()> {
     journal.map_or(Ok(()), Journal::finish)
 }
 
+/// Whether the moved file is at its new path, when neither path has its identity: a write of the file itself
+/// put another file in its place, so its text before or after that write tells it, at the only one of the two
+/// paths that has anything (docs/adr/0342).
+fn rewritten(relocation: &Relocation, writes: &[DiskWrite]) -> Option<bool> {
+    let own = writes.iter().find(|w| w.path == relocation.from)?;
+    let is_own = |text: &String| own.before.as_ref() == Some(text) || own.after == *text;
+    let text = |p: &Path| read_optional(p).ok();
+    match (text(&relocation.from)?, text(&relocation.to)?) {
+        (Some(text), None) if is_own(&text) => Some(false),
+        (None, Some(text)) if is_own(&text) => Some(true),
+        _ => None,
+    }
+}
+
 /// Puts an unfinished move or rename back from its record: the writes in reverse order, then the item's
 /// path. When an item differs from both the text before and the text after its write, or the moved item
-/// is at neither path, nothing is changed and the conflicting paths are reported (docs/adr/0265 I2).
+/// is found at neither path, nothing is changed and the conflicting paths are reported (docs/adr/0265 I2).
 /// True when a record was found and put back.
 pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
     let path = file(records, workspace);
@@ -118,7 +132,8 @@ pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
         ) {
             (true, false) => Some(false),
             (false, true) => Some(true),
-            _ => None,
+            (false, false) => rewritten(r, &record.writes),
+            (true, true) => None,
         }
     });
     let place = |p: &Path| match (&record.relocation, relocated) {
@@ -154,7 +169,7 @@ pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
     for (current, write) in back.iter().rev() {
         inside(&record.workspace, current, false)?;
         match &write.before {
-            Some(text) => write_checked(current, Some(&write.after), text, &mut false)?,
+            Some(text) => write_checked(current, Some(&write.after), text, &mut None)?,
             None => cleanup(current, Some(&write.after))?,
         }
     }

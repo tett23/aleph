@@ -358,11 +358,12 @@ fn cleanup(path: &Path, expected: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// `published` gets the identity of the file that holds the new text, once it is at `path`.
 fn write_checked(
     path: &Path,
     before: Option<&str>,
     after: &str,
-    published: &mut bool,
+    published: &mut Option<FileId>,
 ) -> Result<()> {
     if read_optional(path)?.as_deref() != before {
         return Err(at(path, "計画取得後に本文が変わりました"));
@@ -373,6 +374,16 @@ fn write_checked(
         None
     };
     let temp = temporary(path, after, permissions)?;
+    // The new text's file keeps its identity through the renames below, so it is read before them.
+    let id = match platform::file_id_at(&temp) {
+        Ok(id) => id,
+        Err(e) => {
+            return match cleanup(&temp, Some(after)) {
+                Ok(()) => Err(at(&temp, e)),
+                Err(left) => Err(format!("{}\n{left}", at(&temp, e))),
+            }
+        }
+    };
     if before.is_none() {
         if let Err(e) = relocate(&temp, path) {
             return match cleanup(&temp, Some(after)) {
@@ -380,7 +391,7 @@ fn write_checked(
                 Err(left) => Err(format!("{e}\n{left}")),
             };
         }
-        *published = true;
+        *published = Some(id);
         return Ok(());
     }
     if let Err(error) = platform::exchange(path, &temp) {
@@ -409,7 +420,7 @@ fn write_checked(
             at(&temp, "元の内容をここに保持しました")
         ));
     }
-    *published = true;
+    *published = Some(id);
     cleanup(&temp, before)
 }
 
@@ -434,6 +445,14 @@ impl Item {
             id: platform::file_id_at(path)?,
             directory: fs::symlink_metadata(path)?.is_dir(),
         })
+    }
+
+    /// A write of the moved file itself puts another file at its new path: that one is the item from then on
+    /// (docs/adr/0342).
+    fn wrote(&mut self, path: &Path, to: &Path, id: FileId) {
+        if path == to {
+            self.id = id;
+        }
     }
 
     fn is_at(&self, path: &Path) -> bool {
@@ -526,7 +545,7 @@ fn stages(
             return Err(at(&edit.path, "計画取得後に本文が変わりました"));
         }
     }
-    let item = Item::at(&plan.from).map_err(|e| at(&plan.from, e))?;
+    let mut item = Item::at(&plan.from).map_err(|e| at(&plan.from, e))?;
     let journal = records
         .map(|dir| {
             recovery::Journal::begin(
@@ -571,9 +590,10 @@ fn stages(
                     Err(e) => return Err(at(parent, e)),
                 }
             }
-            let mut published = false;
+            let mut published = None;
             let result = write_checked(&path, edit.before.as_deref(), &edit.after, &mut published);
-            if published {
+            if let Some(id) = published {
+                item.wrote(&path, &plan.to, id);
                 applied.push((path, edit));
             }
             result?;
@@ -595,10 +615,14 @@ fn stages(
             remaining_writes.push(edit.path.clone());
             continue;
         }
+        let mut published = None;
         let r = inside(&plan.workspace, &path, false).and_then(|()| match &edit.before {
-            Some(text) => write_checked(&path, Some(&edit.after), text, &mut false),
+            Some(text) => write_checked(&path, Some(&edit.after), text, &mut published),
             None => cleanup(&path, Some(&edit.after)),
         });
+        if let Some(id) = published {
+            item.wrote(&path, &plan.to, id);
+        }
         if let Err(e) = r {
             remaining_writes.push(edit.path.clone());
             errors.push(e);
@@ -703,14 +727,14 @@ fn write_stages(
                     Err(e) => return Err(at(parent, e)),
                 }
             }
-            let mut published = false;
+            let mut published = None;
             let result = write_checked(
                 &edit.path,
                 edit.before.as_deref(),
                 &edit.after,
                 &mut published,
             );
-            if published {
+            if published.is_some() {
                 applied.push(edit);
             }
             result?;
@@ -728,7 +752,7 @@ fn write_stages(
     let mut remaining_writes = Vec::new();
     for edit in applied.into_iter().rev() {
         let r = inside(&plan.workspace, &edit.path, false).and_then(|()| match &edit.before {
-            Some(text) => write_checked(&edit.path, Some(&edit.after), text, &mut false),
+            Some(text) => write_checked(&edit.path, Some(&edit.after), text, &mut None),
             None => cleanup(&edit.path, Some(&edit.after)),
         });
         if let Err(e) = r {
