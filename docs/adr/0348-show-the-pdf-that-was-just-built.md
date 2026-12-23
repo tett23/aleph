@@ -1,6 +1,6 @@
 # ADR 0348: ビルドした PDF を、ページプレビューにも出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
