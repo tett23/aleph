@@ -68,6 +68,7 @@ const commands: Record<string, (a: Args) => unknown> = {
   exists: () => true,
   temp_dir: () => "/t",
   list_dir: (a) => (a.path.startsWith("/book") ? [`${a.path}/book.pdf`] : ["/t/1.png"]),
+  png_sizes: () => [[420, 596]],
   read_bytes: () => new ArrayBuffer(4),
 };
 
@@ -77,6 +78,7 @@ before(async () => {
     window: globalThis, HTMLButtonElement: Button, HTMLElement: function () {}, devicePixelRatio: 1, innerWidth: 1000,
     ResizeObserver: Observer, MutationObserver: Observer, IntersectionObserver: Observer,
     addEventListener() {}, removeEventListener() {},
+    matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
     localStorage: { getItem: () => null, setItem() {} },
     document: Object.assign(node(), { fonts: { ready: Promise.resolve() }, createElement: node, documentElement: node(), body: node() }),
     __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },

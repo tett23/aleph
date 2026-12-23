@@ -24,7 +24,11 @@ import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
 import { golem } from "../tools.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS } from "../workspace.ts";
-import { autoDpi, pageHeightInches, pageInches, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, type DpiInput, type PdfPreviewTarget } from "./pages.ts";
+import {
+  autoDpi, detailDpi, drawnInches, pageHeightInches, pageInches, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, widestOf,
+  type DpiInput, type PdfPreviewTarget,
+} from "./pages.ts";
+import { pageFit, watchFit } from "./page-fit.ts";
 import { readBuildOptions } from "../projectbuild.ts";
 import { uiState } from "../uistate.ts";
 import { createPageSaves } from "./page-saves.ts";
@@ -41,6 +45,7 @@ import {
   onOpenFixedBuild,
 } from "./publication-view.ts";
 import {
+  fitPages,
   layoutBookPages,
   loadZoom,
   onWheelZoom,
@@ -91,6 +96,7 @@ const html = new Map<string, string | null>();
 type HtmlBuild = { busy: boolean; queued: string[] | null; error: string; revision: number };
 const htmlBuilds = new Map<string, HtmlBuild>();
 
+type Box = "media" | "trim";
 /** The pages of a project: PNG files drawn by shem from the PDF golem built. */
 export type Pages = Rasterized & {
   binding: ReturnType<typeof pdfPreviewInput>["binding"];
@@ -98,10 +104,14 @@ export type Pages = Rasterized & {
   trimmed?: Rasterized;
   /** The G07139 with frames of the typesetting that made this PDF (docs/adr/0239). */
   overflows?: GenerationOverflow[];
+  /** The build that made this PDF: the images drawn again from it keep the number (docs/adr/0349). */
+  typeset: number;
+  /** The boxes whose width the images have shown (docs/adr/0349). */
+  measured: Box[];
 };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
-export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string; pdfTarget?: PdfPreviewTarget; composeMode?: ComposeMode };
+export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string; pdfTarget?: PdfPreviewTarget; composeMode?: ComposeMode; /** the one window these images are drawn for (docs/adr/0349); absent for every view */ viewer?: string };
 const pages = new Map<string, PagesNotice>();
 const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; slot: number; target: PreviewTarget; pdfTarget: PdfPreviewTarget; composeMode: ComposeMode }>();
 const pagesCacheKey = (project: string, mode: ComposeMode) => `${project}\0${mode}`;
@@ -115,8 +125,12 @@ const activePdfTarget = (project: string, mode: ComposeMode = "final"): PdfPrevi
   const opt = readBuildOptions(uiState().get<unknown>("buildOptions", {}), outputs).target;
   return opt.startsWith("pdf:") ? (opt as PdfPreviewTarget) : "pdf";
 };
-export type PagesWant = { project: string; workspace: string; viewport: Omit<DpiInput, "inches" | "fixed">; trim?: boolean };
-type PageRequest = { redraw: boolean; dpi?: number; onlyChanged: boolean; generation: number; workspace: string; viewport?: PagesWant["viewport"]; trim: boolean; pdfTarget: PdfPreviewTarget; composeMode: ComposeMode };
+type Viewport = Omit<DpiInput, "inches" | "fixed" | "facing">;
+/** What a window that shows pages asks for: `viewer` is its label. */
+export type PagesWant = { project: string; workspace: string; viewport: Viewport; trim?: boolean; facing?: boolean; viewer: string };
+/** What a view shows: its size, one page or two, and the box of the page. */
+type PagesView = Viewport & { facing: boolean; trim: boolean };
+type PageRequest = { redraw: boolean; onlyChanged: boolean; generation: number; workspace: string; view?: PagesView; pdfTarget: PdfPreviewTarget; composeMode: ComposeMode };
 type PageBuild = { running: boolean; queued: PageRequest | null; generation: number; published: number };
 const pageBuilds = new Map<string, PageBuild>();
 let generation = 0;
@@ -190,10 +204,53 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[]) => {
   }
 };
 
-/** The dpi the preview tab wants now: by its body's width, or 500 px when it has none (absent or hidden). */
-const wantedDpi = (ctx: Ctx, inches: number) => {
+type Sized = Pick<Pages & PageSize, "inches" | "trim" | "trimmed">;
+/** Whether the view shows the trimmed images: it wants them, and they were not refused. */
+const showsTrim = (view: { trim: boolean }, data: Pick<Sized, "trimmed"> | undefined) => view.trim && data?.trimmed?.ok !== false;
+
+/** What the dpi of a view comes from (docs/adr/0349): the width of the box it shows, and its room. */
+const dpiInput = (ctx: Ctx, view: PagesView, data: Sized): DpiInput => {
+  const trim = showsTrim(view, data);
+  return { ...view, facing: view.facing && trim, inches: trim ? data.trim.inches : data.inches, fixed: ctx.config.dpi };
+};
+
+/** What the preview tab shows now; its width is 0 when it is absent or hidden. */
+const tabView = (project: string, binding: Pages["binding"]): PagesView => {
   const body = document.querySelector<HTMLElement>(".preview-tab .pbody");
-  return autoDpi({ width: body?.clientWidth || 500, ratio: devicePixelRatio, zoom, inches, fixed: ctx.config.dpi });
+  const tab = body ? tabs.get(body) : undefined;
+  const { facing, trim } = bookView(tab?.bookProject === project ? tab.book : newBookSettings(), binding);
+  return { width: body?.clientWidth ?? 0, ratio: devicePixelRatio, zoom, facing, trim };
+};
+
+/** The dpi for 分版 and the 3D book, which draw the PDF's whole pages themselves. */
+const detailOf = (ctx: Ctx, data: Pages & PageSize): number =>
+  detailDpi(dpiInput(ctx, { ...tabView("", data.binding), facing: false, trim: false }, data), data.dpi);
+
+/** `data` with the page's width in `box` corrected by its first images (docs/adr/0349); a fixed dpi needs none. */
+const measure = <T extends Sized & PageSize & { measured: Box[] }>(ctx: Ctx, data: T, box: Box, drawn: Rasterized | undefined): T => {
+  if (ctx.config.dpi > 0 || !drawn?.ok || !drawn.sizes || data.measured.includes(box)) return data;
+  const paper = box === "trim" ? data.trim : { inches: data.inches, height: data.height };
+  const inches = drawnInches(paper.inches, drawn.sizes, drawn.dpi);
+  const seen = inches === paper.inches ? paper : { inches, height: widestOf(drawn.sizes).height / drawn.dpi };
+  return { ...data, ...(box === "trim" ? { trim: seen } : seen), measured: [...data.measured, box] };
+};
+
+/**
+ * Draws the pages of a PDF for a view: the media images, and the trimmed ones at the same dpi when the view shows
+ * them or an earlier drawing had them. `keep`, images of this PDF, spares the media when their dpi is still wanted.
+ */
+const drawFor = async (ctx: Ctx, project: string, view: PagesView, data: Omit<Pages & PageSize, keyof Rasterized> & { pdf: string }, slotOf: (kept: boolean) => number, keep?: Rasterized, viewer = "") => {
+  const dpi = autoDpi(dpiInput(ctx, view, data));
+  const kept = keep?.ok && keep.dpi === dpi && !data.trimmed ? keep : undefined;
+  const slot = slotOf(!!kept);
+  const media = kept ?? await rasterizePdf(project, data.pdf, dpi, slot, "media", viewer);
+  if (!media.ok) throw new Error(media.log || "ページ画像がありません");
+  const trimmed = view.trim || data.trimmed ? await rasterizePdf(project, data.pdf, dpi, slot, "trim", viewer).catch((): Rasterized => ({
+    pdf: data.pdf, dpi, pngs: [], sizes: null, ok: false, log: "仕上がり表示を取得できませんでした",
+  })) : undefined;
+  const matching = trimmed && trimmed.pngs.length !== media.pngs.length ? { ...trimmed, ok: false, pngs: [], sizes: null } : trimmed;
+  const drawn = { ...data, ...media, trimmed: matching };
+  return { slot, pages: measure(ctx, measure(ctx, drawn, "media", media), "trim", matching) };
 };
 
 const hash = (value: string) => Math.abs([...value].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
@@ -211,16 +268,52 @@ const pageSaves = createPageSaves(waiter);
 // --source-map for the layout map (Golem root ADR 0663); a Golem without it builds as before
 const sourceMapBuild = createSourceMapBuild();
 
-/** golem build --target pdf (or pdf:<name>), then shem; with redraw, only shem on the last built PDF. */
+/** The images drawn for each window of its own, by its label (docs/adr/0349). */
+type ViewerPages = { slot: number; running: boolean; queued: PagesWant | null; last?: Pages & PageSize };
+const viewers = new Map<string, ViewerPages>();
+
+/** Draws the shown PDF again for one window, into its own folders; the last of the wishes during a drawing follows it. */
+const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant): Promise<void> => {
+  if (own.running) {
+    own.queued = want;
+    return;
+  }
+  own.running = true;
+  const { project, workspace, viewer } = want;
+  const composeMode = ctx.store.get().composeMode;
+  const key = pagesCacheKey(project, composeMode);
+  try {
+    await withBuildDir(project, async () => {
+      // a build that ran meanwhile tells the window itself
+      const notice = pages.get(key);
+      if (!notice?.pages?.ok || notice.target.workspace !== workspace) return;
+      const { trimmed, ...shared } = notice.pages;
+      const view: PagesView = { ...want.viewport, facing: want.facing ?? false, trim: want.trim ?? false };
+      const refused = trimmed?.ok === false ? trimmed : undefined;
+      // the page widths this window's own images have shown
+      const { inches, height, trim, measured } = own.last?.typeset === shared.typeset ? own.last : shared;
+      const { slot, pages: rendered } = await drawFor(ctx, project, view, { ...shared, inches, height, trim, measured, trimmed: refused }, () => (own.slot === 0 ? 1 : 0), undefined, viewer);
+      own.slot = slot;
+      own.last = rendered;
+      await emit("aleph:pages", { ...notice, generation: nextGeneration(), pages: rendered, viewer } satisfies PagesNotice);
+    });
+  } catch {
+    // the window keeps the images it has
+  }
+  own.running = false;
+  const next = own.queued;
+  own.queued = null;
+  if (next) return drawForViewer(ctx, own, next);
+};
+
+/** golem build --target pdf (or pdf:<name>), then shem; with redraw, only shem on the last built PDF, whose pages stay shown. */
 const buildPages = (
   ctx: Ctx,
   project: string,
   redraw = false,
-  dpi?: number,
   onlyChanged = false,
   workspace = "",
-  viewport?: PagesWant["viewport"],
-  trim = false,
+  view?: PagesView,
   composeMode: ComposeMode = ctx.store.get().composeMode,
   pdfTarget = activePdfTarget(project, composeMode),
 ) => {
@@ -231,7 +324,7 @@ const buildPages = (
   if (existing?.queued && !existing.queued.redraw && onlyChanged) return;
   if (onlyChanged && !pageSaves.inputsFor(project).changed()) return;
   const request: PageRequest = {
-    redraw, dpi, onlyChanged, viewport, trim, pdfTarget, composeMode, generation: nextGeneration(),
+    redraw, onlyChanged, view, pdfTarget, composeMode, generation: redraw && existing ? existing.generation : nextGeneration(),
     workspace: workspace || allDocs(ctx.store.get()).find((doc) => doc.project === project)?.workspace || ctx.store.get().workspace || "",
   };
   const b = existing ?? { running: false, queued: null, generation: 0, published: 0 };
@@ -240,7 +333,7 @@ const buildPages = (
   // Invalidate any pending image decode in the separate window immediately.
   // The next notification carries the new manifest's exact target.
   const before = pages.get(key);
-  if (before?.target.workspace === request.workspace && ctx.store.get().composeMode === composeMode)
+  if (!redraw && before?.target.workspace === request.workspace && ctx.store.get().composeMode === composeMode)
     void emit("aleph:pages", { target: before.target, generation: request.generation, composeMode } satisfies PagesNotice).catch(() => {});
   if (b.running) {
     b.queued = request;
@@ -253,11 +346,12 @@ const buildPages = (
 const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRequest) => {
   b.running = true;
   ctx.refresh(["previewTab"]);
-  const { workspace, generation, redraw, dpi, onlyChanged, viewport, trim, pdfTarget, composeMode } = request;
+  const { workspace, generation, redraw, onlyChanged, view, pdfTarget, composeMode } = request;
   const key = pagesCacheKey(project, composeMode);
   const target: PreviewTarget = { workspace, project, paths: [], mode: "pages", vertical: false };
   const current = () => b.generation === generation;
   let noticeGeneration: number | undefined;
+  let drawn = false;
   const notify = (result: Pick<PagesNotice, "pages" | "error">) => {
     if (!current()) return;
     b.published = generation;
@@ -278,6 +372,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       let binding = prior?.pages.binding ?? null;
       let trimSize = prior?.pages.trim ?? { inches, height };
       let overflows = prior?.pages.overflows ?? [];
+      let typeset = prior?.pages.typeset ?? generation;
       if (prior && (pdf || (onlyChanged && !inputs.changed()))) {
         target.paths = prior.target.paths;
         target.vertical = prior.target.vertical;
@@ -286,8 +381,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         if (prior) notify({ pages: prior.pages });
         return;
       }
-      if (pdf) notify({});
-      else {
+      if (!pdf) {
         await projectInputs.start(project);
         if (!current()) return;
         const readSettings = () => Promise.all([api.readText(`${project}/manifest.toml`), api.readText(`${project}/style.toml`).catch(() => "")]);
@@ -301,6 +395,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         height = metadata.height;
         binding = metadata.binding;
         trimSize = metadata.trim;
+        typeset = generation;
         notify({});
         snapshot = inputs.snapshot();
         // the diagnostics come with the PDF, so its overflowing frames are of this very typesetting (docs/adr/0239)
@@ -322,24 +417,16 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         layout = await readLayout(pdf).catch((): PageLayout => ({ map: null, pagesJson: [] }));
       }
       if (!current()) return;
-      const keepMedia = trim && redraw && dpi === undefined && prior && !prior.pages.trimmed;
-      const slot = keepMedia ? prior.slot : prior?.slot === 0 ? 1 : 0;
-      const auto = viewport ? autoDpi({ ...viewport, inches, fixed: ctx.config.dpi }) : wantedDpi(ctx, inches);
-      const result = keepMedia ? prior.pages : await rasterizePdf(project, pdf, dpi ?? auto, slot);
-      if (!result.ok) throw new Error(result.log || "ページ画像がありません");
+      const again = redraw ? prior : undefined;
+      const { slot, pages: rendered } = await drawFor(ctx, project, view ?? tabView(project, binding), {
+        inches, height, binding, trim: trimSize, overflows, typeset, pdf, trimmed: prior?.pages.trimmed, measured: again?.pages.measured ?? [],
+      }, (kept) => (kept ? prior!.slot : prior?.slot === 0 ? 1 : 0), again?.pages);
       if (!current()) return;
-      const wantsTrim = trim || !!prior?.pages.trimmed;
-      const trimmed = wantsTrim ? await rasterizePdf(project, pdf, result.dpi, slot, "trim").catch(() => ({
-        pdf: result.pdf, dpi: result.dpi, pngs: [], ok: false, log: "仕上がり表示を取得できませんでした",
-      })) : undefined;
-      if (!current()) return;
-      const matching = trimmed && trimmed.pngs.length !== result.pngs.length
-        ? { ...trimmed, ok: false, pngs: [] } : trimmed;
-      const rendered = { ...result, inches, height, binding, trim: trimSize, trimmed: matching, overflows };
       lastGoodPages.set(key, { pages: rendered, slot, target: { ...target }, pdfTarget, composeMode });
       if (layout) setLayout(project, layout, composeMode);
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
+      drawn = true;
     });
   } catch (e) {
     notify({ error: String(e) });
@@ -349,7 +436,11 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       const next = b.queued;
       b.queued = null;
       void runPages(ctx, project, b, next);
-    } else ctx.refresh(["previewTab"]);
+    } else {
+      ctx.refresh(["previewTab"]);
+      // the view may have changed meanwhile, or the images may have shown another page width (docs/adr/0349)
+      if (drawn) comparePages(ctx, project);
+    }
   }
 };
 
@@ -366,6 +457,10 @@ type TabPreview = {
   errorFrame: (() => void) | null;
   book: BookSettings;
   bookProject: string;
+  /** the project whose pages the tab shows, or null, and the images in its frames (docs/adr/0349) */
+  pagesOf: string | null;
+  frames: { data: Pages & PageSize; drawn: Rasterized } | null;
+  watch: ReturnType<typeof watchFit>;
   previousComposeMode: ComposeMode;
   pendingAnchor: { mode: ComposeMode; source: Source | null; file: string | null } | null;
   // the first line of a sheet on the pages shown, and the clicks on them (docs/adr/0238)
@@ -390,6 +485,10 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
     previousComposeMode: "final", pendingAnchor: null, ink: null,
     stopCopy: bindPreviewCopy(head, body),
     locate: null, stopClicks: bindPageClicks(ctx, body),
+    pagesOf: null, frames: null,
+    watch: watchFit(body, () => [zoom, tab.pagesOf].join("/"),
+      () => fitTab(ctx, body, tab),
+      () => { if (tab.pagesOf) comparePages(ctx, tab.pagesOf); }),
     updates: previewPane(body, (error, empty) => {
       tab.error = String(error);
       const actions = reviewFontsActions(ctx, tab.error);
@@ -408,6 +507,12 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
   tabs.set(body, tab);
   return tab;
 };
+const leavePages = (body: HTMLElement, tab: TabPreview) => {
+  tab.pagesOf = null;
+  tab.frames = null;
+  body.classList.remove("pages-pane");
+};
+
 /** The chapters of the shown tab: the text of all of them is shown together. */
 const chaptersShown = (s: State) => shown(s).open.filter((d) => d.kind === "gm");
 
@@ -465,6 +570,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   if (doc?.project && getPublicationSession(doc.project).active) {
     const tab = tabPreview(head, body, ctx);
     tab.locate = null;
+    leavePages(body, tab);
     setShownPages(null);
     tab.controls?.();
     tab.controls = null;
@@ -493,6 +599,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   const tab = tabPreview(head, body, ctx);
   if (what !== "pages") {
     tab.locate = null;
+    leavePages(body, tab);
     setShownPages(null);
     tab.controls?.();
     tab.controls = null;
@@ -678,7 +785,10 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     { allow3d: true },
   )}<span class="sp"></span>${outputSelect}${view.book3d ? "" : zoomControls(zoom)}${modeActions}</div>`;
   mountSelectMenus(head);
-  const refreshBook = () => ctx.refresh(["previewTab"]);
+  const refreshBook = () => {
+    ctx.refresh(["previewTab"]);
+    comparePages(ctx, project);
+  };
   head.onclick = (e) => {
     if (modeClick(ctx, e)) return;
     const t = e.target as HTMLElement;
@@ -697,7 +807,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     if (bookClick(t, tab.book)) return refreshBook();
     const z = zoomByClick(t, zoom);
     if (z !== null) return setZoom(ctx, project, z);
-    if (t.closest("[data-act=build]")) return buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim, composeMode, pdfTarget);
+    if (t.closest("[data-act=build]")) return buildPages(ctx, project, false, false, workspace, undefined, composeMode, pdfTarget);
     if (t.closest("[data-act=galley-pdf]")) return openGalleyPdfDialog(ctx, project);
     // the ink readout is turned on and off in memory only (docs/adr/0323)
     if (composeMode === "final" && !view.book3d && t.closest("[data-act=ink]")) {
@@ -706,34 +816,34 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       return refreshBook();
     }
     // the proof separates the built PDF itself, at the pages' dpi (docs/adr/0243)
-    if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.parentElement, { pdf: data.pdf, dpi: data.dpi, pages: data.pngs.length });
+    if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.parentElement, { pdf: data.pdf, dpi: detailOf(ctx, data), pages: data.pngs.length });
     if (t.closest("[data-win]")) void openWindow(ctx, "pages", project);
   };
   const detach = onWheelZoom(body, () => zoom, (z) => setZoom(ctx, project, z));
-  const unwatch = watchWidth(ctx, body, project);
   tab.controls?.();
-  tab.controls = () => { detach(); unwatch(); head.onchange = null; };
+  tab.controls = () => { detach(); head.onchange = null; };
   head.onchange = (e) => {
     const el = e.target as HTMLElement;
     if (el instanceof HTMLButtonElement && el.dataset.previewPdfOutput !== undefined) {
       const next = (el as SelectTriggerElement).value as PdfPreviewTarget;
       selectedPdfOutput.set(project, next);
-      buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim, composeMode, next);
+      buildPages(ctx, project, false, false, workspace, undefined, composeMode, next);
       return;
     }
     if (bookChange(el, tab.book)) refreshBook();
   };
-  body.querySelector<HTMLElement>(".pview.pages")?.style.setProperty("--zoom", String(zoom));
+  tab.pagesOf = project;
+  body.classList.toggle("pages-pane", !view.book3d);
   const target: PreviewTarget = { ...(notice?.target ?? { workspace, project, paths: [], mode: "pages", vertical: false }), focusPath: doc.path };
   const building = pageBuilds.get(cacheKey);
   if (!notice || (notice.pdfTarget ?? "pdf") !== pdfTarget || (building?.published !== building?.generation && busy)) {
     updateTab(tab, target, `pending:${composeMode}`, undefined, head);
     if (!body.firstElementChild) renderHint(body, "組んでいます…");
-    if (!busy) buildPages(ctx, project, false, undefined, false, workspace, undefined, view.trim, composeMode, pdfTarget);
+    if (!busy) buildPages(ctx, project, false, false, workspace, undefined, composeMode, pdfTarget);
     return;
   }
   if (view.trim && data && !data.trimmed && !busy) {
-    buildPages(ctx, project, true, undefined, false, workspace, undefined, true, composeMode, pdfTarget);
+    buildPages(ctx, project, true, false, workspace, undefined, composeMode, pdfTarget);
     return;
   }
   const isTrimmed = view.trim && !!data?.trimmed?.ok;
@@ -745,6 +855,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     scrollTo: (at) => { tab.updates.moved(); body.scrollLeft = at.x; body.scrollTop = at.y; },
   } : null);
   if (data && !view.book3d) layoutBookPages(body, { settings: tab.book, binding }, data.trim.inches);
+  tab.watch.changed();
   // the ink readout listens only on the final pages, not in the 3D book (docs/adr/0323)
   if (tab.ink && composeMode === "final" && !view.book3d && data?.ok && !notice.error) {
     tab.ink.attach(body, {
@@ -763,18 +874,21 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       return prepareBook3d(body, {
         project,
         pdfPath: data!.pdf,
-        dpi: data!.dpi,
+        dpi: detailOf(ctx, data!),
         binding: view.binding ?? "left",
         gutterWidth: tab.book.gutterWidth,
       });
     }
-    const prepared = await preparePages(body, isTrimmed ? data!.trimmed!.pngs : data!.pngs, () => zoom, size!, {
+    const drawn: Rasterized = isTrimmed ? data!.trimmed! : data!;
+    const fit = () => pageFit(dpiInput(ctx, tabView(project, binding), data!), drawn.dpi, drawn.sizes);
+    const prepared = await preparePages(body, { paths: drawn.pngs, sizes: drawn.sizes, dpi: drawn.dpi }, fit, size!, {
       settings: tab.book, binding, trimmed: isTrimmed,
     });
     return {
       ...prepared,
       mount: () => {
         const mounted = prepared.mount();
+        tab.frames = { data: data!, drawn };
         const root = body.querySelector<HTMLElement>(".pview.pages");
         if (root) root.dataset.generation = stamp;
         applyFrameMarks(body, stamp, marks());
@@ -802,27 +916,30 @@ const setZoom = (ctx: Ctx, project: string, z: number) => {
   zoom = z;
   saveZoom(z);
   ctx.refresh(["previewTab"]);
-  sharpen(ctx, project);
 };
 
-/** Draws the PDF again with shem when the pane needs more pixels than the pages have. */
-const sharpen = (ctx: Ctx, project: string) => {
-  const mode = ctx.store.get().composeMode;
-  const key = pagesCacheKey(project, mode);
-  const p = pages.get(key)?.pages;
-  if (pageBuilds.get(key)?.running || !p?.ok || ctx.config.dpi > 0) return;
-  const want = wantedDpi(ctx, p.inches);
-  if (want > p.dpi) void buildPages(ctx, project, true, want, false, "", undefined, false, mode);
+/** Sizes the tab's page frames for its width, its zoom and the screen. */
+const fitTab = (ctx: Ctx, body: HTMLElement, tab: TabPreview) => {
+  if (!tab.pagesOf || !tab.frames || body.clientWidth <= 0) return;
+  const { data, drawn } = tab.frames;
+  fitPages(body, pageFit(dpiInput(ctx, tabView(tab.pagesOf, data.binding), data), drawn.dpi, drawn.sizes));
 };
 
-const watchWidth = (ctx: Ctx, body: HTMLElement, project: string) => {
-  let timer = 0;
-  const resize = new ResizeObserver(() => {
-    clearTimeout(timer);
-    timer = window.setTimeout(() => body.clientWidth > 0 && body.isConnected && sharpen(ctx, project), 300);
-  });
-  resize.observe(body);
-  return () => { clearTimeout(timer); resize.disconnect(); };
+/**
+ * Draws the PDF again with shem when the pages' dpi is not the one the tab wants (docs/adr/0349). A drawing or a
+ * build that runs compares by itself at its end; a hidden tab and the 3D book are not compared.
+ */
+const comparePages = (ctx: Ctx, project: string) => {
+  const composeMode = ctx.store.get().composeMode;
+  const key = pagesCacheKey(project, composeMode);
+  const notice = pages.get(key);
+  const data = notice?.pages;
+  const body = document.querySelector<HTMLElement>(".preview-tab .pbody");
+  const tab = body ? tabs.get(body) : undefined;
+  if (!data?.ok || !body?.clientWidth || !body.isConnected || tab?.pagesOf !== project) return;
+  if (pageBuilds.get(key)?.running || ctx.config.dpi > 0 || tab.book.mode === "book3d") return;
+  if (autoDpi(dpiInput(ctx, tabView(project, data.binding), data)) !== data.dpi)
+    buildPages(ctx, project, true, false, notice!.target.workspace, undefined, composeMode, notice!.pdfTarget);
 };
 
 // ---- other windows ----
@@ -904,6 +1021,7 @@ export const mountPreview = (ctx: Ctx) => {
     const tab = tabs.get(body);
     if (!tab) return;
     tab.revision = "";
+    tab.pagesOf = null;
     tab.errorFrame?.();
     tab.errorFrame = null;
     tab.updates.pause();
@@ -918,6 +1036,7 @@ export const mountPreview = (ctx: Ctx) => {
     setShownPages(null);
     tab?.errorFrame?.();
     tab?.updates.close();
+    tab?.watch.close();
     tab?.controls?.();
     tab?.ink?.close();
     tabs.delete(body);
@@ -952,7 +1071,7 @@ export const mountPreview = (ctx: Ctx) => {
       followsProject: focused?.kind === "gm" && focused.project === project,
     });
     pageSaves.change(project, changes, eligible ? (kind === "explicit" ? "now" : "wait") : null,
-      () => void buildPages(ctx, project, false, undefined, true));
+      () => void buildPages(ctx, project, false, true));
     if (!changes.length) return;
     for (const path of html.keys()) if (path.startsWith(project + "/")) html.delete(path);
     const htmlBuild = htmlBuilds.get(project);
@@ -989,7 +1108,7 @@ export const mountPreview = (ctx: Ctx) => {
         } else {
           const previewTab = s.panes.some((p) => p.tabs.some((t) => t.preview));
           const eligible = rebuildPagesOnSave({ setting: ctx.config.rebuildOnSave, kind: before.kind, hasPages: lastGoodPages.has(pagesCacheKey(project, s.composeMode)), previewTab, mode: s.previewMode });
-          pageSaves.saved(project, action, before.saved, eligible, () => void buildPages(ctx, project, false, undefined, true));
+          pageSaves.saved(project, action, before.saved, eligible, () => void buildPages(ctx, project, false, true));
         }
         if (waiter.waiting(project)) ctx.refresh(["previewTab"]);
       }
@@ -1011,22 +1130,21 @@ export const mountPreview = (ctx: Ctx) => {
   // the preview windows ask for what they show, and for a sharper drawing
   void listen("aleph:plain-want", () => void sendPlain(ctx, true));
   void listen<PagesWant>("aleph:pages-want", (e) => {
-    const { project, workspace, viewport, trim } = e.payload;
+    const want = e.payload;
+    const { project, workspace, viewer } = want;
     const mode = ctx.store.get().composeMode;
     const key = pagesCacheKey(project, mode);
     const notice = pages.get(key);
-    const p = notice?.pages;
     const building = pageBuilds.get(key);
-    if (building?.running) {
-      if (building.published === building.generation && notice?.target.workspace === workspace)
-        void emit("aleph:pages", notice).catch(() => {});
+    const own = viewers.get(viewer);
+    if (!own) viewers.set(viewer, { slot: 1, running: false, queued: null });
+    if (!notice || notice.target.workspace !== workspace) {
+      if (!building?.running) buildPages(ctx, project, false, false, workspace, { ...want.viewport, facing: want.facing ?? false, trim: want.trim ?? false }, mode);
       return;
     }
-    if (!notice || notice.target.workspace !== workspace) return buildPages(ctx, project, false, undefined, false, workspace, viewport, trim, mode);
-    const dpi = p && autoDpi({ ...viewport, inches: p.inches, fixed: ctx.config.dpi });
-    if (p && dpi && dpi > p.dpi && ctx.config.dpi === 0) return buildPages(ctx, project, true, dpi, false, workspace, undefined, trim, mode);
-    if (trim && p && !p.trimmed) return buildPages(ctx, project, true, undefined, false, workspace, undefined, true, mode);
-    void emit("aleph:pages", notice).catch(() => {});
+    // the first time, the window gets what there is; what it then asks for is drawn for it alone (docs/adr/0349)
+    if (own && notice.pages) return void drawForViewer(ctx, own, want);
+    if (!building?.running || building.published === building.generation) void emit("aleph:pages", notice).catch(() => {});
   });
 
   ctx.settings.push({
@@ -1035,7 +1153,7 @@ export const mountPreview = (ctx: Ctx) => {
     group: "Golem",
     render: (c) =>
       item("保存したらページを組みなおす", "golem build と shem をもう一度実行する", toggle("rebuildOnSave", c.config.rebuildOnSave)) +
-      item("ページの解像度", "空なら、枠の幅、画面の倍率、拡大率、判型から自動で決める", `<input class="field num" type="number" min="36" max="1200" data-num="dpi" value="${c.config.dpi || ""}" placeholder="自動"> dpi`),
+      item("ページの解像度", "空なら、枠の幅、画面の倍率、拡大率、判型から自動で決める。値を入れると、画像を枠に合わせて縮めるので、文字がぼやけることがある", `<input class="field num" type="number" min="36" max="1200" data-num="dpi" value="${c.config.dpi || ""}" placeholder="自動"> dpi`),
     onClick: async (el, c) => {
       if (el.closest<HTMLElement>("[data-toggle]")?.dataset.toggle !== "rebuildOnSave") return false;
       c.config.rebuildOnSave = !c.config.rebuildOnSave;

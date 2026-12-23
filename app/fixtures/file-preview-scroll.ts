@@ -42,7 +42,7 @@ const scroll = async (pane: HTMLElement) => {
     wheel.postMessage(JSON.stringify({ x: rect.left + 40, y: rect.top + 80, delta: -160 }));
   });
 };
-const tauri = { transformCallback: () => 1, invoke: async () => 1 };
+const tauri = { transformCallback: () => 1, invoke: async () => 1, metadata: { currentWindow: { label: "main" } } };
 if (!("__TAURI_INTERNALS__" in window)) Object.defineProperty(window, "__TAURI_INTERNALS__", { value: tauri });
 const store = createStore();
 const ctx = {
@@ -56,6 +56,8 @@ try {
   api.tempDir = async () => "/rendered";
   api.tool = async () => ({ code: 0, stdout: "", stderr: "" });
   api.listDir = async () => ["/rendered/1.png", "/rendered/2.png", "/rendered/3.png"];
+  api.readText = async () => { throw new Error("no finishing.json"); };
+  api.pngSizes = async (paths) => paths.map(() => [240, 330]);
   api.readBytes = async path => path.endsWith("/tall.png") ? samples.tall : path.endsWith("/small.png") ? samples.small : samples.page;
   mountPreview(ctx);
   mountPanes(ctx, (element, doc) => ctx.kindViews[doc.kind](element, doc, ctx));
@@ -74,7 +76,8 @@ try {
       content: pane.scrollHeight, overflow: getComputedStyle(pane).overflowY });
   }
   const ok = checks.every(({ top, client, content, overflow }, i) =>
-    overflow === "auto" && client > 0 && client <= 320 && (i < 2 ? top > 0 && content > client : top === 0 && content === client));
+    // a PDF always has room for the scroll bar (docs/adr/0349)
+    overflow === (i === 0 ? "scroll" : "auto") && client > 0 && client <= 320 && (i < 2 ? top > 0 && content > client : top === 0 && content === client));
   result.textContent = JSON.stringify({ ok, checks });
 } catch (error) {
   result.textContent = JSON.stringify({ ok: false, error: String(error), checks });
