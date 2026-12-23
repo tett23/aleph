@@ -1,6 +1,6 @@
 # ADR 0329: 共有ライブラリのフォルダが無くても、プロジェクトのフォントで組む
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
