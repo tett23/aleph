@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Out } from "./api.ts";
 import {
+  blockReasons,
   candidates,
   chainOf,
   frameGraph,
@@ -15,8 +16,11 @@ import {
   showable,
   styleAt,
   KINSOKU_ARGS,
+  KINSOKU_UNSUPPORTED,
   TRIAL_ARGS,
+  TRIAL_UNSUPPORTED,
   type Draft,
+  type Result,
 } from "./style-panel-model.ts";
 import { replay } from "./style-toml-patch.ts";
 
@@ -210,4 +214,88 @@ test("the styles at the caret follow @style, @frame and [style …]", () => {
   assert.deepEqual(styleAt(gm, gm.indexOf("語")), { paragraph: "quote", character: "term", frame: null, overrides: ["indent=4zw"], line: 3 });
   assert.deepEqual(styleAt(gm, gm.indexOf("あい") + 1), { paragraph: "body", character: null, frame: "lead", overrides: [], line: null });
   assert.deepEqual(styleAt(gm, gm.indexOf("後")), { paragraph: "body", character: null, frame: null, overrides: [], line: null });
+});
+
+// ---- docs/adr/0346: why the panel's changes cannot be applied ----
+
+const TRIAL_ERROR = (code: string, line: number, message: string, file = "style.toml", severity = "error") =>
+  JSON.stringify({ code, severity, span: { file, start: 0, end: 0, line, column: 1 }, message, related: [], fixes: [], facts: { revision: 1 } });
+const KINSOKU_ERROR = (code: string, line: number, message: string) => `/p/style.toml:${line}:13: error[${code}]: ${message}\n  | font-size = 1\n`;
+const PITCH = "字数、行数、段数は 1 以上、行送りは文字の大きさ以上にしてください";
+const LENGTH = `長さの書き方が不正です: "60pt"`;
+const FINE = out(0, kinsoku2(1));
+const QUIET = out(0, "", `[${NOTICE(1)}]`);
+const trialOf = (...ds: string[]) => out(1, "", `[${ds.join(",")}]`);
+
+/** The answers of both commands, and the reasons they give, in order. */
+const ANSWERS: { name: string; kinsoku: Out; trial: Out; reasons: string[] }[] = [
+  { name: "no errors", kinsoku: FINE, trial: QUIET, reasons: [] },
+  { name: "schema 1 and no errors", kinsoku: out(0, KINSOKU1), trial: QUIET, reasons: [] },
+  { name: "only the trial finds G07155", kinsoku: FINE, trial: trialOf(TRIAL_ERROR("G07155", 1, PITCH)), reasons: [`1 行：${PITCH}（G07155）`] },
+  { name: "both find one G03006", kinsoku: out(1, "", KINSOKU_ERROR("G03006", 4, LENGTH)), trial: trialOf(TRIAL_ERROR("G03006", 4, LENGTH)), reasons: [`4 行：${LENGTH}（G03006）`] },
+  {
+    name: "both find G03006 on two lines",
+    kinsoku: out(1, "", KINSOKU_ERROR("G03006", 4, LENGTH) + KINSOKU_ERROR("G03006", 9, LENGTH)),
+    trial: trialOf(TRIAL_ERROR("G03006", 4, LENGTH), TRIAL_ERROR("G03006", 9, LENGTH)),
+    reasons: [`4 行：${LENGTH}（G03006）`, `9 行：${LENGTH}（G03006）`],
+  },
+  {
+    name: "each finds its own error",
+    kinsoku: out(1, "", CONFLICT),
+    trial: trialOf(TRIAL_ERROR("G07155", 1, PITCH)),
+    reasons: [`1 行：${PITCH}（G07155）`, "32 行：start-remove の要素が start-add にもあります: ー（G03396）"],
+  },
+  { name: "golem kinsoku fails in other words", kinsoku: out(1, "", "golem: 予期しない誤り\n"), trial: QUIET, reasons: ["golem: 予期しない誤り"] },
+  { name: "golem kinsoku fails without a word", kinsoku: out(3, ""), trial: QUIET, reasons: ["golem kinsoku が終了コード 3 で終わりました"] },
+  { name: "the trial is not JSON", kinsoku: FINE, trial: out(1, "", "golem: 予期しない誤り"), reasons: ["golem: 予期しない誤り"] },
+  { name: "the trial fails without a word", kinsoku: FINE, trial: out(3, ""), reasons: ["golem build が終了コード 3 で終わりました"] },
+  { name: "neither is supported", kinsoku: out(2, "", RC4_KINSOKU), trial: out(2, "", RC4_BUILD), reasons: [TRIAL_UNSUPPORTED, KINSOKU_UNSUPPORTED] },
+  { name: "the trial only warns", kinsoku: FINE, trial: out(0, "", `[${OVER_LEAD(1)},${TRIAL_ERROR("G03120", 2, "注意", "style.toml", "warning")}]`), reasons: [] },
+  { name: "the trial finds an error of the manuscript", kinsoku: FINE, trial: trialOf(TRIAL_ERROR("G02001", 3, "原稿の誤り", "a.gm")), reasons: [] },
+];
+const answered = (a: { kinsoku: Out; trial: Out }): Result => ({ revision: 1, kinsoku: readKinsoku(a.kinsoku), trial: readTrial(a.trial, PROJECT) });
+
+test("ADR 0346 I1: the panel settles on the answers of this revision exactly when they give no reason", () => {
+  for (const a of ANSWERS) {
+    const r = answered(a);
+    assert.ok(showable(r, 1), a.name);
+    assert.deepEqual(blockReasons(r), a.reasons, a.name);
+    assert.equal(settles(r, 1), a.reasons.length === 0, a.name);
+    assert.ok(blockReasons(r).every((x) => x.trim() !== ""), a.name);
+  }
+});
+
+test("ADR 0346 I2: a reason both commands give is there once, and the same error on another line is another reason", () => {
+  for (const a of ANSWERS) {
+    const reasons = blockReasons(answered(a));
+    assert.equal(new Set(reasons).size, reasons.length, a.name);
+  }
+  const twice = trialOf(TRIAL_ERROR("G07155", 1, PITCH), TRIAL_ERROR("G07155", 1, PITCH));
+  assert.deepEqual(blockReasons(answered({ kinsoku: FINE, trial: twice })), [`1 行：${PITCH}（G07155）`]);
+});
+
+test("ADR 0346 I3: every error of style.toml in the trial and every diagnostic of a failed golem kinsoku is among the reasons", () => {
+  for (const a of ANSWERS) {
+    const r = answered(a);
+    const reasons = blockReasons(r);
+    const found = [
+      ...(r.trial.kind === "ok" ? r.trial.settingErrors.map((d) => ({ line: d.span?.line, message: d.message, code: d.code })) : []),
+      ...(r.kinsoku.kind === "error" ? r.kinsoku.diagnostics : []),
+    ];
+    for (const d of found) assert.ok(reasons.includes(`${d.line} 行：${d.message}（${d.code}）`), `${a.name}: ${d.code}`);
+    if (r.kinsoku.kind === "error" && !r.kinsoku.diagnostics.length) assert.ok(reasons.includes(r.kinsoku.message), a.name);
+  }
+});
+
+test("ADR 0346 I4: the panel settles on the same answers as before the reasons decided it", () => {
+  // the expression of settles before ADR 0346
+  const before = (r: Result, current: number): boolean =>
+    showable(r, current) && r.kinsoku.kind === "ok" && r.trial.kind === "ok" && r.trial.settingErrors.length === 0;
+  // every answer of one command with every answer of the other, for this revision and for another
+  for (const k of ANSWERS)
+    for (const t of ANSWERS)
+      for (const current of [1, 2]) {
+        const r = answered({ kinsoku: k.kinsoku, trial: t.trial });
+        assert.equal(settles(r, current), before(r, current), `${k.name} / ${t.name} / ${current}`);
+      }
 });
