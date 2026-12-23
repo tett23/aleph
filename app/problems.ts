@@ -14,6 +14,8 @@ export type Problem = {
   message: string;
   source: string;
   code: string;
+  /** From a result that a later change made old (docs/adr/0350). */
+  stale?: boolean;
   /** G07139's frames, for the row's frame buttons (docs/adr/0239). */
   overflow?: Overflow;
 };
@@ -52,7 +54,7 @@ export const fromEditor = (file: string, items: readonly EditorDiagnostic[]): Pr
   }));
 
 /** golem's results for a project: notices and infos are "info". */
-export const fromGolem = (project: string, source: string, items: Diagnostic[]): Problem[] =>
+export const fromGolem = (project: string, source: string, items: Diagnostic[], stale = false): Problem[] =>
   items.map(d => {
     const location = d.span ?? d.fileLocation;
     return {
@@ -65,15 +67,20 @@ export const fromGolem = (project: string, source: string, items: Diagnostic[]):
       source,
       code: d.code,
       ...(d.overflow ? { overflow: d.overflow } : {}),
+      ...(stale ? { stale } : {}),
     };
   });
 
+/** The source as shown and copied; `source` itself stays what the missing-font button looks at (docs/adr/0350). */
+export const problemSourceText = (x: Problem): string => (x.stale ? `${x.source}（古い）` : x.source);
+
 const place = (x: Problem) => `${x.file}\n${x.line}\n${x.col}\n${x.message}`;
 
-/** By file (the focused sheet first, then by path relative to `root`, the placeless last); in a file, by line and column; one per place and message. */
+/** By file (the focused sheet first, then by path relative to `root`, the placeless last); in a file, by line and column; one per place and message, a stale one only without a fresh one. */
 export const groupProblems = (list: Problem[], focused: string | null, root: string | null): Group[] => {
   const seen = new Set<string>();
-  const once = list.filter((x) => !seen.has(place(x)) && (seen.add(place(x)), true));
+  const fresh = new Set(list.filter((x) => !x.stale).map(place));
+  const once = list.filter((x) => !(x.stale && fresh.has(place(x))) && !seen.has(place(x)) && (seen.add(place(x)), true));
   const files = [...new Set(once.map((x) => x.file))];
   const label = (f: string | null) => (f === null ? NOWHERE : root && f.startsWith(root + "/") ? rel(root, f) : f);
   const rank = (f: string | null) => (f === null ? 2 : f === focused ? 0 : 1);
@@ -126,6 +133,6 @@ export const problemsCopyText = (groups: readonly Group[]): string =>
   groups.map(({ label, items }) => [
     label,
     ...items.map((x) => [
-      problemSeverityLabel[x.severity], x.source, x.code, x.line === null ? "" : `[${x.line}, ${x.col ?? 1}]`, x.message,
+      problemSeverityLabel[x.severity], problemSourceText(x), x.code, x.line === null ? "" : `[${x.line}, ${x.col ?? 1}]`, x.message,
     ].filter(Boolean).join(" ")),
   ].join("\n")).join("\n\n");

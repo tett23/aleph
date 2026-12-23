@@ -24,6 +24,6 @@ export const spotsOf = (hits: (Spot & { path: string })[], chosen: Set<number>):
   return out;
 };
 
-/** The projects whose lint and preflight run after a replace: those holding a replaced .gm, .emet, .toml or .json (docs/adr/0041). */
+/** The projects whose lint runs and whose preflight result is stale after a replace: those holding a replaced .gm, .emet, .toml or .json (docs/adr/0041, docs/adr/0350). */
 export const projectsTouched = (paths: string[], projects: string[]): string[] =>
   [...new Set(paths.filter((p) => /\.(gm|emet|toml|json)$/.test(p)).flatMap((p) => projectOf(p, projects) ?? []))];

@@ -146,13 +146,15 @@ const replaceRun = async (ctx: Ctx, all: boolean, rerun: () => Promise<Found | s
     skipped += r.skipped;
     if (r.replaced) touched.add(r.path);
   }
+  // the open sheets' changes are noted when they are saved (docs/adr/0350)
+  diagHooks.changed(projectsTouched(rs.filter((r) => r.replaced).map((r) => r.path), ctx.projects));
   ctx.toast(`${touched.size} ファイルの ${replaced} 件を置換しました${skipped ? `（${skipped} 件は変わっていたので飛ばしました）` : ""}`);
   // as after a save: the marks, the tree, the Git panel and the lint
   if (open.some((d) => touched.has(d.path))) await ctx.save(open.filter((d) => touched.has(d.path)).map((d) => d.path));
   await reloadTree(ctx);
   ctx.refresh(["sidebar"]);
   await rerun();
-  // the files changed on disk get their lint and preflight too (docs/adr/0041)
+  // the files changed on disk get their lint too (docs/adr/0041, docs/adr/0350)
   await diagHooks.recheck(projectsTouched([...touched], ctx.projects));
 };
 

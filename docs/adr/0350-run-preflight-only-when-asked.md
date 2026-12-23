@@ -1,6 +1,6 @@
 # ADR 0350: preflight は、人が求めたときだけ走らせる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

@@ -9,6 +9,7 @@ export type FontsForOpts = { recheck?: boolean; rerunSource?: string };
 const RECHECK_SOURCES: ReadonlySet<string> = new Set(["lint", "preflight"]);
 const DISABLED_TITLE = "設定の「共有ライブラリ」でフォルダを指定してください";
 const DISABLED_ARIA = "共有ライブラリからコピー（共有ライブラリ未設定）";
+const FONT_FILE = /\.(?:otf|ttf|ttc|woff2?)$/i;
 const RERUN_GUIDANCE = "。再ビルドまたは再検査すると診断が更新されます";
 
 export type CopyMissingFontsDeps = {
@@ -16,7 +17,11 @@ export type CopyMissingFontsDeps = {
   fs: Fs;
   reloadTree: () => Promise<void>;
   refresh: (parts: string[]) => void;
+  /** Notes that a font was copied into the project (docs/adr/0350 I3). */
+  changed: (project: string) => void;
   recheck: (projects: string[]) => Promise<void>;
+  /** Runs preflight again when its kept result has a missing font (docs/adr/0350 I7). */
+  recheckPreflight: (project: string) => Promise<void>;
   reruns: ReadonlyMap<string, (project: string) => void | Promise<void>>;
   toast: (msg: string) => void;
   onCopyError: (error: unknown) => void;
@@ -78,8 +83,16 @@ export const copyMissingFonts = async (
   opts?: FontsForOpts,
 ): Promise<void> => {
   if (!deps.libraryDir && !reportMissing) return;
+  // each font is noted as it is copied, so one copied before a failure counts too
+  const noting: Fs = {
+    ...deps.fs,
+    copyFile: async (from, to) => {
+      await deps.fs.copyFile(from, to);
+      if (FONT_FILE.test(to)) deps.changed(project);
+    },
+  };
   const copied = deps.libraryDir
-    ? await copyFonts(deps.fs, deps.libraryDir, project).catch((error) => {
+    ? await copyFonts(noting, deps.libraryDir, project).catch((error) => {
         if (reportMissing) deps.onCopyError(error);
         return [];
       })
@@ -93,6 +106,7 @@ export const copyMissingFonts = async (
     deps.refresh(["sidebar", "rightSidebar"]);
     if (opts?.recheck === true) {
       await deps.recheck([project]);
+      await deps.recheckPreflight(project);
       if (rerun) await rerun(project);
     }
   }

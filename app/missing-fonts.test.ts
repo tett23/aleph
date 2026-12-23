@@ -44,6 +44,8 @@ const makeDeps = (overrides: Partial<CopyMissingFontsDeps> & { fs: Fs }) => {
     reloadTree: 0,
     refresh: [] as string[][],
     recheck: [] as string[][],
+    changed: [] as string[],
+    order: [] as string[],
     reruns: [] as string[],
     toasts: [] as string[],
     copyErrors: [] as unknown[],
@@ -54,7 +56,9 @@ const makeDeps = (overrides: Partial<CopyMissingFontsDeps> & { fs: Fs }) => {
     libraryDir: "/lib",
     reloadTree: async () => { calls.reloadTree += 1; },
     refresh: (parts) => { calls.refresh.push(parts); },
-    recheck: async (projects) => { calls.recheck.push(projects); },
+    recheck: async (projects) => { calls.recheck.push(projects); calls.order.push("lint"); },
+    changed: (project) => { calls.changed.push(project); },
+    recheckPreflight: async () => { calls.order.push("preflight?"); },
     reruns: new Map(),
     onCopyError: (error) => { calls.copyErrors.push(error); },
     onMissing: (missing, actions) => { calls.missing.push({ missing, actions }); },
@@ -271,4 +275,45 @@ test("ADR 0315 I8: right-sidebar copy button shows only when libraryDir is set a
   assert.equal(await shouldShowRightSidebarCopyButton(memMissing.fs, "/lib", "/proj"), true);
   assert.equal(await shouldShowRightSidebarCopyButton(memMissing.fs, "", "/proj"), false);
   assert.equal(await shouldShowRightSidebarCopyButton(memMissing.fs, "/lib", null), false);
+});
+
+const oneMissing = () => makeMemFs(
+  { "/proj/style.toml": `main = "fonts/ja.otf"\n`, "/lib/fonts/ja.otf": "library-version", "/lib/fonts/LICENSE": "license" },
+  { "/lib/fonts": ["/lib/fonts/ja.otf", "/lib/fonts/LICENSE"] },
+);
+
+test("ADR 0350 I3, I6, I7: a copy asked from any place notes one change, runs lint once, then asks once whether preflight runs", async () => {
+  for (const rerunSource of ["check", "preflight", undefined]) {
+    const { deps, calls } = makeDeps({ fs: oneMissing().fs });
+    await copyMissingFonts(deps, "/proj", false, true, { recheck: true, rerunSource });
+    assert.deepEqual(calls.changed, ["/proj"]);
+    assert.deepEqual(calls.order, ["lint", "preflight?"]);
+  }
+});
+
+test("ADR 0350 I3, I7: a copy nobody asked for notes the change and runs nothing", async () => {
+  const { deps, calls } = makeDeps({ fs: oneMissing().fs });
+  await copyMissingFonts(deps, "/proj", true);
+  assert.deepEqual(calls.changed, ["/proj"]);
+  assert.deepEqual(calls.order, []);
+});
+
+test("ADR 0350 I3, I6, I7: a copy of nothing notes no change and runs nothing", async () => {
+  const mem = makeMemFs({ "/proj/style.toml": `main = "fonts/absent.otf"\n` }, { "/lib/fonts": [] });
+  const { deps, calls } = makeDeps({ fs: mem.fs });
+  await copyMissingFonts(deps, "/proj", false, true, { recheck: true, rerunSource: "preflight" });
+  assert.deepEqual(calls.changed, []);
+  assert.deepEqual(calls.order, []);
+});
+
+test("ADR 0350 I3: a font copied before the copy failed is a change", async () => {
+  const mem = oneMissing();
+  const copyFile: Fs["copyFile"] = async (from, to) => {
+    if (from.endsWith("LICENSE")) throw new Error("denied");
+    await mem.fs.copyFile(from, to);
+  };
+  const { deps, calls } = makeDeps({ fs: { ...mem.fs, copyFile } });
+  await copyMissingFonts(deps, "/proj", false, true, { recheck: true });
+  assert.equal(calls.copyErrors.length, 1);
+  assert.deepEqual(calls.changed, ["/proj"]);
 });

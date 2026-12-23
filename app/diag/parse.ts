@@ -102,3 +102,13 @@ export const statusOf = (r: Result | null): { cls: "" | "ok" | "ng" | "warn" | "
   const count = n("error") + n("warning") + n("notice");
   return { cls: n("error") ? "ng" : n("warning") ? "warn" : n("notice") ? "notice" : "ok", count };
 };
+
+/** Preflight's status item: its text also tells not run, failed and stale apart, and a stale result has no colour (docs/adr/0350 I5). */
+export const preflightStatus = (r: Result | null, stale: boolean, running: boolean): { text: string; cls: string } => {
+  if (running) return { text: "● preflight…", cls: "running" };
+  if (!r) return { text: "○ preflight 未実行", cls: "" };
+  if (r.raw !== null) return { text: "● preflight 実行できません", cls: "ng" };
+  const { cls, count } = statusOf(r);
+  const text = `● preflight${count ? ` ${count}` : ""}`;
+  return stale ? { text: `${text}（古い）`, cls: "" } : { text, cls };
+};
