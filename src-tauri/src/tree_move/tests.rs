@@ -621,3 +621,141 @@ fn adr0265_i2_an_outside_edit_after_the_termination_holds_the_recovery_and_keeps
     assert!(refused.contains(edited.to_str().unwrap()), "{refused}");
     held();
 }
+
+/// `renamed_chapter` with an edit of the chapter itself as the write at `index`.
+fn self_edited_chapter(index: usize) -> Plan {
+    let mut plan = renamed_chapter();
+    plan.writes.insert(
+        index,
+        DiskWrite {
+            path: plan.from.clone(),
+            before: Some("本文".into()),
+            after: "新しい本文".into(),
+        },
+    );
+    plan
+}
+
+/// The texts of the plan's files at their old paths, then the text at the chapter's new path.
+fn on_disk(plan: &Plan) -> Vec<Option<String>> {
+    texts(plan)
+        .into_iter()
+        .chain([read_optional(&plan.to).unwrap()])
+        .collect()
+}
+
+fn assert_put_back(plan: &Plan, records: &Path, case: &str) {
+    assert!(plan.from.exists() && !plan.to.exists(), "{case}");
+    assert_eq!(texts(plan), befores(plan), "{case}");
+    assert_eq!(records_in(records), 0, "{case}");
+}
+
+fn assert_moved(plan: &Plan, records: &Path, case: &str) {
+    assert!(!plan.from.exists(), "{case}");
+    let written: Vec<_> = plan
+        .writes
+        .iter()
+        .map(|w| read_optional(&moved(&w.path, &plan.from, &plan.to)).unwrap())
+        .collect();
+    assert_eq!(written, afters(plan), "{case}");
+    assert_eq!(records_in(records), 0, "{case}");
+}
+
+// windows-pending: ADR 0336 the exchange of two items refuses
+#[cfg(unix)]
+#[test]
+fn adr0342_i1_a_file_whose_own_text_changes_moves_and_leaves_no_record() {
+    let mut alone = self_edited_chapter(0);
+    alone.writes.truncate(1);
+    let plans = (0..4).map(self_edited_chapter).chain([alone]);
+    for (case, plan) in plans.enumerate() {
+        let case = format!("plan {case}");
+        let records = fresh("self-edit-records");
+        let outcome = apply(&plan, std::slice::from_ref(&plan.workspace), Some(&records)).unwrap();
+        assert_eq!(outcome.error, None, "{case}");
+        assert!(outcome.moved, "{case}");
+        assert_moved(&plan, &records, &case);
+    }
+}
+
+// windows-pending: ADR 0336 the exchange of two items refuses
+#[cfg(unix)]
+#[test]
+fn adr0342_i2_a_failure_before_each_write_puts_the_file_and_its_text_back() {
+    for (index, failing) in (0..4).flat_map(|i| (0..4).map(move |f| (i, f))) {
+        let case = format!("own write {index}, failure before write {failing}");
+        let plan = self_edited_chapter(index);
+        let records = fresh("self-edit-records");
+        let mut calls = 0..;
+        let outcome = stages(
+            &plan,
+            std::slice::from_ref(&plan.workspace),
+            Some(&records),
+            |_| match calls.next() {
+                Some(call) if call == failing => Err("injected write failure".into()),
+                _ => Ok(()),
+            },
+        )
+        .unwrap();
+        assert!(!outcome.moved, "{case}");
+        assert_eq!(
+            outcome.error.as_deref(),
+            Some("injected write failure"),
+            "{case}"
+        );
+        assert!(outcome.remaining_writes.is_empty(), "{case}");
+        assert_put_back(&plan, &records, &case);
+    }
+}
+
+// windows-pending: ADR 0336 the exchange of two items refuses
+#[cfg(unix)]
+#[test]
+fn adr0342_i3_i4_recovery_puts_the_file_back_unless_an_outside_change_hides_it() {
+    for (index, writes) in (0..4).flat_map(|i| (0..4).map(move |w| (i, w))) {
+        let case = format!("own write {index}, terminated before write {writes}");
+        let plan = self_edited_chapter(index);
+        let records = fresh("self-edit-records");
+        interrupted(&plan, &records, writes);
+        assert!(recover(&records, &plan.workspace).unwrap(), "{case}");
+        assert_put_back(&plan, &records, &case);
+    }
+
+    // The recovery itself ended after the texts went back, before or after the path did.
+    for (index, path_back) in (0..3).flat_map(|i| [(i, false), (i, true)]) {
+        let case = format!("own write {index}, path back: {path_back}");
+        let plan = self_edited_chapter(index);
+        let records = fresh("self-edit-records");
+        interrupted(&plan, &records, 3);
+        for write in plan.writes[..3].iter().rev() {
+            write_checked(
+                &moved(&write.path, &plan.from, &plan.to),
+                Some(&write.after),
+                write.before.as_deref().unwrap(),
+                &mut None,
+            )
+            .unwrap();
+        }
+        if path_back {
+            relocate(&plan.to, &plan.from).unwrap();
+        }
+        assert!(recover(&records, &plan.workspace).unwrap(), "{case}");
+        assert_put_back(&plan, &records, &case);
+    }
+
+    // An outside edit of the moved file, or a file with the same text at its old path, holds the recovery.
+    for (at_new_path, text) in [(true, "外の編集"), (false, "新しい本文")] {
+        let plan = self_edited_chapter(0);
+        let records = fresh("self-edit-records");
+        // Kept open, so that no new file gets the identity in the record.
+        let original = File::open(&plan.from).unwrap();
+        interrupted(&plan, &records, 2);
+        fs::write(if at_new_path { &plan.to } else { &plan.from }, text).unwrap();
+        let held = on_disk(&plan);
+        let error = recover(&records, &plan.workspace).unwrap_err();
+        assert!(error.contains(plan.to.to_str().unwrap()), "{error}");
+        assert_eq!(on_disk(&plan), held, "{text}");
+        assert_eq!(records_in(&records), 1, "{text}");
+        drop(original);
+    }
+}
