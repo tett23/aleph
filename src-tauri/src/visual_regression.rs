@@ -165,14 +165,8 @@ fn numbers(name: &str, suffix: &str) -> Option<u32> {
 }
 
 fn image(file: &mut File, path: PathBuf) -> Option<Image> {
-    let mut data = [0; 24];
-    file.read_exact(&mut data).ok()?;
-    if &data[..16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" {
-        return None;
-    }
-    let width = u32::from_be_bytes(data[16..20].try_into().ok()?);
-    let height = u32::from_be_bytes(data[20..24].try_into().ok()?);
-    (width != 0 && height != 0).then_some(Image {
+    let (width, height) = crate::png_header::size(file)?;
+    Some(Image {
         path,
         width,
         height,

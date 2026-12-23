@@ -209,6 +209,7 @@ fn sheet_and_tab_expected() -> BTreeSet<String> {
     with_common(&[
         "config_load",
         "read_bytes",
+        "png_sizes",
         "temp_dir",
         "tool",
         "list_dir",
@@ -265,7 +266,7 @@ fn adr0205_i2_each_window_is_allowed_its_row_of_the_table() {
 #[test]
 fn adr0214_i2_sheet_and_tab_windows_are_allowed_the_union_of_their_rows() {
     let expected = sheet_and_tab_expected();
-    assert_eq!(expected.len(), 15);
+    assert_eq!(expected.len(), 16);
     for label in ["sheet-1", "tab-diff-1", "tab-font-1"] {
         assert_allowed(label, &expected);
     }
