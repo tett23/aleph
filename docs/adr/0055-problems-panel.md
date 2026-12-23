@@ -1,6 +1,6 @@
 # ADR 0055: 診断を画面の下の「問題」のパネルにまとめる
 
-Status: superseded [{"part":"コマンドの名前「問題のパネル」","by":["docs/adr/0082-ui-names-and-glossary.md"]},{"part":"実装しないこと の、重大度による絞り込み","by":["docs/adr/0110-filter-problems-by-severity.md"]},{"part":"診断の行を押してファイルを開く操作","by":["docs/adr/0114-copy-problems-previews-and-assistant-responses.md"]}]
+Status: superseded [{"part":"コマンドの名前「問題のパネル」","by":["docs/adr/0082-ui-names-and-glossary.md"]},{"part":"実装しないこと の、重大度による絞り込み","by":["docs/adr/0110-filter-problems-by-severity.md"]},{"part":"診断の行を押してファイルを開く操作","by":["docs/adr/0114-copy-problems-previews-and-assistant-responses.md"]},{"part":"古い preflight の結果の行の出どころ","by":["docs/adr/0350-run-preflight-only-when-asked.md"],"kind":"supplement"}]
 
 ## 文脈
 
