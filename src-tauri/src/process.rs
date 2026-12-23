@@ -190,7 +190,7 @@ pub struct Roots {
 impl Roots {
     pub fn from_env(resources: Option<PathBuf>) -> Roots {
         Roots {
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: std::env::home_dir(),
             resources,
             homebrew: PathBuf::from("/opt/homebrew"),
             path: std::env::var("PATH").ok(),
@@ -219,24 +219,29 @@ pub const TOOL_ORDER: [Place; 4] = [
     Place::Path,
 ];
 
+/// The files to look for in a place, under the name that the system gives a program. A relative
+/// path is left out: it would lead to a file of the working directory (docs/adr/0338).
 fn candidates(name: &str, place: Place, roots: &Roots) -> Vec<PathBuf> {
-    match place {
-        Place::Bundled => roots.resources.iter().map(|r| r.join(name)).collect(),
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let paths: Vec<PathBuf> = match place {
+        Place::Bundled => roots.resources.iter().map(|r| r.join(&file)).collect(),
         Place::LocalBin => roots
             .home
             .iter()
-            .map(|h| h.join(".local/bin").join(name))
+            .map(|h| h.join(".local/bin").join(&file))
             .collect(),
-        Place::Homebrew => vec![roots.homebrew.join("bin").join(name)],
+        Place::Homebrew => vec![roots.homebrew.join("bin").join(&file)],
         Place::Path => roots
             .path
             .as_deref()
-            .map(|p| std::env::split_paths(p).map(|d| d.join(name)).collect())
+            .map(|p| std::env::split_paths(p).map(|d| d.join(&file)).collect())
             .unwrap_or_default(),
-    }
+    };
+    paths.into_iter().filter(|p| p.is_absolute()).collect()
 }
 
 /// The program to run: the configured path if it exists, then the places in order.
+/// A configured path that is not absolute finds nothing (docs/adr/0338).
 /// Returns the path and whether it came from the setting.
 pub fn find(
     name: &str,
@@ -246,7 +251,7 @@ pub fn find(
 ) -> Option<PathBuf> {
     if let Some(c) = configured.filter(|c| !c.is_empty()) {
         let p = PathBuf::from(c);
-        return is_executable(&p).then_some(p);
+        return (p.is_absolute() && is_executable(&p)).then_some(p);
     }
     order
         .iter()
@@ -270,10 +275,48 @@ mod tests {
 
     use crate::platform::testkit;
 
-    #[cfg(unix)]
+    /// A file that the search takes for a program. The search never reads its content.
     fn fake(path: &Path, version: &str) {
         let (dir, name) = (path.parent().unwrap(), path.file_name().unwrap());
-        testkit::fake_tool(dir, name.to_str().unwrap(), &format!("echo {version}\n"));
+        if cfg!(windows) {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(path, version).unwrap();
+        } else {
+            testkit::fake_tool(dir, name.to_str().unwrap(), &format!("echo {version}\n"));
+        }
+    }
+
+    /// golem in a folder, under the name that the system gives a program.
+    fn golem_in(dir: impl AsRef<Path>) -> PathBuf {
+        dir.as_ref()
+            .join(format!("golem{}", std::env::consts::EXE_SUFFIX))
+    }
+
+    /// A value of PATH.
+    fn path_of<P: AsRef<std::ffi::OsStr>>(dirs: impl IntoIterator<Item = P>) -> Option<String> {
+        Some(std::env::join_paths(dirs).unwrap().into_string().unwrap())
+    }
+
+    /// Set in the process that [`in_child`] starts.
+    const CHILD: &str = "ALEPH_TEST_ADR0338_CHILD";
+
+    /// Runs one test of this module again in a process of its own, with another working directory
+    /// and environment: those of this process are shared with the tests that run beside it.
+    fn in_child(test: &str, cwd: &Path, vars: &[(&str, &Path)]) {
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("process::tests::{test}")])
+            .current_dir(cwd)
+            .env(CHILD, "1")
+            .envs(vars.iter().copied())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            // a wrong name would run no test and succeed
+            out.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     // ADR 0254: the style panel gives golem its unsaved files on standard input
@@ -321,86 +364,74 @@ mod tests {
         assert!(run_until(&d.join("missing"), &d, &[], far, |_| ()).is_err());
     }
 
-    #[cfg(unix)]
     fn roots(d: &Path) -> Roots {
         Roots {
             home: Some(d.join("home")),
             resources: Some(d.join("res")),
             homebrew: d.join("brew"),
-            path: Some(format!(
-                "{}:{}",
-                d.join("p1").display(),
-                d.join("p2").display()
-            )),
+            path: path_of([d.join("p1"), d.join("p2")]),
         }
     }
 
-    // windows-pending: ADR 0336 a tool is looked for without its .exe
-    #[cfg(unix)]
     #[test]
     fn the_order_is_setting_bundled_localbin_homebrew_path() {
         let d = testdir::fresh("find");
         let r = roots(&d);
-        let place = |p: &str| d.join(p).join("golem");
+        let place = |p: &str| golem_in(d.join(p));
         assert_eq!(find("golem", None, &TOOL_ORDER, &r), None);
         fake(&place("p2"), "path2");
         assert_eq!(find("golem", None, &TOOL_ORDER, &r), Some(place("p2")));
         fake(&place("p1"), "path1");
         assert_eq!(find("golem", None, &TOOL_ORDER, &r), Some(place("p1")));
-        fake(&d.join("brew/bin/golem"), "brew");
+        fake(&golem_in(d.join("brew/bin")), "brew");
         assert_eq!(
             find("golem", None, &TOOL_ORDER, &r),
-            Some(d.join("brew/bin/golem"))
+            Some(golem_in(d.join("brew/bin")))
         );
-        fake(&d.join("home/.local/bin/golem"), "local");
+        fake(&golem_in(d.join("home/.local/bin")), "local");
         assert_eq!(
             find("golem", None, &TOOL_ORDER, &r),
-            Some(d.join("home/.local/bin/golem"))
+            Some(golem_in(d.join("home/.local/bin")))
         );
-        fake(&d.join("res/golem"), "bundled");
+        fake(&golem_in(d.join("res")), "bundled");
         assert_eq!(
             find("golem", None, &TOOL_ORDER, &r),
-            Some(d.join("res/golem"))
+            Some(golem_in(d.join("res")))
         );
-        fake(&d.join("custom/golem"), "custom");
-        let c = d.join("custom/golem").display().to_string();
+        fake(&golem_in(d.join("custom")), "custom");
+        let c = golem_in(d.join("custom")).display().to_string();
         assert_eq!(
             find("golem", Some(&c), &TOOL_ORDER, &r),
-            Some(d.join("custom/golem"))
+            Some(golem_in(d.join("custom")))
         );
     }
 
-    // windows-pending: ADR 0336 a tool is looked for without its .exe
-    #[cfg(unix)]
     #[test]
     fn a_missing_configured_path_finds_nothing_instead_of_falling_back() {
         let d = testdir::fresh("missing");
         let r = roots(&d);
-        fake(&d.join("res/golem"), "bundled");
-        assert_eq!(find("golem", Some("/no/such/golem"), &TOOL_ORDER, &r), None);
+        fake(&golem_in(d.join("res")), "bundled");
+        let missing = golem_in(d.join("none")).display().to_string();
+        assert_eq!(find("golem", Some(&missing), &TOOL_ORDER, &r), None);
         assert_eq!(
             find("golem", Some(""), &TOOL_ORDER, &r),
-            Some(d.join("res/golem"))
+            Some(golem_in(d.join("res")))
         );
     }
 
-    // windows-pending: ADR 0336 a tool is looked for without its .exe
-    #[cfg(unix)]
     #[test]
     fn a_file_that_is_not_executable_is_skipped() {
         let d = testdir::fresh("noexec");
         let r = roots(&d);
         std::fs::create_dir_all(d.join("p1")).unwrap();
         std::fs::write(d.join("p1/golem"), "x").unwrap();
-        fake(&d.join("p2/golem"), "ok");
+        fake(&golem_in(d.join("p2")), "ok");
         assert_eq!(
             find("golem", None, &TOOL_ORDER, &r),
-            Some(d.join("p2/golem"))
+            Some(golem_in(d.join("p2")))
         );
     }
 
-    // windows-pending: ADR 0336 a tool is looked for without its .exe
-    #[cfg(unix)]
     #[test]
     fn with_an_empty_path_the_fixed_places_are_still_searched() {
         let d = testdir::fresh("emptypath");
@@ -408,14 +439,159 @@ mod tests {
             path: None,
             ..roots(&d)
         };
-        fake(&d.join("home/.local/bin/golem"), "local");
+        fake(&golem_in(d.join("home/.local/bin")), "local");
         assert_eq!(
             find("golem", None, &TOOL_ORDER, &r),
-            Some(d.join("home/.local/bin/golem"))
+            Some(golem_in(d.join("home/.local/bin")))
         );
         assert!(searched("golem", &TOOL_ORDER, &r)
             .iter()
-            .any(|s| s.ends_with("brew/bin/golem")));
+            .any(|s| Path::new(s) == golem_in(d.join("brew/bin"))));
+    }
+
+    #[test]
+    fn adr0338_i1_i2_every_candidate_is_an_absolute_path_with_the_programs_name() {
+        let d = testdir::fresh("adr0338-names");
+        let places = ["res", "home/.local/bin", "brew/bin", "p1", "p2"];
+        let paths = |list: Vec<String>| list.into_iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(
+            paths(searched("golem", &TOOL_ORDER, &roots(&d))),
+            places.map(|place| golem_in(d.join(place)))
+        );
+        // the relative places are neither searched nor shown
+        let relative = Roots {
+            home: Some("home".into()),
+            resources: Some("res".into()),
+            homebrew: "brew".into(),
+            path: path_of([
+                PathBuf::new(),
+                ".".into(),
+                "p1".into(),
+                d.join("p2"),
+                "../p3".into(),
+            ]),
+        };
+        assert_eq!(
+            paths(searched("golem", &TOOL_ORDER, &relative)),
+            [golem_in(d.join("p2"))]
+        );
+    }
+
+    #[test]
+    fn adr0338_i2_i4_the_working_directory_is_never_searched() {
+        if std::env::var_os(CHILD).is_none() {
+            let d = testdir::fresh("adr0338-cwd");
+            fake(&golem_in(&d), "cwd");
+            return in_child(
+                "adr0338_i2_i4_the_working_directory_is_never_searched",
+                &d,
+                &[],
+            );
+        }
+        let (bare, dotted) = (golem_in(""), golem_in("."));
+        assert!(is_executable(&bare) && is_executable(&dotted));
+        let r = Roots {
+            home: None,
+            resources: None,
+            homebrew: "brew".into(),
+            path: path_of(["", "."]),
+        };
+        assert_eq!(find("golem", None, &TOOL_ORDER, &r), None);
+        for configured in [bare, dotted] {
+            assert_eq!(find("golem", configured.to_str(), &TOOL_ORDER, &r), None);
+        }
+    }
+
+    #[test]
+    fn adr0338_i1_i4_the_first_directory_of_path_wins() {
+        let d = testdir::fresh("adr0338-path");
+        let r = roots(&d);
+        assert_eq!(find("golem", None, &TOOL_ORDER, &r), None);
+        for place in ["p1", "p2"] {
+            fake(&golem_in(d.join(place)), place);
+        }
+        assert_eq!(
+            find("golem", None, &TOOL_ORDER, &r),
+            Some(golem_in(d.join("p1")))
+        );
+    }
+
+    #[test]
+    fn adr0338_i3_what_is_not_a_program_is_skipped() {
+        let d = testdir::fresh("adr0338-skip");
+        // a folder with the program's name, and files with the names of the other system
+        std::fs::create_dir_all(golem_in(d.join("p1"))).unwrap();
+        let other = if cfg!(windows) { "golem" } else { "golem.exe" };
+        for name in [other, "golem.cmd"] {
+            fake(&d.join("p1").join(name), "other");
+        }
+        fake(&golem_in(d.join("p2")), "program");
+        assert_eq!(
+            find("golem", None, &TOOL_ORDER, &roots(&d)),
+            Some(golem_in(d.join("p2")))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn adr0338_i2_a_path_without_a_drive_or_a_root_is_no_candidate() {
+        let r = Roots {
+            home: None,
+            resources: None,
+            path: path_of([r"\tools", "C:tools"]),
+            ..Roots::from_env(None)
+        };
+        // the place of Homebrew is among them
+        assert_eq!(r.homebrew, Path::new("/opt/homebrew"));
+        assert_eq!(searched("golem", &TOOL_ORDER, &r), Vec::<String>::new());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn adr0338_i3_i4_a_configured_batch_file_finds_nothing() {
+        let d = testdir::fresh("adr0338-batch");
+        let batch = d.join("golem.cmd");
+        fake(&batch, "@exit 0");
+        fake(&golem_in(d.join("res")), "bundled");
+        assert_eq!(find("golem", batch.to_str(), &TOOL_ORDER, &roots(&d)), None);
+    }
+
+    #[test]
+    fn adr0338_i5_the_home_is_the_one_of_the_system() {
+        if std::env::var_os(CHILD).is_none() {
+            let d = testdir::fresh("adr0338-home");
+            return in_child(
+                "adr0338_i5_the_home_is_the_one_of_the_system",
+                &d,
+                &[
+                    ("HOME", &d.join("unix")),
+                    ("USERPROFILE", &d.join("windows")),
+                ],
+            );
+        }
+        let (own, other) = if cfg!(windows) {
+            ("USERPROFILE", "HOME")
+        } else {
+            ("HOME", "USERPROFILE")
+        };
+        let home = Roots::from_env(None).home;
+        assert_eq!(home, std::env::var_os(own).map(PathBuf::from));
+        assert_ne!(home, std::env::var_os(other).map(PathBuf::from));
+    }
+
+    #[test]
+    fn adr0338_a2_a_program_in_the_home_is_found_by_name_and_runs() {
+        let d = testdir::fresh("adr0338-run");
+        let program = golem_in(d.join("home/.local/bin"));
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let found = find("golem", None, &TOOL_ORDER, &roots(&d)).unwrap();
+        assert_eq!(found, program);
+        let out = run(&found, &d, &["--list".into()]).unwrap();
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert!(out.stdout.contains("process::tests::adr0338_a2_"));
+        // the copy is as large as the test program
+        std::fs::remove_file(&program).unwrap();
     }
 
     #[test]
