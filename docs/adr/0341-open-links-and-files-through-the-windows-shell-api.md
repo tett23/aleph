@@ -1,6 +1,6 @@
 # ADR 0341: Windows では、リンクとファイルをシェルの API で開き、macOS のパスを起動しない
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0339: Windows では、二つのファイルの入れ替えを三つの改名で行い、中断した分を戻す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
