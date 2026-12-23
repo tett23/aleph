@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyEdits, readString, readStrings, removeKey, removeTable, replay, setKey, tomlArray, tomlString, type Op } from "./style-toml-patch.ts";
+import { applyEdits, fieldValue, readRaw, readString, readStrings, removeKey, removeTable, replay, setKey, tomlArray, tomlString, type Op } from "./style-toml-patch.ts";
 
 // A style.toml as a writer keeps it: comments, a key Aleph does not know, other tables.
 const STYLE = `# the trial project
@@ -126,4 +126,66 @@ test("values are read back from their tables", () => {
   assert.deepEqual(readStrings(STYLE, ["kinsoku-sets", "book"], "start-add"), ["★", "☆"]);
   assert.equal(readString(STYLE, ["frame-links", "none"], "next"), null);
   assert.equal(tomlString(`a"b\\c`), `"a\\"b\\\\c"`);
+});
+
+// ---- docs/adr/0345: what is typed in a field, as the value of its key ----
+
+/** Fields that are a TOML value already, the spelling the panel shows. */
+const VALUES = [`"10pt"`, `'10pt'`, `"60pt"`, `-20`, `10`, `1.5`, `""`, `''`, `"a\\"b"`, `"a\\\\"`, `"\\b\\f\\n\\r\\t"`, `'a\\'`, `"a # b"`];
+/** Fields that are the text of a string, with the text. */
+const TEXTS: [string, string][] = [
+  ["10pt", "10pt"],
+  ["  10pt\t", "10pt"],
+  [`"`, `"`],
+  [`'`, `'`],
+  [`"60pt`, `"60pt`],
+  [`60pt"`, `60pt"`],
+  [`"a"b"`, `"a"b"`],
+  [`'a'b'`, `'a'b'`],
+  [`"a" # b`, `"a" # b`],
+  [`"a\\"`, `"a\\"`],
+  [`"\\q"`, `"\\q"`],
+  [`"\\u0041"`, `"\\u0041"`],
+  [`"""a"""`, `"""a"""`],
+  [`"a\tb"`, `"a\tb"`],
+  ["+5", "+5"],
+  ["1_000", "1_000"],
+  ["[1]", "[1]"],
+];
+const GRID = `[page.grid]\nline-pitch = "18pt"  # the pitch\nfont-size = "10pt"\ncolumns = 2\n\n[composition]\nkinsoku = "strict"\n`;
+/** The text after the field is written as the grid's font size. */
+const written = (field: string): string => {
+  const edits = setKey(GRID, ["page", "grid"], "font-size", fieldValue(field));
+  assert.ok(edits, field);
+  return applyEdits(GRID, edits);
+};
+
+test("ADR 0345 I1: a value confirmed as the panel shows it is written with the same spelling", () => {
+  for (const v of VALUES) {
+    assert.equal(fieldValue(v), v);
+    assert.equal(fieldValue(`  ${v} `), v);
+    // shown from style.toml, confirmed, and shown again
+    const shown = readRaw(written(v), ["page", "grid"], "font-size");
+    assert.equal(shown, v);
+    assert.equal(written(shown ?? ""), written(v));
+  }
+  assert.equal(written(`"10pt"`), GRID);
+});
+
+test("ADR 0345 I2: any other field is the text of a string, without the spaces around it", () => {
+  for (const [field, text] of TEXTS) {
+    assert.equal(fieldValue(field), tomlString(text), field);
+    assert.equal(JSON.parse(fieldValue(field)), text, field);
+  }
+});
+
+test("ADR 0345 I3: after any field is written style.toml still reads as TOML, and the other keys keep their values", () => {
+  for (const field of [...VALUES, ...TEXTS.map(([f]) => f)]) {
+    const after = written(field);
+    assert.equal(readRaw(after, ["page", "grid"], "font-size"), fieldValue(field), field);
+    assert.equal(readRaw(after, ["page", "grid"], "line-pitch"), `"18pt"`, field);
+    assert.equal(readRaw(after, ["page", "grid"], "columns"), "2", field);
+    assert.equal(readRaw(after, ["composition"], "kinsoku"), `"strict"`, field);
+    assert.equal(after.replace(`font-size = ${fieldValue(field)}\n`, () => `font-size = "10pt"\n`), GRID, field);
+  }
 });

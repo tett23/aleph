@@ -17,6 +17,7 @@ import { allDocs, focused } from "./store.ts";
 import { ask } from "./ui/dom.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectOption, type SelectTriggerElement } from "./ui/select-menu.ts";
 import {
+  blockReasons,
   candidates,
   chainOf,
   choiceOps,
@@ -36,7 +37,7 @@ import {
   type Side,
   type StyleAt,
 } from "./style-panel-model.ts";
-import { headerLine, readStrings, replay, tableNames, tomlArray, tomlString, type Op } from "./style-toml-patch.ts";
+import { fieldValue, headerLine, readStrings, replay, tableNames, tomlArray, tomlString, type Op } from "./style-toml-patch.ts";
 
 type PanelState = {
   project: string | null;
@@ -146,7 +147,6 @@ const kinsokuHtml = (text: string): string => {
       }).join("")
     : "";
   return `<div class="sec"><h5>禁則</h5>
-    ${v.errors.map((e) => `<div class="ng">${esc(e)}</div>`).join("")}
     ${v.conflicts.map((c) => `<div class="ng">競合：${esc(c.text)}（${esc(c.codes)}）を${c.side === "start" ? "行頭" : "行末"}で追加と解除の両方に書いています（${c.line} 行）</div>`).join("")}
     ${book && v.strength !== null ? `<div>強さ ${["strict", "loose"].map((s) => `<label><input type="radio" name="kstrength" value="${s}"${v.strength === s ? " checked" : ""}>${s}</label>`).join(" ")}　<label><input type="checkbox" data-hanging${v.hanging ? " checked" : ""}>ぶら下げ</label></div>` : ""}
     ${disabled ? `<div class="muted">${esc(v.setsDisabled!)}</div>` : `<div>集合 ${selectMenuHtml({
@@ -172,7 +172,6 @@ const framesHtml = (text: string): string => {
   const link = g.links.get(name);
   const cs = candidates(g, name);
   const trial = st.result?.trial;
-  const errors = trial?.kind === "ok" ? trial.settingErrors.filter((d) => /^G0339[0-4]$/.test(d.code)) : [];
   const overflows = trial?.kind === "ok" ? trial.overflows.filter((o) => o.origin === name || o.visits.some((v) => v.frame === name)) : [];
   return `<div class="sec"><h5>続き</h5>
     <div class="chain">${chain.frames.map((f, i) => `${i ? (f.offset ? "→（次のページ）" : "→（同じページ）") : ""}${esc(f.name)}`).join("")}${chain.cycle ? "→ …（循環）" : ""}</div>
@@ -192,14 +191,13 @@ const framesHtml = (text: string): string => {
         option("1", "次のページ", link?.offset === 1),
       ],
     })}</div>
-    ${errors.map((d) => `<div class="ng">${esc(d.message)}（${esc(d.code)}）</div>`).join("")}
   </div>
   <div class="sec"><h5>試し組み</h5>${trial?.kind === "ok" ? overflows.map((o) => `<div class="warn">あふれ：${esc(overflowSummary(o))}（問題タブに表示）</div>`).join("") || `<div class="ok">この枠の列であふれはありません。</div>` : ""}</div>`;
 };
 
 const statusHtml = (): string => {
   const r = st.result;
-  const reasons = [r?.trial.kind === "unsupported" ? r.trial.reason : null, r?.kinsoku.kind === "unsupported" ? r.kinsoku.reason : null, r?.trial.kind === "failed" ? r.trial.message : null].filter((x): x is string => !!x);
+  const reasons = r ? blockReasons(r) : [];
   const failed = st.base === null ? [] : replay(st.base, st.ops).failed;
   if (failed.length) reasons.push("style.toml のこの表はインラインの表かドットのキーで書いてあるか、TOML として読めないので、パネルからは変えられません。「定義に移動」で直接直してください");
   const ready = !!r && settles(r, st.revision) && !st.running && !failed.length;
@@ -241,8 +239,6 @@ const change = (ctx: Ctx, el: HTMLElement, ops: Op[]) => {
   draw(ctx, el);
   retry(ctx, el);
 };
-
-const tomlValue = (raw: string) => (/^-?\d+(\.\d+)?$/.test(raw.trim()) ? raw.trim() : tomlString(raw.trim()));
 
 const apply = async (ctx: Ctx, el: HTMLElement) => {
   const project = st.project;
@@ -329,7 +325,7 @@ const render = async (el: HTMLElement, ctx: Ctx) => {
     if (t.matches("[data-name]")) { st.scope = { kind: st.scope.kind, name: t.value } as Scope; return draw(ctx, el); }
     if (t.matches("[data-key]")) {
       const key = t.dataset.key!;
-      return change(ctx, el, t.value.trim() ? [{ kind: "set", table: tableOf(st.scope), key, value: tomlValue(t.value) }] : [{ kind: "remove", table: tableOf(st.scope), key }]);
+      return change(ctx, el, t.value.trim() ? [{ kind: "set", table: tableOf(st.scope), key, value: fieldValue(t.value) }] : [{ kind: "remove", table: tableOf(st.scope), key }]);
     }
     if (t.matches("[name=kstrength]")) return change(ctx, el, [{ kind: "set", table: ["composition"], key: "kinsoku", value: tomlString(t.value) }]);
     if (t.matches("[data-hanging]")) return change(ctx, el, [{ kind: "set", table: ["composition"], key: "hanging-punctuation", value: String((t as HTMLInputElement).checked) }]);

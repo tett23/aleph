@@ -122,9 +122,18 @@ export const showable = (r: Result, current: number): boolean => {
   return (k === null || k === current) && (t === null || t === current);
 };
 
+const reasonOf = (line: number, d: { message: string; code: string }) => `${line} 行：${d.message}（${d.code}）`;
+/** Why an answer keeps the changes from being applied, each reason once; empty when it does not (docs/adr/0346). */
+export const blockReasons = ({ kinsoku: k, trial: t }: Result): string[] => [
+  ...new Set([
+    ...(t.kind === "unsupported" ? [t.reason] : t.kind === "failed" ? [t.message] : t.settingErrors.map((d) => reasonOf(d.span!.line, d))),
+    ...(k.kind === "unsupported" ? [k.reason] : k.kind === "ok" ? [] : k.diagnostics.length ? k.diagnostics.map((d) => reasonOf(d.line, d)) : [k.message]),
+  ]),
+];
+
 /** Whether the panel's changes may be applied: both answers of this revision, without an error of the settings. */
 export const settles = (r: Result, current: number): boolean =>
-  showable(r, current) && r.kinsoku.kind === "ok" && r.trial.kind === "ok" && r.trial.settingErrors.length === 0;
+  showable(r, current) && blockReasons(r).length === 0;
 
 /** Runs both commands on the same revision and files; a Golem without schema 2 is asked for schema 1 instead. */
 export const runTrial = async (run: (args: string[], input: string | null) => Promise<Out>, project: string, draft: Draft): Promise<Result> => {
@@ -150,7 +159,6 @@ export type KinsokuView = {
   /** Why the sets cannot be edited, or null. */
   setsDisabled: string | null;
   conflicts: { side: "start" | "end"; text: string; codes: string; line: number }[];
-  errors: string[];
 };
 
 export const codes = (s: string): string => [...s].map((c) => `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`).join(" ");
@@ -161,7 +169,7 @@ const bookSource = (c: Choice) => (c.kind === "named" ? `本全体の集合 ${c.
 
 /** What Golem resolved for a scope, as Golem answered it (docs/adr/0254 I2). */
 export const kinsokuView = (a: KinsokuAnswer, scope: Scope): KinsokuView => {
-  const empty: KinsokuView = { strength: null, hanging: null, choice: null, inheritedFrom: null, effective: items(NONE), setsDisabled: null, conflicts: [], errors: [] };
+  const empty: KinsokuView = { strength: null, hanging: null, choice: null, inheritedFrom: null, effective: items(NONE), setsDisabled: null, conflicts: [] };
   if (a.kind === "unsupported") return { ...empty, setsDisabled: a.reason };
   if (a.kind === "error")
     return {
@@ -170,7 +178,6 @@ export const kinsokuView = (a: KinsokuAnswer, scope: Scope): KinsokuView => {
         const text = d.message.slice(d.message.lastIndexOf(": ") + 2);
         return { side: d.message.startsWith("start") ? "start" : "end", text, codes: codes(text), line: d.line };
       }),
-      errors: a.diagnostics.length ? a.diagnostics.map((d) => `${d.line} 行：${d.message}（${d.code}）`) : [a.message],
     };
   const v = a.value;
   const base = { ...empty, strength: v.strength, hanging: v.hanging };
