@@ -1,22 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildMap, positionAt, rectPt, sp } from "./layout-map-fixture.ts";
-import { mapFileOf, mapForPdf, parseLayoutMap, sha256Hex } from "./layout-map.ts";
+import { buildMap, indexOf, pageRuns, positionAt, rectPt, sp, touchingRuns } from "./layout-map-fixture.ts";
+import { mapFileOf, sha256Hex } from "./layout-map.ts";
 import { geometryFor, toImage, toPdf } from "./page-geometry.ts";
 import { byteAt, clickSources, createJumpLink, firstRunOf, offsetOf, pagePlace, runAtCaret, type Target } from "./page-jump.ts";
 
 const sha = "b".repeat(64);
 
-test("ADR 0238 I4: only the table of the PDF shown is read, and a table of another version is not", async () => {
-  const map = buildMap({ "a.gm": "甲" }, [{ runs: [{ file: "a.gm", from: 0, to: 1, rect: rectPt(10, 500, 20, 510) }] }], sha);
-  const parsed = parseLayoutMap(JSON.stringify(map));
-  assert.deepEqual(parsed, map);
-  assert.equal(mapForPdf(parsed, sha), parsed);
-  assert.equal(mapForPdf(parsed, "c".repeat(64)), null);
-  assert.equal(mapForPdf(null, sha), null);
-  assert.equal(parseLayoutMap(JSON.stringify({ ...map, version: 2 })), null);
-  assert.equal(parseLayoutMap(JSON.stringify({ ...map, pages: [{ ...map.pages[0], starts: [] }] })), null);
-  assert.equal(parseLayoutMap("{"), null);
+// ADR 0238
+test("a SHA-256 is lowercase hex, and a path of the project is named without it", async () => {
   assert.equal(await sha256Hex(new TextEncoder().encode("abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   assert.equal(mapFileOf("/w/book", "/w/book/a/chapter.gm"), "a/chapter.gm");
   assert.equal(mapFileOf("/w/book", "/w/other/a.gm"), null);
@@ -33,11 +25,12 @@ test("ADR 0238 I1: a chapter that starts in the middle of a page is shown from i
     ] },
     { runs: [{ file: "c.gm", from: 0, to: 1, rect: rectPt(40, 540, 52, 552) }] },
   ]);
-  const first = firstRunOf(map, "b/chapter.gm")!;
+  const index = indexOf(map);
+  const first = firstRunOf(index, "b/chapter.gm")!;
   assert.equal(first.page, 2);
   assert.deepEqual(first.sources[0].start, positionAt(texts["b/chapter.gm"], 4));
-  assert.equal(firstRunOf(map, "a/chapter.gm")!.page, 1);
-  assert.equal(firstRunOf(map, "missing.gm"), null);
+  assert.equal(firstRunOf(index, "a/chapter.gm")!.page, 1);
+  assert.equal(firstRunOf(index, "missing.gm"), null);
   // a page of 420 × 595 pt drawn at 144 dpi, shown at half its pixels
   const g = geometryFor({ pdfSha256: sha, page: 2, box: map.pages[1].mediaBox, dpi: 144 });
   assert.deepEqual([g.width, g.height], [840, 1190]);
@@ -68,6 +61,8 @@ test("ADR 0238 I5, A3: a round trip on a rotated vertical page moves each side o
   const g = geometryFor({ pdfSha256: sha, page: 1, box: map.pages[0].mediaBox, dpi: 144, rotate: 90 });
   assert.deepEqual([g.width, g.height], [1190, 840]);
   const css = { width: g.width / 4 };
+  const runs = pageRuns(map, 1);
+  const atCaret = (file: string, byte: number, fileEnd: boolean) => runAtCaret(touchingRuns(map, file, byte, byte), file, byte, { shownPage: 1, fileEnd });
   // the corners of the page: the lower left goes to the image's upper left
   assert.deepEqual(toImage(g, [0, 0, 0, 0]), { left: 0, top: 0, right: 0, bottom: 0 });
   assert.deepEqual(toPdf(g, 0, 0), [0, 0]);
@@ -81,7 +76,7 @@ test("ADR 0238 I5, A3: a round trip on a rotated vertical page moves each side o
 
   // a click on the ligature selects both of its characters, once
   const ligature = pagePlace(map.runs[1], g, css);
-  const [chosen, ...others] = clickSources(map, g, css, 1, centre(ligature));
+  const [chosen, ...others] = clickSources(runs, g, css, 1, centre(ligature));
   assert.equal(others.length, 0);
   const selected: Target = { kind: "source", file: chosen.file, from: offsetOf(a, chosen.start)!, to: offsetOf(a, chosen.end)! };
   assert.deepEqual(selected, { kind: "source", file: "a.gm", from: 1, to: 3 });
@@ -92,7 +87,7 @@ test("ADR 0238 I5, A3: a round trip on a rotated vertical page moves each side o
   assert.equal(previewMoves.length, 0);
 
   // back to the page from the caret: the same run, and the place clicked is inside it
-  const run = runAtCaret(map, "a.gm", byteAt(a, selected.from), { shownPage: 1, fileEnd: false })!;
+  const run = atCaret("a.gm", byteAt(a, selected.from), false)!;
   assert.equal(run.id, 1);
   const again = pagePlace(run, g, css);
   assert.ok(again.left <= centre(ligature).x && centre(ligature).x <= again.right);
@@ -105,17 +100,17 @@ test("ADR 0238 I5, A3: a round trip on a rotated vertical page moves each side o
   assert.equal(previewMoves.length, 1);
 
   // the body wins over the running head and the ruby, and the last character takes the end of its file
-  assert.equal(runAtCaret(map, "a.gm", 0, { shownPage: 1, fileEnd: false })!.role, "body");
-  assert.equal(runAtCaret(map, "a.gm", byteAt(a, 5), { shownPage: 1, fileEnd: false })!.role, "ruby");
-  assert.equal(runAtCaret(map, "b.gm", byteAt(b, 1), { shownPage: 1, fileEnd: false }), null);
-  assert.equal(runAtCaret(map, "b.gm", byteAt(b, 1), { shownPage: 1, fileEnd: true })!.id, 6);
+  assert.equal(atCaret("a.gm", 0, false)!.role, "body");
+  assert.equal(atCaret("a.gm", byteAt(a, 5), false)!.role, "ruby");
+  assert.equal(atCaret("b.gm", byteAt(b, 1), false), null);
+  assert.equal(atCaret("b.gm", byteAt(b, 1), true)!.id, 6);
 
   // the margin, the page number and a page without a table do not move
-  assert.deepEqual(clickSources(map, g, css, 1, { x: 1, y: 1 }), []);
-  assert.deepEqual(clickSources(map, g, css, 1, centre(pagePlace(map.runs[5], g, css))), []);
-  assert.deepEqual(clickSources(map, g, css, 2, centre(ligature)), []);
+  assert.deepEqual(clickSources(runs, g, css, 1, { x: 1, y: 1 }), []);
+  assert.deepEqual(clickSources(runs, g, css, 1, centre(pagePlace(map.runs[5], g, css))), []);
+  assert.deepEqual(clickSources(runs, g, css, 2, centre(ligature)), []);
   // a cluster of two manuscripts offers both
-  assert.deepEqual(clickSources(map, g, css, 1, centre(pagePlace(map.runs[6], g, css))).map((s) => s.file), ["a.gm", "b.gm"]);
+  assert.deepEqual(clickSources(runs, g, css, 1, centre(pagePlace(map.runs[6], g, css))).map((s) => s.file), ["a.gm", "b.gm"]);
 
   // a late answer for an earlier click and one for an old layout do not move
   const first = link.issue("preview", generation, { kind: "page", page: 1, x: 1, y: 2 })!;

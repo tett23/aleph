@@ -25,6 +25,7 @@ mod guard;
 mod handout;
 mod ktav_compose;
 mod ktav_library;
+mod layout_map;
 mod llama;
 mod lsp;
 mod mdconvert;
@@ -1320,6 +1321,80 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
 #[tauri::command]
 async fn png_sizes(app: AppHandle, paths: Vec<String>) -> R<Vec<Option<(u32, u32)>>> {
     blocking(move || png_header::sizes(&reach(&app)?, &paths)).await
+}
+
+/// Reads the layout map next to a PDF and keeps it for the window: None when there is none for this PDF
+/// (docs/adr/0352).
+#[tauri::command]
+async fn layout_map_open(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    pdf: String,
+) -> R<Option<layout_map::LayoutIndex>> {
+    let generation = app.state::<layout_map::Tables>().generation(window.label());
+    blocking(move || {
+        app.state::<layout_map::Tables>().open(
+            window.label(),
+            generation,
+            &reach(&app)?,
+            Path::new(&pdf),
+        )
+    })
+    .await
+}
+
+/// An answer from a table of the window; None when it is closed, or another window's.
+async fn of_layout_map<T: Send + 'static>(
+    window: tauri::WebviewWindow,
+    id: u64,
+    ask: impl FnOnce(&layout_map::Table) -> T + Send + 'static,
+) -> R<Option<T>> {
+    blocking(move || {
+        let table = window.state::<layout_map::Tables>().get(window.label(), id);
+        Ok(table.map(|table| ask(&table)))
+    })
+    .await
+}
+
+/// Every run of a page of the table.
+#[tauri::command]
+async fn layout_map_page(
+    window: tauri::WebviewWindow,
+    id: u64,
+    page: u32,
+) -> R<Option<Vec<layout_map::Run>>> {
+    of_layout_map(window, id, move |table| table.page(page)).await
+}
+
+/// The runs with a source that has, or meets at an end, the bytes `start` to `end` of the file.
+#[tauri::command]
+async fn layout_map_touching(
+    window: tauri::WebviewWindow,
+    id: u64,
+    file: String,
+    start: u32,
+    end: u32,
+) -> R<Option<Vec<layout_map::Run>>> {
+    of_layout_map(window, id, move |table| table.touching(&file, start, end)).await
+}
+
+/// What each column holds of the file's body and of other files'.
+#[tauri::command]
+async fn layout_map_columns(
+    window: tauri::WebviewWindow,
+    id: u64,
+    file: String,
+) -> R<Option<Vec<layout_map::ColumnFirst>>> {
+    of_layout_map(window, id, move |table| table.columns(&file)).await
+}
+
+/// Closes a table; None closes every table of the window.
+#[tauri::command]
+async fn layout_map_close(window: tauri::WebviewWindow, id: Option<u64>) -> R<()> {
+    window
+        .state::<layout_map::Tables>()
+        .close(window.label(), id);
+    Ok(())
 }
 
 /// Only the application windows which can own a book tab may invoke its reader.
@@ -4793,6 +4868,7 @@ pub fn run_app() {
         .manage(crash::Crashed::default())
         .manage(stall::Stall::default())
         .manage(stops::Stops::default())
+        .manage(layout_map::Tables::default())
         .manage(emet_repl::Sessions::default())
         .manage(emet_repl::LspSessions::default());
     // The Problems panel waits for the macOS multiple-click interval (docs/adr/0239).
@@ -5027,6 +5103,11 @@ pub fn run_app() {
             run_emet_wasm,
             read_bytes,
             png_sizes,
+            layout_map_open,
+            layout_map_page,
+            layout_map_touching,
+            layout_map_columns,
+            layout_map_close,
             proof_wasm,
             proof_pick_profile,
             proof_save_png,

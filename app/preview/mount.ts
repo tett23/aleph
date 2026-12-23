@@ -72,7 +72,7 @@ import { chapterBody } from "./xhtmldom.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { createProjectInputWatch, previewInput, type InputChange, type InputContent } from "./project-inputs.ts";
 import { mountIsolatedError } from "./error-frame.ts";
-import { createSourceMapBuild, layoutOf, readLayout, setLayout, type PageLayout } from "./page-link.ts";
+import { closeEveryTable, closeLayout, createSourceMapBuild, layoutOf, readLayout, setLayout, type PageLayout } from "./page-link.ts";
 import { bindPageClicks, mountPageJumps, pageLocator, setShownPages } from "./page-jump-mount.ts";
 import { mountPageBreaks } from "../editor/page-breaks-mount.ts";
 import { withCause } from "../messages.ts";
@@ -85,7 +85,7 @@ import {
   resolveTargetPlace,
   type ComposeMode,
 } from "./galley-mode.ts";
-import { mapFileOf, type Source } from "./layout-map.ts";
+import { mapFileOf, type LayoutIndex, type Run, type Source } from "./layout-map.ts";
 import { geometryFor } from "./page-geometry.ts";
 import { pagePlace } from "./page-jump.ts";
 import { pagePosition } from "./render.ts";
@@ -362,6 +362,8 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
   const { current } = run;
   let noticeGeneration: number | undefined;
   let drawn = false;
+  // the tables of this build, until the pages shown take them
+  let layout: PageLayout | undefined;
   const notify = (result: Pick<PagesNotice, "pages" | "error">) => {
     if (!current()) return;
     b.published = generation;
@@ -373,7 +375,6 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
     await withBuildDir(project, async () => {
       if (!current()) return;
       let snapshot: Map<string, InputContent> | undefined;
-      let layout: PageLayout | undefined;
       const priorGood = lastGoodPages.get(key);
       const prior = priorGood?.pdfTarget === pdfTarget ? priorGood : undefined;
       let pdf = redraw ? prior?.pages.pdf : undefined;
@@ -437,12 +438,16 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
       pagesSlots.keep(project, { ...place, slot });
       lastGoodPages.set(key, { pages: rendered, target: { ...target }, pdfTarget, composeMode });
       if (layout) setLayout(project, layout, composeMode);
+      layout = undefined;
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
       drawn = true;
     });
   } catch (e) {
     if (e !== REPLACED) notify({ error: String(e) });
+  } finally {
+    // a build that failed or was replaced leaves no table open (docs/adr/0352 I5)
+    closeLayout(layout);
   }
   return drawn;
 };
@@ -465,7 +470,8 @@ type TabPreview = {
   frames: { data: Pages & PageSize; drawn: Rasterized } | null;
   watch: ReturnType<typeof watchFit>;
   previousComposeMode: ComposeMode;
-  pendingAnchor: { mode: ComposeMode; source: Source | null; file: string | null } | null;
+  /** The place to show after a switch of the mode; `source` comes from the table of the mode before (docs/adr/0352). */
+  pendingAnchor: { mode: ComposeMode; source: Promise<Source | null>; file: string | null } | null;
   // the first line of a sheet on the pages shown, and the clicks on them (docs/adr/0238)
   locate: ((path: string) => PageLocation | null) | null;
   stopClicks: () => void;
@@ -691,7 +697,8 @@ const updateTab = (tab: TabPreview, target: PreviewTarget, content: string, load
 
 const sectionsOf = (docs: Doc[]) => docs.map((x) => ({ path: x.path, title: stem(x.path), html: html.get(x.path) ?? plainHtml(x.saved) }));
 
-const captureCenterAnchor = (body: HTMLElement, project: string, composeMode: ComposeMode, dpi: number, trimmed: boolean): Source | null => {
+/** The source in the middle of the pane: the place is taken now, and its runs are asked. */
+const captureCenterAnchor = async (body: HTMLElement, project: string, composeMode: ComposeMode, dpi: number, trimmed: boolean): Promise<Source | null> => {
   const map = layoutOf(project, composeMode)?.map;
   if (!map) return null;
   const view = body.getBoundingClientRect();
@@ -709,7 +716,18 @@ const captureCenterAnchor = (body: HTMLElement, project: string, composeMode: Co
   if (!best || best.page < 1 || best.page > map.pages.length) return null;
   const pageEntry = map.pages[best.page - 1];
   const geom = geometryFor({ pdfSha256: map.pdfSha256, page: best.page, box: trimmed ? pageEntry.trimBox : pageEntry.mediaBox, dpi });
-  return centerSourceRange(map, best.page, geom, best.img.width, { x: cx - best.img.left, y: cy - best.img.top });
+  const { page, img } = best;
+  const runs = await api.layoutMapPage(map.id, page).catch(() => null);
+  return runs && centerSourceRange(runs, page, geom, img.width, { x: cx - img.left, y: cy - img.top });
+};
+
+/** Where the pages of the mode switched to are shown from: the anchor's run in their table, or the file's or the book's start. */
+const landingOf = async (map: LayoutIndex | null | undefined, anchor: TabPreview["pendingAnchor"]): Promise<{ map: LayoutIndex; run: Run } | null> => {
+  if (!map || !anchor) return null;
+  const source = await anchor.source;
+  const touching = source && await api.layoutMapTouching(map.id, source.file, source.start.byte, source.end.byte).catch(() => null);
+  const run = resolveTargetPlace(map, touching ?? [], source, anchor.file);
+  return run && { map, run };
 };
 
 const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
@@ -797,7 +815,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     const t = e.target as HTMLElement;
     const nextCompose = t.closest<HTMLElement>("[data-compose-mode]")?.dataset.composeMode as ComposeMode | undefined;
     if (nextCompose && nextCompose !== composeMode) {
-      const source = data && !view.book3d ? captureCenterAnchor(body, project, composeMode, data.dpi, view.trim && !!data.trimmed?.ok) : null;
+      const source = data && !view.book3d ? captureCenterAnchor(body, project, composeMode, data.dpi, view.trim && !!data.trimmed?.ok) : Promise.resolve(null);
       tab.previousComposeMode = composeMode;
       tab.pendingAnchor = { mode: nextCompose, source, file: mapFileOf(project, doc.path) };
       ctx.store.dispatch({ type: "composeMode", mode: nextCompose });
@@ -884,9 +902,12 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     }
     const drawn: Rasterized = isTrimmed ? data!.trimmed! : data!;
     const fit = () => pageFit(dpiInput(ctx, tabView(project, binding), data!), drawn.dpi, drawn.sizes);
+    const anchor = tab.pendingAnchor?.mode === composeMode ? tab.pendingAnchor : null;
+    const landing = landingOf(layoutOf(project, composeMode)?.map, anchor);
     const prepared = await preparePages(body, { paths: drawn.pngs, sizes: drawn.sizes, dpi: drawn.dpi }, fit, size!, {
       settings: tab.book, binding, trimmed: isTrimmed,
     });
+    const landed = await landing;
     return {
       ...prepared,
       mount: () => {
@@ -895,12 +916,10 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
         const root = body.querySelector<HTMLElement>(".pview.pages");
         if (root) root.dataset.generation = stamp;
         applyFrameMarks(body, stamp, marks());
-        if (tab.pendingAnchor?.mode === composeMode) {
-          const anchor = tab.pendingAnchor;
+        if (anchor && tab.pendingAnchor === anchor) {
           tab.pendingAnchor = null;
-          const map = layoutOf(project, composeMode)?.map;
-          const run = map ? resolveTargetPlace(map, anchor.source, anchor.file) : null;
-          if (map && run) {
+          if (landed) {
+            const { map, run } = landed;
             const pageBox = isTrimmed ? map.pages[run.page - 1].trimBox : map.pages[run.page - 1].mediaBox;
             const geom = geometryFor({ pdfSha256: map.pdfSha256, page: run.page, box: pageBox, dpi: data!.dpi });
             const at = pagePosition(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, { x: body.scrollLeft, y: body.scrollTop });
@@ -1044,6 +1063,7 @@ export const mountPreview = (ctx: Ctx) => {
     tab?.ink?.close();
     tabs.delete(body);
   };
+  closeEveryTable();
   mountPageJumps(ctx);
   mountPageBreaks(ctx);
   onOpenFixedBuild((target) => {

@@ -1,13 +1,15 @@
 // The page preview's jumps between a manuscript and its pages (docs/adr/0238): the commands ページへ and
 // 原稿へ, a click with ⌥ on a page, and, while 自動で追従 is on, every caret move and click. They use the
 // layout map of the pages shown (Golem root ADR 0663) and the geometry of shem ADR 0088; without a map
-// they say why and do not move.
+// they say why and do not move. The runs come from Rust (docs/adr/0352), so an answer is used only while
+// its question is the latest and the pages are still those it was asked for.
+import { api } from "../api.ts";
 import type { Ctx } from "../ctx.ts";
 import { addCommands } from "../commands.ts";
 import { showContextMenu } from "../ui/context-menu.ts";
 import { focused } from "../store.ts";
 import { basename } from "../path.ts";
-import { manuscriptSha256, mapFileOf, sha256Hex, type LayoutMap, type Run } from "./layout-map.ts";
+import { manuscriptSha256, mapFileOf, sha256Hex, type LayoutIndex, type Run } from "./layout-map.ts";
 import { geometryFor } from "./page-geometry.ts";
 import { byteAt, clickSources, createJumpLink, firstRunOf, offsetOf, pagePlace, runAtCaret, type Jump, type Target } from "./page-jump.ts";
 import { layoutOf } from "./page-link.ts";
@@ -27,14 +29,24 @@ let shown: ShownPages | null = null;
 let follow = false;
 let lastClick: { project: string; generation: number; page: number; x: number; y: number; width: number } | null = null;
 const link = createJumpLink("preview");
+/** The latest jump that asked for its runs; it counts apart from the link's, which moves only with a target. */
+let asked = 0;
 
 export const setShownPages = (pages: ShownPages | null) => { shown = pages; };
 
-const geometryOf = (map: LayoutMap, page: number, dpi: number, trimmed: boolean) =>
+const geometryOf = (map: LayoutIndex, page: number, dpi: number, trimmed: boolean) =>
   geometryFor({ pdfSha256: map.pdfSha256, page, box: trimmed ? map.pages[page - 1].trimBox : map.pages[page - 1].mediaBox, dpi });
 
-const locationOf = (map: LayoutMap, run: Run, dpi: number, trimmed: boolean): PageLocation =>
+const locationOf = (map: LayoutIndex, run: Run, dpi: number, trimmed: boolean): PageLocation =>
   ({ page: run.page, place: (width) => pagePlace(run, geometryOf(map, run.page, dpi, trimmed), { width }) });
+
+/** Whether the pane has the images of the pages' own version, not those that the new ones have yet to replace. */
+const inPlace = ({ pane, generation }: ShownPages): boolean =>
+  pane.querySelector<HTMLElement>(":scope > .pages")?.dataset.generation?.split("/")[1] === String(generation);
+
+/** The pages shown now, when `turn` is the latest jump and they are the version it asked for; else null. */
+const stillShown = (turn: number, pages: ShownPages): ShownPages | null =>
+  turn === asked && shown?.generation === pages.generation && shown.project === pages.project && inPlace(shown) ? shown : null;
 
 /** The first line of a sheet on the pages of a project, for the preview's following (docs/adr/0238 I1). */
 export const pageLocator = (project: string, dpi: number, trimmed: boolean, composeMode: ComposeMode = "final") => (path: string): PageLocation | null => {
@@ -47,7 +59,7 @@ export const pageLocator = (project: string, dpi: number, trimmed: boolean, comp
 const NO_MAP = "このページには原稿との対応表がありません。対応表を出せる Golem で組みなおしてください";
 const CHANGED = "原稿が組んだときから変わっています。組みなおしてから移動してください";
 
-const sameText = async (map: LayoutMap, file: string, text: string) =>
+const sameText = async (map: LayoutIndex, file: string, text: string) =>
   manuscriptSha256(map, file) === await sha256Hex(new TextEncoder().encode(text));
 
 /** The page the pane shows most of, for choosing among a repeated text. */
@@ -70,17 +82,24 @@ const toPage = async (ctx: Ctx, path: string, from: number, to: number, explicit
   const file = mapFileOf(pages.project, path);
   const editor = ctx.editors.get(path);
   if (!map || file === null || !editor) return explicit && ctx.toast(NO_MAP);
+  if (!inPlace(pages)) return;
+  const turn = ++asked;
   const text = editor.text();
   if (!await sameText(map, file, text)) return explicit && ctx.toast(CHANGED);
-  const run = runAtCaret(map, file, byteAt(text, from), { shownPage: pageInView(pages.pane), fileEnd: from === text.length });
+  const byte = byteAt(text, from);
+  const runs = await api.layoutMapTouching(map.id, file, byte, byte).catch(() => null);
+  if (!runs) return explicit && turn === asked && ctx.toast(NO_MAP);
+  const now = stillShown(turn, pages);
+  if (!now) return;
+  const run = runAtCaret(runs, file, byte, { shownPage: pageInView(now.pane), fileEnd: from === text.length });
   if (!run) return explicit && ctx.toast("この位置の文字はページにありません");
-  const jump = link.issue("editor", pages.generation, { kind: "source", file, from, to });
-  if (!jump || shown !== pages) return;
-  const location = locationOf(map, run, pages.dpi, pages.trimmed);
-  const at = pagePosition(pages.pane, location, pages.read());
+  const jump = link.issue("editor", now.generation, { kind: "source", file, from, to });
+  if (!jump) return;
+  const location = locationOf(map, run, now.dpi, now.trimmed);
+  const at = pagePosition(now.pane, location, now.read());
   if (!at) return;
   const box = location.place(1);
-  link.apply(jump, pages.generation, { kind: "page", page: run.page, x: box.left, y: box.top }, () => pages.scrollTo(at));
+  link.apply(jump, now.generation, { kind: "page", page: run.page, x: box.left, y: box.top }, () => now.scrollTo(at));
 };
 
 /** From a click on the pages to its manuscript: the only source, or one chosen among several. */
@@ -89,8 +108,13 @@ const toSource = async (ctx: Ctx, click: NonNullable<typeof lastClick>, explicit
   const mode = pages?.composeMode ?? "final";
   const map = layoutOf(click.project, mode)?.map;
   if (!pages || pages.generation !== click.generation || !map) return explicit && ctx.toast(NO_MAP);
+  if (!inPlace(pages)) return;
+  const turn = ++asked;
   const g = geometryOf(map, click.page, pages.dpi, pages.trimmed);
-  const sources = clickSources(map, g, { width: click.width }, click.page, click);
+  const runs = await api.layoutMapPage(map.id, click.page).catch(() => null);
+  if (!runs) return explicit && turn === asked && ctx.toast(NO_MAP);
+  if (!stillShown(turn, pages)) return;
+  const sources = clickSources(runs, g, { width: click.width }, click.page, click);
   if (!sources.length) return explicit && ctx.toast("この位置には原稿の文字がありません");
   const jump = link.issue("preview", pages.generation, { kind: "page", page: click.page, x: click.x, y: click.y });
   if (!jump) return;
@@ -120,7 +144,7 @@ export const bindPageClicks = (ctx: Ctx, pane: HTMLElement) => {
   const click = (event: MouseEvent) => {
     const pages = shown;
     const img = (event.target as HTMLElement).closest?.("figure.page")?.querySelector("img");
-    if (!pages || pages.pane !== pane || !img) return;
+    if (!pages || pages.pane !== pane || !img || !inPlace(pages)) return;
     const frame = img.getBoundingClientRect();
     const figure = img.closest<HTMLElement>("figure.page")!;
     lastClick = {

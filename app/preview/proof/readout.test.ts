@@ -11,7 +11,7 @@ import {
   type Key, type ReadoutState, type Separated,
 } from "./readout.ts";
 import { createSeparator, type FromWorker, type ToWorker } from "./readout-worker.ts";
-import type { LayoutMap, Rect } from "../layout-map.ts";
+import type { LayoutIndex, Rect } from "../layout-map.ts";
 
 const SHA_A = "a".repeat(64);
 const SHA_B = "b".repeat(64);
@@ -170,9 +170,9 @@ test("ADR 0323 I4: the scale of the shown image is taken from its rectangle and 
 // 3 mm inside a page, in points times 65536
 const MM3 = Math.round((3 / 25.4) * 72 * 65536);
 const box = (w: number, h: number, inset: number): Rect => [inset, inset, w - inset, h - inset];
-const map = (pages: { mediaBox: Rect; trimBox: Rect }[]): LayoutMap => ({
-  version: 1, pdfSha256: SHA_A, mode: "final", inputs: [], runs: [],
-  pages: pages.map((p) => ({ ...p, writingMode: "vertical", columnRects: [], firstRunByColumn: [], starts: [], pageStart: null })),
+const map = (pages: { mediaBox: Rect; trimBox: Rect }[]): LayoutIndex => ({
+  id: 1, pdfSha256: SHA_A, mode: "final", inputs: [], firstBodyRuns: [], firstRun: null,
+  pages: pages.map((p) => ({ ...p, writingMode: "vertical", columnRects: [], firstRunByColumn: [], starts: [], pageStart: null, firstFileByColumn: [] })),
 });
 
 test("ADR 0323 I4: in the trimmed view at 200 dpi, a trim box 3 mm inside moves tx = 0.5 to x = 24", () => {

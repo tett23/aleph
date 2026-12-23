@@ -1,7 +1,7 @@
 // Moving between a manuscript and its pages by Golem's layout map (docs/adr/0238): the first line of a
 // file, the run at a caret, the source under a click, and the link that keeps one user's operation
 // from bouncing between the two sides (docs/adr/0238 I5).
-import type { LayoutMap, Position, Run, Source } from "./layout-map.ts";
+import type { LayoutIndex, Position, Run, Source } from "./layout-map.ts";
 import { type PageGeometry, toImage, toPdf } from "./page-geometry.ts";
 
 const utf8 = (cp: number) => cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
@@ -48,21 +48,19 @@ export const positions = (text: string) => {
 export const offsetOf = (text: string, p: Position) => positions(text).offsetOf(p);
 export const byteAt = (text: string, offset: number) => bytesOf(text, 0, offset);
 
-const ofFile = (run: Run, file: string) => run.sources.some((s) => s.file === file);
-
 /** The first run of the body drawn from a file, in the reading order of the book; null when none is. */
-export const firstRunOf = (map: LayoutMap, file: string): Run | null =>
-  map.runs.find((run) => run.role === "body" && ofFile(run, file)) ?? null;
+export const firstRunOf = (map: LayoutIndex, file: string): Run | null =>
+  map.firstBodyRuns.find((first) => first.file === file)?.run ?? null;
 
 const RANK = { body: 0, ruby: 1, copy: 2, generated: 3 } as const;
 
 /**
- * The run of the caret's byte: a source of the file whose half-open range has it (at the file's end,
+ * The run of the caret's byte among the runs that touch it: a source of the file whose half-open range has it (at the file's end,
  * also one that ends there); the body before the ruby and a repeated copy, then the page shown, then the id.
  */
-export const runAtCaret = (map: LayoutMap, file: string, byte: number, { shownPage, fileEnd }: { shownPage: number | null; fileEnd: boolean }): Run | null => {
+export const runAtCaret = (runs: readonly Run[], file: string, byte: number, { shownPage, fileEnd }: { shownPage: number | null; fileEnd: boolean }): Run | null => {
   const has = (s: Source) => s.file === file && ((s.start.byte <= byte && byte < s.end.byte) || (fileEnd && s.end.byte === byte));
-  const found = map.runs.filter((run) => run.role !== "generated" && run.sources.some(has));
+  const found = runs.filter((run) => run.role !== "generated" && run.sources.some(has));
   found.sort((a, b) => RANK[a.role] - RANK[b.role] || Number(b.page === shownPage) - Number(a.page === shownPage) || a.id - b.id);
   return found[0] ?? null;
 };
@@ -77,18 +75,18 @@ export const pagePlace = (run: Run, g: PageGeometry, css: Css) => {
 };
 
 /**
- * The sources under a click on a page frame (from the image's corner, in CSS pixels): the smallest run
+ * The sources under a click on a page frame, among the runs of the page (from the image's corner, in CSS pixels): the smallest run
  * whose rectangle has the place, left and bottom in and right and top out, then the lowest id. Several
  * sources are offered to choose from; none for a margin or a run with no source.
  */
-export const clickSources = (map: LayoutMap, g: PageGeometry, css: Css, page: number, click: { x: number; y: number }): Source[] => {
+export const clickSources = (runs: readonly Run[], g: PageGeometry, css: Css, page: number, click: { x: number; y: number }): Source[] => {
   if (g.page !== page) return [];
   const ratio = css.width / g.width;
   const at = toPdf(g, click.x / ratio, click.y / ratio);
   if (!at) return [];
   const [x, y] = at;
   const area = (r: Run) => (r.rect[2] - r.rect[0]) * (r.rect[3] - r.rect[1]);
-  const hits = map.runs.filter((r) => r.page === page && r.sources.length > 0
+  const hits = runs.filter((r) => r.page === page && r.sources.length > 0
     && r.rect[0] <= x && x < r.rect[2] && r.rect[1] <= y && y < r.rect[3]);
   hits.sort((a, b) => area(a) - area(b) || a.id - b.id);
   return hits[0]?.sources ?? [];

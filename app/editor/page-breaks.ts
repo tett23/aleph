@@ -2,7 +2,7 @@
 // parts of it each page or column holds (docs/adr/0242). Only a table of the text being edited is read;
 // a break that names no grapheme boundary of the text, or a run of another file, is left out (I3).
 import { toolFiles } from "../path.ts";
-import { manuscriptSha256, type LayoutMap, type MapPage, type Rect } from "../preview/layout-map.ts";
+import { manuscriptSha256, type ColumnFirst, type LayoutIndex, type Rect } from "../preview/layout-map.ts";
 import { positions } from "../preview/page-jump.ts";
 
 export type Boundary = { path: string; offset: number; page: number; column: number; kind: "page" | "column" };
@@ -23,10 +23,9 @@ const clusterStarts = (text: string): Set<number> => new Set([...segmenter.segme
 type Places = ReturnType<typeof positions>;
 
 /** The offset of a column's start in the file: a character's start whose first run is of the same file. */
-const startOf = (map: LayoutMap, page: MapPage, c: number, file: string, places: Places, clusters: Set<number>): number | null => {
+const startOf = (page: LayoutIndex["pages"][number], c: number, file: string, places: Places, clusters: Set<number>): number | null => {
   const start = page.starts[c];
-  const id = page.firstRunByColumn[c];
-  if (!start || id === null || start.file !== file || map.runs[id]?.sources[0]?.file !== file) return null;
+  if (!start || start.file !== file || page.firstFileByColumn[c] !== file) return null;
   const offset = places.offsetOf(start.position);
   return offset !== null && clusters.has(offset) ? offset : null;
 };
@@ -36,7 +35,7 @@ const startOf = (map: LayoutMap, page: MapPage, c: number, file: string, places:
  * a page break before the first character of the body of every page after the first, a column break
  * before that of every later column of a page; one mark for a place, the page's first (I1, I2, I3).
  */
-export const breaksOf = (map: LayoutMap, file: string, text: string, textSha256: string): Boundary[] => {
+export const breaksOf = (map: LayoutIndex, file: string, text: string, textSha256: string): Boundary[] => {
   if (manuscriptSha256(map, file) !== textSha256) return [];
   const places = positions(text);
   const clusters = clusterStarts(text);
@@ -46,7 +45,7 @@ export const breaksOf = (map: LayoutMap, file: string, text: string, textSha256:
     page.columnRects.forEach((_, c) => {
       const kind = c === first ? "page" : "column";
       if (c < first || (kind === "page" && n === 0)) return;
-      const offset = startOf(map, page, c, file, places, clusters);
+      const offset = startOf(page, c, file, places, clusters);
       if (offset === null || offset >= text.length) return;
       const had = marks.get(offset);
       if (!had || (had.kind === "column" && kind === "page")) marks.set(offset, { path: file, offset, page: n + 1, column: c + 1, kind });
@@ -88,25 +87,17 @@ export const parsePagesJson = (json: string, root = ""): PageStartEntry[] => {
  * each column where the file shows holds its text from that column's first character of the file up to
  * the next one's, the first from the file's beginning and the last to its end; other columns hold none.
  * Joined in reading order, the ranges are the whole text, once (I5); a table that cannot be split so
- * gives the reason instead.
+ * gives the reason instead. `columns` is what the columns hold of the file's body and of other files'.
  */
-export const regionsOf = (map: LayoutMap, file: string, text: string): { regions: Region[] } | { reason: string } => {
+export const regionsOf = (map: LayoutIndex, columns: readonly ColumnFirst[], file: string, text: string): { regions: Region[] } | { reason: string } => {
   const places = positions(text);
   const clusters = clusterStarts(text);
-  // the first run of the file's body in each column, in reading order
-  const firsts = new Map<string, number>();
-  const firstOther = new Map<string, string>();
-  for (const run of map.runs) {
-    if (run.role !== "body") continue;
-    const key = `${run.page}/${run.column}`;
-    const source = run.sources.find((s) => s.file === file);
-    if (source && !firsts.has(key)) firsts.set(key, places.offsetOf(source.start) ?? -1);
-    const other = run.sources.find((s) => s.file !== file);
-    if (other && !firstOther.has(key)) firstOther.set(key, other.file);
-  }
+  const firsts = new Map(columns.map((column) => [`${column.page}/${column.column}`, column]));
   const cells = map.pages.flatMap((page, n) => page.columnRects.map((rect, c) => {
-    const ownStart = page.starts[c]?.file === file && map.runs[page.firstRunByColumn[c] ?? -1]?.sources[0]?.file === file;
-    const start = ownStart ? startOf(map, page, c, file, places, clusters) ?? -1 : firsts.get(`${n + 1}/${c + 1}`) ?? null;
+    const ownStart = page.starts[c]?.file === file && page.firstFileByColumn[c] === file;
+    // the first run of the file's body in the column
+    const first = firsts.get(`${n + 1}/${c + 1}`)?.start;
+    const start = ownStart ? startOf(page, c, file, places, clusters) ?? -1 : first ? places.offsetOf(first) ?? -1 : null;
     return { page: n + 1, column: c + 1, rect, start };
   }));
   const used = cells.filter((cell) => cell.start !== null);
@@ -118,7 +109,7 @@ export const regionsOf = (map: LayoutMap, file: string, text: string): { regions
   const regions = cells.filter((cell) => cell.page >= from && cell.page <= to).map((cell): Region => {
     const i = used.indexOf(cell);
     const range = i < 0 ? null : { path: file, start: i === 0 ? 0 : cell.start!, end: i + 1 < used.length ? used[i + 1].start! : text.length };
-    const other = range === null ? firstOther.get(`${cell.page}/${cell.column}`) : undefined;
+    const other = range === null ? firsts.get(`${cell.page}/${cell.column}`)?.otherFile : undefined;
     return other ? { page: cell.page, column: cell.column, rect: cell.rect, range, otherFile: other }
       : { page: cell.page, column: cell.column, rect: cell.rect, range };
   });

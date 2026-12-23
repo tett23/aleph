@@ -10,7 +10,7 @@ import {
   resolveTargetPlace,
   type RedlineTicketInput,
 } from "./galley-mode.ts";
-import { buildMap, positionAt, rectPt } from "./layout-map-fixture.ts";
+import { buildMap, indexOf, pageRuns, positionAt, rectPt, touchingRuns } from "./layout-map-fixture.ts";
 import { geometryFor } from "./page-geometry.ts";
 import { initialState, reduce } from "../store.ts";
 
@@ -122,17 +122,17 @@ test("ADR 0245 A1: adr0245_a1_anchor keeps the same body text across galley and 
   ]);
 
   const geom = geometryFor({ pdfSha256: galleyMap.pdfSha256, page: 2, box: galleyMap.pages[1].mediaBox, dpi: 72 });
-  const center = centerSourceRange(galleyMap, 2, geom, 420, { x: 150, y: 285 });
+  const center = centerSourceRange(pageRuns(galleyMap, 2), 2, geom, 420, { x: 150, y: 285 });
   assert.ok(center);
   assert.equal(center.file, "01.gm");
   assert.equal(center.start.byte, positionAt(texts["01.gm"], 7).byte);
 
-  const landed = resolveTargetPlace(finalMap, center, "01.gm");
+  const landed = resolveTargetPlace(indexOf(finalMap), touchingRuns(finalMap, center.file, center.start.byte, center.end.byte), center, "01.gm");
   assert.ok(landed);
   assert.equal(landed.page, 1);
 
   // Fallback to document start when anchor file is missing in target map
-  const fallback = resolveTargetPlace(finalMap, {
+  const fallback = resolveTargetPlace(indexOf(finalMap), touchingRuns(finalMap, "missing.gm", 0, 3), {
     file: "missing.gm",
     start: { byte: 0, line: 0, column: 0 },
     end: { byte: 3, line: 0, column: 1 },

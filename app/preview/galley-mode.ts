@@ -1,7 +1,7 @@
 // Galley and final mode switching, caching, style parsing, position anchoring, and galley PDF requests (docs/adr/0245).
 import { esc } from "../esc.ts";
 import { readGrid } from "../workspace.ts";
-import type { LayoutMap, Run, Source } from "./layout-map.ts";
+import type { LayoutIndex, Run, Source } from "./layout-map.ts";
 import { type PageGeometry, toImage, toPdf } from "./page-geometry.ts";
 import { firstRunOf } from "./page-jump.ts";
 
@@ -122,10 +122,10 @@ export const createModePreviewCache = <T>() => {
 };
 
 /**
- * Finds the body source range closest to `center` (in CSS px relative to the page image) on `page` (docs/adr/0245).
+ * Finds, among the runs of `page`, the body source range closest to `center` (in CSS px relative to the page image) on `page` (docs/adr/0245).
  */
 export const centerSourceRange = (
-  map: LayoutMap,
+  runs: readonly Run[],
   page: number,
   geometry: PageGeometry,
   cssWidth: number,
@@ -134,7 +134,7 @@ export const centerSourceRange = (
   if (geometry.page !== page || cssWidth <= 0) return null;
   const ratio = cssWidth / geometry.width;
   const pdfCenter = toPdf(geometry, center.x / ratio, center.y / ratio);
-  const candidates = map.runs.filter((r) => r.page === page && r.role === "body" && r.sources.length > 0);
+  const candidates = runs.filter((r) => r.page === page && r.role === "body" && r.sources.length > 0);
   if (!candidates.length) return null;
 
   let best: Run | null = null;
@@ -161,16 +161,17 @@ export const centerSourceRange = (
 };
 
 /**
- * Resolves the target run in a switched mode's layout map:
+ * Resolves the target run in a switched mode's layout map, whose runs that touch the anchor are `touching`:
  * 1) matching source range, 2) start of that file, 3) start of the document (docs/adr/0245 A1).
  */
 export const resolveTargetPlace = (
-  map: LayoutMap,
+  map: LayoutIndex,
+  touching: readonly Run[],
   anchor: Source | null,
   currentFile: string | null,
 ): Run | null => {
   if (anchor) {
-    const overlap = map.runs.filter((run) =>
+    const overlap = touching.filter((run) =>
       run.sources.some((s) =>
         s.file === anchor.file && s.start.byte < anchor.end.byte && anchor.start.byte < s.end.byte));
     if (overlap.length > 0) {
@@ -184,7 +185,7 @@ export const resolveTargetPlace = (
     const fileStart = firstRunOf(map, currentFile);
     if (fileStart) return fileStart;
   }
-  return map.runs.find((r) => r.role === "body" && r.sources.length > 0) ?? map.runs[0] ?? null;
+  return map.firstRun;
 };
 
 export type RedlineTicketInput = {

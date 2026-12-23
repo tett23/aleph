@@ -56,7 +56,7 @@ export const fakeNode = (): FakeNode => {
     append: (...added: FakeNode[]) => { node.children.push(...added); },
     prepend: (...added: FakeNode[]) => { node.children.unshift(...added); },
     replaceChildren: (...added: FakeNode[]) => { node.children = [...added]; },
-    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, insertAdjacentHTML() {}, remove() {},
+    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, insertAdjacentHTML() {}, remove() {}, focus() {}, setSelectionRange() {},
     getAttribute: () => null,
     decode: async () => {},
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
@@ -175,6 +175,8 @@ export const startViews = async () => {
   let books = 0;
   return {
     drawn, papers, state,
+    /** The answers of Rust, by the command's name; a test may put its own. */
+    commands,
     close: () => server.close(),
     load: (path: string) => server.ssrLoadModule(path),
     /** Gives an element a width and tells its observers. */

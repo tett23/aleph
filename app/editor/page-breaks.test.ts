@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { A5, buildMap, positionAt, rectPt, type PageSpec } from "../preview/layout-map-fixture.ts";
+import { A5, buildMap, columnFirsts, indexOf, positionAt, rectPt, type PageSpec } from "../preview/layout-map-fixture.ts";
 import { breaksOf, breaksOfPagesJson, regionsOf } from "./page-breaks.ts";
 import { buildPagedRegions, createPagedSession } from "./paged-view.ts";
 
@@ -17,9 +17,9 @@ test("ADR 0242 I1, I2, I3: breaks fall on the character that starts each page an
     { runs: [{ file: "a.gm", from: 0, to: 2, rect: line(0) }] },
     { runs: [{ file: "a.gm", from: 2, to: 4, rect: line(0) }] },
   ]);
-  assert.deepEqual(breaksOf(long.map, "a.gm", long.text, sha), [{ path: "a.gm", offset: 2, page: 2, column: 1, kind: "page" }]);
+  assert.deepEqual(breaksOf(indexOf(long.map), "a.gm", long.text, sha), [{ path: "a.gm", offset: 2, page: 2, column: 1, kind: "page" }]);
   // the version of the manuscript differs: nothing is drawn
-  assert.deepEqual(breaksOf(long.map, "a.gm", long.text, "2".repeat(64)), []);
+  assert.deepEqual(breaksOf(indexOf(long.map), "a.gm", long.text, "2".repeat(64)), []);
 
   // three columns with an explicit column break kept in the text, and the same word repeated
   const cmd = "花花\n#改段\n花花花";
@@ -28,14 +28,14 @@ test("ADR 0242 I1, I2, I3: breaks fall on the character that starts each page an
     { file: "a.gm", from: 7, to: 8, column: 2, rect: col(1) },
     { file: "a.gm", from: 8, to: 10, column: 3, rect: col(2) },
   ] }]);
-  assert.deepEqual(breaksOf(three1.map, "a.gm", three1.text, sha).map((b) => [b.offset, b.kind, b.page, b.column]), [[7, "column", 1, 2], [8, "column", 1, 3]]);
+  assert.deepEqual(breaksOf(indexOf(three1.map), "a.gm", three1.text, sha).map((b) => [b.offset, b.kind, b.page, b.column]), [[7, "column", 1, 2], [8, "column", 1, 3]]);
 
   // the first column of the second page is empty: one page break before the second column's text
   const empty = one("a.gm", "一二", [
     { columns: three, runs: [{ file: "a.gm", from: 0, to: 1, column: 1, rect: col(0) }] },
     { columns: three, runs: [{ file: "a.gm", from: 1, to: 2, column: 2, rect: col(1) }] },
   ]);
-  assert.deepEqual(breaksOf(empty.map, "a.gm", empty.text, sha), [{ path: "a.gm", offset: 1, page: 2, column: 2, kind: "page" }]);
+  assert.deepEqual(breaksOf(indexOf(empty.map), "a.gm", empty.text, sha), [{ path: "a.gm", offset: 1, page: 2, column: 2, kind: "page" }]);
 
   // CRLF, a ruby before the body, a ligature, and two files on one page
   const texts = { "a.gm": "甲\r\n乙丙", "b.gm": "😀がき" };
@@ -48,9 +48,9 @@ test("ADR 0242 I1, I2, I3: breaks fall on the character that starts each page an
     ] },
     { runs: [{ file: "b.gm", from: 2, to: 5, rect: line(0) }] },
   ], "a".repeat(64), { ...inputs("a.gm"), ...inputs("b.gm") });
-  assert.deepEqual(breaksOf(map, "a.gm", texts["a.gm"], sha).map((b) => b.offset), [3]);
+  assert.deepEqual(breaksOf(indexOf(map), "a.gm", texts["a.gm"], sha).map((b) => b.offset), [3]);
   // b starts in the middle of page 2: no mark there; page 3 starts before the emoji's neighbour
-  assert.deepEqual(breaksOf(map, "b.gm", texts["b.gm"], sha).map((b) => [b.offset, b.page]), [[2, 3]]);
+  assert.deepEqual(breaksOf(indexOf(map), "b.gm", texts["b.gm"], sha).map((b) => [b.offset, b.page]), [[2, 3]]);
 
   // a start inside the combining sound mark, inside an emoji, or out of range is not drawn
   const broken = (position: { byte: number; line: number; column: number }) => buildMap(texts, [
@@ -58,22 +58,22 @@ test("ADR 0242 I1, I2, I3: breaks fall on the character that starts each page an
     { runs: [{ file: "b.gm", from: 2, to: 5, rect: line(0) }], starts: [{ file: "b.gm", position }] },
   ], "a".repeat(64), inputs("b.gm"));
   const b = texts["b.gm"];
-  assert.deepEqual(breaksOf(broken(positionAt(b, 3)), "b.gm", b, sha), []);
-  assert.deepEqual(breaksOf(broken({ byte: 2, line: 0, column: 1 }), "b.gm", b, sha), []);
-  assert.deepEqual(breaksOf(broken({ byte: 99, line: 0, column: 9 }), "b.gm", b, sha), []);
-  assert.deepEqual(breaksOf(broken(positionAt(b, 4)), "b.gm", b, sha).map((x) => x.offset), [4]);
+  assert.deepEqual(breaksOf(indexOf(broken(positionAt(b, 3))), "b.gm", b, sha), []);
+  assert.deepEqual(breaksOf(indexOf(broken({ byte: 2, line: 0, column: 1 })), "b.gm", b, sha), []);
+  assert.deepEqual(breaksOf(indexOf(broken({ byte: 99, line: 0, column: 9 })), "b.gm", b, sha), []);
+  assert.deepEqual(breaksOf(indexOf(broken(positionAt(b, 4))), "b.gm", b, sha).map((x) => x.offset), [4]);
   // a start that names another file than its first run is of unknown origin
   const other = buildMap(texts, [
     { runs: [{ file: "b.gm", from: 0, to: 2, rect: line(0) }] },
     { runs: [{ file: "b.gm", from: 2, to: 5, rect: line(0) }], starts: [{ file: "a.gm", position: positionAt(texts["a.gm"], 3) }] },
   ], "a".repeat(64), inputs("a.gm"));
-  assert.deepEqual(breaksOf(other, "a.gm", texts["a.gm"], sha), []);
+  assert.deepEqual(breaksOf(indexOf(other), "a.gm", texts["a.gm"], sha), []);
   // the running head that repeats a line is not a start
   const copied = one("a.gm", "甲乙", [
     { runs: [{ file: "a.gm", from: 0, to: 1, rect: line(0) }] },
     { runs: [{ file: "a.gm", from: 0, to: 1, role: "copy", rect: line(0) }, { file: "a.gm", from: 1, to: 2, rect: line(1) }] },
   ]);
-  assert.deepEqual(breaksOf(copied.map, "a.gm", copied.text, sha).map((x) => x.offset), [1]);
+  assert.deepEqual(breaksOf(indexOf(copied.map), "a.gm", copied.text, sha).map((x) => x.offset), [1]);
 });
 
 test("ADR 0242 I1, I3: pages.json alone gives the page breaks and no column breaks", () => {
@@ -102,7 +102,7 @@ test("ADR 0242 I5: the regions of a file joined in reading order are its whole t
     { columns: three, runs: [] },
     { columns: three, runs: [{ file: "b.gm", from: 7, to: 9, column: 2, rect: col(1) }] },
   ], "a".repeat(64), { ...inputs("a.gm"), ...inputs("b.gm") });
-  const result = regionsOf(map, "b.gm", texts["b.gm"]);
+  const result = regionsOf(indexOf(map), columnFirsts(map, "b.gm"), "b.gm", texts["b.gm"]);
   assert.ok("regions" in result);
   const ranges = result.regions.map((r) => r.range && [r.page, r.column, r.range.start, r.range.end]);
   assert.deepEqual(ranges.filter(Boolean), [[1, 2, 0, 5], [1, 3, 5, 7], [3, 2, 7, 9]]);
@@ -118,8 +118,8 @@ test("ADR 0242 I5: the regions of a file joined in reading order are its whole t
     { file: "b.gm", from: 5, to: 7, column: 1, rect: col(0) },
     { file: "b.gm", from: 3, to: 5, column: 2, rect: col(1) },
   ] }]);
-  assert.ok("reason" in regionsOf(repeated, "b.gm", texts["b.gm"]));
-  assert.ok("reason" in regionsOf(map, "missing.gm", ""));
+  assert.ok("reason" in regionsOf(indexOf(repeated), columnFirsts(repeated, "b.gm"), "b.gm", texts["b.gm"]));
+  assert.ok("reason" in regionsOf(indexOf(map), columnFirsts(map, "missing.gm"), "missing.gm", ""));
   assert.equal(A5.length, 4);
 });
 
@@ -132,11 +132,11 @@ test("ADR 0242 I6: edits at and across boundaries match continuous mode in text,
       { file: "a.gm", from: 4, to: 6, column: 3, rect: col(2) },
     ] },
   ]);
-  const layout = { map: built.map, pagesJson: [] };
+  const layout = { map: indexOf(built.map), pagesJson: [] };
 
   const continuous = createPagedSession(text);
   const paged = createPagedSession(text);
-  paged.applyLayout(layout, "a.gm", sha);
+  paged.applyLayout(layout, columnFirsts(built.map, "a.gm"), "a.gm", sha);
   paged.setMode("paged");
 
   const snap = (s: ReturnType<typeof createPagedSession>) => ({
@@ -233,17 +233,17 @@ test("ADR 0242 I6: pages.json alone refuses paged mode, and IME composition defe
     ] },
   ]);
 
-  const pagesOnly = buildPagedRegions({ map: null, pagesJson: [{ page: 1, file: "a.gm", line: 0, character: 0 }] }, "a.gm", text, sha);
+  const pagesOnly = buildPagedRegions({ map: null, pagesJson: [{ page: 1, file: "a.gm", line: 0, character: 0 }] }, null, "a.gm", text, sha);
   assert.equal(pagesOnly.ok, false);
   if (!pagesOnly.ok) assert.match(pagesOnly.reason, /pages\.json/);
 
-  const wrongMode = buildPagedRegions({ map: built.map, pagesJson: [] }, "a.gm", text, sha, "galley");
+  const wrongMode = buildPagedRegions({ map: indexOf(built.map), pagesJson: [] }, columnFirsts(built.map, "a.gm"), "a.gm", text, sha, "galley");
   assert.equal(wrongMode.ok, false);
 
   const session = createPagedSession(text);
   session.setMode("paged");
   session.setComposing(true);
-  session.applyLayout({ map: built.map, pagesJson: [] }, "a.gm", sha);
+  session.applyLayout({ map: indexOf(built.map), pagesJson: [] }, columnFirsts(built.map, "a.gm"), "a.gm", sha);
   assert.equal(session.view().deferredLayout, true);
   assert.equal(session.view().regions.length, 0);
 
