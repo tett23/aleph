@@ -199,13 +199,6 @@ fn git_for_windows() -> PathBuf {
         .expect("the tests need the sh.exe of Git for Windows")
 }
 
-/// Whether a process is in the table, a zombie included.
-#[cfg(unix)]
-pub fn process_exists(pid: i32) -> bool {
-    // SAFETY: signal 0 only asks whether the process exists.
-    unsafe { libc::kill(pid, 0) == 0 }
-}
-
 /// Gives a file or a directory the time of its last change.
 pub fn set_modified(path: &Path, time: SystemTime) {
     let mut options = std::fs::OpenOptions::new();

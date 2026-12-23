@@ -514,18 +514,9 @@ pub fn deps_line(
 }
 
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(
-        dead_code,
-        unused_imports,
-        reason = "helpers of the tests that are windows-pending"
-    )
-)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
-    #[cfg(unix)]
     use crate::platform::testkit;
 
     const TEXT: &str = "これはペンです。これはペンだ。\n\n彼はは走った。\n";
@@ -537,7 +528,6 @@ mod tests {
         )
     }
 
-    #[cfg(unix)]
     fn script(dir: &Path, body: &str) -> PathBuf {
         testkit::fake_tool(&dir.join("bin"), "panini", &format!("{body}\n"))
     }
@@ -584,8 +574,6 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0223_i2_i3_a_clean_text_runs_in_the_files_folder_and_leaves_nothing() {
         let d = testdir::fresh("panini-clean");
@@ -593,8 +581,8 @@ mod tests {
         let p = script(
             &d,
             &format!(
-                "{{ echo \"$#\"; for a in \"$@\"; do echo \"$a\"; done; [ \"$(cd \"$(dirname \"$2\")\" && pwd -P)\" = \"$(pwd -P)\" ] && echo same; cat \"$2\"; }} > '{}'\nexit 0",
-                log.display()
+                "{{ echo \"$#\"; for a in \"$@\"; do echo \"$a\"; done; [ \"$(cd \"$(dirname \"$2\")\" && pwd -P)\" = \"$(pwd -P)\" ] && echo same; cat \"$2\"; }} > {}\nexit 0",
+                testkit::quoted(&log)
             ),
         );
         let cache = d.join("cache");
@@ -604,7 +592,7 @@ mod tests {
         let lines: Vec<&str> = logged.lines().collect();
         assert_eq!(lines[0], "5");
         assert_eq!(lines[1], "lint");
-        assert!(lines[2].ends_with("/sheet.md"), "{}", lines[2]);
+        assert_eq!(Path::new(lines[2]).file_name().unwrap(), "sheet.md");
         assert_eq!(&lines[3..6], &["--lang", "ja", "--json"]);
         assert_eq!(lines[6], "same");
         assert!(logged.ends_with(TEXT));
@@ -683,8 +671,6 @@ mod tests {
         assert!(parse(TEXT, 1, missing, "").is_err());
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0223_i2_i4_a_run_past_the_timeout_is_stopped_and_leaves_nothing() {
         let d = testdir::fresh("panini-timeout");
@@ -703,8 +689,6 @@ mod tests {
         assert!(leftovers(&cache).is_empty(), "{:?}", leftovers(&cache));
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0223_i4_a_failing_run_leaves_nothing() {
         let d = testdir::fresh("panini-exit2");
@@ -803,8 +787,6 @@ mod tests {
         assert_eq!(byte_at(T, T.encode_utf16().count() + 1), None);
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0235_i1_a_run_has_eight_arguments_in_the_files_folder_and_leaves_nothing() {
         let d = testdir::fresh("panini-deps-args");
@@ -814,9 +796,9 @@ mod tests {
         let p = script(
             &d,
             &format!(
-                "{{ echo \"$#\"; for a in \"$@\"; do echo \"$a\"; done; [ \"$(cd \"$(dirname \"$2\")\" && pwd -P)\" = \"$(pwd -P)\" ] && echo same; }} > '{}'\ncat '{}'\nexit 0",
-                log.display(),
-                out.display()
+                "{{ echo \"$#\"; for a in \"$@\"; do echo \"$a\"; done; [ \"$(cd \"$(dirname \"$2\")\" && pwd -P)\" = \"$(pwd -P)\" ] && echo same; }} > {}\ncat {}\nexit 0",
+                testkit::quoted(&log),
+                testkit::quoted(&out)
             ),
         );
         let cache = d.join("cache");
@@ -827,7 +809,7 @@ mod tests {
         let lines: Vec<&str> = logged.lines().collect();
         assert_eq!(lines[0], "8");
         assert_eq!(lines[1], "deps");
-        assert!(lines[2].ends_with("/sheet.txt"), "{}", lines[2]);
+        assert_eq!(Path::new(lines[2]).file_name().unwrap(), "sheet.txt");
         assert_eq!(
             &lines[3..9],
             &["--lang", "ja", "--format", "json", "--line", "1-2"]
@@ -920,8 +902,6 @@ mod tests {
         assert!(parse_deps(T, from, to, 0, DEPS_JSON, "").unwrap().is_some());
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0235_i6_a_run_exiting_2_leaves_nothing() {
         let d = testdir::fresh("panini-deps-exit2");
@@ -933,8 +913,6 @@ mod tests {
         assert!(leftovers(&cache).is_empty());
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0235_i6_a_run_printing_what_is_not_json_leaves_nothing() {
         let d = testdir::fresh("panini-deps-garbage");
@@ -946,8 +924,6 @@ mod tests {
         assert!(leftovers(&cache).is_empty());
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0235_i6_a_run_past_the_timeout_is_stopped_and_leaves_nothing() {
         let d = testdir::fresh("panini-deps-timeout");

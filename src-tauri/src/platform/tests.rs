@@ -172,24 +172,101 @@ fn an_exchange_loses_nothing() {
     );
 }
 
-// windows-pending: ADR 0336 a group of processes is refused
-#[cfg(unix)]
-#[test]
-fn killing_a_group_ends_what_its_leader_started() {
+/// Starts a shell script in a group of its own, and waits until it has written `started`.
+fn start_group(scratch: &Scratch, script: &str) -> (Group, std::process::ChildStdout) {
     use std::io::Read;
     use std::process::{Command, Stdio};
-    let mut command = Command::new("/bin/sh");
-    command
-        .args(["-c", "sleep 600 & echo started; wait"])
-        .stdout(Stdio::piped());
-    let mut child = spawn_group(&mut command).unwrap();
-    let mut out = child.stdout.take().unwrap();
+    let tool = testkit::fake_tool(&scratch.0, "tool", script);
+    let mut group = spawn_group(Command::new(tool).stdout(Stdio::piped())).unwrap();
+    let mut out = group.child.stdout.take().unwrap();
     let mut started = [0; 8];
     out.read_exact(&mut started).unwrap();
-    kill_group(&child).unwrap();
-    child.wait().unwrap();
-    // the pipe closes only when the sleep that inherited it has ended too
-    assert_eq!(out.read_to_end(&mut Vec::new()).unwrap(), 0);
+    assert_eq!(&started, b"started\n");
+    (group, out)
+}
+
+/// Waits for the end of a pipe, which comes only when every process that inherited it has ended.
+fn assert_ends(mut out: impl std::io::Read + Send + 'static) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut rest = Vec::new();
+        let _ = sender.send(out.read_to_end(&mut rest).map(|_| rest));
+    });
+    let rest = receiver
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("a process of the group still runs");
+    assert_eq!(rest.unwrap(), b"");
+}
+
+/// A program that waits for its child, and one that ends before it.
+const LEAVE_A_CHILD: [&str; 2] = [
+    "sleep 600 &\necho started\nwait\n",
+    "sleep 600 &\necho started\n",
+];
+
+#[test]
+fn adr0340_i1_killing_a_group_ends_what_its_leader_started() {
+    let scratch = Scratch::new();
+    let (mut group, out) = start_group(&scratch, LEAVE_A_CHILD[0]);
+    group.kill().unwrap();
+    group.child.wait().unwrap();
+    assert_ends(out);
+}
+
+#[test]
+fn adr0340_i1_killing_a_group_ends_what_a_leader_that_ended_first_left() {
+    let scratch = Scratch::new();
+    let (mut group, out) = start_group(&scratch, LEAVE_A_CHILD[1]);
+    assert!(group.child.wait().unwrap().success());
+    group.kill().unwrap();
+    assert_ends(out);
+}
+
+// On Unix what the leader left goes on
+#[cfg(windows)]
+#[test]
+fn adr0340_i2_dropping_a_group_ends_what_its_leader_left() {
+    for (index, script) in LEAVE_A_CHILD.into_iter().enumerate() {
+        let scratch = Scratch::new();
+        let (mut group, out) = start_group(&scratch, script);
+        if index == 1 {
+            assert!(group.child.wait().unwrap().success());
+        }
+        drop(group);
+        assert_ends(out);
+    }
+}
+
+#[test]
+fn adr0340_i3_a_missing_program_is_an_error() {
+    let scratch = Scratch::new();
+    let missing = scratch.0.join("missing.exe");
+    let error = spawn_group(&mut std::process::Command::new(missing)).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+}
+
+#[cfg(windows)]
+#[test]
+fn adr0340_i3_a_program_that_cannot_enter_its_job_never_runs() {
+    use std::os::windows::io::OwnedHandle;
+    use std::process::Command;
+    let scratch = Scratch::new();
+    let ran = scratch.0.join("ran");
+    let tool = testkit::fake_tool(
+        &scratch.0,
+        "tool",
+        &format!("echo ran > {}\n", testkit::quoted(&ran)),
+    );
+    let (out, writer) = io::pipe().unwrap();
+    let mut command = Command::new(tool);
+    command.stdout(writer);
+    // the handle of a file, which is no job
+    let no_job = OwnedHandle::from(File::open(scratch.file("a.txt", "a")).unwrap());
+    windows::spawn_in_job(&mut command, no_job).unwrap_err();
+    // the command holds the end of the pipe that this process writes to
+    drop(command);
+    assert_ends(out);
+    assert!(!ran.exists(), "the program ran");
 }
 
 // ADR 0336
@@ -442,25 +519,16 @@ fn adr0336_i2_the_exchange_of_two_items_refuses() {
 #[cfg(windows)]
 #[test]
 fn adr0336_i2_every_operation_of_the_assistant_refuses() {
-    use std::process::Command;
     use std::time::Duration;
     let scratch = Scratch::new();
-    let program = std::env::current_exe().unwrap();
-    let mut child = Command::new(&program).arg("--list").spawn().unwrap();
     let results = [
         ("assistant_supported", assistant_supported()),
         ("keep_to_owner", keep_to_owner(&scratch.0)),
-        (
-            "spawn_group",
-            spawn_group(Command::new(&program).arg("--list")).map(drop),
-        ),
-        ("kill_group", kill_group(&child)),
         (
             "ask_socket",
             ask_socket(&scratch.0.join("s.sock"), b"", Duration::from_secs(1)).map(drop),
         ),
     ];
-    child.wait().unwrap();
     for (name, result) in results {
         assert_eq!(
             result.unwrap_err().kind(),

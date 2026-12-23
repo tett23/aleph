@@ -585,7 +585,7 @@ impl publication_library::TrialRunner for AppTrialRunner {
             panini::find(
                 configured(&self.app, panini::NAME).as_deref(),
                 &roots(&self.app),
-                Some(&login_shell()),
+                login_shell().as_deref(),
             )
         };
         let diags = panini::lint(&text, "gm", &cache, find, panini::TIMEOUT)?;
@@ -1885,7 +1885,7 @@ async fn panini_lint(app: AppHandle, text: String, kind: String) -> R<Vec<panini
             panini::find(
                 configured(&app, panini::NAME).as_deref(),
                 &roots(&app),
-                Some(&login_shell()),
+                login_shell().as_deref(),
             )
         };
         panini::lint(&text, &kind, &cache, find, panini::TIMEOUT)
@@ -1912,7 +1912,7 @@ async fn panini_deps(
             panini::find(
                 configured(&app, panini::NAME).as_deref(),
                 &roots(&app),
-                Some(&login_shell()),
+                login_shell().as_deref(),
             )
         };
         panini::deps(&text, &kind, from, to, &cache, find, panini::TIMEOUT)
@@ -1934,7 +1934,7 @@ async fn panini_deps_line(
             panini::find(
                 configured(&app, panini::NAME).as_deref(),
                 &roots(&app),
-                Some(&login_shell()),
+                login_shell().as_deref(),
             )
         };
         panini::deps_line(&text, &kind, line, &cache, find, panini::TIMEOUT)
@@ -1952,7 +1952,7 @@ async fn panini_find(app: AppHandle) -> R<String> {
             panini::find(
                 configured(&app, panini::NAME).as_deref(),
                 &roots(&app),
-                Some(&login_shell()),
+                login_shell().as_deref(),
             )
         })
         .and_then(|p| web_path::shown(&p))
@@ -2921,24 +2921,32 @@ async fn assistant_golem_check(
 
 // ---- the assistant's connectors: local, Claude Code and Codex (docs/adr/0081) ----
 
-/// The writer's login shell, which tells where claude and codex are.
-fn login_shell() -> PathBuf {
-    std::env::var_os("SHELL")
+/// The writer's login shell, which tells where claude, codex and panini are.
+fn login_shell() -> Option<PathBuf> {
+    login_shell_from(std::env::var_os("SHELL"))
+}
+
+/// The login shell when `SHELL` is `shell`. None on Windows (docs/adr/0340): Git Bash puts a path
+/// of its own there, which Windows would look for on the current drive.
+fn login_shell_from(shell: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
+    shell
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/bin/zsh"))
+        .or_else(|| Some(PathBuf::from("/bin/zsh")))
 }
 
 /// Where the CLI of `c` is: the setting Rust keeps, ~/.local/bin, Homebrew,
-/// then the login shell's PATH.
+/// then the login shell's PATH, except on Windows.
 fn connector_path(app: &AppHandle, c: connectors::Connector) -> Option<PathBuf> {
     let name = c.program()?;
-    let shell = login_shell();
     connectors::find(
         c,
         configured(app, name).as_deref(),
         &roots(app),
-        Some(&shell),
+        login_shell().as_deref(),
     )
 }
 
@@ -3567,6 +3575,33 @@ mod tests {
             std::fs::read_to_string(project.join("images/logo.svg")).unwrap(),
             "shared logo"
         );
+    }
+
+    #[test]
+    fn adr0340_i5_windows_looks_for_a_tool_without_the_login_shell() {
+        use crate::panini;
+        use crate::platform::testkit;
+        let d = crate::fsops::testdir::fresh("login-shell");
+        let asked = d.join("asked");
+        let shell = testkit::fake_tool(
+            &d,
+            "shell",
+            &format!("echo asked > {}\n", testkit::quoted(&asked)),
+        );
+        let roots = crate::process::Roots {
+            home: Some(d.join("home")),
+            resources: None,
+            homebrew: d.join("brew"),
+            path: None,
+        };
+        let login = super::login_shell_from(Some(shell.clone().into()));
+        assert_eq!(login, (!cfg!(windows)).then_some(shell));
+        let found = panini::located(|| panini::find(None, &roots, login.as_deref()));
+        assert_eq!(found, Err(panini::NOT_FOUND.to_string()));
+        assert_eq!(asked.exists(), !cfg!(windows));
+        let default = (!cfg!(windows)).then(|| std::path::PathBuf::from("/bin/zsh"));
+        assert_eq!(super::login_shell_from(None), default);
+        assert_eq!(super::login_shell_from(Some("".into())), default);
     }
 
     #[test]
