@@ -111,6 +111,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み） |
 | [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) | OS の違いを `src-tauri/src/platform/` に閉じ、Windows で保てない機能は誤りの文で拒む（第一段は実装済み。第二段の四つの単位も実装済み。受けいれ条件 A1 は確かめ待ちで、A3 は満たしていない） |
 | [ADR 0337](adr/0337-quote-figure-paths-golem-cannot-read-as-words.md) | `@figure` に差し込む画像のパスを、golem の語で書けないときは引用符で囲む（実装済み） |
+| [ADR 0338](adr/0338-find-tools-by-their-windows-file-names.md) | Windows では道具を `.exe` の名前で探し、どの OS でも絶対パスの場所だけを探す（実装済み。受けいれ条件 A1 と A2 は Windows の CI で確かめる） |
 | [ADR 0342](adr/0342-move-a-file-whose-own-references-change.md) | 動かした項目の本文も書き換えた移動や改名を、失敗と中断から元に戻せるようにする（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
@@ -525,6 +526,14 @@ Aleph は、組版、診断、整形、LSP を golem に、PDF のラスタラ�
 3. `~/.local/bin`
 4. Homebrew（`/opt/homebrew/bin`）
 5. PATH
+
+探すファイルの名前は OS で変わる。macOS では `golem` のような道具の名前そのまま、Windows では `.exe` を付けた `golem.exe` を探し、同梱したものも `resources/golem.exe` の名前で探す（[ADR 0338](adr/0338-find-tools-by-their-windows-file-names.md)）。Windows で道具と認めるのは拡張子が `exe` の通常のファイルだけで、`.cmd`、`.bat`、拡張子の無いファイルは飛ばして次の場所を探す。設定の値には `.exe` を補わない。
+
+どの OS でも、絶対パスの場所だけを探す。PATH の空の項目、`.`、相対パスの項目は飛ばし、設定の値が相対パスなら見つからないものとして扱う。作業フォルダに置かれた同じ名前のファイルを動かさないためである。Windows では `/opt/homebrew` が絶対パスにならないので、Homebrew は探さない。飛ばした場所は、見つからないときに出す「探した場所」にも含めない。
+
+`~` は OS が決めるホームで、macOS では環境変数 `HOME`、Windows では `USERPROFILE` の値である。どちらも、無いか空なら OS に尋ねる。Windows では `HOME` を読まない。
+
+名前、絶対パス、ホームの決まりは、panini と、Claude Code などのコネクタの CLI を `~/.local/bin` と Homebrew から探すときにも当てはまる。
 
 設定の「Golem・shem・ktav・Sofel」に、使っているバイナリのパスを出す。Golem、shem、ktav では `--version` の出力を出し、同梱の版と違えば同梱の版も出す。Sofel は `help render` で利用可否を確認し、同梱版のリリースタグを表示する（[ADR 0160](adr/0160-manage-and-bundle-sofel.md)）。
 golem と shem に渡す相対のパスには `./` を付け、オプションとして読まれないようにする。`-` で始まる名前のプロジェクトは作らない（[ADR 0048](adr/0048-paths-in-arguments-and-data-files.md)）。
