@@ -1,6 +1,6 @@
 # ADR 0041: ワークスペース全体の置換のあとに lint と preflight を走らせる
 
-Status: accepted
+Status: superseded [{"part":"置換の後に preflight を走らせること","by":["docs/adr/0350-run-preflight-only-when-asked.md"]}]
 
 ## 文脈
 

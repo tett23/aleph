@@ -1,6 +1,6 @@
 # ADR 0021: JSON、JSONC、JSON5、JSON Lines のファイルを扱う
 
-Status: accepted
+Status: superseded [{"part":".json の保存の後に preflight を走らせること","by":["docs/adr/0350-run-preflight-only-when-asked.md"]}]
 
 ## 文脈
 

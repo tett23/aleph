@@ -1,6 +1,6 @@
 # ADR 0056: 入力が 5 秒止まってから、ページを組み直す
 
-Status: accepted
+Status: superseded [{"part":"実装しないこと の、走っている組み直しを止めること","by":["docs/adr/0353-stop-a-build-that-a-newer-save-replaced.md"],"kind":"supplement"}]
 
 ## 文脈
 

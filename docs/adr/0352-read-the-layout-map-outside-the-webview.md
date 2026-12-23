@@ -1,6 +1,6 @@
 # ADR 0352: レイアウトの対応表を WebView の外で読み、要る分だけを渡す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

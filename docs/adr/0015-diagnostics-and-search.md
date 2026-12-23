@@ -1,6 +1,6 @@
 # ADR 0015: 診断と検索
 
-Status: accepted
+Status: superseded [{"part":"開いたときと保存の後に preflight を裏で走らせること","by":["docs/adr/0350-run-preflight-only-when-asked.md"]}]
 
 ## 文脈
 
