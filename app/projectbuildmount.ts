@@ -20,6 +20,7 @@ import {
   buildTargets,
   createRunner,
   describeVersion,
+  isNamedPdfTarget,
   marksApply,
   MARKS,
   PROFILES,
@@ -152,7 +153,9 @@ export const mountProjectBuild = (ctx: Ctx) => {
 
   const run = createRunner(async (project) => {
     const started = performance.now();
-    const args = buildArgs(await optionsFor(project));
+    const named = await namedPdfOutputs(project);
+    const options = readBuildOptions(uiState().get<unknown>(KEY, {}), named);
+    const args = buildArgs(options);
     const pending = buildLogs.run(project, args, () => withBuildDir(project, () => golem(ctx, project, args)));
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
@@ -196,6 +199,8 @@ export const mountProjectBuild = (ctx: Ctx) => {
       notifications().dismissKey(`build:${project}`);
       ctx.notify({ message: `ビルドしました（${r.seconds.toFixed(1)} 秒）`, actions: [revealBuildAction(project, reveal)] });
     }
+    // the target and the names of the build's start: the settings may have changed since (docs/adr/0348)
+    if (o.code === 0 && (options.target === "pdf" || isNamedPdfTarget(options.target))) ctx.pdfBuilt?.(project, options.target, named);
     if (r.failed || errors) ctx.statusActions.problems?.(ctx);
   });
 
