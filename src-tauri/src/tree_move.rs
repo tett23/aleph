@@ -4,7 +4,7 @@ use crate::platform::{self, FileId};
 use crate::web_path::web_path;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -358,8 +358,19 @@ fn cleanup(path: &Path, expected: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// `published` gets the identity of the file that holds the new text, once it is at `path`.
+/// `published` gets the identity of the file that holds the new text, once it is at `path`, and also when an
+/// exchange fails without leaving the old text there (docs/adr/0339).
 fn write_checked(
+    path: &Path,
+    before: Option<&str>,
+    after: &str,
+    published: &mut Option<FileId>,
+) -> Result<()> {
+    write_with(platform::exchange, path, before, after, published)
+}
+
+fn write_with(
+    exchange: impl Fn(&Path, &Path) -> io::Result<()>,
     path: &Path,
     before: Option<&str>,
     after: &str,
@@ -394,7 +405,15 @@ fn write_checked(
         *published = Some(id);
         return Ok(());
     }
-    if let Err(error) = platform::exchange(path, &temp) {
+    // The renames back can fail as well, so what the path has now tells whether it has to go back later.
+    let untouched = || matches!(read_optional(path), Ok(ref text) if text.as_deref() == before);
+    if let Err(error) = exchange(path, &temp) {
+        if !untouched() {
+            *published = Some(id);
+        }
+        if matches!(read_optional(&temp), Ok(None)) {
+            return Err(at(path, error));
+        }
         return match cleanup(&temp, Some(after)) {
             Ok(()) => Err(at(path, error)),
             Err(left) => Err(format!("{}\n{left}", at(path, error))),
@@ -404,7 +423,10 @@ fn write_checked(
     if !matches!(displaced, Ok(ref text) if text.as_deref() == before) {
         // Restore the concurrent version only while our new version is still there.
         if read_optional(path)?.as_deref() == Some(after) {
-            platform::exchange(path, &temp).map_err(|e| {
+            exchange(path, &temp).map_err(|e| {
+                if !untouched() {
+                    *published = Some(id);
+                }
                 format!(
                     "{}\n{}",
                     at(path, e),
@@ -424,11 +446,20 @@ fn write_checked(
     cleanup(&temp, before)
 }
 
-struct Active(PathBuf);
+/// The hold on a workspace: against this process by `ACTIVE`, against the others by the lock of a file.
+struct Active {
+    root: PathBuf,
+    lock: Option<File>,
+}
+
 impl Drop for Active {
     fn drop(&mut self) {
+        // Explicit and first: Windows may take its time to unlock a file that is only closed.
+        if let Some(lock) = &self.lock {
+            let _ = lock.unlock();
+        }
         if let Ok(mut active) = ACTIVE.get().unwrap().lock() {
-            active.remove(&self.0);
+            active.remove(&self.root);
         }
     }
 }
@@ -777,22 +808,57 @@ fn write_stages(
     })
 }
 
-/// Holds the workspace for one move, rename or recovery at a time.
-fn hold(workspace: &Path) -> Result<Active> {
+/// Holds the workspace for one move, rename, write or recovery at a time. With `records`, also against
+/// another Aleph, which would take the record of a running operation for that of a stopped one
+/// (docs/adr/0339 I6).
+fn hold(records: Option<&Path>, workspace: &Path) -> Result<Active> {
     let root = workspace.canonicalize().map_err(|e| at(workspace, e))?;
-    let mut active = ACTIVE
+    let busy = at(&root, "ワークスペースで移動を実行中です");
+    let inserted = ACTIVE
         .get_or_init(Mutex::default)
         .lock()
-        .map_err(|e| e.to_string())?;
-    if !active.insert(root.clone()) {
-        return Err(at(&root, "ワークスペースで移動を実行中です"));
+        .map_err(|e| e.to_string())?
+        .insert(root.clone());
+    if !inserted {
+        return Err(busy);
     }
-    Ok(Active(root))
+    let mut active = Active { root, lock: None };
+    if let Some(records) = records {
+        fs::create_dir_all(records).map_err(|e| at(records, e))?;
+        let path = recovery::lock_file(records, &active.root);
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| at(&path, e))?;
+        file.try_lock().map_err(|e| match e {
+            TryLockError::WouldBlock => busy,
+            TryLockError::Error(e) => at(&path, e),
+        })?;
+        active.lock = Some(file);
+    }
+    Ok(active)
+}
+
+/// Gives the files that a terminated process left under the name of a stopped exchange their own names back,
+/// when Aleph starts (docs/adr/0339 I5). The rest of the recovery waits for the next move.
+pub fn restore_at_start(records: &Path, workspace: &Path) -> Result<()> {
+    restore_with(records, workspace, platform::set_aside)
+}
+
+fn restore_with(records: &Path, workspace: &Path, set_aside: recovery::SetAside) -> Result<()> {
+    if recovery::pending(records, workspace).is_empty() {
+        return Ok(());
+    }
+    let _active = hold(Some(records), workspace)?;
+    recovery::restore_pending(records, workspace, set_aside)
 }
 
 /// Puts back what a terminated process left unfinished in the workspace (docs/adr/0265 I2).
 pub fn recover_held(records: &Path, workspace: &Path) -> Result<bool> {
-    let _active = hold(workspace)?;
+    let _active = hold(Some(records), workspace)?;
     recover(records, workspace)
 }
 
@@ -804,8 +870,7 @@ pub fn apply_writes(
     registered: &[PathBuf],
     records: Option<&Path>,
 ) -> Result<Outcome> {
-    platform::check_atomic_renames().map_err(|e| at(&plan.workspace, e))?;
-    let _active = hold(&plan.workspace)?;
+    let _active = hold(records, &plan.workspace)?;
     if let Some(dir) = records {
         recover(dir, &plan.workspace)?;
     }
@@ -814,8 +879,7 @@ pub fn apply_writes(
 
 /// A move (docs/adr/0100) or a rename (docs/adr/0071), recorded with `records` as `apply_writes` is.
 pub fn apply(plan: &Plan, registered: &[PathBuf], records: Option<&Path>) -> Result<Outcome> {
-    platform::check_atomic_renames().map_err(|e| at(&plan.workspace, e))?;
-    let _active = hold(&plan.workspace)?;
+    let _active = hold(records, &plan.workspace)?;
     if let Some(dir) = records {
         recover(dir, &plan.workspace)?;
     }
@@ -825,9 +889,14 @@ pub fn apply(plan: &Plan, registered: &[PathBuf], records: Option<&Path>) -> Res
 mod recovery;
 pub use recovery::recover;
 
+/// The lock that another Aleph would hold on the workspace.
 #[cfg(test)]
-#[cfg_attr(
-    windows,
-    allow(dead_code, reason = "most tests here are pending on Windows")
-)]
+pub fn lock_as_another(records: &Path, workspace: &Path) -> File {
+    let path = recovery::lock_file(records, &workspace.canonicalize().unwrap());
+    let file = File::create(path).unwrap();
+    file.try_lock().unwrap();
+    file
+}
+
+#[cfg(test)]
 mod tests;

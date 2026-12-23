@@ -427,8 +427,9 @@ fn preview_with_golem(
     })
 }
 
-fn write(roots: &[PathBuf], plan: WritePlan) -> Result<()> {
-    let result = tree_move::apply_writes(&plan, roots, None)?;
+/// Recorded as a move is, so that a write that is stopped can go back (docs/adr/0339).
+fn write(roots: &[PathBuf], records: &Path, plan: WritePlan) -> Result<()> {
+    let result = tree_move::apply_writes(&plan, roots, Some(records))?;
     match result.error {
         None => Ok(()),
         Some(error) if result.remaining_writes.is_empty() => Err(error),
@@ -452,6 +453,7 @@ fn apply_with_golem(
     reach: &Reach,
     plan: Preparation,
     roots: &[PathBuf],
+    records: &Path,
     revision: &str,
     overwrite: bool,
     register_chapter: bool,
@@ -504,6 +506,7 @@ fn apply_with_golem(
     }
     write(
         roots,
+        records,
         WritePlan {
             workspace: plan.root,
             documents,
@@ -572,6 +575,7 @@ pub async fn save_manuscript_conversion(
             &reach,
             plan,
             &roots,
+            &crate::tree_move_records(&app)?,
             &revision,
             overwrite,
             register_chapter,
@@ -609,6 +613,7 @@ pub async fn update_manifest_chapter(
         if next != text {
             write(
                 &roots,
+                &crate::tree_move_records(&app)?,
                 WritePlan {
                     workspace: root,
                     documents: vec![],

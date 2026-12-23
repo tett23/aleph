@@ -24,6 +24,8 @@ type Slot = Arc<Mutex<Option<Server>>>;
 
 struct Server {
     id: String,
+    /// The working directory of the child, resolved.
+    cwd: PathBuf,
     child: Child,
     stdin: Arc<Mutex<ChildStdin>>,
 }
@@ -111,6 +113,7 @@ impl Servers {
             };
             *current = Some(Server {
                 id: id.to_owned(),
+                cwd,
                 child,
                 stdin: Arc::new(Mutex::new(stdin)),
             });
@@ -198,6 +201,29 @@ impl Servers {
         let mut current = slot.lock().map_err(poisoned)?;
         if current.as_ref().is_some_and(|server| server.id == id) {
             self.terminate(&mut current)?;
+        }
+        Ok(())
+    }
+
+    /// Stops the children whose working directory is `item` or below it, so that Windows lets it move
+    /// (docs/adr/0339).
+    pub fn stop_in(&self, item: &Path) -> Result<(), String> {
+        let Ok(item) = item.canonicalize() else {
+            return Ok(());
+        };
+        let slots: Vec<Slot> = self
+            .0
+            .lock()
+            .map_err(poisoned)?
+            .by_id
+            .values()
+            .cloned()
+            .collect();
+        for slot in slots {
+            let mut current = slot.lock().map_err(poisoned)?;
+            if current.as_ref().is_some_and(|s| s.cwd.starts_with(&item)) {
+                self.terminate(&mut current)?;
+            }
         }
         Ok(())
     }
@@ -455,6 +481,46 @@ mod tests {
             .unwrap();
         assert!(servers.send(op, "{}").is_err());
         servers.send(editor, "{}").unwrap();
+        servers.stop_all();
+    }
+
+    #[test]
+    fn adr0339_a2_a_folder_moves_once_the_servers_in_it_are_stopped() {
+        use crate::tree_move::{apply, Plan};
+        let workspace = crate::fsops::testdir::fresh("move-with-server");
+        let from = workspace.join("a/book");
+        let to = workspace.join("b/book");
+        let beside = workspace.join("a/bookshelf");
+        for dir in [&from.join("chapters"), &beside, &workspace.join("b")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let servers = Servers::default();
+        let cwds = [
+            ("moved", &from),
+            ("below", &from.join("chapters")),
+            ("beside", &beside),
+        ];
+        for (id, cwd) in cwds {
+            servers
+                .start(id, &testkit::cat(), &[], cwd, false, (|_| {}, || {}))
+                .unwrap();
+        }
+        servers.stop_in(&from).unwrap();
+        let plan = Plan {
+            from: from.clone(),
+            to: to.clone(),
+            rename: false,
+            workspace,
+            documents: Vec::new(),
+            directories: Vec::new(),
+            writes: Vec::new(),
+        };
+        let outcome = apply(&plan, std::slice::from_ref(&plan.workspace), None).unwrap();
+        assert_eq!(outcome.error, None);
+        assert!(outcome.moved && to.join("chapters").is_dir() && !from.exists());
+        assert!(servers.send("moved", "{}").is_err());
+        assert!(servers.send("below", "{}").is_err());
+        servers.send("beside", "{}").unwrap();
         servers.stop_all();
     }
 

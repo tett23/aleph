@@ -17,8 +17,6 @@ fn fixture() -> Plan {
     }
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0100_i1_i3_move_preserves_names_and_descendants_without_overwrite() {
     let plan = fixture();
@@ -66,8 +64,6 @@ fn adr0100_i2_i3_same_parent_root_nested_workspace_and_collision_are_refused() {
     assert!(plan.from.exists());
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0100_i2_i3_project_nesting_protected_settings_and_symlinks_are_refused() {
     let mut plan = fixture();
@@ -103,8 +99,6 @@ fn adr0100_i2_i5_stale_directory_inventory_or_text_stops_before_moving() {
     assert!(!plan.to.exists());
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0100_i2_i5_i7_failed_metadata_write_rolls_back_reference_and_path() {
     let mut plan = fixture();
@@ -135,8 +129,6 @@ fn adr0100_i2_i5_i7_failed_metadata_write_rolls_back_reference_and_path() {
     assert!(!plan.to.exists());
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0100_i3_i7_external_edits_and_failed_path_restore_are_reported_and_kept() {
     let mut plan = fixture();
@@ -172,8 +164,6 @@ fn adr0100_i3_i7_external_edits_and_failed_path_restore_are_reported_and_kept() 
     assert_eq!(fs::read_to_string(moved_chapter).unwrap(), "outside edit");
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0100_i3_i7_rollback_keeps_external_text_that_happens_to_equal_the_planned_edit() {
     let mut plan = fixture();
@@ -194,8 +184,6 @@ fn adr0100_i3_i7_rollback_keeps_external_text_that_happens_to_equal_the_planned_
     assert_eq!(fs::read_to_string(chapter).unwrap(), "同じ文");
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0100_i4_i7_replaced_destination_is_not_reported_as_the_moved_item() {
     let mut plan = fixture();
@@ -217,8 +205,6 @@ fn adr0100_i4_i7_replaced_destination_is_not_reported_as_the_moved_item() {
     assert!(!plan.to.join("children/page.gm").exists());
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0100_i2_i5_new_reference_in_read_only_dependency_aborts_before_commit() {
     let mut plan = fixture();
@@ -280,8 +266,6 @@ fn written() -> (WritePlan, PathBuf, PathBuf) {
     (plan, a, b)
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0108_i6_the_edits_are_written_and_nothing_moves() {
     let (plan, a, b) = written();
@@ -307,8 +291,6 @@ fn adr0108_i6_a_text_changed_since_the_plan_stops_before_any_write() {
     assert!(apply_writes(&plan, std::slice::from_ref(&plan.workspace), None).is_err());
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0108_i6_a_failed_write_puts_back_the_ones_written_in_reverse() {
     let (plan, a, b) = written();
@@ -325,8 +307,6 @@ fn adr0108_i6_a_failed_write_puts_back_the_ones_written_in_reverse() {
     assert_eq!(fs::read_to_string(b).unwrap(), "![](img/a.png)");
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0108_i6_a_write_that_cannot_go_back_is_reported() {
     let (plan, a, b) = written();
@@ -404,8 +384,13 @@ fn afters(plan: &Plan) -> Vec<Option<String>> {
     plan.writes.iter().map(|w| Some(w.after.clone())).collect()
 }
 
+/// The number of records, without the files of the locks.
 fn records_in(dir: &Path) -> usize {
-    fs::read_dir(dir).map_or(0, |entries| entries.count())
+    fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .filter(|e| e.as_ref().unwrap().path().extension() != Some("lock".as_ref()))
+            .count()
+    })
 }
 
 /// Ends the rename like a terminated process after `writes` of its writes: no rollback runs.
@@ -428,8 +413,6 @@ fn interrupted(plan: &Plan, records: &Path, writes: usize) {
     assert!(result.is_err());
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0071_i1_a1_a_rename_writes_every_planned_reference_and_leaves_no_record() {
     let plan = renamed_chapter();
@@ -443,8 +426,6 @@ fn adr0071_i1_a1_a_rename_writes_every_planned_reference_and_leaves_no_record() 
     assert_eq!(records_in(&records), 0);
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0071_i1_an_empty_folder_without_references_is_only_renamed() {
     let workspace = fresh("tree-rename-empty");
@@ -491,8 +472,6 @@ fn a_rename_stays_in_its_folder_and_never_replaces_an_item() {
     assert_eq!(texts(&plan), befores(&plan));
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0071_i3_a1_a_failed_second_write_restores_everything_and_a_retry_completes() {
     let plan = renamed_chapter();
@@ -535,29 +514,6 @@ fn a_record_keeps_the_identity_of_the_moved_item() {
     }
 }
 
-#[cfg(windows)]
-#[test]
-fn adr0336_i2_a_move_and_a_write_refuse_before_they_leave_a_record() {
-    let refusal = |error: String| assert!(error.contains("macOS の Aleph"), "{error}");
-    let plan = renamed_chapter();
-    let records = fresh("refused-records");
-    let registered = std::slice::from_ref(&plan.workspace);
-    refusal(apply(&plan, registered, Some(&records)).err().unwrap());
-    assert!(plan.from.exists() && !plan.to.exists());
-    assert_eq!(texts(&plan), befores(&plan));
-    let (plan, a, _) = written();
-    let registered = std::slice::from_ref(&plan.workspace);
-    refusal(
-        apply_writes(&plan, registered, Some(&records))
-            .err()
-            .unwrap(),
-    );
-    assert_eq!(fs::read_to_string(a).unwrap(), "![](img/a.png)");
-    assert_eq!(records_in(&records), 0);
-}
-
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0265_i2_a_rename_terminated_before_each_write_is_restored_from_the_record() {
     for writes in 0..3 {
@@ -578,8 +534,6 @@ fn adr0265_i2_a_rename_terminated_before_each_write_is_restored_from_the_record(
     }
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0265_i2_a_pending_record_is_restored_before_the_next_rename_starts() {
     let plan = renamed_chapter();
@@ -591,8 +545,6 @@ fn adr0265_i2_a_pending_record_is_restored_before_the_next_rename_starts() {
     assert_eq!(records_in(&records), 0);
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0265_i2_an_outside_edit_after_the_termination_holds_the_recovery_and_keeps_the_edit() {
     let plan = renamed_chapter();
@@ -661,8 +613,6 @@ fn assert_moved(plan: &Plan, records: &Path, case: &str) {
     assert_eq!(records_in(records), 0, "{case}");
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0342_i1_a_file_whose_own_text_changes_moves_and_leaves_no_record() {
     let mut alone = self_edited_chapter(0);
@@ -678,8 +628,6 @@ fn adr0342_i1_a_file_whose_own_text_changes_moves_and_leaves_no_record() {
     }
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0342_i2_a_failure_before_each_write_puts_the_file_and_its_text_back() {
     for (index, failing) in (0..4).flat_map(|i| (0..4).map(move |f| (i, f))) {
@@ -708,8 +656,6 @@ fn adr0342_i2_a_failure_before_each_write_puts_the_file_and_its_text_back() {
     }
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
 #[test]
 fn adr0342_i3_i4_recovery_puts_the_file_back_unless_an_outside_change_hides_it() {
     for (index, writes) in (0..4).flat_map(|i| (0..4).map(move |w| (i, w))) {
@@ -758,4 +704,209 @@ fn adr0342_i3_i4_recovery_puts_the_file_back_unless_an_outside_change_hides_it()
         assert_eq!(records_in(&records), 1, "{text}");
         drop(original);
     }
+}
+
+// ---- an exchange that is stopped between its renames (docs/adr/0339) ----
+
+/// Leaves the write of `text` to `path` as the exchange of Windows does when it stops after its first or its
+/// second rename, and gives the name set aside. The temporary file of the first stop stays, as after any end.
+fn stop_exchange(path: &Path, text: &str, renames: usize) -> PathBuf {
+    let aside = platform::renames::set_aside(path).unwrap();
+    let new = temporary(path, text, None).unwrap();
+    relocate(path, &aside).unwrap();
+    if renames == 2 {
+        relocate(&new, path).unwrap();
+    }
+    aside
+}
+
+fn recover_all(records: &Path, plan: &Plan) -> Result<bool> {
+    recovery::recover_with(records, &plan.workspace, platform::renames::set_aside)
+}
+
+/// `fixture` with edits of a chapter in the folder that moves and of a file outside it.
+fn moved_folder() -> Plan {
+    let mut plan = fixture();
+    let index = plan.workspace.join("index.md");
+    fs::write(&index, "[[a/draft]]").unwrap();
+    plan.writes = [
+        (plan.from.join("children/page.gm"), "本文", "新しい参照"),
+        (index, "[[a/draft]]", "[[b/draft]]"),
+    ]
+    .map(|(path, before, after)| DiskWrite {
+        path,
+        before: Some(before.into()),
+        after: after.into(),
+    })
+    .into();
+    plan
+}
+
+#[test]
+fn adr0339_i3_a_stop_between_the_renames_of_any_write_goes_back() {
+    let plans: [fn() -> Plan; 4] = [
+        renamed_chapter,
+        || self_edited_chapter(0),
+        || self_edited_chapter(2),
+        moved_folder,
+    ];
+    for (number, plan) in plans.into_iter().enumerate() {
+        for write in 0..plan().writes.len() {
+            // The exchange of the write itself, and that of putting it back.
+            for (renames, back) in [(1, false), (2, false), (1, true), (2, true)] {
+                let case = format!("plan {number}, write {write}, {renames} renames, back: {back}");
+                let plan = plan();
+                let records = fresh("stopped-exchange");
+                interrupted(&plan, &records, write);
+                let edit = &plan.writes[write];
+                let path = moved(&edit.path, &plan.from, &plan.to);
+                let before = edit.before.as_deref().unwrap();
+                if back {
+                    write_checked(&path, Some(before), &edit.after, &mut None).unwrap();
+                }
+                let text = if back { before } else { &edit.after };
+                let aside = stop_exchange(&path, text, renames);
+                assert!(recover_all(&records, &plan).unwrap(), "{case}");
+                assert_put_back(&plan, &records, &case);
+                assert!(!aside.exists(), "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn adr0339_i3_a_move_without_references_exchanges_nothing() {
+    let plan = fixture();
+    let records = fresh("stopped-exchange");
+    // An exchange of either file would stop at this name.
+    let aside = platform::renames::set_aside(&plan.from.join("children/page.gm")).unwrap();
+    fs::write(&aside, "ほかのファイル").unwrap();
+    let outcome = apply(&plan, std::slice::from_ref(&plan.workspace), Some(&records)).unwrap();
+    assert_eq!(outcome.error, None);
+    assert!(outcome.moved);
+    let kept = plan.to.join("children").join(aside.file_name().unwrap());
+    assert_eq!(fs::read_to_string(kept).unwrap(), "ほかのファイル");
+    assert_eq!(records_in(&records), 0);
+}
+
+#[test]
+fn adr0339_i4_recovery_keeps_a_text_that_the_record_does_not_have() {
+    // The text set aside changed, or another application made a file with the name it left.
+    for (renames, at_aside) in [(2, true), (1, false)] {
+        let plan = renamed_chapter();
+        let records = fresh("stopped-exchange");
+        interrupted(&plan, &records, 1);
+        let edit = &plan.writes[1];
+        let aside = stop_exchange(&edit.path, &edit.after, renames);
+        let changed = if at_aside { &aside } else { &edit.path };
+        fs::write(changed, "外の編集").unwrap();
+        let held = || (on_disk(&plan), read_optional(&aside).unwrap());
+        let before = held();
+        let error = recover_all(&records, &plan).unwrap_err();
+        assert!(error.contains(changed.to_str().unwrap()), "{error}");
+        assert_eq!(held(), before);
+        assert_eq!(records_in(&records), 1);
+        // With one of the record's texts there, the recovery goes on.
+        fs::write(changed, edit.before.as_deref().unwrap()).unwrap();
+        assert!(recover_all(&records, &plan).unwrap());
+        assert_put_back(&plan, &records, "after the conflict");
+        assert!(!aside.exists());
+    }
+}
+
+#[test]
+fn adr0339_i5_the_start_gives_a_file_its_name_back_and_nothing_else() {
+    for (plan, write) in [(renamed_chapter(), 0), (moved_folder(), 0)] {
+        let records = fresh("stopped-exchange");
+        interrupted(&plan, &records, write);
+        let edit = &plan.writes[write];
+        let path = moved(&edit.path, &plan.from, &plan.to);
+        let aside = stop_exchange(&path, &edit.after, 1);
+        assert!(!path.exists());
+        restore_with(&records, &plan.workspace, platform::renames::set_aside).unwrap();
+        assert_eq!(read_optional(&path).unwrap(), edit.before);
+        assert!(!aside.exists());
+        assert!(plan.to.exists() && !plan.from.exists());
+        assert_eq!(records_in(&records), 1);
+        assert!(recover_all(&records, &plan).unwrap());
+        assert_put_back(&plan, &records, "after the start");
+    }
+}
+
+#[test]
+fn adr0339_i6_a_workspace_that_another_aleph_holds_is_refused() {
+    let plan = renamed_chapter();
+    let records = fresh("held-records");
+    interrupted(&plan, &records, 1);
+    let registered = std::slice::from_ref(&plan.workspace);
+    let edits = WritePlan {
+        workspace: plan.workspace.clone(),
+        documents: Vec::new(),
+        writes: Vec::new(),
+    };
+    let before = on_disk(&plan);
+    let other = lock_as_another(&records, &plan.workspace);
+    for error in [
+        apply(&plan, registered, Some(&records)).err(),
+        apply_writes(&edits, registered, Some(&records)).err(),
+        recover_held(&records, &plan.workspace).err(),
+        restore_at_start(&records, &plan.workspace).err(),
+    ] {
+        let error = error.unwrap();
+        assert!(
+            error.contains("ワークスペースで移動を実行中です"),
+            "{error}"
+        );
+    }
+    assert_eq!(on_disk(&plan), before);
+    assert_eq!(records_in(&records), 1);
+    other.unlock().unwrap();
+    assert!(recover_held(&records, &plan.workspace).unwrap());
+    assert_put_back(&plan, &records, "after the lock");
+}
+
+// ADR 0339: the conversions name the workspace by its resolved path, and the moves as the settings do
+#[test]
+fn a_record_is_found_by_either_path_of_the_workspace() {
+    let plan = renamed_chapter();
+    let link = fresh("workspace-link").join("link");
+    platform::testkit::symlink(&plan.workspace, &link);
+    let records = fresh("rename-records");
+    interrupted(&plan, &records, 2);
+    assert!(recover(&records, &link).unwrap());
+    assert_put_back(&plan, &records, "through a link");
+
+    // The name that an Aleph before ADR 0339 gave the record of an unresolved path.
+    interrupted(&plan, &records, 2);
+    let record = recovery::pending(&records, &plan.workspace).remove(0);
+    let old = crate::sha256::hex(link.as_os_str().as_encoded_bytes());
+    fs::rename(record, records.join(format!("{old}.json"))).unwrap();
+    assert!(recover(&records, &link).unwrap());
+    assert_put_back(&plan, &records, "by the old name");
+}
+
+#[test]
+fn adr0339_i3_a_failed_exchange_that_took_the_text_away_counts_as_a_write() {
+    let (plan, a, _) = written();
+    let edit = &plan.writes[0];
+    let write = |exchange: fn(&Path, &Path) -> io::Result<()>| {
+        let mut published = None;
+        let before = edit.before.as_deref();
+        write_with(exchange, &a, before, &edit.after, &mut published).unwrap_err();
+        let left = children(a.parent().unwrap()).unwrap().len();
+        (published.is_some(), left)
+    };
+    // Nothing changed: the write is not to be undone, and its temporary file is gone.
+    assert_eq!(
+        write(|_, _| Err(io::ErrorKind::PermissionDenied.into())),
+        (false, 2)
+    );
+    // The first rename could not be taken back.
+    assert_eq!(
+        write(|a, _| {
+            platform::rename_new(a, &platform::renames::set_aside(a).unwrap())?;
+            Err(io::ErrorKind::PermissionDenied.into())
+        }),
+        (true, 2)
+    );
 }

@@ -258,6 +258,7 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
         .unwrap();
     let reach = make_reach(&root);
     let roots = [root.clone()];
+    let records = crate::fsops::testdir::fresh("conversion-records");
     let source = root.join("source.md");
     let destination = root.join("source.gm");
     let manifest = root.join("manifest.toml");
@@ -294,6 +295,7 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
         &reach,
         current,
         &roots,
+        &records,
         &preview.revision,
         true,
         true,
@@ -318,6 +320,7 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
         &reach,
         plan,
         &roots,
+        &records,
         &preview.revision,
         false,
         false,
@@ -332,6 +335,7 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
         &reach,
         plan,
         &roots,
+        &records,
         &preview.revision,
         true,
         false,
@@ -351,6 +355,7 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
         &reach,
         plan,
         &roots,
+        &records,
         &preview.revision,
         true,
         false,
@@ -359,6 +364,56 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
     .is_err());
 
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn adr0339_i6_a_conversion_waits_for_no_other_aleph_and_leaves_no_record() {
+    let root = crate::fsops::testdir::fresh("adr0339_i6_conversion")
+        .canonicalize()
+        .unwrap();
+    let records = crate::fsops::testdir::fresh("conversion-records");
+    let reach = make_reach(&root);
+    let roots = [root.clone()];
+    let source = root.join("source.md");
+    let destination = root.join("source.gm");
+    fs::write(&source, "# 新\n").unwrap();
+    fs::write(&destination, "# 旧\n").unwrap();
+    let golem = crate::platform::testkit::fake_tool(&root, "fake-golem", "cat\n");
+    let prepared = || prepare(&reach, &roots, &source, None, ImportFormat::Gfm).unwrap();
+    let revision = preview_with_golem(&golem, &reach, prepared(), None)
+        .unwrap()
+        .revision;
+    let convert = || {
+        apply_with_golem(
+            &golem,
+            &reach,
+            prepared(),
+            &roots,
+            &records,
+            &revision,
+            true,
+            false,
+            None,
+        )
+    };
+
+    let other = tree_move::lock_as_another(&records, &root);
+    let error = convert().err().unwrap();
+    assert!(
+        error.contains("ワークスペースで移動を実行中です"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "# 旧\n");
+    other.unlock().unwrap();
+
+    convert().unwrap();
+    assert_eq!(fs::read_to_string(&destination).unwrap(), "# 新\n");
+    assert!(fs::read_dir(&records).unwrap().all(|entry| entry
+        .unwrap()
+        .path()
+        .extension()
+        .unwrap()
+        == "lock"));
 }
 
 #[test]
@@ -371,6 +426,7 @@ fn adr0061_a1_project_separates_save_from_chapter_registration_for_all_formats()
         .unwrap();
     let reach = make_reach(&root);
     let roots = [root.clone()];
+    let records = crate::fsops::testdir::fresh("conversion-records");
 
     // Outside project
     let outside = root.join("outside.md");
@@ -384,6 +440,7 @@ fn adr0061_a1_project_separates_save_from_chapter_registration_for_all_formats()
         &reach,
         plan,
         &roots,
+        &records,
         &preview.revision,
         false,
         true,
@@ -434,6 +491,7 @@ fn adr0061_a1_project_separates_save_from_chapter_registration_for_all_formats()
             &reach,
             plan,
             &roots,
+            &records,
             &preview.revision,
             false,
             register,
