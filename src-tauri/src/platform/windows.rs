@@ -1,11 +1,13 @@
 //! The Windows side of the platform module (docs/adr/0336).
-use super::{relative, FileId, Stamp};
+use super::{relative, FileId, NotOpened, Stamp};
+use std::ffi::OsStr;
 use std::fs::{File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Result};
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::{ChildExt, CommandExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::{Child, Command};
 use std::time::Duration;
 use windows_sys::core::BOOL;
@@ -17,12 +19,21 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
     FILE_INFO_BY_HANDLE_CLASS, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
+use windows_sys::Win32::System::Com::{
+    CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
     SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_LIMIT_INFORMATION,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{ResumeThread, CREATE_SUSPENDED};
+use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows_sys::Win32::UI::Shell::{
+    ILFree, SHOpenFolderAndSelectItems, SHParseDisplayName, ShellExecuteExW, SEE_MASK_FLAG_NO_UI,
+    SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 /// Reads one information class of an open file.
 ///
@@ -180,6 +191,153 @@ pub fn keep_to_owner(_dir: &Path) -> Result<()> {
 
 pub fn assistant_supported() -> Result<()> {
     refuse_assistant()
+}
+
+/// Opens a checked URL, PDF or folder with the program the system has for it. The caller checks
+/// it, because the shell starts a program that it is given.
+pub fn open_item(target: &OsStr) -> std::result::Result<(), NotOpened> {
+    on_shell_thread(|| execute(target)).map_err(|error| NotOpened::Refused(error.to_string()))
+}
+
+/// Shows an item, selected, in Explorer. Does not open the item itself.
+pub fn reveal_item(path: &Path) -> std::result::Result<(), NotOpened> {
+    on_shell_thread(|| ShellItem::named(path)?.select())
+        .map_err(|error| NotOpened::Refused(error.to_string()))
+}
+
+/// Runs what calls the shell on a thread of its own, where COM is ready whatever the caller's
+/// thread did with it.
+pub(super) fn on_shell_thread(work: impl FnOnce() -> Result<()> + Send) -> Result<()> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .spawn_scoped(scope, || {
+                let mode = COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE;
+                // SAFETY: the reserved pointer is null, as it has to be.
+                hresult_ok(unsafe { CoInitializeEx(std::ptr::null(), mode as u32) })?;
+                let result = work();
+                // SAFETY: COM was initialized on this thread, and what `work` got from it is gone.
+                unsafe { CoUninitialize() };
+                result
+            })?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// The error of a call that answers with an HRESULT.
+fn hresult_ok(status: windows_sys::core::HRESULT) -> Result<()> {
+    if status < 0 {
+        // FormatMessageW, which gives the text of an error, takes an HRESULT too.
+        Err(io::Error::from_raw_os_error(status))
+    } else {
+        Ok(())
+    }
+}
+
+/// Opens a target with the verb `open`: no arguments, and no expansion of variables. Starts a
+/// target that is a program.
+pub(super) fn execute(target: &OsStr) -> Result<()> {
+    let file = terminated(shell_name(target))?;
+    let verb: Vec<u16> = "open\0".encode_utf16().collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: u32::try_from(size_of::<SHELLEXECUTEINFOW>()).map_err(io::Error::other)?,
+        // NOASYNC because this thread ends soon and has no message loop
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: verb.as_ptr(),
+        lpFile: file.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // SAFETY: the structure has its own size, and its strings are NUL terminated and outlive the
+    // call.
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// An item of the shell, as the list of IDs that leads to it.
+pub(super) struct ShellItem(*mut ITEMIDLIST);
+
+impl ShellItem {
+    /// The item that a path names; fails when there is none. COM has to be ready on the thread.
+    pub(super) fn named(path: &Path) -> Result<Self> {
+        let name = terminated(shell_name(path.as_os_str()))?;
+        let mut item = std::ptr::null_mut();
+        // SAFETY: the name is NUL terminated, item is writable, and the binding context and the
+        // attributes may be null.
+        hresult_ok(unsafe {
+            SHParseDisplayName(
+                name.as_ptr(),
+                std::ptr::null_mut(),
+                &mut item,
+                0,
+                std::ptr::null_mut(),
+            )
+        })?;
+        Ok(Self(item))
+    }
+
+    /// Opens the folder that holds the item, with the item selected.
+    fn select(&self) -> Result<()> {
+        // SAFETY: self owns the list. Without children, the list itself names what to select.
+        hresult_ok(unsafe { SHOpenFolderAndSelectItems(self.0, 0, std::ptr::null(), 0) })
+    }
+}
+
+impl Drop for ShellItem {
+    fn drop(&mut self) {
+        // SAFETY: SHParseDisplayName allocated the list, and self owns it.
+        unsafe { ILFree(self.0) };
+    }
+}
+
+/// What the shell is given for a target: a path with `\` for `/` and without the prefix `\\?\`,
+/// which the shell does not take, and anything else, which is a URL, as it is.
+pub(super) fn shell_name(target: &OsStr) -> Vec<u16> {
+    let path = Path::new(target);
+    let wide = target.encode_wide();
+    if !path.is_absolute() {
+        return wide.collect();
+    }
+    let wide: Vec<u16> = wide
+        .map(|unit| {
+            if unit == u16::from(b'/') {
+                u16::from(b'\\')
+            } else {
+                unit
+            }
+        })
+        .collect();
+    let prefix = match path.components().next() {
+        Some(Component::Prefix(prefix)) => Some(prefix.kind()),
+        _ => None,
+    };
+    match prefix {
+        Some(Prefix::VerbatimDisk(_)) => wide["\\\\?\\".len()..].to_vec(),
+        Some(Prefix::VerbatimUNC(..)) => "\\\\"
+            .encode_utf16()
+            .chain(wide["\\\\?\\UNC\\".len()..].iter().copied())
+            .collect(),
+        _ => wide,
+    }
+}
+
+/// Ends a string for Windows, and refuses one that would end before.
+fn terminated(mut text: Vec<u16>) -> Result<Vec<u16>> {
+    if text.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    text.push(0);
+    Ok(text)
+}
+
+/// Refuses: Windows has nothing like an `.app`, and whether a plugin may start any `.exe` is not
+/// decided (docs/adr/0341).
+pub fn open_with_app_supported() -> Result<()> {
+    // ADR 0189: not an error text
+    Err(super::unsupported("プラグインから別のアプリで開く操作"))
 }
 
 /// A program that [`spawn_group`] started, and the job that holds it and what it starts

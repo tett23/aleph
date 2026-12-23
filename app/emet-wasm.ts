@@ -138,7 +138,7 @@ export const buildEmetWasm = async (ctx: Ctx, sourcePath?: string, deps: BuildDe
       await reloadTreeHook?.(ctx).catch(() => {});
       ctx.notify({
         message: `${basename(outcome.destination)} を作りました（${outcome.destination} / SHA-256: ${outcome.sha256}）`,
-        actions: [{ label: "Finder で表示", run: () => void api.revealPath(outcome.destination) }],
+        actions: [{ label: "Finder で表示", run: () => void api.revealPath(outcome.destination).catch((e) => ctx.notify({ message: String(e), level: "error", sticky: true })) }],
       });
       return true;
     }

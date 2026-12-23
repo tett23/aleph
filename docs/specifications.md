@@ -113,6 +113,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0337](adr/0337-quote-figure-paths-golem-cannot-read-as-words.md) | `@figure` に差し込む画像のパスを、golem の語で書けないときは引用符で囲む（実装済み） |
 | [ADR 0338](adr/0338-find-tools-by-their-windows-file-names.md) | Windows では道具を `.exe` の名前で探し、どの OS でも絶対パスの場所だけを探す（実装済み。受けいれ条件 A1 と A2 は Windows の CI で確かめる） |
 | [ADR 0340](adr/0340-stop-process-trees-on-windows-with-job-objects.md) | Windows では、時間の上限を付けた道具を Job Object に入れて子孫ごと止め、ログインシェルに道具の場所を尋ねない（実装済み。受けいれ条件 A1 は確かめ待ち） |
+| [ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md) | Windows では、リンクとファイルをシェルの API で開き、プラグインから別のアプリで開く操作を拒む（実装済み。受けいれ条件 A1 は Windows の CI で、A4 は Windows の画面で確かめる） |
 | [ADR 0342](adr/0342-move-a-file-whose-own-references-change.md) | 動かした項目の本文も書き換えた移動や改名を、失敗と中断から元に戻せるようにする（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
@@ -134,7 +135,7 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
 - アイコンは、使うものだけを `app/icons/` に SVG で置く（lucide、ISC ライセンス）。
 - テストは、TypeScript は `node --test`（Node が型を取り除いて実行する）、Rust は `cargo test` で書く。CI の `app` のジョブが macOS で、型検査、`node --test`、Vite のビルド、rustfmt、clippy、`cargo test` を実行する。CI の `app-windows` のジョブが `windows-latest` で、PowerShell から WSL を使わずに型検査、Canvas の Wasm と Vite のビルド、`node --test`、`x86_64-pc-windows-msvc` 向けの `cargo test` と release ビルドを実行し、文書だけの変更では省く（[ADR 0250](adr/0250-native-windows-ci.md)）。
 - OS ごとに違うコードは、`src-tauri/src/platform/` に置く（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)）。
-  - `platform` は、unix と Windows で同じ署名の関数を持つ。ディレクトリを基準にしたファイルの操作（`platform::relative`）、ファイルの同一性（開いたファイルのものと、リンクを辿らないパスのもの）と時刻、リンクを辿らずに開く操作、既存の項目を置き換えない改名と二つの項目の入れ替え、フォルダの差し替え、ファイルの変更の見張り（`platform::watch`）、実行できるかの判定、パーミッションのビットの読み取り、所有者だけのファイルとフォルダの作成、フォルダの公開（`0755`）、フォルダへのパーミッションの設定、パスとバイト列の変換、ディレクトリの排他ロック、プロセスグループ、アシスタントが使う UNIX ソケット、ディスクの空きとメモリの容量、プラグインの識別子を作る乱数である。macOS だけの関数（WebKit のプロセスの確かめと停止）は `platform/macos.rs` に、テストのための偽の道具は `platform/testkit.rs` に置く。
+  - `platform` は、unix と Windows で同じ署名の関数を持つ。ディレクトリを基準にしたファイルの操作（`platform::relative`）、ファイルの同一性（開いたファイルのものと、リンクを辿らないパスのもの）と時刻、リンクを辿らずに開く操作、既存の項目を置き換えない改名と二つの項目の入れ替え、フォルダの差し替え、ファイルの変更の見張り（`platform::watch`）、実行できるかの判定、パーミッションのビットの読み取り、所有者だけのファイルとフォルダの作成、フォルダの公開（`0755`）、フォルダへのパーミッションの設定、パスとバイト列の変換、ディレクトリの排他ロック、プロセスグループ、アシスタントが使う UNIX ソケット、ディスクの空きとメモリの容量、プラグインの識別子を作る乱数、既定のアプリで開く操作（`open_item`）とファイルマネージャーで選んで表示する操作（`reveal_item`）である。macOS だけの関数（WebKit のプロセスの確かめと停止）は `platform/macos.rs` に、テストのための偽の道具は `platform/testkit.rs` に置く。
   - Windows の側は、二つの項目の入れ替えと見張りを、`ErrorKind::Unsupported` の「Windows の Aleph では、まだ〈機能〉を使えません。macOS の Aleph で行ってください」で拒む。アシスタントも同じ文で拒む。外部のコネクタは、承認を確かめた後、キーと原稿をファイルに書く前に拒み、ローカルのコネクタにも頼み直さない。ローカルの推論とモデルのダウンロードは、フォルダを作る前に拒む。ディスクの空きとメモリの容量は、取得できないものとして扱う。所有者だけのファイルとフォルダは、親の ACL を継いで作り、フォルダの公開とパーミッションの設定は何もしない。実行できるかは、通常のファイルで拡張子が `exe` であることで決める。パーミッションのビットは無いので、いつも `0777` を返す。入れ替えを拒むので、Windows では、ツリーの項目の移動と改名、参照の更新、gm への変換の書き出しも、始める前に拒む。見張りは始めず、`watch_roots` が `false` を返す。
   - 時間の上限を付けて動かす道具は、`platform::spawn_group` で起動し、上限を過ぎると、道具が起こしたプロセスも含めて止める。共有フォントの検索の ktav、panini、ログインシェルへの問い合わせ、アシスタントのコネクタがこれに当たる。macOS では、道具を新しいプロセスグループの先頭として起動し、グループに `SIGKILL` を送る。自分でグループを抜けたプロセスは止められない。
   - Windows では、道具を名前の無い Job Object に入れ、`TerminateJobObject` でジョブごと止める（[ADR 0340](adr/0340-stop-process-trees-on-windows-with-job-objects.md)）。道具は、止めたまま起動し、ジョブに入れてから動かすので、道具が起こすプロセスもジョブに入る。ジョブに入れられないときは、道具を動かさずに終わらせ、起動の誤りとする。ジョブは、最後のハンドルを閉じると中のプロセスが終わる設定にする。そのため、道具が上限までに終わった後に残した子は、macOS では動き続け、Windows では Aleph が結果を受け取った後に終わる。Aleph が異常終了したときも、Windows では道具が残らない。WMI で作ったプロセスはジョブに入らないので、止められない。
@@ -203,7 +204,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 - ファイルツリーの取得（`list_tree`）やディレクトリ一覧の取得（`list_dir`）などのファイルシステム走査コマンドは、macOS TCC 確認待ちや低速なストレージによる UI メインスレッドの停止を防ぐため、Tokio のブロッキングスレッドプール（`blocking`）上で非同期に実行する（[ADR 0299](adr/0299-run-blocking-fs-commands-off-main-thread.md)）。
 - アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`webview_heartbeat`（[ADR 0226](adr/0226-recover-webviews-stuck-on-a-lost-gpu-process.md)）、`paste_text`、`copy_text` を許す。メインのウィンドウは、`assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この三つは登録したまま、どのウィンドウにも許さない（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
 - 暦とガントチャートの計算を行う `plot_timeline` は、メインの `main`、プロット専用の `plot-*`、プロットのタブを移した `tab-plot-*` から呼べる。`tab-plot-*` では共有の `window-tab` に加えて、このコマンドだけを専用の capability で許す。[ADR 0266](adr/0266-limit-plot-timeline-calculations-to-plot-windows.md)
-- ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。`blob:` の URL へは移らない（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。プレビューのリンクを押しても、ウィンドウは移らない。SVG の `<a>` が `xlink:href` だけを持つときも、同じリンクとして扱う（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
+- ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。`blob:` の URL へは移らない（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。プレビューのリンクを押しても、ウィンドウは移らない。SVG の `<a>` が `xlink:href` だけを持つときも、同じリンクとして扱う（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
 
 ### 権限 ID
 
@@ -482,7 +483,7 @@ Esc で閉じられるのは、シートとフォルダを作るときのダイ�
   - ⌘A は、表示している行をすべて選ぶ。⌘C は、焦点のある行が選んだ行に含まれていれば選んだ行のすべてを、含まれていなければ焦点のある行だけを写す。⌘X は、焦点のある行の一つだけを切り取る。
   - ⌘C、⌘X、⌘V は、`keydown` と、アプリのメニューからの `copy`、`cut`、`paste` の事象の両方で受け、一回の打鍵で両方が届いても、操作は一回だけ行う。
   - これらのキーは、ツリーの行に焦点があるときだけ働く。コマンドの ID は `tree.copy`、`tree.cut`、`tree.paste`、`tree.selectAll`、`tree.rename`、`tree.trash` である。⌘C、⌘X、⌘V はアプリのメニューのキーなので、キーの割り当てでは変えられない。⌘A、Enter、⌘⌫ は変えられる。
-- ファイル、フォルダ、プロジェクトの行の右クリックのメニューの「ファイル操作」にある「Finder で表示」で、その行を Finder で選んだ状態で表示する（[ADR 0053](adr/0053-reveal-in-finder.md)）。パスは Rust の側で範囲を確かめてから `/usr/bin/open -R` に渡す。
+- ファイル、フォルダ、プロジェクトの行の右クリックのメニューの「ファイル操作」にある「Finder で表示」で、その行を Finder で選んだ状態で表示する（[ADR 0053](adr/0053-reveal-in-finder.md)）。パスは Rust の側で範囲を確かめてから、OS に渡す。渡しかたは「[リンクとファイルを OS に開かせる](#リンクとファイルを-os-に開かせる)」に書く（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）。
 - ファイルとフォルダの行は、アプリケーションの外に渡せる（[ADR 0077](adr/0077-hand-sidebar-files-outside.md)）。渡すファイルは、押した行が選ばれていれば選ばれた行のすべてをツリーの順に並べたもの、選ばれていなければ押した行だけとする。
   - 行を押したままポインタをウィンドウの外に出すと、macOS のドラッグ（`NSDraggingSession`）を始め、ファイルの URL を渡す。許す操作はコピーだけで、ほかのアプリケーションはファイルを移動しない。ウィンドウの中での画像の差し込み（[ADR 0018](adr/0018-drag-image-from-tree.md)）は、ポインタがウィンドウの外に出た時点で終わる。
   - 右クリックのメニューの「コピー」は、ファイルの URL を macOS の一般のペーストボードに書く。Finder でペーストすると、ファイルがコピーされる。
@@ -568,6 +569,30 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 アシスタントに渡す Golem マニュアルも同梱する。同梱の golem と同じタグから、マニュアルのマニフェストと、`tools.versions` に指定した見出しラベルの `.gm` 原本を取る。SHA-256 を照合し、`src-tauri/resources/manual/` に入れる。外部コネクタ用の既存のファイル名も用意する。 [ADR 0121](adr/0121-preload-golem-manual-for-local-assistant.md)
 アシスタントの既定のモデル（Qwen3.5-4B の Q4_K_M、[ADR 0086](adr/0086-qwen3-5-4b-as-provisional-default-model.md)）と推奨モデル（Qwen4-35B-A3B の Q4_K_M と Q2_K、[ADR 0312](adr/0312-qwen4-multishard-models-and-llama-b13507.md)）はアプリバンドルに同梱せず、利用者がアシスタントを有効にしたときにオンデマンドでダウンロードする（[ADR 0298](adr/0298-download-qwen-model-on-enable-with-progress.md)）。`tools.versions` の `model` の 7 行（`qwen3.5-4b` の 1 行、`qwen4-35b-a3b-q4_k_m` の 3 シャード、`qwen4-35b-a3b-q2_k` の 3 シャード）は、ファイル、Hugging Face のリポジトリ、リビジョン、SHA-256 のピン留め台帳として維持し、`bench/assistant/models.json` と同じ値に保つ。`bundle-tools.sh` は `model` 行をスキップして `src-tauri/resources/models/` へ配置しない。同梱およびベンチマーク用の `llama.cpp` は `b13507` を使う（[ADR 0312](adr/0312-qwen4-multishard-models-and-llama-b13507.md)）。
 
+## リンクとファイルを OS に開かせる
+
+プレビューのリンク、PDF、プラグインのフォルダは OS が決めたアプリで開き、「Finder で表示」は項目を選んだ状態でファイルマネージャーに表示する（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）。渡す手段は OS で変わる。どの OS でも、URL とパスをシェルのコマンドラインに入れない。
+
+| 操作 | macOS | Windows |
+| --- | --- | --- |
+| リンクを既定のブラウザで開く | `/usr/bin/open` | `ShellExecuteExW` |
+| 「既定の PDF アプリで開く」 | `/usr/bin/open` | `ShellExecuteExW` |
+| プラグインの「フォルダを開く」 | `/usr/bin/open` | `ShellExecuteExW` |
+| 「Finder で表示」 | `/usr/bin/open -R` | `SHOpenFolderAndSelectItems` |
+| プラグインから、設定したアプリで開く | `/usr/bin/open -a` | 拒む |
+
+既定のアプリで開くのは、次の三つだけである。Windows の `ShellExecuteExW` は、実行ファイルを渡すとそれを起動するので、ほかのファイルは渡さない。
+
+- `http` か `https` の URL。空白、`"`、制御文字は符号化してから渡す。
+- 拡張子が `pdf` の通常のファイル。
+- Rust の側が決めたプラグインのフォルダ。
+
+Windows では、動詞を `open` に固定し、引数と環境変数の展開を使わない。パスは、`\\?\` の前置きを外し、`/` を `\` にしてから渡す。シェルの API は、呼ぶたびに作る短いスレッドで COM を初期化してから呼ぶ。
+
+リンク、PDF、プラグインのフォルダを開けなかったときと、項目を表示できなかったときは、どの OS でも、操作ごとの誤りの文に OS の理由を添えて通知する。`/usr/bin/open` が起動した後に失敗を返したときも同じである。
+
+Windows では、プラグインから別のアプリで開く操作と、そのアプリを選ぶ操作を、まだ使えない機能として拒む。Windows には `.app` に当たるものが無く、任意の `.exe` の起動を許すかを決めていないためである。
+
 ## アシスタントのローカルの推論とモデル
 
 アシスタントは、書き手の頼みと対象のテキストを受け、書き換えの案と短い説明を返す（[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md)）。アシスタントは、ファイルを直接書き換えない。アシスタントは実験的な機能で、将来のリリースで変えるか廃止する場合がある。設定の「実験的な機能」の群の「アシスタント」の節は、先頭に注記「実験的な機能で、将来のリリースで変えるか廃止する場合があります。」を出す。モデルの一覧を読めずに誤りの文を出すときも、注記を先頭に出す（[ADR 0225](adr/0225-add-an-experimental-group-to-settings.md)）。
@@ -591,7 +616,7 @@ Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `script
 
 - **継続入力と複数行編集**：入力が未完のときは継続プロンプト（`....>`）を出し、前の行も編集できる状態で次の行を受け付ける。日本語の変換候補を確定する Enter では評価や継続判定を行わない。入力中の `Ctrl+C` で入力全体を取り消し、確定済みの履歴と定義を保ったまま新しいプロンプトに戻る。
 - **履歴とセッション**：上下キーは複数行入力内のカーソル移動を優先し、先頭行で上・末尾行で下を押すと入力履歴をたどり、複数行の履歴も改行を保ったまま呼び戻す。確定した空でない入力（値評価および診断エラーになった入力を含む）はアプリデータディレクトリの `emet-repl-history.jsonl` に最大 20,000 件まで永続保存し、上限を超えると古いものから破棄してアプリ再起動後も引き継ぐ（[ADR 0308](adr/0308-persist-emet-repl-history.md)）。空白だけの入力と `Ctrl+C` 取り消しは履歴や評価状態を変えず、「リセット」では今回の実行ログと評価状態だけを初期化して永続化した入力履歴は保つ。同じウィンドウで確定した定義はエラーの後も、またタブの切り替えや下部パネルの開閉後も保持し、ウィンドウを閉じると終了する。
-- **評価器と版の表示**：Rust 側で `golem repl emet` をシェルを介さず呼び出して順に処理し、開始時と「リセット」時に Golem と GolemPrelude の版を表示する。評価器を起動できないときや読み込みに失敗したときは、原因と「再試行」ボタンを示して入力を止める。
+- **評価器と版の表示**：Rust 側で `golem repl emet` をシェルを介さず呼び出して順に処理し（作業フォルダは、どの OS でも OS の一時フォルダとする。[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）、開始時と「リセット」時に Golem と GolemPrelude の版を表示する。評価器を起動できないときや読み込みに失敗したときは、原因と「再試行」ボタンを示して入力を止める。
 - **LSP 連携と補完**：プロジェクト用 `golem lsp` とは分離し、アプリキャッシュ配下の `emet-repl-lsp/` をルートとして `emet_repl_lsp_start` から `temporary = true` の専用 `golem lsp` を起動する（[ADR 0316](adr/0316-add-lsp-and-completion-to-emet-repl.md)）。`.emet` や `manifest.toml` をディスクに書き出さず、`file://<repl_dir>/session-<id>.emet` の VFS 上で受け入れ済み宣言（Rust 側 `EvalOutcome.declarations` が正本）と現在の入力を同期する。裸の式は先頭行を `__aleph_repl_input__ = ` で包んで UTF-16 位置を双方向に変換し、補完候補から `__aleph_repl_input__` を除外する。`didChange` と自動補完（識別子文字、`.`、`::` の 2 文字目の `:`）は 120 ms でデバウンスし、`Ctrl+Space` は即座に発火する。古い応答（`sessionEpoch`、`revision`、`selectionSeq`、`requestSeq` の不一致、または IME 変換中）は破棄する。補完ポップアップは `role="listbox"` / `role="option"`（`min-height: 24px`）で描画し、`dismissOnOutside`（[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）で閉じる。表示中は `ArrowUp` / `ArrowDown` / `Enter` / `Tab` をポップアップ操作に割り当てて履歴移動や送信を抑止し、`Shift+Enter` で閉じて改行する。ホバー（ポインタ停止または `Alt+H`）は [ADR 0301](adr/0301-scroll-and-wrap-editor-hover-content.md) の折り返し・スクロールで表示し、本文を HTML エスケープして描画する。`publishDiagnostics` はセッション URI と完全一致する通知だけを受け入れて範囲を逆変換・HTML エスケープし、`manifest.toml` などの診断を無視する。`golem lsp` が未導入・起動失敗・タイムアウト時は、入力・評価・履歴を止めずに `EMET_KEYWORDS` と受け入れ済み宣言の識別子による前方一致フォールバック補完へ切り替える。リセット時および終了時は `didClose` を送ってから専用サーバーを停止する。
 - **適用**：「適用」を押すと、今のテキストで案を確かめなおし、当てられれば、下の「アシスタントの書き換えを適用する前のコミット」のとおりに尋ねてから、エディタの一つの変更として当てる（⌘Z で一度に戻る）。当てた後にシートを保存し、ワークスペースが Git リポジトリなら、差分のタブを出す。「適用」を押すまで、ファイルもエディタも変えない。
 
@@ -1995,9 +2020,9 @@ Aleph は、項目の文字を HTML ではなくテキストとして描く。�
 
 下部パネルの項目だけが、プラグインの描く画面を持つ。下部パネルでその項目のタブを開くと、Aleph は、タブの中に `sandbox="allow-scripts"` だけを付けた、その項目専用の iframe を置く。この iframe は、プラグインのフレームと同じ起動コードと CSP で、プラグインの同じモジュールを読み直し、`activate` ではなく、書き出した `panel({ id, root, port })` を呼ぶ。`id` は項目 ID、`root` はこのフレームの `document.body`、`port` は、開いたときにプラグインのフレームの処理に渡した `port` の相手である。プラグインは、この二つの `port` で、フレームとパネルのあいだのやりとりをする。パネルのフレームは、Aleph の画面、プラグインのフレーム、ほかのフレームの DOM を共有せず、Tauri の IPC にも届かない。Aleph は、ほかの拡張点では項目を自分で描き、プラグインに画面を渡さない。ほかのタブに移ったときと、下部パネルを閉じたときは、そのフレームを捨て、処理に `{ type: "close" }` を渡す。プラグインを無効にしたとき、外したとき、読み直したときは、タブとフレームを捨てる。次に開くと、新しいフレームを置く。モジュールが `panel` を書き出していないときなど、パネルのフレームを起動できないときは、通知を出し、設定のそのプラグインの行に理由を出す。
 
-右クリックのメニューの項目が `file.open-external` を宣言しているときは、選んだファイルを、利用者が設定で選んだアプリで開ける。項目を選ぶと、Aleph は、そのファイルが画面から読める範囲にあるときに限り、Rust にそのファイルの参照を出させ、`target.reference` として処理に渡す。プラグインは、その参照を `aleph.openExternal(参照)` に渡して、開くことを頼む。Rust は、参照がそのプラグインの通信路に出したまだ使っていないものであり、ファイルが参照を出したときと同じパスにある同じファイルであることを確かめる。そのうえで、設定にあるそのプラグインと拡張子のアプリと、そのファイルだけを `/usr/bin/open -a` に渡す。参照は一度だけ使える。ファイルが動いたか、名前が変わったか、別のファイルに置き換わったとき、アプリを選んでいないときは、開かずに理由を通知する。プラグインを無効にした後に古い通信路から届いた頼みは、何もしない。プラグインは、パスも、任意のコマンド、引数、URI も Rust に渡せない。別のアプリで変えたファイルは、外部の変更の検知（[ADR 0063](adr/0063-watch-files-changed-outside.md)）で Aleph に反映する。
+右クリックのメニューの項目が `file.open-external` を宣言しているときは、選んだファイルを、利用者が設定で選んだアプリで開ける。項目を選ぶと、Aleph は、そのファイルが画面から読める範囲にあるときに限り、Rust にそのファイルの参照を出させ、`target.reference` として処理に渡す。プラグインは、その参照を `aleph.openExternal(参照)` に渡して、開くことを頼む。Rust は、参照がそのプラグインの通信路に出したまだ使っていないものであり、ファイルが参照を出したときと同じパスにある同じファイルであることを確かめる。そのうえで、設定にあるそのプラグインと拡張子のアプリと、そのファイルだけを `/usr/bin/open -a` に渡す。参照は一度だけ使える。ファイルが動いたか、名前が変わったか、別のファイルに置き換わったとき、アプリを選んでいないときは、開かずに理由を通知する。プラグインを無効にした後に古い通信路から届いた頼みは、何もしない。プラグインは、パスも、任意のコマンド、引数、URI も Rust に渡せない。Windows では、参照を使う前に拒む（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）。別のアプリで変えたファイルは、外部の変更の検知（[ADR 0063](adr/0063-watch-files-changed-outside.md)）で Aleph に反映する。
 
-設定の「Aleph プラグイン」の、読み込んだプラグインの行に、登録した項目の拡張点、見出し、拡張子、権限 ID を出す。`file.open-external` を宣言した右クリックのメニューの項目があるプラグインの行には、その項目の拡張子ごとに、開くアプリと「アプリを選ぶ…」のボタンを出し、アプリを選んであれば「外す」のボタンも出す。「アプリを選ぶ…」を押すと、Rust の側が macOS のネイティブのダイアログで `.app` を一つ選ばせ、プラグインの名前、拡張子、アプリの組を、アプリの設定のディレクトリの `plugin-apps.json` に保存する。この組は、画面からは書けず、Rust の側だけが書く（[ADR 0042](adr/0042-ipc-trust-boundary.md)）。
+設定の「Aleph プラグイン」の、読み込んだプラグインの行に、登録した項目の拡張点、見出し、拡張子、権限 ID を出す。`file.open-external` を宣言した右クリックのメニューの項目があるプラグインの行には、その項目の拡張子ごとに、開くアプリと「アプリを選ぶ…」のボタンを出し、アプリを選んであれば「外す」のボタンも出す。「アプリを選ぶ…」を押すと、Rust の側が macOS のネイティブのダイアログで `.app` を一つ選ばせ、プラグインの名前、拡張子、アプリの組を、アプリの設定のディレクトリの `plugin-apps.json` に保存する。Windows では、ダイアログを出さずに拒む（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）。この組は、画面からは書けず、Rust の側だけが書く（[ADR 0042](adr/0042-ipc-trust-boundary.md)）。
 
 ### 権限の承認
 
@@ -2328,7 +2353,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | `<エラー>\n元に戻せなかった項目:\n<パスの一覧>` | 初期化を戻すときに、戻せない項目があったとき |
 | `パスに NUL があります` | 生成物のパスに NUL の文字があるとき |
 | `リンク先のパスが長すぎます` | 生成物のリンクの先のパスが長すぎるとき |
-| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「アシスタント」「ほかの変更を上書きしない置き換え」のどちらか。「ファイルの変更の見張り」もあるが、画面には出さない |
+| `Windows の Aleph では、まだ<機能>を使えません。macOS の Aleph で行ってください` | Windows の Aleph がまだ持たない機能を使ったとき。`<機能>` は「アシスタント」「ほかの変更を上書きしない置き換え」「プラグインから別のアプリで開く操作」（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）のどれか。「ファイルの変更の見張り」もあるが、画面には出さない |
 | `リンクなどの再解析ポイントは開けません` | Windows で、リンクを辿らずに開くパスか、開いたフォルダの中の名前が再解析ポイントのとき |
 | `<名前> は Windows で使えない名前です` | Windows で、開いたフォルダの中の名前が一つの名前でないか、作る名前と改名の先を Windows が別の名前か装置として読むとき |
 | `リンクではありません` | Windows で、リンクの先を読もうとした項目がリンクでないとき |
@@ -2924,8 +2949,8 @@ PDF の画面で shem が描けなかったときは、エラーの文を出さ�
 | `<パス> が無いか通常のファイルでないため、既定の PDF アプリで開けません。ファイルツリーで PDF を選びなおしてから、もう一度「既定の PDF アプリで開く」を押してください` | 「既定の PDF アプリで開く」を押したときに、PDF が無いか、通常のファイルでないとき |
 | `絶対パスでない PDF を開こうとしました：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 既定の PDF アプリで開く PDF のパスが、絶対パスでないとき |
 | `拡張子が pdf でないファイルを PDF として開こうとしました：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 既定の PDF アプリで開くファイルの拡張子が pdf でないとき |
-| `既定の PDF アプリで <パス> を開けませんでした。Finder でこの PDF を開けるかを確かめてください（<下層の文>）` | `/usr/bin/open` が失敗を返したとき |
-| `PDF を開く /usr/bin/open を起動できませんでした。もう一度「既定の PDF アプリで開く」を押してください（<下層の文>）` | `/usr/bin/open` を起動できないとき |
+| `既定の PDF アプリで <パス> を開けませんでした。Finder でこの PDF を開けるかを確かめてください（<下層の文>）` | macOS で `/usr/bin/open` が失敗を返したときと、Windows のシェルが開けなかったとき |
+| `PDF を開く /usr/bin/open を起動できませんでした。もう一度「既定の PDF アプリで開く」を押してください（<下層の文>）` | macOS で `/usr/bin/open` を起動できないとき |
 | `EPUB を開けませんでした。括弧の中の理由を確かめてから、ファイルツリーでもう一度開いてください（<理由>）` | EPUB のタブで EPUB を開けないとき |
 | `EPUB の表示を変えられませんでした。括弧の中の理由を確かめてから、もう一度操作してください（<理由>）` | EPUB のタブで、リンク、目次、章の移動、表示の設定を変えられないとき |
 | `EPUB の本文を隔離する iframe を作れません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 括弧に入る、本文を表示する iframe が sandbox に対応していないこと |
@@ -3145,10 +3170,10 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 | `ウィンドウの NSWindow を得られませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | ファイルをウィンドウの外へ引き出すときに、ウィンドウを得られないとき |
 | `タブを別ウィンドウで開けませんでした。タブはそのまま残しています。もう一度「別ウィンドウで開く」を選んでください（<下層の文>）` | タブを別のウィンドウに移せないとき |
 | `http と https のほかのリンクはブラウザで開けません：<URL>。リンクの先を http か https で始まる URL にしてください` | プレビューで、http と https のほかのリンクをブラウザで開こうとしたとき |
-| `ブラウザで <URL> を開けませんでした。もう一度リンクを押してください（<下層の文>）` | ブラウザを開く `/usr/bin/open` を起動できないとき |
-| `プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（<下層の文>）` | 設定の「Aleph プラグイン」の「フォルダを開く」で、Finder を開けないとき |
+| `ブラウザで <URL> を開けませんでした。もう一度リンクを押してください（<下層の文>）` | OS がブラウザで開けなかったとき（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
+| `プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（<下層の文>）` | 設定の「Aleph プラグイン」の「フォルダを開く」で、OS がフォルダを開けなかったとき（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
 | `絶対パスでない項目を Finder で表示しようとしました：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 「Finder で表示」に渡したパスが絶対パスでないとき |
-| `<パス> を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（<下層の文>）` | どの画面の「Finder で表示」でも、Finder を開く `/usr/bin/open` を起動できないとき |
+| `<パス> を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（<下層の文>）` | どの画面の「Finder で表示」でも、OS が項目を表示できなかったとき。項目が消えていたときも含む（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
 
 ### 設定
 

@@ -724,6 +724,8 @@ pub async fn plugin_open_external(
     reference: String,
 ) -> R<()> {
     window_guard::host(&webview)?;
+    // before the file is given to anything (docs/adr/0341)
+    platform::open_with_app_supported().map_err(|e| e.to_string())?;
     crate::blocking(move || {
         let (plugin, path) = app.state::<Registry>().lock()?.take(&channel, &reference)?;
         crate::reach(&app)?.check(&path, guard::Access::Read)?;
@@ -773,6 +775,8 @@ pub async fn plugin_open_app_choose(
 ) -> R<Option<OpenApp>> {
     use tauri_plugin_dialog::DialogExt;
     window_guard::host(&webview)?;
+    // before the dialog shows (docs/adr/0341)
+    platform::open_with_app_supported().map_err(|e| e.to_string())?;
     let extension = setting(&app, &plugin, &extension)?;
     let picked = app
         .dialog()

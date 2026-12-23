@@ -78,13 +78,24 @@ pub trait ReplRunner {
 }
 
 pub struct GolemRunner<'a> {
-    pub golem_path: &'a Path,
-    pub cwd: &'a Path,
+    golem_path: &'a Path,
+    cwd: PathBuf,
+}
+
+impl<'a> GolemRunner<'a> {
+    /// Runs golem in the temporary folder of the system: the REPL belongs to no project
+    /// (docs/adr/0341).
+    pub fn new(golem_path: &'a Path) -> Self {
+        Self {
+            golem_path,
+            cwd: std::env::temp_dir(),
+        }
+    }
 }
 
 impl<'a> ReplRunner for GolemRunner<'a> {
     fn check_versions(&self) -> Result<(String, String), String> {
-        let ver_out = process::run(self.golem_path, self.cwd, &["--version".to_string()])?;
+        let ver_out = process::run(self.golem_path, &self.cwd, &["--version".to_string()])?;
         if ver_out.code != 0 {
             let detail = ver_out.stderr.trim();
             return Err(if detail.is_empty() {
@@ -99,7 +110,7 @@ impl<'a> ReplRunner for GolemRunner<'a> {
         let golem_version = ver_out.stdout.trim().to_string();
         let repl_out = process::run_input(
             self.golem_path,
-            self.cwd,
+            &self.cwd,
             &["repl".to_string(), "emet".to_string()],
             "",
         )?;
@@ -125,7 +136,7 @@ impl<'a> ReplRunner for GolemRunner<'a> {
     fn run_repl(&self, stdin_text: &str) -> Result<process::Out, String> {
         process::run_input(
             self.golem_path,
-            self.cwd,
+            &self.cwd,
             &["repl".to_string(), "emet".to_string()],
             stdin_text,
         )
@@ -895,15 +906,18 @@ mod tests {
     }
 
     #[test]
+    fn adr0341_i6_golem_runs_in_the_temporary_folder_of_the_system() {
+        let runner = GolemRunner::new(Path::new("golem"));
+        assert_eq!(runner.cwd, std::env::temp_dir());
+    }
+
+    #[test]
     fn real_golem_repl_emet_integration_when_installed() {
         let golem = Path::new("/Users/tett23/.local/bin/golem");
         if !golem.exists() {
             return;
         }
-        let runner = GolemRunner {
-            golem_path: golem,
-            cwd: Path::new("/tmp"),
-        };
+        let runner = GolemRunner::new(golem);
         let sessions = Sessions::default();
         let started = start_or_reset(&sessions, "main", "default", Ok(&runner), None);
         assert!(started.ok, "start failed: {:?}", started.error);
