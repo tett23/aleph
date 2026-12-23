@@ -1,0 +1,110 @@
+sampletree.py の出力。割合は、待ちを除いた標本数 (busy) に対するもの。
+##### manual 600 dpi スクロール WebContent
+threads (name total busy):
+   Thread_27973644   DispatchQueue_1: com.apple.main-thread  (serial) 651 473
+   Thread_27986960   DispatchQueue_125: org.webkit.ImageDecoder  (serial) 31 29
+   Thread_27986959   DispatchQueue_128: org.webkit.ImageDecoder  (serial) 29 28
+   Thread_27986959   DispatchQueue_127: org.webkit.ImageDecoder  (serial) 27 27
+   Thread_27986959   DispatchQueue_126: org.webkit.ImageDecoder  (serial) 27 27
+   Thread_27986963   DispatchQueue_124: org.webkit.ImageDecoder  (serial) 27 26
+   Thread_27986961   DispatchQueue_132: org.webkit.ImageDecoder  (serial) 26 25
+   Thread_27986958   DispatchQueue_131: org.webkit.ImageDecoder  (serial) 25 25
+== thread Thread_27973644   DispatchQueue_1: com.apple.main-thread  (serial) total 651 busy 473
+  incl setJSElement_scrollTop                              237   50.1% of busy
+  incl updateCompositingLayers                             231   48.8% of busy
+  incl LocalFrameViewLayoutContext::layout                 117   24.7% of busy
+  incl flushCompositingState                                44    9.3% of busy
+  incl IntersectionObserver                                 15    3.2% of busy
+  top self:
+        175 mach_msg2_trap                                                                             libsystem_kernel.dylib
+         23 WebCore::ScrollingStateNode::removeChild(WebCore::ScrollingStateNode&)                     WebCore
+         23 WebCore::RenderLayerCompositor::computeCompositingRequirements(WebCore::RenderLayer*, WebC WebCore
+         22 WebCore::RenderObject::containingBlock() const                                             WebCore
+         13 WebCore::RenderLayer::convertToLayerCoords(WebCore::RenderLayer const*, WebCore::LayoutPoi WebCore
+         11 _platform_memmove                                                                          libsystem_platform.dylib
+         11 WebCore::GraphicsLayerCA::computeVisibleAndCoverageRect(WebCore::TransformState&, bool, un WebCore
+          9 bmalloc::api::tzoneAllocateNonCompact(void*)                                               JavaScriptCore
+          9 WebCore::RenderLayerBacking::updateConfiguration(WebCore::RenderLayer const*)              WebCore
+          8 WebCore::RenderLayerBacking::updateGeometry(WebCore::RenderLayer const*)                   WebCore
+          8 WebCore::RenderBox::computeLogicalWidth(WebCore::RenderBox::LogicalExtentComputedValues&)  WebCore
+          7 WebCore::RenderLayer::calculateClipRects(WebCore::RenderLayer::ClipRectsContext const&, We WebCore
+##### manual 600 dpi スクロール Aleph 本体
+threads (name total busy):
+   Thread_27983733 619 619
+   Thread_27973546   DispatchQueue_1: com.apple.main-thread  (serial) 619 387
+   Thread_27973625: JavaScriptCore libpas scavenger 619 25
+   Thread_27986859: CVDisplayLink 619 3
+   Thread_27973706: Log work queue 619 1
+   Thread_<multiple>   DispatchQueue_350: com.apple.IPC.ReceiveQueue  (se 3 1
+   Thread_27973598: com.apple.NSEventThread 619 0
+   Thread_27973638: WebCore: Scrolling 619 0
+== thread Thread_27973546   DispatchQueue_1: com.apple.main-thread  (serial) total 619 busy 387
+  incl RemoteLayerTree                                     315   81.4% of busy
+  top self:
+        231 mach_msg2_trap                                                                             libsystem_kernel.dylib
+         18 ???                                                                                        <unknown binary>
+         15 <deduplicated_symbol>                                                                      WebKit
+         13 objc_msgSend                                                                               libobjcMsgSend.dylib
+         12 objc_msgSend                                                                               libobjcMsgSend1.dylib
+         10 CFStringFindWithOptionsAndLocale                                                           CoreFoundation
+         10 CA::AttrList::get(unsigned int, _CAValueType, void*) const                                 QuartzCore
+          8 objc_msgSend                                                                               libobjcMsgSend5.dylib
+          7 _xzm_xzone_malloc_tiny                                                                     libsystem_malloc.dylib
+          7 CA::Layer::retain_parent(CA::Transaction*) const                                           QuartzCore
+          7 CA::Layer::commit_if_needed(CA::Transaction*, void (CA::Layer*, unsigned int, unsigned int QuartzCore
+          7 CA::Layer::collect_layers_(CA::Layer::CollectLayersData*)                                  QuartzCore
+##### manual 600 dpi 拡大縮小 WebContent
+threads (name total busy):
+   Thread_27973644   DispatchQueue_1: com.apple.main-thread  (serial) 658 657
+   Thread_27973648: JavaScriptCore libpas scavenger 658 4
+   Thread_27986770: Heap Helper Thread 658 1
+   Thread_27986772: Heap Helper Thread 658 1
+   Thread_27986773: Heap Helper Thread 658 1
+   Thread_27973863: JIT Worklist Helper Thread 658 0
+   Thread_27986771: Heap Helper Thread 658 0
+   Thread_27986774: Heap Helper Thread 658 0
+== thread Thread_27973644   DispatchQueue_1: com.apple.main-thread  (serial) total 658 busy 657
+  incl RemoteLayerBackingStore                             356   54.2% of busy
+  incl PNGReadPlugin                                       334   50.8% of busy
+  incl updateLayout                                        258   39.3% of busy
+  incl resolveStyle                                         42    6.4% of busy
+  incl updateCompositingLayers                              27    4.1% of busy
+  incl JSC::                                                26    4.0% of busy
+  top self:
+        149 png_do_read_transformations                                                                libPng.dylib
+         77 vVertical_Scale_ARGB_8888_Accelerate                                                       vImage
+         34 _platform_memmove                                                                          libsystem_platform.dylib
+         28 ???  (in libz.1.dylib)  load address 0x193ccb000
+         25 vHorizontal_Scale_ARGB_8888_Accelerate                                                     vImage
+         19 WebCore::RenderObject::containingBlock() const                                             WebCore
+         11 WebCore::RenderBlockFlow::layoutBlock(WebCore::RelayoutChildren, WebCore::LayoutUnit)      WebCore
+         11 WebCore::RenderBlock::borderLeft() const                                                   WebCore
+         11 WebCore::RenderBlock::addPercentHeightDescendant(WebCore::RenderBox&)                      WebCore
+          9 WebCore::RenderBox::computeLogicalWidth(WebCore::RenderBox::LogicalExtentComputedValues&)  WebCore
+          7 png_read_filter_row_sub_apple_neon                                                         libPng.dylib
+          7 WTF::WeakListHashSet<WebCore::RenderBox, WTF::SingleThreadWeakPtrImpl>::removeNullReferenc WebCore
+##### slides 600 dpi shem (いちばん忙しいスレッド)
+threads (name total busy):
+   Thread_26365119 5891 5891
+   Thread_26365120 5891 5891
+   Thread_26365121 5891 5891
+   Thread_26365122 5891 5891
+   Thread_26365123 5891 5891
+   Thread_26365124 5891 5891
+   Thread_26365125 5891 5891
+   Thread_26365126 5891 5891
+== thread Thread_26365119 total 5891 busy 5891
+  incl shading                                            5070   86.1% of busy
+  top self:
+       1414 _RNvNtNtCs3AbXnDCRe1o_17compiler_builtins3int19specialized_div_rem12u128_div_rem           shem
+       1149 __divti3                                                                                   shem
+        671 _RNvNtNtCs51tC4BtopU5_4shem5fixed4math9exp_inner                                           shem
+        445 _RNvNtNtCs51tC4BtopU5_4shem5fixed4math8ln_inner                                            shem
+        251 _RNCNvMNtCs51tC4BtopU5_4shem4clipNtB4_4Clip14intersect_intos_0B6_                          shem
+        191 _RINvNtCs51tC4BtopU5_4shem3png9zlib_intoNvB2_12match_lengthEB4_                            shem
+        189 _RNvNtNtCs51tC4BtopU5_4shem5color3cie5apply                                                shem
+        187 _RNvMs1_NtNtCs51tC4BtopU5_4shem6render7shadingNtB5_7Inverse5point                          shem
+        183 _RNvMs_NtNtCs51tC4BtopU5_4shem6render7shadingNtB4_7Shading5color                           shem
+        174 _RNvMs_NtNtCs51tC4BtopU5_4shem5color3iccNtB4_5Shape4eval                                   shem
+        172 _RINvMsm_NtCs3bJEMBXHbwl_4core5arrayANtNtCs51tC4BtopU5_4shem5fixed5Fixedj3_7try_mapINtNtNt shem
+        160 _RNvMNtCs51tC4BtopU5_4shem4clipNtB2_4Clip14intersect_into                                  shem

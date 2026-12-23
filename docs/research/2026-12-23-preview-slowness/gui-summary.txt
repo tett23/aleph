@@ -1,0 +1,851 @@
+== logic-600-1
+-- open 17.5s cpu(s) {'aleph': 0.7, 'GPU': 0.4, 'WebContent': 2.4, 'Networking': 0.0, 'golem': 19.7, 'golem lsp': 1.3, 'shem': 4.9} rssMB {'aleph': 139, 'GPU': 82, 'WebContent': 429, 'Networking': 26, 'golem': 1422, 'golem lsp': 229, 'shem': 1342}
+   +14.47 {'kind': 'until', 'what': 'open', 'ms': 14464}
+   +14.47 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3602}
+     ipc tool golem build n 1 sum 12062 max 12062 MB 0.0
+     ipc tool golem preflight n 1 sum 10487 max 10487 MB 0.0
+     ipc tool uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-600-1/Library/Caches/dev.tett23.aleph.perf/pages-983985631-0"] , n 1 sum 1633 max 1633 MB 0.0
+     ipc treeTitle n 28 sum 906 max 184 MB 0.0
+     ipc tool golem lint n 1 sum 596 max 596 MB 0.0
+     ipc readText n 20 sum 509 max 168 MB 9.3
+     ipc exists n 4 sum 344 max 168 MB 0.0
+     ipc pluginApprovalPrompt n 1 sum 180 max 180 MB 0.0
+     ipc tool golem kinsoku n 1 sum 178 max 178 MB 0.0
+     ipc listTree n 5 sum 155 max 143 MB 0.0
+     stalls n 11 sum 1155 max 151
+-- idle 15.5s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.3, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 139, 'GPU': 82, 'WebContent': 429, 'Networking': 25, 'golem lsp': 228}
+     ipc readBytes n 3 sum 12 max 5 MB 4.0
+     ipc tempDir n 1 sum 2 max 2 MB 0.0
+     stalls n 1 sum 125 max 125
+-- scroll 8.8s cpu(s) {'aleph': 1.2, 'GPU': 0.3, 'WebContent': 14.4, 'Networking': 0.2, 'golem lsp': 0.0} rssMB {'aleph': 141, 'GPU': 83, 'WebContent': 815, 'Networking': 51, 'golem lsp': 228}
+   +5.03 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5022, 'p50': 17, 'p95': 19, 'max': 38, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+   +7.28 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2237, 'p50': 18, 'p95': 33, 'max': 136, 'over50': 1, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+     ipc readBytes n 70 sum 493 max 124 MB 103.2
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 1 sum 137 max 137
+-- jump 4.0s cpu(s) {'aleph': 0.1, 'GPU': 0.1, 'WebContent': 1.4, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 141, 'GPU': 118, 'WebContent': 600, 'Networking': 52, 'golem lsp': 228}
+   +0.36 {'kind': 'until', 'what': 'jump', 'ms': 331}
+   +1.09 {'kind': 'until', 'what': 'jump', 'ms': 171}
+   +1.80 {'kind': 'until', 'what': 'jump', 'ms': 167}
+   +2.65 {'kind': 'until', 'what': 'jump', 'ms': 291}
+   +3.46 {'kind': 'until', 'what': 'jump', 'ms': 283}
+     ipc readBytes n 27 sum 241 max 24 MB 39.1
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 5 sum 1204 max 313
+-- zoom 4.4s cpu(s) {'aleph': 0.4, 'GPU': 0.5, 'WebContent': 3.0, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 133, 'GPU': 121, 'WebContent': 696, 'Networking': 45, 'golem lsp': 228}
+   +1.41 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1407, 'p50': 24, 'p95': 153, 'max': 163, 'over50': 3, 'blank': 0, 'scriptP50': 19, 'scriptMax': 23}
+   +2.86 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 1444, 'p50': 28, 'p95': 162, 'max': 168, 'over50': 2, 'blank': 0, 'scriptP50': 21, 'scriptMax': 23}
+     ipc readBytes n 3 sum 401 max 140 MB 4.0
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 9 sum 2053 max 1000
+-- edit0 22.2s cpu(s) {'aleph': 0.6, 'GPU': 0.2, 'WebContent': 2.3, 'Networking': 0.0, 'golem lsp': 0.4, 'golem': 17.1, 'shem': 6.4} rssMB {'aleph': 142, 'GPU': 124, 'WebContent': 1005, 'Networking': 46, 'golem lsp': 230, 'golem': 1425, 'shem': 1285}
+   +0.09 {'kind': 'edited'}
+   +0.20 {'kind': 'saved'}
+   +19.01 {'kind': 'until', 'what': 'rebuild', 'ms': 18814}
+     ipc treeTitle n 36 sum 15190 max 1361 MB 0.0
+     decode  n 2 sum 13293 max 6647 MB 0.0
+     ipc tool golem build n 2 sum 8755 max 7857 MB 0.0
+     ipc tool golem preflight n 1 sum 6017 max 6017 MB 0.0
+     ipc tool uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-600-1/Library/Caches/dev.tett23.aleph.perf/pages-983985631-1"] , n 1 sum 1996 max 1996 MB 0.0
+     ipc readBytes n 7 sum 1553 max 351 MB 10.9
+     ipc readText n 20 sum 1342 max 339 MB 9.4
+     ipc listTree n 6 sum 1137 max 414 MB 0.0
+     ipc lspStop n 1 sum 1041 max 1041 MB 0.0
+     ipc listDir n 2 sum 504 max 441 MB 0.0
+     stalls n 19 sum 29721 max 8581
+-- edit1 42.0s cpu(s) {'aleph': 0.6, 'GPU': 0.2, 'WebContent': 2.4, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 15.7, 'shem': 5.3} rssMB {'aleph': 143, 'GPU': 125, 'WebContent': 1183, 'Networking': 49, 'golem lsp': 230, 'golem': 1429, 'shem': 1284}
+   +7.68 {'kind': 'edited'}
+   +12.57 {'kind': 'saved'}
+   +38.74 {'kind': 'until', 'what': 'rebuild', 'ms': 26170}
+     ipc readText n 22 sum 9989 max 4555 MB 9.5
+     ipc tool golem build n 2 sum 7387 max 6654 MB 0.0
+     ipc tool golem preflight n 1 sum 6117 max 6117 MB 0.0
+     decode  n 2 sum 6097 max 3095 MB 0.0
+     ipc treeTitle n 36 sum 4529 max 346 MB 0.0
+     json  n 4 sum 2891 max 2850 MB 9.6
+     ipc exists n 8 sum 2172 max 903 MB 0.0
+     ipc tool uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-600-1/Library/Caches/dev.tett23.aleph.perf/pages-983985631-0"] , n 1 sum 1954 max 1954 MB 0.0
+     ipc manifestSettings n 6 sum 1380 max 869 MB 0.0
+     ipc readBytes n 7 sum 1189 max 265 MB 10.9
+     stalls n 14 sum 33497 max 8568
+== logic-0-1
+-- open 11.1s cpu(s) {'aleph': 0.6, 'GPU': 0.4, 'WebContent': 2.1, 'Networking': 0.0, 'golem': 15.3, 'golem lsp': 1.1, 'shem': 0.7} rssMB {'aleph': 140, 'GPU': 62, 'WebContent': 327, 'Networking': 17, 'golem': 1421, 'golem lsp': 229, 'shem': 139}
+   +8.15 {'kind': 'until', 'what': 'open', 'ms': 8142}
+   +8.15 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [909, 1290], 'nodes': 3602}
+     ipc tool golem build n 1 sum 7414 max 7414 MB 0.0
+     ipc tool golem preflight n 1 sum 5728 max 5728 MB 0.0
+     ipc treeTitle n 28 sum 925 max 147 MB 0.0
+     ipc tool golem lint n 1 sum 465 max 465 MB 0.0
+     ipc readText n 20 sum 406 max 131 MB 9.3
+     ipc exists n 4 sum 286 max 132 MB 0.0
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-1/Library/Caches/dev.tett23.aleph.perf/pages-713844251-0"] , n 1 sum 251 max 251 MB 0.0
+     ipc tool golem kinsoku n 1 sum 194 max 194 MB 0.0
+     ipc listTree n 5 sum 185 max 148 MB 0.0
+     ipc pluginApprovalPrompt n 1 sum 136 max 136 MB 0.0
+     stalls n 11 sum 979 max 142
+-- idle 15.5s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.1, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 67, 'WebContent': 335, 'Networking': 16, 'golem lsp': 228}
+     ipc readBytes n 3 sum 7 max 3 MB 0.6
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 0 sum 0 max 0
+-- scroll 8.5s cpu(s) {'aleph': 1.0, 'GPU': 0.3, 'WebContent': 3.4, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 67, 'WebContent': 592, 'Networking': 24, 'golem lsp': 228}
+   +5.01 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5006, 'p50': 17, 'p95': 19, 'max': 24, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+   +7.03 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2000, 'p50': 17, 'p95': 22, 'max': 37, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+     ipc readBytes n 70 sum 182 max 17 MB 16.6
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 0 sum 0 max 0
+-- jump 2.8s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.2, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 73, 'WebContent': 501, 'Networking': 23, 'golem lsp': 228}
+   +0.07 {'kind': 'until', 'what': 'jump', 'ms': 34}
+   +0.63 {'kind': 'until', 'what': 'jump', 'ms': 33}
+   +1.20 {'kind': 'until', 'what': 'jump', 'ms': 35}
+   +1.77 {'kind': 'until', 'what': 'jump', 'ms': 28}
+   +2.33 {'kind': 'until', 'what': 'jump', 'ms': 33}
+     ipc readBytes n 27 sum 96 max 15 MB 6.3
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 0 sum 0 max 0
+-- zoom 3.8s cpu(s) {'aleph': 0.4, 'GPU': 0.4, 'WebContent': 2.5, 'Networking': 0.0, 'golem lsp': 0.0, 'shem': 1.9} rssMB {'aleph': 133, 'GPU': 94, 'WebContent': 612, 'Networking': 25, 'golem lsp': 228, 'shem': 310}
+   +1.22 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1214, 'p50': 22, 'p95': 62, 'max': 64, 'over50': 3, 'blank': 0, 'scriptP50': 17, 'scriptMax': 35}
+   +2.33 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 1108, 'p50': 25, 'p95': 48, 'max': 49, 'over50': 0, 'blank': 2, 'scriptP50': 19, 'scriptMax': 21}
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-1/Library/Caches/dev.tett23.aleph.perf/pages-713844251-1"] , n 2 sum 910 max 656 MB 0.0
+     decode  n 4 sum 386 max 99 MB 0.0
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-1/Library/Caches/dev.tett23.aleph.perf/pages-713844251-0"] , n 1 sum 356 max 356 MB 0.0
+     ipc readBytes n 14 sum 288 max 48 MB 5.3
+     ipc listDir n 3 sum 70 max 25 MB 0.0
+     ipc tempDir n 4 sum 29 max 12 MB 0.0
+     stalls n 10 sum 618 max 84
+-- edit0 9.8s cpu(s) {'aleph': 0.5, 'GPU': 0.2, 'WebContent': 1.4, 'Networking': 0.0, 'golem lsp': 0.4, 'golem': 13.3, 'shem': 0.8} rssMB {'aleph': 141, 'GPU': 73, 'WebContent': 629, 'Networking': 26, 'golem lsp': 228, 'golem': 1266, 'shem': 137}
+   +0.07 {'kind': 'edited'}
+   +0.15 {'kind': 'saved'}
+   +6.51 {'kind': 'until', 'what': 'rebuild', 'ms': 6360}
+     ipc tool golem build n 2 sum 6101 max 5532 MB 0.0
+     ipc tool golem preflight n 1 sum 5078 max 5078 MB 0.0
+     ipc treeTitle n 36 sum 729 max 34 MB 0.0
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-1/Library/Caches/dev.tett23.aleph.perf/pages-713844251-0"] , n 1 sum 344 max 344 MB 0.0
+     ipc readText n 20 sum 286 max 44 MB 9.4
+     ipc tool golem lint n 1 sum 279 max 279 MB 0.0
+     ipc readBytes n 7 sum 87 max 17 MB 3.6
+     ipc lspStop n 1 sum 73 max 73 MB 0.0
+     decode  n 2 sum 56 max 28 MB 0.0
+     ipc exists n 6 sum 52 max 14 MB 0.0
+     stalls n 11 sum 11051 max 4815
+-- edit1 26.4s cpu(s) {'aleph': 0.5, 'GPU': 0.2, 'WebContent': 1.9, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 14.5, 'shem': 0.3} rssMB {'aleph': 151, 'GPU': 60, 'WebContent': 648, 'Networking': 26, 'golem lsp': 228, 'golem': 1350, 'shem': 122}
+   +4.77 {'kind': 'edited'}
+   +7.70 {'kind': 'saved'}
+   +23.18 {'kind': 'until', 'what': 'rebuild', 'ms': 15480}
+     ipc treeTitle n 36 sum 10867 max 1123 MB 0.0
+     ipc readText n 20 sum 9688 max 2762 MB 9.4
+     ipc tool golem preflight n 1 sum 7725 max 7725 MB 0.0
+     ipc tool golem build n 2 sum 6710 max 6026 MB 0.0
+     ipc readBytes n 7 sum 5612 max 2749 MB 3.6
+     decode  n 2 sum 1395 max 703 MB 0.0
+     ipc listTree n 6 sum 940 max 220 MB 0.0
+     ipc tool golem lint n 1 sum 345 max 345 MB 0.0
+     ipc exists n 6 sum 277 max 66 MB 0.0
+     ipc manifestSettings n 6 sum 255 max 84 MB 0.0
+     stalls n 13 sum 21089 max 3963
+== logic-600-2
+-- open 11.6s cpu(s) {'aleph': 0.5, 'GPU': 0.4, 'WebContent': 2.1, 'Networking': 0.0, 'golem': 14.5, 'golem lsp': 1.2, 'shem': 5.1} rssMB {'aleph': 140, 'GPU': 82, 'WebContent': 431, 'Networking': 23, 'golem': 1416, 'golem lsp': 229, 'shem': 1343}
+   +8.61 {'kind': 'until', 'what': 'open', 'ms': 8606}
+   +8.61 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3602}
+     ipc tool golem build n 1 sum 6360 max 6360 MB 0.0
+     ipc tool golem preflight n 1 sum 5167 max 5167 MB 0.0
+     ipc tool uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-600-2/Library/Caches/dev.tett23.aleph.perf/pages-787472126-0"] , n 1 sum 1556 max 1556 MB 0.0
+     ipc treeTitle n 28 sum 861 max 175 MB 0.0
+     ipc readText n 20 sum 430 max 156 MB 9.3
+     ipc tool golem lint n 1 sum 397 max 397 MB 0.0
+     ipc exists n 4 sum 323 max 157 MB 0.0
+     ipc listTree n 5 sum 243 max 131 MB 0.0
+     ipc pluginsDir n 1 sum 171 max 171 MB 0.0
+     ipc tool golem kinsoku n 1 sum 165 max 165 MB 0.0
+     stalls n 10 sum 1001 max 170
+-- idle 15.5s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.2, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 82, 'WebContent': 420, 'Networking': 25, 'golem lsp': 229}
+     ipc readBytes n 3 sum 13 max 6 MB 4.0
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 1 sum 112 max 112
+-- scroll 8.7s cpu(s) {'aleph': 1.1, 'GPU': 0.3, 'WebContent': 11.4, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 142, 'GPU': 83, 'WebContent': 765, 'Networking': 56, 'golem lsp': 229}
+   +5.08 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5073, 'p50': 17, 'p95': 20, 'max': 56, 'over50': 1, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+   +7.20 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2105, 'p50': 17, 'p95': 28, 'max': 115, 'over50': 1, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+     ipc readBytes n 70 sum 477 max 106 MB 103.2
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 1 sum 113 max 113
+-- jump 3.5s cpu(s) {'aleph': 0.1, 'GPU': 0.1, 'WebContent': 0.9, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 142, 'GPU': 118, 'WebContent': 574, 'Networking': 52, 'golem lsp': 229}
+   +0.24 {'kind': 'until', 'what': 'jump', 'ms': 216}
+   +0.89 {'kind': 'until', 'what': 'jump', 'ms': 113}
+   +1.53 {'kind': 'until', 'what': 'jump', 'ms': 100}
+   +2.26 {'kind': 'until', 'what': 'jump', 'ms': 200}
+   +3.00 {'kind': 'until', 'what': 'jump', 'ms': 202}
+     ipc readBytes n 27 sum 152 max 16 MB 39.1
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 5 sum 766 max 203
+-- zoom 3.5s cpu(s) {'aleph': 0.2, 'GPU': 0.4, 'WebContent': 2.2, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 133, 'GPU': 121, 'WebContent': 716, 'Networking': 45, 'golem lsp': 229}
+   +1.03 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1025, 'p50': 18, 'p95': 111, 'max': 112, 'over50': 3, 'blank': 0, 'scriptP50': 14, 'scriptMax': 15}
+   +1.96 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 931, 'p50': 18, 'p95': 114, 'max': 116, 'over50': 2, 'blank': 0, 'scriptP50': 14, 'scriptMax': 16}
+     ipc readBytes n 3 sum 288 max 97 MB 4.0
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 5 sum 563 max 115
+-- edit0 9.3s cpu(s) {'aleph': 0.4, 'GPU': 0.2, 'WebContent': 1.6, 'Networking': 0.0, 'golem lsp': 0.4, 'golem': 12.1, 'shem': 3.8} rssMB {'aleph': 142, 'GPU': 124, 'WebContent': 915, 'Networking': 47, 'golem lsp': 229, 'golem': 1431, 'shem': 1276}
+   +0.06 {'kind': 'edited'}
+   +0.12 {'kind': 'saved'}
+   +6.27 {'kind': 'until', 'what': 'rebuild', 'ms': 6150}
+     ipc tool golem build n 2 sum 5085 max 4619 MB 0.0
+     ipc tool golem preflight n 1 sum 4380 max 4380 MB 0.0
+     ipc tool uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-600-2/Library/Caches/dev.tett23.aleph.perf/pages-787472126-1"] , n 1 sum 1008 max 1008 MB 0.0
+     ipc treeTitle n 36 sum 615 max 27 MB 0.0
+     decode  n 2 sum 257 max 129 MB 0.0
+     ipc tool golem lint n 1 sum 229 max 229 MB 0.0
+     ipc readText n 20 sum 206 max 35 MB 9.4
+     ipc readBytes n 7 sum 87 max 18 MB 10.9
+     ipc lspStop n 1 sum 59 max 59 MB 0.0
+     ipc exists n 6 sum 42 max 11 MB 0.0
+     stalls n 11 sum 911 max 260
+-- edit1 9.4s cpu(s) {'aleph': 0.4, 'GPU': 0.1, 'WebContent': 1.6, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 12.3, 'shem': 3.5} rssMB {'aleph': 152, 'GPU': 141, 'WebContent': 1132, 'Networking': 44, 'golem lsp': 227, 'golem': 1422, 'shem': 1279}
+   +0.06 {'kind': 'edited'}
+   +0.11 {'kind': 'saved'}
+   +6.40 {'kind': 'until', 'what': 'rebuild', 'ms': 6286}
+     ipc tool golem build n 2 sum 5067 max 4495 MB 0.0
+     ipc tool golem preflight n 1 sum 4826 max 4826 MB 0.0
+     ipc tool uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-600-2/Library/Caches/dev.tett23.aleph.perf/pages-787472126-0"] , n 1 sum 1187 max 1187 MB 0.0
+     ipc treeTitle n 36 sum 663 max 31 MB 0.0
+     decode  n 2 sum 283 max 142 MB 0.0
+     ipc tool golem lint n 1 sum 235 max 235 MB 0.0
+     ipc readText n 20 sum 219 max 37 MB 9.4
+     ipc readBytes n 7 sum 99 max 19 MB 10.9
+     ipc exists n 6 sum 42 max 12 MB 0.0
+     ipc listTree n 6 sum 19 max 6 MB 0.0
+     stalls n 7 sum 701 max 291
+== logic-0-2
+-- open 9.0s cpu(s) {'aleph': 0.4, 'GPU': 0.3, 'WebContent': 1.6, 'Networking': 0.0, 'golem lsp': 0.9, 'golem': 12.1} rssMB {'aleph': 140, 'GPU': 59, 'WebContent': 321, 'Networking': 17, 'golem lsp': 229, 'golem': 1346}
+   +6.02 {'kind': 'until', 'what': 'open', 'ms': 6013}
+   +6.02 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [909, 1290], 'nodes': 3602}
+     ipc tool golem build n 1 sum 5448 max 5448 MB 0.0
+     ipc tool golem preflight n 1 sum 4333 max 4333 MB 0.0
+     ipc treeTitle n 28 sum 763 max 131 MB 0.0
+     ipc readText n 20 sum 326 max 113 MB 9.3
+     ipc tool golem lint n 1 sum 281 max 281 MB 0.0
+     ipc exists n 4 sum 236 max 114 MB 0.0
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-2/Library/Caches/dev.tett23.aleph.perf/pages-910357756-0"] , n 1 sum 183 max 183 MB 0.0
+     ipc tool golem kinsoku n 1 sum 147 max 147 MB 0.0
+     ipc pluginApprovalPrompt n 1 sum 130 max 130 MB 0.0
+     ipc listTree n 5 sum 126 max 113 MB 0.0
+     stalls n 10 sum 801 max 127
+-- idle 15.5s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.1, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 63, 'WebContent': 330, 'Networking': 16, 'golem lsp': 229}
+     ipc readBytes n 3 sum 53 max 18 MB 0.6
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 0 sum 0 max 0
+-- scroll 8.6s cpu(s) {'aleph': 0.9, 'GPU': 0.3, 'WebContent': 3.1, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 63, 'WebContent': 592, 'Networking': 27, 'golem lsp': 229}
+   +5.04 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5032, 'p50': 17, 'p95': 19, 'max': 38, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+   +7.10 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2048, 'p50': 17, 'p95': 24, 'max': 42, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+     ipc readBytes n 70 sum 234 max 22 MB 16.6
+     ipc tempDir n 1 sum 3 max 3 MB 0.0
+     stalls n 0 sum 0 max 0
+-- jump 2.8s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.2, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 69, 'WebContent': 498, 'Networking': 24, 'golem lsp': 229}
+   +0.07 {'kind': 'until', 'what': 'jump', 'ms': 35}
+   +0.63 {'kind': 'until', 'what': 'jump', 'ms': 33}
+   +1.18 {'kind': 'until', 'what': 'jump', 'ms': 32}
+   +1.73 {'kind': 'until', 'what': 'jump', 'ms': 26}
+   +2.30 {'kind': 'until', 'what': 'jump', 'ms': 34}
+     ipc readBytes n 27 sum 70 max 5 MB 6.3
+     ipc tempDir n 1 sum 1 max 1 MB 0.0
+     stalls n 0 sum 0 max 0
+-- zoom 3.4s cpu(s) {'aleph': 0.3, 'GPU': 0.4, 'WebContent': 2.0, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 141, 'GPU': 95, 'WebContent': 653, 'Networking': 28, 'golem lsp': 229}
+   +1.04 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1035, 'p50': 23, 'p95': 49, 'max': 50, 'over50': 0, 'blank': 0, 'scriptP50': 14, 'scriptMax': 29}
+   +1.92 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 865, 'p50': 18, 'p95': 37, 'max': 47, 'over50': 0, 'blank': 0, 'scriptP50': 14, 'scriptMax': 27}
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-2/Library/Caches/dev.tett23.aleph.perf/pages-910357756-0"] , n 2 sum 678 max 414 MB 0.0
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-2/Library/Caches/dev.tett23.aleph.perf/pages-910357756-1"] , n 2 sum 513 max 310 MB 0.0
+     decode  n 6 sum 410 max 77 MB 0.0
+     ipc readBytes n 15 sum 206 max 35 MB 6.9
+     ipc listDir n 4 sum 55 max 19 MB 0.0
+     ipc tempDir n 5 sum 26 max 8 MB 0.0
+     stalls n 7 sum 375 max 61
+-- edit0 7.8s cpu(s) {'golem': 11.7, 'aleph': 0.3, 'GPU': 0.1, 'WebContent': 1.1, 'Networking': 0.0, 'golem lsp': 0.3} rssMB {'golem': 1422, 'aleph': 141, 'GPU': 75, 'WebContent': 657, 'Networking': 28, 'golem lsp': 230}
+   +0.06 {'kind': 'edited'}
+   +0.16 {'kind': 'saved'}
+   +4.78 {'kind': 'until', 'what': 'rebuild', 'ms': 4624}
+     ipc tool golem build n 2 sum 4654 max 4293 MB 0.0
+     ipc tool golem preflight n 1 sum 3533 max 3533 MB 0.0
+     ipc treeTitle n 36 sum 575 max 27 MB 0.0
+     ipc readText n 20 sum 226 max 35 MB 9.4
+     ipc tool golem lint n 1 sum 217 max 217 MB 0.0
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-2/Library/Caches/dev.tett23.aleph.perf/pages-910357756-1"] , n 1 sum 168 max 168 MB 0.0
+     ipc readBytes n 7 sum 70 max 14 MB 3.6
+     ipc exists n 6 sum 65 max 35 MB 0.0
+     ipc lspStop n 1 sum 55 max 55 MB 0.0
+     decode  n 2 sum 41 max 21 MB 0.0
+     stalls n 8 sum 523 max 98
+-- edit1 7.8s cpu(s) {'golem lsp': 0.0, 'golem': 11.3, 'aleph': 0.3, 'GPU': 0.1, 'WebContent': 1.0, 'Networking': 0.0} rssMB {'golem lsp': 230, 'golem': 1342, 'aleph': 153, 'GPU': 55, 'WebContent': 637, 'Networking': 28}
+   +0.06 {'kind': 'edited'}
+   +0.10 {'kind': 'saved'}
+   +4.81 {'kind': 'until', 'what': 'rebuild', 'ms': 4709}
+     ipc tool golem build n 2 sum 4737 max 4380 MB 0.0
+     ipc tool golem preflight n 1 sum 3535 max 3535 MB 0.0
+     ipc treeTitle n 36 sum 486 max 18 MB 0.0
+     ipc tool golem lint n 1 sum 230 max 230 MB 0.0
+     ipc readText n 20 sum 194 max 34 MB 9.4
+     ipc tool n-uuid-04700000-0000-4000-8000-0000000000b1.pdf","/private/tmp/claude-clones/aleph-perf/homes/logic-0-2/Library/Caches/dev.tett23.aleph.perf/pages-910357756-0"] , n 1 sum 163 max 163 MB 0.0
+     ipc readBytes n 7 sum 67 max 13 MB 3.6
+     decode  n 2 sum 44 max 23 MB 0.0
+     ipc listTree n 6 sum 40 max 17 MB 0.0
+     ipc exists n 6 sum 35 max 10 MB 0.0
+     stalls n 7 sum 434 max 118
+== old-logic-600-1
+-- open 10.7s cpu(s) {'aleph': 0.5, 'GPU': 0.3, 'WebContent': 2.0, 'Networking': 0.0, 'golem lsp': 0.8, 'golem': 12.6, 'ktav': 0.0, 'shem': 5.4} rssMB {'aleph': 118, 'GPU': 83, 'WebContent': 454, 'Networking': 23, 'golem lsp': 229, 'golem': 1216, 'ktav': 0, 'shem': 1348}
+   +7.73 {'kind': 'until', 'what': 'open', 'ms': 7721}
+   +7.73 {'kind': 'info', 'pages': 108, 'pane': [927, 1047], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 7865}
+     ipc tool golem preflight n 1 sum 5713 max 5713 MB 0.0
+     ipc tool golem build n 1 sum 5527 max 5527 MB 0.0
+     ipc shem pages-758894021-0"] , n 1 sum 1581 max 1581 MB 0.0
+     ipc readText n 17 sum 340 max 148 MB 0.0
+     stalls n 8 sum 1048 max 412
+-- idle 15.5s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.1, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 112, 'GPU': 83, 'WebContent': 454, 'Networking': 21, 'golem lsp': 229}
+     stalls n 0 sum 0 max 0
+-- scroll 8.9s cpu(s) {'aleph': 1.2, 'GPU': 0.3, 'WebContent': 13.9, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 114, 'GPU': 82, 'WebContent': 807, 'Networking': 59, 'golem lsp': 229}
+   +5.05 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5046, 'p50': 17, 'p95': 21, 'max': 39, 'over50': 0, 'blank': 0, 'scriptP50': 2, 'scriptMax': 2}
+   +7.36 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2298, 'p50': 18, 'p95': 44, 'max': 50, 'over50': 0, 'blank': 0, 'scriptP50': 2, 'scriptMax': 2}
+     ipc readBytes n 70 sum 569 max 33 MB 103.2
+     stalls n 0 sum 0 max 0
+-- jump 4.0s cpu(s) {'aleph': 0.1, 'GPU': 0.1, 'WebContent': 1.3, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 114, 'GPU': 119, 'WebContent': 565, 'Networking': 50, 'golem lsp': 229}
+   +0.33 {'kind': 'until', 'what': 'jump', 'ms': 302}
+   +1.03 {'kind': 'until', 'what': 'jump', 'ms': 156}
+   +1.72 {'kind': 'until', 'what': 'jump', 'ms': 153}
+   +2.58 {'kind': 'until', 'what': 'jump', 'ms': 309}
+   +3.49 {'kind': 'until', 'what': 'jump', 'ms': 358}
+     ipc readBytes n 27 sum 302 max 20 MB 39.1
+     stalls n 5 sum 1139 max 286
+-- zoom 4.5s cpu(s) {'aleph': 0.4, 'GPU': 0.5, 'WebContent': 3.2, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 114, 'GPU': 122, 'WebContent': 661, 'Networking': 45, 'golem lsp': 229}
+   +1.64 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1639, 'p50': 29, 'p95': 168, 'max': 169, 'over50': 4, 'blank': 0, 'scriptP50': 22, 'scriptMax': 23}
+   +3.00 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 1356, 'p50': 27, 'p95': 155, 'max': 158, 'over50': 2, 'blank': 0, 'scriptP50': 20, 'scriptMax': 24}
+     ipc readBytes n 3 sum 433 max 146 MB 4.0
+     stalls n 8 sum 1079 max 169
+-- edit0 12.3s cpu(s) {'aleph': 0.5, 'GPU': 0.2, 'WebContent': 2.6, 'Networking': 0.0, 'golem lsp': 0.4, 'golem': 14.1, 'shem': 5.2} rssMB {'aleph': 115, 'GPU': 123, 'WebContent': 841, 'Networking': 45, 'golem lsp': 229, 'golem': 1217, 'shem': 1281}
+   +0.28 {'kind': 'saved'}
+   +9.34 {'kind': 'until', 'what': 'rebuild', 'ms': 9061}
+     ipc tool golem preflight n 1 sum 7346 max 7346 MB 0.0
+     ipc tool golem build n 2 sum 7296 max 6696 MB 0.0
+     ipc shem pages-758894021-1"] , n 1 sum 1768 max 1768 MB 0.0
+     decode  n 2 sum 310 max 172 MB 0.0
+     ipc readText n 20 sum 281 max 72 MB 0.1
+     ipc readBytes n 6 sum 118 max 28 MB 8.7
+     stalls n 13 sum 2975 max 1000
+-- edit1 36.9s cpu(s) {'aleph': 0.7, 'GPU': 0.2, 'WebContent': 2.7, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 13.3, 'shem': 6.6} rssMB {'aleph': 115, 'GPU': 123, 'WebContent': 1166, 'Networking': 50, 'golem lsp': 227, 'golem': 1212, 'shem': 1314}
+   +0.25 {'kind': 'saved'}
+   +33.66 {'kind': 'until', 'what': 'rebuild', 'ms': 33405}
+     ipc readBytes n 6 sum 79664 max 19353 MB 8.7
+     ipc readText n 20 sum 40966 max 18348 MB 0.1
+     ipc tool golem preflight n 1 sum 7398 max 7398 MB 0.0
+     decode  n 2 sum 7329 max 3678 MB 0.0
+     ipc tool golem build n 2 sum 6399 max 5616 MB 0.0
+     ipc shem pages-758894021-0"] , n 1 sum 2007 max 2007 MB 0.0
+     stalls n 15 sum 36248 max 19480
+== old-logic-600-2
+-- open 11.9s cpu(s) {'aleph': 0.6, 'GPU': 0.5, 'WebContent': 2.3, 'Networking': 0.1, 'golem': 15.2, 'golem lsp': 1.2, 'shem': 7.0} rssMB {'aleph': 118, 'GPU': 82, 'WebContent': 398, 'Networking': 23, 'golem': 1215, 'golem lsp': 229, 'shem': 1360}
+   +8.93 {'kind': 'until', 'what': 'open', 'ms': 8923}
+   +8.93 {'kind': 'info', 'pages': 108, 'pane': [927, 1047], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 7865}
+     ipc tool golem preflight n 1 sum 7825 max 7825 MB 0.0
+     ipc tool golem build n 1 sum 6248 max 6248 MB 0.0
+     ipc shem pages-562380516-0"] , n 1 sum 1797 max 1797 MB 0.0
+     ipc readText n 20 sum 481 max 180 MB 0.1
+     ipc readBytes n 3 sum 410 max 199 MB 4.0
+     stalls n 8 sum 1022 max 301
+-- idle 15.5s cpu(s) {'aleph': 0.0, 'GPU': 0.0, 'WebContent': 0.1, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 118, 'GPU': 82, 'WebContent': 398, 'Networking': 20, 'golem lsp': 229}
+     stalls n 0 sum 0 max 0
+-- scroll 8.8s cpu(s) {'aleph': 1.3, 'GPU': 0.3, 'WebContent': 16.1, 'Networking': 0.2, 'golem lsp': 0.0} rssMB {'aleph': 119, 'GPU': 65, 'WebContent': 738, 'Networking': 55, 'golem lsp': 229}
+   +5.01 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5011, 'p50': 17, 'p95': 23, 'max': 30, 'over50': 0, 'blank': 0, 'scriptP50': 2, 'scriptMax': 3}
+   +7.26 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2226, 'p50': 19, 'p95': 42, 'max': 51, 'over50': 2, 'blank': 0, 'scriptP50': 2, 'scriptMax': 3}
+     ipc readBytes n 70 sum 487 max 48 MB 103.2
+     stalls n 0 sum 0 max 0
+-- jump 3.9s cpu(s) {'aleph': 0.1, 'GPU': 0.1, 'WebContent': 1.3, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 119, 'GPU': 117, 'WebContent': 507, 'Networking': 49, 'golem lsp': 229}
+   +0.36 {'kind': 'until', 'what': 'jump', 'ms': 334}
+   +1.07 {'kind': 'until', 'what': 'jump', 'ms': 168}
+   +1.76 {'kind': 'until', 'what': 'jump', 'ms': 150}
+   +2.61 {'kind': 'until', 'what': 'jump', 'ms': 305}
+   +3.44 {'kind': 'until', 'what': 'jump', 'ms': 299}
+     ipc readBytes n 27 sum 222 max 13 MB 39.1
+     stalls n 5 sum 1165 max 311
+-- zoom 4.4s cpu(s) {'aleph': 0.4, 'GPU': 0.5, 'WebContent': 3.2, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 120, 'GPU': 121, 'WebContent': 613, 'Networking': 42, 'golem lsp': 229}
+   +1.55 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1547, 'p50': 27, 'p95': 166, 'max': 168, 'over50': 3, 'blank': 0, 'scriptP50': 22, 'scriptMax': 24}
+   +2.93 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 1382, 'p50': 27, 'p95': 164, 'max': 170, 'over50': 2, 'blank': 0, 'scriptP50': 22, 'scriptMax': 23}
+     ipc readBytes n 3 sum 430 max 146 MB 4.0
+     stalls n 8 sum 1105 max 172
+-- edit0 10.8s cpu(s) {'aleph': 0.5, 'GPU': 0.2, 'WebContent': 2.6, 'Networking': 0.0, 'golem lsp': 0.5, 'golem': 14.2, 'shem': 5.4} rssMB {'aleph': 121, 'GPU': 123, 'WebContent': 876, 'Networking': 45, 'golem lsp': 229, 'golem': 1201, 'shem': 1282}
+   +0.29 {'kind': 'saved'}
+   +7.81 {'kind': 'until', 'what': 'rebuild', 'ms': 7528}
+     ipc tool golem preflight n 1 sum 6433 max 6433 MB 0.0
+     ipc tool golem build n 2 sum 5939 max 5344 MB 0.0
+     ipc shem pages-562380516-1"] , n 1 sum 1621 max 1621 MB 0.0
+     decode  n 2 sum 316 max 164 MB 0.0
+     ipc readText n 20 sum 269 max 73 MB 0.1
+     ipc readBytes n 6 sum 101 max 21 MB 8.7
+     stalls n 16 sum 1745 max 321
+-- edit1 10.4s cpu(s) {'aleph': 0.4, 'GPU': 0.2, 'WebContent': 2.2, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 12.9, 'shem': 5.0} rssMB {'aleph': 121, 'GPU': 123, 'WebContent': 1075, 'Networking': 42, 'golem lsp': 227, 'golem': 1220, 'shem': 1277}
+   +0.24 {'kind': 'saved'}
+   +7.43 {'kind': 'until', 'what': 'rebuild', 'ms': 7194}
+     ipc tool golem preflight n 1 sum 5838 max 5838 MB 0.0
+     ipc tool golem build n 2 sum 5594 max 5079 MB 0.0
+     ipc shem pages-562380516-0"] , n 1 sum 1561 max 1561 MB 0.0
+     decode  n 2 sum 298 max 150 MB 0.0
+     ipc readText n 20 sum 254 max 72 MB 0.1
+     ipc readBytes n 6 sum 89 max 18 MB 8.7
+     ipc proofreadNumberRanges n 1 sum 37 max 37 MB 0.0
+     stalls n 12 sum 1391 max 298
+== manual-600-1
+-- open 82.2s cpu(s) {'aleph': 0.9, 'GPU': 0.4, 'WebContent': 3.1, 'Networking': 0.0, 'golem': 92.1, 'golem lsp': 14.4, 'shem': 31.3} rssMB {'aleph': 332, 'GPU': 90, 'WebContent': 1122, 'Networking': 24, 'golem': 4589, 'golem lsp': 520, 'shem': 2764}
+   +78.71 {'kind': 'until', 'what': 'open', 'ms': 78684}
+   +78.71 {'kind': 'info', 'pages': 606, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3218}
+     ipc tool golem build n 1 sum 67478 max 67478 MB 0.0
+     ipc tool golem preflight n 1 sum 53913 max 53913 MB 0.0
+     ipc shem pages-466636051-0"] , n 1 sum 9509 max 9509 MB 0.0
+     ipc readText n 48 sum 2587 max 452 MB 95.4
+     stalls n 7 sum 1022 max 256
+-- scroll 12.5s cpu(s) {'aleph': 3.8, 'GPU': 0.5, 'WebContent': 17.2, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 334, 'GPU': 75, 'WebContent': 1478, 'Networking': 67, 'golem lsp': 513}
+   +5.85 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5846, 'p50': 16, 'p95': 48, 'max': 75, 'over50': 14, 'blank': 0, 'scriptP50': 6, 'scriptMax': 6}
+   +11.00 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 5135, 'p50': 22, 'p95': 82, 'max': 108, 'over50': 56, 'blank': 0, 'scriptP50': 6, 'scriptMax': 7}
+     ipc readBytes n 70 sum 637 max 78 MB 102.5
+     stalls n 70 sum 4710 max 91
+-- jump 3.9s cpu(s) {'aleph': 0.1, 'GPU': 0.1, 'WebContent': 1.3, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 244, 'GPU': 131, 'WebContent': 1221, 'Networking': 53, 'golem lsp': 513}
+   +0.34 {'kind': 'until', 'what': 'jump', 'ms': 208}
+   +1.12 {'kind': 'until', 'what': 'jump', 'ms': 204}
+   +1.79 {'kind': 'until', 'what': 'jump', 'ms': 103}
+   +2.62 {'kind': 'until', 'what': 'jump', 'ms': 208}
+   +3.38 {'kind': 'until', 'what': 'jump', 'ms': 210}
+     ipc readBytes n 29 sum 276 max 18 MB 44.3
+     stalls n 10 sum 1413 max 251
+-- zoom 11.2s cpu(s) {'aleph': 1.1, 'GPU': 0.5, 'WebContent': 9.8, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 244, 'GPU': 143, 'WebContent': 1371, 'Networking': 56, 'golem lsp': 513}
+   +5.05 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 5049, 'p50': 84, 'p95': 192, 'max': 219, 'over50': 40, 'blank': 0, 'scriptP50': 68, 'scriptMax': 71}
+   +9.75 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 4691, 'p50': 81, 'p95': 185, 'max': 186, 'over50': 40, 'blank': 0, 'scriptP50': 67, 'scriptMax': 70}
+     ipc readBytes n 26 sum 2887 max 118 MB 34.8
+     stalls n 65 sum 9659 max 277
+-- edit0 33.0s cpu(s) {'aleph': 0.9, 'GPU': 0.1, 'WebContent': 3.6, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 88.3, 'shem': 33.5} rssMB {'aleph': 340, 'GPU': 129, 'WebContent': 1937, 'Networking': 45, 'golem lsp': 513, 'golem': 4590, 'shem': 2741}
+   +0.25 {'kind': 'saved'}
+   +30.04 {'kind': 'until', 'what': 'rebuild', 'ms': 29791}
+     ipc tool golem build n 2 sum 26677 max 23207 MB 0.0
+     ipc tool golem preflight n 1 sum 20116 max 20116 MB 0.0
+     ipc shem pages-466636051-1"] , n 1 sum 5249 max 5249 MB 0.0
+     ipc readText n 18 sum 1119 max 357 MB 95.4
+     decode  n 2 sum 442 max 221 MB 0.0
+     ipc readBytes n 7 sum 375 max 85 MB 18.2
+     json  n 1 sum 178 max 178 MB 95.3
+     stalls n 21 sum 2741 max 350
+-- edit1 78.9s cpu(s) {'aleph': 1.0, 'GPU': 0.2, 'WebContent': 4.6, 'Networking': 0.0, 'golem lsp': 4.0, 'golem': 94.9, 'shem': 31.3} rssMB {'aleph': 340, 'GPU': 162, 'WebContent': 2542, 'Networking': 51, 'golem lsp': 514, 'golem': 4608, 'shem': 2747}
+   +0.23 {'kind': 'saved'}
+   +75.92 {'kind': 'until', 'what': 'rebuild', 'ms': 75690}
+     ipc tool golem build n 1 sum 63253 max 63253 MB 0.0
+     ipc tool golem preflight n 1 sum 60051 max 60051 MB 0.0
+     ipc shem pages-466636051-0"] , n 1 sum 10322 max 10322 MB 0.0
+     ipc readText n 31 sum 2515 max 769 MB 95.4
+     decode  n 2 sum 386 max 196 MB 0.0
+     ipc readBytes n 7 sum 335 max 78 MB 18.2
+     json  n 1 sum 285 max 285 MB 95.3
+     stalls n 22 sum 3060 max 403
+== manual-0-1
+-- open 48.1s cpu(s) {'aleph': 1.1, 'GPU': 0.4, 'WebContent': 2.6, 'Networking': 0.0, 'golem': 100.4, 'golem lsp': 15.3, 'shem': 5.6} rssMB {'aleph': 330, 'GPU': 50, 'WebContent': 957, 'Networking': 16, 'golem': 4593, 'golem lsp': 517, 'shem': 403}
+   +44.65 {'kind': 'until', 'what': 'open', 'ms': 44644}
+   +44.65 {'kind': 'info', 'pages': 606, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [909, 1290], 'nodes': 3218}
+     ipc tool golem build n 1 sum 41518 max 41518 MB 0.0
+     ipc tool golem preflight n 1 sum 32973 max 32973 MB 0.0
+     ipc readText n 56 sum 2425 max 472 MB 95.4
+     ipc shem pages-933808551-0"] , n 1 sum 1885 max 1885 MB 0.0
+     json  n 1 sum 229 max 229 MB 95.3
+     ipc readBytes n 4 sum 205 max 84 MB 9.4
+     stalls n 8 sum 1218 max 289
+-- scroll 12.3s cpu(s) {'aleph': 3.9, 'GPU': 0.5, 'WebContent': 10.4, 'Networking': 0.1, 'golem lsp': 0.1} rssMB {'aleph': 332, 'GPU': 59, 'WebContent': 1243, 'Networking': 22, 'golem lsp': 515}
+   +6.03 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 6027, 'p50': 17, 'p95': 51, 'max': 90, 'over50': 15, 'blank': 0, 'scriptP50': 7, 'scriptMax': 8}
+   +10.76 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 4712, 'p50': 17, 'p95': 73, 'max': 82, 'over50': 56, 'blank': 0, 'scriptP50': 5, 'scriptMax': 6}
+     ipc readBytes n 70 sum 593 max 59 MB 16.5
+     stalls n 70 sum 4702 max 89
+-- jump 2.9s cpu(s) {'aleph': 0.1, 'GPU': 0.0, 'WebContent': 0.4, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 332, 'GPU': 85, 'WebContent': 1144, 'Networking': 22, 'golem lsp': 515}
+   +0.09 {'kind': 'until', 'what': 'jump', 'ms': 21}
+   +0.68 {'kind': 'until', 'what': 'jump', 'ms': 21}
+   +1.26 {'kind': 'until', 'what': 'jump', 'ms': 15}
+   +1.85 {'kind': 'until', 'what': 'jump', 'ms': 23}
+   +2.42 {'kind': 'until', 'what': 'jump', 'ms': 33}
+     ipc readBytes n 29 sum 182 max 7 MB 7.3
+     stalls n 5 sum 297 max 80
+-- zoom 11.6s cpu(s) {'aleph': 1.5, 'GPU': 0.6, 'WebContent': 10.8, 'Networking': 0.0, 'golem lsp': 0.0, 'shem': 21.5} rssMB {'aleph': 239, 'GPU': 168, 'WebContent': 1403, 'Networking': 29, 'golem lsp': 515, 'shem': 780}
+   +4.83 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 4825, 'p50': 100, 'p95': 255, 'max': 324, 'over50': 40, 'blank': 4, 'scriptP50': 75, 'scriptMax': 158}
+   +10.13 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 5229, 'p50': 114, 'p95': 213, 'max': 216, 'over50': 40, 'blank': 5, 'scriptP50': 91, 'scriptMax': 100}
+     ipc shem pages-933808551-1"] , n 2 sum 4028 max 2943 MB 0.0
+     ipc readBytes n 37 sum 2511 max 330 MB 12.8
+     ipc shem pages-933808551-0"] , n 1 sum 1562 max 1562 MB 0.0
+     decode  n 4 sum 564 max 212 MB 0.0
+     stalls n 69 sum 10212 max 447
+-- edit0 39.0s cpu(s) {'aleph': 0.9, 'GPU': 0.1, 'WebContent': 3.7, 'Networking': 0.0, 'golem lsp': 0.1, 'golem': 105.8, 'shem': 5.7} rssMB {'aleph': 339, 'GPU': 77, 'WebContent': 1895, 'Networking': 28, 'golem lsp': 515, 'golem': 4592, 'shem': 410}
+   +0.27 {'kind': 'saved'}
+   +36.02 {'kind': 'until', 'what': 'rebuild', 'ms': 35755}
+     ipc tool golem build n 2 sum 36812 max 33253 MB 0.0
+     ipc tool golem preflight n 1 sum 28982 max 28982 MB 0.0
+     ipc readText n 18 sum 1453 max 497 MB 95.4
+     ipc shem pages-933808551-0"] , n 1 sum 1299 max 1299 MB 0.0
+     ipc readBytes n 7 sum 377 max 83 MB 10.3
+     json  n 1 sum 224 max 224 MB 95.3
+     decode  n 2 sum 185 max 93 MB 0.0
+     stalls n 21 sum 2831 max 281
+-- edit1 35.6s cpu(s) {'aleph': 1.0, 'GPU': 0.1, 'WebContent': 3.6, 'Networking': 0.0, 'golem lsp': 0.1, 'golem': 100.9, 'shem': 4.4} rssMB {'aleph': 354, 'GPU': 61, 'WebContent': 1838, 'Networking': 27, 'golem lsp': 515, 'golem': 4591, 'shem': 410}
+   +0.28 {'kind': 'saved'}
+   +32.58 {'kind': 'until', 'what': 'rebuild', 'ms': 32304}
+     ipc tool golem build n 1 sum 29725 max 29725 MB 0.0
+     ipc tool golem preflight n 1 sum 24999 max 24999 MB 0.0
+     ipc readText n 18 sum 1460 max 443 MB 95.4
+     ipc shem pages-933808551-1"] , n 1 sum 1275 max 1275 MB 0.0
+     ipc readBytes n 7 sum 412 max 93 MB 10.3
+     json  n 1 sum 206 max 206 MB 95.3
+     decode  n 2 sum 168 max 84 MB 0.0
+     stalls n 22 sum 2672 max 327
+== old-manual-600-1
+-- open 33.1s cpu(s) {'aleph': 0.6, 'GPU': 0.3, 'WebContent': 2.0, 'Networking': 0.0, 'golem': 76.0, 'golem lsp': 10.3, 'shem': 29.9} rssMB {'aleph': 131, 'GPU': 84, 'WebContent': 430, 'Networking': 20, 'golem': 4561, 'golem lsp': 520, 'shem': 2796}
+   +30.12 {'kind': 'until', 'what': 'open', 'ms': 30118}
+   +30.12 {'kind': 'info', 'pages': 606, 'pane': [927, 1047], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3201}
+     ipc tool golem preflight n 1 sum 29314 max 29314 MB 0.0
+     ipc tool golem build n 1 sum 21223 max 21223 MB 0.0
+     ipc shem pages-2031308461-0"] , n 1 sum 8254 max 8254 MB 0.0
+     ipc readText n 48 sum 1651 max 84 MB 0.1
+     ipc readBytes n 3 sum 157 max 73 MB 3.8
+     decode  n 1 sum 120 max 120 MB 0.0
+     stalls n 7 sum 613 max 143
+-- edit0 51.9s cpu(s) {'aleph': 0.8, 'GPU': 0.1, 'WebContent': 4.2, 'Networking': 0.0, 'golem lsp': 0.1, 'golem': 79.2, 'shem': 30.7} rssMB {'aleph': 139, 'GPU': 102, 'WebContent': 710, 'Networking': 23, 'golem lsp': 519, 'golem': 4580, 'shem': 2692}
+   +0.50 {'kind': 'saved'}
+   +32.59 {'kind': 'until', 'what': 'rebuild', 'ms': 32090}
+     ipc tool golem preflight n 1 sum 26343 max 26343 MB 0.0
+     ipc tool golem build n 2 sum 24488 max 19946 MB 0.0
+     ipc readText n 19 sum 11945 max 3669 MB 0.1
+     ipc readBytes n 3 sum 8430 max 4236 MB 3.8
+     ipc shem pages-2031308461-1"] , n 1 sum 6846 max 6846 MB 0.0
+     decode  n 1 sum 682 max 682 MB 0.0
+     stalls n 32 sum 49196 max 19308
+-- edit1 78.6s cpu(s) {'aleph': 1.2, 'GPU': 0.2, 'WebContent': 6.4, 'Networking': 0.0, 'golem lsp': 4.0, 'golem': 78.4, 'shem': 32.5} rssMB {'aleph': 142, 'GPU': 86, 'WebContent': 897, 'Networking': 26, 'golem lsp': 519, 'golem': 4565, 'shem': 2764}
+   +5.18 {'kind': 'saved'}
+   +62.88 {'kind': 'until', 'what': 'rebuild', 'ms': 57692}
+     ipc readText n 38 sum 138185 max 18617 MB 0.2
+     ipc tool golem preflight n 1 sum 29336 max 29336 MB 0.0
+     ipc tool golem build n 2 sum 23209 max 18332 MB 0.0
+     ipc lspSend n 4 sum 8051 max 5343 MB 0.0
+     ipc proofreadNumberRanges n 1 sum 7625 max 7625 MB 0.0
+     stalls n 20 sum 78649 max 11524
+== logic-type-600
+-- open 9.3s cpu(s) {'aleph': 0.4, 'GPU': 0.3, 'WebContent': 1.6, 'Networking': 0.0, 'golem lsp': 0.9, 'golem': 11.4, 'shem': 3.5} rssMB {'aleph': 141, 'GPU': 84, 'WebContent': 514, 'Networking': 23, 'golem lsp': 229, 'golem': 1416, 'shem': 1290}
+   +6.31 {'kind': 'until', 'what': 'open', 'ms': 6308}
+   +6.31 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3602}
+     ipc tool golem build n 1 sum 4744 max 4744 MB 0.0
+     ipc tool golem preflight n 1 sum 3746 max 3746 MB 0.0
+     ipc shem pages-347571480-0"] , n 1 sum 1011 max 1011 MB 0.0
+     ipc readText n 20 sum 354 max 115 MB 9.3
+     stalls n 10 sum 771 max 121
+-- type 21.6s cpu(s) {'aleph': 1.0, 'GPU': 0.6, 'WebContent': 4.0, 'Networking': 0.0, 'golem lsp': 0.3, 'golem': 27.8, 'shem': 6.7} rssMB {'aleph': 163, 'GPU': 95, 'WebContent': 728, 'Networking': 30, 'golem lsp': 228, 'golem': 1431, 'shem': 1282}
+   +9.41 {'kind': 'typing', 'p50': 30, 'p95': 60, 'max': 70}
+   +9.64 {'kind': 'until', 'what': 'rebuild-type', 'ms': 230}
+     ipc tool golem build n 5 sum 13925 max 4994 MB 0.0
+     ipc tool golem preflight n 2 sum 8344 max 4418 MB 0.0
+     ipc shem pages-347571480-0"] , n 1 sum 1102 max 1102 MB 0.0
+     ipc shem pages-347571480-1"] , n 1 sum 907 max 907 MB 0.0
+     ipc readText n 44 sum 502 max 40 MB 18.9
+     decode  n 2 sum 201 max 103 MB 0.0
+     ipc readBytes n 12 sum 133 max 14 MB 17.0
+     stalls n 15 sum 1075 max 124
+-- plain 6.9s cpu(s) {'aleph': 0.3, 'GPU': 0.1, 'WebContent': 0.6, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 10.9, 'shem': 4.7} rssMB {'aleph': 154, 'GPU': 64, 'WebContent': 671, 'Networking': 24, 'golem lsp': 227, 'golem': 1405, 'shem': 1282}
+   +0.08 {'kind': 'until', 'what': 'plain', 'ms': 67}
+   +0.08 {'kind': 'info', 'pages': 0, 'pane': [927, 1082], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [None, None], 'nodes': 3427}
+     ipc tool golem build n 2 sum 5325 max 4858 MB 0.0
+     ipc shem pages-347571480-1"] , n 1 sum 1279 max 1279 MB 0.0
+     ipc readText n 17 sum 139 max 40 MB 9.4
+     json  n 1 sum 20 max 20 MB 9.3
+     ipc spellCheck n 1 sum 19 max 19 MB 0.0
+     ipc readBytes n 3 sum 18 max 10 MB 2.3
+     stalls n 3 sum 163 max 61
+== logic-type-0
+-- open 8.8s cpu(s) {'aleph': 0.5, 'GPU': 0.3, 'WebContent': 1.6, 'Networking': 0.0, 'golem lsp': 0.9, 'golem': 12.7} rssMB {'aleph': 140, 'GPU': 59, 'WebContent': 327, 'Networking': 16, 'golem lsp': 229, 'golem': 1416}
+   +5.84 {'kind': 'until', 'what': 'open', 'ms': 5836}
+   +5.84 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [909, 1290], 'nodes': 3602}
+     ipc tool golem build n 1 sum 5247 max 5247 MB 0.0
+     ipc tool golem preflight n 1 sum 4169 max 4169 MB 0.0
+     ipc readText n 20 sum 355 max 113 MB 9.3
+     ipc shem pages-955454498-0"] , n 1 sum 205 max 205 MB 0.0
+     stalls n 12 sum 926 max 149
+-- type 21.7s cpu(s) {'aleph': 1.1, 'GPU': 0.6, 'WebContent': 3.9, 'Networking': 0.0, 'golem lsp': 0.3, 'golem': 28.4, 'shem': 0.7} rssMB {'aleph': 153, 'GPU': 65, 'WebContent': 451, 'Networking': 17, 'golem lsp': 229, 'golem': 1401, 'shem': 137}
+   +9.66 {'kind': 'typing', 'p50': 31, 'p95': 58, 'max': 77}
+   +9.67 {'kind': 'until', 'what': 'rebuild-type', 'ms': 11}
+     ipc tool golem build n 5 sum 14037 max 5585 MB 0.0
+     ipc tool golem preflight n 2 sum 8396 max 4545 MB 0.0
+     ipc readText n 44 sum 483 max 49 MB 18.9
+     ipc shem pages-955454498-0"] , n 1 sum 211 max 211 MB 0.0
+     ipc shem pages-955454498-1"] , n 1 sum 191 max 191 MB 0.0
+     ipc readBytes n 12 sum 148 max 19 MB 6.3
+     stalls n 14 sum 855 max 94
+-- plain 6.0s cpu(s) {'aleph': 0.3, 'GPU': 0.1, 'WebContent': 0.6, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 10.3, 'shem': 0.5} rssMB {'aleph': 152, 'GPU': 68, 'WebContent': 484, 'Networking': 16, 'golem lsp': 226, 'golem': 1403, 'shem': 127}
+   +0.07 {'kind': 'until', 'what': 'plain', 'ms': 56}
+   +0.07 {'kind': 'info', 'pages': 0, 'pane': [927, 1082], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [None, None], 'nodes': 3427}
+     ipc tool golem build n 2 sum 5190 max 4755 MB 0.0
+     ipc shem pages-955454498-1"] , n 1 sum 209 max 209 MB 0.0
+     ipc readText n 17 sum 134 max 39 MB 9.4
+     json  n 1 sum 20 max 20 MB 9.3
+     ipc spellCheck n 1 sum 17 max 17 MB 0.0
+     ipc readBytes n 3 sum 16 max 9 MB 2.3
+     stalls n 7 sum 2881 max 1019
+== m600-a
+-- open 48.7s cpu(s) {'aleph': 0.8, 'GPU': 0.2, 'WebContent': 2.7, 'Networking': 0.0, 'golem': 96.6, 'golem lsp': 10.6, 'shem': 36.5} rssMB {'aleph': 326, 'GPU': 85, 'WebContent': 1147, 'Networking': 24, 'golem': 4593, 'golem lsp': 521, 'shem': 2802}
+   +43.68 {'kind': 'until', 'what': 'open', 'ms': 43670}
+   +43.68 {'kind': 'info', 'pages': 606, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3218}
+     ipc tool golem preflight n 1 sum 29564 max 29564 MB 0.0
+     ipc shem pages-193921257-0"] , n 1 sum 8234 max 8234 MB 0.0
+     ipc readText n 17 sum 1069 max 435 MB 95.4
+     json  n 1 sum 239 max 239 MB 95.3
+     ipc readBytes n 4 sum 205 max 95 MB 12.5
+     decode  n 1 sum 134 max 134 MB 0.0
+     stalls n 9 sum 1205 max 275
+-- scroll 16.1s cpu(s) {'aleph': 4.6, 'GPU': 0.6, 'WebContent': 22.7, 'Networking': 0.2, 'golem lsp': 0.0} rssMB {'aleph': 329, 'GPU': 70, 'WebContent': 1493, 'Networking': 75, 'golem lsp': 520}
+   +5.96 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5956, 'p50': 17, 'p95': 79, 'max': 96, 'over50': 15, 'blank': 0, 'scriptP50': 7, 'scriptMax': 8}
+   +13.05 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 7080, 'p50': 31, 'p95': 114, 'max': 129, 'over50': 57, 'blank': 0, 'scriptP50': 8, 'scriptMax': 9}
+     ipc readBytes n 70 sum 667 max 52 MB 102.5
+     ipc readText n 4 sum 193 max 64 MB 0.0
+     stalls n 74 sum 6890 max 211
+-- jump 6.0s cpu(s) {'aleph': 0.2, 'GPU': 0.1, 'WebContent': 2.5, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 230, 'GPU': 126, 'WebContent': 1257, 'Networking': 61, 'golem lsp': 520}
+   +0.48 {'kind': 'until', 'what': 'jump', 'ms': 288}
+   +1.40 {'kind': 'until', 'what': 'jump', 'ms': 312}
+   +2.24 {'kind': 'until', 'what': 'jump', 'ms': 153}
+   +3.20 {'kind': 'until', 'what': 'jump', 'ms': 285}
+   +4.01 {'kind': 'until', 'what': 'jump', 'ms': 265}
+     ipc readBytes n 29 sum 328 max 16 MB 44.3
+     ipc readText n 4 sum 175 max 58 MB 0.0
+     stalls n 14 sum 2416 max 350
+-- zoom 16.7s cpu(s) {'aleph': 1.6, 'GPU': 0.7, 'WebContent': 14.3, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 127, 'GPU': 126, 'WebContent': 1358, 'Networking': 47, 'golem lsp': 520}
+   +6.79 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 6793, 'p50': 114, 'p95': 258, 'max': 262, 'over50': 40, 'blank': 0, 'scriptP50': 5, 'scriptMax': 6}
+   +13.68 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 6871, 'p50': 119, 'p95': 286, 'max': 286, 'over50': 40, 'blank': 0, 'scriptP50': 5, 'scriptMax': 6}
+     ipc readBytes n 26 sum 3971 max 172 MB 34.8
+     ipc readText n 4 sum 207 max 69 MB 0.0
+     stalls n 78 sum 14101 max 414
+-- edit0 69.3s cpu(s) {'aleph': 1.1, 'GPU': 0.2, 'WebContent': 5.9, 'Networking': 0.0, 'golem lsp': 0.1, 'golem': 123.3, 'shem': 35.6} rssMB {'aleph': 335, 'GPU': 128, 'WebContent': 1985, 'Networking': 53, 'golem lsp': 520, 'golem': 4597, 'shem': 2742}
+   +0.46 {'kind': 'saved'}
+   +64.82 {'kind': 'until', 'what': 'rebuild', 'ms': 64364}
+     ipc tool golem build n 2 sum 57670 max 52072 MB 0.0
+     ipc tool golem preflight n 1 sum 42912 max 42912 MB 0.0
+     ipc shem pages-193921257-1"] , n 1 sum 10609 max 10609 MB 0.0
+     ipc readText n 22 sum 2019 max 503 MB 95.4
+     decode  n 2 sum 436 max 220 MB 0.0
+     ipc readBytes n 7 sum 401 max 90 MB 18.2
+     json  n 1 sum 258 max 258 MB 95.3
+     stalls n 25 sum 4087 max 394
+-- edit1 52.2s cpu(s) {'aleph': 1.8, 'GPU': 0.2, 'WebContent': 5.3, 'Networking': 0.0, 'golem lsp': 5.5, 'golem': 108.2, 'shem': 33.5} rssMB {'aleph': 350, 'GPU': 129, 'WebContent': 2549, 'Networking': 53, 'golem lsp': 520, 'golem': 4611, 'shem': 2805}
+   +0.33 {'kind': 'saved'}
+   +47.71 {'kind': 'until', 'what': 'rebuild', 'ms': 47383}
+     ipc tool golem build n 2 sum 41609 max 36947 MB 0.0
+     ipc tool golem preflight n 1 sum 30421 max 30421 MB 0.0
+     ipc shem pages-193921257-0"] , n 1 sum 8654 max 8654 MB 0.0
+     ipc readText n 31 sum 2278 max 447 MB 95.4
+     decode  n 2 sum 449 max 229 MB 0.0
+     ipc readBytes n 7 sum 402 max 89 MB 18.2
+     stalls n 30 sum 4061 max 358
+== m0-a
+-- open 36.5s cpu(s) {'aleph': 0.7, 'GPU': 0.2, 'WebContent': 2.2, 'Networking': 0.0, 'golem': 92.1, 'golem lsp': 9.0, 'shem': 4.0} rssMB {'aleph': 332, 'GPU': 50, 'WebContent': 974, 'Networking': 16, 'golem': 4601, 'golem lsp': 520, 'shem': 418}
+   +31.49 {'kind': 'until', 'what': 'open', 'ms': 31485}
+   +31.50 {'kind': 'info', 'pages': 606, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [909, 1290], 'nodes': 3218}
+     ipc tool golem preflight n 1 sum 24921 max 24921 MB 0.0
+     ipc shem pages-1666174033-0"] , n 1 sum 1121 max 1121 MB 0.0
+     ipc readText n 17 sum 906 max 368 MB 95.4
+     json  n 1 sum 202 max 202 MB 95.3
+     ipc readBytes n 4 sum 168 max 78 MB 9.4
+     ipc lspSend n 4 sum 23 max 14 MB 0.0
+     decode  n 1 sum 14 max 14 MB 0.0
+     stalls n 8 sum 1052 max 232
+-- scroll 20.1s cpu(s) {'aleph': 3.6, 'GPU': 0.5, 'WebContent': 9.7, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 334, 'GPU': 58, 'WebContent': 1254, 'Networking': 27, 'golem lsp': 515}
+   +5.49 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5483, 'p50': 17, 'p95': 31, 'max': 69, 'over50': 14, 'blank': 0, 'scriptP50': 5, 'scriptMax': 6}
+   +10.46 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 4955, 'p50': 25, 'p95': 76, 'max': 83, 'over50': 56, 'blank': 0, 'scriptP50': 6, 'scriptMax': 6}
+     ipc readBytes n 70 sum 478 max 36 MB 16.5
+     ipc readText n 4 sum 297 max 95 MB 0.0
+     stalls n 28 sum 20932 max 7638
+== s0-a
+-- open 9.7s cpu(s) {'aleph': 0.3, 'GPU': 0.1, 'WebContent': 0.4, 'Networking': 0.0, 'golem lsp': 0.1, 'golem': 1.3, 'shem': 14.8} rssMB {'aleph': 118, 'GPU': 49, 'WebContent': 172, 'Networking': 16, 'golem lsp': 211, 'golem': 988, 'shem': 189}
+   +4.65 {'kind': 'until', 'what': 'open', 'ms': 4646}
+   +4.65 {'kind': 'info', 'pages': 33, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [920, 518], 'nodes': 1232}
+     ipc shem pages-383411229-0"] , n 1 sum 3378 max 3378 MB 0.0
+     ipc readText n 16 sum 92 max 9 MB 1.5
+     ipc readBytes n 5 sum 33 max 8 MB 1.0
+     decode  n 2 sum 22 max 11 MB 0.0
+     ipc lspSend n 4 sum 8 max 5 MB 0.0
+     stalls n 0 sum 0 max 0
+-- scroll 10.0s cpu(s) {'aleph': 0.4, 'GPU': 0.1, 'WebContent': 0.9, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 118, 'GPU': 50, 'WebContent': 311, 'Networking': 20, 'golem lsp': 211}
+   +5.03 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5028, 'p50': 17, 'p95': 19, 'max': 40, 'over50': 0, 'blank': 0, 'scriptP50': 0, 'scriptMax': 1}
+   +7.04 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 1999, 'p50': 17, 'p95': 19, 'max': 20, 'over50': 0, 'blank': 0, 'scriptP50': 0, 'scriptMax': 1}
+     ipc readBytes n 29 sum 47 max 7 MB 4.6
+     ipc readText n 4 sum 27 max 9 MB 0.0
+     stalls n 0 sum 0 max 0
+-- jump 4.3s cpu(s) {'aleph': 0.1, 'GPU': 0.0, 'WebContent': 0.2, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 118, 'GPU': 49, 'WebContent': 291, 'Networking': 19, 'golem lsp': 211}
+   +0.07 {'kind': 'until', 'what': 'jump', 'ms': 34}
+   +0.63 {'kind': 'until', 'what': 'jump', 'ms': 31}
+   +1.20 {'kind': 'until', 'what': 'jump', 'ms': 33}
+   +1.77 {'kind': 'until', 'what': 'jump', 'ms': 35}
+   +2.31 {'kind': 'until', 'what': 'jump', 'ms': 32}
+     ipc readBytes n 31 sum 95 max 6 MB 4.7
+     ipc readText n 4 sum 23 max 8 MB 0.0
+     stalls n 0 sum 0 max 0
+-- edit0 10.6s cpu(s) {'aleph': 0.3, 'GPU': 0.1, 'WebContent': 0.7, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 3.6, 'shem': 15.2} rssMB {'aleph': 119, 'GPU': 51, 'WebContent': 292, 'Networking': 19, 'golem lsp': 211, 'golem': 991, 'shem': 190}
+   +0.06 {'kind': 'saved'}
+   +6.06 {'kind': 'until', 'what': 'rebuild', 'ms': 6003}
+     ipc shem pages-383411229-1"] , n 1 sum 3836 max 3836 MB 0.0
+     ipc tool golem preflight n 1 sum 3172 max 3172 MB 0.0
+     ipc tool golem build n 2 sum 2458 max 2089 MB 0.0
+     ipc readText n 27 sum 141 max 10 MB 1.6
+     ipc readBytes n 7 sum 38 max 6 MB 1.3
+     decode  n 3 sum 38 max 13 MB 0.0
+     stalls n 2 sum 91 max 48
+-- edit1 11.4s cpu(s) {'aleph': 0.3, 'GPU': 0.1, 'WebContent': 0.6, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 3.1, 'shem': 13.1} rssMB {'aleph': 119, 'GPU': 52, 'WebContent': 307, 'Networking': 18, 'golem lsp': 211, 'golem': 990, 'shem': 185}
+   +0.05 {'kind': 'saved'}
+   +6.00 {'kind': 'until', 'what': 'rebuild', 'ms': 5947}
+     ipc shem pages-383411229-0"] , n 1 sum 3314 max 3314 MB 0.0
+     ipc tool golem preflight n 1 sum 2566 max 2566 MB 0.0
+     ipc tool golem build n 2 sum 2387 max 2018 MB 0.0
+     ipc readText n 27 sum 384 max 104 MB 1.6
+     decode  n 3 sum 47 max 16 MB 0.0
+     stalls n 10 sum 9166 max 1126
+== l600-a
+-- open 11.3s cpu(s) {'aleph': 0.4, 'GPU': 0.1, 'WebContent': 1.2, 'Networking': 0.0, 'golem': 9.7, 'golem lsp': 0.4, 'shem': 5.4} rssMB {'aleph': 140, 'GPU': 83, 'WebContent': 418, 'Networking': 31, 'golem': 1296, 'golem lsp': 229, 'shem': 1339}
+   +6.28 {'kind': 'until', 'what': 'open', 'ms': 6274}
+   +6.28 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3602}
+     ipc shem pages-544489556-0"] , n 1 sum 1425 max 1425 MB 0.0
+     ipc readText n 13 sum 163 max 41 MB 9.3
+     decode  n 1 sum 126 max 126 MB 0.0
+     ipc readBytes n 12 sum 104 max 22 MB 16.6
+     json  n 1 sum 20 max 20 MB 9.3
+     ipc lspSend n 4 sum 13 max 7 MB 0.0
+     stalls n 6 sum 528 max 126
+-- scroll 10.1s cpu(s) {'aleph': 1.0, 'GPU': 0.3, 'WebContent': 11.7, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 142, 'GPU': 66, 'WebContent': 772, 'Networking': 50, 'golem lsp': 229}
+   +5.00 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 4998, 'p50': 17, 'p95': 19, 'max': 29, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+   +7.12 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2104, 'p50': 17, 'p95': 26, 'max': 114, 'over50': 1, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+     ipc readBytes n 70 sum 369 max 104 MB 103.2
+     ipc readText n 3 sum 27 max 13 MB 0.0
+     stalls n 1 sum 112 max 112
+-- jump 5.1s cpu(s) {'aleph': 0.1, 'GPU': 0.1, 'WebContent': 1.1, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 141, 'GPU': 119, 'WebContent': 579, 'Networking': 49, 'golem lsp': 229}
+   +0.24 {'kind': 'until', 'what': 'jump', 'ms': 216}
+   +0.91 {'kind': 'until', 'what': 'jump', 'ms': 126}
+   +1.56 {'kind': 'until', 'what': 'jump', 'ms': 118}
+   +2.32 {'kind': 'until', 'what': 'jump', 'ms': 220}
+   +3.09 {'kind': 'until', 'what': 'jump', 'ms': 233}
+     ipc readBytes n 27 sum 184 max 18 MB 39.1
+     ipc readText n 3 sum 27 max 13 MB 0.0
+     stalls n 5 sum 820 max 213
+-- zoom 5.2s cpu(s) {'aleph': 0.3, 'GPU': 0.4, 'WebContent': 2.5, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 133, 'GPU': 122, 'WebContent': 712, 'Networking': 43, 'golem lsp': 229}
+   +1.14 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1137, 'p50': 20, 'p95': 124, 'max': 128, 'over50': 3, 'blank': 0, 'scriptP50': 3, 'scriptMax': 5}
+   +2.19 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 1046, 'p50': 21, 'p95': 124, 'max': 136, 'over50': 2, 'blank': 0, 'scriptP50': 4, 'scriptMax': 5}
+     ipc readBytes n 3 sum 318 max 110 MB 4.0
+     ipc readText n 3 sum 30 max 15 MB 0.0
+     stalls n 8 sum 800 max 136
+-- edit0 13.0s cpu(s) {'aleph': 0.5, 'GPU': 0.2, 'WebContent': 2.0, 'Networking': 0.0, 'golem lsp': 0.4, 'golem': 14.0, 'shem': 5.4} rssMB {'aleph': 146, 'GPU': 124, 'WebContent': 917, 'Networking': 44, 'golem lsp': 229, 'golem': 1353, 'shem': 1283}
+   +0.14 {'kind': 'saved'}
+   +8.49 {'kind': 'until', 'what': 'rebuild', 'ms': 8349}
+     ipc tool golem build n 2 sum 6575 max 5986 MB 0.0
+     ipc tool golem preflight n 1 sum 6101 max 6101 MB 0.0
+     ipc shem pages-544489556-1"] , n 1 sum 1718 max 1718 MB 0.0
+     decode  n 2 sum 327 max 173 MB 0.0
+     ipc readText n 23 sum 294 max 48 MB 9.4
+     ipc readBytes n 7 sum 96 max 19 MB 10.9
+     stalls n 11 sum 3685 max 1000
+-- edit1 35.1s cpu(s) {'golem lsp': 0.0, 'aleph': 0.6, 'GPU': 0.2, 'WebContent': 2.6, 'Networking': 0.0, 'golem': 14.3, 'shem': 4.2} rssMB {'golem lsp': 228, 'aleph': 146, 'GPU': 123, 'WebContent': 1208, 'Networking': 47, 'golem': 1424, 'shem': 1278}
+   +0.15 {'kind': 'saved'}
+   +29.46 {'kind': 'until', 'what': 'rebuild', 'ms': 29310}
+     ipc readBytes n 7 sum 45394 max 9580 MB 10.9
+     ipc readText n 23 sum 8587 max 3537 MB 9.4
+     decode  n 2 sum 7345 max 3673 MB 0.0
+     ipc tool golem build n 2 sum 6358 max 5857 MB 0.0
+     ipc tool golem preflight n 1 sum 5867 max 5867 MB 0.0
+     ipc shem pages-544489556-0"] , n 1 sum 1464 max 1464 MB 0.0
+     json  n 1 sum 1175 max 1175 MB 9.3
+     stalls n 19 sum 34594 max 10322
+== l0-a
+-- open 8.7s cpu(s) {'aleph': 0.3, 'GPU': 0.1, 'WebContent': 0.8, 'Networking': 0.0, 'golem': 8.4, 'golem lsp': 0.3} rssMB {'aleph': 139, 'GPU': 64, 'WebContent': 324, 'Networking': 18, 'golem': 1415, 'golem lsp': 228}
+   +3.65 {'kind': 'until', 'what': 'open', 'ms': 3646}
+   +3.65 {'kind': 'info', 'pages': 108, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 0, 'natural': [909, 1290], 'nodes': 3602}
+     ipc shem pages-1455015666-0"] , n 1 sum 153 max 153 MB 0.0
+     ipc readText n 13 sum 143 max 34 MB 9.3
+     ipc readBytes n 12 sum 72 max 19 MB 4.5
+     json  n 1 sum 18 max 18 MB 9.3
+     ipc lspSend n 4 sum 15 max 12 MB 0.0
+     decode  n 1 sum 11 max 11 MB 0.0
+     stalls n 3 sum 222 max 118
+-- scroll 10.0s cpu(s) {'aleph': 0.9, 'GPU': 0.3, 'WebContent': 3.0, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 60, 'WebContent': 586, 'Networking': 24, 'golem lsp': 228}
+   +5.00 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5000, 'p50': 17, 'p95': 19, 'max': 20, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+   +7.02 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 1997, 'p50': 17, 'p95': 19, 'max': 33, 'over50': 0, 'blank': 0, 'scriptP50': 1, 'scriptMax': 2}
+     ipc readBytes n 70 sum 113 max 8 MB 16.6
+     ipc readText n 3 sum 25 max 12 MB 0.0
+     stalls n 0 sum 0 max 0
+-- jump 4.3s cpu(s) {'aleph': 0.1, 'GPU': 0.0, 'WebContent': 0.3, 'Networking': 0.0, 'golem lsp': 0.0} rssMB {'aleph': 140, 'GPU': 69, 'WebContent': 487, 'Networking': 23, 'golem lsp': 228}
+   +0.07 {'kind': 'until', 'what': 'jump', 'ms': 34}
+   +0.63 {'kind': 'until', 'what': 'jump', 'ms': 33}
+   +1.20 {'kind': 'until', 'what': 'jump', 'ms': 33}
+   +1.75 {'kind': 'until', 'what': 'jump', 'ms': 23}
+   +2.32 {'kind': 'until', 'what': 'jump', 'ms': 33}
+     ipc readBytes n 27 sum 70 max 4 MB 6.3
+     ipc readText n 3 sum 27 max 13 MB 0.0
+     stalls n 1 sum 44 max 44
+-- zoom 5.0s cpu(s) {'aleph': 0.3, 'GPU': 0.4, 'WebContent': 2.1, 'Networking': 0.0, 'golem lsp': 0.0, 'shem': 2.8} rssMB {'aleph': 139, 'GPU': 129, 'WebContent': 645, 'Networking': 27, 'golem lsp': 228, 'shem': 398}
+   +1.16 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 1158, 'p50': 27, 'p95': 49, 'max': 53, 'over50': 1, 'blank': 0, 'scriptP50': 3, 'scriptMax': 19}
+   +2.04 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 841, 'p50': 19, 'p95': 37, 'max': 52, 'over50': 1, 'blank': 0, 'scriptP50': 14, 'scriptMax': 16}
+     ipc shem pages-1455015666-0"] , n 2 sum 628 max 412 MB 0.0
+     ipc shem pages-1455015666-1"] , n 2 sum 516 max 284 MB 0.0
+     ipc readBytes n 16 sum 302 max 49 MB 7.1
+     decode  n 6 sum 253 max 65 MB 0.0
+     ipc readText n 3 sum 26 max 13 MB 0.0
+     stalls n 8 sum 464 max 79
+-- edit0 10.4s cpu(s) {'aleph': 0.4, 'GPU': 0.2, 'WebContent': 1.2, 'Networking': 0.0, 'golem lsp': 0.3, 'golem': 11.5} rssMB {'aleph': 142, 'GPU': 93, 'WebContent': 652, 'Networking': 28, 'golem lsp': 229, 'golem': 1357}
+   +0.12 {'kind': 'saved'}
+   +5.84 {'kind': 'until', 'what': 'rebuild', 'ms': 5729}
+     ipc tool golem build n 2 sum 5739 max 5284 MB 0.0
+     ipc tool golem preflight n 1 sum 5554 max 5554 MB 0.0
+     ipc readText n 23 sum 269 max 39 MB 9.4
+     ipc shem pages-1455015666-1"] , n 1 sum 211 max 211 MB 0.0
+     ipc readBytes n 7 sum 63 max 12 MB 3.6
+     stalls n 9 sum 553 max 97
+-- edit1 10.5s cpu(s) {'aleph': 0.4, 'GPU': 0.1, 'WebContent': 1.2, 'Networking': 0.0, 'golem lsp': 0.0, 'golem': 12.1} rssMB {'aleph': 152, 'GPU': 57, 'WebContent': 597, 'Networking': 28, 'golem lsp': 229, 'golem': 1424}
+   +0.11 {'kind': 'saved'}
+   +5.98 {'kind': 'until', 'what': 'rebuild', 'ms': 5869}
+     ipc tool golem build n 2 sum 5804 max 5336 MB 0.0
+     ipc tool golem preflight n 1 sum 3970 max 3970 MB 0.0
+     ipc readText n 24 sum 332 max 52 MB 9.5
+     ipc shem pages-1455015666-0"] , n 1 sum 261 max 261 MB 0.0
+     ipc readBytes n 7 sum 68 max 13 MB 3.6
+     ipc lspSend n 1 sum 53 max 53 MB 0.0
+     stalls n 8 sum 4023 max 1000
+== m600-prof
+-- open 46.5s cpu(s) {'aleph': 0.8, 'GPU': 0.2, 'WebContent': 2.4, 'Networking': 0.0, 'golem': 82.1, 'golem lsp': 8.8, 'shem': 29.8} rssMB {'aleph': 332, 'GPU': 88, 'WebContent': 1132, 'Networking': 23, 'golem': 4599, 'golem lsp': 515, 'shem': 2722}
+   +41.46 {'kind': 'until', 'what': 'open', 'ms': 41451}
+   +41.46 {'kind': 'info', 'pages': 606, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [3497, 4961], 'nodes': 3218}
+     ipc tool golem preflight n 1 sum 26832 max 26832 MB 0.0
+     ipc shem pages-891737417-0"] , n 1 sum 8089 max 8089 MB 0.0
+     ipc readText n 17 sum 1018 max 411 MB 95.4
+     json  n 1 sum 215 max 215 MB 95.3
+     ipc readBytes n 4 sum 167 max 77 MB 12.5
+     decode  n 1 sum 123 max 123 MB 0.0
+     stalls n 9 sum 1091 max 250
+-- scroll 15.5s cpu(s) {'aleph': 4.3, 'GPU': 0.5, 'WebContent': 18.4, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 333, 'GPU': 73, 'WebContent': 1459, 'Networking': 63, 'golem lsp': 515}
+   +7.01 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 7003, 'p50': 18, 'p95': 50, 'max': 131, 'over50': 14, 'blank': 0, 'scriptP50': 9, 'scriptMax': 24}
+   +12.49 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 5472, 'p50': 27, 'p95': 89, 'max': 109, 'over50': 56, 'blank': 0, 'scriptP50': 6, 'scriptMax': 12}
+     ipc readBytes n 70 sum 751 max 29 MB 102.5
+     ipc readText n 4 sum 146 max 49 MB 0.0
+     stalls n 75 sum 5655 max 155
+-- zoom 19.0s cpu(s) {'aleph': 1.4, 'GPU': 0.7, 'WebContent': 15.4, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 244, 'GPU': 232, 'WebContent': 1471, 'Networking': 57, 'golem lsp': 515}
+   +8.73 {'kind': 'frames', 'name': 'zoom-in', 'n': 40, 'total': 8720, 'p50': 229, 'p95': 346, 'max': 377, 'over50': 40, 'blank': 0, 'scriptP50': 5, 'scriptMax': 16}
+   +16.04 {'kind': 'frames', 'name': 'zoom-out', 'n': 40, 'total': 7296, 'p50': 197, 'p95': 294, 'max': 318, 'over50': 40, 'blank': 0, 'scriptP50': 4, 'scriptMax': 6}
+     ipc readBytes n 59 sum 8080 max 279 MB 86.3
+     ipc readText n 4 sum 130 max 43 MB 0.0
+     stalls n 61 sum 16208 max 512
+== s600-a
+-- open 172.9s cpu(s) {'aleph': 0.4, 'GPU': 0.1, 'WebContent': 3.3, 'Networking': 0.0, 'golem lsp': 0.1, 'golem': 1.3, 'shem': 948.3} rssMB {'aleph': 120, 'GPU': 95, 'WebContent': 705, 'Networking': 32, 'golem lsp': 211, 'golem': 989, 'shem': 10508}
+   +167.85 {'kind': 'until', 'what': 'open', 'ms': 167849}
+   +167.85 {'kind': 'info', 'pages': 33, 'pane': [927, 1046], 'ratio': 1, 'visible': 'visible', 'dpi': 600, 'natural': [7560, 4252], 'nodes': 1232}
+     ipc shem pages-1461332125-0"] , n 1 sum 166039 max 166039 MB 0.0
+     decode  n 2 sum 313 max 160 MB 0.0
+     ipc readText n 16 sum 89 max 9 MB 1.5
+     ipc readBytes n 5 sum 29 max 8 MB 8.1
+     ipc lspSend n 4 sum 29 max 14 MB 0.0
+     ipc lspStart n 1 sum 6 max 6 MB 0.0
+     stalls n 1 sum 355 max 355
+-- scroll 10.0s cpu(s) {'aleph': 0.4, 'GPU': 0.2, 'WebContent': 6.5, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 134, 'GPU': 64, 'WebContent': 806, 'Networking': 59, 'golem lsp': 211}
+   +5.01 {'kind': 'frames', 'name': 'scroll', 'n': 300, 'total': 5012, 'p50': 17, 'p95': 19, 'max': 29, 'over50': 0, 'blank': 0, 'scriptP50': 0, 'scriptMax': 1}
+   +7.03 {'kind': 'frames', 'name': 'scroll-fast', 'n': 120, 'total': 2000, 'p50': 17, 'p95': 19, 'max': 19, 'over50': 0, 'blank': 0, 'scriptP50': 0, 'scriptMax': 1}
+     ipc readBytes n 29 sum 53 max 3 MB 61.9
+     ipc readText n 4 sum 25 max 8 MB 0.0
+     stalls n 0 sum 0 max 0
+-- jump 6.6s cpu(s) {'aleph': 0.1, 'GPU': 0.1, 'WebContent': 2.6, 'Networking': 0.1, 'golem lsp': 0.0} rssMB {'aleph': 134, 'GPU': 143, 'WebContent': 502, 'Networking': 78, 'golem lsp': 211}
+   +0.56 {'kind': 'until', 'what': 'jump', 'ms': 533}
+   +1.63 {'kind': 'until', 'what': 'jump', 'ms': 532}
+   +2.70 {'kind': 'until', 'what': 'jump', 'ms': 533}
+   +3.56 {'kind': 'until', 'what': 'jump', 'ms': 349}
+   +4.61 {'kind': 'until', 'what': 'jump', 'ms': 534}
+     ipc readBytes n 31 sum 207 max 13 MB 64.6
+     ipc readText n 4 sum 21 max 7 MB 0.0
+     stalls n 5 sum 2430 max 530
