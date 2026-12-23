@@ -1,6 +1,6 @@
 # ADR 0336: OS の違いを `platform` に閉じ、Windows で保てない機能は拒む
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"機能ごとの決定 の、二つの項目の入れ替え","by":["docs/adr/0339-exchange-files-on-windows-by-three-renames.md"],"kind":"supplement"},{"part":"機能ごとの決定 の、プロセスグループ","by":["docs/adr/0340-stop-process-trees-on-windows-with-job-objects.md"],"kind":"supplement"}]
 
 ## 文脈
 

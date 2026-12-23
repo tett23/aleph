@@ -1,6 +1,6 @@
 # ADR 0008: Golem と shem の呼び出し
 
-Status: superseded [{"part":"実装すること","by":["docs/adr/0206-pin-bundled-tools-by-sha256.md"],"kind":"supplement"}]
+Status: superseded [{"part":"実装すること","by":["docs/adr/0206-pin-bundled-tools-by-sha256.md"],"kind":"supplement"},{"part":"実装すること の 探す順","by":["docs/adr/0338-find-tools-by-their-windows-file-names.md"],"kind":"supplement"}]
 
 ## 文脈
 
