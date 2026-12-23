@@ -1765,8 +1765,6 @@ mod tests {
         assert!(!sandbox.join("pid.txt").exists(), "ktav must not start");
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_lock_freed_before_the_limit_lets_the_search_answer() {
         let sandbox = testdir::fresh("adr0327-freed");
@@ -1798,19 +1796,10 @@ mod tests {
         assert!(wait.lock().is_err());
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0327_i1_a_slow_ktav_is_stopped_at_the_limit_with_its_children() {
         let sandbox = testdir::fresh("adr0327-slow");
-        let children = sandbox.join("child.txt");
-        let ktav = searching_ktav(
-            &sandbox,
-            &format!(
-                "sleep 600 &\necho $! > {}\nwait",
-                testkit::quoted(&children)
-            ),
-        );
+        let ktav = searching_ktav(&sandbox, "sleep 600 &\nwait");
         let limit = Duration::from_secs(3);
         let access = own_access();
         let started = Instant::now();
@@ -1822,21 +1811,11 @@ mod tests {
             "{error}"
         );
         assert!(took >= limit && took < Duration::from_secs(300), "{took:?}");
-        for file in [sandbox.join("pid.txt"), children] {
-            let pid: i32 = fs::read_to_string(&file).unwrap().trim().parse().unwrap();
-            // A killed grandchild stays in the table until launchd or init collects it.
-            let gone = (0..500).any(|_| {
-                std::thread::sleep(Duration::from_millis(10));
-                !testkit::process_exists(pid)
-            });
-            assert!(gone, "{} still runs", file.display());
-        }
+        crate::process::assert_stopped_outputs_end();
         // The lock is free again for the next operation.
         assert!(access.try_lock().is_ok());
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0327_i1_the_limit_covers_the_second_ktav_run_too() {
         let sandbox = testdir::fresh("adr0327-second");
@@ -1871,8 +1850,6 @@ mod tests {
         );
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0181_i1_i3_search_scope_controls_ktav_arguments() {
         let shared = testdir::fresh("ktav-search-scopes");
@@ -2137,8 +2114,6 @@ esac
         );
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0167_i1_search_rows_carry_states_and_register_only_drawable_files() {
         let sandbox = testdir::fresh("ktav-search-drawable");
@@ -3173,8 +3148,6 @@ esac
         assert_eq!(status.catalog_bytes, Some(17));
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0317_i1_i2_search_and_output_pass_catalog_dir_directly_without_suffix() {
         let sandbox = testdir::fresh("adr0317-args");
@@ -3420,8 +3393,6 @@ printf '1\n'
         assert_eq!(status.catalog_bytes, None);
     }
 
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn adr0317_i7_old_ktav_and_unresolvable_catalog_fail_closed_with_next_step() {
         let sandbox = testdir::fresh("adr0317-fail-closed");

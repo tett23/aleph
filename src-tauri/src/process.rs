@@ -3,7 +3,7 @@
 //! searched in order instead of relying on it (docs/adr/0003, docs/adr/0008).
 
 use crate::messages;
-use crate::platform::{self, is_executable};
+use crate::platform::{self, is_executable, Group};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -56,7 +56,7 @@ pub fn run_input(program: &Path, cwd: &Path, args: &[String], input: &str) -> Re
 
 /// Runs a program like `run`, until `deadline` (docs/adr/0327). None when it had not ended by then: the
 /// program and the processes it started are killed. `started` gets the process id once it runs.
-/// Windows, which has no process group, refuses instead of leaving those processes (docs/adr/0336).
+/// On Windows, what a program that ended in time left behind is killed too (docs/adr/0340).
 pub fn run_until(
     program: &Path,
     cwd: &Path,
@@ -73,49 +73,53 @@ pub fn run_until(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // a group of its own, so that what the program started ends with it
-    let mut child = platform::spawn_group(&mut command).map_err(|e| match e.kind() {
-        std::io::ErrorKind::Unsupported => e.to_string(),
-        _ => not_started(program, e),
-    })?;
-    started(child.id());
-    let stdout = child.stdout.take().map(read_all);
-    let stderr = child.stderr.take().map(read_all);
+    let mut group = platform::spawn_group(&mut command).map_err(|e| not_started(program, e))?;
+    started(group.child.id());
+    let stdout = group.child.stdout.take().map(read_all);
+    let stderr = group.child.stderr.take().map(read_all);
     let code = loop {
-        match child.try_wait().map_err(|e| {
-            kill_group(&mut child);
+        match group.child.try_wait().map_err(|e| {
+            kill_group(&mut group);
             not_started(program, e)
         })? {
             Some(status) => break status.code().unwrap_or(-1),
             None if Instant::now() >= deadline => {
-                kill_group(&mut child);
+                kill_group(&mut group);
+                #[cfg(test)]
+                STOPPED.set(stdout.into_iter().chain(stderr).collect());
                 return Ok(None);
             }
             None => std::thread::sleep(Duration::from_millis(5)),
         }
     };
     // a process the program left behind can keep a pipe open after the program itself ended
-    let text = |pipe: Option<std::sync::mpsc::Receiver<Vec<u8>>>| match pipe {
+    let text = |pipe: &Option<Output>| match pipe {
         Some(pipe) => pipe
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .ok()
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
         None => Some(String::new()),
     };
-    match (text(stdout), text(stderr)) {
+    match (text(&stdout), text(&stderr)) {
         (Some(stdout), Some(stderr)) => Ok(Some(Out {
             code,
             stdout,
             stderr,
         })),
         _ => {
-            kill_group(&mut child);
+            kill_group(&mut group);
+            #[cfg(test)]
+            STOPPED.set(stdout.into_iter().chain(stderr).collect());
             Ok(None)
         }
     }
 }
 
+/// All that a program wrote to a pipe, once the pipe has ended.
+type Output = std::sync::mpsc::Receiver<Vec<u8>>;
+
 /// Reads a pipe to its end on another thread.
-fn read_all(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::Receiver<Vec<u8>> {
+fn read_all(mut pipe: impl std::io::Read + Send + 'static) -> Output {
     let (done, bytes) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut all = Vec::new();
@@ -125,11 +129,11 @@ fn read_all(mut pipe: impl std::io::Read + Send + 'static) -> std::sync::mpsc::R
     bytes
 }
 
-/// Kills the process group that the child leads, and collects the child.
-fn kill_group(child: &mut std::process::Child) {
-    let _ = platform::kill_group(child);
-    let _ = child.kill();
-    let _ = child.wait();
+/// Kills the group, and collects the child that leads it.
+fn kill_group(group: &mut Group) {
+    let _ = group.kill();
+    let _ = group.child.kill();
+    let _ = group.child.wait();
 }
 
 /// A program that could not be started, with the OS's reason after Aleph's text (docs/adr/0189).
@@ -269,6 +273,26 @@ pub fn searched(name: &str, order: &[Place], roots: &Roots) -> Vec<String> {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// The outputs of the programs that `run_until` stopped on this thread.
+    static STOPPED: std::cell::RefCell<Vec<Output>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Checks that the last program `run_until` stopped on this thread left no process behind: its
+/// outputs end only when every process that inherited them has ended.
+#[cfg(test)]
+pub(crate) fn assert_stopped_outputs_end() {
+    let outputs = STOPPED.take();
+    assert_eq!(outputs.len(), 2, "a program was stopped");
+    for output in outputs {
+        let end = output.recv_timeout(Duration::from_secs(60));
+        // a pipe that ended before the stop has given its text already
+        let still_runs = std::sync::mpsc::RecvTimeoutError::Timeout;
+        assert_ne!(end, Err(still_runs), "a process of the program still runs");
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::fsops::testdir;
@@ -337,8 +361,6 @@ mod tests {
     }
 
     // ADR 0327: the font search stops ktav at its limit
-    // windows-pending: ADR 0336 a group of processes is refused
-    #[cfg(unix)]
     #[test]
     fn run_until_answers_like_run_and_stops_at_the_deadline() {
         use std::time::Duration;
@@ -362,6 +384,39 @@ mod tests {
             Ok(None)
         );
         assert!(run_until(&d.join("missing"), &d, &[], far, |_| ()).is_err());
+    }
+
+    #[test]
+    fn adr0340_i4_a_program_that_ends_in_time_answers_like_run() {
+        let d = testdir::fresh("process-in-time");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let scripts = [
+            "exit 0\n",
+            "echo out\necho err >&2\nexit 7\n",
+            // more than the buffer of a pipe
+            "head -c 300000 /dev/zero | tr '\\0' a\nexit 1\n",
+        ];
+        for (index, script) in scripts.into_iter().enumerate() {
+            let program = testkit::fake_tool(&d, &format!("tool{index}"), script);
+            let out = run_until(&program, &d, &[], deadline, |_| ()).unwrap();
+            assert_eq!(out, Some(run(&program, &d, &[]).unwrap()), "{script}");
+        }
+    }
+
+    #[test]
+    fn adr0340_i1_i4_a_program_past_its_deadline_ends_with_what_it_started() {
+        let d = testdir::fresh("process-late");
+        // the second ends itself, and what it left keeps its output open
+        for (name, script) in [
+            ("waits", "sleep 600 &\nwait\n"),
+            ("leaves", "sleep 600 &\n"),
+        ] {
+            let program = testkit::fake_tool(&d, name, script);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let out = run_until(&program, &d, &[], deadline, |_| ());
+            assert_eq!(out, Ok(None), "{name}");
+            assert_stopped_outputs_end();
+        }
     }
 
     fn roots(d: &Path) -> Roots {
@@ -631,21 +686,6 @@ mod tests {
         assert!(
             set.starts_with("golem が設定の場所 /x/golem に見つかりません。"),
             "{set}"
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn adr0336_i2_a_run_with_a_deadline_refuses_before_it_starts_the_program() {
-        let program = std::env::current_exe().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let refused = run_until(&program, Path::new("."), &[], deadline, |_| {
-            panic!("the program ran")
-        })
-        .unwrap_err();
-        assert!(
-            refused.starts_with("Windows の Aleph では、まだ"),
-            "{refused}"
         );
     }
 

@@ -3,10 +3,12 @@ use super::{relative, FileId, Stamp};
 use std::fs::{File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Result};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-use std::os::windows::io::AsRawHandle;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::{ChildExt, CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::Duration;
+use windows_sys::core::BOOL;
 use windows_sys::Win32::Security::Cryptography::{
     BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
 };
@@ -15,6 +17,12 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
     FILE_INFO_BY_HANDLE_CLASS, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
 };
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_LIMIT_INFORMATION,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
+use windows_sys::Win32::System::Threading::{ResumeThread, CREATE_SUSPENDED};
 
 /// Reads one information class of an open file.
 ///
@@ -160,7 +168,7 @@ pub fn create_private_dir(path: &Path) -> Result<()> {
 }
 
 /// Refuses the assistant, which another ADR is to bring to Windows: it keeps API keys and the
-/// writer's text in private folders, ends groups of processes and talks over a UNIX socket.
+/// writer's text in private folders and talks over a UNIX socket.
 fn refuse_assistant<T>() -> Result<T> {
     // ADR 0189: not an error text
     Err(super::unsupported("アシスタント"))
@@ -174,18 +182,83 @@ pub fn assistant_supported() -> Result<()> {
     refuse_assistant()
 }
 
-/// Refuses: without a group, what the program starts would outlive it.
-pub fn spawn_group(_command: &mut Command) -> Result<Child> {
-    refuse_group()
+/// A program that [`spawn_group`] started, and the job that holds it and what it starts
+/// (docs/adr/0340). Dropping this ends those that still run.
+#[derive(Debug)]
+pub struct Group {
+    pub child: Child,
+    job: OwnedHandle,
 }
 
-pub fn kill_group(_child: &Child) -> Result<()> {
-    refuse_group()
+/// Starts a program in a job of its own, so that what it starts can end with it.
+pub fn spawn_group(command: &mut Command) -> Result<Group> {
+    spawn_in_job(command, new_job()?)
 }
 
-fn refuse_group<T>() -> Result<T> {
-    // ADR 0189: not an error text
-    Err(super::unsupported("時間の上限を付けた道具の実行"))
+/// Makes a job whose processes end when its handle is closed. A child does not inherit the handle.
+fn new_job() -> Result<OwnedHandle> {
+    // SAFETY: both pointers may be null, for the default security and for no name.
+    let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+    if job.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the call above made the handle, and nothing else owns it.
+    let job = unsafe { OwnedHandle::from_raw_handle(job) };
+    let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+        BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+            LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let size = u32::try_from(size_of_val(&limits)).map_err(io::Error::other)?;
+    // SAFETY: the handle is a job, and the buffer is the structure of the class, of the given size.
+    succeeded(unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size,
+        )
+    })?;
+    Ok(job)
+}
+
+/// Starts a program that runs only once it is in the job: what it starts is then in the job too.
+pub(super) fn spawn_in_job(command: &mut Command, job: OwnedHandle) -> Result<Group> {
+    let mut child = command.creation_flags(CREATE_SUSPENDED).spawn()?;
+    if let Err(error) = enter_and_resume(&child, &job) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
+    Ok(Group { child, job })
+}
+
+fn enter_and_resume(child: &Child, job: &OwnedHandle) -> Result<()> {
+    // SAFETY: both handles are open for the call.
+    succeeded(unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) })?;
+    // SAFETY: the child owns the handle of its first thread.
+    match unsafe { ResumeThread(child.main_thread_handle().as_raw_handle()) } {
+        u32::MAX => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+fn succeeded(result: BOOL) -> Result<()> {
+    if result == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+impl Group {
+    /// Ends every process of the job.
+    pub fn kill(&self) -> Result<()> {
+        // SAFETY: the handle is a job that this owns.
+        succeeded(unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) })
+    }
 }
 
 pub fn ask_socket(_socket: &Path, _request: &[u8], _timeout: Duration) -> Result<Vec<u8>> {

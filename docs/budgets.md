@@ -15,7 +15,7 @@ Aleph の性能の予算の一覧である。
 | プロットの IPC | 表を開いてからセルを一つ編集して保存するまでに、規則のために増える app コマンドの呼び出しの回数 | `<=` | 0 | `bench/plot/run --metric ipc-calls` | [ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md) A2 |
 | テストのスキップ | node --test の skipped と canvas-engine の cargo test の ignored の合計 (件) | `<=` | 0 | `sh scripts/count-test-skips.sh` | [ADR 0297](adr/0297-zero-test-skip-budget.md) A1 |
 | フォントの検索の待ち | ライブラリのフォントの検索を始めてから、終わらない検索を打ち切るまでの上限 (秒) | `<=` | 10 | `sed -n 's/^pub(crate) const SEARCH_LIMIT_SECONDS: u64 = \([0-9]*\);$/\1/p' src-tauri/src/ktav_library.rs` | [ADR 0327](adr/0327-never-leave-the-font-search-waiting-without-end.md) |
-| Windows で保留の機能とテスト | `windows-pending` の印を付けたテストと `platform::unsupported(` の呼び出しの合計 (件) | `<=` | 109 | `sh scripts/count-windows-pending.sh` | [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) |
+| Windows で保留の機能とテスト | `windows-pending` の印を付けたテストと `platform::unsupported(` の呼び出しの合計 (件) | `<=` | 92 | `sh scripts/count-windows-pending.sh` | [ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md) |
 
 ## 値の理由
 

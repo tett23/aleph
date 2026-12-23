@@ -138,18 +138,30 @@ pub fn assistant_supported() -> Result<()> {
     Ok(())
 }
 
-/// Starts a program as the leader of a process group of its own, so that what it starts can end
-/// with it.
-pub fn spawn_group(command: &mut Command) -> Result<Child> {
-    command.process_group(0).spawn()
+/// A program that [`spawn_group`] started, and the process group that it leads (docs/adr/0340).
+/// What the program leaves behind goes on when this is dropped.
+#[derive(Debug)]
+pub struct Group {
+    pub child: Child,
 }
 
-/// Sends `SIGKILL` to the whole group of a child that [`spawn_group`] started.
-pub fn kill_group(child: &Child) -> Result<()> {
-    // SAFETY: kill(2) takes no pointer; the group is the one that the child leads.
-    match unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
+/// Starts a program as the leader of a process group of its own, so that what it starts can end
+/// with it.
+pub fn spawn_group(command: &mut Command) -> Result<Group> {
+    command
+        .process_group(0)
+        .spawn()
+        .map(|child| Group { child })
+}
+
+impl Group {
+    /// Sends `SIGKILL` to the whole group.
+    pub fn kill(&self) -> Result<()> {
+        // SAFETY: kill(2) takes no pointer; the group is the one that the child leads.
+        match unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) } {
+            0 => Ok(()),
+            _ => Err(io::Error::last_os_error()),
+        }
     }
 }
 

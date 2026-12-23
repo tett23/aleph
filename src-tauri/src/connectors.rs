@@ -1207,10 +1207,10 @@ fn reader(mut r: impl Read + Send + 'static) -> std::thread::JoinHandle<String> 
     })
 }
 
-fn kill_group(child: &mut std::process::Child) {
-    let _ = platform::kill_group(child);
-    let _ = child.kill();
-    let _ = child.wait();
+fn kill_group(group: &mut platform::Group) {
+    let _ = group.kill();
+    let _ = group.child.kill();
+    let _ = group.child.wait();
 }
 
 enum RunErr {
@@ -1260,10 +1260,10 @@ fn run_timed_with(
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    let mut child = platform::spawn_group(&mut cmd).map_err(|e| {
+    let mut group = platform::spawn_group(&mut cmd).map_err(|e| {
         RunErr::Failed(fail(FailKind::Start, format!("{}: {e}", program.display())))
     })?;
-    let stdin = child.stdin.take();
+    let stdin = group.child.stdin.take();
     let input = input.to_string();
     // a program that does not read its input does not block the wait
     let writer = std::thread::spawn(move || {
@@ -1271,18 +1271,18 @@ fn run_timed_with(
             let _ = s.write_all(input.as_bytes());
         }
     });
-    let out = child.stdout.take().map(reader);
-    let err = child.stderr.take().map(reader);
+    let out = group.child.stdout.take().map(reader);
+    let err = group.child.stderr.take().map(reader);
     let deadline = Instant::now() + timeout;
     let status = loop {
         if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-            kill_group(&mut child);
+            kill_group(&mut group);
             return Err(RunErr::Cancelled);
         }
-        match child.try_wait() {
+        match group.child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if Instant::now() >= deadline => {
-                kill_group(&mut child);
+                kill_group(&mut group);
                 return Err(RunErr::Failed(fail(
                     FailKind::Timeout,
                     format!(
@@ -2725,7 +2725,7 @@ printf '%s' '{OK}' > "$out"
 
     #[cfg(windows)]
     #[test]
-    fn adr0336_i2_an_approved_connector_is_refused_before_a_file_is_written() {
+    fn adr0336_i2_adr0340_i5_an_approved_connector_is_refused_before_a_file_is_written() {
         let d = testdir::fresh("connector-refused");
         let calls = Cell::new(0);
         let e = ask(
