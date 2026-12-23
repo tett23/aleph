@@ -54,13 +54,13 @@ fn adr0116_i1_parser_matches_existing_markdown_ast() {
     assert_eq!(cases.len(), 32);
     for case in cases {
         assert_eq!(
-            serde_json::to_value(parse_blocks(&case.markdown)).unwrap(),
+            serde_json::to_value(parse_blocks(&case.markdown, false)).unwrap(),
             serde_json::to_value(&case.blocks).unwrap(),
             "{}",
             case.name
         );
         assert_eq!(
-            to_gm(&parse_blocks(&case.markdown), case.separator).unwrap(),
+            to_gm(&parse_blocks(&case.markdown, false), case.separator).unwrap(),
             case.expected
         );
     }
@@ -68,8 +68,10 @@ fn adr0116_i1_parser_matches_existing_markdown_ast() {
 
 #[test]
 fn adr0116_i1_parser_keeps_links_and_inline_markup_for_preview() {
-    let blocks =
-        parse_blocks("[灯台 **守**](https://x.test/a) ![図](images/a.png) [[人物#家族|父]]");
+    let blocks = parse_blocks(
+        "[灯台 **守**](https://x.test/a) ![図](images/a.png) [[人物#家族|父]]",
+        false,
+    );
     let actual = serde_json::to_value(blocks).unwrap();
     let expected = serde_json::json!([{"t":"para","lines":[{"hard":false,"c":[
         {"t":"link","href":"https://x.test/a","c":[{"t":"text","v":"灯台 "},{"t":"strong","c":[{"t":"text","v":"守"}]}]},
@@ -125,7 +127,7 @@ fn adr0116_i1_parser_preserves_blocks_used_by_preview() {
     ];
     for (source, expected) in cases {
         assert_eq!(
-            serde_json::to_value(parse_blocks(source)).unwrap(),
+            serde_json::to_value(parse_blocks(source, false)).unwrap(),
             expected,
             "{source:?}"
         );
@@ -167,7 +169,7 @@ fn adr0116_i1_inline_urls_and_unclosed_markup_match_current_rules() {
     ];
     for (source, expected) in cases {
         assert_eq!(
-            serde_json::to_value(parse_inlines(source)).unwrap(),
+            serde_json::to_value(parse_inlines(source, false)).unwrap(),
             expected,
             "{source:?}"
         );
@@ -188,11 +190,14 @@ fn adr0116_i1_count_paragraphs_are_computed_by_rust() {
 
 #[test]
 fn adr0116_i1_table_cells_and_alignment_are_parsed_in_rust() {
-    let got = tauri::async_runtime::block_on(parse_markdown_table(vec![
-        "| a | `\\|` |".into(),
-        "|:--|--:|".into(),
-        "| 1 | **二** |".into(),
-    ]));
+    let got = tauri::async_runtime::block_on(parse_markdown_table(
+        vec![
+            "| a | `\\|` |".into(),
+            "|:--|--:|".into(),
+            "| 1 | **二** |".into(),
+        ],
+        false,
+    ));
     assert_eq!(
         serde_json::to_value(got).unwrap(),
         serde_json::json!({
@@ -242,4 +247,154 @@ fn adr0116_i2_golem_accepts_converted_chapter_when_available() {
         .filter(|d| d["severity"] == "error" && d["span"]["file"] == "chapters/01.gm")
         .collect();
     assert!(errors.is_empty(), "converted chapter errors: {errors:?}");
+}
+
+fn output_blocks(source: &str) -> serde_json::Value {
+    serde_json::to_value(parse_blocks(source, true)).unwrap()
+}
+
+fn output_inlines(source: &str) -> serde_json::Value {
+    serde_json::to_value(parse_inlines(source, true)).unwrap()
+}
+
+#[test]
+fn adr0347_i1_a_sheet_keeps_tags_notes_references_and_escapes_as_before() {
+    let text = |v: &str| serde_json::json!([{"t":"text","v":v}]);
+    for source in [
+        "<ruby>睡蓮<rt>すいれん</rt></ruby>",
+        "字[^1]と&amp;と&#32;",
+        "![図](<a b.png>)",
+    ] {
+        assert_eq!(
+            serde_json::to_value(parse_inlines(source, false)).unwrap(),
+            text(source),
+            "{source:?}"
+        );
+    }
+    assert_eq!(
+        serde_json::to_value(parse_blocks("[^1]: 注\n\n    続き", false)).unwrap(),
+        serde_json::json!([
+            {"t":"para","lines":[{"c":text("[^1]: 注"),"hard":false}]},
+            {"t":"para","lines":[{"c":text("続き"),"hard":false}]}
+        ])
+    );
+    assert_eq!(
+        serde_json::to_value(parse_inlines(r"[a](x\(y) ![a\]b](z.png)", false)).unwrap(),
+        serde_json::json!([
+            {"t":"link","href":r"x\(y","c":text("a")},
+            {"t":"text","v":" "},
+            {"t":"image","src":"z.png","alt":r"a\]b"}
+        ])
+    );
+}
+
+#[test]
+fn adr0347_i1_a_table_of_a_sheet_keeps_its_tags_as_text() {
+    let rows = || vec!["| <ruby>字 |".into(), "| --- |".into()];
+    let head = |output| {
+        let table = tauri::async_runtime::block_on(parse_markdown_table(rows(), output));
+        serde_json::to_value(table).unwrap()["head"].clone()
+    };
+    assert_eq!(
+        head(false),
+        serde_json::json!([[{"t":"text","v":"<ruby>字"}]])
+    );
+    assert_eq!(
+        head(true),
+        serde_json::json!([[{"t":"html","v":"<ruby>"},{"t":"text","v":"字"}]])
+    );
+}
+
+#[test]
+fn adr0347_i4_escapes_code_other_tags_and_wikilinks_of_an_output_stay_text() {
+    for (source, shown) in [
+        (r"\<ruby\>字\<\/ruby\>", "<ruby>字</ruby>"),
+        ("&lt;ruby&gt;", "<ruby>"),
+        (r"字\[^1\]", "字[^1]"),
+        ("<script>x</script>", "<script>x</script>"),
+        ("<ruby onclick=x>", "<ruby onclick=x>"),
+        ("[[人物]]", "[[人物]]"),
+        ("![[人物]]", "![[人物]]"),
+    ] {
+        let text = serde_json::json!([{"t":"text","v":shown}]);
+        assert_eq!(output_inlines(source), text, "{source:?}");
+        assert_eq!(
+            output_blocks(source),
+            serde_json::json!([{"t":"para","lines":[{"c":text,"hard":false}]}]),
+            "{source:?}"
+        );
+    }
+    assert_eq!(
+        output_inlines("`<ruby>[^1]&amp;`"),
+        serde_json::json!([{"t":"code","v":"<ruby>[^1]&amp;"}])
+    );
+}
+
+#[test]
+fn adr0347_i4_an_escaped_backslash_at_the_end_of_a_line_is_not_a_break() {
+    let lines = |source| output_blocks(source)[0]["lines"].clone();
+    assert_eq!(
+        lines("C:\\\\\n次"),
+        serde_json::json!([
+            {"c":[{"t":"text","v":"C:\\"}],"hard":false},
+            {"c":[{"t":"text","v":"次"}],"hard":false}
+        ])
+    );
+    assert_eq!(
+        lines("一\\\n次"),
+        serde_json::json!([
+            {"c":[{"t":"text","v":"一"}],"hard":true},
+            {"c":[{"t":"text","v":"次"}],"hard":false}
+        ])
+    );
+}
+
+// ADR 0347: what only an output has
+#[test]
+fn an_output_reads_tags_references_and_destinations() {
+    for (source, expected) in [
+        (
+            r#"池の<ruby>睡蓮<rt>すいれん</rt></ruby><span class="kenten">点</span><br>"#,
+            serde_json::json!([
+                {"t":"text","v":"池の"},{"t":"html","v":"<ruby>"},{"t":"text","v":"睡蓮"},
+                {"t":"html","v":"<rt>"},{"t":"text","v":"すいれん"},{"t":"html","v":"</rt>"},
+                {"t":"html","v":"</ruby>"},{"t":"html","v":"<span class=\"kenten\">"},
+                {"t":"text","v":"点"},{"t":"html","v":"</span>"},{"t":"html","v":"<br>"}
+            ]),
+        ),
+        (
+            "&#32;a &amp; b&#x41; &quot;&#0;",
+            serde_json::json!([{"t":"text","v":" a & b&#x41; \"\u{fffd}"}]),
+        ),
+        (
+            r"![池\]](<../a \<b\>.png>)[外](x\(1\)\\)",
+            serde_json::json!([
+                {"t":"image","src":"../a <b>.png","alt":"池]"},
+                {"t":"link","href":r"x(1)\","c":[{"t":"text","v":"外"}]}
+            ]),
+        ),
+        (
+            "字[^s1]。",
+            serde_json::json!([
+                {"t":"text","v":"字"},{"t":"noteref","label":"s1"},{"t":"text","v":"。"}
+            ]),
+        ),
+    ] {
+        assert_eq!(output_inlines(source), expected, "{source:?}");
+    }
+}
+
+// ADR 0347: the paragraphs of a note after the first are indented by four spaces
+#[test]
+fn an_output_reads_notes_with_their_paragraphs() {
+    let line = |v: &str| serde_json::json!({"c":[{"t":"text","v":v}],"hard":false});
+    assert_eq!(
+        output_blocks("[^1]: 一\n\n    二\n\n[^e1]: 三\n\n後"),
+        serde_json::json!([
+            {"t":"note","label":"1","paragraphs":[line("一"), line("二")]},
+            {"t":"note","label":"e1","paragraphs":[line("三")]},
+            {"t":"para","lines":[line("後")]}
+        ])
+    );
+    assert_eq!(output_blocks(""), serde_json::json!([]));
 }

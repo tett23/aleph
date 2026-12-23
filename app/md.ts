@@ -13,7 +13,10 @@ export type Inline =
   | { t: "del"; c: Inline[] }
   | { t: "link"; href: string; c: Inline[] }
   | { t: "image"; src: string; alt: string }
-  | { t: "wikilink"; target: string; heading: string | null; text: string | null };
+  | { t: "wikilink"; target: string; heading: string | null; text: string | null }
+  /** One tag, and a note's reference: only in Golem's output (docs/adr/0347). */
+  | { t: "html"; v: string }
+  | { t: "noteref"; label: string };
 
 /** A list item; `checked` only for a task list item (docs/adr/0035). */
 export type ListItem = { depth: number; ordered: boolean; c: Inline[]; checked?: boolean };
@@ -34,7 +37,9 @@ export type Block =
   | { t: "hr" }
   | { t: "image"; src: string; alt: string }
   /** A whole line `![[target#heading]]` (docs/adr/0029). */
-  | { t: "embed"; target: string; heading: string | null };
+  | { t: "embed"; target: string; heading: string | null }
+  /** A note's definition: only in Golem's output (docs/adr/0347). */
+  | { t: "note"; label: string; paragraphs: Line[] };
 
 // ---- HTML, for the preview ----
 
@@ -47,7 +52,10 @@ const safeSrc = (u: string) => (/^\s*(javascript|vbscript|data):/i.test(u) ? "#"
 export const wikiText = (x: { target: string; heading: string | null; text: string | null }) =>
   x.text ?? (x.heading ? (x.target ? `${x.target} > ${x.heading}` : x.heading) : x.target);
 
-export const inlineHtml = (xs: Inline[]): string =>
+const noteId = (label: string) => `out-note-${label}`;
+
+/** `notes`: the notes an output defines (docs/adr/0347); its tags and image paths are left to `sanitizeOutputMarkdownHtml`. */
+export const inlineHtml = (xs: Inline[], notes?: ReadonlySet<string>): string =>
   xs
     .map((x) => {
       switch (x.t) {
@@ -56,15 +64,19 @@ export const inlineHtml = (xs: Inline[]): string =>
         case "code":
           return `<code>${esc(x.v)}</code>`;
         case "strong":
-          return `<strong>${inlineHtml(x.c)}</strong>`;
+          return `<strong>${inlineHtml(x.c, notes)}</strong>`;
         case "em":
-          return `<em>${inlineHtml(x.c)}</em>`;
+          return `<em>${inlineHtml(x.c, notes)}</em>`;
         case "del":
-          return `<del>${inlineHtml(x.c)}</del>`;
+          return `<del>${inlineHtml(x.c, notes)}</del>`;
         case "link":
-          return `<a href="${esc(safeUrl(x.href))}">${inlineHtml(x.c)}</a>`;
+          return `<a href="${esc(safeUrl(x.href))}">${inlineHtml(x.c, notes)}</a>`;
         case "image":
-          return `<img src="${esc(safeSrc(x.src))}" alt="${esc(x.alt)}">`;
+          return `<img src="${esc(notes ? x.src : safeSrc(x.src))}" alt="${esc(x.alt)}">`;
+        case "html":
+          return x.v;
+        case "noteref":
+          return notes?.has(x.label) ? `<sup><a href="#${esc(encodeURIComponent(noteId(x.label)))}">${esc(x.label)}</a></sup>` : esc(`[^${x.label}]`);
         case "wikilink":
           return `<a class="wikilink" data-wikilink="${esc(x.target)}"${x.heading ? ` data-heading="${esc(x.heading)}"` : ""} href="#">${esc(wikiText(x))}</a>`;
       }
@@ -72,23 +84,23 @@ export const inlineHtml = (xs: Inline[]): string =>
     .join("");
 
 const plainOf = (xs: Inline[]): string =>
-  xs.map((x) => (x.t === "text" || x.t === "code" ? x.v : x.t === "image" ? x.alt : x.t === "wikilink" ? wikiText(x) : plainOf(x.c))).join("");
+  xs.map((x) => (x.t === "text" || x.t === "code" ? x.v : x.t === "image" ? x.alt : x.t === "wikilink" ? wikiText(x) : x.t === "html" ? "" : x.t === "noteref" ? x.label : plainOf(x.c))).join("");
 
 /** Characters around which a soft break draws no space (CSS Text's segment break transformation). */
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303F\uFF00-\uFFEF]/u;
 
-const linesHtml = (ls: Line[], breaks: Breaks) =>
+const linesHtml = (ls: Line[], breaks: Breaks, notes?: ReadonlySet<string>) =>
   ls
     .map((l, n) => {
-      if (n === ls.length - 1) return inlineHtml(l.c);
-      if (breaks === "newline" || l.hard) return inlineHtml(l.c) + "<br>";
+      if (n === ls.length - 1) return inlineHtml(l.c, notes);
+      if (breaks === "newline" || l.hard) return inlineHtml(l.c, notes) + "<br>";
       const a = [...plainOf(l.c)].pop() ?? "";
       const b = [...plainOf(ls[n + 1].c)][0] ?? "";
-      return inlineHtml(l.c) + (CJK.test(a) || CJK.test(b) ? "" : "\n");
+      return inlineHtml(l.c, notes) + (CJK.test(a) || CJK.test(b) ? "" : "\n");
     })
     .join("");
 
-const listHtml = (items: ListItem[]): string => {
+const listHtml = (items: ListItem[], notes?: ReadonlySet<string>): string => {
   let html = "";
   const stack: boolean[] = [];
   for (const it of items) {
@@ -99,7 +111,7 @@ const listHtml = (items: ListItem[]): string => {
       html += it.ordered ? "<ol>" : "<ul>";
     }
     const box = it.checked === undefined ? "" : `<input type="checkbox"${it.checked ? " checked" : ""} disabled> `;
-    html += `<li>${box}${inlineHtml(it.c)}`;
+    html += `<li>${box}${inlineHtml(it.c, notes)}`;
   }
   while (stack.length) html += `</li></${stack.pop() ? "ol" : "ul"}>`;
   return html;
@@ -114,7 +126,8 @@ const alignAttr = (a: string | null | undefined) => (a ? ` style="text-align:${a
 /** Where a sheet is and the workspace its images must stay in (docs/adr/0047). */
 export type ImageBase = { dir: string; root: string };
 
-export type HtmlOptions = { embed?: (target: string, heading: string | null) => string | Promise<string>; breaks?: Breaks; base?: ImageBase };
+/** `output`: the text is Golem's Markdown output; what it gives goes through `sanitizeOutputMarkdownHtml` (docs/adr/0347). */
+export type HtmlOptions = { embed?: (target: string, heading: string | null) => string | Promise<string>; breaks?: Breaks; base?: ImageBase; output?: boolean };
 
 const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[e]!);
 
@@ -127,30 +140,38 @@ const imageHtml = (src: string, alt: string, base: ImageBase | undefined) => {
 };
 
 /** Renders the AST supplied by Rust's Markdown parser. */
-export const markdownHtmlBlocks = async (blocks: Block[], { embed = embedLink, breaks = "blank-line", base }: HtmlOptions = {}): Promise<string> => {
+export const markdownHtmlBlocks = async (blocks: Block[], { embed = embedLink, breaks = "blank-line", base, output = false }: HtmlOptions = {}): Promise<string> => {
+  const notes = output ? new Set(blocks.flatMap((b) => (b.t === "note" ? [b.label] : []))) : undefined;
+  // the sanitizer of an output drops `style`
+  const align = (a: string | null | undefined) => (output ? (a ? ` class="align-${a}"` : "") : alignAttr(a));
   const parts: string[] = [];
   for (const b of blocks) {
     switch (b.t) {
       case "heading":
-        parts.push(`<h${b.level}>${inlineHtml(b.c)}</h${b.level}>`);
+        parts.push(`<h${b.level}>${inlineHtml(b.c, notes)}</h${b.level}>`);
         break;
       case "para":
-        parts.push(`<p>${linesHtml(b.lines, breaks)}</p>`);
+        parts.push(`<p>${linesHtml(b.lines, breaks, notes)}</p>`);
         break;
       case "quote":
-        parts.push(`<blockquote><p>${linesHtml(b.lines, breaks)}</p></blockquote>`);
+        parts.push(`<blockquote><p>${linesHtml(b.lines, breaks, notes)}</p></blockquote>`);
         break;
       case "list":
-        parts.push(listHtml(b.items));
+        parts.push(listHtml(b.items, notes));
         break;
       case "code":
         parts.push(`<pre><code${b.lang ? ` class="language-${esc(b.lang)}"` : ""}>${esc(b.text)}</code></pre>`);
         break;
       case "table": {
-        const table = await api.parseMarkdownTable(b.rows);
+        const table = await api.parseMarkdownTable(b.rows, output);
         const row = (cells: Inline[][], tag: "th" | "td") =>
-          `<tr>${cells.map((cell, k) => `<${tag}${alignAttr(table.aligns[k])}>${inlineHtml(cell)}</${tag}>`).join("")}</tr>`;
+          `<tr>${cells.map((cell, k) => `<${tag}${align(table.aligns[k])}>${inlineHtml(cell, notes)}</${tag}>`).join("")}</tr>`;
         parts.push(`<table><thead>${row(table.head, "th")}</thead><tbody>${table.body.map((cells) => row(cells, "td")).join("")}</tbody></table>`);
+        break;
+      }
+      case "note": {
+        const text = b.paragraphs.map((l, n) => inlineHtml(l.c, notes) + (n === b.paragraphs.length - 1 ? "" : l.hard ? "<br>" : "</p><p>")).join("");
+        parts.push(`<div id="${esc(noteId(b.label))}"><p>${esc(b.label)}　${text}</p></div>`);
         break;
       }
       case "hr":
@@ -164,9 +185,10 @@ export const markdownHtmlBlocks = async (blocks: Block[], { embed = embedLink, b
         break;
     }
   }
+  if (output) return parts.join("\n");
   return parts.join("\n").replace(/<img src="([^"]*)" alt="([^"]*)">/g, (_, s: string, a: string) => imageHtml(unesc(s), unesc(a), base));
 };
 
 /** Markdown rendering uses the Rust parser for blocks and table cells. */
 export const markdownHtml = async (src: string, options: HtmlOptions = {}): Promise<string> =>
-  markdownHtmlBlocks(await api.parseMarkdown(src), options);
+  markdownHtmlBlocks(await api.parseMarkdown(src, options.output), options);

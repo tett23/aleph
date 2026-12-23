@@ -17,6 +17,22 @@ static BARE_URL: LazyLock<Regex> = LazyLock::new(|| {
 static SCHEME_URL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^<((?:https?|mailto):[^\s<>]+)>").unwrap());
 
+// what only Golem's Markdown output has (docs/adr/0347)
+static OUTPUT_LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^\((<(?:\\.|[^<>\\])*>|(?:\\\S|[^)\s\\])*)(?:\s+"[^"]*")?\)"#).unwrap()
+});
+static HTML_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"^<(?:/(?:ruby|rt|rp|span|br)|(?:ruby|rt|rp|span|br)(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*="[^"<>]*")*\s*/?)>"#,
+    )
+    .unwrap()
+});
+static NOTE_REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[\^([^\s\[\]]+)\]").unwrap());
+static NOTE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\[\^([^\s\[\]]+)\]:\s*(.*)$").unwrap());
+static CHAR_REF: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^&(?:(amp|lt|gt|quot)|#([0-9]{1,7}));").unwrap());
+
 fn chars_to_string(chars: &[char]) -> String {
     chars.iter().collect()
 }
@@ -114,7 +130,54 @@ fn append_text(out: &mut Vec<Inline>, text: &mut String) {
     }
 }
 
-pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
+fn unescape(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        let escaped = (c == '\\')
+            .then(|| chars.next_if(|next| is_punctuation(*next)))
+            .flatten();
+        out.push(escaped.unwrap_or(c));
+    }
+    out
+}
+
+/// The destination and the length of the `(…)` of a link or an image.
+fn destination(tail: &str, output: bool) -> Option<(String, usize)> {
+    let link = if output { &OUTPUT_LINK } else { &IMAGE_LINK };
+    let captures = link.captures(tail)?;
+    let raw = &captures[1];
+    let to = if output {
+        let bare = raw
+            .strip_prefix('<')
+            .and_then(|rest| rest.strip_suffix('>'));
+        unescape(bare.unwrap_or(raw))
+    } else {
+        raw.to_owned()
+    };
+    Some((to, captures[0].chars().count()))
+}
+
+/// The character of a reference at the start of the text, and the length of the reference.
+fn char_ref(tail: &str) -> Option<(char, usize)> {
+    let captures = CHAR_REF.captures(tail)?;
+    let c = match captures.get(1).map(|name| name.as_str()) {
+        Some("amp") => '&',
+        Some("lt") => '<',
+        Some("gt") => '>',
+        Some(_) => '"',
+        None => captures[2]
+            .parse()
+            .ok()
+            .filter(|code| *code != 0)
+            .and_then(char::from_u32)
+            .unwrap_or('\u{fffd}'),
+    };
+    Some((c, captures[0].len()))
+}
+
+/// `output`: the text is Golem's Markdown output (docs/adr/0347); the text of a sheet gives `false`.
+pub(super) fn parse_inlines(source: &str, output: bool) -> Vec<Inline> {
     let chars: Vec<char> = source.chars().collect();
     let mut out = Vec::new();
     let mut text = String::new();
@@ -125,6 +188,30 @@ pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
             text.push(chars[i + 1]);
             i += 2;
             continue;
+        }
+        if output && matches!(c, '<' | '[' | '&') {
+            let tail = chars_to_string(&chars[i..]);
+            if let Some(tag) = HTML_TAG.find(&tail) {
+                append_text(&mut out, &mut text);
+                i += tag.as_str().chars().count();
+                out.push(Inline::Html {
+                    v: tag.as_str().to_owned(),
+                });
+                continue;
+            }
+            if let Some(reference) = NOTE_REF.captures(&tail) {
+                append_text(&mut out, &mut text);
+                i += reference[0].chars().count();
+                out.push(Inline::Noteref {
+                    label: reference[1].to_owned(),
+                });
+                continue;
+            }
+            if let Some((shown, length)) = char_ref(&tail) {
+                text.push(shown);
+                i += length;
+                continue;
+            }
         }
         if c == '`' {
             let run = chars[i..].iter().take_while(|ch| **ch == '`').count();
@@ -144,7 +231,7 @@ pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
             i += run;
             continue;
         }
-        if chars[i..].starts_with(&['[', '[']) {
+        if !output && chars[i..].starts_with(&['[', '[']) {
             if let Some(close) = (i + 2..chars.len().saturating_sub(1))
                 .find(|at| chars[*at..].starts_with(&[']', ']']))
             {
@@ -178,12 +265,12 @@ pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
         if c == '!' && chars.get(i + 1) == Some(&'[') {
             if let Some(close) = matching_bracket(&chars, i + 1) {
                 let tail = chars_to_string(&chars[close + 1..]);
-                if let Some(captures) = IMAGE_LINK.captures(&tail) {
+                if let Some((src, match_len)) = destination(&tail, output) {
                     append_text(&mut out, &mut text);
-                    let match_len = captures.get(0).unwrap().as_str().chars().count();
+                    let alt = chars_to_string(&chars[i + 2..close]);
                     out.push(Inline::Image {
-                        src: captures[1].to_owned(),
-                        alt: chars_to_string(&chars[i + 2..close]),
+                        src,
+                        alt: if output { unescape(&alt) } else { alt },
                     });
                     i = close + 1 + match_len;
                     continue;
@@ -193,12 +280,11 @@ pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
         if c == '[' {
             if let Some(close) = matching_bracket(&chars, i) {
                 let tail = chars_to_string(&chars[close + 1..]);
-                if let Some(captures) = IMAGE_LINK.captures(&tail) {
+                if let Some((href, match_len)) = destination(&tail, output) {
                     append_text(&mut out, &mut text);
-                    let match_len = captures.get(0).unwrap().as_str().chars().count();
                     out.push(Inline::Link {
-                        href: captures[1].to_owned(),
-                        c: parse_inlines(&chars_to_string(&chars[i + 1..close])),
+                        href,
+                        c: parse_inlines(&chars_to_string(&chars[i + 1..close]), output),
                     });
                     i = close + 1 + match_len;
                     continue;
@@ -213,7 +299,7 @@ pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
             if let Some(end) = closing(&chars, i + 2, &[c, c]) {
                 append_text(&mut out, &mut text);
                 out.push(Inline::Strong {
-                    c: parse_inlines(&chars_to_string(&chars[i + 2..end])),
+                    c: parse_inlines(&chars_to_string(&chars[i + 2..end]), output),
                 });
                 i = end + 2;
                 continue;
@@ -224,7 +310,7 @@ pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
             {
                 append_text(&mut out, &mut text);
                 out.push(Inline::Del {
-                    c: parse_inlines(&chars_to_string(&chars[i + 2..end])),
+                    c: parse_inlines(&chars_to_string(&chars[i + 2..end]), output),
                 });
                 i = end + 2;
                 continue;
@@ -268,7 +354,7 @@ pub(super) fn parse_inlines(source: &str) -> Vec<Inline> {
             if let Some(end) = closing(&chars, i + 1, &[c]) {
                 append_text(&mut out, &mut text);
                 out.push(Inline::Em {
-                    c: parse_inlines(&chars_to_string(&chars[i + 1..end])),
+                    c: parse_inlines(&chars_to_string(&chars[i + 1..end]), output),
                 });
                 i = end + 1;
                 continue;
@@ -398,26 +484,35 @@ fn table_separator(line: &str) -> bool {
         })
 }
 
-fn line_of(raw: &str) -> Line {
-    let hard = raw.ends_with("  ") || raw.ends_with('\\');
-    let body = raw.trim_end_matches(' ').trim_end_matches('\\').trim();
+fn line_of(raw: &str, output: bool) -> Line {
+    let slashes = raw.len() - raw.trim_end_matches('\\').len();
+    // an output escapes the backslashes of its text: only an odd one breaks the line
+    let slash = slashes > 0 && (!output || slashes % 2 == 1);
+    let body = if output {
+        raw.strip_suffix('\\').filter(|_| slash).unwrap_or(raw)
+    } else {
+        raw.trim_end_matches(' ').trim_end_matches('\\')
+    };
     Line {
-        c: parse_inlines(body),
-        hard,
+        c: parse_inlines(body.trim(), output),
+        hard: slash || raw.ends_with("  "),
     }
 }
 
-fn starts_block(line: &str) -> bool {
+fn starts_block(line: &str, output: bool) -> bool {
     horizontal_rule(line)
         || heading(line).is_some()
         || fence(line).is_some()
         || list_item(line).is_some()
         || quote(line).is_some()
-        || IMAGE_LINE.is_match(line)
-        || embed(line).is_some()
+        || if output {
+            NOTE.is_match(line)
+        } else {
+            IMAGE_LINE.is_match(line) || embed(line).is_some()
+        }
 }
 
-pub(super) fn parse_blocks(source: &str) -> Vec<Block> {
+pub(super) fn parse_blocks(source: &str, output: bool) -> Vec<Block> {
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<_> = normalized.split('\n').collect();
     let mut out = Vec::new();
@@ -442,6 +537,22 @@ pub(super) fn parse_blocks(source: &str) -> Vec<Block> {
             });
             continue;
         }
+        if let Some(note) = NOTE.captures(line).filter(|_| output) {
+            let mut paragraphs = vec![line_of(&note[2], output)];
+            i += 1;
+            while let Some(next) = (i..lines.len())
+                .find(|at| !lines[*at].trim().is_empty())
+                .filter(|at| lines[*at].starts_with("    "))
+            {
+                paragraphs.push(line_of(lines[next], output));
+                i = next + 1;
+            }
+            out.push(Block::Note {
+                label: note[1].to_owned(),
+                paragraphs,
+            });
+            continue;
+        }
         if horizontal_rule(line) {
             out.push(Block::Hr);
             i += 1;
@@ -450,7 +561,7 @@ pub(super) fn parse_blocks(source: &str) -> Vec<Block> {
         if let Some((level, title)) = heading(line) {
             out.push(Block::Heading {
                 level,
-                c: parse_inlines(&title),
+                c: parse_inlines(&title, output),
             });
             i += 1;
             continue;
@@ -489,7 +600,7 @@ pub(super) fn parse_blocks(source: &str) -> Vec<Block> {
                 items.push(ListItem {
                     depth: indents.len() - 1,
                     ordered: marker.chars().next().unwrap().is_ascii_digit(),
-                    c: parse_inlines(&body),
+                    c: parse_inlines(&body, output),
                     checked,
                 });
                 i += 1;
@@ -504,19 +615,19 @@ pub(super) fn parse_blocks(source: &str) -> Vec<Block> {
                     break;
                 };
                 if !body.trim().is_empty() {
-                    quoted.push(line_of(body));
+                    quoted.push(line_of(body, output));
                 }
                 i += 1;
             }
             out.push(Block::Quote { lines: quoted });
             continue;
         }
-        if let Some((target, heading)) = embed(line) {
+        if let Some((target, heading)) = embed(line).filter(|_| !output) {
             out.push(Block::Embed { target, heading });
             i += 1;
             continue;
         }
-        if let Some(image) = IMAGE_LINE.captures(line) {
+        if let Some(image) = IMAGE_LINE.captures(line).filter(|_| !output) {
             out.push(Block::Image {
                 alt: image[1].to_owned(),
                 src: image[2].to_owned(),
@@ -527,9 +638,9 @@ pub(super) fn parse_blocks(source: &str) -> Vec<Block> {
         let mut paragraph = Vec::new();
         while i < lines.len()
             && !lines[i].trim().is_empty()
-            && (paragraph.is_empty() || !starts_block(lines[i]))
+            && (paragraph.is_empty() || !starts_block(lines[i], output))
         {
-            paragraph.push(line_of(lines[i]));
+            paragraph.push(line_of(lines[i], output));
             i += 1;
         }
         out.push(Block::Para { lines: paragraph });

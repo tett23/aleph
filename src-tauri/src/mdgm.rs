@@ -41,6 +41,14 @@ pub enum Inline {
         heading: Option<String>,
         text: Option<String>,
     },
+    /// One start or end tag of `ruby`, `rt`, `rp`, `span` or `br`, read only from an output (docs/adr/0347).
+    Html {
+        v: String,
+    },
+    /// `[^label]`, read only from an output (docs/adr/0347).
+    Noteref {
+        label: String,
+    },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -90,11 +98,17 @@ pub enum Block {
         target: String,
         heading: Option<String>,
     },
+    /// `[^label]: …`, read only from an output (docs/adr/0347).
+    Note {
+        label: String,
+        paragraphs: Vec<Line>,
+    },
 }
 
+/// `output`: the text is Golem's Markdown output, which also has HTML tags and notes (docs/adr/0347).
 #[tauri::command]
-pub async fn parse_markdown(text: String) -> Vec<Block> {
-    parse_blocks(&text)
+pub async fn parse_markdown(text: String, output: bool) -> Vec<Block> {
+    parse_blocks(&text, output)
 }
 
 fn inline_plain(parts: &[Inline]) -> String {
@@ -102,7 +116,7 @@ fn inline_plain(parts: &[Inline]) -> String {
         .iter()
         .map(|part| match part {
             Inline::Text { v } | Inline::Code { v } => v.clone(),
-            Inline::Image { .. } => String::new(),
+            Inline::Image { .. } | Inline::Html { .. } | Inline::Noteref { .. } => String::new(),
             Inline::Wikilink {
                 target,
                 heading,
@@ -129,7 +143,7 @@ fn inline_plain(parts: &[Inline]) -> String {
 
 #[tauri::command]
 pub async fn count_markdown(text: String) -> Vec<String> {
-    parse_blocks(&text)
+    parse_blocks(&text, false)
         .into_iter()
         .flat_map(|block| match block {
             Block::Heading { c, .. } => vec![inline_plain(&c)],
@@ -198,11 +212,11 @@ fn table_alignment(cell: &str) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn parse_markdown_table(rows: Vec<String>) -> TableData {
+pub async fn parse_markdown_table(rows: Vec<String>, output: bool) -> TableData {
     let mut rows = rows.into_iter();
     let head = table_cells(&rows.next().unwrap_or_default())
         .iter()
-        .map(|cell| parse_inlines(cell))
+        .map(|cell| parse_inlines(cell, output))
         .collect();
     let aligns = table_cells(&rows.next().unwrap_or_default())
         .iter()
@@ -212,7 +226,7 @@ pub async fn parse_markdown_table(rows: Vec<String>) -> TableData {
         .map(|row| {
             table_cells(&row)
                 .iter()
-                .map(|cell| parse_inlines(cell))
+                .map(|cell| parse_inlines(cell, output))
                 .collect()
         })
         .collect();
@@ -251,6 +265,9 @@ fn inline(parts: &[Inline], slot: bool) -> String {
             Inline::Em { c } => format!("[italic: {}]", inline(c, true)),
             Inline::Del { c } | Inline::Link { c, .. } => inline(c, slot),
             Inline::Image { alt, .. } => escape(alt, slot),
+            Inline::Html { .. } | Inline::Noteref { .. } => {
+                unreachable!("read only from an output")
+            }
             Inline::Wikilink {
                 target,
                 heading,
@@ -340,6 +357,7 @@ fn block_text(block: &Block, separator: Separator) -> Option<String> {
             };
             escape(label, false)
         }
+        Block::Note { .. } => unreachable!("read only from an output"),
     })
 }
 

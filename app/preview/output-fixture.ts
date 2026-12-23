@@ -7,11 +7,17 @@ type Handler = ((e: { target: unknown }) => void) | null;
 export type FakeElement = {
   innerHTML: string;
   textContent: string;
+  className: string;
+  hidden: boolean;
+  dataset: Record<string, string>;
   children: FakeElement[];
   onclick: Handler;
   onchange: Handler;
   querySelector: (selector: string) => FakeElement | null;
+  querySelectorAll: (selector: string) => FakeElement[];
 };
+
+const camel = (name: string) => name.replace(/-(.)/g, (_, c: string) => c.toUpperCase());
 
 /** An element whose parts are found by the class or the attribute written in its HTML. */
 export const fakeElement = (): FakeElement => {
@@ -20,17 +26,44 @@ export const fakeElement = (): FakeElement => {
   const node = {
     textContent: "",
     className: "",
+    hidden: false,
     children: [] as FakeElement[],
-    dataset: {},
+    dataset: {} as Record<string, string>,
     style: {},
     onclick: null as Handler,
     onchange: null as Handler,
-    classList: { add() {}, remove() {} },
+    classList: {
+      add() {},
+      remove() {},
+      toggle(name: string, on: boolean) {
+        const rest = node.className.split(" ").filter((c) => c && c !== name);
+        node.className = [...rest, ...(on ? [name] : [])].join(" ");
+      },
+    },
     addEventListener() {},
     getContext: () => null,
-    querySelectorAll: () => [],
+    getAttribute: () => null,
+    removeAttribute() {},
+    /** The images in the HTML and in the children, or the parts with a `data-` attribute, one for each value. */
+    querySelectorAll(selector: string): FakeElement[] {
+      const name = selector === "img" ? "data-src" : selector.slice(1, -1);
+      const own = [...html.matchAll(new RegExp(`${name}="([^"]*)"`, "g"))].map(([found, value]) => {
+        const part = parts.get(found) ?? fakeElement();
+        part.dataset[camel(name.slice("data-".length))] = value;
+        parts.set(found, part);
+        return part;
+      });
+      return [...own, ...node.children.flatMap((child) => child.querySelectorAll(selector))];
+    },
     append(...nodes: FakeElement[]) {
       node.children.push(...nodes);
+    },
+    replaceChildren(...nodes: FakeElement[]) {
+      html = "";
+      node.children = nodes;
+    },
+    get childNodes() {
+      return node.children;
     },
     get innerHTML() {
       return html;
@@ -52,7 +85,7 @@ export const fakeElement = (): FakeElement => {
 
 /** A click on the element that has the attribute `data-<name>` with this value. */
 export const clickOn = (name: string, value = "") => {
-  const key = name.replace(/-(.)/g, (_, c: string) => c.toUpperCase());
+  const key = camel(name);
   return { target: { closest: (selector: string) => (selector === `[data-${name}]` ? { dataset: { [key]: value } } : null) } };
 };
 
@@ -74,11 +107,13 @@ const OK = { code: 0, stdout: "", stderr: "" };
 
 /**
  * `build` (of a project), `pages` (shem, of a project), `read` (of a path) and, for the projects in
- * `slowTargets`, `targets` wait for `answer` or `refuse`. The other commands answer at once.
+ * `slowTargets`, `targets` wait for `answer` or `refuse`, as does `image` (of a path in an output).
+ * The other commands answer at once. `texts` has the text of a path; its Markdown is `![](path)` or one text.
  */
 export const outputFixture = async () => {
   let waiting: Waiting[] = [];
   const slowTargets = new Set<string>();
+  const texts = new Map<string, string>();
   const wait = (name: string, of: string) => new Promise((ok, no) => waiting.push({ name, of, ok, no }));
   const list = { ...OK, stdout: JSON.stringify({ version: 1, targets: TARGETS }) };
   const commands: Record<string, (a: Args) => unknown> = {
@@ -89,12 +124,16 @@ export const outputFixture = async () => {
     pdf_inspect: () => ({ declaredStandards: [] }),
     temp_dir: () => "/pages",
     list_dir: () => ["/pages/1.png"],
-    read_bytes: () => new ArrayBuffer(4),
+    read_bytes: (a) => (a.path.startsWith("/cache/") ? wait("image", a.path) : new ArrayBuffer(4)),
     read_text: (a) => wait("read", a.path),
+    parse_markdown: ({ text }) => {
+      const src = /^!\[\]\((.*)\)$/.exec(text)?.[1];
+      return [{ t: "para", lines: [{ c: [src ? { t: "image", src, alt: "" } : { t: "text", v: text }], hard: false }] }];
+    },
   };
   const stubs = {
     window: globalThis,
-    document: { createElement: fakeElement, addEventListener() {}, querySelector: () => null, body: fakeElement() },
+    document: { createElement: fakeElement, addEventListener() {}, querySelector: () => null, body: fakeElement(), fonts: { ready: Promise.resolve() } },
     HTMLButtonElement: EventTarget,
     __TAURI_INTERNALS__: {
       invoke: async (name: string, args: Args) => {
@@ -126,11 +165,13 @@ export const outputFixture = async () => {
     targets: () => list,
     build: (project) => ({ ...OK, dir: `/cache${project}`, files: ["book.pdf", "book.md"] }),
     pages: () => OK,
-    read: (path) => `text of ${path}`,
+    read: (path) => texts.get(path) ?? `text of ${path}`,
+    image: () => new ArrayBuffer(4),
   };
   return {
     load: (path: string) => server.ssrLoadModule(path),
     slowTargets,
+    texts,
     waits: (name: string, of: string) => waiting.filter((w) => w.name === name && w.of === of).length,
     answer: async (name: string, of: string) => {
       take(name, of).ok(answers[name](of));

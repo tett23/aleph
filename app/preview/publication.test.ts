@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { api } from "../api.ts";
+import { linkAction } from "../links.ts";
+import { markdownHtmlBlocks, type Block, type Inline } from "../md.ts";
 import {
   ARCHIVE_LIMITS,
   LIST_TARGETS_ARGS,
@@ -13,6 +16,7 @@ import {
   formatCliTarget,
   formatSupport,
   golemInfoLines,
+  markdownOutputRoot,
   previewFile,
   previewOutcome,
   readTargetList,
@@ -30,6 +34,7 @@ import {
   type OutputRequest,
   type PublicationViewState,
 } from "./publication.ts";
+import { elementsOf, parseTags } from "./test-tags.ts";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -501,4 +506,59 @@ test("a successful preview opens a file of the format from the returned list", (
   const opened = PUBLICATION_FORMATS.map((f) => previewFile(f.id, files));
   assert.deepEqual(opened, ["a.pdf", "a.pdf", "a.pdf", "a.pdf", "a.epub", "a.epub", "a.epub", "a.pptx", "a.md"]);
   assert.equal(previewFile("Markdown", []), null);
+});
+
+const PLACE = { outputDir: "/o", fileDir: "/o/sub" };
+const text = (v: string): Inline => ({ t: "text", v });
+const html = (v: string): Inline => ({ t: "html", v });
+const para = (...c: Inline[]): Block => ({ t: "para", lines: [{ c, hard: false }] });
+/** 「表示」 of what Rust read, as the output preview makes it. */
+const rendered = async (...blocks: Block[]) => sanitizeOutputMarkdownHtml(await markdownHtmlBlocks(blocks, { output: true }), PLACE);
+
+test("ADR 0347 I2: an output's tags are drawn, with only what the sanitizer keeps", async () => {
+  assert.equal(await rendered(), "");
+  assert.equal(
+    await rendered(para(html("<ruby>"), text("睡蓮"), html("<rp>"), text("（"), html("</rp>"), html("<rt>"), text("すいれん"), html("</rt>"), html("</ruby>"))),
+    "<p><ruby>睡蓮<rp>（</rp><rt>すいれん</rt></ruby></p>",
+  );
+  assert.equal(await rendered(para(html('<span onclick="x()" class="kenten">'), text("点"), html("</span>"))), '<p><span class="kenten">点</span></p>');
+  assert.equal(await rendered(para(text("<script>x</script>"))), "<p>&lt;script&gt;x&lt;/script&gt;</p>");
+  assert.equal(await rendered(para(html("<ruby>"), text("字")), para(text("次"))), "<p><ruby>字</ruby></p>\n<p>次</p>");
+});
+
+test("ADR 0347 I2: a table's alignment is a class, which the sanitizer keeps", async (t) => {
+  const table = t.mock.method(api, "parseMarkdownTable", async () => ({ head: [[text("甲")], [text("乙")]], body: [], aligns: ["center" as const, null] }));
+  assert.equal(await rendered({ t: "table", rows: ["r"] }), '<table><thead><tr><th class="align-center">甲</th><th>乙</th></tr></thead><tbody></tbody></table>');
+  assert.deepEqual(table.mock.calls[0].arguments, [["r"], true]);
+});
+
+test("ADR 0347 I3: images are read only under the folder of the whole output", async () => {
+  const image = (src: string) => rendered(para({ t: "image", src, alt: "池" }));
+  assert.equal(await image("../art/a b.png"), '<p><img alt="池" data-src="/o/art/a b.png"></p>');
+  for (const src of ["../../secret.png", "https://e.example/a.png", "//e.example/a.png", "/etc/a.png", "javascript:x", "data:image/png,x"]) {
+    assert.equal(await image(src), '<p><span class="img-alt">池</span></p>', src);
+  }
+});
+
+test("ADR 0347 I3: the folder of the whole output of a fixed build is its build/markdown", () => {
+  assert.equal(markdownOutputRoot("/p", "/p/build/markdown/sub/b.md", null), "/p/build/markdown");
+  assert.equal(markdownOutputRoot("/build/markdown/p", "/build/markdown/p/build/markdown/b.md", null), "/build/markdown/p/build/markdown");
+  assert.equal(markdownOutputRoot("/p", "/p/out/sub/b.md", null), "/p/out/sub");
+  assert.equal(markdownOutputRoot("/p", "/cache/1/sub/b.md", "/cache/1"), "/cache/1");
+});
+
+test("ADR 0347 I6: a note's reference goes to its definition in the same text", async () => {
+  const line = (v: string) => ({ c: [text(v)], hard: false });
+  const got = await rendered(
+    para(text("字"), { t: "noteref", label: "1" }, { t: "strong", c: [{ t: "noteref", label: "s%2" }] }, { t: "noteref", label: "9" }),
+    { t: "note", label: "1", paragraphs: [line("一")] },
+    { t: "note", label: "s%2", paragraphs: [line("二"), line("三")] },
+  );
+  const elements = elementsOf(parseTags(got));
+  const attrs = (name: string) => elements.flatMap((el) => el.attrs.filter(([k]) => k === name).map(([, v]) => v));
+  const jumps = attrs("href").map((href) => linkAction(href, false));
+  assert.deepEqual(jumps, attrs("id").map((id) => ({ kind: "jump", id })));
+  assert.equal(jumps.length, 2);
+  assert.match(got, /\[\^9\]/, "a reference without a definition stays text");
+  assert.match(got, /二<\/p><p>三<\/p>/);
 });
