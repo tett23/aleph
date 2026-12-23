@@ -1,6 +1,6 @@
 # ADR 0062: 外部のプログラムをメインスレッドの外で走らせる
 
-Status: accepted
+Status: superseded [{"part":"実装しないこと の、古い組版を止めること","by":["docs/adr/0353-stop-a-build-that-a-newer-save-replaced.md"],"kind":"supplement"}]
 
 ## 文脈
 

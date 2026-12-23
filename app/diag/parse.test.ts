@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseDiagnostics, sortDiagnostics, statusOf, type Diagnostic } from "./parse.ts";
+import { parseDiagnostics, preflightStatus, sortDiagnostics, statusOf, type Diagnostic } from "./parse.ts";
 
 const fixture = (n: string) => readFileSync(new URL(`./fixtures/${n}`, import.meta.url), "utf8");
 
@@ -92,4 +92,27 @@ test("ADR 0293 I1: parseDiagnostics preserves emet/E0xxxx codes in JSON diagnost
     message: "型が合いません",
     span: { file: "lib/helper.emet", line: 4, column: 2 },
   });
+});
+
+test("ADR 0350 I5: the four states of preflight have their own text, and the colour of the table", () => {
+  const clean = { items: [], raw: null };
+  const failed = { items: [], raw: "golem: broken" };
+  const at = (result: typeof clean | typeof failed | null, stale = false, running = false) => {
+    const s = preflightStatus(result, stale, running);
+    return [s.text, s.cls];
+  };
+  assert.deepEqual(at(null), ["○ preflight 未実行", ""]);
+  assert.deepEqual(at(clean), ["● preflight", "ok"]);
+  assert.deepEqual(at(clean, true), ["● preflight（古い）", ""]);
+  assert.deepEqual(at(failed), ["● preflight 実行できません", "ng"]);
+  assert.deepEqual(at(failed, true), ["● preflight 実行できません", "ng"]);
+  for (const r of [null, clean, failed]) assert.deepEqual(at(r, false, true), ["● preflight…", "running"]);
+  const texts = [at(null), at(clean), at(clean, true), at(failed)].map(([text]) => text);
+  assert.equal(new Set(texts).size, 4);
+});
+
+test("ADR 0350 I5: the count is kept in a stale result, and its colour is not", () => {
+  const items = parseDiagnostics(JSON.stringify([base, { ...base, severity: "warning" }, { ...base, severity: "info" }])).items;
+  assert.deepEqual(preflightStatus({ items, raw: null }, false, false), { text: "● preflight 2", cls: "ng" });
+  assert.deepEqual(preflightStatus({ items, raw: null }, true, false), { text: "● preflight 2（古い）", cls: "" });
 });

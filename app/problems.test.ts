@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countProblems, fromEditor, fromGolem, GOLEM_PROBLEM_SOURCES, groupProblems, isMissingFontProblem, MISSING_FONT_CODES, panelHeight, problemsCopyText, type Problem } from "./problems.ts";
+import { countProblems, fromEditor, fromGolem, GOLEM_PROBLEM_SOURCES, groupProblems, isMissingFontProblem, MISSING_FONT_CODES, panelHeight, problemsCopyText, problemSourceText, type Problem } from "./problems.ts";
 import { problemRows } from "./problem-explain.ts";
 import { noteRowHtml } from "./notice-html.ts";
 import type { Note } from "./notify.ts";
@@ -127,4 +127,23 @@ test("ADR 0319 I4, A1: editor diagnostics keep their source and code without lea
   assert.match(copy, /情報 \[5, 1\] bare/);
   assert.doesNotMatch(copy, /\bdefault\b/);
   assert.deepEqual(problemRows(out, new Set()).map((r) => r.toggle), ["closed", "closed", null]);
+});
+
+// ADR 0350: what the bottom panel does with the diagnostics of a stale preflight
+test("a stale result's problems say so in their source text and the copy, and keep their source value", () => {
+  const items = [{ code: "G08002", severity: "error" as const, message: "missing", span: { file: "style.toml", line: 1, column: 2 } }];
+  const [fresh] = fromGolem("/w/p", "preflight", items);
+  const [stale] = fromGolem("/w/p", "preflight", items, true);
+  assert.deepEqual(stale, { ...fresh, stale: true });
+  assert.equal(problemSourceText(fresh), "preflight");
+  assert.equal(problemSourceText(stale), "preflight（古い）");
+  assert.equal(isMissingFontProblem(stale), true);
+  assert.equal(problemsCopyText(groupProblems([stale], null, "/w")), "p/style.toml\nエラー preflight（古い） G08002 [1, 2] missing");
+});
+
+test("of the same message at the same place, the one that is not stale stays, wherever it comes", () => {
+  const stale = { ...p("/w/a.gm", 2, "same", "error", "preflight"), stale: true };
+  const fresh = p("/w/a.gm", 2, "same", "error", "build");
+  for (const list of [[stale, fresh], [fresh, stale]]) assert.deepEqual(groupProblems(list, null, "/w")[0].items, [fresh]);
+  assert.deepEqual(groupProblems([stale, { ...stale }], null, "/w")[0].items, [stale]);
 });

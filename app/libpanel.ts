@@ -135,7 +135,9 @@ export const fontsFor = async (
       fs: exclusive,
       reloadTree: () => reloadTree(ctx),
       refresh: (parts) => ctx.refresh(parts as Parameters<Ctx["refresh"]>[0]),
+      changed: (p) => diagHooks.changed([p]),
       recheck: (projects) => diagHooks.recheck(projects),
+      recheckPreflight: (p) => diagHooks.recheckPreflight(p),
       reruns: new Map([...missingFontReruns].map(([source, run]) => [source, (p) => run(ctx, p)])),
       toast: (msg) => ctx.toast(msg),
       onCopyError: (error) =>

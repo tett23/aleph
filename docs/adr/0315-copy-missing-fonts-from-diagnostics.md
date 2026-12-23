@@ -1,6 +1,6 @@
 # ADR 0315: 不足フォントの診断行と通知から共有ライブラリを操作できるようにする
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"コピーの後に preflight を走らせる条件","by":["docs/adr/0350-run-preflight-only-when-asked.md"]}]
 
 ## 文脈
 

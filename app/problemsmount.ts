@@ -27,7 +27,7 @@ import { fontsFor } from "./libpanel.ts";
 import { dispatchMissingFontRowClick, missingFontButtonHtml } from "./missing-fonts.ts";
 import { setFrameFocus } from "./preview/frame-marks.ts";
 import { icon } from "./icons.ts";
-import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromEditor, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
+import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromEditor, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSourceText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
 import { allDocs, focused, shownDoc } from "./store.ts";
 import { uiState } from "./uistate.ts";
 import { copyText, notifications } from "./ui/notices.ts";
@@ -52,7 +52,7 @@ const editorProblems = (ctx: Ctx): Problem[] =>
 const allProblems = (ctx: Ctx): Problem[] => {
   const project = focused(ctx.store.get())?.project;
   // the style panel's trial passes its G07139 here (docs/adr/0254, docs/adr/0239)
-  return [...editorProblems(ctx), ...emetWasmProblems(), ...(project ? [...golemResults(project).flatMap((r) => fromGolem(project, r.kind, r.items)), ...buildProblems(project), ...migrateProblems(project), ...stylePanelProblems(project)] : [])];
+  return [...editorProblems(ctx), ...emetWasmProblems(), ...(project ? [...golemResults(project).flatMap((r) => fromGolem(project, r.kind, r.items, r.stale)), ...buildProblems(project), ...migrateProblems(project), ...stylePanelProblems(project)] : [])];
 };
 
 // the counts beside the tab narrow the list to their severity, and clear it pressed again (docs/adr/0110)
@@ -108,7 +108,7 @@ const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null
   const location = problemLocation(x);
   const open = location?.at ? "診断の位置へ移動" : "診断のファイルを開く";
   return `<div class="pr sev-${x.severity}" data-g="${g}" data-i="${i}" title="${problemSeverityLabel[x.severity]}">${toggleHtml(r)}${icon(SEV[x.severity], 13)}<span class="msg">${esc(x.message)}</span><small>${esc(
-    [x.source, x.code].filter(Boolean).join(" "),
+    [problemSourceText(x), x.code].filter(Boolean).join(" "),
   )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${overflowHtml(x)}${missingFontButtonHtml(hasProject, x, libraryDir)}${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
     r.explain ? `<div class="pexp" data-explain>${explanation ?? `<div class="pexp-loading">${LOADING}</div>`}</div>` : ""
   }`;
