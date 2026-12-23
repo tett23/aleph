@@ -20,6 +20,19 @@ export const readPagesBuild = (code: number, stderr: string, stdout: string, roo
   return { overflows: [], error: errors.join("\n") || (r.raw ?? "") || stdout.trim() || "golem build に失敗しました" };
 };
 
+/** The marks of the pages under each root, for the frames made later (docs/adr/0351). */
+const held = new WeakMap<HTMLElement, Mark[]>();
+
+/** Puts a page's marks on its frame. */
+export const markPage = (root: HTMLElement, figure: HTMLElement, page: number) => {
+  for (const m of held.get(root) ?? []) {
+    if (m.page - 1 !== page) continue;
+    const label = m.overflow ? `${m.order} ${m.frame}（あふれ）` : `${m.order} ${m.frame}`;
+    figure.insertAdjacentHTML("beforeend",
+      `<span class="frame-mark${m.overflow ? " overflow" : ""}" aria-hidden="true" title="${esc(label)}" style="left: ${m.left}%; top: ${m.top}%; width: ${m.width}%; height: ${m.height}%"><b>${esc(label)}</b></span>`);
+  }
+};
+
 /**
  * Puts the marks on the page images of the typesetting and the trim that `stamp` names, and takes off any others.
  * Pages of another typesetting keep no marks, so an older PDF never shows newer frames (docs/adr/0239 I5).
@@ -27,12 +40,9 @@ export const readPagesBuild = (code: number, stderr: string, stdout: string, roo
 export const applyFrameMarks = (pane: HTMLElement, stamp: string, marks: Mark[]) => {
   const root = pane.querySelector<HTMLElement>(".pview.pages");
   pane.querySelectorAll(".frame-mark").forEach((el) => el.remove());
-  if (!root || root.dataset.generation !== stamp) return;
-  for (const m of marks) {
-    const figure = root.querySelector<HTMLElement>(`figure.page[data-page="${m.page - 1}"]`);
-    if (!figure) continue;
-    const label = m.overflow ? `${m.order} ${m.frame}（あふれ）` : `${m.order} ${m.frame}`;
-    figure.insertAdjacentHTML("beforeend",
-      `<span class="frame-mark${m.overflow ? " overflow" : ""}" aria-hidden="true" title="${esc(label)}" style="left: ${m.left}%; top: ${m.top}%; width: ${m.width}%; height: ${m.height}%"><b>${esc(label)}</b></span>`);
-  }
+  if (!root) return;
+  held.delete(root);
+  if (root.dataset.generation !== stamp) return;
+  held.set(root, marks);
+  root.querySelectorAll<HTMLElement>("figure.page[data-page]").forEach((figure) => markPage(root, figure, Number(figure.dataset.page)));
 };

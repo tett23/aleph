@@ -55,6 +55,8 @@ export const fakeNode = (): FakeNode => {
       selector.includes("figure") ? [...figures, ...node.children.flatMap((one) => one.querySelectorAll(selector))] : [],
     append: (...added: FakeNode[]) => { node.children.push(...added); },
     prepend: (...added: FakeNode[]) => { node.children.unshift(...added); },
+    // the frames near the view (docs/adr/0351); nothing here asks for their order
+    insertBefore: (added: FakeNode) => { node.children.push(added); },
     replaceChildren: (...added: FakeNode[]) => { node.children = [...added]; },
     addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, insertAdjacentHTML() {}, remove() {}, focus() {}, setSelectionRange() {},
     getAttribute: () => null,

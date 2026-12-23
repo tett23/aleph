@@ -1,6 +1,6 @@
 // Which page images of the page preview are held (docs/adr/0187): the pages in
 // view and two either side are read; a page ten or more pages away from the
-// view gives its blob URL back. The frames keep their size throughout.
+// view gives its blob URL back, and has no frame either (docs/adr/0351).
 
 /** The pages read on either side of those in view. */
 export const PREFETCH = 2;
@@ -27,32 +27,6 @@ export const wantedPages = (shown: Shown, count: number): number[] => {
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, k) => first + k);
 };
 
-/** The pane's padding (top) and the space between pages, as in style.css's `.pages` and `.page`. */
-const PAD = 18;
-const BETWEEN = 26;
-
-export type PaneGeometry = {
-  /** The pane's inner width and height in CSS pixels. */
-  width: number;
-  height: number;
-  zoom: number;
-  /** The page's height over its width. */
-  aspect: number;
-  count: number;
-  facing?: boolean;
-};
-
-/** The pages in view at the top of a pane, before anything is shown there. */
-export const estimateVisible = ({ width, height, zoom, aspect, count, facing = false }: PaneGeometry): number[] => {
-  if (count <= 0) return [];
-  const paper = Math.max(0, width - 2 * PAD) * zoom;
-  const frame = (facing ? Math.max(0, paper - 4) / 2 : paper) * aspect;
-  if (frame <= 0 || height <= 0) return [0];
-  const rows = Math.max(1, Math.ceil((height - PAD) / (frame + BETWEEN)));
-  const shown = facing ? 2 * rows - 1 : rows;
-  return Array.from({ length: Math.min(count, shown) }, (_, i) => i);
-};
-
 type PageImage = {
   src: string;
   getAttribute(name: string): string | null;
@@ -69,7 +43,8 @@ export type PageSource = {
   revoke: (url: string) => void;
 };
 
-export const createPageLoader = (frames: PageFrame[], paths: string[], source: PageSource) => {
+/** `frameOf` gives the frame of a page, or null while the page has none (docs/adr/0351). */
+export const createPageLoader = (frameOf: (page: number) => PageFrame | null, paths: string[], source: PageSource) => {
   const urls = new Map<number, string>();
   const loading = new Map<number, Promise<void>>();
   const failed = new Set<number>();
@@ -81,7 +56,7 @@ export const createPageLoader = (frames: PageFrame[], paths: string[], source: P
     const url = urls.get(i);
     if (url === undefined) return;
     urls.delete(i);
-    frames[i].img.removeAttribute("src");
+    frameOf(i)?.img.removeAttribute("src");
     source.revoke(url);
   };
   const read = (i: number, keep: (i: number) => boolean) => {
@@ -90,19 +65,22 @@ export const createPageLoader = (frames: PageFrame[], paths: string[], source: P
     const task = source.load(paths[i]).then((url) => {
       if (closed || !keep(i)) return source.revoke(url);
       urls.set(i, url);
-      frames[i].img.src = url;
+      const frame = frameOf(i);
+      if (frame) frame.img.src = url;
     }).finally(() => loading.delete(i));
     loading.set(i, task);
     return task;
   };
 
   return {
+    /** Whether the page's image could not be read; a frame made again says so too. */
+    failed: (i: number) => failed.has(i),
     /** Reads and decodes the pages in view before the swap; rejects when one of them cannot be. */
     preload: async (indices: number[]) => {
       shown = shownOf(indices);
       const results = await Promise.allSettled(indices.map(async (i) => {
         await read(i, () => true);
-        await frames[i].img.decode();
+        await frameOf(i)?.img.decode();
       }));
       const failure = results.find((result) => result.status === "rejected");
       if (failure) throw failure.reason;
@@ -119,9 +97,9 @@ export const createPageLoader = (frames: PageFrame[], paths: string[], source: P
       wantedPages(shown, paths.length)
         .filter((i) => !urls.has(i) && !failed.has(i))
         .forEach((i) => void read(i, (j) => !far(j)).catch(() => {
-          if (closed) return;
+          if (closed || failed.has(i)) return;
           failed.add(i);
-          frames[i].fail();
+          frameOf(i)?.fail();
         }));
     },
     close: () => {

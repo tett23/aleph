@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPageLoader, estimateVisible, gap, PREFETCH, RELEASE, wantedPages, type PageFrame } from "./page-loader.ts";
+import { createPageLoader, gap, PREFETCH, RELEASE, wantedPages, type PageFrame } from "./page-loader.ts";
 
 type FakeImage = { src: string; decoded: boolean; getAttribute: (name: string) => string | null; removeAttribute: (name: string) => void; decode: () => Promise<void> };
 
@@ -25,7 +25,7 @@ const scene = (count: number, options: { fail?: (path: string) => boolean; undec
     };
     return { image, img: image, fail: () => failed.add(i) };
   });
-  const loader = createPageLoader(frames, paths, {
+  const loader = createPageLoader((i) => frames[i], paths, {
     load: async (path) => {
       if (options.fail?.(path)) throw new Error(`cannot read ${path}`);
       const url = `blob:${path}#${++made}`;
@@ -116,7 +116,7 @@ test("ADR 0187 I1: a page that finishes loading after it moved far away is relea
     const image = { src: "", getAttribute: (n: string) => (n === "src" && image.src ? image.src : null), removeAttribute: () => { image.src = ""; }, decode: async () => {} };
     return { img: image, fail: () => {} };
   });
-  const loader = createPageLoader(frames, paths, {
+  const loader = createPageLoader((i) => frames[i], paths, {
     load: async (path) => { if (path === "/p/0.png") await slow; live.add(path); return path; },
     revoke: (url) => live.delete(url),
   });
@@ -167,12 +167,23 @@ test("ADR 0187 I1: closing releases every URL, including those still loading", a
   assert.equal(live.size, 0);
 });
 
-test("ADR 0187 I3: the pages first in view are estimated from the pane when nothing was shown", () => {
-  // a 464 px wide frame of an A5 page (148 x 210) is 658 px tall; 26 px between pages
-  assert.deepEqual(estimateVisible({ width: 500, height: 600, zoom: 1, aspect: 210 / 148, count: 300 }), [0]);
-  assert.deepEqual(estimateVisible({ width: 500, height: 800, zoom: 1, aspect: 210 / 148, count: 300 }), [0, 1]);
-  assert.deepEqual(estimateVisible({ width: 500, height: 800, zoom: 0.3, aspect: 210 / 148, count: 300 }), [0, 1, 2, 3]);
-  assert.deepEqual(estimateVisible({ width: 500, height: 800, zoom: 0.3, aspect: 210 / 148, count: 2 }), [0, 1]);
-  assert.deepEqual(estimateVisible({ width: 0, height: 0, zoom: 1, aspect: 1.4, count: 300 }), [0]);
-  assert.deepEqual(estimateVisible({ width: 500, height: 800, zoom: 1, aspect: 1.4, count: 0 }), []);
+test("ADR 0351 I5: a page that failed while it had no frame is remembered and not read again", async () => {
+  let reads = 0;
+  const loader = createPageLoader(() => null, ["/p/1.png"], { load: async () => { reads++; throw new Error("cannot read"); }, revoke: () => {} });
+  loader.show([0]);
+  await settle();
+  assert.equal(loader.failed(0), true);
+  loader.show([0]);
+  await settle();
+  assert.equal(reads, 1);
+});
+
+test("ADR 0351 I5: a page asked for again while it is read says once that it could not be", async () => {
+  let said = 0;
+  const image = { src: "", getAttribute: () => null, removeAttribute: () => {}, decode: async () => {} };
+  const loader = createPageLoader(() => ({ img: image, fail: () => { said++; } }), ["/p/1.png"], { load: async () => { throw new Error("cannot read"); }, revoke: () => {} });
+  loader.show([0]);
+  loader.show([0]);
+  await settle();
+  assert.equal(said, 1);
 });

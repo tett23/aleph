@@ -8,8 +8,11 @@ import { markdownHtml } from "../md.ts";
 import { ext } from "../path.ts";
 import { uiState } from "../uistate.ts";
 import { stripRemoteImages } from "./svgimages.ts";
-import { createPageLoader, estimateVisible } from "./page-loader.ts";
+import { createPageFrames } from "./page-frames.ts";
+import { createPageLoader } from "./page-loader.ts";
+import { framedPages, pagePlaces, pagesAt, rangeIndices, type PagePlaces, type PageRange } from "./page-places.ts";
 import { bookView, gutterBand, pagePlacement, type Binding, type BookSettings } from "./book.ts";
+import { markPage } from "./frame-marks.ts";
 import { applyFit, frameStyle, hasFit, type PageFit } from "./page-fit.ts";
 import type { PixelSize } from "./pages.ts";
 import { createPreviewUpdates, limitPosition, positionOf, type PreviewTarget } from "./update.ts";
@@ -151,8 +154,18 @@ export type PageSize = { inches: number; height: number };
 /** The PNG files of the pages, the size of each in pixels (null when one is not known), and the dpi they are drawn at. */
 export type PageFiles = { paths: string[]; sizes: PixelSize[] | null; dpi: number };
 
-/** The pages in view in each pane showing pages, as its IntersectionObserver last saw them. */
-const pagesInView = new WeakMap<HTMLElement, () => number[]>();
+/** The pages of a pane whose frames come and go with the view (docs/adr/0351); a file's pages all have one. */
+type PagesView = {
+  places: () => PagePlaces;
+  /** The last pages in view; a hidden pane, where none is, keeps them. */
+  shown: () => PageRange;
+  /** Puts the frames, and the images, where the scroll position needs them. */
+  update: () => void;
+  fit: (fit: PageFit) => void;
+  /** Orders the pages by the settings; `moved` when the slots change. */
+  order: (book: PageBook, moved: boolean) => void;
+};
+const views = new WeakMap<HTMLElement, PagesView>();
 
 export type PageBook = {
   settings: BookSettings;
@@ -160,65 +173,101 @@ export type PageBook = {
   trimmed: boolean;
 };
 
-/** Move the same physical pages to new slots, leaving the loader's image and DOM order intact. */
-const applyBookPages = (root: HTMLElement, count: number, book: PageBook, inches: number, dpi?: number) => {
-  const { settings, trimmed } = book;
-  const { binding, facing, guide } = bookView(settings, book.binding);
+/** Says on the pages' root how they are laid out; each frame takes its own part from `orderPage`. */
+const orderRoot = (root: HTMLElement, { settings, binding: own, trimmed }: PageBook) => {
+  const { binding, facing } = bookView(settings, own);
   root.classList.toggle("pages-facing", facing && trimmed);
   root.dataset.trimmed = String(trimmed);
   root.dataset.binding = binding ?? "";
-  for (const figure of root.querySelectorAll<HTMLElement>("figure.page[data-page]")) {
-    const i = Number(figure.dataset.page);
-    if (!Number.isInteger(i) || i < 0 || i >= count) continue;
-    if (binding) {
-      const slot = pagePlacement(i, binding);
-      figure.style.gridColumn = slot.side === "left" ? "1" : "2";
-      figure.style.gridRow = String(slot.row);
-      figure.dataset.side = slot.side;
-    }
-    const overlay = figure.querySelector<HTMLElement>(".gutter-band")!;
-    const pixels = dpi ? Number(figure.querySelector("img")!.getAttribute("width")) : 0;
-    const width = (dpi ? pixels / dpi : inches) * 25.4;
-    const band = guide && trimmed && binding ? gutterBand(i, binding, settings.gutterWidth, width) : null;
-    overlay.hidden = !band;
-    if (band) {
-      overlay.dataset.edge = band.edge;
-      overlay.style.width = String(band.percent) + "%";
-    }
+};
+
+/** Puts a page in its slot and draws its gutter guide; `width` is the page's in inches. */
+const orderPage = (figure: HTMLElement, page: number, { settings, binding: own, trimmed }: PageBook, width: number) => {
+  const { binding, guide } = bookView(settings, own);
+  if (binding) {
+    const slot = pagePlacement(page, binding);
+    figure.style.gridColumn = slot.side === "left" ? "1" : "2";
+    figure.style.gridRow = String(slot.row);
+    figure.dataset.side = slot.side;
+  }
+  const overlay = figure.querySelector<HTMLElement>(".gutter-band")!;
+  const band = guide && trimmed && binding ? gutterBand(page, binding, settings.gutterWidth, width * 25.4) : null;
+  overlay.hidden = !band;
+  if (band) {
+    overlay.dataset.edge = band.edge;
+    overlay.style.width = String(band.percent) + "%";
   }
 };
 
-const pageAnchor = (pane: HTMLElement) => {
-  const at = pane.getBoundingClientRect();
-  const top = at.top + pane.clientTop;
-  const width = pane.clientWidth;
-  const center = at.left + pane.clientLeft + width / 2;
+/** Move the same physical pages to new slots, leaving the images and DOM order intact. */
+const applyBookPages = (root: HTMLElement, count: number, book: PageBook, inches: number, dpi?: number) => {
+  orderRoot(root, book);
+  for (const figure of root.querySelectorAll<HTMLElement>("figure.page[data-page]")) {
+    const i = Number(figure.dataset.page);
+    if (!Number.isInteger(i) || i < 0 || i >= count) continue;
+    orderPage(figure, i, book, dpi ? Number(figure.querySelector("img")!.getAttribute("width")) / dpi : inches);
+  }
+};
+
+type PageBox = { left: number; top: number; width: number; height: number };
+
+/** The place of a page in the pane's content, whether it has a frame or not. */
+const boxesOf = (pane: HTMLElement): { seen: () => number[]; box: (page: number) => PageBox | null } => {
+  const view = views.get(pane);
+  if (view) {
+    const places = view.places();
+    return {
+      seen: () => { const range = pagesAt(places, pane.scrollTop, pane.clientHeight); return range ? rangeIndices(range) : []; },
+      box: (page) => (places.frames[page] ? { ...places.frames[page], top: places.rows[places.rowOf[page]].top } : null),
+    };
+  }
   const pages = [...pane.querySelectorAll<HTMLElement>(".pages figure[data-page]")];
-  const nearest = (pagesInView.get(pane)?.() ?? pages.map((_, index) => index))
-    .map((index) => ({ index, box: pages[index]?.getBoundingClientRect() }))
-    .filter(({ box }) => box && box.bottom > top)
+  return {
+    seen: () => pages.map((_, index) => index),
+    box: (page) => {
+      const box = pages[page]?.getBoundingClientRect();
+      if (!box) return null;
+      const clip = pane.getBoundingClientRect();
+      return {
+        left: box.left - clip.left - pane.clientLeft + pane.scrollLeft, top: box.top - clip.top - pane.clientTop + pane.scrollTop,
+        width: box.width, height: box.height,
+      };
+    },
+  };
+};
+
+const pageAnchor = (pane: HTMLElement) => {
+  const top = pane.scrollTop;
+  const center = pane.scrollLeft + pane.clientWidth / 2;
+  const { seen, box } = boxesOf(pane);
+  const nearest = seen()
+    .flatMap((index) => { const at = box(index); return at && at.top + at.height > top ? [{ index, box: at }] : []; })
     .sort((a, b) => {
-      const vertical = (box: DOMRect) => Math.max(0, box.top - top);
-      const horizontal = (box: DOMRect) => Math.max(0, box.left - center, center - box.right);
+      const vertical = (at: PageBox) => Math.max(0, at.top - top);
+      const horizontal = (at: PageBox) => Math.max(0, at.left - center, center - at.left - at.width);
       return vertical(a.box) - vertical(b.box) || horizontal(a.box) - horizontal(b.box) || a.index - b.index;
     })[0];
   if (!nearest?.box.height) return null;
-  const { index, box } = nearest;
+  const { index } = nearest;
   // the space above a page does not grow with it
-  const above = Math.min(0, top - box.top);
-  const fraction = Math.max(0, top - box.top) / box.height;
+  const above = Math.min(0, top - nearest.box.top);
+  const fraction = Math.max(0, top - nearest.box.top) / nearest.box.height;
   return () => {
-    const next = pane.querySelector<HTMLElement>('.pages figure[data-page="' + index + '"]')?.getBoundingClientRect();
+    const next = boxesOf(pane).box(index);
     if (!next) return null;
-    const clip = pane.getBoundingClientRect();
-    const left = clip.left + pane.clientLeft;
-    const x = next.right <= left || next.left >= left + pane.clientWidth
-      ? pane.scrollLeft + next.left - left : pane.scrollLeft;
+    const left = pane.scrollLeft;
     return {
-      x: Math.max(0, x),
-      y: Math.max(0, pane.scrollTop + next.top + above + fraction * next.height - clip.top - pane.clientTop),
+      x: Math.max(0, next.left + next.width <= left || next.left >= left + pane.clientWidth ? next.left : left),
+      y: Math.max(0, next.top + above + fraction * next.height),
     };
   };
+};
+
+/** Writes the scroll position, and at once puts the frames there (docs/adr/0351). */
+export const scrollPane = (pane: HTMLElement, at: { x: number; y: number }) => {
+  pane.scrollLeft = at.x;
+  pane.scrollTop = at.y;
+  views.get(pane)?.update();
 };
 
 /** Apply preview-only options, retaining the page visible at the top when its slot changes. */
@@ -229,6 +278,8 @@ export const layoutBookPages = (pane: HTMLElement, book: Omit<PageBook, "trimmed
   const view = bookView(book.settings, book.binding);
   const facing = view.facing && trimmed;
   const changedSlots = facing !== root.classList.contains("pages-facing") || facing && view.binding !== root.dataset.binding;
+  const near = views.get(pane);
+  if (near) return near.order({ ...book, trimmed }, changedSlots);
   const anchor = changedSlots ? pageAnchor(pane) : null;
   applyBookPages(root, root.querySelectorAll("figure[data-page]").length, { ...book, trimmed }, inches, dpi);
   restorePage(pane, anchor);
@@ -236,6 +287,8 @@ export const layoutBookPages = (pane: HTMLElement, book: Omit<PageBook, "trimmed
 
 /** Sizes the page frames for the view, keeping the place in the page at the top when they change (docs/adr/0349). */
 export const fitPages = (pane: HTMLElement, fit: PageFit) => {
+  const near = views.get(pane);
+  if (near) return near.fit(fit);
   const root = pane.querySelector<HTMLElement>(":scope > .pages");
   if (!root || hasFit(root, fit)) return;
   const anchor = pageAnchor(pane);
@@ -245,76 +298,129 @@ export const fitPages = (pane: HTMLElement, fit: PageFit) => {
 
 const restorePage = (pane: HTMLElement, anchor: ReturnType<typeof pageAnchor>) => {
   const at = anchor?.();
-  if (!at) return;
-  pane.scrollLeft = at.x;
-  pane.scrollTop = at.y;
+  if (at) scrollPane(pane, at);
+};
+
+/** The width of the pane's content with its fraction, which clientWidth rounds away. */
+const contentWidth = (pane: HTMLElement): number => {
+  const width = pane.getBoundingClientRect().width - (pane.offsetWidth - pane.clientWidth);
+  return width > 0 ? width : pane.clientWidth;
 };
 
 export const PAGE_FAILED = "このページを読み込めませんでした";
 
 /**
- * Pages drawn by shem, read as they come into view (docs/adr/0187). Every page
- * gets a frame of the page's size; the pages in view are read and decoded before
- * the swap, the others after it, and those far from the view are given back.
+ * Pages drawn by shem, read as they come into view (docs/adr/0187). The pages near the view have a frame of the
+ * page's size, and an empty space stands for the others (docs/adr/0351); the pages in view are read and decoded
+ * before the swap, the others after it, and those far from the view are given back.
  */
 export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: PageFiles, fit: () => PageFit, size: PageSize, book?: PageBook) => {
   const staging = document.createElement("div");
   const el = surface(staging);
   el.className = "pview pages";
   el.dataset.dpi = String(dpi);
-  applyFit(el, fit());
-  // the frame's size comes from the image's header, so it does not change when the image comes or goes
-  el.innerHTML = paths.map((_, i) =>
-    `<figure class="page" data-page="${i}" style="${frameStyle({ width: size.inches, height: size.height }, sizes, i)}"><img alt=""><span class="gutter-band" aria-hidden="true" hidden></span><figcaption>${i + 1}</figcaption></figure>`,
-  ).join("");
-  const figures = [...el.querySelectorAll<HTMLElement>("figure.page")];
-  const loader = createPageLoader(
-    figures.map((figure) => ({
-      img: figure.querySelector("img")!,
-      fail: () => figure.insertAdjacentHTML("beforeend", `<div class="page-failed">${PAGE_FAILED}</div>`),
-    })),
-    paths,
-    { load: fileUrl, revoke: (url) => URL.revokeObjectURL(url) },
-  );
-  if (book) applyBookPages(el, paths.length, book, size.inches);
-  const before = (pagesInView.get(pane)?.() ?? []).filter((i) => i < paths.length);
-  const inView = new Set(before.length ? before : estimateVisible({
-    width: pane.clientWidth, height: pane.clientHeight, zoom: fit().zoom, aspect: size.height / size.inches, count: paths.length,
-    facing: el.classList.contains("pages-facing"),
-  }));
+  const count = paths.length;
+  const paper = { width: size.inches, height: size.height };
+  // a frame made later is of the settings that the root was ordered by, not of those changed since
+  const kept = (from: PageBook): PageBook => ({ ...from, settings: { ...from.settings } });
+  const measure = (nextFit: PageFit, nextBook: PageBook | null) => {
+    const width = contentWidth(pane);
+    const view = nextBook && bookView(nextBook.settings, nextBook.binding);
+    const facing = view?.facing && nextBook?.trimmed ? view.binding : null;
+    return { fit: nextFit, book: nextBook && kept(nextBook), width, facing, places: pagePlaces({ count, width, fit: nextFit, paper, sizes, facing }) };
+  };
+  let now = measure(fit(), book ?? null);
+
+  const failed = (figure: HTMLElement) => figure.insertAdjacentHTML("beforeend", `<div class="page-failed">${PAGE_FAILED}</div>`);
+  const frames = createPageFrames(el, (i) => {
+    const figure = document.createElement("figure");
+    figure.className = "page";
+    figure.dataset.page = String(i);
+    // the frame's size comes from the image's header, so it does not change when the image comes or goes
+    figure.style.cssText = frameStyle(paper, sizes, i);
+    figure.innerHTML = `<img alt=""><span class="gutter-band" aria-hidden="true" hidden></span><figcaption>${i + 1}</figcaption>`;
+    if (now.book) orderPage(figure, i, now.book, size.inches);
+    if (loader.failed(i)) failed(figure);
+    markPage(el, figure, i);
+    return figure;
+  });
+  const loader = createPageLoader((i) => {
+    const figure = frames.of(i);
+    return figure && { img: figure.querySelector("img")!, fail: () => failed(figure) };
+  }, paths, { load: fileUrl, revoke: (url) => URL.revokeObjectURL(url) });
+
+  const before = views.get(pane)?.shown();
+  // near the pages that the last version shows; at the top when there is none
+  let shown: PageRange = before
+    ? { first: Math.min(before.first, count - 1), last: Math.min(before.last, count - 1) }
+    : pagesAt(now.places, 0, pane.clientHeight) ?? { first: 0, last: 0 };
+  /** Writes the measures to the pages and puts the frames near `shown`; reads nothing of the layout. */
+  const put = () => {
+    applyFit(el, now.fit);
+    if (now.book) orderRoot(el, now.book);
+    if (count) frames.place(now.places, framedPages(now.places, shown), now.facing !== null);
+  };
+  put();
   try {
-    await loader.preload([...inView]);
+    if (count) await loader.preload(rangeIndices(shown));
   } catch (error) {
     loader.close();
     throw error;
   }
-  // the last pages in view; a hidden pane, where none is, keeps them
-  let last = [...inView];
-  const seen = () => last;
-  let observer: IntersectionObserver | null = null;
+
+  const update = () => {
+    const range = pagesAt(now.places, pane.scrollTop, pane.clientHeight);
+    if (!range) return;
+    shown = range;
+    frames.place(now.places, framedPages(now.places, shown), now.facing !== null);
+    loader.show(rangeIndices(shown));
+  };
+  /** Measures the pages anew, keeping the page at the top. The place is computed before anything is written, so the pages are laid out once. */
+  const arrange = (nextFit: PageFit, nextBook: PageBook | null) => {
+    const anchor = pageAnchor(pane);
+    const orders = nextBook !== now.book;
+    now = measure(nextFit, nextBook);
+    const at = anchor?.();
+    const y = at ? Math.min(at.y, Math.max(0, now.places.total - pane.clientHeight)) : pane.scrollTop;
+    shown = pagesAt(now.places, y, pane.clientHeight) ?? shown;
+    put();
+    if (orders && now.book) frames.each((figure, i) => orderPage(figure, i, now.book!, size.inches));
+    if (at) scrollPane(pane, at);
+    else update();
+  };
+  const view: PagesView = {
+    places: () => now.places, shown: () => shown, update,
+    fit: (next) => {
+      if (pane.clientWidth <= 0) return;
+      if (hasFit(el, next) && contentWidth(pane) === now.width) update();
+      else arrange(next, now.book);
+    },
+    order: (next, moved) => {
+      if (moved) return arrange(now.fit, next);
+      now = { ...now, book: kept(next) };
+      orderRoot(el, next);
+      frames.each((figure, i) => orderPage(figure, i, next, size.inches));
+    },
+  };
+  // the height too: a lower panel that closes shows more pages without a scroll
+  const resize = new ResizeObserver(() => view.fit(fit()));
   return {
     dispose: () => {
-      observer?.disconnect();
+      resize.disconnect();
+      pane.removeEventListener("scroll", update);
       loader.close();
-      if (pagesInView.get(pane) === seen) pagesInView.delete(pane);
+      if (views.get(pane) === view) views.delete(pane);
     },
     mount: () => {
       pane.classList.remove("from-right");
       pane.replaceChildren(...staging.childNodes);
-      applyFit(el, fit());
-      if (book) applyBookPages(el, paths.length, book, size.inches);
-      pagesInView.set(pane, seen);
-      loader.show(inView);
-      observer = new IntersectionObserver((entries) => {
-        for (const entry of entries) {
-          const i = Number((entry.target as HTMLElement).dataset.page);
-          if (entry.isIntersecting) inView.add(i);
-          else inView.delete(i);
-        }
-        if (inView.size) last = [...inView];
-        loader.show(inView);
-      }, { root: pane });
-      figures.forEach((figure) => observer!.observe(figure));
+      now = measure(fit(), book ?? null);
+      put();
+      if (now.book) frames.each((figure, i) => orderPage(figure, i, now.book!, size.inches));
+      views.set(pane, view);
+      if (count) loader.show(rangeIndices(shown));
+      pane.addEventListener("scroll", update);
+      resize.observe(pane);
       void pane.scrollWidth;
       return document.fonts.ready;
     },
@@ -326,17 +432,16 @@ export type PageLocation = { page: number; place: (width: number) => { left: num
 
 /**
  * The scroll that brings a place on the pages into view (docs/adr/0238): its top a third of the way
- * down the pane, and across only when it is out of view; null while its page has no frame.
+ * down the pane, and across only when it is out of view; null when the pane shows no such page. The page
+ * need not have a frame (docs/adr/0351).
  */
 export const pagePosition = (pane: HTMLElement, found: PageLocation, at: { x: number; y: number }) => {
-  const img = pane.querySelector<HTMLElement>(`:scope > .pview figure.page[data-page="${found.page - 1}"] img`);
-  const frame = img?.getBoundingClientRect();
+  const frame = boxesOf(pane).box(found.page - 1);
   if (!frame?.width) return null;
   const place = found.place(frame.width);
-  const view = pane.getBoundingClientRect();
-  const left = frame.left + place.left - view.left - pane.clientLeft;
-  const right = frame.left + place.right - view.left - pane.clientLeft;
-  const top = frame.top + place.top - view.top - pane.clientTop;
+  const left = frame.left + place.left - pane.scrollLeft;
+  const right = frame.left + place.right - pane.scrollLeft;
+  const top = frame.top + place.top - pane.scrollTop;
   const inside = left >= 0 && right <= pane.clientWidth;
   return {
     x: inside ? at.x : Math.max(0, at.x + left - pane.clientWidth / 3),
@@ -382,8 +487,7 @@ export const previewPane = (pane: HTMLElement, failed: (error: unknown, empty: b
     },
     write: (desired, target) => {
       const at = limitPosition(desired, max());
-      pane.scrollLeft = fromRight(target) ? -at.x : at.x;
-      pane.scrollTop = at.y;
+      scrollPane(pane, { x: fromRight(target) ? -at.x : at.x, y: at.y });
       return read(target);
     },
   });

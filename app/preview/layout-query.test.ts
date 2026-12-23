@@ -74,8 +74,10 @@ const startJumps = async () => {
   let onClick = (_: unknown) => {};
   const pane = {
     clientTop: 0, clientLeft: 0, clientWidth: 420, clientHeight: 300, getBoundingClientRect: () => box,
-    querySelector: (selector: string) => (selector.endsWith(".pages") ? root : { getBoundingClientRect: () => box }),
-    querySelectorAll: () => [], removeEventListener() {}, addEventListener: (_: string, f: (e: unknown) => void) => { onClick = f; },
+    querySelector: (selector: string) => (selector.endsWith(".pages") ? root : null),
+    // the frames of both pages, all in place: a page's place is read from its frame then (docs/adr/0351)
+    querySelectorAll: (selector: string) => (selector === ".pages figure[data-page]" ? [0, 1].map(() => ({ getBoundingClientRect: () => box })) : []),
+    removeEventListener() {}, addEventListener: (_: string, f: (e: unknown) => void) => { onClick = f; },
   };
   const selected: [number, number][] = [];
   const scrolled: { x: number; y: number }[] = [];
@@ -276,24 +278,22 @@ test("ADR 0352 I4: the columns asked for a text or a table that changed meanwhil
 // ---- the page preview ----
 
 const PAGES = 3;
-const STEP = 600;
 const A5: [number, number] = [148 / 25.4, 210 / 25.4];
-/** Gives the pane three page images of 420 × 595 below each other, and notes each scroll. */
+// the frames that A5 pages have in a pane 960 px wide, below each other: 924 px across, cut to 1/64 px (docs/adr/0351)
+const WIDTH = 924;
+const HEIGHT = Math.floor((WIDTH * 210 / 148) * 64) / 64;
+const topOf = (n: number) => 18 + (n - 1) * (HEIGHT + 26);
+/** Gives the pane the measures of three pages and the frames in view, and notes each scroll. */
 const withFrames = (body: FakeNode) => {
   const writes: number[] = [];
   let top = 0;
   const image = (n: number) => {
-    const y = n * STEP - top;
-    return { width: 420, height: 595, left: 0, right: 420, top: y, bottom: y + 595 };
+    const y = topOf(n + 1) - top;
+    return { width: WIDTH, height: HEIGHT, left: 18, right: 18 + WIDTH, top: y, bottom: y + HEIGHT };
   };
-  const { querySelector } = body;
   Object.assign(body, {
-    clientHeight: 300, scrollHeight: PAGES * STEP, scrollWidth: 960,
-    getBoundingClientRect: () => ({ left: 0, top: 0, right: 420, bottom: 300, width: 420, height: 300 }),
-    querySelector: (selector: string) => {
-      const n = /data-page="(\d+)"\] img/.exec(selector)?.[1];
-      return n === undefined ? querySelector(selector) : { getBoundingClientRect: () => image(Number(n)) };
-    },
+    clientHeight: 300, scrollHeight: topOf(PAGES + 1) + 18, scrollWidth: 960,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 960, bottom: 300, width: 960, height: 300 }),
     querySelectorAll: (selector: string) => (selector === "figure.page"
       ? Array.from({ length: PAGES }, (_, n) => ({ dataset: { page: String(n) }, querySelector: () => ({ getBoundingClientRect: () => image(n) }) })) : []),
   });
@@ -301,7 +301,7 @@ const withFrames = (body: FakeNode) => {
   return writes;
 };
 /** The scroll that shows a line 57 pt down on the page `n` a third of the way down the pane. */
-const scrollTo = (n: number) => (n - 1) * STEP + 57 - 300 / 3;
+const scrollTo = (n: number) => topOf(n) + 57 * (WIDTH / 420) - 300 / 3;
 const lineAt = rectPt(40, 526, 380, 538);
 const three = (files: [string, number, number][]) => buildMap({ "a.gm": TEXT, "b.gm": TEXT }, files.map(([file, from, to]) => ({ runs: [{ file, from, to, rect: lineAt }] })));
 const FINAL = three([["b.gm", 0, 4], ["a.gm", 0, 2], ["a.gm", 2, 4]]);
@@ -368,7 +368,7 @@ for (const [when, first] of [["before", true], ["after", false]] as const) {
     const { rust, book } = await openTables();
     const writes = withFrames(book.body);
     // the last two characters are in the middle
-    (book.body as unknown as { scrollTop: number }).scrollTop = 2 * STEP;
+    (book.body as unknown as { scrollTop: number }).scrollTop = topOf(3);
     const shown = book.pages();
     rust.held = !first;
     writes.length = 0;
@@ -389,7 +389,7 @@ for (const [when, first] of [["before", true], ["after", false]] as const) {
 test("ADR 0352 I1: a switch of the mode without an answer shows the sheet's first line", async () => {
   const { book } = await openTables();
   const writes = withFrames(book.body);
-  (book.body as unknown as { scrollTop: number }).scrollTop = 2 * STEP;
+  (book.body as unknown as { scrollTop: number }).scrollTop = topOf(3);
   views.commands.layout_map_page = () => null;
   writes.length = 0;
   book.click("compose-mode", "galley");

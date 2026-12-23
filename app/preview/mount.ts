@@ -88,7 +88,7 @@ import {
 import { mapFileOf, type LayoutIndex, type Run, type Source } from "./layout-map.ts";
 import { geometryFor } from "./page-geometry.ts";
 import { pagePlace } from "./page-jump.ts";
-import { pagePosition } from "./render.ts";
+import { pagePosition, scrollPane } from "./render.ts";
 
 // ---- builds ----
 
@@ -873,7 +873,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   setShownPages(!view.book3d && data && !notice.error ? {
     project, generation: notice.generation, dpi: data.dpi, trimmed: isTrimmed, pane: body, composeMode,
     read: () => ({ x: body.scrollLeft, y: body.scrollTop }),
-    scrollTo: (at) => { tab.updates.moved(); body.scrollLeft = at.x; body.scrollTop = at.y; },
+    scrollTo: (at) => { tab.updates.moved(); scrollPane(body, at); },
   } : null);
   if (data && !view.book3d) layoutBookPages(body, { settings: tab.book, binding }, data.trim.inches);
   tab.watch.changed();
@@ -923,7 +923,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
             const pageBox = isTrimmed ? map.pages[run.page - 1].trimBox : map.pages[run.page - 1].mediaBox;
             const geom = geometryFor({ pdfSha256: map.pdfSha256, page: run.page, box: pageBox, dpi: data!.dpi });
             const at = pagePosition(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, { x: body.scrollLeft, y: body.scrollTop });
-            if (at) { body.scrollLeft = at.x; body.scrollTop = at.y; }
+            if (at) scrollPane(body, at);
           }
         }
         return mounted;
