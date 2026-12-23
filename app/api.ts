@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Outcome } from "./dropin.ts";
 import type { AssistantModelsSnapshot } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
+import type { ColumnFirst, LayoutIndex, Run } from "./preview/layout-map.ts";
 import type { Diag } from "./ed/diag.ts";
 import type { DepsFound, DepsTree } from "./panini-deps.ts";
 import type { PlotNumber, PlotTimeline, TargetRow, TimelineRow } from "./plot/data.ts";
@@ -244,6 +245,17 @@ export const api = {
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
   /** The width and height in each PNG's header, read without its pixels (docs/adr/0349); null for a file that is not one. */
   pngSizes: (paths: string[]) => invoke<([number, number] | null)[]>("png_sizes", { paths }),
+  /**
+   * Golem's layout-map.json next to a PDF, read and kept by Rust (docs/adr/0352): null when there is none for this
+   * PDF. The runs are asked by its number, and null is the answer for a table that is closed.
+   */
+  layoutMapOpen: (pdf: string) => invoke<LayoutIndex | null>("layout_map_open", { pdf }),
+  layoutMapPage: (id: number, page: number) => invoke<Run[] | null>("layout_map_page", { id, page }),
+  /** The runs with a source that has, or meets at an end, the bytes `start` to `end` of the file. */
+  layoutMapTouching: (id: number, file: string, start: number, end: number) => invoke<Run[] | null>("layout_map_touching", { id, file, start, end }),
+  layoutMapColumns: (id: number, file: string) => invoke<ColumnFirst[] | null>("layout_map_columns", { id, file }),
+  /** Closes a table; null closes every table of the window. */
+  layoutMapClose: (id: number | null) => invoke<void>("layout_map_close", { id }),
   /** The soft proof (docs/adr/0243): shem.wasm, a CMYK profile the writer picks (empty when stopped), saving a PNG. */
   proofWasm: () => invoke<ArrayBuffer>("proof_wasm"),
   proofPickProfile: () => invoke<ArrayBuffer>("proof_pick_profile"),

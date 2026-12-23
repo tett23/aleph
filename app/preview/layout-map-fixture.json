@@ -1,0 +1,928 @@
+{
+ "table": {
+  "version": 1,
+  "pdfSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "mode": "final",
+  "inputs": [
+   {
+    "name": "manuscript:a.gm",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+   },
+   {
+    "name": "manuscript:part/b.gm",
+    "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   {
+    "name": "style.toml",
+    "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+   }
+  ],
+  "pages": [
+   {
+    "mediaBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "trimBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "writingMode": "horizontal",
+    "columnRects": [
+     [
+      2621440,
+      20316160,
+      24903680,
+      36372480
+     ],
+     [
+      2621440,
+      2621440,
+      24903680,
+      19660800
+     ]
+    ],
+    "firstRunByColumn": [
+     2,
+     5
+    ],
+    "starts": [
+     {
+      "file": "a.gm",
+      "position": {
+       "byte": 0,
+       "line": 0,
+       "column": 0
+      }
+     },
+     {
+      "file": "a.gm",
+      "position": {
+       "byte": 11,
+       "line": 1,
+       "column": 0
+      }
+     }
+    ],
+    "pageStart": {
+     "file": "a.gm",
+     "position": {
+      "byte": 0,
+      "line": 0,
+      "column": 0
+     }
+    }
+   },
+   {
+    "mediaBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "trimBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "writingMode": "horizontal",
+    "columnRects": [
+     [
+      2621440,
+      20316160,
+      24903680,
+      36372480
+     ],
+     [
+      2621440,
+      2621440,
+      24903680,
+      19660800
+     ]
+    ],
+    "firstRunByColumn": [
+     null,
+     null
+    ],
+    "starts": [
+     null,
+     null
+    ],
+    "pageStart": null
+   },
+   {
+    "mediaBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "trimBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "writingMode": "vertical",
+    "columnRects": [
+     [
+      2621440,
+      20316160,
+      24903680,
+      36372480
+     ],
+     [
+      2621440,
+      2621440,
+      24903680,
+      19660800
+     ]
+    ],
+    "firstRunByColumn": [
+     8,
+     11
+    ],
+    "starts": [
+     {
+      "file": "a.gm",
+      "position": {
+       "byte": 14,
+       "line": 1,
+       "column": 1
+      }
+     },
+     {
+      "file": "part/b.gm",
+      "position": {
+       "byte": 12,
+       "line": 1,
+       "column": 3
+      }
+     }
+    ],
+    "pageStart": {
+     "file": "a.gm",
+     "position": {
+      "byte": 14,
+      "line": 1,
+      "column": 1
+     }
+    }
+   }
+  ],
+  "runs": [
+   {
+    "id": 0,
+    "page": 1,
+    "column": 1,
+    "lineId": null,
+    "rect": [
+     13107200,
+     35389440,
+     13893632,
+     36175872
+    ],
+    "sources": [],
+    "role": "generated"
+   },
+   {
+    "id": 1,
+    "page": 1,
+    "column": 1,
+    "lineId": null,
+    "rect": [
+     3932160,
+     35389440,
+     4718592,
+     36175872
+    ],
+    "sources": [
+     {
+      "file": "a.gm",
+      "start": {
+       "byte": 0,
+       "line": 0,
+       "column": 0
+      },
+      "end": {
+       "byte": 3,
+       "line": 0,
+       "column": 1
+      }
+     }
+    ],
+    "role": "ruby"
+   },
+   {
+    "id": 2,
+    "page": 1,
+    "column": 1,
+    "lineId": 0,
+    "rect": [
+     2621440,
+     34471936,
+     3407872,
+     35258368
+    ],
+    "sources": [
+     {
+      "file": "a.gm",
+      "start": {
+       "byte": 0,
+       "line": 0,
+       "column": 0
+      },
+      "end": {
+       "byte": 3,
+       "line": 0,
+       "column": 1
+      }
+     }
+    ],
+    "role": "body"
+   },
+   {
+    "id": 3,
+    "page": 1,
+    "column": 1,
+    "lineId": 1,
+    "rect": [
+     3407872,
+     34471936,
+     4980736,
+     35258368
+    ],
+    "sources": [
+     {
+      "file": "a.gm",
+      "start": {
+       "byte": 3,
+       "line": 0,
+       "column": 1
+      },
+      "end": {
+       "byte": 9,
+       "line": 0,
+       "column": 3
+      }
+     }
+    ],
+    "role": "body"
+   },
+   {
+    "id": 4,
+    "page": 1,
+    "column": 1,
+    "lineId": null,
+    "rect": [
+     3932160,
+     34471936,
+     4325376,
+     35258368
+    ],
+    "sources": [
+     {
+      "file": "a.gm",
+      "start": {
+       "byte": 6,
+       "line": 0,
+       "column": 2
+      },
+      "end": {
+       "byte": 9,
+       "line": 0,
+       "column": 3
+      }
+     }
+    ],
+    "role": "ruby"
+   },
+   {
+    "id": 5,
+    "page": 1,
+    "column": 2,
+    "lineId": 2,
+    "rect": [
+     2621440,
+     17039360,
+     3407872,
+     17825792
+    ],
+    "sources": [
+     {
+      "file": "a.gm",
+      "start": {
+       "byte": 11,
+       "line": 1,
+       "column": 0
+      },
+      "end": {
+       "byte": 14,
+       "line": 1,
+       "column": 1
+      }
+     }
+    ],
+    "role": "body"
+   },
+   {
+    "id": 6,
+    "page": 3,
+    "column": null,
+    "lineId": null,
+    "rect": [
+     2621440,
+     35389440,
+     3407872,
+     36175872
+    ],
+    "sources": [
+     {
+      "file": "a.gm",
+      "start": {
+       "byte": 0,
+       "line": 0,
+       "column": 0
+      },
+      "end": {
+       "byte": 3,
+       "line": 0,
+       "column": 1
+      }
+     }
+    ],
+    "role": "copy"
+   },
+   {
+    "id": 7,
+    "page": 3,
+    "column": null,
+    "lineId": 3,
+    "rect": [
+     6553600,
+     35389440,
+     7340032,
+     36175872
+    ],
+    "sources": [
+     {
+      "file": "part/b.gm",
+      "start": {
+       "byte": 0,
+       "line": 0,
+       "column": 0
+      },
+      "end": {
+       "byte": 1,
+       "line": 0,
+       "column": 1
+      }
+     }
+    ],
+    "role": "body"
+   },
+   {
+    "id": 8,
+    "page": 3,
+    "column": 1,
+    "lineId": 4,
+    "rect": [
+     2621440,
+     33554432,
+     3407872,
+     34340864
+    ],
+    "sources": [
+     {
+      "file": "a.gm",
+      "start": {
+       "byte": 14,
+       "line": 1,
+       "column": 1
+      },
+      "end": {
+       "byte": 17,
+       "line": 1,
+       "column": 2
+      }
+     },
+     {
+      "file": "part/b.gm",
+      "start": {
+       "byte": 5,
+       "line": 1,
+       "column": 0
+      },
+      "end": {
+       "byte": 9,
+       "line": 1,
+       "column": 2
+      }
+     }
+    ],
+    "role": "body"
+   },
+   {
+    "id": 9,
+    "page": 3,
+    "column": 1,
+    "lineId": 5,
+    "rect": [
+     2621440,
+     32636928,
+     3407872,
+     33423360
+    ],
+    "sources": [
+     {
+      "file": "part/b.gm",
+      "start": {
+       "byte": 9,
+       "line": 1,
+       "column": 2
+      },
+      "end": {
+       "byte": 12,
+       "line": 1,
+       "column": 3
+      }
+     }
+    ],
+    "role": "body"
+   },
+   {
+    "id": 10,
+    "page": 3,
+    "column": 1,
+    "lineId": 6,
+    "rect": [
+     2621440,
+     31719424,
+     3407872,
+     32505856
+    ],
+    "sources": [
+     {
+      "file": "c.gm",
+      "start": {
+       "byte": 0,
+       "line": 0,
+       "column": 0
+      },
+      "end": {
+       "byte": 3,
+       "line": 0,
+       "column": 1
+      }
+     }
+    ],
+    "role": "body"
+   },
+   {
+    "id": 11,
+    "page": 3,
+    "column": 2,
+    "lineId": 7,
+    "rect": [
+     2621440,
+     17039360,
+     3407872,
+     17825792
+    ],
+    "sources": [
+     {
+      "file": "part/b.gm",
+      "start": {
+       "byte": 12,
+       "line": 1,
+       "column": 3
+      },
+      "end": {
+       "byte": 15,
+       "line": 1,
+       "column": 4
+      }
+     }
+    ],
+    "role": "body"
+   }
+  ]
+ },
+ "index": {
+  "id": 1,
+  "pdfSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "mode": "final",
+  "inputs": [
+   {
+    "name": "manuscript:a.gm",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+   },
+   {
+    "name": "manuscript:part/b.gm",
+    "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   {
+    "name": "style.toml",
+    "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+   }
+  ],
+  "pages": [
+   {
+    "mediaBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "trimBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "writingMode": "horizontal",
+    "columnRects": [
+     [
+      2621440,
+      20316160,
+      24903680,
+      36372480
+     ],
+     [
+      2621440,
+      2621440,
+      24903680,
+      19660800
+     ]
+    ],
+    "firstRunByColumn": [
+     2,
+     5
+    ],
+    "starts": [
+     {
+      "file": "a.gm",
+      "position": {
+       "byte": 0,
+       "line": 0,
+       "column": 0
+      }
+     },
+     {
+      "file": "a.gm",
+      "position": {
+       "byte": 11,
+       "line": 1,
+       "column": 0
+      }
+     }
+    ],
+    "pageStart": {
+     "file": "a.gm",
+     "position": {
+      "byte": 0,
+      "line": 0,
+      "column": 0
+     }
+    },
+    "firstFileByColumn": [
+     "a.gm",
+     "a.gm"
+    ]
+   },
+   {
+    "mediaBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "trimBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "writingMode": "horizontal",
+    "columnRects": [
+     [
+      2621440,
+      20316160,
+      24903680,
+      36372480
+     ],
+     [
+      2621440,
+      2621440,
+      24903680,
+      19660800
+     ]
+    ],
+    "firstRunByColumn": [
+     null,
+     null
+    ],
+    "starts": [
+     null,
+     null
+    ],
+    "pageStart": null,
+    "firstFileByColumn": [
+     null,
+     null
+    ]
+   },
+   {
+    "mediaBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "trimBox": [
+     0,
+     0,
+     27525120,
+     38993920
+    ],
+    "writingMode": "vertical",
+    "columnRects": [
+     [
+      2621440,
+      20316160,
+      24903680,
+      36372480
+     ],
+     [
+      2621440,
+      2621440,
+      24903680,
+      19660800
+     ]
+    ],
+    "firstRunByColumn": [
+     8,
+     11
+    ],
+    "starts": [
+     {
+      "file": "a.gm",
+      "position": {
+       "byte": 14,
+       "line": 1,
+       "column": 1
+      }
+     },
+     {
+      "file": "part/b.gm",
+      "position": {
+       "byte": 12,
+       "line": 1,
+       "column": 3
+      }
+     }
+    ],
+    "pageStart": {
+     "file": "a.gm",
+     "position": {
+      "byte": 14,
+      "line": 1,
+      "column": 1
+     }
+    },
+    "firstFileByColumn": [
+     "a.gm",
+     "part/b.gm"
+    ]
+   }
+  ],
+  "firstBodyRuns": [
+   {
+    "file": "a.gm",
+    "run": {
+     "id": 2,
+     "page": 1,
+     "column": 1,
+     "rect": [
+      2621440,
+      34471936,
+      3407872,
+      35258368
+     ],
+     "sources": [
+      {
+       "file": "a.gm",
+       "start": {
+        "byte": 0,
+        "line": 0,
+        "column": 0
+       },
+       "end": {
+        "byte": 3,
+        "line": 0,
+        "column": 1
+       }
+      }
+     ],
+     "role": "body"
+    }
+   },
+   {
+    "file": "part/b.gm",
+    "run": {
+     "id": 7,
+     "page": 3,
+     "column": null,
+     "rect": [
+      6553600,
+      35389440,
+      7340032,
+      36175872
+     ],
+     "sources": [
+      {
+       "file": "part/b.gm",
+       "start": {
+        "byte": 0,
+        "line": 0,
+        "column": 0
+       },
+       "end": {
+        "byte": 1,
+        "line": 0,
+        "column": 1
+       }
+      }
+     ],
+     "role": "body"
+    }
+   },
+   {
+    "file": "c.gm",
+    "run": {
+     "id": 10,
+     "page": 3,
+     "column": 1,
+     "rect": [
+      2621440,
+      31719424,
+      3407872,
+      32505856
+     ],
+     "sources": [
+      {
+       "file": "c.gm",
+       "start": {
+        "byte": 0,
+        "line": 0,
+        "column": 0
+       },
+       "end": {
+        "byte": 3,
+        "line": 0,
+        "column": 1
+       }
+      }
+     ],
+     "role": "body"
+    }
+   }
+  ],
+  "firstRun": {
+   "id": 2,
+   "page": 1,
+   "column": 1,
+   "rect": [
+    2621440,
+    34471936,
+    3407872,
+    35258368
+   ],
+   "sources": [
+    {
+     "file": "a.gm",
+     "start": {
+      "byte": 0,
+      "line": 0,
+      "column": 0
+     },
+     "end": {
+      "byte": 3,
+      "line": 0,
+      "column": 1
+     }
+    }
+   ],
+   "role": "body"
+  }
+ },
+ "columns": {
+  "a.gm": [
+   {
+    "page": 1,
+    "column": 1,
+    "start": {
+     "byte": 0,
+     "line": 0,
+     "column": 0
+    },
+    "otherFile": null
+   },
+   {
+    "page": 1,
+    "column": 2,
+    "start": {
+     "byte": 11,
+     "line": 1,
+     "column": 0
+    },
+    "otherFile": null
+   },
+   {
+    "page": 3,
+    "column": 1,
+    "start": {
+     "byte": 14,
+     "line": 1,
+     "column": 1
+    },
+    "otherFile": "part/b.gm"
+   },
+   {
+    "page": 3,
+    "column": 2,
+    "start": null,
+    "otherFile": "part/b.gm"
+   }
+  ],
+  "part/b.gm": [
+   {
+    "page": 1,
+    "column": 1,
+    "start": null,
+    "otherFile": "a.gm"
+   },
+   {
+    "page": 1,
+    "column": 2,
+    "start": null,
+    "otherFile": "a.gm"
+   },
+   {
+    "page": 3,
+    "column": 1,
+    "start": {
+     "byte": 5,
+     "line": 1,
+     "column": 0
+    },
+    "otherFile": "a.gm"
+   },
+   {
+    "page": 3,
+    "column": 2,
+    "start": {
+     "byte": 12,
+     "line": 1,
+     "column": 3
+    },
+    "otherFile": null
+   }
+  ],
+  "c.gm": [
+   {
+    "page": 1,
+    "column": 1,
+    "start": null,
+    "otherFile": "a.gm"
+   },
+   {
+    "page": 1,
+    "column": 2,
+    "start": null,
+    "otherFile": "a.gm"
+   },
+   {
+    "page": 3,
+    "column": 1,
+    "start": {
+     "byte": 0,
+     "line": 0,
+     "column": 0
+    },
+    "otherFile": "a.gm"
+   },
+   {
+    "page": 3,
+    "column": 2,
+    "start": null,
+    "otherFile": "part/b.gm"
+   }
+  ]
+ }
+}

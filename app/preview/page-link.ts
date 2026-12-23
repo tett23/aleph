@@ -4,12 +4,12 @@
 import { api } from "../api.ts";
 import { parsePagesJson, type PageStartEntry } from "../editor/page-breaks.ts";
 import { dirname } from "../path.ts";
-import { LAYOUT_MAP, mapForPdf, parseLayoutMap, sha256Hex, type LayoutMap } from "./layout-map.ts";
+import type { LayoutIndex } from "./layout-map.ts";
 import type { ComposeMode } from "./galley-mode.ts";
 
 export type PageLayout = {
   /** the table of the PDF shown, or null */
-  map: LayoutMap | null;
+  map: LayoutIndex | null;
   /** the page starts of the same build (Golem root ADR 0195) */
   pagesJson: PageStartEntry[];
 };
@@ -39,15 +39,28 @@ export const createSourceMapBuild = () => {
   };
 };
 
+// a table that an earlier load of the webview left is closed before one is opened (docs/adr/0352)
+let closedAll: Promise<void> = Promise.resolve();
+/** Closes the tables of the window, whose numbers the webview lost when it was loaded again. */
+export const closeEveryTable = (): void => { closedAll = api.layoutMapClose(null).catch(() => {}); };
+
+const openTable = async (pdf: string) => {
+  await closedAll;
+  return api.layoutMapOpen(pdf);
+};
+
 /** The tables next to a built PDF: the layout map only when it names this PDF's bytes (docs/adr/0238 I4). */
 export const readLayout = async (pdf: string, read: {
-  text: (path: string) => Promise<string>; bytes: (path: string) => Promise<ArrayBuffer>;
-} = { text: api.readText, bytes: api.readBytes }): Promise<PageLayout> => {
+  text: (path: string) => Promise<string>; open: (pdf: string) => Promise<LayoutIndex | null>;
+} = { text: api.readText, open: openTable }): Promise<PageLayout> => {
   const dir = dirname(pdf);
-  const [mapText, pagesText] = await Promise.all([read.text(`${dir}/${LAYOUT_MAP}`).catch(() => ""), read.text(`${dir}/pages.json`).catch(() => "")]);
-  const parsed = mapText ? parseLayoutMap(mapText, dir) : null;
-  const map = parsed ? mapForPdf(parsed, await sha256Hex(await read.bytes(pdf))) : null;
+  const [map, pagesText] = await Promise.all([read.open(pdf).catch(() => null), read.text(`${dir}/pages.json`).catch(() => "")]);
   return { map, pagesJson: parsePagesJson(pagesText, dir) };
+};
+
+/** Closes the table of a layout that is not used, or no longer (docs/adr/0352 I5). */
+export const closeLayout = (layout: PageLayout | undefined): void => {
+  if (layout?.map) void api.layoutMapClose(layout.map.id).catch(() => {});
 };
 
 /** The layout of each project's pages shown (per compose mode), and those that wait for it. */
@@ -57,6 +70,8 @@ const layoutKey = (project: string, mode: ComposeMode) => `${project}\0${mode}`;
 export const layoutOf = (project: string, mode: ComposeMode = "final") => layouts.get(layoutKey(project, mode));
 export const setLayout = (project: string, layout: PageLayout | undefined, mode: ComposeMode = "final") => {
   const key = layoutKey(project, mode);
+  const before = layouts.get(key);
+  if (before !== layout) closeLayout(before);
   if (layout) layouts.set(key, layout);
   else layouts.delete(key);
   listeners.forEach((f) => f(project, mode));

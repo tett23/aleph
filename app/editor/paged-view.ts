@@ -1,6 +1,6 @@
 // Pure model and single-buffer editing session for paged/column editing (docs/adr/0242).
 // Keeps one manuscript buffer, selection, and undo history across all regions (I6).
-import { manuscriptSha256 } from "../preview/layout-map.ts";
+import { manuscriptSha256, type ColumnFirst } from "../preview/layout-map.ts";
 import type { PageLayout } from "../preview/page-link.ts";
 import { breaksOf, regionsOf, type Boundary, type Region } from "./page-breaks.ts";
 
@@ -50,9 +50,10 @@ export const nextGraphemeEnd = (text: string, offset: number): number => {
   return text.length;
 };
 
-/** Builds paged regions and break boundaries from a layout result for the current manuscript text. */
+/** Builds paged regions and break boundaries from a layout result, and what its columns hold of the file, for the current manuscript text. */
 export const buildPagedRegions = (
   layout: PageLayout | undefined,
+  columns: readonly ColumnFirst[] | null,
   file: string,
   text: string,
   textSha256: string,
@@ -70,7 +71,8 @@ export const buildPagedRegions = (
   if (manuscriptSha256(layout.map, file) !== textSha256) {
     return { ok: false, reason: "組版結果が現在の原稿と一致しません（再組版待ち）" };
   }
-  const res = regionsOf(layout.map, file, text);
+  if (!columns) return { ok: false, reason: "対応表がないため、ページ・段組で編集できません" };
+  const res = regionsOf(layout.map, columns, file, text);
   if ("reason" in res) return { ok: false, reason: res.reason };
   const regions: PagedRegion[] = res.regions.map((r) => {
     const page = layout.map!.pages[r.page - 1];
@@ -271,15 +273,16 @@ export const createPagedSession = (initialText: string) => {
   let state: PagedLayoutState = "current";
   let reason: string | null = null;
   let composing = false;
-  let deferredLayout: { layout: PageLayout | undefined; file: string; sha256: string; expectedMode?: "galley" | "final" } | null = null;
+  let deferredLayout: { layout: PageLayout | undefined; columns: readonly ColumnFirst[] | null; file: string; sha256: string; expectedMode?: "galley" | "final" } | null = null;
 
   const applyLayoutNow = (
     layout: PageLayout | undefined,
+    columns: readonly ColumnFirst[] | null,
     file: string,
     sha256: string,
     expectedMode?: "galley" | "final",
   ) => {
-    const built = buildPagedRegions(layout, file, buffer.text(), sha256, expectedMode);
+    const built = buildPagedRegions(layout, columns, file, buffer.text(), sha256, expectedMode);
     if (built.ok) {
       regions = built.regions;
       boundaries = built.boundaries;
@@ -422,16 +425,16 @@ export const createPagedSession = (initialText: string) => {
       if (!on && deferredLayout) {
         const pending = deferredLayout;
         deferredLayout = null;
-        applyLayoutNow(pending.layout, pending.file, pending.sha256, pending.expectedMode);
+        applyLayoutNow(pending.layout, pending.columns, pending.file, pending.sha256, pending.expectedMode);
       }
     },
-    applyLayout(layout: PageLayout | undefined, file: string, sha256: string, expectedMode?: "galley" | "final") {
+    applyLayout(layout: PageLayout | undefined, columns: readonly ColumnFirst[] | null, file: string, sha256: string, expectedMode?: "galley" | "final") {
       if (composing) {
-        deferredLayout = { layout, file, sha256, expectedMode };
+        deferredLayout = { layout, columns, file, sha256, expectedMode };
         return;
       }
       deferredLayout = null;
-      applyLayoutNow(layout, file, sha256, expectedMode);
+      applyLayoutNow(layout, columns, file, sha256, expectedMode);
     },
     markLayoutFailed(msg: string) {
       state = "failed";

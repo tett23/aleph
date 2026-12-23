@@ -1,7 +1,7 @@
 // The ink readout under the pointer in the page preview (docs/adr/0323): the lines of the label,
 // the pointer's place on the plates, the cache of separated pages and the button's state.
 // Nothing here touches the DOM; app/preview/proof/readout-view.ts draws it.
-import type { LayoutMap } from "../layout-map.ts";
+import type { LayoutIndex } from "../layout-map.ts";
 import { geometryFor, toImage } from "../page-geometry.ts";
 import { densityAt, type PlateRole } from "./ink.ts";
 import { platesJson } from "./plates.ts";
@@ -99,7 +99,7 @@ export type Placement = { rect: Box; natural: Size; plates: Size; offset: Offset
 export type Hit = { kind: "pixel"; x: number; y: number; index: number } | { kind: "outside" } | { kind: "unmapped"; reason: string };
 
 /** The trimmed image's corner on the plates of page `page` (from 0), from the layout map's boxes. */
-export const trimOffset = (map: LayoutMap | null, page: number, dpi: number): Offset => {
+export const trimOffset = (map: LayoutIndex | null, page: number, dpi: number): Offset => {
   const entry = map?.pages[page];
   if (!map || !entry) return { kind: "unmapped", reason: TRIM_UNMAPPED };
   const g = geometryFor({ pdfSha256: map.pdfSha256, page: page + 1, box: entry.mediaBox, dpi });

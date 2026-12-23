@@ -2,9 +2,10 @@
 // break marks are off until 区切りを表示 turns them on; paged editing is off until ページ・段組で編集
 // turns it on. Both read the layout map of the project's last page build; edits clear confirmed
 // marks and defer layout replacement during IME composition until the next build.
+import { api } from "../api.ts";
 import { addCommands } from "../commands.ts";
 import type { Ctx } from "../ctx.ts";
-import { mapFileOf, sha256Hex } from "../preview/layout-map.ts";
+import { manuscriptSha256, mapFileOf, sha256Hex } from "../preview/layout-map.ts";
 import type { ComposeMode } from "../preview/galley-mode.ts";
 import { layoutOf, onLayout } from "../preview/page-link.ts";
 import { allDocs, focused } from "../store.ts";
@@ -47,10 +48,12 @@ export const mountPageBreaks = (ctx: Ctx) => {
     }
     const surface = entry.surface;
     if (!surface) return;
-    if (surface.composing()) {
+    const defer = () => {
+      if (!surface.composing()) return false;
       surface.onCompositionEnd(() => { void refreshPaged(editor, entry); });
-      return;
-    }
+      return true;
+    };
+    if (defer()) return;
     const revision = editor.revision();
     const text = editor.text();
     const file = mapFileOf(project, path);
@@ -61,7 +64,13 @@ export const mountPageBreaks = (ctx: Ctx) => {
       surface.update({ regions: [], state: "failed", reason: "プロジェクト外のファイルはページ・段組で編集できません" });
       return;
     }
-    const built = buildPagedRegions(layout, file, text, digest);
+    const map = layout?.map;
+    // a table of another text gives no regions, so it is not asked
+    const columns = map && manuscriptSha256(map, file) === digest ? await api.layoutMapColumns(map.id, file).catch(() => null) : null;
+    // the answer is of this text and this table only; a new table asks again (docs/adr/0352)
+    if (!editors.has(editor) || editor.revision() !== revision || !paged || entry.surface !== surface) return;
+    if (layoutOf(project, ctx.store.get().composeMode)?.map?.id !== map?.id || defer()) return;
+    const built = buildPagedRegions(layout, columns, file, text, digest);
     if (built.ok) surface.update({ regions: built.regions, state: "current", reason: null });
     else surface.update({ regions: [], state: "failed", reason: built.reason });
   };

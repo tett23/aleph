@@ -2,7 +2,7 @@
 // pointer over a page image asks the Worker to separate that page and shows the inks of the
 // pixel under it. Turning the button off stops the Worker and drops what was kept.
 import { api } from "../../api.ts";
-import type { LayoutMap } from "../layout-map.ts";
+import type { LayoutIndex } from "../layout-map.ts";
 import { sha256 } from "./controller.ts";
 import {
   OFF, SEPARATING, hitAt, labelPlace, point, readoutText, receive, setPdf, trimOffset, turnOn, withRoles,
@@ -17,7 +17,7 @@ export type InkTarget = {
   trimmed: boolean;
   /** Changes when the PDF may have been built again. */
   revision: string;
-  layout: () => LayoutMap | null;
+  layout: () => LayoutIndex | null;
 };
 
 export type InkReadout = {

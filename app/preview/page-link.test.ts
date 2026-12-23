@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildMap, rectPt } from "./layout-map-fixture.ts";
-import { sha256Hex } from "./layout-map.ts";
+import { buildMap, indexOf, rectPt } from "./layout-map-fixture.ts";
 import { createSourceMapBuild, readLayout } from "./page-link.ts";
 
 // ADR 0238: Golem 0.1.0-rc4 answers code 2 and "未知のオプションです: --source-map"
@@ -41,18 +40,19 @@ test("a Golem that refuses --source-map is asked once, and builds without it fro
   assert.deepEqual(calls, [["build", "--galley", "--format", "json"]]);
 });
 
-// ADR 0238
-test("the layout map is read only with the PDF it names, and an older build has none", async () => {
-  const pdf = new TextEncoder().encode("%PDF-1.7");
-  const sha = await sha256Hex(pdf);
-  const map = buildMap({ "a.gm": "甲" }, [{ runs: [{ file: "a.gm", from: 0, to: 1, rect: rectPt(1, 1, 2, 2) }] }], sha);
-  const files = (entries: Record<string, string>) => ({
-    text: async (path: string) => { if (path in entries) return entries[path]; throw new Error("no file"); },
-    bytes: async () => pdf.buffer as ArrayBuffer,
+// ADR 0238, ADR 0352
+test("the layout map is opened by the PDF, and a refused or absent one leaves the page starts", async () => {
+  const map = indexOf(buildMap({ "a.gm": "甲" }, [{ runs: [{ file: "a.gm", from: 0, to: 1, rect: rectPt(1, 1, 2, 2) }] }]));
+  const read: string[] = [];
+  const files = (open: () => Promise<typeof map | null>, pages?: string) => ({
+    text: async (path: string) => { read.push(path); if (pages) return pages; throw new Error("no file"); },
+    open: async (pdf: string) => { read.push(pdf); return open(); },
   });
   const pages = JSON.stringify([{ page: 1, file: "a.gm", line: 0, character: 0 }]);
-  assert.deepEqual(await readLayout("/p/build/pdf/book.pdf", files({ "/p/build/pdf/layout-map.json": JSON.stringify(map), "/p/build/pdf/pages.json": pages })),
-    { map, pagesJson: [{ page: 1, file: "a.gm", line: 0, character: 0 }] });
-  assert.equal((await readLayout("/p/build/pdf/book.pdf", files({ "/p/build/pdf/layout-map.json": JSON.stringify({ ...map, pdfSha256: "0".repeat(64) }) }))).map, null);
-  assert.deepEqual(await readLayout("/p/build/pdf/book.pdf", files({})), { map: null, pagesJson: [] });
+  const starts = [{ page: 1, file: "a.gm", line: 0, character: 0 }];
+  assert.deepEqual(await readLayout("/p/build/pdf/book.pdf", files(async () => map, pages)), { map, pagesJson: starts });
+  assert.deepEqual(read.sort(), ["/p/build/pdf/book.pdf", "/p/build/pdf/pages.json"]);
+  assert.deepEqual(await readLayout("/p/build/pdf/book.pdf", files(async () => null, pages)), { map: null, pagesJson: starts });
+  assert.deepEqual(await readLayout("/p/build/pdf/book.pdf", files(async () => { throw new Error("範囲の外"); }, pages)), { map: null, pagesJson: starts });
+  assert.deepEqual(await readLayout("/p/build/pdf/book.pdf", files(async () => null)), { map: null, pagesJson: [] });
 });
