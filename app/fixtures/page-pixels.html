@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Page images shown pixel for pixel</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  main.pbody { position: fixed; inset: 0; overflow: auto; }
+  /* a scroll bar that takes room, whatever the system's setting is */
+  main.pbody::-webkit-scrollbar { width: 15px; height: 15px; background: #ddd; }
+  #result { position: fixed; left: 0; bottom: 0; opacity: 0; pointer-events: none; }
+</style>
+<main class="pbody pages-pane"></main>
+<pre id="result"></pre>
+<script type="module" src="./page-pixels.ts"></script>
