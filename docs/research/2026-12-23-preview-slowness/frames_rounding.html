@@ -1,0 +1,37 @@
+<!DOCTYPE html><meta charset=utf-8><style>*{box-sizing:border-box}html,body{margin:0}figure{margin:0}#s{height:1046px;width:927px;overflow-y:scroll;position:relative}.pages{padding:18px}
+.page{margin:0 auto 26px;position:relative;aspect-ratio:var(--paper);width:calc(var(--zoom,1)*100%)}
+.auto .page{aspect-ratio:var(--across)/var(--down);width:calc(var(--zoom,1)*100%*var(--share))}
+.exact.auto .page{aspect-ratio:auto;width:calc(var(--across)*1px/var(--ratio));height:calc(var(--down)*1px/var(--ratio))}
+.facing{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:4px;align-items:start;width:calc(var(--zoom,1)*(100% - 36px) + 36px);margin-inline:auto}
+.facing .page{width:100%;margin-inline:0}.facing.auto .page{width:calc(100%*var(--share))}
+.exact.auto .page{width:calc(var(--across)*1px/var(--ratio))!important}</style><div id=s></div><script>
+const s=document.getElementById('s'),N=606,out=[],q=x=>Math.floor(x*64+1e-6)/64;
+const size=(i,mixed)=>mixed&&i%7==3?[1101,1563]:[921,1307];
+// all pages, or the pages a..b with spacers whose heights are summed from the first layout's own frames (rows) 
+function draw(cls,vars,mixed,range,hs){
+  const facing=cls.includes('facing'),row=i=>facing?Math.floor((i+1)/2)+1:i+1, col=i=>i%2?1:2;
+  const [a,b]=range||[0,N-1]; let h='';
+  const fig=i=>{const [w,d]=size(i,mixed);return `<figure class="page" data-page="${i}" style="--paper:5.8267/8.2677;--across:${w};--down:${d};--share:${w/(mixed?1101:921)};${facing?`grid-row:${row(i)};grid-column:${col(i)}`:''}"></figure>`};
+  const sp=(r0,r1)=>{if(r1<r0)return'';let t=0;for(let r=r0;r<=r1;r++)t+=hs[r]+26;return `<div class=sp style="height:${t}px;${facing?`grid-row:${r0}/${r1+1};grid-column:1/-1`:''}"></div>`};
+  if(range)h+=sp(1,row(a)-1);for(let i=a;i<=b;i++)h+=fig(i);if(range)h+=sp(row(b)+1,row(N-1));
+  s.innerHTML=`<div class="pages ${cls}" style="${vars}">${h}</div>`;s.scrollTop=0;
+  const o=s.getBoundingClientRect().top,m={};s.querySelectorAll('.page').forEach(f=>{const r=f.getBoundingClientRect();m[f.dataset.page]=[r.top-o,r.height,r.width]});
+  return{m,total:s.scrollHeight,row}}
+for(const [name,cls] of [['fixed','' ],['auto','auto'],['exact','auto exact'],['fixed-facing','facing'],['auto-facing','auto facing'],['exact-facing','auto exact facing']])
+ for(const mixed of [false,true]) for(const [z,ratio] of [[1,1],[1.37,1.25],[0.83,1.5],[1,2]]){
+  const vars=`--zoom:${z};--ratio:${ratio}`,full=draw(cls,vars,mixed);
+  const all=Object.values(full.m); const off64=Math.max(...all.map(r=>Math.abs(r[1]*64-Math.round(r[1]*64))));
+  // model from the css numbers
+  const inner=s.clientWidth-36, facing=cls.includes('facing');
+  const base=facing?q((q(z*inner)-4)/2):inner;
+  const model=i=>{const[w,d]=size(i,mixed),sh=w/(mixed?1101:921);
+    if(cls.includes('exact'))return[d/ratio,q(d/ratio)];
+    const wd=facing?(cls.includes('auto')?base*sh:base):(cls.includes('auto')?z*inner*sh:z*inner), k=cls.includes('auto')?d/w:8.2677/5.8267;
+    return[wd*k,q(q(wd)*k)]};
+  const hs={raw:{},qz:{}};for(let i=0;i<N;i++){const r=full.row(i),[x,y]=model(i);hs.raw[r]=Math.max(hs.raw[r]||0,x);hs.qz[r]=Math.max(hs.qz[r]||0,y)}
+  const res={};for(const k of['raw','qz']){let worst=0,tot=0;for(const c of[0,1,300,301,595,605]){const R=facing?[Math.max(0,(c-10)%2?c-10:c-11),Math.min(N-1,(c+10)%2?c+11:c+10)]:[Math.max(0,c-10),Math.min(N-1,c+10)];
+    const p=draw(cls,vars,mixed,R,hs[k]);for(const i in p.m)worst=Math.max(worst,Math.abs(p.m[i][0]-full.m[i][0]));tot=Math.max(tot,Math.abs(p.total-full.total))}
+    res[k]=`${k} page ${worst.toFixed(3)} total ${tot}`}
+  out.push([name,mixed?'mixed':'same','zoom '+z,'ratio '+ratio,'h '+all[0][1],'not/64 '+off64.toFixed(4),res.raw,res.qz].join(' | '))}
+const S=document.createElement('style');webkit.messageHandlers.done.postMessage(out.join('\n')+'\nrow-gap '+getComputedStyle(s.firstChild).rowGap);
+</script>

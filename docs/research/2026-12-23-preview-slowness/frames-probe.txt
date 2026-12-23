@@ -1,0 +1,24 @@
+frames_probe.py の HTML を frames_probe.swift の WKWebView（960×1046、背面のウィンドウ）で測った値。
+各行は 1 回の実行で、その中の中央値（ms）。scroll は scrollTop への代入 120 回、zoom layout は拡大率を変えた直後のレイアウト 60 回。時計の刻みは 1 ms。
+回 ページ数 条件（base: 今の CSS、contain: contain: layout style、cv: content-visibility: auto、nopos: position を外す、window: 枠 21 個と余白）
+1 108 base: scroll 0 / zoom layout 2
+1 108 contain: scroll 0 / zoom layout 2
+1 108 cv: scroll 0 / zoom layout 2
+1 108 nopos: scroll 0 / zoom layout 2
+1 108 window: scroll 0 / zoom layout 0
+1 606 base: scroll 1 / zoom layout 8
+1 606 contain: scroll 1 / zoom layout 9
+1 606 cv: scroll 1 / zoom layout 7
+1 606 nopos: scroll 0 / zoom layout 8
+1 606 window: scroll 0 / zoom layout 0
+2 108 base: scroll 0 / zoom layout 1
+2 108 contain: scroll 0 / zoom layout 2
+2 108 cv: scroll 0 / zoom layout 1
+2 108 nopos: scroll 0 / zoom layout 2
+2 108 window: scroll 0 / zoom layout 1
+2 606 base: scroll 1 / zoom layout 8
+2 606 contain: scroll 1 / zoom layout 8
+2 606 cv: scroll 0 / zoom layout 7
+2 606 nopos: scroll 0 / zoom layout 8
+2 606 window: scroll 0 / zoom layout 0
+測った機械: Apple M1 Max、macOS 27.0（26A428）。測定中の CPU の空きはほぼ 0%。
