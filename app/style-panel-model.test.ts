@@ -11,6 +11,7 @@ import {
   readKinsoku,
   readTrial,
   runTrial,
+  settles,
   showable,
   styleAt,
   KINSOKU_ARGS,
@@ -115,6 +116,21 @@ test("ADR 0254 I2: with rc4 the trial falls back to schema 1 and says why, witho
   assert.ok(kinsokuView(r.kinsoku, { kind: "book" }).setsDisabled);
 });
 
+test("ADR 0333 I4: a Golem without --no-output gets one trial, and its reason keeps the changes from being applied", async () => {
+  const builds: string[][] = [];
+  const run = async (args: string[]) => {
+    if (args[0] === "kinsoku") return out(0, kinsoku2(1));
+    builds.push(args);
+    return out(2, "", "未知のオプションです: --no-output\n\n使い方: golem build [--target TARGET]\n");
+  };
+  const r = await runTrial(run, PROJECT, { revision: 1, files: { "style.toml": STYLE } });
+  assert.deepEqual(builds, [TRIAL_ARGS]);
+  assert.equal(r.trial.kind, "unsupported");
+  const reason = r.trial.kind === "unsupported" ? r.trial.reason : "";
+  for (const part of ["--no-output", "0776", "設定の「Golem・shem・ktav・Sofel」"]) assert.ok(reason.includes(part), reason);
+  assert.equal(settles(r, 1), false);
+});
+
 test("ADR 0254 A1: in the sample of two frames, linking lead to tail clears the warning and sets the text in both frames, the manuscript unchanged", async () => {
   const inputs: Draft[] = [];
   // a fake of Golem main: the trial answers from the style.toml it is given
@@ -151,7 +167,7 @@ test("ADR 0254 A1: in the sample of two frames, linking lead to tail clears the 
 test("the trial's arguments are those Golem main takes", () => {
   // ADR 0254
   assert.deepEqual(KINSOKU_ARGS(PROJECT), ["kinsoku", "--schema", "2", "--snapshot-stdin", PROJECT]);
-  assert.deepEqual(TRIAL_ARGS, ["build", "--target", "pdf", "--profile", "dev", "--format", "json", "--snapshot-stdin"]);
+  assert.deepEqual(TRIAL_ARGS, ["build", "--target", "pdf", "--profile", "dev", "--format", "json", "--snapshot-stdin", "--no-output"]);
 });
 
 test("a setting error of the trial is kept apart, and the panel does not settle on it", () => {

@@ -303,6 +303,8 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
                 ("--marks", Takes::OneOf(&["japanese", "western", "none"])),
                 // the style panel's trial (docs/adr/0254, Golem root ADR 0674)
                 ("--snapshot-stdin", Takes::Nothing),
+                // without the output (docs/adr/0333, Golem root ADR 0776)
+                ("--no-output", Takes::Nothing),
             ],
             &[],
         )),
@@ -596,6 +598,21 @@ fn import_args(rest: &[String]) -> Result<(), String> {
 /// Exactly the command that lists Golem's targets, which writes no output (docs/adr/0324, golem root ADR 0774).
 pub(crate) fn lists_targets(args: &[String]) -> bool {
     args == ["build", "--list-targets", "--format", "json"]
+}
+
+/// `allowed` for Golem run with a text on its standard input. A build there does not go
+/// through the font check, so it must be the trial that writes no output (docs/adr/0333).
+pub fn allowed_input(args: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> {
+    allowed("golem", args, cwd, reach)?;
+    let missing = ["--snapshot-stdin", "--no-output"]
+        .into_iter()
+        .find(|option| !args.iter().any(|a| a == option));
+    match missing {
+        Some(option) if args.first().is_some_and(|sub| sub == "build") => Err(messages::internal(
+            &format!("標準入力を渡す golem build に {option} がありません"),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Whether `args` are an argument list Aleph passes to `program` run in `cwd`: the
@@ -1045,6 +1062,11 @@ mod tests {
         allowed(program, &args(a), cwd, r)
     }
 
+    fn input_ok(args: &[&str], cwd: &Path, r: &Reach) -> Result<(), String> {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        allowed_input(&args, cwd, r)
+    }
+
     #[test]
     fn only_the_subcommands_aleph_uses_pass() {
         let (_, cwd, r) = tool_setup("tool-subcommands");
@@ -1474,11 +1496,12 @@ mod tests {
                 "--format",
                 "json",
                 "--snapshot-stdin",
+                "--no-output",
             ],
             &["kinsoku", p],
         ];
         for a in passed {
-            assert!(tool_ok("golem", a, &cwd, &r).is_ok(), "{a:?}");
+            assert!(input_ok(a, &cwd, &r).is_ok(), "{a:?}");
         }
         let refused: [&[&str]; 3] = [
             &["kinsoku", "--schema", "3", p],
@@ -1486,8 +1509,37 @@ mod tests {
             &["check", "--snapshot-stdin"],
         ];
         for a in refused {
-            assert!(tool_ok("golem", a, &cwd, &r).is_err(), "{a:?}");
+            assert!(input_ok(a, &cwd, &r).is_err(), "{a:?}");
         }
+    }
+
+    #[test]
+    fn adr0333_i2_tool_input_builds_only_a_trial_that_writes_no_output() {
+        let (_, cwd, r) = tool_setup("adr0333-i2");
+        let trial = [
+            "build",
+            "--target",
+            "pdf",
+            "--profile",
+            "dev",
+            "--format",
+            "json",
+        ];
+        let with = |more: &[&'static str]| [&trial[..], more].concat();
+        assert!(input_ok(&with(&["--snapshot-stdin", "--no-output"]), &cwd, &r).is_ok());
+        for a in [
+            vec!["build"],
+            vec!["build", "--target", "pdf"],
+            with(&["--snapshot-stdin"]),
+            with(&["--no-output"]),
+            vec!["build", "--list-targets", "--format", "json"],
+        ] {
+            let e = input_ok(&a, &cwd, &r).unwrap_err();
+            assert!(e.contains(crate::messages::INTERNAL_REPORT), "{a:?}: {e}");
+        }
+        // the arguments are still checked one by one
+        let staged = with(&["--snapshot-stdin", "--no-output", "--staging-dir", "/tmp/x"]);
+        assert!(input_ok(&staged, &cwd, &r).is_err());
     }
 
     #[test]

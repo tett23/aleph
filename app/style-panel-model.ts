@@ -1,6 +1,6 @@
 // The style panel's model (docs/adr/0254): the trial of an unsaved style.toml through
-// `golem kinsoku --schema 2 --snapshot-stdin` and `golem build --snapshot-stdin` (Golem root
-// ADR 0675, Golem root ADR 0674), the same revision and files to both; what Golem answered,
+// `golem kinsoku --schema 2 --snapshot-stdin` and `golem build --snapshot-stdin --no-output`
+// (Golem root ADR 0675, Golem root ADR 0674, Golem root ADR 0776), the same revision and files to both; what Golem answered,
 // shown as it is (docs/adr/0254 I2); the chains of text frames and the next frame's
 // candidates; and the styles at the caret of a .gm sheet. Aleph does not judge kinsoku itself.
 import type { Out } from "./api.ts";
@@ -32,17 +32,17 @@ export type TrialAnswer =
 /** Both answers of one revision. */
 export type Result = { revision: number; kinsoku: KinsokuAnswer; trial: TrialAnswer };
 
-// a Golem before root ADR 0674 and root ADR 0675 (rc4) refuses the options (docs/adr/0189)
-const UNKNOWN_OPTION = /(未知のオプションです|Invalid option)[^\n]*--(schema|snapshot-stdin)/;
+// a Golem before root ADR 0674, root ADR 0675 and root ADR 0776 refuses the options (docs/adr/0189)
+const UNKNOWN_OPTION = /(未知のオプションです|Invalid option)[^\n]*--(schema|snapshot-stdin|no-output)/;
 export const KINSOKU_UNSUPPORTED =
   "この Golem の golem kinsoku は --schema 2 と --snapshot-stdin に対応しないので、禁則の集合を試せません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください";
 export const TRIAL_UNSUPPORTED =
-  "この Golem の golem build は --snapshot-stdin に対応しないので、保存前の設定で試し組みできません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0674 と 0675 を含む Golem を選んでください";
+  "この Golem の golem build は、--snapshot-stdin と --no-output を使う試し組みに対応しないので、保存前の設定で試し組みできません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0674、0675、0776 を含む Golem を選んでください";
 const SCHEMA1_SETS =
   "この Golem の golem kinsoku は --schema 2 に対応しないので、集合ごとの追加と解除を編集できません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください";
 
 export const KINSOKU_ARGS = (project: string): string[] => ["kinsoku", "--schema", "2", "--snapshot-stdin", project];
-export const TRIAL_ARGS: string[] = ["build", "--target", "pdf", "--profile", "dev", "--format", "json", "--snapshot-stdin"];
+export const TRIAL_ARGS: string[] = ["build", "--target", "pdf", "--profile", "dev", "--format", "json", "--snapshot-stdin", "--no-output"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
