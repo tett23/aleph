@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
 
-type Args = { name: string; args: string[]; cwd: string; path: string; manifest: string };
+type Args = { stop: number; name: string; args: string[]; cwd: string; path: string; manifest: string };
 type Out = { code: number; stdout: string; stderr: string };
 type Command = { id: string; run: (ctx: unknown) => unknown };
 
@@ -51,6 +51,11 @@ const runs: string[] = [];
 let held: Promise<Out> | null = null;
 let answer: Out = { code: 0, stdout: "", stderr: "[]" };
 
+/** The ends of the preview's next builds, by their numbers, when a test holds them. */
+let heldPages: Map<number, (out: Out | null) => void> | null = null;
+let numbers = 0;
+const stopped: number[] = [];
+
 const OK: Out = { code: 0, stdout: "", stderr: "[]" };
 const commands: Record<string, (a: Args) => unknown> = {
   tool: (a) => {
@@ -59,6 +64,15 @@ const commands: Record<string, (a: Args) => unknown> = {
     const own = a.args.includes("--source-map");
     runs.push(`${a.cwd} ${target}${own ? " (preview)" : ""}`);
     return own ? OK : held ?? answer;
+  },
+  new_stop: () => ++numbers,
+  tool_stoppable: (a) => {
+    const out = commands.tool(a);
+    return heldPages && a.name === "golem" ? new Promise((end) => heldPages!.set(a.stop, end)) : out;
+  },
+  stop_tool: (a) => {
+    stopped.push(a.stop);
+    heldPages?.get(a.stop)?.(null);
   },
   tool_info: () => ({ version: "golem test" }),
   read_text: (a) => (a.path.endsWith("/manifest.toml") ? a.path.replace("/manifest.toml", "") : ""),
@@ -110,6 +124,8 @@ const openBook = async () => {
   names.set(project, ["bunko", "shinsho"]);
   answer = OK;
   held = null;
+  heldPages = null;
+  stopped.length = 0;
   const { uiState } = await server.ssrLoadModule("/app/uistate.ts");
   uiState().set("buildOptions", {});
   const { mountPreview } = await server.ssrLoadModule("/app/preview/mount.ts");
@@ -273,4 +289,22 @@ test("ADR 0348 I1, I4: a build that ends after another book is opened changes on
   assert.deepEqual(runs, []);
   await book.open(book.project);
   assert.equal(book.shown(), "pdf:bunko");
+});
+
+test("ADR 0353 I1, I5, I6: a request during the preview's golem stops it without an error, and builds once after it", async () => {
+  const book = await openBook();
+  heldPages = new Map();
+  await book.rebuildPages();
+  assert.equal(previews().length, 1);
+  const [first] = heldPages.keys();
+  await book.rebuildPages();
+  assert.deepEqual(stopped, [first]);
+  assert.equal(previews().length, 2);
+  assert.match(book.listed(), /組んでいます…/);
+  assert.doesNotMatch(book.listed(), /更新できませんでした/);
+  [...heldPages.values()].at(-1)!(OK);
+  await settle();
+  assert.equal(previews().length, 2);
+  assert.doesNotMatch(book.listed(), /組んでいます…/);
+  assert.deepEqual(stopped, [first]);
 });

@@ -1,6 +1,6 @@
 # ADR 0353: 新しい要求に代わられたページの組版を、途中で止める
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

@@ -4,9 +4,11 @@
 
 use crate::messages;
 use crate::platform::{self, is_executable, Group};
+use crate::stops::Stop;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -113,6 +115,122 @@ pub fn run_until(
             Ok(None)
         }
     }
+}
+
+/// How often a run looks whether it is asked to stop.
+const LOOK: Duration = Duration::from_millis(10);
+
+/// A program that runs: alone, or in a group of its own that a stop ends with what the program
+/// started (docs/adr/0353).
+pub enum Running {
+    Alone(Child),
+    Stoppable(Group, Stop),
+}
+
+impl Running {
+    pub fn start(command: &mut Command, stop: &Stop) -> std::io::Result<Running> {
+        if stop.is_never() {
+            command.spawn().map(Running::Alone)
+        } else {
+            platform::spawn_group(command).map(|group| Running::Stoppable(group, stop.clone()))
+        }
+    }
+
+    pub fn child(&mut self) -> &mut Child {
+        match self {
+            Running::Alone(child) => child,
+            Running::Stoppable(group, _) => &mut group.child,
+        }
+    }
+
+    /// Does the work, and meanwhile ends the group once the stop is asked. The work cannot collect
+    /// the child, whose number names the group on Unix.
+    pub fn during<T>(&self, work: impl FnOnce() -> T) -> T {
+        let Running::Stoppable(group, stop) = self else {
+            return work();
+        };
+        let (working, done) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                while done.recv_timeout(LOOK) == Err(RecvTimeoutError::Timeout) {
+                    if stop.asked() {
+                        let _ = group.kill();
+                    }
+                }
+            });
+            let result = work();
+            drop(working);
+            result
+        })
+    }
+
+    /// Waits for the program's end, which a stop hastens, and collects it.
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        let (group, stop) = match self {
+            Running::Alone(child) => return child.wait(),
+            Running::Stoppable(group, stop) => (group, stop),
+        };
+        loop {
+            if let Some(status) = group.child.try_wait()? {
+                return Ok(status);
+            }
+            if stop.asked() {
+                let _ = group.kill();
+            }
+            std::thread::sleep(LOOK);
+        }
+    }
+
+    /// Ends the program, with its group when it has one, and collects it.
+    pub fn end(&mut self) {
+        match self {
+            Running::Alone(child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Running::Stoppable(group, _) => kill_group(group),
+        }
+    }
+}
+
+/// Runs a program like `run`, until the stop is asked (docs/adr/0353). None when it was: the program
+/// and the processes it started have ended then.
+pub fn run_stoppable(
+    program: &Path,
+    cwd: &Path,
+    args: &[String],
+    stop: &Stop,
+) -> Result<Option<Out>, String> {
+    use std::process::Stdio;
+    if stop.asked() {
+        return Ok(None);
+    }
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut running = Running::start(&mut command, stop).map_err(|e| not_started(program, e))?;
+    let child = running.child();
+    let pipes = [
+        child.stdout.take().map(read_all),
+        child.stderr.take().map(read_all),
+    ];
+    // the pipes end before the program is collected: a stop still reaches what it left behind
+    let [stdout, stderr] = running.during(|| {
+        pipes.map(|pipe| {
+            let bytes = pipe.and_then(|pipe| pipe.recv().ok()).unwrap_or_default();
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    });
+    let status = running.wait().map_err(|e| not_started(program, e))?;
+    Ok((!stop.asked()).then(|| Out {
+        code: status.code().unwrap_or(-1),
+        stdout,
+        stderr,
+    }))
 }
 
 /// All that a program wrote to a pipe, once the pipe has ended.

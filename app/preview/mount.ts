@@ -25,12 +25,13 @@ import { golem } from "../tools.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS } from "../workspace.ts";
 import {
-  autoDpi, detailDpi, drawnInches, pageHeightInches, pageInches, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, widestOf,
-  type DpiInput, type PdfPreviewTarget,
+  autoDpi, createPagesSlots, detailDpi, drawnInches, pageHeightInches, pageInches, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, widestOf,
+  type DpiInput, type PagesPlace, type PdfPreviewTarget,
 } from "./pages.ts";
 import { pageFit, watchFit } from "./page-fit.ts";
 import { readBuildOptions } from "../projectbuild.ts";
 import { uiState } from "../uistate.ts";
+import { askPages, createPageTools, drawBoxes, drops, newPageBuild, REPLACED, type PageBuild, type PageRun } from "./page-runs.ts";
 import { createPageSaves } from "./page-saves.ts";
 import { createWaiter } from "./wait.ts";
 import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
@@ -113,7 +114,7 @@ export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
 export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string; pdfTarget?: PdfPreviewTarget; composeMode?: ComposeMode; /** the one window these images are drawn for (docs/adr/0349); absent for every view */ viewer?: string };
 const pages = new Map<string, PagesNotice>();
-const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; slot: number; target: PreviewTarget; pdfTarget: PdfPreviewTarget; composeMode: ComposeMode }>();
+const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; target: PreviewTarget; pdfTarget: PdfPreviewTarget; composeMode: ComposeMode }>();
 const pagesCacheKey = (project: string, mode: ComposeMode) => `${project}\0${mode}`;
 const selectedPdfOutput = new Map<string, PdfPreviewTarget>();
 const projectPdfOutputs = new Map<string, string[]>();
@@ -131,8 +132,11 @@ export type PagesWant = { project: string; workspace: string; viewport: Viewport
 /** What a view shows: its size, one page or two, and the box of the page. */
 type PagesView = Viewport & { facing: boolean; trim: boolean };
 type PageRequest = { redraw: boolean; onlyChanged: boolean; generation: number; workspace: string; view?: PagesView; pdfTarget: PdfPreviewTarget; composeMode: ComposeMode };
-type PageBuild = { running: boolean; queued: PageRequest | null; generation: number; published: number };
-const pageBuilds = new Map<string, PageBuild>();
+const pageBuilds = new Map<string, PageBuild<PageRequest>>();
+const pagesSlots = createPagesSlots();
+/** A name for this load of the webview: Rust stops what an earlier load left running (docs/adr/0353). */
+const loadName = Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, "0")).join("");
+const pageTools = createPageTools(api, loadName);
 let generation = 0;
 const nextGeneration = () => ++generation;
 
@@ -238,16 +242,20 @@ const measure = <T extends Sized & PageSize & { measured: Box[] }>(ctx: Ctx, dat
 /**
  * Draws the pages of a PDF for a view: the media images, and the trimmed ones at the same dpi when the view shows
  * them or an earlier drawing had them. `keep`, images of this PDF, spares the media when their dpi is still wanted.
+ * A drawing for the request `run` stops with it (docs/adr/0353).
  */
-const drawFor = async (ctx: Ctx, project: string, view: PagesView, data: Omit<Pages & PageSize, keyof Rasterized> & { pdf: string }, slotOf: (kept: boolean) => number, keep?: Rasterized, viewer = "") => {
+const drawFor = async (ctx: Ctx, project: string, view: PagesView, data: Omit<Pages & PageSize, keyof Rasterized> & { pdf: string }, place: PagesPlace, { keep, viewer = "", run = { current: () => true, tool: api.tool } }: { keep?: { images: Rasterized; slot: number }; viewer?: string; run?: PageRun }) => {
   const dpi = autoDpi(dpiInput(ctx, view, data));
-  const kept = keep?.ok && keep.dpi === dpi && !data.trimmed ? keep : undefined;
-  const slot = slotOf(!!kept);
-  const media = kept ?? await rasterizePdf(project, data.pdf, dpi, slot, "media", viewer);
-  if (!media.ok) throw new Error(media.log || "ページ画像がありません");
-  const trimmed = view.trim || data.trimmed ? await rasterizePdf(project, data.pdf, dpi, slot, "trim", viewer).catch((): Rasterized => ({
+  const kept = keep?.images.ok && keep.images.dpi === dpi && !data.trimmed ? keep : undefined;
+  const slot = kept?.slot ?? place.slot;
+  const draw = (box: Box) => rasterizePdf(project, data.pdf, dpi, { ...place, slot }, box, viewer, run.tool);
+  const { media, trimmed } = await drawBoxes(run, async () => {
+    const drawnMedia = kept?.images ?? await draw("media");
+    if (!drawnMedia.ok) throw new Error(drawnMedia.log || "ページ画像がありません");
+    return drawnMedia;
+  }, view.trim || data.trimmed ? () => draw("trim") : null, (): Rasterized => ({
     pdf: data.pdf, dpi, pngs: [], sizes: null, ok: false, log: "仕上がり表示を取得できませんでした",
-  })) : undefined;
+  }));
   const matching = trimmed && trimmed.pngs.length !== media.pngs.length ? { ...trimmed, ok: false, pngs: [], sizes: null } : trimmed;
   const drawn = { ...data, ...media, trimmed: matching };
   return { slot, pages: measure(ctx, measure(ctx, drawn, "media", media), "trim", matching) };
@@ -292,7 +300,7 @@ const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant): Promi
       const refused = trimmed?.ok === false ? trimmed : undefined;
       // the page widths this window's own images have shown
       const { inches, height, trim, measured } = own.last?.typeset === shared.typeset ? own.last : shared;
-      const { slot, pages: rendered } = await drawFor(ctx, project, view, { ...shared, inches, height, trim, measured, trimmed: refused }, () => (own.slot === 0 ? 1 : 0), undefined, viewer);
+      const { slot, pages: rendered } = await drawFor(ctx, project, view, { ...shared, inches, height, trim, measured, trimmed: refused }, { mode: composeMode, target: notice.pdfTarget ?? "pdf", slot: own.slot === 0 ? 1 : 0 }, { viewer });
       own.slot = slot;
       own.last = rendered;
       await emit("aleph:pages", { ...notice, generation: nextGeneration(), pages: rendered, viewer } satisfies PagesNotice);
@@ -306,7 +314,10 @@ const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant): Promi
   if (next) return drawForViewer(ctx, own, next);
 };
 
-/** golem build --target pdf (or pdf:<name>), then shem; with redraw, only shem on the last built PDF, whose pages stay shown. */
+/**
+ * golem build --target pdf (or pdf:<name>), then shem; with redraw, only shem on the last built PDF, whose pages stay
+ * shown. A request that comes during another of the project and kind stops it (docs/adr/0353).
+ */
 const buildPages = (
   ctx: Ctx,
   project: string,
@@ -320,36 +331,35 @@ const buildPages = (
   if (!redraw) waiter.cancel(project);
   const key = pagesCacheKey(project, composeMode);
   const existing = pageBuilds.get(key);
-  if (existing?.running && redraw) return;
-  if (existing?.queued && !existing.queued.redraw && onlyChanged) return;
-  if (onlyChanged && !pageSaves.inputsFor(project).changed()) return;
+  if (drops(existing, { redraw, onlyChanged }, () => pageSaves.inputsFor(project).changed())) return;
   const request: PageRequest = {
     redraw, onlyChanged, view, pdfTarget, composeMode, generation: redraw && existing ? existing.generation : nextGeneration(),
     workspace: workspace || allDocs(ctx.store.get()).find((doc) => doc.project === project)?.workspace || ctx.store.get().workspace || "",
   };
-  const b = existing ?? { running: false, queued: null, generation: 0, published: 0 };
+  const b = existing ?? newPageBuild<PageRequest>();
   pageBuilds.set(key, b);
-  b.generation = request.generation;
   // Invalidate any pending image decode in the separate window immediately.
   // The next notification carries the new manifest's exact target.
   const before = pages.get(key);
   if (!redraw && before?.target.workspace === request.workspace && ctx.store.get().composeMode === composeMode)
     void emit("aleph:pages", { target: before.target, generation: request.generation, composeMode } satisfies PagesNotice).catch(() => {});
-  if (b.running) {
-    b.queued = request;
+  const waits = b.running;
+  askPages(b, request, (next) => runPages(ctx, project, b, next), (drawn) => {
     ctx.refresh(["previewTab"]);
-    return;
-  }
-  void runPages(ctx, project, b, request);
+    // the view may have changed meanwhile, or the images may have shown another page width (docs/adr/0349)
+    if (drawn) comparePages(ctx, project);
+  });
+  if (waits) ctx.refresh(["previewTab"]);
 };
 
-const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRequest) => {
-  b.running = true;
+/** Whether the request drew its pages. */
+const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, request: PageRequest): Promise<boolean> => {
   ctx.refresh(["previewTab"]);
   const { workspace, generation, redraw, onlyChanged, view, pdfTarget, composeMode } = request;
   const key = pagesCacheKey(project, composeMode);
   const target: PreviewTarget = { workspace, project, paths: [], mode: "pages", vertical: false };
-  const current = () => b.generation === generation;
+  const run = pageTools(b, generation);
+  const { current } = run;
   let noticeGeneration: number | undefined;
   let drawn = false;
   const notify = (result: Pick<PagesNotice, "pages" | "error">) => {
@@ -399,7 +409,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
         notify({});
         snapshot = inputs.snapshot();
         // the diagnostics come with the PDF, so its overflowing frames are of this very typesetting (docs/adr/0239)
-        const o = await sourceMapBuild(ctx.config.golemPath || "golem", pdfBuildArgs(pdfTarget, composeMode), (args) => golem(ctx, project, args));
+        const o = await sourceMapBuild(ctx.config.golemPath || "golem", pdfBuildArgs(pdfTarget, composeMode), (args) => run.tool("golem", project, args));
         const built = readPagesBuild(o.code, o.stderr, o.stdout, project);
         if (built.error !== null) throw new Error(built.error);
         overflows = built.overflows;
@@ -418,30 +428,23 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild, request: PageRe
       }
       if (!current()) return;
       const again = redraw ? prior : undefined;
+      // the slot that the pages shown do not have
+      const place: PagesPlace = { mode: composeMode, target: pdfTarget, slot: pagesSlots.next(project, composeMode, pdfTarget) };
       const { slot, pages: rendered } = await drawFor(ctx, project, view ?? tabView(project, binding), {
         inches, height, binding, trim: trimSize, overflows, typeset, pdf, trimmed: prior?.pages.trimmed, measured: again?.pages.measured ?? [],
-      }, (kept) => (kept ? prior!.slot : prior?.slot === 0 ? 1 : 0), again?.pages);
+      }, place, { keep: again && { images: again.pages, slot: place.slot === 0 ? 1 : 0 }, run });
       if (!current()) return;
-      lastGoodPages.set(key, { pages: rendered, slot, target: { ...target }, pdfTarget, composeMode });
+      pagesSlots.keep(project, { ...place, slot });
+      lastGoodPages.set(key, { pages: rendered, target: { ...target }, pdfTarget, composeMode });
       if (layout) setLayout(project, layout, composeMode);
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
       drawn = true;
     });
   } catch (e) {
-    notify({ error: String(e) });
-  } finally {
-    b.running = false;
-    if (b.queued) {
-      const next = b.queued;
-      b.queued = null;
-      void runPages(ctx, project, b, next);
-    } else {
-      ctx.refresh(["previewTab"]);
-      // the view may have changed meanwhile, or the images may have shown another page width (docs/adr/0349)
-      if (drawn) comparePages(ctx, project);
-    }
+    if (e !== REPLACED) notify({ error: String(e) });
   }
+  return drawn;
 };
 
 // ---- the preview tab ----

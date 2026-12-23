@@ -15,7 +15,8 @@ import {
   type CoverPreviewSettings,
 } from "./finishing.ts";
 import { pageFit, watchFit } from "./page-fit.ts";
-import { autoDpi, drawnInches, renderArgs, type DpiInput, type PixelSize } from "./pages.ts";
+import { autoDpi, drawnInches, pagesFolder, renderArgs, type DpiInput, type PagesPlace, type PixelSize } from "./pages.ts";
+import type { PageRun } from "./page-runs.ts";
 import { fitPages, layoutBookPages, renderHint, renderPageImages, type PageImage } from "./render.ts";
 
 /** The pages of a PDF as PNG files drawn by shem. */
@@ -35,15 +36,15 @@ const readSizes = async (pngs: string[]): Promise<PixelSize[] | null> => {
 };
 
 /**
- * shem draws a PDF at `dpi` into a temporary folder: one for the PDF and dpi, the project's slot for the pages, or
- * the PDF's own ("tab"), which a drawing at another dpi replaces.
+ * shem draws a PDF at `dpi` into a temporary folder: one for the PDF and dpi, the project's place for the pages, or
+ * the PDF's own ("tab"), which a drawing at another dpi replaces. `run` runs shem: the pages' can be stopped (docs/adr/0353).
  */
-export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, slot?: number | "tab", box: "media" | "trim" = "media", windowLabel = ""): Promise<Rasterized> => {
-  const name = slot === undefined ? `pdf-${hash(pdf)}-${dpi}` : slot === "tab" ? `pdf-${hash(pdf)}` : `pages-${hash(cwd)}-${slot}`;
+export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, place?: PagesPlace | "tab", box: "media" | "trim" = "media", windowLabel = "", run: PageRun["tool"] = api.tool): Promise<Rasterized> => {
+  const name = place === undefined ? `pdf-${hash(pdf)}-${dpi}` : place === "tab" ? `pdf-${hash(pdf)}` : pagesFolder(cwd, place);
   const dir = await api.tempDir(name
     + (windowLabel ? "-" + hash(windowLabel) : "")
     + (box === "trim" ? "-trim" : ""));
-  const o = await api.tool("shem", cwd, renderArgs(pdf, dir, dpi, box));
+  const o = await run("shem", cwd, renderArgs(pdf, dir, dpi, box));
   const pngs = o.code === 0 ? (await api.listDir(dir)).filter((p) => p.endsWith(".png")).sort() : [];
   const sizes = pngs.length ? await readSizes(pngs) : null;
   return { pdf, pngs, dpi, sizes, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "shem render に失敗しました" };
