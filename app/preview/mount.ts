@@ -470,7 +470,6 @@ type TabPreview = {
   frames: { project: string; data: Pages & PageSize; drawn: Rasterized } | null;
   watch: ReturnType<typeof watchFit>;
   previousComposeMode: ComposeMode;
-  /** The place to show after a switch of the mode; `source` comes from the table of the mode before (docs/adr/0352). */
   /** the switch of the mode whose pages are not in place yet, and the text that was in the middle (docs/adr/0245) */
   pendingAnchor: ModeSwitch | null;
   // the first line of a sheet on the pages shown, and the clicks on them (docs/adr/0238)
