@@ -282,6 +282,11 @@ export const api = {
   webviewHeartbeat: () => invoke<void>("webview_heartbeat"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
+  /** A number for one run that can be stopped; `page` names this load of the webview (docs/adr/0353). */
+  newStop: (page: string) => invoke<number>("new_stop", { page }),
+  /** `tool`, but null when `stopTool` got the number first or during the run. */
+  toolStoppable: (stop: number, name: Tool, cwd: string, args: string[]) => invoke<Out | null>("tool_stoppable", { stop, name, cwd, args }),
+  stopTool: (stop: number) => invoke<void>("stop_tool", { stop }),
   /** golem with a text on its standard input: the style panel's unsaved files (docs/adr/0254). */
   toolInput: (cwd: string, args: string[], input: string) => invoke<Out>("tool_input", { cwd, args, input }),
   buildOutputPreview: (project: string, target: string, profile: "dev" | "prod") =>

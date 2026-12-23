@@ -1,5 +1,7 @@
-use super::{build, preview, PreviewBuild, PreviewProfile, PreviewTarget};
+use super::{preview, PreviewBuild, PreviewProfile, PreviewTarget, Step};
 use crate::platform::testkit;
+use crate::process::Out;
+use crate::stops::{Stop, Stops};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::{fs, path::Path, path::PathBuf};
@@ -7,6 +9,35 @@ use std::{fs, path::Path, path::PathBuf};
 const FONT: &str = "fonts/Body.ttf";
 const FONT_ID: &str = "catalog:body";
 const LICENSE: &str = "fonts/OFL.txt";
+
+/// A build that nothing can stop.
+fn build(
+    golem: &Path,
+    project: &Path,
+    cache: &Path,
+    args: &[String],
+    license: &mut impl FnMut(&[String]) -> Result<serde_json::Value, String>,
+    missing: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<Out, String> {
+    super::build(golem, project, cache, args, &Stop::NEVER, license, missing)
+        .map(|out| out.expect("nothing stops this build"))
+}
+
+type AtStep = Box<dyn FnMut(Option<Step>)>;
+thread_local! {
+    /// What a test does at each step of the builds on its thread.
+    static AT_STEP: std::cell::RefCell<Option<AtStep>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Called by a build once the check of a step is done, before it looks for a stop; without a step
+/// when the outputs are in place.
+pub(super) fn reached(step: Option<Step>) {
+    AT_STEP.with_borrow_mut(|at| {
+        if let Some(at) = at {
+            at(step);
+        }
+    });
+}
 
 struct Fixture {
     dir: tempfile::TempDir,
@@ -2090,4 +2121,215 @@ fn adr0333_i2_an_ordinary_build_never_takes_the_options_of_the_trial() {
             assert!(!f.root.join("build").exists());
         }
     }
+}
+
+const ADR0353_PDF: &str = "build/pdf/book.pdf";
+
+/// A project with an earlier PDF and another output, and Golem's plan of one PDF.
+fn adr0353_fixture() -> (Fixture, serde_json::Value, BTreeMap<PathBuf, String>) {
+    let f = Fixture::new();
+    f.write(ADR0353_PDF, "previous output");
+    f.write("build/text/old.txt", "keep");
+    let plan = f.plan(&[("pdf", "pdf-subset")], false);
+    f.set_golem(&plan, ADR0353_PDF, "");
+    let before = snapshot(&f.root.join("build"));
+    (f, plan, before)
+}
+
+/// Builds the PDF as `tool_stoppable` does. `license` and `beside`, which runs on another thread,
+/// get what stops the build.
+fn adr0353_build(
+    f: &Fixture,
+    mut license: impl FnMut(&dyn Fn()) -> Result<serde_json::Value, String>,
+    beside: impl FnOnce(&dyn Fn()) + Send,
+) -> Result<Option<Out>, String> {
+    let stops = Stops::default();
+    let number = stops.new_stop("page".into());
+    let args = ["build", "--target", "pdf"].map(str::to_owned);
+    std::thread::scope(|scope| {
+        let stop = || stops.stop(number);
+        scope.spawn(move || beside(&stop));
+        stops.run(number, |asked| {
+            super::build(
+                &f.golem,
+                &f.root,
+                &f.locks(),
+                &args,
+                asked,
+                &mut |_| license(&stop),
+                &mut |_| panic!("no other ktav starts"),
+            )
+        })
+    })
+}
+
+fn adr0353_wait_for(path: &Path) {
+    let start = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed().as_secs() < 50,
+            "{} was not made",
+            path.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The build folder is as before, and neither golem's folder nor the one next to `build` is left.
+fn adr0353_nothing_placed(f: &Fixture, before: &BTreeMap<PathBuf, String>) {
+    assert_eq!(&snapshot(&f.root.join("build")), before);
+    adr0353_no_folder_left(f);
+}
+
+fn adr0353_no_folder_left(f: &Fixture) {
+    let arguments = fs::read_to_string(f.dir.path().join("arguments")).unwrap();
+    let stage = arguments.split("--staging-dir ").nth(1).unwrap().trim();
+    assert!(!Path::new(stage).exists(), "{stage} is left");
+    let left: Vec<_> = fs::read_dir(&f.root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with(".aleph-output-"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn adr0353_i1_i4_a_golem_stopped_before_its_plan_places_nothing() {
+    let (f, _, before) = adr0353_fixture();
+    let started = f.dir.path().join("started");
+    testkit::fake_tool(
+        f.dir.path(),
+        "golem",
+        &format!(
+            "printf '%s ' \"$@\" > {}\nsleep 60 &\necho > {}\nwait\n",
+            testkit::quoted(&f.dir.path().join("arguments")),
+            testkit::quoted(&started),
+        ),
+    );
+    let out = adr0353_build(
+        &f,
+        |_| panic!("no plan was given"),
+        |stop| {
+            adr0353_wait_for(&started);
+            stop();
+        },
+    );
+    assert_eq!(out, Ok(None));
+    adr0353_nothing_placed(&f, &before);
+}
+
+#[test]
+fn adr0353_i1_i2_i4_a_stop_while_ktav_runs_ends_golem_at_once_and_starts_no_other_ktav() {
+    let (f, _, before) = adr0353_fixture();
+    let beat = f.dir.path().join("beat");
+    // two fonts to ask ktav about, from a Golem whose child writes as long as it runs
+    let plan = f.plan(&[("pdf", "pdf-subset"), ("pdf", "pdf-whole")], false);
+    testkit::fake_tool(
+        f.dir.path(),
+        "golem",
+        &format!(
+            "printf '%s ' \"$@\" > {}\n(i=0; while [ $i -lt 600 ]; do echo >> {}; sleep 0.1; i=$((i+1)); done) &\nprintf '%s\\n' '{plan}'\nwait\n",
+            testkit::quoted(&f.dir.path().join("arguments")),
+            testkit::quoted(&beat),
+        ),
+    );
+    let mut asked = 0;
+    let out = adr0353_build(
+        &f,
+        |stop| {
+            asked += 1;
+            adr0353_wait_for(&beat);
+            stop();
+            let size = || fs::metadata(&beat).unwrap().len();
+            let start = std::time::Instant::now();
+            loop {
+                let last = size();
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                if size() == last {
+                    break;
+                }
+                assert!(start.elapsed().as_secs() < 40, "golem still runs");
+            }
+            Ok(f.enabled_pdf())
+        },
+        |_| (),
+    );
+    assert_eq!(out, Ok(None));
+    assert_eq!(asked, 1);
+    assert!(!f.approved());
+    adr0353_nothing_placed(&f, &before);
+}
+
+#[test]
+fn adr0353_i4_i5_the_previous_pdf_stays_after_a_stopped_golem_and_a_failed_one() {
+    let (f, plan, before) = adr0353_fixture();
+    let written = f.dir.path().join("written");
+    let writes = format!(
+        "mkdir -p \"$stage/build/pdf\"\nprintf partial > \"$stage/{ADR0353_PDF}\"\nsleep 60 &\necho > {}\nwait\n",
+        testkit::quoted(&written)
+    );
+    f.set_golem(&plan, ADR0353_PDF, &writes);
+    let out = adr0353_build(
+        &f,
+        |_| Ok(f.enabled_pdf()),
+        |stop| {
+            adr0353_wait_for(&written);
+            stop();
+        },
+    );
+    assert_eq!(out, Ok(None));
+    assert!(f.approved());
+    adr0353_nothing_placed(&f, &before);
+
+    f.set_golem(&plan, ADR0353_PDF, "exit 1");
+    let out = adr0353_build(&f, |_| Ok(f.enabled_pdf()), |_| ());
+    assert_eq!(out.unwrap().unwrap().code, 1);
+    adr0353_nothing_placed(&f, &before);
+}
+
+#[test]
+fn adr0353_i4_a_stop_at_any_step_before_the_first_rename_places_nothing() {
+    for step in [Step::Locked, Step::Combined, Step::Ready] {
+        let (f, _, before) = adr0353_fixture();
+        let out = adr0353_stopped_at(&f, Some(step));
+        assert_eq!(out, Ok(None), "{step:?}");
+        adr0353_nothing_placed(&f, &before);
+    }
+}
+
+#[test]
+fn adr0353_i4_a_stop_after_the_first_rename_leaves_the_new_outputs_and_succeeds() {
+    let (f, _, _) = adr0353_fixture();
+    let out = adr0353_stopped_at(&f, None).unwrap().unwrap();
+    assert_eq!(out.code, 0);
+    let read = |path| fs::read_to_string(f.root.join(path)).unwrap();
+    assert_eq!(read(ADR0353_PDF), "new output");
+    assert_eq!(read("build/text/old.txt"), "keep");
+    adr0353_no_folder_left(&f);
+}
+
+/// Builds the PDF and stops the build as it reaches the step, or once its outputs are in place.
+fn adr0353_stopped_at(f: &Fixture, step: Option<Step>) -> Result<Option<Out>, String> {
+    let stops = std::rc::Rc::new(Stops::default());
+    let number = stops.new_stop("page".into());
+    let args = ["build", "--target", "pdf"].map(str::to_owned);
+    let stopper = stops.clone();
+    AT_STEP.set(Some(Box::new(move |at| {
+        if at == step {
+            stopper.stop(number);
+        }
+    })));
+    let out = stops.run(number, |stop| {
+        super::build(
+            &f.golem,
+            &f.root,
+            &f.locks(),
+            &args,
+            stop,
+            &mut |_| Ok(f.enabled_pdf()),
+            &mut |_| None,
+        )
+    });
+    AT_STEP.set(None);
+    out
 }

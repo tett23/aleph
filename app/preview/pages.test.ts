@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  autoDpi, detailDpi, drawnInches, lengthInches, pageHeightInches, pageInches, pageRoom, pdfBuildArgs, pdfOutputDir, pixelExact, renderArgs,
-  type DpiInput,
+  autoDpi, createPagesSlots, detailDpi, drawnInches, lengthInches, pageHeightInches, pageInches, pageRoom, pagesFolder, pdfBuildArgs, pdfOutputDir, pixelExact, renderArgs,
+  type DpiInput, type PagesPlace,
 } from "./pages.ts";
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-3, `${a} ≈ ${b}`);
@@ -138,4 +138,31 @@ test("ADR 0287 I2: pdfOutputDir and pdfBuildArgs isolate pdf:<name> under build/
   assert.deepEqual(pdfBuildArgs("pdf"), ["build", "--target", "pdf", "--format", "json"]);
   assert.deepEqual(pdfBuildArgs("pdf:bunko"), ["build", "--target", "pdf:bunko", "--format", "json"]);
   assert.deepEqual(pdfBuildArgs("pdf", "galley"), ["build", "--galley", "--format", "json"]);
+});
+
+test("ADR 0353 I7: each kind, PDF output and number draws into a folder of its own", () => {
+  // "pdf:an" and "pdf:c0" are alike to a hash that multiplies by 31
+  const targets = ["pdf", "pdf:a", "pdf:an", "pdf:c0", "pdf:bunko", "pdf:pdf"] as const;
+  const places: PagesPlace[] = [0, 1].flatMap((slot) => [
+    ...targets.map((target) => ({ mode: "final" as const, target, slot })),
+    { mode: "galley" as const, target: "pdf" as const, slot },
+  ]);
+  const names = ["/w/one", "/w/two"].flatMap((project) => places.map((place) => pagesFolder(project, place)));
+  assert.equal(new Set(names).size, names.length);
+  // Rust takes only a plain name
+  for (const name of names) assert.match(name, /^[a-z0-9-]+$/);
+  assert.equal(pagesFolder("/w/one", places[0]), names[0]);
+});
+
+test("ADR 0353 I7: the numbers of each kind and PDF output take turns on their own", () => {
+  const slots = createPagesSlots();
+  const at = (mode: "final" | "galley", target: "pdf" | "pdf:a") => slots.next("/w", mode, target);
+  assert.equal(at("final", "pdf"), 0);
+  // a drawing that was stopped is not kept, so its folder is drawn into again
+  assert.equal(at("final", "pdf"), 0);
+  slots.keep("/w", { mode: "final", target: "pdf", slot: 0 });
+  assert.deepEqual([at("final", "pdf"), at("galley", "pdf"), at("final", "pdf:a")], [1, 0, 0]);
+  slots.keep("/w", { mode: "final", target: "pdf:a", slot: 0 });
+  slots.keep("/w", { mode: "final", target: "pdf", slot: 1 });
+  assert.deepEqual([at("final", "pdf"), at("final", "pdf:a")], [0, 1]);
 });

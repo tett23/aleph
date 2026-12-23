@@ -3,8 +3,10 @@ mod publish;
 #[cfg(test)]
 mod tests;
 
+use crate::process::{Out, Running};
 use crate::resource_library::usable_shared_folder;
-use crate::{messages, process::Out, project_init::relative, sha256};
+use crate::stops::Stop;
+use crate::{messages, project_init::relative, sha256};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +14,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{ChildStdout, Command, Stdio};
 use std::thread::{self, JoinHandle};
 
 type Result<T> = std::result::Result<T, String>;
@@ -609,14 +611,22 @@ fn build_args(args: &[String]) -> Result<BuildArgs> {
 }
 
 struct Job {
-    child: Child,
+    program: Running,
     output: BufReader<ChildStdout>,
     error: Option<JoinHandle<io::Result<String>>>,
+    ended: bool,
 }
 
 impl Job {
-    fn start(golem: &Path, project: &Path, stage: &Path, args: &[String]) -> Result<Self> {
-        let mut child = Command::new(golem)
+    fn start(
+        golem: &Path,
+        project: &Path,
+        stage: &Path,
+        args: &[String],
+        stop: &Stop,
+    ) -> Result<Self> {
+        let mut command = Command::new(golem);
+        command
             .current_dir(project)
             .args(args)
             .arg("--font-approval")
@@ -624,9 +634,10 @@ impl Job {
             .arg(stage)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stderr(Stdio::piped());
+        let mut program = Running::start(&mut command, stop)
             .map_err(|err| crate::process::not_started(golem, err))?;
+        let child = program.child();
         let output = BufReader::new(child.stdout.take().unwrap());
         let mut stderr = child.stderr.take().unwrap();
         let error = thread::spawn(move || {
@@ -635,15 +646,20 @@ impl Job {
             Ok(String::from_utf8_lossy(&bytes).into_owned())
         });
         Ok(Self {
-            child,
+            program,
             output,
             error: Some(error),
+            ended: false,
         })
     }
 
     fn read(&mut self) -> Result<Option<String>> {
         let mut line = String::new();
-        if self.output.read_line(&mut line).map_err(golem_output)? == 0 {
+        let Self {
+            program, output, ..
+        } = self;
+        let read = program.during(|| output.read_line(&mut line));
+        if read.map_err(golem_output)? == 0 {
             return Ok(None);
         }
         Ok(Some(line))
@@ -651,7 +667,7 @@ impl Job {
 
     fn reply(&mut self, plan: &Plan, approved: bool) -> Result<()> {
         let mut stdin =
-            self.child.stdin.take().ok_or_else(|| {
+            self.program.child().stdin.take().ok_or_else(|| {
                 messages::internal("Golem に許諾の結果を返す入力がもうありません")
             })?;
         let refused = |error: &dyn std::fmt::Display| {
@@ -671,19 +687,28 @@ impl Job {
     }
 
     fn finish(&mut self) -> Result<Out> {
-        drop(self.child.stdin.take());
+        drop(self.program.child().stdin.take());
         let mut remaining = String::new();
-        self.output
-            .read_to_string(&mut remaining)
-            .map_err(golem_output)?;
-        let status = self.child.wait().map_err(golem_output)?;
-        let stderr = self
-            .error
-            .take()
-            .unwrap()
-            .join()
-            .map_err(|_| messages::internal("Golem の診断を読む処理が止まりました"))?
-            .map_err(golem_output)?;
+        let Self {
+            program,
+            output,
+            error,
+            ended,
+        } = self;
+        // golem is collected after its outputs end: a stop still reaches what it left behind
+        let stderr = program.during(|| {
+            output
+                .read_to_string(&mut remaining)
+                .map_err(golem_output)?;
+            error
+                .take()
+                .unwrap()
+                .join()
+                .map_err(|_| messages::internal("Golem の診断を読む処理が止まりました"))?
+                .map_err(golem_output)
+        })?;
+        let status = program.wait().map_err(golem_output)?;
+        *ended = true;
         Ok(Out {
             code: status.code().unwrap_or(-1),
             stdout: remaining,
@@ -694,9 +719,15 @@ impl Job {
 
 impl Drop for Job {
     fn drop(&mut self) {
-        if self.error.is_some() {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        if self.ended {
+            return;
+        }
+        self.program.end();
+        if matches!(self.program, Running::Stoppable(..)) {
+            // the outputs end with the last process of the group, which could still write to the
+            // folder that is removed next
+            let _ = io::copy(&mut self.output, &mut io::sink());
+            let _ = self.error.take().map(JoinHandle::join);
         }
     }
 }
@@ -775,6 +806,18 @@ pub(crate) fn missing_shared_font(
         })
 }
 
+/// Where a build that is about to replace the outputs can still stop with nothing placed
+/// (docs/adr/0353).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    /// The project is locked.
+    Locked,
+    /// The outputs are together with those they leave alone.
+    Combined,
+    /// The first rename is next: the inputs are checked again here.
+    Ready,
+}
+
 /// Outputs that passed every check, still in the folder Golem wrote them to.
 struct Staged<'a> {
     root: &'a File,
@@ -786,7 +829,8 @@ struct Staged<'a> {
 }
 
 /// Builds in a temporary folder with the fonts checked, and gives the outputs to `place`
-/// with the check to repeat just before they are put in place. A build that failed places
+/// with the check for each step until they are put in place. A stop that is asked before the end of
+/// the last check is an error without a text (docs/adr/0353). A build that failed places
 /// nothing. An ordinary build and an output preview both go through here (docs/adr/0330).
 fn checked_build<T>(
     golem: &Path,
@@ -794,12 +838,14 @@ fn checked_build<T>(
     BuildArgs { requested, args }: BuildArgs,
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
-    place: impl FnOnce(&Staged, &mut dyn FnMut() -> Result<()>) -> Result<T>,
+    stop: &Stop,
+    place: impl FnOnce(&Staged, &mut dyn FnMut(Step) -> Result<()>) -> Result<T>,
 ) -> Result<(Out, Option<T>)> {
     let root = project_root(project)?;
     let before = setting_hashes(&root)?;
     let stage = temporary()?;
-    let mut job = Job::start(golem, project, stage.path(), &args)?;
+    stop.unless_asked()?;
+    let mut job = Job::start(golem, project, stage.path(), &args, stop)?;
     let Some(first) = job.read()? else {
         let out = job.finish()?;
         if serde_json::from_str::<Vec<serde_json::Value>>(&out.stderr)
@@ -821,7 +867,8 @@ fn checked_build<T>(
     } else {
         optional_hash(&root, Path::new(PERMISSIONS))?
     };
-    let inspection = (|| -> Result<(Vec<_>, Vec<_>)> {
+    // a stop ends golem at once; the ktav that runs goes on to its end, and no other starts
+    let inspection = job.program.during(|| -> Result<(Vec<_>, Vec<_>)> {
         still_current(&root, &before, &plan)?;
         let mut grants = Vec::new();
         let mut evidence_checks = Vec::new();
@@ -832,11 +879,13 @@ fn checked_build<T>(
             }
             let id = chosen.map(|chosen| chosen.id.as_str());
             let request = font.license_args(project, id)?;
+            stop.unless_asked()?;
             let approval = license(&request)
                 .map_err(|reason| font.deny(&reason))
                 .and_then(|report| font.check_license(id, report))
                 .map_err(|reason| {
-                    id.and_then(&mut *missing)
+                    id.filter(|_| !stop.asked())
+                        .and_then(&mut *missing)
                         .map_or(reason, |text| font.deny(&text))
                 })?;
             if !approval.evidence.is_empty() {
@@ -848,7 +897,7 @@ fn checked_build<T>(
             }
         }
         Ok((grants, evidence_checks))
-    })();
+    });
     let (grants, evidence_checks) = match inspection {
         Ok(checked) => checked,
         Err(reason) => {
@@ -877,12 +926,13 @@ fn checked_build<T>(
         dirs: publish::output_dirs(&plan.targets, galley),
         files: done.files,
     };
-    let placed = place(&staged, &mut || {
+    let mut recheck = || {
         still_current(&root, &before, &plan)?;
         if !plan.fonts.is_empty() && choices(&root)? != approvals {
             return Err("ビルドのあいだに出力フォントの選択が変更されたため、出力を止めました。もう一度ビルドしてください".into());
         }
         for (font, id, request, original) in &grants {
+            stop.unless_asked()?;
             let report = license(request).map_err(|reason| font.deny(&reason))?;
             if font.check_license(*id, report)?.grant.as_ref() != Some(original) {
                 return Err(font.deny("ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください"));
@@ -896,7 +946,17 @@ fn checked_build<T>(
             return Err(format!("ビルドのあいだに個別許可のファイル {PERMISSIONS} が変更されたため、出力を止めました。もう一度ビルドしてください"));
         }
         Ok(())
+    };
+    let placed = place(&staged, &mut |step| {
+        if step == Step::Ready {
+            recheck()?;
+        }
+        #[cfg(test)]
+        tests::reached(Some(step));
+        stop.unless_asked()
     })?;
+    #[cfg(test)]
+    tests::reached(None);
     result.stdout = grants
         .iter()
         // ADR 0189: not an error text
@@ -907,29 +967,32 @@ fn checked_build<T>(
 }
 
 /// `cache` is the cache of the app, where Windows keeps the lock of the project (docs/adr/0336).
+/// None when the stop was asked before the outputs were being put in place (docs/adr/0353).
 pub(crate) fn build(
     golem: &Path,
     project: &Path,
     cache: &Path,
     args: &[String],
+    stop: &Stop,
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
-) -> Result<Out> {
+) -> Result<Option<Out>> {
     // the list of targets makes no output, so there is no font to check (docs/adr/0324)
     if crate::guard::lists_targets(args) {
-        return crate::process::run(golem, project, args);
+        return crate::process::run_stoppable(golem, project, args, stop);
     }
     let build_args = build_args(args)?;
     if build_args.requested.len() == 1 && build_args.requested.contains("text") {
-        return crate::process::run(golem, project, args);
+        return crate::process::run_stoppable(golem, project, args, stop);
     }
-    checked_build(
+    let built = checked_build(
         golem,
         project,
         build_args,
         license,
         missing,
-        |staged, recheck| {
+        stop,
+        |staged, check| {
             publish::outputs(
                 project,
                 staged.root,
@@ -937,11 +1000,15 @@ pub(crate) fn build(
                 staged.stage,
                 &staged.dirs,
                 &staged.files,
-                recheck,
+                check,
             )
         },
-    )
-    .map(|(out, _)| out)
+    );
+    match built {
+        Ok((out, Some(()))) => Ok(Some(out)),
+        _ if stop.asked() => Ok(None),
+        built => built.map(|(out, _)| Some(out)),
+    }
 }
 
 /// What an output preview builds (docs/adr/0330).
@@ -1035,7 +1102,8 @@ pub(crate) fn preview(
         build_args(&args)?,
         license,
         missing,
-        |staged, recheck| {
+        &Stop::NEVER,
+        |staged, check| {
             let root = std::fs::create_dir_all(&place)
                 .and_then(|()| relative::directory(&place))
                 .map_err(|error| {
@@ -1054,7 +1122,7 @@ pub(crate) fn preview(
                 staged.stage,
                 &staged.dirs,
                 &staged.files,
-                recheck,
+                check,
             )?;
             Ok(staged
                 .files
@@ -1076,7 +1144,7 @@ pub(crate) fn preview(
 fn plan_for_review(golem: &Path, project: &Path, args: &[String]) -> Result<Plan> {
     let BuildArgs { requested, args } = build_args(args)?;
     let stage = temporary()?;
-    let mut job = Job::start(golem, project, stage.path(), &args)?;
+    let mut job = Job::start(golem, project, stage.path(), &args, &Stop::NEVER)?;
     let Some(first) = job.read()? else {
         return Err(missing_plan(&job.finish()?));
     };

@@ -65,6 +65,7 @@ mod spell;
     )
 )]
 mod stall;
+mod stops;
 mod tree_move;
 mod tree_title;
 mod variants;
@@ -3837,7 +3838,40 @@ fn resolve_tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
 /// Runs golem or shem with its arguments, in `cwd` (a project's root); off the main thread (docs/adr/0062).
 #[tauri::command]
 async fn tool(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<process::Out> {
-    blocking(move || tool_now(app, name, cwd, args)).await
+    blocking(move || {
+        let out = tool_now(&app, name, cwd, args, &stops::Stop::NEVER)?;
+        Ok(out.expect("nothing can stop this run"))
+    })
+    .await
+}
+
+/// A number for one run of `tool_stoppable`; `page` names this load of the webview (docs/adr/0353).
+#[tauri::command]
+fn new_stop(stops: tauri::State<stops::Stops>, page: String) -> u64 {
+    stops.new_stop(page)
+}
+
+/// `tool` for the page preview: None when `stop_tool` got the number first, or during the run
+/// (docs/adr/0353).
+#[tauri::command]
+async fn tool_stoppable(
+    app: AppHandle,
+    stop: u64,
+    name: String,
+    cwd: String,
+    args: Vec<String>,
+) -> R<Option<process::Out>> {
+    blocking(move || {
+        app.state::<stops::Stops>()
+            .run(stop, |stop| tool_now(&app, name, cwd, args, stop))
+    })
+    .await
+}
+
+/// Stops a run of `tool_stoppable` with what it started, or keeps it from starting (docs/adr/0353).
+#[tauri::command]
+fn stop_tool(stops: tauri::State<stops::Stops>, stop: u64) {
+    stops.stop(stop);
 }
 
 /// Runs golem with the style panel's unsaved files on its standard input (docs/adr/0254); its build is a trial that writes no output (docs/adr/0333).
@@ -3863,25 +3897,32 @@ async fn tool_input(
     .await
 }
 
-fn tool_now(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<process::Out> {
+fn tool_now(
+    app: &AppHandle,
+    name: String,
+    cwd: String,
+    args: Vec<String>,
+    stop: &stops::Stop,
+) -> R<Option<process::Out>> {
     // every argument, and the paths in them, against the reach (docs/adr/0203)
-    let reach = reach(&app)?;
+    let reach = reach(app)?;
     let project = Path::new(&cwd);
     guard::allowed(&name, &args, project, &reach)?;
     reach.check(project, RD)?;
-    let program = tool_path(&app, &name)?;
+    let program = tool_path(app, &name)?;
     if name == "golem" && args.first().is_some_and(|arg| arg == "build") {
         reach.check(project, WR)?;
         return font_output::build(
             &program,
             project,
-            &lock_cache(&app)?,
+            &lock_cache(app)?,
             &args,
-            &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
-            &mut |id| missing_output_font(&app, project, id),
+            stop,
+            &mut |ktav_args| output_font_ktav(app, project, ktav_args),
+            &mut |id| missing_output_font(app, project, id),
         );
     }
-    process::run(&program, project, &args)
+    process::run_stoppable(&program, project, &args, stop)
 }
 
 /// Builds one target for the output preview, in a folder Rust chooses in the app's cache;
@@ -4751,6 +4792,7 @@ pub fn run_app() {
         .manage(models::DownloadTracker::default())
         .manage(crash::Crashed::default())
         .manage(stall::Stall::default())
+        .manage(stops::Stops::default())
         .manage(emet_repl::Sessions::default())
         .manage(emet_repl::LspSessions::default());
     // The Problems panel waits for the macOS multiple-click interval (docs/adr/0239).
@@ -5019,6 +5061,9 @@ pub fn run_app() {
             git_global_identity,
             git_save_global_identity,
             tool,
+            new_stop,
+            tool_stoppable,
+            stop_tool,
             tool_input,
             build_output_preview,
             review_output_fonts,

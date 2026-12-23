@@ -112,6 +112,10 @@ export const startViews = async () => {
     config_load: () => "{}",
     list_tree: () => [],
     exists: () => true,
+    // nothing is stopped in these tests (docs/adr/0353)
+    new_stop: () => 1,
+    tool_stoppable: (a) => commands.tool(a),
+    stop_tool: () => {},
     temp_dir: (a) => "/t/" + a.name,
     list_dir: ({ path }) => (directories.has(path) ? sizesOf(path).map((_, i) => `${path}/page-${i + 1}.png`) : [`${path.split("/build")[0]}/book.pdf`]),
     png_sizes: ({ paths }) => { if (!state.sizes) return paths.map(() => null); return paths.map(sizeOf); },

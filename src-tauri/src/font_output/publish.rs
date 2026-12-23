@@ -1,5 +1,5 @@
 //! Publish a verified output batch with one directory rename.
-use super::{local_path, Result};
+use super::{local_path, Result, Step};
 use crate::platform::{self, DirLock, EntryKind};
 use crate::{messages, project_init::relative};
 use std::collections::BTreeSet;
@@ -193,6 +193,9 @@ fn merge(
     Ok(())
 }
 
+/// Puts the staged outputs in place of the earlier ones. `check` is asked at each step before the
+/// first rename, and its error places nothing; from that rename on, nothing stops this
+/// (docs/adr/0353).
 pub(super) fn outputs(
     project: &Path,
     root: &File,
@@ -200,7 +203,7 @@ pub(super) fn outputs(
     stage: &Path,
     dirs: &BTreeSet<PathBuf>,
     files: &[PathBuf],
-    recheck: impl FnOnce() -> Result<()>,
+    check: &mut dyn FnMut(Step) -> Result<()>,
 ) -> Result<()> {
     let mut expected = BTreeSet::new();
     for path in files {
@@ -217,13 +220,14 @@ pub(super) fn outputs(
     let from = optional_directory(&staged, build).map_err(unstaged)?;
     let Some(from) = from else {
         return if expected.is_empty() {
-            recheck()
+            check(Step::Ready)
         } else {
             Err("Golem が成果物を作りませんでした。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください".into())
         };
     };
 
     let _lock = lock(root, cache)?;
+    check(Step::Locked)?;
     let unscratched = |error: std_io::Error| {
         messages::with_cause(
             &format!(
@@ -294,6 +298,7 @@ pub(super) fn outputs(
             missing.display()
         ));
     }
+    check(Step::Combined)?;
     let output = Path::new(build);
     let replaced = previous.is_some();
     // closes the folder that is to be renamed
@@ -305,7 +310,7 @@ pub(super) fn outputs(
         None => platform::share_dir(&combined),
     }
     .map_err(|error| unplaced(output, error))?;
-    recheck()?;
+    check(Step::Ready)?;
     if replaced {
         relative::replace_dir(root, scratch_name, build)
     } else {
