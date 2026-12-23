@@ -1,6 +1,6 @@
 # ADR 0349: ページの画像の 1 画素を、画面の 1 画素に載せる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

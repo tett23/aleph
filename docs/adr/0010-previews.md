@@ -1,6 +1,6 @@
 # ADR 0010: プレビュー
 
-Status: superseded [{"part":"ツールバーの「原稿のみ」「本文」「ページ」とエディタの右に出すプレビュー","by":["docs/adr/0087-preview-in-a-tab.md"]},{"part":"プレビュー更新後のスクロール位置","by":["docs/adr/0097-restore-preview-scroll-on-refresh.md"],"kind":"supplement"}]
+Status: superseded [{"part":"ツールバーの「原稿のみ」「本文」「ページ」とエディタの右に出すプレビュー","by":["docs/adr/0087-preview-in-a-tab.md"]},{"part":"プレビュー更新後のスクロール位置","by":["docs/adr/0097-restore-preview-scroll-on-refresh.md"],"kind":"supplement"},{"part":"自動の解像度の求め方と描き直す条件、別ウィンドウの描き直しの依頼","by":["docs/adr/0349-show-page-images-pixel-for-pixel.md"]}]
 
 ## 文脈
 
