@@ -132,11 +132,6 @@ pub fn permission_bits(_metadata: &Metadata) -> u32 {
     0o777
 }
 
-/// Refuses, because [`exchange`] does.
-pub fn check_atomic_renames() -> Result<()> {
-    refuse_exchange()
-}
-
 /// Moves an item, and fails when something already has the new name.
 pub fn rename_new(from: &Path, to: &Path) -> Result<()> {
     let name = to.file_name().ok_or(io::ErrorKind::InvalidInput)?;
@@ -156,15 +151,21 @@ pub fn rename_new(from: &Path, to: &Path) -> Result<()> {
     relative::move_new(&item, &folder, name)
 }
 
-/// Refuses: ADR 0336 found no call of Windows that exchanges two items.
-pub fn exchange(_a: &Path, _b: &Path) -> Result<()> {
-    refuse_exchange()
+pub use super::renames::set_aside;
+
+/// Exchanges two files by three renames (docs/adr/0339): a stop between them leaves what `a` named at
+/// [`set_aside`]. Leaves `a` as it was when it fails, unless the renames back fail too.
+pub fn exchange(a: &Path, b: &Path) -> Result<()> {
+    super::renames::exchange(a, b, &mut || Ok(()))
 }
 
-fn refuse_exchange() -> Result<()> {
-    // ADR 0189: not an error text
-    Err(super::unsupported("ほかの変更を上書きしない置き換え"))
+/// Does nothing: Windows documents no way to write the names in a directory to the disk.
+pub fn sync_dir(_dir: &Path) -> Result<()> {
+    Ok(())
 }
+
+/// Whether a folder cannot move while it, or one below it, is the working directory of a process.
+pub const WORKING_DIRECTORY_STAYS: bool = true;
 
 /// Creates a new file with the ACL that its folder gives. Do not write a secret to it: what the
 /// ACL lets other users read is not checked.

@@ -155,11 +155,9 @@ fn a_new_name_replaces_nothing_and_moves_a_link_itself() {
     assert_eq!(read(&renamed.join("c")), "first");
 }
 
-// windows-pending: ADR 0336 the exchange of two items refuses
-#[cfg(unix)]
+// ADR 0336
 #[test]
 fn an_exchange_loses_nothing() {
-    check_atomic_renames().unwrap();
     let scratch = Scratch::new();
     let (a, b) = (scratch.file("a", "first"), scratch.file("b", "second"));
     let read = |path: &Path| fs::read_to_string(path).unwrap();
@@ -170,6 +168,99 @@ fn an_exchange_loses_nothing() {
         exchange(&a, &missing).unwrap_err().kind(),
         io::ErrorKind::NotFound
     );
+}
+
+/// The names in a directory with the texts of the files, sorted.
+fn listing(dir: &Path) -> Vec<(String, String)> {
+    let mut found: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .map(|entry| {
+            let name = entry.file_name().into_string().unwrap();
+            (name, fs::read_to_string(entry.path()).unwrap())
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+fn named<const N: usize>(files: [(&str, &str); N]) -> Vec<(String, String)> {
+    files.map(|(name, text)| (name.into(), text.into())).into()
+}
+
+#[test]
+fn adr0339_i1_an_exchange_stopped_after_a_rename_keeps_both_files_whole() {
+    let states = [
+        named([(".aleph-previous-a", "first"), ("b", "second")]),
+        named([(".aleph-previous-a", "first"), ("a", "second")]),
+        named([("a", "second"), ("b", "first")]),
+    ];
+    for (stop, expected) in states.into_iter().enumerate() {
+        let scratch = Scratch::new();
+        let (a, b) = (scratch.file("a", "first"), scratch.file("b", "second"));
+        let mut calls = 0..;
+        let result = renames::exchange(&a, &b, &mut || match calls.next() {
+            Some(call) if call == stop => Err(io::ErrorKind::Interrupted.into()),
+            _ => Ok(()),
+        });
+        assert_eq!(result.is_err(), stop < 2, "stop {stop}");
+        assert_eq!(listing(&scratch.0), expected, "stop {stop}");
+        assert_eq!(
+            renames::set_aside(&a),
+            Some(scratch.0.join(".aleph-previous-a"))
+        );
+    }
+}
+
+#[test]
+fn adr0339_i1_a_failed_second_rename_puts_the_first_file_back() {
+    let scratch = Scratch::new();
+    let a = scratch.file("a", "first");
+    let missing = scratch.0.join("missing");
+    let error = renames::exchange(&a, &missing, &mut || Ok(())).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    assert!(!error.to_string().contains(".aleph-previous-a"), "{error}");
+    assert_eq!(listing(&scratch.0), named([("a", "first")]));
+}
+
+#[test]
+fn adr0339_i2_an_item_with_the_name_set_aside_stops_the_exchange() {
+    let scratch = Scratch::new();
+    let (a, b) = (scratch.file("a", "first"), scratch.file("b", "second"));
+    let aside = scratch.file(".aleph-previous-a", "other");
+    let before = listing(&scratch.0);
+    let error = renames::exchange(&a, &b, &mut || panic!("a rename was done")).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert!(
+        error.to_string().contains(aside.to_str().unwrap()),
+        "{error}"
+    );
+    assert_eq!(listing(&scratch.0), before);
+}
+
+#[test]
+fn adr0339_i1_i2_a_file_made_outside_between_the_renames_is_kept() {
+    // At the name of a after the first rename, then at that of b after the second one: neither the
+    // exchange nor its way back can go on.
+    let states = [
+        ("a", [("a", "outside"), ("b", "second")]),
+        ("b", [("a", "second"), ("b", "outside")]),
+    ];
+    for (stop, (made, [left, right])) in states.into_iter().enumerate() {
+        let scratch = Scratch::new();
+        let (a, b) = (scratch.file("a", "first"), scratch.file("b", "second"));
+        let mut calls = 0..;
+        let error = renames::exchange(&a, &b, &mut || match calls.next() {
+            Some(call) if call == stop => fs::write(scratch.0.join(made), "outside"),
+            _ => Ok(()),
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains(".aleph-previous-a"), "{error}");
+        assert_eq!(
+            listing(&scratch.0),
+            named([(".aleph-previous-a", "first"), left, right])
+        );
+    }
 }
 
 /// Starts a shell script in a group of its own, and waits until it has written `started`.
@@ -505,19 +596,6 @@ fn a_refusal_names_the_feature() {
 
 #[cfg(windows)]
 #[test]
-fn adr0336_i2_the_exchange_of_two_items_refuses() {
-    let scratch = Scratch::new();
-    let (a, b) = (scratch.file("a", "a"), scratch.file("b", "b"));
-    assert_eq!(
-        exchange(&a, &b).unwrap_err().kind(),
-        io::ErrorKind::Unsupported
-    );
-    assert_eq!(fs::read(scratch.0.join("a")).unwrap(), b"a");
-    assert_eq!(fs::read(scratch.0.join("b")).unwrap(), b"b");
-}
-
-#[cfg(windows)]
-#[test]
 fn adr0336_i2_every_operation_of_the_assistant_refuses() {
     use std::time::Duration;
     let scratch = Scratch::new();
@@ -576,26 +654,13 @@ fn a_pid_that_is_not_one_process_is_not_killed() {
 
 #[cfg(windows)]
 #[test]
-fn adr0336_i2_the_exchange_and_the_watch_refuse() {
+fn adr0336_i2_the_watch_refuses() {
     let scratch = Scratch::new();
-    let (a, b) = (scratch.file("a", "a"), scratch.file("b", "b"));
-    let results = [
-        ("check_atomic_renames", check_atomic_renames()),
-        ("exchange", exchange(&a, &b)),
-        (
-            "watch",
-            watch::watch(std::slice::from_ref(&scratch.0), 0.1, |_| ()).map(drop),
-        ),
-    ];
-    for (name, result) in results {
-        assert_eq!(
-            result.unwrap_err().kind(),
-            io::ErrorKind::Unsupported,
-            "{name}"
-        );
-    }
-    assert_eq!(fs::read(&a).unwrap(), b"a");
-    assert_eq!(fs::read(&b).unwrap(), b"b");
+    let result = watch::watch(std::slice::from_ref(&scratch.0), 0.1, |_| ());
+    assert_eq!(
+        result.map(drop).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
 }
 
 // ADR 0336

@@ -1717,6 +1717,10 @@ async fn tree_move_apply(app: AppHandle, plan: tree_move::Plan) -> R<tree_move::
         for write in &plan.writes {
             may(&app, &write.path.to_string_lossy(), WR)?;
         }
+        if platform::WORKING_DIRECTORY_STAYS {
+            // the screen connects them again after the move (docs/adr/0339)
+            app.state::<lsp::Servers>().stop_in(&plan.from)?;
+        }
         tree_move::apply(&plan, &editing_roots(&app), Some(&tree_move_records(&app)?))
     })
     .await
@@ -4776,6 +4780,14 @@ pub fn run_app() {
         })
         .setup(|app| {
             let config = read_config(app.handle());
+            // before the screen can read the workspaces (docs/adr/0339 I5)
+            if let Ok(records) = tree_move_records(app.handle()) {
+                for workspace in guard::editing_workspaces(&config) {
+                    if let Err(error) = tree_move::restore_at_start(&records, &workspace) {
+                        eprintln!("restoring a stopped write failed: {error}");
+                    }
+                }
+            }
             if let Ok(mut c) = app.state::<Kept>().config.lock() {
                 *c = config;
             }

@@ -66,12 +66,6 @@ pub fn permission_bits(metadata: &Metadata) -> u32 {
     metadata.permissions().mode() & 0o777
 }
 
-/// Whether the system has [`rename_new`] and [`exchange`]. Ask before an operation of several steps
-/// that relies on them, so that it refuses before its first step. Fails only on Windows.
-pub fn check_atomic_renames() -> Result<()> {
-    Ok(())
-}
-
 /// Moves an item, and fails when something already has the new name.
 pub fn rename_new(from: &Path, to: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
@@ -81,7 +75,7 @@ pub fn rename_new(from: &Path, to: &Path) -> Result<()> {
     rename_flagged(from, to, flag)
 }
 
-/// Exchanges two items in one step.
+/// Exchanges two items in one step. Leaves both as they were when it fails.
 pub fn exchange(a: &Path, b: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     let flag = libc::RENAME_SWAP;
@@ -89,6 +83,19 @@ pub fn exchange(a: &Path, b: &Path) -> Result<()> {
     let flag = libc::RENAME_EXCHANGE;
     rename_flagged(a, b, flag)
 }
+
+/// Where a stopped [`exchange`] may have left what `path` named: nowhere, since it is one step here.
+pub fn set_aside(_path: &Path) -> Option<PathBuf> {
+    None
+}
+
+/// Writes the names in a directory to the disk.
+pub fn sync_dir(dir: &Path) -> Result<()> {
+    File::open(dir)?.sync_all()
+}
+
+/// Whether a folder cannot move while it, or one below it, is the working directory of a process.
+pub const WORKING_DIRECTORY_STAYS: bool = false;
 
 fn rename_flagged(from: &Path, to: &Path, flags: libc::c_uint) -> Result<()> {
     let from = CString::new(from.as_os_str().as_bytes())?;

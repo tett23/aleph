@@ -59,12 +59,39 @@ pub fn missing_folders(writes: &[DiskWrite]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// One record for each workspace, named by the SHA-256 of the workspace's path.
-fn file(records: &Path, workspace: &Path) -> PathBuf {
+fn named(records: &Path, workspace: &Path, extension: &str) -> PathBuf {
     records.join(format!(
-        "{}.json",
+        "{}.{extension}",
         crate::sha256::hex(workspace.as_os_str().as_encoded_bytes())
     ))
+}
+
+/// One record for each workspace, named by the SHA-256 of the workspace's resolved path: the conversions
+/// name a workspace by it, and the moves by the path in the settings (docs/adr/0339).
+fn file(records: &Path, workspace: &Path) -> PathBuf {
+    match workspace.canonicalize() {
+        Ok(resolved) => named(records, &resolved, "json"),
+        Err(_) => named(records, workspace, "json"),
+    }
+}
+
+/// The file whose lock keeps every other process from the workspace, given by its resolved path
+/// (docs/adr/0339). It stays, since a removal could leave two holders with a file each.
+pub fn lock_file(records: &Path, resolved: &Path) -> PathBuf {
+    named(records, resolved, "lock")
+}
+
+/// The unfinished records of a workspace. One of an older Aleph has the name of the path as it is given.
+pub fn pending(records: &Path, workspace: &Path) -> Vec<PathBuf> {
+    let mut found = vec![file(records, workspace), named(records, workspace, "json")];
+    found.dedup();
+    found.retain(|path| fs::symlink_metadata(path).is_ok());
+    found
+}
+
+fn load(path: &Path) -> Result<Record> {
+    let bytes = fs::read(path).map_err(|e| at(path, e))?;
+    serde_json::from_slice(&bytes).map_err(|e| at(path, e))
 }
 
 /// A record on disk. Only `finish` removes it, so a terminated process leaves it behind.
@@ -84,7 +111,7 @@ impl Journal {
             out.write_all(&bytes)?;
             out.sync_all()?;
             fs::rename(&partial, &path)?;
-            File::open(records)?.sync_all()
+            platform::sync_dir(records)
         })()
         .map_err(|e| at(&path, e))?;
         Ok(Self(path))
@@ -114,17 +141,62 @@ fn rewritten(relocation: &Relocation, writes: &[DiskWrite]) -> Option<bool> {
     }
 }
 
+/// Where a stopped exchange may have left a file: [`platform::set_aside`], or what a test gives for it.
+pub type SetAside = fn(&Path) -> Option<PathBuf>;
+
+/// The writes to files that existed, each with the paths where its file may be: a folder may have moved with
+/// the file in it.
+fn rewrites(record: &Record) -> impl Iterator<Item = (&DiskWrite, Vec<PathBuf>)> {
+    record
+        .writes
+        .iter()
+        .filter(|w| w.before.is_some())
+        .map(|w| {
+            let after = record
+                .relocation
+                .as_ref()
+                .map(|r| moved(&w.path, &r.from, &r.to))
+                .filter(|p| *p != w.path);
+            (w, after.into_iter().chain([w.path.clone()]).collect())
+        })
+}
+
+/// Gives each file that only its name set aside still has its own name back (docs/adr/0339 I5).
+fn restore(record: &Record, set_aside: SetAside) -> Result<()> {
+    let missing =
+        |p: &PathBuf| fs::symlink_metadata(p).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+    for (_, paths) in rewrites(record) {
+        if !paths.iter().all(missing) {
+            continue;
+        }
+        let kept = paths.iter().find_map(|path| {
+            let aside = set_aside(path)?;
+            fs::symlink_metadata(&aside)
+                .is_ok_and(|m| m.is_file())
+                .then_some((aside, path))
+        });
+        if let Some((aside, path)) = kept {
+            inside(&record.workspace, path, true)?;
+            relocate(&aside, path)?;
+        }
+    }
+    Ok(())
+}
+
+/// [`restore`] for every unfinished record of the workspace, and nothing else of the recovery.
+pub fn restore_pending(records: &Path, workspace: &Path, set_aside: SetAside) -> Result<()> {
+    pending(records, workspace)
+        .iter()
+        .try_for_each(|path| restore(&load(path)?, set_aside))
+}
+
 /// Puts an unfinished move or rename back from its record: the writes in reverse order, then the item's
 /// path. When an item differs from both the text before and the text after its write, or the moved item
 /// is found at neither path, nothing is changed and the conflicting paths are reported (docs/adr/0265 I2).
-/// True when a record was found and put back.
-pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
-    let path = file(records, workspace);
-    let record: Record = match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| at(&path, e))?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(at(&path, e)),
-    };
+/// A file that a stopped exchange set aside gets its name back before all that (docs/adr/0339).
+fn put_back(path: &Path, set_aside: SetAside) -> Result<()> {
+    let record = load(path)?;
+    restore(&record, set_aside)?;
     let relocated = record.relocation.as_ref().map_or(Some(false), |r| {
         match (
             Identity::at(&r.from) == Some(r.identity),
@@ -155,6 +227,19 @@ pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
             _ => conflicts.push(current),
         }
     }
+    // What an exchange set aside, beside a file that has its name: only the texts of the write may go.
+    let mut spare = Vec::new();
+    for (write, paths) in rewrites(&record) {
+        for aside in paths.iter().filter_map(|p| set_aside(p)) {
+            match read_optional(&aside) {
+                Ok(None) => {}
+                Ok(Some(text)) if write.before.as_ref() == Some(&text) || write.after == text => {
+                    spare.push((aside, text));
+                }
+                _ => conflicts.push(aside),
+            }
+        }
+    }
     if !conflicts.is_empty() {
         let list = conflicts
             .iter()
@@ -165,6 +250,10 @@ pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
             "中断した移動か改名を元に戻せないため、復旧を保留しました。中断した後に変わった項目：{list}。復旧の記録：{}",
             path.display()
         ));
+    }
+    for (aside, text) in &spare {
+        inside(&record.workspace, aside, false)?;
+        cleanup(aside, Some(text))?;
     }
     for (current, write) in back.iter().rev() {
         inside(&record.workspace, current, false)?;
@@ -182,6 +271,18 @@ pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
         inside(&record.workspace, &r.from, true)?;
         relocate(&r.to, &r.from)?;
     }
-    fs::remove_file(&path).map_err(|e| at(&path, e))?;
-    Ok(true)
+    fs::remove_file(path).map_err(|e| at(path, e))
+}
+
+/// Puts back what the unfinished records of the workspace tell, as [`put_back`] does. True when there was one.
+pub fn recover(records: &Path, workspace: &Path) -> Result<bool> {
+    recover_with(records, workspace, platform::set_aside)
+}
+
+pub fn recover_with(records: &Path, workspace: &Path, set_aside: SetAside) -> Result<bool> {
+    let found = pending(records, workspace);
+    found
+        .iter()
+        .try_for_each(|path| put_back(path, set_aside))?;
+    Ok(!found.is_empty())
 }

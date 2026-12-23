@@ -9,6 +9,8 @@ use std::io;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod relative;
+#[cfg(any(windows, test))]
+pub mod renames;
 #[cfg(test)]
 pub mod testkit;
 #[cfg(test)]
