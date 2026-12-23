@@ -16,7 +16,7 @@ manual を開いた直後の WebContent の RSS は、対応表の無かった�
 WebView には小さい表だけを渡し、文字ごとの配置（以下 run）は、要るときに要る分だけを渡す。
 
 実装の順は、[ADR 0349](0349-show-page-images-pixel-for-pixel.md)、[ADR 0353](0353-stop-a-build-that-a-newer-save-replaced.md)、この ADR、[ADR 0351](0351-keep-only-nearby-page-frames-in-the-dom.md) とする。
-ADR 0349 と [ADR 0353](0353-stop-a-build-that-a-newer-save-replaced.md) は、対応表を読むのと同じ `runPages` を変えるので、その後の形に合わせる。
+[ADR 0349](0349-show-page-images-pixel-for-pixel.md) と [ADR 0353](0353-stop-a-build-that-a-newer-save-replaced.md) は、対応表を読むのと同じ `runPages` を変えるので、その後の形に合わせる。
 
 ## 調査した事項
 

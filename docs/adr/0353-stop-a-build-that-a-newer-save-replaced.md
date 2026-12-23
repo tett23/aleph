@@ -76,7 +76,7 @@ golem は組む前にフォントの計画を出し、Aleph の答えを待つ�
 
 ページのプレビューの ADR は、[ADR 0349](0349-show-page-images-pixel-for-pixel.md)、この ADR、[ADR 0352](0352-read-the-layout-map-outside-the-webview.md)、[ADR 0351](0351-keep-only-nearby-page-frames-in-the-dom.md) の順に実装する。
 
-ADR 0349 の実装は、まだマージされていない。
+[ADR 0349](0349-show-page-images-pixel-for-pixel.md) の実装は、まだマージされていない。
 2026-12-23 の時点では、ページの描画を関数 `drawFor` に移し、通常の画像と「仕上がり」の画像を描くあいだの世代の確かめを無くしている。
 この ADR は、その形に足すことを前提とする。
 
@@ -103,7 +103,7 @@ ADR 0349 の実装は、まだマージされていない。
 - 止めたことは、失敗と別の結果（`null`）で返す。通知、プレビューの誤り、ビルドログ、下部パネルのどれにも出さない。
 
 ページのプレビューのほかは、今の `tool` を使い、止められない。
-ADR 0349 が足す、別ウィンドウの大きさに合わせた描画（`drawForViewer`）も、止めない。
+[ADR 0349](0349-show-page-images-pixel-for-pixel.md) が足す、別ウィンドウの大きさに合わせた描画（`drawForViewer`）も、止めない。
 
 ### 画像のフォルダ
 

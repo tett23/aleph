@@ -14,8 +14,8 @@ Status: accepted-pending
 
 そこで、枠を置くページを、見えているページの近くに限る。
 この ADR は [ADR 0349](0349-show-page-images-pixel-for-pixel.md) を実装した後の形を前提とし、解像度と枠の大きさの決まりは変えない。
-実装の順は、ADR 0349、[ADR 0353](0353-stop-a-build-that-a-newer-save-replaced.md)、[ADR 0352](0352-read-the-layout-map-outside-the-webview.md)、この ADR とする。
-ADR 0349 が足す、枠の大きさを書く関数（`fitPages`）と幅を見張る関数（`watchFit`）は、この ADR で書き換える。
+実装の順は、[ADR 0349](0349-show-page-images-pixel-for-pixel.md)、[ADR 0353](0353-stop-a-build-that-a-newer-save-replaced.md)、[ADR 0352](0352-read-the-layout-map-outside-the-webview.md)、この ADR とする。
+[ADR 0349](0349-show-page-images-pixel-for-pixel.md) が足す、枠の大きさを書く関数（`fitPages`）と幅を見張る関数（`watchFit`）は、この ADR で書き換える。
 
 ## 調査した事項
 
@@ -54,7 +54,7 @@ Aleph での効果は未計測である。
 ### 余白で置き換えたときの位置
 
 余白の高さは、枠の高さを 1/64 px の刻みに切り捨ててから足さないと、全部の枠を置いたときの位置に合わない。
-ADR 0349 の枠の CSS を写した 606 ページの HTML を、ウインドウを出さない WKWebView（macOS 27.0）に置いて確かめた。
+[ADR 0349](0349-show-page-images-pixel-for-pixel.md) の枠の CSS を写した 606 ページの HTML を、ウインドウを出さない WKWebView（macOS 27.0）に置いて確かめた。
 固定の dpi、自動で画素が合わない場合、画素が合う場合の三つについて、単ページと見開き、同じ大きさと違う大きさのページを組み合わせた。
 それぞれを、拡大率と画面の倍率の組（1 と 1、1.37 と 1.25、0.83 と 1.5、1 と 2）の四つで測り、合わせて 48 通りである。
 
@@ -118,7 +118,7 @@ ADR 0349 の枠の CSS を写した 606 ページの HTML を、ウインドウ�
 - 余白は支援技術から隠す。枠は、これまでどおり物理ページの順に並べる（[ADR 0271](0271-show-facing-pages-and-gutter-warnings.md)）。
 
 余白は、中身の幅、拡大率、画面の倍率、画像の大きさ、見開きかどうかのどれかが変わったときに書き直す。
-このときは、ADR 0349 のとおり、いちばん上に見えているページと、その中の位置の割合を保つ。
+このときは、[ADR 0349](0349-show-page-images-pixel-for-pixel.md) のとおり、いちばん上に見えているページと、その中の位置の割合を保つ。
 `--zoom` を書くだけの二つの箇所も、この書き直しを呼ぶ。
 
 ### 範囲の更新
@@ -215,7 +215,7 @@ A2 の値は仮の目標で、実現できるかは分かっていない。
 ## テスト設計
 
 - I1、I2、I6 の計算は、`PagePlaces` の純粋な関数として `node --test` で確かめる。単ページと見開き、左綴じと右綴じ、同じ大きさと違う大きさのページを組み合わせ、すべてのページについて、省いた高さと枠の高さの和が全体に等しいことを見る。
-- I1〜I6 の DOM は、`app/fixtures/page-preview.ts` を WebKit で動かして確かめる。全部の枠を出した場合の矩形と比べる。606 ページの本で、画面の倍率 1.25 と 1.5、固定の dpi の組も確かめる。このファイルと、ADR 0349 が足す `app/fixtures/page-pixels.ts` の検査は、枠の並びの番号でページを引いているので、`data-page` で引くように直す。
+- I1〜I6 の DOM は、`app/fixtures/page-preview.ts` を WebKit で動かして確かめる。全部の枠を出した場合の矩形と比べる。606 ページの本で、画面の倍率 1.25 と 1.5、固定の dpi の組も確かめる。このファイルと、[ADR 0349](0349-show-page-images-pixel-for-pixel.md) が足す `app/fixtures/page-pixels.ts` の検査は、枠の並びの番号でページを引いているので、`data-page` で引くように直す。
 - A2 は、調査の [`gui_run.py`](../research/2026-12-23-preview-slowness/gui_run.py) と [`instrumentation.patch`](../research/2026-12-23-preview-slowness/instrumentation.patch) で測る。パッチは `1431c16f` に当てるものなので、測る版に合わせて直す。この ADR の実装の前と後の版を交互に 3 回ずつ、自動と 600 dpi で、`scroll`、`jump`、`zoom` の区間を動かす。結果は `docs/benchmarks/` に置く。エージェントが行ってよい。
 
 ## トレードオフ
