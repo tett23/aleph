@@ -110,6 +110,7 @@ const COMMANDS: &[&str] = &[
     "remove_manifest_chapters",
     "restore_manifest_chapters",
     "read_bytes",
+    "png_sizes",
     "proof_wasm",
     "proof_pick_profile",
     "proof_save_png",

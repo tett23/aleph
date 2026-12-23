@@ -1,6 +1,6 @@
 # ADR 0097: プレビュー更新後にスクロール位置を復元する
 
-Status: superseded-pending [{"part":"実装すること","by":["docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md"]}]
+Status: superseded-pending [{"part":"実装すること","by":["docs/adr/0187-light-page-previews-and-recover-from-webview-crashes.md"]},{"part":"ページの枠の大きさが変わるときのスクロールの位置","by":["docs/adr/0349-show-page-images-pixel-for-pixel.md"],"kind":"supplement"}]
 
 ## 文脈
 

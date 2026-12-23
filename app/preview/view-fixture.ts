@@ -1,0 +1,238 @@
+// What the tests of the pages' redraws share (docs/adr/0349): the modules read with Vite, stand-ins for the
+// elements, the observers and the windows' events, and a shem that notes each drawing and whose images have
+// the size the paper has at the dpi.
+import { createServer, type ViteDevServer } from "vite";
+
+type Style = Record<string, string> & { setProperty: (name: string, value: string) => void };
+export type FakeNode = {
+  clientWidth: number; clientHeight: number; className: string; innerHTML: string; isConnected: boolean;
+  dataset: Record<string, string>; children: FakeNode[]; childNodes: FakeNode[]; style: Style;
+  classList: { contains: (name: string) => boolean };
+  onclick: ((e: unknown) => void) | null; onchange: ((e: unknown) => void) | null;
+  querySelector: (selector: string) => FakeNode | null;
+  querySelectorAll: (selector: string) => FakeNode[];
+};
+
+/** An element that knows its class, its children and the page figures written in its HTML. */
+export const fakeNode = (): FakeNode => {
+  let html = "";
+  let figures: FakeNode[] = [];
+  const parts = new Map<string, FakeNode>();
+  const names = () => node.className.split(" ").filter(Boolean);
+  const part = (name: string) => {
+    if (!parts.has(name)) parts.set(name, fakeNode());
+    return parts.get(name)!;
+  };
+  const node = {
+    clientWidth: 0, clientHeight: 0, className: "", isConnected: true, hidden: false, textContent: "", title: "",
+    scrollLeft: 0, scrollTop: 0, scrollWidth: 0, scrollHeight: 0, clientTop: 0, clientLeft: 0,
+    dataset: {} as Record<string, string>,
+    children: [] as FakeNode[],
+    get childNodes() { return node.children; },
+    get firstElementChild(): unknown { return node.children[0] ?? (html ? node : null); },
+    style: { setProperty(name: string, value: string) { node.style[name] = value; } } as Style,
+    classList: {
+      add: (...added: string[]) => { node.className = [...new Set([...names(), ...added])].join(" "); },
+      remove: (...gone: string[]) => { node.className = names().filter((name) => !gone.includes(name)).join(" "); },
+      toggle: (name: string, on = !names().includes(name)) => (on ? node.classList.add(name) : node.classList.remove(name)),
+      contains: (name: string) => names().includes(name),
+    },
+    onclick: null, onchange: null,
+    get innerHTML() { return html; },
+    set innerHTML(value: string) {
+      html = value;
+      node.children = [];
+      figures = [...value.matchAll(/<figure[^>]*data-page="(\d+)"/g)].map(([, page]) => Object.assign(fakeNode(), { dataset: { page } }));
+    },
+    querySelector: (selector: string): FakeNode | null => {
+      if (selector === "img" || selector.startsWith("[data-preview-status]") || selector === ".gutter-band" || selector === ".phead" || selector === ".pbody") return part(selector);
+      const child = (name: string) => node.children.find((one) => one.className.split(" ").includes(name)) ?? null;
+      if (/\.pages$/.test(selector)) return child("pages");
+      if (/\.pview$/.test(selector)) return child("pview");
+      return null;
+    },
+    querySelectorAll: (selector: string): FakeNode[] =>
+      selector.includes("figure") ? [...figures, ...node.children.flatMap((one) => one.querySelectorAll(selector))] : [],
+    append: (...added: FakeNode[]) => { node.children.push(...added); },
+    prepend: (...added: FakeNode[]) => { node.children.unshift(...added); },
+    replaceChildren: (...added: FakeNode[]) => { node.children = [...added]; },
+    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, insertAdjacentHTML() {}, remove() {},
+    getAttribute: () => null,
+    decode: async () => {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
+  };
+  return node as unknown as FakeNode;
+};
+
+/** A click's target inside the element with the attribute `name` of the value `value`. */
+export const clickOn = (name: string, value: string) => {
+  const camel = name.replace(/-(.)/g, (_, c: string) => c.toUpperCase());
+  const target = { closest: (selector: string) => (selector === `[data-${name}]` || selector === `[data-${name}=${value}]` ? { dataset: { [camel]: value } } : null) };
+  return { target };
+};
+
+export type Drawn = { dpi: number; box: "media" | "trim"; pdf: string; dir: string };
+type Args = { name: string; args: string[]; path: string; paths: string[]; event: string; handler: number; payload: unknown };
+type Paper = { media: [number, number]; trim: [number, number] };
+
+const A5: [number, number] = [148 / 25.4, 210 / 25.4];
+export const wait = (ms: number) => new Promise((next) => setTimeout(next, ms));
+/** Longer than the wait before a redraw (300 ms) and the drawing after it. */
+export const settled = () => wait(420);
+
+export const startViews = async () => {
+  const drawn: Drawn[] = [];
+  /** The paper of each PDF in inches, one for each page; A5 when not written. */
+  const papers = new Map<string, Paper[]>();
+  const directories = new Map<string, Drawn>();
+  const observers: { seen: Set<unknown>; changed: () => void }[] = [];
+  const media = new Set<() => void>();
+  const callbacks = new Map<number, (e: unknown) => void>();
+  const listeners = new Map<string, number[]>();
+  const state = {
+    label: "main", held: null as Promise<void> | null, finishing: null as { path: string; text: string } | null, sizes: true, sent: [] as { event: string; payload: unknown }[],
+  };
+  const sizesOf = (dir: string): [number, number][] => {
+    const { pdf, dpi, box } = directories.get(dir)!;
+    return (papers.get(pdf) ?? [{ media: A5, trim: A5 }]).map((paper) => paper[box].map((inches) => Math.ceil(inches * dpi - 1e-9)) as [number, number]);
+  };
+  const sizeOf = (path: string) => sizesOf(path.slice(0, path.lastIndexOf("/")))[Number(/page-(\d+)/.exec(path)?.[1] ?? 1) - 1];
+  const commands: Record<string, (a: Args) => unknown> = {
+    tool: async ({ name, args }) => {
+      if (name !== "shem") return { code: 0, stdout: "", stderr: "[]" };
+      const at: Drawn = { dpi: Number(args[args.indexOf("--dpi") + 1]), box: args.includes("trim") ? "trim" : "media", pdf: args.at(-2)!, dir: args.at(-1)!.replace(/\/[^/]*\.png$/, "") };
+      drawn.push(at);
+      await state.held;
+      directories.set(at.dir, at);
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    tool_info: () => ({ version: "golem test" }),
+    read_text: ({ path }) => { if (path === state.finishing?.path) return state.finishing.text; if (path.endsWith("finishing.json") || path.endsWith("map.json") || path.endsWith("pages.json")) throw new Error("not found"); return ""; },
+    manifest_settings: () => ({ chapters: ["a.gm"], pdfOutputs: [] }),
+    config_load: () => "{}",
+    list_tree: () => [],
+    exists: () => true,
+    temp_dir: (a) => "/t/" + a.name,
+    list_dir: ({ path }) => (directories.has(path) ? sizesOf(path).map((_, i) => `${path}/page-${i + 1}.png`) : [`${path.split("/build")[0]}/book.pdf`]),
+    png_sizes: ({ paths }) => { if (!state.sizes) return paths.map(() => null); return paths.map(sizeOf); },
+    read_bytes: ({ path }) => {
+      const bytes = new ArrayBuffer(24);
+      if (path.endsWith(".png")) sizeOf(path).forEach((n, i) => new DataView(bytes).setUint32(16 + 4 * i, n));
+      return bytes;
+    },
+    "plugin:event|listen": ({ event, handler }) => { listeners.set(event, [...(listeners.get(event) ?? []), handler]); return handler; },
+    "plugin:event|emit": ({ event, payload }) => {
+      // as between windows, the payload arrives later and as a copy
+      const copy = JSON.stringify(payload);
+      state.sent.push({ event, payload: JSON.parse(copy) });
+      for (const id of listeners.get(event) ?? []) setTimeout(() => callbacks.get(id)?.({ event, id, payload: JSON.parse(copy) }));
+    },
+  };
+  const stand = () => {
+    const Observer = function (this: unknown, changed: () => void) {
+      const one = { seen: new Set<unknown>(), changed };
+      observers.push(one);
+      return { observe: (el: unknown) => { one.seen.add(el); }, unobserve: (el: unknown) => { one.seen.delete(el); }, disconnect: () => one.seen.clear() };
+    } as unknown as { new (changed: () => void): object };
+    const Silent = function () { return { observe() {}, disconnect() {} }; } as unknown as { new (): object };
+    const app = fakeNode();
+    const stubs = {
+      window: globalThis, HTMLButtonElement: function () {}, HTMLElement: function () {}, devicePixelRatio: 1, innerWidth: 1000,
+      ResizeObserver: Observer, MutationObserver: Silent, IntersectionObserver: Silent,
+      addEventListener() {}, removeEventListener() {},
+      matchMedia: () => ({
+        matches: false,
+        addEventListener: (_: string, f: () => void) => { media.add(f); },
+        removeEventListener: (_: string, f: () => void) => { media.delete(f); },
+      }),
+      localStorage: { getItem: () => null, setItem() {} },
+      document: Object.assign(fakeNode(), {
+        fonts: { ready: Promise.resolve() }, createElement: fakeNode, documentElement: fakeNode(), body: fakeNode(),
+        getElementById: () => app, querySelector: () => null,
+      }),
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: {
+        transformCallback: (f: (e: unknown) => void) => { callbacks.set(callbacks.size + 1, f); return callbacks.size; },
+        metadata: { get currentWindow() { return { label: state.label }; }, get currentWebview() { return { label: state.label, windowLabel: state.label }; } },
+        invoke: async (name: string, args: Args) => {
+          if (commands[name]) return commands[name](args);
+          if (name.startsWith("plugin:")) return 0;
+          throw new Error(`no command ${name}`);
+        },
+      },
+    };
+    for (const [key, value] of Object.entries(stubs)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  };
+  stand();
+  const server: ViteDevServer = await createServer({
+    configFile: false, optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, ws: false, watch: null }, appType: "custom", logLevel: "error",
+  });
+
+  let books = 0;
+  return {
+    drawn, papers, state,
+    close: () => server.close(),
+    load: (path: string) => server.ssrLoadModule(path),
+    /** Gives an element a width and tells its observers. */
+    resize: (el: FakeNode, width: number) => {
+      el.clientWidth = width;
+      observers.filter((one) => one.seen.has(el)).forEach((one) => one.changed());
+    },
+    /** Moves the windows to a screen of another ratio. */
+    screen: (ratio: number) => {
+      (globalThis as { devicePixelRatio: number }).devicePixelRatio = ratio;
+      [...media].forEach((f) => f());
+    },
+    /** The page preview tab of a new A5 book, `width` wide, once it is drawn. */
+    openBook: async (width: number, options: { dpi?: number; paper?: Paper[]; style?: string } = {}) => {
+      const project = `/book${++books}`;
+      if (options.paper) papers.set(`${project}/book.pdf`, options.paper);
+      const body = Object.assign(fakeNode(), { clientWidth: width });
+      const head = fakeNode();
+      (globalThis as unknown as { document: { querySelector: (s: string) => unknown } }).document.querySelector =
+        (selector) => (selector === ".preview-tab .pbody" ? body : null);
+      const doc = { path: `${project}/a.gm`, project, kind: "gm", workspace: "/", text: "", saved: "" };
+      const sheet = { id: 1, open: [doc], focus: 0, plot: null };
+      const preview = { id: 2, open: [], focus: 0, plot: null, preview: true };
+      const s = { open: [doc], focus: 0, pane: 0, followed: 1, workspace: "/", previewMode: "pages", composeMode: "final", vertical: {}, panes: [{ active: 0, tabs: [sheet] }, { active: 0, tabs: [preview] }] };
+      const base: Record<string | symbol, unknown> = {
+        config: { dpi: options.dpi ?? 0, golemPath: "" }, view: {}, kindViews: {}, settings: [], commands: [], status: [], statusActions: {}, titles: new Map(),
+        store: { get: () => s, subscribe() {}, dispatch() {} },
+        toast() {}, notify() {},
+        refresh: (what: string[] = ["previewTab"]) => {
+          if (what.includes("previewTab")) (base.view as { previewTab: (...a: unknown[]) => void }).previewTab(head, body, ctx);
+        },
+      };
+      const ctx = new Proxy(base, {
+        get: (t, k) => (k in t || typeof k === "symbol" || !/^editor|Extensions$|Views$|Menu/.test(k) ? t[k] : (t[k] = [])),
+      }) as Record<string, unknown> & { refresh: (what?: string[]) => void; config: { dpi: number } };
+      const { mountPreview } = await server.ssrLoadModule("/app/preview/mount.ts");
+      const { setUiState } = await server.ssrLoadModule("/app/uistate.ts");
+      const kept = new Map<string, unknown>();
+      setUiState({ get: (key: string, none: unknown) => kept.get(key) ?? none, set: (key: string, value: unknown) => kept.set(key, value) });
+      // one main window at a time answers the windows
+      listeners.delete("aleph:pages-want");
+      mountPreview(ctx);
+      const style = commands.read_text;
+      commands.read_text = (a) => (a.path === `${project}/style.toml` ? options.style ?? '[page]\nsize = "A5"\n' : style(a));
+      drawn.length = 0;
+      ctx.refresh();
+      await settled();
+      return { project, body, head, ctx, click: (name: string, value: string) => head.onclick!(clickOn(name, value)), pages: () => body.querySelector(".pview.pages") };
+    },
+    /** The pages window of a project, once it has asked for its pages. */
+    openWindow: async (project: string, width: number) => {
+      const label = `pages-${project.slice(1)}`;
+      const app = fakeNode();
+      const body = Object.assign(app.querySelector(".pbody")!, { clientWidth: width });
+      (globalThis as unknown as { document: { getElementById: () => unknown } }).document.getElementById = () => app;
+      state.label = label;
+      const { startPreviewWindow } = await server.ssrLoadModule("/app/preview/window.ts");
+      await startPreviewWindow("pages", project, "/");
+      state.label = "main";
+      await settled();
+      return { label, body, head: app.querySelector(".phead")!, pages: () => body.querySelector(".pview.pages") };
+    },
+  };
+};
+export type Views = Awaited<ReturnType<typeof startViews>>;

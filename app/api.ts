@@ -242,6 +242,8 @@ export const api = {
   paniniDeps: (text: string, kind: string, from: number, to: number) => invoke<DepsFound | null>("panini_deps", { text, kind, from, to }),
   projectFontSpecimens: (project: string) => invoke<{ language: string | null; files: string[] }>("project_font_specimens", { project }),
   readBytes: (path: string) => invoke<ArrayBuffer>("read_bytes", { path }),
+  /** The width and height in each PNG's header, read without its pixels (docs/adr/0349); null for a file that is not one. */
+  pngSizes: (paths: string[]) => invoke<([number, number] | null)[]>("png_sizes", { paths }),
   /** The soft proof (docs/adr/0243): shem.wasm, a CMYK profile the writer picks (empty when stopped), saving a PNG. */
   proofWasm: () => invoke<ArrayBuffer>("proof_wasm"),
   proofPickProfile: () => invoke<ArrayBuffer>("proof_pick_profile"),

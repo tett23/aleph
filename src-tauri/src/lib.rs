@@ -42,6 +42,7 @@ mod plot_timeline;
 mod plugin_approval;
 #[cfg(test)]
 mod plugin_approval_tests;
+mod png_header;
 mod pptx;
 mod process;
 mod project_init;
@@ -1312,6 +1313,12 @@ fn read_bytes(app: AppHandle, path: String) -> R<tauri::ipc::Response> {
     std::fs::read(&path)
         .map(tauri::ipc::Response::new)
         .map_err(fsops::read_failed(&path))
+}
+
+/// The width and height in the header of each PNG; None for a file that is not one (docs/adr/0349).
+#[tauri::command]
+async fn png_sizes(app: AppHandle, paths: Vec<String>) -> R<Vec<Option<(u32, u32)>>> {
+    blocking(move || png_header::sizes(&reach(&app)?, &paths)).await
 }
 
 /// Only the application windows which can own a book tab may invoke its reader.
@@ -4977,6 +4984,7 @@ pub fn run_app() {
             pick_emet_wasm_destination,
             run_emet_wasm,
             read_bytes,
+            png_sizes,
             proof_wasm,
             proof_pick_profile,
             proof_save_png,

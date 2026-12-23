@@ -1,5 +1,5 @@
-// The page preview's resolution: the page's width from style.toml, and the dpi
-// that fills the pane on this screen at this zoom (docs/adr/0010).
+// The page preview's resolution: the page's width from style.toml, and the dpi whose
+// image fits the pane on this screen at this zoom, pixel for pixel (docs/adr/0349).
 import { argPath } from "../path.ts";
 import { readGrid } from "../workspace.ts";
 import type { Binding } from "./book.ts";
@@ -82,7 +82,7 @@ export const pdfPreviewInput = (project: string, chapters: string[], style: stri
 });
 
 export type DpiInput = {
-  /** The pane's width in CSS pixels. */
+  /** The pane's width in CSS pixels; 0 when it is not known. */
   width: number;
   /** devicePixelRatio. */
   ratio: number;
@@ -92,14 +92,48 @@ export type DpiInput = {
   fixed?: number;
   /** The pane's padding, left and right together. */
   padding?: number;
+  /** Two pages side by side: a page has half the room. */
+  facing?: boolean;
 };
 
-export const MIN_DPI = 72;
+export const MIN_DPI = 36;
 export const MAX_DPI = 1200;
+/** The pane's width when it cannot be measured (docs/adr/0087). */
+const UNKNOWN_WIDTH = 500;
+/** The space between two pages side by side, as style.css's `.pages-facing`. */
+const GAP = 4;
 
-/** The dpi whose pixels fill the page's width exactly; zooming out keeps the pane's. */
-export const autoDpi = ({ width, ratio, zoom, inches, fixed = 0, padding = 36 }: DpiInput): number =>
-  fixed > 0 ? fixed : Math.min(MAX_DPI, Math.max(MIN_DPI, Math.ceil(((width - padding) * ratio * Math.max(1, zoom)) / inches)));
+/** The device pixels one page has across (docs/adr/0349). */
+export const pageRoom = ({ width, ratio, zoom, padding = 36, facing = false }: DpiInput): number => {
+  const across = ((width || UNKNOWN_WIDTH) - padding) * zoom;
+  return Math.floor((facing ? (across - GAP) / 2 : across) * ratio);
+};
+
+/** The largest whole dpi whose image fits the room; not kept between the limits. */
+const fittingDpi = (input: DpiInput): number => Math.floor(pageRoom(input) / input.inches);
+
+/** The dpi to draw at: the fixed one, or the one that fits, so that an image's pixel can take a screen's (docs/adr/0349). */
+export const autoDpi = (input: DpiInput): number =>
+  input.fixed ? input.fixed : Math.min(MAX_DPI, Math.max(MIN_DPI, fittingDpi(input)));
+
+/** Whether an image drawn at `dpi` is shown pixel for pixel; not at a limit, where it is scaled to the room. */
+export const pixelExact = (input: DpiInput, dpi: number): boolean => !input.fixed && fittingDpi(input) === dpi;
+
+/** The dpi for what draws the PDF itself (分版, the 3D book): the pages', or a single page's at 100 % when that is finer. */
+export const detailDpi = (input: DpiInput, dpi: number): number =>
+  Math.max(dpi, autoDpi({ ...input, zoom: 1, facing: false }));
+
+export type PixelSize = { width: number; height: number };
+
+/** The widest of the images, whose page the resolution is for. */
+export const widestOf = (sizes: PixelSize[]): PixelSize => sizes.reduce((a, b) => (b.width > a.width ? b : a));
+
+/** The page's width as the images show it: `assumed`, or the widest image's when that is two pixels or more away. */
+export const drawnInches = (assumed: number, sizes: PixelSize[] | null, dpi: number): number => {
+  if (!sizes?.length) return assumed;
+  const { width } = widestOf(sizes);
+  return Math.abs(width - Math.ceil(assumed * dpi)) < 2 ? assumed : width / dpi;
+};
 
 export type PdfPreviewTarget = "pdf" | `pdf:${string}`;
 

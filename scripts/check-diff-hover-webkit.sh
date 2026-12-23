@@ -130,6 +130,20 @@ final class Probe: NSObject, WKScriptMessageHandler {
             }
             return
         }
+        // The ratio of the screen's pixels to the page's, which pageZoom does not change in every WebKit (docs/adr/0349).
+        if message.name == "ratio" {
+            let override = NSSelectorFromString("_setOverrideDeviceScaleFactor:")
+            guard let ratio = Double(message.body as? String ?? ""), web.responds(to: override) else {
+                fputs("WKWebView cannot take the device scale factor\n", stderr)
+                exit(1)
+            }
+            typealias SetRatio = @convention(c) (AnyObject, Selector, CGFloat) -> Void
+            unsafeBitCast(web.method(for: override), to: SetRatio.self)(web, override, CGFloat(ratio))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                web.evaluateJavaScript("window.resumeProbe()")
+            }
+            return
+        }
         // The input method's own path into the page (docs/adr/0216): marked text and its confirmation.
         if message.name == "mark" || message.name == "commit" {
             let text = message.body as? String ?? ""
@@ -179,6 +193,40 @@ final class Probe: NSObject, WKScriptMessageHandler {
             }
             return
         }
+        // For each rectangle of the page, its pixels that are neither black nor white, and all of them, as WebKit draws them on
+        // this screen (docs/adr/0349). The rectangles are in points of the view.
+        if message.name == "pixels" {
+            guard let json = message.body as? String,
+                  let options = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: [[String: Double]]],
+                  let rects = options["rects"] else {
+                fputs("Invalid WKWebView pixel rectangles\n", stderr)
+                exit(1)
+            }
+            web.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in
+                guard let image, let drawn = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                    fputs("WKWebView snapshot failed\n", stderr)
+                    exit(1)
+                }
+                let (width, height) = (drawn.width, drawn.height)
+                var bytes = [UInt8](repeating: 0, count: width * height * 4)
+                let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.draw(drawn, in: CGRect(x: 0, y: 0, width: width, height: height))
+                let scale = Double(width) / Double(web.bounds.width)
+                let counts = rects.map { rect -> [Int] in
+                    let (x, y) = (rect["x"] ?? 0, rect["y"] ?? 0)
+                    let columns = max(0, Int((x * scale).rounded()))..<max(0, min(width, Int(((x + (rect["width"] ?? 0)) * scale).rounded())))
+                    let rows = max(0, Int((y * scale).rounded()))..<max(0, min(height, Int(((y + (rect["height"] ?? 0)) * scale).rounded())))
+                    let grey = rows.reduce(0) { sum, row in
+                        sum + columns.filter { (9..<247).contains(bytes[(row * width + $0) * 4]) }.count
+                    }
+                    return [grey, rows.count * columns.count]
+                }
+                let data = try! JSONSerialization.data(withJSONObject: counts)
+                web.evaluateJavaScript("window.resumeProbe(\(String(decoding: data, as: UTF8.self)))")
+            }
+            return
+        }
         let result = message.body as? String ?? ""
         print(result)
         exit(result.contains("\"ok\":true") ? 0 : 1)
@@ -188,7 +236,7 @@ let probe = Probe()
 web.configuration.userContentController.add(probe, name: "report")
 web.configuration.userContentController.add(probe, name: "zoom")
 web.configuration.userContentController.add(probe, name: "wheel")
-for name in ["mark", "commit", "ink"] {
+for name in ["mark", "commit", "ink", "pixels", "ratio"] {
     web.configuration.userContentController.add(probe, name: name)
 }
 if benchmark != nil {

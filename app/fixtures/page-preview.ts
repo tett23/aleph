@@ -31,6 +31,10 @@ if (!("__TAURI_INTERNALS__" in window)) Object.defineProperty(window, "__TAURI_I
 type Channel = { postMessage(data: string): void };
 const bridge = (window as Window & { webkit?: { messageHandlers: { report: Channel } } }).webkit?.messageHandlers;
 
+/** A pane that scales its images, as when the size of one is not known. */
+const files = (all: string[]) => ({ paths: all, sizes: null, dpi: 72 });
+const fit = () => ({ mode: "auto" as const, zoom: 1, ratio: 1 });
+
 const settle = async () => {
   for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -58,7 +62,7 @@ try {
   const paths = (version: string) => Array.from({ length: COUNT }, (_, i) => `/rendered/${version}/${i + 1}.png`);
 
   // the first version, swapped in with the pages in view decoded
-  const first = await preparePages(pane, paths("a"), () => 1, size);
+  const first = await preparePages(pane, files(paths("a")), fit, size);
   await first.mount();
   const atSwap = inView();
   expect(atSwap.length > 0, "ADR 0187 I3: no page in view after the swap");
@@ -90,7 +94,7 @@ try {
   await settle();
   const second = paths("b");
   failing.add(second[4]);
-  const next = await preparePages(pane, second, () => 1, size);
+  const next = await preparePages(pane, files(second), fit, size);
   await next.mount();
   first.dispose();
   pane.scrollTop = 0;
@@ -106,7 +110,7 @@ try {
   const before = pane.querySelector(".pview");
   const third = paths("c");
   failing.add(third[0]);
-  const refused = await preparePages(pane, third, () => 1, size).then(() => false, () => true);
+  const refused = await preparePages(pane, files(third), fit, size).then(() => false, () => true);
   expect(refused, "ADR 0187 I3: a page in view that failed did not stop the swap");
   expect(pane.querySelector(".pview") === before, "ADR 0187 I3: the shown pages were replaced after a failure");
   next.dispose();
@@ -114,7 +118,7 @@ try {
   // Spread controls move the same figures and guide without refetching their pixels.
   const settings: BookSettings = { ...newBookSettings(), mode: "facing", binding: "left", gutter: true, gutterWidth: 6.35 };
   const book = { settings, binding: null };
-  const spread = await preparePages(pane, paths("spread").slice(0, 4), () => 1, size, { ...book, trimmed: true });
+  const spread = await preparePages(pane, files(paths("spread").slice(0, 4)), fit, size, { ...book, trimmed: true });
   await spread.mount();
   pane.scrollTop = 0;
   await settle();
@@ -156,6 +160,7 @@ try {
   api.readText = async () => { throw new Error("not found"); };
   api.tempDir = async (name) => { directories.push(name); return "/images/" + name; };
   api.listDir = async (path) => [path + "/page-0001.png", path + "/page-0002.png"];
+  api.pngSizes = async (all) => all.map(() => [100, 140]);
   let supportsTrim = false;
   api.tool = async (_name, _cwd, args) => {
     const box = args.includes("--box") ? "trim" : "media";

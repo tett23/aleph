@@ -1,6 +1,6 @@
 # ADR 0187: ページのプレビューを見える範囲だけ読み、WebView の落ちたことを知らせて戻す
 
-Status: accepted
+Status: superseded [{"part":"ページの枠の大きさの求め方と、解像度を見えている大きさに合わせて下げないこと","by":["docs/adr/0349-show-page-images-pixel-for-pixel.md"]}]
 
 ## 文脈
 

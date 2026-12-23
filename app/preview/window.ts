@@ -8,13 +8,15 @@ import { setUiState, windowUiState } from "../uistate.ts";
 import { mountSelectMenus } from "../ui/select-menu.ts";
 import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "./book.ts";
 import { prepareBook3d } from "./book3d-host.ts";
-import { autoDpi } from "./pages.ts";
+import { autoDpi, detailDpi, type DpiInput } from "./pages.ts";
+import { pageFit, watchFit } from "./page-fit.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
-import { layoutBookPages, loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
+import { fitPages, layoutBookPages, loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
 import { createPreviewFeed, followedPath, previewKey, type PreviewTarget } from "./update.ts";
 import { recheckedHtml } from "./xhtmldom.ts";
 import { joinTabWindow } from "../tab-window.ts";
-import type { PagesNotice, PlainNotice } from "./mount.ts";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { PagesNotice, PagesWant, PlainNotice } from "./mount.ts";
 
 /** `session`: the preview tab moved here (docs/adr/0175); the window can give it back. */
 export const startPreviewWindow = async (view: "pages" | "plain", project: string, workspace: string, session = "") => {
@@ -30,7 +32,8 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   let busy = true;
   let zoom = loadZoom();
   let got: PagesNotice["pages"];
-  let received: { data: NonNullable<PagesNotice["pages"]>; target: PreviewTarget; generation: number } | null = null;
+  type Shown = NonNullable<PagesNotice["pages"]>;
+  let received: { data: Shown; target: PreviewTarget; generation: number } | null = null;
   let localGeneration = 0;
   let requested = "";
   const book = newBookSettings();
@@ -100,19 +103,49 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     return;
   }
 
+  const label = getCurrentWindow().label;
   const viewport = () => ({ width: body.clientWidth, ratio: devicePixelRatio, zoom });
-  const askForPages = (trim: boolean) => void emit("aleph:pages-want", { project, workspace, viewport: viewport(), trim });
-  const sharpen = () => {
-    if (busy || error || !got?.ok) return;
-    const view = bookView(book, got.binding);
-    if (view.trim && !got.trimmed || config.dpi === 0 && autoDpi({ ...viewport(), inches: got.inches }) > got.dpi)
-      askForPages(view.trim);
+  /** What the dpi of `data` in this window comes from (docs/adr/0349). */
+  const inputOf = (data: Shown): DpiInput => {
+    const { facing, trim } = bookView(book, data.binding);
+    const shows = trim && data.trimmed?.ok !== false;
+    return { ...viewport(), facing: facing && shows, inches: shows ? data.trim.inches : data.inches, fixed: config.dpi };
   };
+  let asked = "";
+  /** Whether the images shown were drawn for this window alone. */
+  let own = false;
+  const askForPages = () => {
+    const { facing, trim } = bookView(book, got?.binding ?? null);
+    void emit("aleph:pages-want", { project, workspace, viewport: viewport(), trim, facing, viewer: label } satisfies PagesWant);
+  };
+  /** Asks for images of its own when those shown are not of the dpi this window wants; the same wish only once. */
+  const compare = () => {
+    if (busy || error || !got?.ok || body.clientWidth <= 0) return;
+    const view = bookView(book, got.binding);
+    if (view.book3d) return;
+    const input = inputOf(got);
+    const dpi = autoDpi(input);
+    const wish = JSON.stringify([got.typeset, input, dpi, view.trim]);
+    if (!(view.trim && !got.trimmed) && dpi === got.dpi) asked = "";
+    else if (wish !== asked && (view.trim && !got.trimmed || config.dpi === 0)) {
+      asked = wish;
+      askForPages();
+    }
+  };
+  const fit = () => {
+    if (!got || body.clientWidth <= 0) return;
+    const drawn = body.querySelector<HTMLElement>(":scope > .pages")?.dataset.trimmed === "true" ? got.trimmed : got;
+    if (drawn) fitPages(body, pageFit(inputOf(got), drawn.dpi, drawn.sizes));
+  };
+  const watch = watchFit(body, () => String(zoom), fit, compare);
+  cleanup.push(watch.close);
   const drawPages = () => {
     if (!received) return;
     const { data, target, generation } = received;
     const view = bookView(book, data.binding);
     const isTrimmed = view.trim && !!data.trimmed?.ok;
+    const drawn = isTrimmed ? data.trimmed! : data;
+    body.classList.toggle("pages-pane", !view.book3d);
     if (!view.book3d) layoutBookPages(body, { settings: book, binding: data.binding }, data.trim.inches);
     const key = JSON.stringify([generation, isTrimmed, view.book3d]);
     if (key === requested) return;
@@ -122,7 +155,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
         const content = await prepareBook3d(body, {
           project,
           pdfPath: data.pdf,
-          dpi: data.dpi,
+          dpi: detailDpi({ ...viewport(), inches: data.inches, fixed: config.dpi }, data.dpi),
           binding: view.binding ?? "left",
           gutterWidth: book.gutterWidth,
         });
@@ -136,7 +169,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
           },
         };
       }
-      const content = await preparePages(body, isTrimmed ? data.trimmed!.pngs : data.pngs, () => zoom,
+      const content = await preparePages(body, { paths: drawn.pngs, sizes: drawn.sizes, dpi: drawn.dpi }, () => pageFit(inputOf(data), drawn.dpi, drawn.sizes),
         isTrimmed ? data.trim : data, { settings: book, binding: data.binding, trimmed: isTrimmed });
       return {
         ...content,
@@ -145,7 +178,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
           got = data;
           busy = false;
           drawHead();
-          return Promise.resolve(fonts).then(sharpen);
+          return Promise.resolve(fonts).then(compare);
         },
       };
     });
@@ -153,14 +186,13 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   const changeBook = () => {
     drawHead();
     drawPages();
-    sharpen();
+    compare();
   };
   const setZoom = (z: number) => {
     zoom = z;
     saveZoom(z);
     drawHead();
-    body.querySelector<HTMLElement>(".pview.pages")?.style.setProperty("--zoom", String(z));
-    sharpen();
+    watch.changed();
   };
   head.onclick = (e) => {
     const target = e.target as HTMLElement;
@@ -170,15 +202,17 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   };
   head.onchange = (e) => { if (bookChange(e.target as HTMLElement, book)) changeBook(); };
   cleanup.push(onWheelZoom(body, () => zoom, setZoom));
-  let timer = 0;
-  const resize = new ResizeObserver(() => {
-    clearTimeout(timer);
-    timer = window.setTimeout(sharpen, 300);
-  });
-  resize.observe(body);
-  cleanup.push(() => { clearTimeout(timer); resize.disconnect(); });
   const take = createPreviewFeed((target) => target.mode === "pages" && target.project === project && target.workspace === workspace);
-  await keep(listen<PagesNotice>("aleph:pages", ({ payload: { target, generation, pages, error: problem } }) => {
+  await keep(listen<PagesNotice>("aleph:pages", ({ payload: { target, generation, pages, viewer, error: problem } }) => {
+    if (viewer && viewer !== label) return;
+    // images drawn again for another view: this one keeps its own, or has some drawn before the shared files go
+    if (!viewer && pages && received && pages.typeset === received.data.typeset) {
+      if (pages.dpi !== received.data.dpi && !own) {
+        own = true;
+        askForPages();
+      }
+      return;
+    }
     const ready = !!pages || problem !== undefined;
     if (!take(target, generation, ready)) return;
     error = "";
@@ -195,7 +229,8 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
       return void updates.request(target, ++localGeneration, async () => { throw new Error(problem ?? "ページ画像がありません"); });
     }
     received = { data: pages, target, generation };
+    own = !!viewer;
     drawPages();
   }));
-  if (!closed) askForPages(false);
+  if (!closed) askForPages();
 };
