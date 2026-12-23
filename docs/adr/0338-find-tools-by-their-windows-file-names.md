@@ -1,6 +1,6 @@
 # ADR 0338: Windows では道具を `.exe` の名前で探し、絶対パスだけを使う
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

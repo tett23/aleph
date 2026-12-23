@@ -1,6 +1,6 @@
 # ADR 0340: Windows では、時間の上限を付けた道具を Job Object に入れて子孫ごと止める
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

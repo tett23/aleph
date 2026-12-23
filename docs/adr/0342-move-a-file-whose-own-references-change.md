@@ -1,6 +1,6 @@
 # ADR 0342: 移すファイル自身の参照を書き換えても、移動と復旧を続けられるようにする
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
