@@ -105,7 +105,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md) | 共有ライブラリのフォルダが使えないとき、プロジェクトのフォントだけで組み、承認済みの共有フォントが要る原稿ではフォルダの選びなおしを案内する（実装済み） |
 | [ADR 0330](adr/0330-build-output-previews-in-a-folder-rust-chooses.md) | 出力形式のプレビューを、フォントの検査を通して、アプリのキャッシュの中の Rust が決めた置き場に作る（実装済み） |
 | [ADR 0331](adr/0331-check-sample-books-with-preflight-keys-golem-accepts.md) | 見本の本の入稿条件を golem が受け付けるキーで書き、行のはみ出しをエラーにして、PDF/X-4 の検査を外す（実装済み） |
-| [ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md) | 名前付き PDF を、フォントの検査を通してから `build/pdf-outputs/<name>/` だけに置き、ほかの名前の PDF を残す（実装済み、手動受けいれ条件 A3 待ち。実物の Golem で動かすテスト（A1、A2）は、名前付き PDF を計画に載せる [tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md) を含む Golem の v1 を同梱するときに足す） |
+| [ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md) | 名前付き PDF を、フォントの検査を通してから `build/pdf-outputs/<name>/` だけに置き、ほかの名前の PDF を残す（実装済み。実物の Golem で動かすテスト（A1、A2）は、名前付き PDF を計画に載せる [tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md) を含む Golem の v1 を同梱するときに足す） |
 | [ADR 0333](adr/0333-run-the-style-panel-trial-without-writing-output.md) | スタイルパネルの試し組みを `--no-output` で走らせ、成果物を書かずに診断だけを受け取る（実装済み。実物の Golem で動かすテスト（I1、I3）は、[tett23/golem ADR 0776](https://github.com/tett23/golem/blob/main/docs/adr/0776-try-a-snapshot-without-writing-output.md) を含む Golem の v1 を同梱するときに足す） |
 | [ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md) | Rust が画面へ渡す Windows のパスを `/` の形にそろえ、画面の側はドライブと共有のルートを扱う（実装済み） |
 | [ADR 0335](adr/0335-say-when-a-sample-trial-skips-the-pdf-x-check.md) | 見本の本の試しで、入稿条件が「合格」でも PDF/X-4 を検査していないことを画面に示す（実装済み） |
@@ -120,8 +120,8 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0344](adr/0344-enable-build-commands-for-the-followed-sheet.md) | ビルドの三つのコマンドを使えるかを映すタブのシートで決め、プレビューのタブを選んでいるあいだも使えるようにする（実装済み） |
 | [ADR 0345](adr/0345-keep-quoted-values-typed-in-the-style-panel.md) | スタイルパネルの欄に書いた数と TOML の文字列を、引用符で囲みなおさずにそのまま値にする（実装済み） |
 | [ADR 0346](adr/0346-say-why-a-style-draft-cannot-be-applied.md) | スタイルパネルで「適用」を押せない理由を、選んでいる対象によらず「適用」の上に出す（実装済み） |
-| [ADR 0347](adr/0347-draw-the-markdown-output-instead-of-its-source.md) | 出力形式の Markdown の「表示」に、ルビ、脚注、表、画像を含めて描いた本文を出し、表示の切り替えでビルドを始めない（実装済み、手動受けいれ条件 A2 待ち） |
-| [ADR 0348](adr/0348-show-the-pdf-that-was-just-built.md) | `pdf` か `pdf:<name>` のビルドが成功すると、その PDF をページプレビューに出す（実装済み、手動受けいれ条件 A2 待ち） |
+| [ADR 0347](adr/0347-draw-the-markdown-output-instead-of-its-source.md) | 出力形式の Markdown の「表示」に、ルビ、脚注、表、画像を含めて描いた本文を出し、表示の切り替えでビルドを始めない（実装済み） |
+| [ADR 0348](adr/0348-show-the-pdf-that-was-just-built.md) | `pdf` か `pdf:<name>` のビルドが成功すると、その PDF をページプレビューに出す（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 

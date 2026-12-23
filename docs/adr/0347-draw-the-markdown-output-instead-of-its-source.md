@@ -1,6 +1,6 @@
 # ADR 0347: 出力形式の Markdown の「表示」に、原文ではなく描いた本文を出す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
