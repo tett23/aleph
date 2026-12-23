@@ -130,6 +130,20 @@ final class Probe: NSObject, WKScriptMessageHandler {
             }
             return
         }
+        // The ratio of the screen's pixels to the page's, which pageZoom does not change in every WebKit (docs/adr/0349).
+        if message.name == "ratio" {
+            let override = NSSelectorFromString("_setOverrideDeviceScaleFactor:")
+            guard let ratio = Double(message.body as? String ?? ""), web.responds(to: override) else {
+                fputs("WKWebView cannot take the device scale factor\n", stderr)
+                exit(1)
+            }
+            typealias SetRatio = @convention(c) (AnyObject, Selector, CGFloat) -> Void
+            unsafeBitCast(web.method(for: override), to: SetRatio.self)(web, override, CGFloat(ratio))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                web.evaluateJavaScript("window.resumeProbe()")
+            }
+            return
+        }
         // The input method's own path into the page (docs/adr/0216): marked text and its confirmation.
         if message.name == "mark" || message.name == "commit" {
             let text = message.body as? String ?? ""
@@ -222,7 +236,7 @@ let probe = Probe()
 web.configuration.userContentController.add(probe, name: "report")
 web.configuration.userContentController.add(probe, name: "zoom")
 web.configuration.userContentController.add(probe, name: "wheel")
-for name in ["mark", "commit", "ink", "pixels"] {
+for name in ["mark", "commit", "ink", "pixels", "ratio"] {
     web.configuration.userContentController.add(probe, name: name)
 }
 if benchmark != nil {

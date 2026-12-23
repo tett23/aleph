@@ -12,11 +12,11 @@ const pane = document.querySelector<HTMLElement>("main")!;
 const result = document.querySelector<HTMLElement>("#result")!;
 type Channel = { postMessage(data: string): void };
 const probe = window as Window & {
-  webkit?: { messageHandlers: { report: Channel; zoom: Channel; pixels: Channel } };
+  webkit?: { messageHandlers: { report: Channel; ratio: Channel; pixels: Channel } };
   resumeProbe?: (value?: unknown) => void;
 };
 const bridge = probe.webkit?.messageHandlers;
-const ask = <T,>(channel: Channel, message: object) =>
+const ask = <T,>(channel: Channel, message: object | number) =>
   new Promise<T>((resolve) => { probe.resumeProbe = (value) => resolve(value as T); channel.postMessage(JSON.stringify(message)); });
 
 const problems: string[] = [];
@@ -69,16 +69,16 @@ const book = (facing: boolean) => {
 };
 
 /** The pixels of each frame in view that are neither black nor white, and all of them; the edges are left out. */
-const greys = (zoom: number) => {
+const greys = () => {
   const view = pane.getBoundingClientRect();
   const rects = figures().map((figure) => figure.getBoundingClientRect()).filter((r) => r.top < view.top + pane.clientHeight - 20).map((r) => {
     const bottom = Math.min(r.bottom, view.top + pane.clientHeight);
-    return { x: (r.left + 3) * zoom, y: (r.top + 3) * zoom, width: (r.width - 6) * zoom, height: (bottom - r.top - 6) * zoom };
+    return { x: r.left + 3, y: r.top + 3, width: r.width - 6, height: bottom - r.top - 6 };
   });
   return ask<[number, number][]>(bridge!.pixels, { rects });
 };
 
-const checkPixels = async (zoom: number, facing: boolean) => {
+const checkPixels = async (facing: boolean) => {
   const name = `ratio ${devicePixelRatio}, ${facing ? "side by side" : "single"}`;
   const { drawn, fit } = drawnFor([A5, A5, A5, A5], facing);
   const prepared = await preparePages(pane, drawn, fit, A5, book(facing));
@@ -95,13 +95,13 @@ const checkPixels = async (zoom: number, facing: boolean) => {
     expect(Math.abs(right.left - left.right - 4) < 1.1, `ADR 0349 I1: ${name}: the pages are ${right.left - left.right} px apart at the gutter`);
   }
   if (bridge) {
-    const found = await greys(zoom);
+    const found = await greys();
     seen.push(`${name}: ${found.map(([grey, all]) => `${grey}/${all}`).join(" ")}`);
     expect(found.length > 0 && found.every(([grey, all]) => all > 1000 && grey === 0), `ADR 0349 A2: ${name}: grey pixels ${JSON.stringify(found)}`);
     // the check can tell: the same image one pixel narrower is grey
     figures()[0].style.setProperty("--across", String(drawn.sizes[0].width - 1));
     await settle();
-    const [[grey, all]] = await greys(zoom);
+    const [[grey, all]] = await greys();
     seen.push(`${name}, one pixel narrower: ${grey}/${all}`);
     expect(grey > all / 10, `ADR 0349 A2: ${name}: an image one pixel narrower shows only ${grey} grey pixels of ${all}`);
   }
@@ -194,11 +194,12 @@ const checkScrollBar = async () => {
 const tauri = { transformCallback: () => 1, invoke: async () => 1, metadata: { currentWindow: { label: "fixture" } } };
 if (!("__TAURI_INTERNALS__" in window)) Object.defineProperty(window, "__TAURI_INTERNALS__", { value: tauri });
 try {
-  for (const zoom of [1, 1.25, 1.5, 2]) {
-    if (bridge) await ask(bridge.zoom, { zoom, width: 900, height: 660 });
-    for (const facing of [false, true]) await checkPixels(zoom, facing);
+  for (const ratio of bridge ? [1, 1.25, 1.5, 2] : [devicePixelRatio]) {
+    if (bridge) await ask(bridge.ratio, ratio);
+    expect(devicePixelRatio === ratio, `ADR 0349 A2: the ratio is ${devicePixelRatio}, not ${ratio}`);
+    for (const facing of [false, true]) await checkPixels(facing);
   }
-  if (bridge) await ask(bridge.zoom, { zoom: 1, width: 900, height: 660 });
+  if (bridge) await ask(bridge.ratio, 1);
   await checkFrames();
   await checkPlace();
   await checkScrollBar();
