@@ -340,7 +340,7 @@ const start = async () => {
 
 // links never move a window; http(s) opens in the browser after asking (docs/adr/0044)
 installContextMenus();
-guardLinks(api.openUrl, confirmDialog);
+guardLinks((url) => api.openUrl(url).catch((e) => void notifyError(String(e))), confirmDialog);
 // every window: one notice when it was reloaded after its webview crashed (docs/adr/0187)
 void announceCrashRecovery(api.webviewCrashed, (message) => notifyError(message));
 // every window: a heartbeat at once, every five seconds, and when it becomes visible (docs/adr/0226)

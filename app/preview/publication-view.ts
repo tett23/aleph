@@ -425,7 +425,7 @@ export const drawPublicationOutput = async (
         const t = e.target as HTMLElement;
         if (t.closest("[data-pptx-prev]") && s.pptxSlide > 1) { s.pptxSlide--; void loadAndRender(); }
         if (t.closest("[data-pptx-next]") && s.pptxSlide < doc.slides.length) { s.pptxSlide++; void loadAndRender(); }
-        if (t.closest("[data-pptx-open]")) void api.revealPath(targetPath);
+        if (t.closest("[data-pptx-open]")) void api.revealPath(targetPath).catch((e) => ctx.notify({ message: String(e), level: "error", sticky: true }));
       };
       return;
     }

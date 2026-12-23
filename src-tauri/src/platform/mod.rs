@@ -62,6 +62,28 @@ pub struct Stamp {
     pub changed: i128,
 }
 
+/// Why `open_item` or `reveal_item` did not open anything (docs/adr/0341).
+#[derive(Debug)]
+pub enum NotOpened {
+    /// `/usr/bin/open` did not start.
+    #[cfg_attr(
+        windows,
+        allow(dead_code, reason = "Windows opens without starting a program")
+    )]
+    NotStarted(io::Error),
+    /// The system refused, for the reason it gave.
+    Refused(String),
+}
+
+impl std::fmt::Display for NotOpened {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotStarted(error) => error.fmt(f),
+            Self::Refused(reason) => reason.fmt(f),
+        }
+    }
+}
+
 /// The physical memory in bytes: unknown outside macOS.
 #[cfg(not(target_os = "macos"))]
 pub fn system_ram_bytes() -> Option<u64> {

@@ -1,6 +1,6 @@
 //! The Unix side of the platform module.
-use super::{FileId, Stamp};
-use std::ffi::{CString, OsString};
+use super::{FileId, NotOpened, Stamp};
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::{DirBuilder, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Read, Result, Write};
 use std::os::fd::AsRawFd;
@@ -135,6 +135,45 @@ pub fn keep_to_owner(dir: &Path) -> Result<()> {
 
 /// Whether this system can run the assistant. Fails only on Windows.
 pub fn assistant_supported() -> Result<()> {
+    Ok(())
+}
+
+/// Opens a checked URL, PDF or folder with the program the system has for it. The caller checks
+/// it, because Windows would start a program that it is given.
+pub fn open_item(target: &OsStr) -> std::result::Result<(), NotOpened> {
+    run_open(&mut open_command(target))
+}
+
+/// Shows an item, selected, in the file manager.
+pub fn reveal_item(path: &Path) -> std::result::Result<(), NotOpened> {
+    run_open(&mut reveal_command(path))
+}
+
+pub(super) fn open_command(target: &OsStr) -> Command {
+    let mut command = Command::new("/usr/bin/open");
+    command.arg(target);
+    command
+}
+
+pub(super) fn reveal_command(path: &Path) -> Command {
+    let mut command = Command::new("/usr/bin/open");
+    command.arg("-R").arg(path);
+    command
+}
+
+/// Runs `open` to its end, which does not wait for the app that it starts.
+pub(super) fn run_open(command: &mut Command) -> std::result::Result<(), NotOpened> {
+    let output = command.output().map_err(NotOpened::NotStarted)?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let printed = String::from_utf8_lossy(&output.stderr);
+        Err(NotOpened::Refused(printed.trim().to_owned()))
+    }
+}
+
+/// Whether a plugin can open a file with an app that the writer chose. Fails only on Windows.
+pub fn open_with_app_supported() -> Result<()> {
     Ok(())
 }
 

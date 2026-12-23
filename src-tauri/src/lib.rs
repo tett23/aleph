@@ -74,6 +74,7 @@ mod window;
 mod window_guard;
 mod zipout;
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -2246,62 +2247,64 @@ async fn remove_plugin(app: AppHandle, name: String) -> R<bool> {
 
 /// Opens an http(s) link from a preview in the default browser (docs/adr/0044).
 #[tauri::command]
-fn open_url(url: String) -> R<()> {
-    let u = nav::web_url(&url).ok_or_else(|| {
+async fn open_url(url: String) -> R<()> {
+    blocking(move || open_web(&url, platform::open_item)).await
+}
+
+/// Gives `open` the URL, encoded, when it is an http(s) one (docs/adr/0341).
+fn open_web(url: &str, open: impl FnOnce(&OsStr) -> Result<(), platform::NotOpened>) -> R<()> {
+    let u = nav::web_url(url).ok_or_else(|| {
         format!("http と https のほかのリンクはブラウザで開けません：{url}。リンクの先を http か https で始まる URL にしてください")
     })?;
-    std::process::Command::new("/usr/bin/open")
-        .arg(u)
-        .status()
-        .map(|_| ())
-        .map_err(|e| {
-            messages::with_cause(
-                &format!("ブラウザで {url} を開けませんでした。もう一度リンクを押してください"),
-                e,
-            )
-        })
+    open(OsStr::new(&u)).map_err(|e| {
+        messages::with_cause(
+            &format!("ブラウザで {url} を開けませんでした。もう一度リンクを押してください"),
+            e,
+        )
+    })
 }
 
 /// Opens the plugins folder in Finder.
 #[tauri::command]
-fn open_plugins_folder(app: AppHandle) -> R<()> {
-    std::process::Command::new("/usr/bin/open")
-        .arg(plugins_path(&app)?)
-        .status()
-        .map(|_| ())
-        .map_err(|e| {
-            messages::with_cause(
-                "プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください",
-                e,
-            )
-        })
+async fn open_plugins_folder(app: AppHandle) -> R<()> {
+    blocking(move || open_folder(&plugins_path(&app)?, platform::open_item)).await
 }
 
-/// The arguments of `open` that select `path` in Finder; only for an absolute path.
-fn reveal_args(path: &Path) -> Option<Vec<String>> {
-    path.is_absolute()
-        .then(|| vec!["-R".to_string(), path.to_string_lossy().into_owned()])
+fn open_folder(
+    folder: &Path,
+    open: impl FnOnce(&OsStr) -> Result<(), platform::NotOpened>,
+) -> R<()> {
+    open(folder.as_os_str()).map_err(|e| {
+        messages::with_cause(
+            "プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください",
+            e,
+        )
+    })
 }
 
 /// Shows a file or folder in Finder, selected (docs/adr/0053).
 #[tauri::command]
-fn reveal_path(app: AppHandle, path: String) -> R<()> {
-    may(&app, &path, RD)?;
-    let args = reveal_args(Path::new(&path)).ok_or_else(|| {
-        messages::internal(&format!(
-            "絶対パスでない項目を Finder で表示しようとしました：{path}"
-        ))
-    })?;
-    std::process::Command::new("/usr/bin/open")
-        .args(args)
-        .status()
-        .map(|_| ())
-        .map_err(|e| {
-            messages::with_cause(
-                &format!("{path} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください"),
-                e,
-            )
-        })
+async fn reveal_path(app: AppHandle, path: String) -> R<()> {
+    blocking(move || {
+        may(&app, &path, RD)?;
+        reveal(Path::new(&path), platform::reveal_item)
+    })
+    .await
+}
+
+fn reveal(path: &Path, show: impl FnOnce(&Path) -> Result<(), platform::NotOpened>) -> R<()> {
+    let shown = path.display();
+    if !path.is_absolute() {
+        return Err(messages::internal(&format!(
+            "絶対パスでない項目を Finder で表示しようとしました：{shown}"
+        )));
+    }
+    show(path).map_err(|e| {
+        messages::with_cause(
+            &format!("{shown} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください"),
+            e,
+        )
+    })
 }
 
 /// Adds a folder the writer picks as a workspace; the settings written, or none.
@@ -3394,6 +3397,9 @@ fn golem_assistant_file(file: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::{messages, platform};
+    use std::path::Path;
+
     #[test]
     fn adr0329_i1_only_a_usable_folder_is_the_shared_library_of_the_output() {
         let tmp = tempfile::tempdir().unwrap();
@@ -3626,19 +3632,87 @@ mod tests {
     }
 
     #[test]
-    fn reveal_selects_the_absolute_path_in_finder() {
+    fn reveal_shows_only_an_absolute_path() {
         // docs/adr/0053
-        let file = if cfg!(windows) {
+        let file = Path::new(if cfg!(windows) {
             "C:/w/p/a.gm"
         } else {
             "/w/p/a.gm"
+        });
+        let shown = std::cell::RefCell::new(Vec::new());
+        let show = |path: &Path| {
+            shown.borrow_mut().push(path.to_owned());
+            Ok(())
         };
+        assert_eq!(super::reveal(file, show), Ok(()));
+        for bad in ["-a.gm", "p/a.gm"] {
+            let error = super::reveal(Path::new(bad), show).unwrap_err();
+            assert!(error.contains(messages::INTERNAL_REPORT), "{error}");
+        }
+        assert_eq!(*shown.borrow(), [file]);
+    }
+
+    #[test]
+    fn adr0341_i1_only_an_encoded_web_url_reaches_the_system() {
+        for bad in [
+            "file:///C:/a.exe",
+            "javascript:alert(1)",
+            "",
+            "C:/a.exe",
+            "https://",
+        ] {
+            let result = super::open_web(bad, |url| panic!("opened {url:?}"));
+            assert!(result.is_err(), "{bad}");
+        }
+        for (given, opened) in [
+            (
+                "https://example.com/a b?\"&calc",
+                "https://example.com/a%20b?%22&calc",
+            ),
+            (
+                "http://example.com/\u{1}\u{3000}#\" \u{7f}",
+                "http://example.com/%01%E3%80%80#%22%20%7F",
+            ),
+        ] {
+            let result = super::open_web(given, |url| {
+                assert_eq!(url, opened);
+                Ok(())
+            });
+            assert_eq!(result, Ok(()));
+        }
+    }
+
+    #[test]
+    fn adr0341_i2_the_plugins_folder_is_opened_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = super::open_folder(dir.path(), |folder| {
+            assert_eq!(folder, dir.path());
+            Ok(())
+        });
+        assert_eq!(result, Ok(()));
+    }
+
+    #[test]
+    fn adr0341_i4_a_refusal_reaches_the_screen_with_its_reason() {
+        let refused = || Err(platform::NotOpened::Refused("no app".into()));
+        let not_started = || {
+            Err(platform::NotOpened::NotStarted(std::io::Error::other(
+                "no open",
+            )))
+        };
+        let file = std::env::temp_dir().join("a.gm");
         assert_eq!(
-            super::reveal_args(std::path::Path::new(file)),
-            Some(vec!["-R".to_string(), file.to_string()])
+            super::open_web("https://example.com/", |_| refused()).unwrap_err(),
+            "ブラウザで https://example.com/ を開けませんでした。もう一度リンクを押してください（no app）"
         );
-        assert_eq!(super::reveal_args(std::path::Path::new("-a.gm")), None);
-        assert_eq!(super::reveal_args(std::path::Path::new("p/a.gm")), None);
+        assert_eq!(
+            super::open_folder(&file, |_| refused()).unwrap_err(),
+            "プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（no app）"
+        );
+        assert_eq!(
+            super::reveal(&file, |_| not_started()).unwrap_err(),
+            format!("{} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（no open）", file.display())
+        );
     }
 
     #[test]
@@ -4385,10 +4459,7 @@ async fn emet_repl_start(
         let golem = resolve_tool_path(&app, "golem");
         match golem {
             Ok(path) => {
-                let runner = emet_repl::GolemRunner {
-                    golem_path: &path,
-                    cwd: Path::new("/tmp"),
-                };
+                let runner = emet_repl::GolemRunner::new(&path);
                 Ok(emet_repl::start_or_reset(
                     &state,
                     window.label(),
@@ -4508,10 +4579,7 @@ async fn emet_repl_eval(
         let golem = resolve_tool_path(&app, "golem");
         let outcome = match golem {
             Ok(path) => {
-                let runner = emet_repl::GolemRunner {
-                    golem_path: &path,
-                    cwd: Path::new("/tmp"),
-                };
+                let runner = emet_repl::GolemRunner::new(&path);
                 emet_repl::eval_request_with_declarations(
                     &state,
                     window.label(),

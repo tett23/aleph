@@ -244,3 +244,24 @@ test("ADR 0252 A1: failed build maps emet diagnostics with source location into 
     }
   });
 });
+
+test("ADR 0341 I4: 「Finder で表示」 of the finished file says why nothing opened", async () => {
+  await withEmetWasm(async ({ api, buildEmetWasm, createStore }) => {
+    const doc = emetDoc("/w/book/a.emet", "/w/book", "a = 1\n");
+    const { ctx, notices } = makeCtx(createStore, [doc]);
+    const { planEmetWasm, runEmetWasm, revealPath } = api;
+    const destination = "/w/book/build/wasm/a.wasm";
+    api.planEmetWasm = async (source) => ({ input: source, project: "/w/book", destination, overwrite: false, revision: "rev-a", needsDestination: false });
+    api.runEmetWasm = async (source) => ({ status: "succeeded", input: source, destination, sha256: "a".repeat(64) });
+    api.revealPath = async () => { throw "表示できませんでした（gone）"; };
+    try {
+      await buildEmetWasm(ctx, doc.path);
+      const done = notices.at(-1) as { actions?: { run: () => void }[] };
+      done.actions![0].run();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.deepEqual(notices.at(-1), { message: "表示できませんでした（gone）", level: "error", sticky: true });
+    } finally {
+      Object.assign(api, { planEmetWasm, runEmetWasm, revealPath });
+    }
+  });
+});

@@ -1151,3 +1151,96 @@ fn a_link_of_the_tests_leads_to_its_target_and_goes_without_it() {
         assert_eq!(scratch.0.join(&target).exists(), there, "{name}");
     }
 }
+
+/// A name that a command line or the expansion of variables would read as something else.
+const AWKWARD: &str = "a & b %TEMP% ^,日本";
+
+#[cfg(unix)]
+#[test]
+fn adr0341_i3_open_gets_the_path_as_one_argument() {
+    let path = Path::new("/w").join(format!("{AWKWARD}.pdf"));
+    let arguments = |command: std::process::Command| {
+        assert_eq!(command.get_program(), "/usr/bin/open");
+        command.get_args().map(OsStr::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        arguments(unix::open_command(path.as_os_str())),
+        [path.as_os_str()]
+    );
+    assert_eq!(
+        arguments(unix::reveal_command(&path)),
+        [OsStr::new("-R"), path.as_os_str()]
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn adr0341_i3_the_shell_reads_an_awkward_name_as_one_item() {
+    let scratch = Scratch::new();
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    // It ends at once. No other file has a name that a wrong reading would give.
+    let program = scratch.0.join(format!("{AWKWARD}.exe"));
+    fs::copy(system.join("hostname.exe"), &program).unwrap();
+    windows::on_shell_thread(|| windows::execute(program.as_os_str())).unwrap();
+    windows::on_shell_thread(|| windows::ShellItem::named(&program).map(drop)).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn adr0341_i3_the_shell_gets_a_path_with_backslashes_and_no_prefix() {
+    for (given, shell) in [
+        ("C:/a/b.gm", r"C:\a\b.gm"),
+        (r"\\?\C:\a\b.gm", r"C:\a\b.gm"),
+        (r"\\?\UNC\server\share\b.gm", r"\\server\share\b.gm"),
+        ("//server/share/b.gm", r"\\server\share\b.gm"),
+        // without its prefix this would name something else
+        (r"\\?\Volume{0}\b.gm", r"\\?\Volume{0}\b.gm"),
+        ("https://example.com/a/b", "https://example.com/a/b"),
+    ] {
+        assert_eq!(
+            String::from_utf16(&windows::shell_name(OsStr::new(given))).unwrap(),
+            shell
+        );
+    }
+}
+
+#[test]
+fn adr0341_i4_an_item_that_is_gone_is_an_error() {
+    let scratch = Scratch::new();
+    let path = scratch.file("gone.pdf", "%PDF-1.7");
+    fs::remove_file(&path).unwrap();
+    assert!(open_item(path.as_os_str()).is_err());
+    assert!(reveal_item(&path).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn adr0341_i4_what_open_printed_is_the_reason() {
+    let run =
+        |script: &str| unix::run_open(std::process::Command::new("/bin/sh").args(["-c", script]));
+    assert!(run("exit 0").is_ok());
+    match run("echo no app >&2; exit 1") {
+        Err(NotOpened::Refused(reason)) => assert_eq!(reason, "no app"),
+        other => panic!("{other:?}"),
+    }
+    let missing = Scratch::new().0.join("open");
+    assert!(matches!(
+        unix::run_open(&mut std::process::Command::new(missing)),
+        Err(NotOpened::NotStarted(_))
+    ));
+}
+
+#[test]
+fn adr0341_i5_only_windows_refuses_to_open_with_another_app() {
+    let answer = open_with_app_supported();
+    if cfg!(windows) {
+        let error = answer.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(
+            error.to_string(),
+            "Windows の Aleph では、まだプラグインから別のアプリで開く操作を使えません。macOS の Aleph で行ってください"
+        );
+    } else {
+        assert!(answer.is_ok());
+    }
+}
