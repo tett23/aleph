@@ -1,6 +1,6 @@
 # ADR 0345: スタイルパネルの欄に書いた TOML の文字列を、そのまま値にする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

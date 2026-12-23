@@ -1,6 +1,6 @@
 # ADR 0343: プレビューの領域に書けるのは、最後に始めた描画だけにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

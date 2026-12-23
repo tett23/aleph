@@ -1,6 +1,6 @@
 # ADR 0344: ビルドのコマンドを使えるかは、映すタブのシートで決める
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
