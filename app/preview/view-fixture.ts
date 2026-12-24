@@ -63,7 +63,7 @@ export const fakeNode = (): FakeNode => {
     },
     querySelector: (selector: string): FakeNode | null => {
       if (selector === "[data-wait-seconds]") return mark.querySelector(selector) as unknown as FakeNode;
-      if (selector === "img" || selector.startsWith("[data-preview-status]") || selector === ".gutter-band" || selector === ".phead" || selector === ".pbody") return part(selector);
+      if (selector === "img" || selector.startsWith("[data-preview-status]") || selector === ".gutter-band" || selector === ".fold-guides" || selector === ".phead" || selector === ".pbody") return part(selector);
       const child = (name: string) => node.children.find((one) => one.className.split(" ").includes(name)) ?? null;
       if (/\.toasts-head$/.test(selector)) return child("toasts-head");
       if (/\.pages$/.test(selector)) return child("pages");

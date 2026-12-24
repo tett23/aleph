@@ -115,6 +115,21 @@ struct RawPage<'a> {
     starts: Vec<Option<Object<RawStart<'a>>>>,
     #[serde(borrow, deserialize_with = "nullable")]
     page_start: Option<Object<RawStart<'a>>>,
+    #[serde(default, deserialize_with = "folds")]
+    folds: Folds,
+}
+
+/// The folds of a page, in the coordinates of its boxes (Golem root ADR 0797).
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct Folds {
+    x: Vec<i64>,
+    y: Vec<i64>,
+}
+
+/// None at all for folds of another shape: the rest of the table is used without them (docs/adr/0356).
+fn folds<'de, D: Deserializer<'de>>(d: D) -> Result<Folds, D::Error> {
+    let raw = serde_json::Value::deserialize(d)?;
+    Ok(Object::deserialize(raw).map_or_else(|_| Folds::default(), |Object(folds)| folds))
 }
 
 #[derive(Deserialize)]
@@ -389,6 +404,7 @@ struct Page {
     first_run_by_column: Vec<Option<u32>>,
     starts: Vec<Option<Start>>,
     page_start: Option<Start>,
+    folds: Folds,
     /// The file of each column's first run.
     first_file_by_column: Vec<Option<String>>,
 }
@@ -461,6 +477,7 @@ fn page(
         first_run_by_column: raw.first_run_by_column,
         starts: raw.starts.into_iter().map(|s| s.map(start)).collect(),
         page_start: raw.page_start.map(start),
+        folds: raw.folds,
     })
 }
 

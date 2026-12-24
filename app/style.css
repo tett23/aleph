@@ -1509,6 +1509,16 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .frame-mark b { position: absolute; left: 0; top: 0; transform: translateY(-100%); padding: 0 3px; font: 600 10px/1.4 system-ui, sans-serif; color: #fff; background: #1f6fd1; white-space: nowrap; }
 .frame-mark.overflow { border: 2px solid #c62828; background: #c6282818; }
 .frame-mark.overflow b { background: #c62828; }
+/* The folds and the trim over a page (docs/adr/0356): a light edge keeps them seen on dark artwork. */
+.fold-guides { position: absolute; inset: 0; pointer-events: none; }
+.fold-guides > * { position: absolute; box-sizing: border-box; }
+.fold-trim { outline: 1px solid #a3006b; outline-offset: -0.5px; box-shadow: 0 0 0 1px #ffffff80; }
+.fold-line[data-axis="x"] { inset-block: 0; width: 1px; margin-left: -0.5px; background: repeating-linear-gradient(#a3006b 0 6px, #ffffffb3 6px 10px); }
+.fold-line[data-axis="y"] { inset-inline: 0; height: 1px; margin-top: -0.5px; background: repeating-linear-gradient(90deg, #a3006b 0 6px, #ffffffb3 6px 10px); }
+/* the width is written by folds.ts, which leaves out the numbers that would meet */
+.fold-size { height: 14px; font: 600 10px/14px system-ui, sans-serif; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; color: #fff; background: #a3006b; }
+.fold-size[data-axis="x"] { margin-top: 2px; transform: translateX(-50%); }
+.fold-size[data-axis="y"] { margin-left: 2px; transform: translateY(-50%); }
 .book-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 /* the two rows of the stacked head scroll sideways instead of wrapping; a flat head, as in the preview window, wraps (docs/adr/0283 I1) */
 .phead-row .book-controls { flex-wrap: nowrap; }

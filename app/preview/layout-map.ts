@@ -13,9 +13,13 @@ export type Run = {
   id: number; page: number; column: number | null; rect: Rect; sources: Source[]; role: Role;
 };
 export type Start = { file: string; position: Position };
+/** The x of the folds down the page and the y of those across it, in the coordinates of the boxes (Golem root ADR 0797). */
+export type Folds = { x: number[]; y: number[] };
 export type MapPage = {
   mediaBox: Rect; trimBox: Rect; writingMode: "horizontal" | "vertical";
   columnRects: Rect[]; firstRunByColumn: (number | null)[]; starts: (Start | null)[]; pageStart: Start | null;
+  /** Empty when the table has none, or none that can be read (docs/adr/0356). */
+  folds: Folds;
 };
 /** An open table: its number, and all that does not grow with its runs. */
 export type LayoutIndex = {

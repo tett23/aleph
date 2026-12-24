@@ -197,6 +197,56 @@ fn adr0352_i3_a_table_without_one_of_its_fields_is_none() {
     }
 }
 
+#[test]
+fn adr0356_i4_folds_left_out_or_of_another_shape_are_none_and_the_rest_stays() {
+    let table = shared()["table"].clone();
+    let opened = |folds: Option<Value>| {
+        let mut table = table.clone();
+        let page = table["pages"][1].as_object_mut().unwrap();
+        match folds {
+            Some(folds) => page.insert("folds".into(), folds),
+            None => page.remove("folds"),
+        };
+        let (index, kept) = parsed(&table).unwrap();
+        assert_eq!(kept, parsed(&shared()["table"]).unwrap().1);
+        value(index)
+    };
+    let with = |folds: Value| {
+        let mut index = shared()["index"].clone();
+        index["id"] = json!(0);
+        index["pages"][1]["folds"] = folds;
+        index
+    };
+    let none = with(json!({ "x": [], "y": [] }));
+    assert_eq!(opened(None), none);
+    for wrong in [
+        Value::Null,
+        json!(1),
+        json!("80mm"),
+        json!([]),
+        json!([[1], [2]]),
+        json!({}),
+        json!({ "x": [1] }),
+        json!({ "y": [1] }),
+        json!({ "x": [1], "y": null }),
+        json!({ "x": 1, "y": [] }),
+        json!({ "x": ["1"], "y": [] }),
+        json!({ "x": [1, "2"], "y": [3] }),
+        json!({ "x": [1.5], "y": [] }),
+        json!({ "x": [1], "y": [null] }),
+        json!({ "x": { "0": 1 }, "y": [] }),
+    ] {
+        assert_eq!(opened(Some(wrong.clone())), none, "{wrong}");
+    }
+    for folds in [
+        json!({ "x": [], "y": [] }),
+        json!({ "x": [17834048, 41427008], "y": [] }),
+        json!({ "x": [-655360], "y": [36411182, 1] }),
+    ] {
+        assert_eq!(opened(Some(folds.clone())), with(folds));
+    }
+}
+
 // docs/adr/0334: as `toolFiles` of app/path.ts
 #[test]
 fn the_files_of_a_table_are_the_screens_on_windows() {

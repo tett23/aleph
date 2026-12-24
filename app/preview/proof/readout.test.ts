@@ -172,7 +172,7 @@ const MM3 = Math.round((3 / 25.4) * 72 * 65536);
 const box = (w: number, h: number, inset: number): Rect => [inset, inset, w - inset, h - inset];
 const map = (pages: { mediaBox: Rect; trimBox: Rect }[]): LayoutIndex => ({
   id: 1, pdfSha256: SHA_A, mode: "final", inputs: [], firstBodyRuns: [], firstRun: null,
-  pages: pages.map((p) => ({ ...p, writingMode: "vertical", columnRects: [], firstRunByColumn: [], starts: [], pageStart: null, firstFileByColumn: [] })),
+  pages: pages.map((p) => ({ ...p, writingMode: "vertical", columnRects: [], firstRunByColumn: [], starts: [], pageStart: null, folds: { x: [], y: [] }, firstFileByColumn: [] })),
 });
 
 test("ADR 0323 I4: in the trimmed view at 200 dpi, a trim box 3 mm inside moves tx = 0.5 to x = 24", () => {

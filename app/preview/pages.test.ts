@@ -28,6 +28,20 @@ test("the page width: a size written as dimensions", () => {
   near(pageInches('[page]\nsize = { height = "210mm", width = "148mm" }\nbleed = "0mm"\n'), 148 / 25.4);
 });
 
+test("the page width: the sum of the panels of a size", () => {
+  const jacket = 'size = { panels = ["80mm", "127mm", "19mm", "127mm", "80mm"], height = "188mm" }';
+  near(pageInches(`[page]\n${jacket}\nbleed = "3mm"\n`), 439 / 25.4);
+  near(pageHeightInches(`[page]\n${jacket}\nbleed = "3mm"\n`), 194 / 25.4);
+  near(pageInches('[page]\nsize = { height = "8in", panels = [ "1in", \'72pt\', "4Q" ] } # a slip\n'), 2 + 1 / 25.4);
+  near(pageInches('[page]\nsize = { panels = ["5in"], height = "8in" }\n'), 5);
+  // a line for each panel
+  const long = '[page]\nsize = { height = "8in", panels = [\n  "1in", # the flap, "9in" before\n  "2in",\n] }\nbleed = "1in"\n';
+  near(pageInches(long), 5);
+  near(pageHeightInches(long), 10);
+  for (const none of ['[]', '["80mm", "wide"]', '["80mm", 127]', '"80mm"'])
+    near(pageInches(`[page]\nsize = { panels = ${none}, height = "188mm" }\n`), 148 / 25.4);
+});
+
 test("without a size, A5 is assumed; a size outside [page] is not read", () => {
   near(pageInches(""), 148 / 25.4);
   near(pageInches('[headings.1]\nsize = "A6"\n'), 148 / 25.4);

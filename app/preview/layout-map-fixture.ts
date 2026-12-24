@@ -2,12 +2,14 @@
 // for the tests of docs/adr/0238 and docs/adr/0242, and answers for them as src-tauri/src/layout_map.rs
 // does (docs/adr/0352), from the whole table and in the plainest way. Positions are computed here independently of
 // the code under test: UTF-8 bytes by TextEncoder, lines split at CRLF, LF and CR, UTF-16 columns.
-import type { ColumnFirst, LayoutIndex, MapPage, Position, Rect, Role, Run, Start } from "./layout-map.ts";
+import type { ColumnFirst, Folds, LayoutIndex, MapPage, Position, Rect, Role, Run, Start } from "./layout-map.ts";
 
+/** A page as Golem writes it: `folds` only with panels or folds in style.toml (Golem root ADR 0797). */
+export type TablePage = Omit<MapPage, "folds"> & { folds?: Folds };
 /** A whole layout-map.json. */
 export type LayoutMap = {
   version: 1; pdfSha256: string; mode: "galley" | "final";
-  inputs: { name: string; sha256: string }[]; pages: MapPage[]; runs: (Run & { lineId: number | null })[];
+  inputs: { name: string; sha256: string }[]; pages: TablePage[]; runs: (Run & { lineId: number | null })[];
 };
 
 export const SP = 65536;
@@ -35,13 +37,14 @@ export type PageSpec = {
   runs: RunSpec[];
   /** replaces the computed starts of the columns (for broken tables) */
   starts?: (Start | null)[];
+  folds?: Folds;
 };
 
 export const A5: Rect = rectPt(0, 0, 420, 595);
 
 export const buildMap = (texts: Record<string, string>, pages: PageSpec[], pdfSha256 = "a".repeat(64), inputs?: Record<string, string>): LayoutMap => {
   const runs: LayoutMap["runs"] = [];
-  const out: MapPage[] = pages.map((page, n) => {
+  const out: TablePage[] = pages.map((page, n) => {
     const columns = page.columns ?? [A5];
     const mine = page.runs.map((spec): LayoutMap["runs"][number] => {
       const sources = [
@@ -58,6 +61,7 @@ export const buildMap = (texts: Record<string, string>, pages: PageSpec[], pdfSh
       mediaBox: A5, trimBox: A5, writingMode: page.vertical ? "vertical" : "horizontal", columnRects: columns,
       firstRunByColumn: firsts.map((r) => r?.id ?? null), starts,
       pageStart: starts.find((s, c) => s !== null && firsts[c] !== null) ?? null,
+      ...(page.folds ? { folds: page.folds } : {}),
     };
   });
   let line = 0;
@@ -78,7 +82,7 @@ export const indexOf = (map: LayoutMap, id = 1): LayoutIndex => {
   const first = body.find((run) => run.sources.length) ?? map.runs[0];
   return {
     id, pdfSha256: map.pdfSha256, mode: map.mode, inputs: map.inputs,
-    pages: map.pages.map((page) => ({ ...page, firstFileByColumn: page.firstRunByColumn.map((n) => (n === null ? null : map.runs[n].sources[0]?.file ?? null)) })),
+    pages: map.pages.map((page) => ({ ...page, folds: page.folds ?? { x: [], y: [] }, firstFileByColumn: page.firstRunByColumn.map((n) => (n === null ? null : map.runs[n].sources[0]?.file ?? null)) })),
     firstBodyRuns: files.map((file) => ({ file, run: asked(body.find((run) => run.sources.some((s) => s.file === file))!) })),
     firstRun: first ? asked(first) : null,
   };
@@ -117,8 +121,8 @@ export const sharedTable = (): LayoutMap => buildMap(SHARED_TEXTS, [
     { file: "a.gm", from: 2, to: 3, role: "ruby", rect: rectPt(60, 526, 66, 538) },
     { file: "a.gm", from: 5, to: 6, column: 2, rect: at(20) },
   ] },
-  // a page with nothing on it
-  { columns: COLUMNS, runs: [] },
+  // a page with nothing on it but its folds, one of them outside the paper
+  { columns: COLUMNS, runs: [], folds: { x: [sp(-10), sp(210)], y: [sp(300)] } },
   { columns: COLUMNS, vertical: true, runs: [
     // the running head repeats the first character, outside the columns
     { file: "a.gm", from: 0, to: 1, role: "copy", column: null, rect: at(0) },

@@ -51,6 +51,7 @@ import {
 } from "./publication-view.ts";
 import {
   fitPages,
+  foldPages,
   layoutBookPages,
   loadZoom,
   onWheelZoom,
@@ -81,6 +82,7 @@ import { bindPageClicks, dropPageJump, mountPageJumps, pageLocator, pagesPlaced,
 import { mountPageBreaks } from "../editor/page-breaks-mount.ts";
 import { withCause } from "../messages.ts";
 import { frameMarks, type GenerationOverflow } from "../frame-overflow.ts";
+import { hasFolds, type FoldsShown } from "./folds.ts";
 import { applyFrameMarks, frameFocus, readPagesBuild } from "./frame-marks.ts";
 import {
   centerSourceRange,
@@ -549,6 +551,8 @@ type TabPreview = {
   stopClicks: () => void;
   // 「インキ量」 of the pages (docs/adr/0323): null while the button is off
   ink: InkReadout | null;
+  /** 「折りの位置」 (docs/adr/0356) */
+  folds: boolean;
   /** The mark over the pane, and the content on its way into it (docs/adr/0354). */
   wait: PreviewWait;
   load: Loading | null;
@@ -584,7 +588,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
   if (existing) return existing;
   const tab: TabPreview = {
     revision: "", focusPath: null, controls: null, error: "", errorFrame: null, book: newBookSettings(), bookProject: "", choice: null, projects: "",
-    previousComposeMode: "final", pendingAnchor: null, ink: null,
+    previousComposeMode: "final", pendingAnchor: null, ink: null, folds: true,
     stopCopy: bindPreviewCopy(head, body),
     locate: null, stopClicks: bindPageClicks(ctx, body),
     pagesOf: null, frames: null, wait: previewWait(body), load: null,
@@ -983,8 +987,17 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     ? `<button type="button" class="btn small" data-act="revert-compose-mode">${tab.previousComposeMode === "final" ? "本組に戻る" : "直前のモードに戻る"}</button>`
     : "";
   const inkTitle = view.book3d ? "製本 3D では使えません。単ページか見開きに切り替えてください" : "ポインタの下の版ごとのインキ量を出す（docs/adr/0323）";
+  // the folds of the pages last composed (docs/adr/0356)
+  const foldMap = () => {
+    const map = composeMode === "final" && !view.book3d ? layoutOf(project, composeMode)?.map : null;
+    return map?.pages.some(hasFolds) ? map : null;
+  };
+  const foldSwitch = foldMap()
+    ? `<button type="button" class="btn small" data-act="folds" aria-pressed="${tab.folds}" title="折りと仕上がりの線、面の幅と高さをページに重ねる">折りの位置</button>`
+    : "";
   const modeActions = composeMode === "final"
-    ? `<button type="button" class="btn small" data-act="ink" aria-pressed="${!!tab.ink}" title="${inkTitle}"${view.book3d ? " disabled" : ""}>インキ量</button>`
+    ? foldSwitch
+      + `<button type="button" class="btn small" data-act="ink" aria-pressed="${!!tab.ink}" title="${inkTitle}"${view.book3d ? " disabled" : ""}>インキ量</button>`
       + `<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button>`
     : `<button type="button" class="btn small" data-act="galley-pdf" title="ゲラ PDF を書き出す">ゲラ PDF</button>`;
   const note = busy ? "" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
@@ -1023,6 +1036,10 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       if (tab.ink) tab.ink.close();
       tab.ink = tab.ink ? null : createInkReadout();
       return refreshBook();
+    }
+    if (t.closest("[data-act=folds]")) {
+      tab.folds = !tab.folds;
+      return ctx.refresh(["previewTab"]);
     }
     // the proof separates the built PDF itself, at the pages' dpi (docs/adr/0243)
     if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.closest<HTMLElement>(".preview-tab") ?? body.parentElement, { pdf: data.pdf, dpi: detailOf(ctx, data), pages: data.pngs.length });
@@ -1086,6 +1103,10 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const marks = () => !view.book3d && data
     ? frameMarks(data.overflows ?? [], frameFocus(project), { media: { inches: data.inches, height: data.height }, trim: data.trim, trimmed: isTrimmed })
     : [];
+  const folds = (): FoldsShown | null => {
+    const map = tab.folds && data ? foldMap() : null;
+    return map && { map, dpi: data!.dpi, trimmed: isTrimmed };
+  };
   updateTab(body, tab, target, JSON.stringify([composeMode, notice.generation, notice.error, !!data, isTrimmed, view.book3d]), shows, notice.error || data ? async () => {
     if (notice.error) throw new Error(notice.error);
     if (view.book3d) {
@@ -1120,6 +1141,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
         const root = body.querySelector<HTMLElement>(".pview.pages");
         if (root) root.dataset.generation = stamp;
         applyFrameMarks(body, stamp, marks());
+        foldPages(body, folds());
         tab.pendingAnchor = null;
         if (sheet) pagesPlaced(ctx);
         return mounted;
@@ -1136,6 +1158,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     };
   } : undefined, head, pageWaits.get(cacheKey));
   if (!view.book3d) applyFrameMarks(body, stamp, marks());
+  // the pages of an earlier drawing keep their own lines until the next are in place
+  if (!tab.folds || body.querySelector<HTMLElement>(".pview.pages")?.dataset.generation === stamp) foldPages(body, folds());
 };
 
 const setZoom = (ctx: Ctx, project: string, z: number) => {
