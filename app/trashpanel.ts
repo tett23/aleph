@@ -5,12 +5,13 @@
 import { editingWorkspaces } from "./store.ts";
 import { addCommands } from "./commands.ts";
 import { api } from "./api.ts";
-import { loadMeta, putMeta } from "./attach.ts";
+import { loadMeta, outerRecord, putMeta } from "./attach.ts";
 import type { Ctx } from "./ctx.ts";
 import { closeTab } from "./editor/panes.ts";
 import { esc } from "./esc.ts";
 import { h, icon } from "./icons.ts";
 import { freeName } from "./library.ts";
+import type { Meta } from "./notes.ts";
 import { basename, dirname, rel, underRoot } from "./path.ts";
 import { entryId, expired, parseEntry, removeNotes, restoreNotes, type Entry } from "./trash.ts";
 import { confirmDialog } from "./ui/dom.ts";
@@ -55,6 +56,12 @@ const toastWith = (msg: string, label: string, run: () => void) => {
   setTimeout(() => t.remove(), 6000);
 };
 
+/** Copies of the records that the files of the project `root` show from the projects around it (docs/adr/0355); those stay there. */
+const fromOuter = async (ctx: Ctx, root: string, files: string[], own: Meta): Promise<Meta> => {
+  const found = await Promise.all(files.filter((f) => !own[rel(root, f)]).map(async (f) => [rel(root, f), await outerRecord(root, f, ctx.projects)] as const));
+  return Object.fromEntries(found.flatMap(([key, record]) => (record ? [[key, record]] : [])));
+};
+
 /** Moves a sheet or a folder to the trash, after asking for a folder; false when not moved. */
 export const moveToTrash = async (ctx: Ctx, path: string): Promise<boolean> => {
   const s = ctx.store.get();
@@ -88,11 +95,16 @@ export const moveToTrash = async (ctx: Ctx, path: string): Promise<boolean> => {
   }
   // the notes of its sheets
   const root = project && project !== path ? project : ws;
-  const meta = await loadMeta(root);
-  const r = removeNotes(meta, files.map((f) => rel(root, f)));
-  if (Object.keys(r.removed).length) {
-    await putMeta(root, r.meta);
-    entry.notes = { root, removed: r.removed };
+  const own = files.filter((f) => (projectOf(f, ctx.projects) ?? ws) === root);
+  const r = removeNotes(await loadMeta(root), own.map((f) => rel(root, f)));
+  if (Object.keys(r.removed).length) await putMeta(root, r.meta);
+  const removed = { ...r.removed, ...(await fromOuter(ctx, root, own, r.removed)) };
+  if (Object.keys(removed).length) entry.notes = { root, removed };
+  // a project in it takes its notes along in its own file
+  for (const inner of ctx.projects.filter((p) => under(p, path))) {
+    const kept = await loadMeta(inner);
+    const copies = await fromOuter(ctx, inner, files.filter((f) => projectOf(f, ctx.projects) === inner), kept);
+    if (Object.keys(copies).length) await putMeta(inner, { ...kept, ...copies });
   }
   const dir = `${await api.trashDir()}/${entry.id}`;
   await api.movePath(path, `${dir}/${basename(path)}`);

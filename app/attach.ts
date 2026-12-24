@@ -66,6 +66,13 @@ const recordIn = (roots: string[], path: string): SheetMeta | undefined => {
   }
 };
 
+/** The record that a sheet of the project `root` shows from the projects around that (docs/adr/0355), without its own. */
+export const outerRecord = async (root: string, path: string, projects: string[]): Promise<SheetMeta | undefined> => {
+  const roots = projectsAround(root, projects).filter((outer) => outer !== root);
+  await Promise.all(roots.map(loadMeta));
+  return recordIn(roots, path);
+};
+
 /** Replaces a root's metadata and writes it. */
 export const putMeta = async (root: string, m: Meta) => {
   if (frozenMeta.has(root)) throw new Error(`ファイルの移動の途中のため、ノートを変えられません：${root}。移動が終わってから、もう一度操作してください`);
