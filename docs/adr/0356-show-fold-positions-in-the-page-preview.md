@@ -1,6 +1,6 @@
 # ADR 0356: ページプレビューに、折りと仕上がりの線を重ねる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
