@@ -12,6 +12,7 @@ import { createPageFrames } from "./page-frames.ts";
 import { createPageLoader } from "./page-loader.ts";
 import { framedPages, pagePlaces, pagesAt, rangeIndices, type PagePlaces, type PageRange } from "./page-places.ts";
 import { bookView, gutterBand, pagePlacement, type Binding, type BookSettings } from "./book.ts";
+import { foldGuides, foldsHtml, type FoldsShown } from "./folds.ts";
 import { markPage } from "./frame-marks.ts";
 import { applyFit, frameStyle, hasFit, type PageFit } from "./page-fit.ts";
 import type { PixelSize } from "./pages.ts";
@@ -171,6 +172,7 @@ type PagesView = {
   fit: (fit: PageFit) => void;
   /** Orders the pages by the settings; `moved` when the slots change. */
   order: (book: PageBook, moved: boolean) => void;
+  folds: (shown: FoldsShown | null) => void;
 };
 const views = new WeakMap<HTMLElement, PagesView>();
 
@@ -314,6 +316,9 @@ const contentWidth = (pane: HTMLElement): number => {
   return width > 0 ? width : pane.clientWidth;
 };
 
+/** Draws the folds and the trim over the pages in the pane (docs/adr/0356); null takes them off. */
+export const foldPages = (pane: HTMLElement, shown: FoldsShown | null) => views.get(pane)?.folds(shown);
+
 export const PAGE_FAILED = "このページを読み込めませんでした";
 
 /**
@@ -338,6 +343,12 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
   };
   let now = measure(fit(), book ?? null);
 
+  let folds: FoldsShown | null = null;
+  /** Writes a page's folds for the size of its frame. */
+  const foldPage = (figure: HTMLElement, i: number) => {
+    const page = folds?.map.pages[i];
+    figure.querySelector(".fold-guides")!.innerHTML = foldsHtml(page ? foldGuides(page, { ...folds!, frame: now.places.frames[i] }) : null);
+  };
   const failed = (figure: HTMLElement) => figure.insertAdjacentHTML("beforeend", `<div class="page-failed">${PAGE_FAILED}</div>`);
   const frames = createPageFrames(el, (i) => {
     const figure = document.createElement("figure");
@@ -345,10 +356,11 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
     figure.dataset.page = String(i);
     // the frame's size comes from the image's header, so it does not change when the image comes or goes
     figure.style.cssText = frameStyle(paper, sizes, i);
-    figure.innerHTML = `<img alt=""><span class="gutter-band" aria-hidden="true" hidden></span><figcaption>${i + 1}</figcaption>`;
+    figure.innerHTML = `<img alt=""><span class="gutter-band" aria-hidden="true" hidden></span><div class="fold-guides" aria-hidden="true"></div><figcaption>${i + 1}</figcaption>`;
     if (now.book) orderPage(figure, i, now.book, size.inches);
     if (loader.failed(i)) failed(figure);
     markPage(el, figure, i);
+    if (folds) foldPage(figure, i);
     return figure;
   });
   const loader = createPageLoader((i) => {
@@ -392,6 +404,8 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
     shown = pagesAt(now.places, y, pane.clientHeight) ?? shown;
     put();
     if (orders && now.book) frames.each((figure, i) => orderPage(figure, i, now.book!, size.inches));
+    // which numbers have room follows from the size
+    if (folds) frames.each(foldPage);
     if (at) scrollPane(pane, at);
     else update();
   };
@@ -407,6 +421,11 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
       now = { ...now, book: kept(next) };
       orderRoot(el, next);
       frames.each((figure, i) => orderPage(figure, i, next, size.inches));
+    },
+    folds: (next) => {
+      if (next?.map === folds?.map && next?.dpi === folds?.dpi && next?.trimmed === folds?.trimmed) return;
+      folds = next;
+      frames.each(foldPage);
     },
   };
   // the height too: a lower panel that closes shows more pages without a scroll
