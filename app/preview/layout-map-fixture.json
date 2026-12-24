@@ -113,7 +113,16 @@
      null,
      null
     ],
-    "pageStart": null
+    "pageStart": null,
+    "folds": {
+     "x": [
+      -655360,
+      13762560
+     ],
+     "y": [
+      19660800
+     ]
+    }
    },
    {
     "mediaBox": [
@@ -590,6 +599,10 @@
       "column": 0
      }
     },
+    "folds": {
+     "x": [],
+     "y": []
+    },
     "firstFileByColumn": [
      "a.gm",
      "a.gm"
@@ -632,6 +645,15 @@
      null
     ],
     "pageStart": null,
+    "folds": {
+     "x": [
+      -655360,
+      13762560
+     ],
+     "y": [
+      19660800
+     ]
+    },
     "firstFileByColumn": [
      null,
      null
@@ -694,6 +716,10 @@
       "line": 1,
       "column": 1
      }
+    },
+    "folds": {
+     "x": [],
+     "y": []
     },
     "firstFileByColumn": [
      "a.gm",
