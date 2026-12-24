@@ -34,7 +34,9 @@ import { golem } from "./tools.ts";
 import { uiState } from "./uistate.ts";
 import { choiceDialog } from "./ui/dom.ts";
 import { dismissOnOutside } from "./ui/dismiss.ts";
-import { notifications } from "./ui/notices.ts";
+import { notifications, waitNotice } from "./ui/notices.ts";
+import { SPINNER, waitClock, waitTextHtml, writeSeconds, type WaitHandle, type WaitMark } from "./waiting.ts";
+import type { Clock } from "./notify.ts";
 import { reloadTree } from "./ui/tree.ts";
 
 const KEY = "buildOptions";
@@ -82,7 +84,19 @@ const permissionActions = (rows: OutputFontReview[], project: string, args: stri
     }))];
   }));
 
-export const mountProjectBuild = (ctx: Ctx) => {
+/** `clock`: of the waits (docs/adr/0354); the tests move it. */
+export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
+  /** The marks of the builds that take long, by project. */
+  const marks = new Map<string, WaitMark>();
+  /** The mark of a build in the status bar, which is drawn again only when the mark comes and goes. */
+  const markStatus = (project: string, mark: WaitMark | null) => {
+    const shown = marks.has(project);
+    if (mark) marks.set(project, mark);
+    else marks.delete(project);
+    if (shown !== !!mark) return ctx.refresh(["status"]);
+    const item = mark && shownDoc(ctx.store.get())?.project === project && document.querySelector<HTMLElement>('.status-bar [data-status="build"]');
+    if (item) writeSeconds(item, mark);
+  };
   const namedPdfOutputs = async (project: string): Promise<string[]> => {
     const manifest = await api.readText(`${project}/manifest.toml`).catch(() => "");
     if (!manifest) return [];
@@ -152,11 +166,22 @@ export const mountProjectBuild = (ctx: Ctx) => {
   };
 
   const run = createRunner(async (project) => {
+    const place = waitNotice(`build:${project}`, clock, (mark) => markStatus(project, mark));
+    try {
+      await buildProject(project, place.begin("queue", "none"));
+    } finally {
+      place.close();
+    }
+  });
+  const buildProject = async (project: string, wait: WaitHandle) => {
     const started = performance.now();
     const named = await namedPdfOutputs(project);
     const options = readBuildOptions(uiState().get<unknown>(KEY, {}), named);
     const args = buildArgs(options);
-    const pending = buildLogs.run(project, args, () => withBuildDir(project, () => golem(ctx, project, args)));
+    const pending = buildLogs.run(project, args, () => withBuildDir(project, () => {
+      wait.stage("build");
+      return golem(ctx, project, args);
+    }));
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
     const read = readBuildResult(o.code, o.stderr, o.stdout, project);
@@ -195,14 +220,13 @@ export const mountProjectBuild = (ctx: Ctx) => {
     }
     else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります。「下部パネルを開く」で問題を確かめて直してください`, level: "error", sticky: true, actions: open, key: `build:${project}` });
     else {
-      // the last build's failure no longer holds
-      notifications().dismissKey(`build:${project}`);
-      ctx.notify({ message: `ビルドしました（${r.seconds.toFixed(1)} 秒）`, actions: [revealBuildAction(project, reveal)] });
+      // in place of the wait, or of the last build's failure, which no longer holds
+      ctx.notify({ message: `ビルドしました（${r.seconds.toFixed(1)} 秒）`, actions: [revealBuildAction(project, reveal)], key: `build:${project}` });
     }
     // the target and the names of the build's start: the settings may have changed since (docs/adr/0348)
     if (o.code === 0 && (options.target === "pdf" || isNamedPdfTarget(options.target))) ctx.pdfBuilt?.(project, options.target, named);
     if (r.failed || errors) ctx.statusActions.problems?.(ctx);
-  });
+  };
 
   const build = () => {
     const p = projectNow();
@@ -289,8 +313,11 @@ export const mountProjectBuild = (ctx: Ctx) => {
   ctx.status.push((s) => {
     const project = shownDoc(s)?.project;
     if (!project) return "";
-    const st = buildStatus(results.get(project) ?? null, buildLogs.get(project)?.result.state === "running");
-    return st ? `<span class="chk ${st.cls === "running" ? "running" : st.cls}" data-status="build" title="ビルドログを開く">${esc(st.text)}</span>` : "";
+    const mark = marks.get(project);
+    const st = buildStatus(results.get(project) ?? null, !!mark);
+    if (!st) return "";
+    const text = mark ? `${SPINNER}<span>${waitTextHtml({ text: st.text, seconds: mark.seconds })}</span>` : esc(st.text);
+    return `<span class="chk ${mark ? "wait-mark" : st.cls}" data-status="build" title="ビルドログを開く">${text}</span>`;
   });
 
   addCommands(
