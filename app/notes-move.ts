@@ -1,12 +1,12 @@
 // Move the metadata keys alongside a move of sheets (ADR 0100).
 import { rel } from "./path.ts";
 import { movedPath, withinMove } from "./tree-move.ts";
-import { projectOf } from "./workspace.ts";
+import { projectOf, projectsAround } from "./workspace.ts";
 
 export type MoveMetadata = { path: string; before: string | null; after: string };
 
 export const moveMetadataRoots = (workspace: string, from: string, to: string, projects: string[]) =>
-  [...new Set([workspace, projectOf(from, projects), projectOf(to, projects)].filter((root): root is string => !!root))];
+  [...new Set([workspace, ...projectsAround(from, projects), ...projectsAround(to, projects)])];
 
 const decode = (raw: string | null, path: string): Map<string, unknown> => {
   if (raw === null) return new Map();
@@ -24,13 +24,22 @@ export const planMoveMetadata = (workspace: string, from: string, to: string, pr
   const stores = new Map([...documents].map(([root, raw]) => [root, decode(raw, pathOf(root))] as const));
   const newProjects = projects.map((p) => movedPath(p, from, to));
   const changed = new Set<string>();
-  for (const [root, store] of stores) {
+  // the innermost first, so that a sheet's own record comes before one in an outer project's file
+  for (const [root, store] of [...stores].sort(([a], [b]) => b.length - a.length)) {
     // A whole project's metadata file travels with the project and keeps its keys.
     if (projects.includes(root) && withinMove(root, from)) continue;
     for (const [key, meta] of [...store]) {
       const old = root + "/" + key;
-      if (!withinMove(old, from) || (projectOf(old, projects) ?? workspace) !== root) continue;
+      if (!withinMove(old, from)) continue;
       const next = movedPath(old, from, to);
+      if ((projectOf(old, projects) ?? workspace) !== root) {
+        // a record of a project inside `root` (docs/adr/0355) stays in the file of `root` under the sheet's new path
+        if (!projects.includes(root) || !next.startsWith(`${root}/`) || store.has(rel(root, next))) continue;
+        store.delete(key);
+        store.set(rel(root, next), meta);
+        changed.add(root);
+        continue;
+      }
       const newRoot = projectOf(next, newProjects) ?? workspace;
       const target = stores.get(newRoot);
       if (!target) throw new Error(`メタデータを確認できません：${pathOf(newRoot)}`);

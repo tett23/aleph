@@ -2,7 +2,9 @@
 // metadata in .aleph/notes.json, gathered across the workspace's roots, and
 // read from the plot's rows. Pure, so that node --test can run it.
 import type { Meta } from "./notes.ts";
+import { rel } from "./path.ts";
 import { namesCell } from "./plot/data.ts";
+import { projectOf } from "./workspace.ts";
 
 const norm = (s: string) => s.trim().normalize("NFC");
 
@@ -15,6 +17,24 @@ export const addKeyword = (list: string[], kw: string): string[] => {
 export const removeKeyword = (list: string[], kw: string): string[] => list.filter((x) => norm(x) !== norm(kw));
 
 export type Root = { root: string; meta: Meta };
+/**
+ * The roots with only the records that the sheets show, each in its sheet's own project (docs/adr/0355): a record
+ * in an outer project's file counts when no project nearer to the sheet has one.
+ */
+export const shownRecords = (roots: Root[], projects: string[]): Root[] => {
+  const shown = new Map(roots.map(({ root }): [string, Meta] => [root, {}]));
+  for (const { root, meta } of [...roots].sort((a, b) => b.root.length - a.root.length)) {
+    for (const [key, record] of Object.entries(meta)) {
+      const path = `${root}/${key}`;
+      const owner = projects.includes(root) ? projectOf(path, projects) : null;
+      const own = owner && owner !== root ? shown.get(owner) : undefined;
+      if (own) own[rel(owner!, path)] ??= { ...record, shadows: true };
+      else shown.get(root)![key] = record;
+    }
+  }
+  return roots.map(({ root }) => ({ root, meta: shown.get(root)! }));
+};
+
 export type Counted = { keyword: string; count: number };
 
 /** Every keyword of the roots with the number of sheets that have it, by name. */

@@ -5,7 +5,7 @@ import { addCommands } from "./commands.ts";
 import { loadMeta, putMeta } from "./attach.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
-import { collectKeywords, plotKeywords, plotSheetsWith, removeEverywhere, renameEverywhere, sheetsWith, type PlotKeywords, type Root } from "./keywords.ts";
+import { collectKeywords, plotKeywords, plotSheetsWith, removeEverywhere, renameEverywhere, sheetsWith, shownRecords, type PlotKeywords, type Root } from "./keywords.ts";
 import { basename, rel } from "./path.ts";
 import { plotRows } from "./plot/mount.ts";
 import { showContextMenu } from "./ui/context-menu.ts";
@@ -35,7 +35,7 @@ const SOURCES: [keyof PlotKeywords, string][] = [
 const draw = async (el: HTMLElement, ctx: Ctx) => {
   const ws = ctx.store.get().workspace;
   if (!ws) return void (el.innerHTML = `<div class="empty">ワークスペースを選んでください。</div>`);
-  const roots = await loadRoots(ctx);
+  const roots = shownRecords(await loadRoots(ctx), ctx.projects);
   const plots = await loadPlots(ctx);
   const mine = collectKeywords(roots);
   const fromPlot = plotKeywords(plots.flatMap((p) => p.rows));
@@ -56,11 +56,12 @@ const draw = async (el: HTMLElement, ctx: Ctx) => {
   </div>`;
 };
 
-/** A keyword renamed or removed in every root. */
+/** A keyword renamed or removed in every root; a record from an outer project's file is changed in its sheet's own (docs/adr/0355). */
 const everywhere = async (ctx: Ctx, f: (m: Root["meta"]) => Root["meta"]) => {
-  for (const r of await loadRoots(ctx)) {
-    const next = f(r.meta);
-    if (JSON.stringify(next) !== JSON.stringify(r.meta)) await putMeta(r.root, next);
+  const roots = await loadRoots(ctx);
+  for (const [i, { root, meta }] of shownRecords(roots, ctx.projects).entries()) {
+    const changed = Object.entries(f(meta)).filter(([key, record]) => JSON.stringify(record) !== JSON.stringify(meta[key]));
+    if (changed.length) await putMeta(root, { ...roots[i].meta, ...Object.fromEntries(changed) });
   }
   ctx.refresh(["sidebar", "rightSidebar"]);
 };
