@@ -1,5 +1,6 @@
 use super::*;
 use crate::mdgm::Separator;
+use std::fs;
 
 fn real_golem() -> Option<PathBuf> {
     [
@@ -516,5 +517,28 @@ fn adr0061_a1_project_separates_save_from_chapter_registration_for_all_formats()
         }
     }
 
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn adr0355_i6_a_conversion_in_a_cover_uses_the_covers_manifest() {
+    let root = crate::fsops::testdir::fresh("adr0355_i6_cover")
+        .canonicalize()
+        .unwrap();
+    let book = root.join("book");
+    let jacket = book.join("cover/jacket");
+    fs::create_dir_all(&jacket).unwrap();
+    for project in [&book, &jacket] {
+        fs::write(project.join(MANIFEST), "chapters = []\n").unwrap();
+    }
+    let source = jacket.join("flap.md");
+    fs::write(&source, "# 袖\n").unwrap();
+    let reach = make_reach(&root);
+    let roots = [root.clone()];
+    let plan = prepare(&reach, &roots, &source, Some(&jacket), ImportFormat::Gfm).unwrap();
+    let manifest = plan.manifest.unwrap();
+    assert_eq!(manifest.path, jacket.join(MANIFEST));
+    assert_eq!(manifest.chapter, "flap.gm");
+    assert!(prepare(&reach, &roots, &source, Some(&book), ImportFormat::Gfm).is_err());
     fs::remove_dir_all(root).unwrap();
 }

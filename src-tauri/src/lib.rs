@@ -34,6 +34,8 @@ mod merge3;
 mod messages;
 mod models;
 mod nav;
+#[cfg(test)]
+mod nested_project_tests;
 mod output_preview;
 mod panini;
 mod pdf_open;

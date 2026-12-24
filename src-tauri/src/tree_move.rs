@@ -115,20 +115,22 @@ pub fn rename_without_plan() -> String {
     crate::messages::internal("ファイルの名前を、参照を更新する計画なしに変えようとしました。改名には、ワークスペース内のすべての参照を更新できる計画が必要です")
 }
 
-/// Enumerates actual projects and the default tree without suppressing I/O errors.
+/// Enumerates actual projects, those inside a project included but not the copies in a
+/// project's `build/` (docs/adr/0355), and the default tree without suppressing I/O errors.
 pub fn inventory(root: &Path) -> Result<Inventory> {
     fn walk(
         dir: &Path,
         level: usize,
-        in_project: bool,
+        in_build: bool,
         visible: bool,
         projects: &mut Vec<PathBuf>,
     ) -> Result<Vec<Entry>> {
         let entries = children(dir)?;
-        let project = entries
-            .iter()
-            .any(|e| e.kind == "file" && e.path.file_name().is_some_and(|n| n == MANIFEST));
-        if project && !in_project {
+        let project = !in_build
+            && entries
+                .iter()
+                .any(|e| e.kind == "file" && e.path.file_name().is_some_and(|n| n == MANIFEST));
+        if project {
             projects.push(dir.to_owned());
         }
         let mut tree = Vec::new();
@@ -138,9 +140,10 @@ pub fn inventory(root: &Path) -> Result<Inventory> {
             let include = visible
                 && level < MAX_DEPTH
                 && e.kind != "symlink"
-                && crate::fsops::shown(name, is_dir, false, project && !in_project);
+                && crate::fsops::shown(name, is_dir, false, project);
             let below = if is_dir {
-                walk(&e.path, level + 1, in_project || project, include, projects)?
+                let build = in_build || (project && name == "build");
+                walk(&e.path, level + 1, build, include, projects)?
             } else {
                 Vec::new()
             };
