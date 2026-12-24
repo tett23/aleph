@@ -22,19 +22,38 @@ export const texOrLockFile = (path: string) =>
 
 export const isProject = (e: Entry) => e.dir && e.children.some((c) => !c.dir && c.name === "manifest.toml");
 
-/** The projects in a tree. A project inside a project is not one (its manifest is ignored). */
-export const collectProjects = (entries: Entry[]): string[] =>
-  entries.flatMap((e) => (!e.dir ? [] : isProject(e) ? [e.path] : collectProjects(e.children)));
+/** Whether an entry is the build/ of the project above it, whose manifest.toml files are copies of what was built (docs/adr/0355). */
+const isBuildOf = (path: string, project: string | null) => project !== null && path === `${project}/build`;
+
+/** The projects at and under an entry, those inside a project included (docs/adr/0355). */
+const projectsAt = (e: Entry): string[] => {
+  if (!e.dir) return [];
+  const own = isProject(e) ? e.path : null;
+  return [...(own ? [own] : []), ...e.children.filter((c) => !isBuildOf(c.path, own)).flatMap(projectsAt)];
+};
+
+/** The projects in a tree, each once. */
+export const collectProjects = (entries: Entry[]): string[] => entries.flatMap(projectsAt);
 
 /** The workspace's root as an entry, to treat a root that holds manifest.toml as a project. */
 const rootEntry = (root: string, entries: Entry[]): Entry => ({ path: root, name: root.slice(root.lastIndexOf("/") + 1), dir: true, children: entries });
 
-/** The projects of a workspace: the root itself when it holds manifest.toml, else those inside it. */
-export const projectsIn = (root: string, entries: Entry[]): string[] => (isProject(rootEntry(root, entries)) ? [root] : collectProjects(entries));
+/** The projects of a workspace: the root itself when it holds manifest.toml, and those inside it. */
+export const projectsIn = (root: string, entries: Entry[]): string[] => projectsAt(rootEntry(root, entries));
 
-/** The project that contains a path, if any. */
+/** The innermost project that contains a path, if any. */
 export const projectOf = (path: string, projects: string[]) =>
-  projects.filter((p) => path.startsWith(p + "/")).sort((a, b) => b.length - a.length)[0] ?? null;
+  projectsAround(path, projects)[0] ?? null;
+
+/** The projects that contain a path, the innermost first. */
+export const projectsAround = (path: string, projects: string[]): string[] =>
+  projects.filter((p) => path.startsWith(p + "/")).sort((a, b) => b.length - a.length);
+
+/** The book that a project is in, or is, and then every project inside it by its relative path (docs/adr/0355). */
+export const projectFamily = (project: string, projects: string[]): string[] => {
+  const book = projectsAround(project, projects).at(-1) ?? project;
+  return [book, ...projects.filter((p) => p.startsWith(book + "/")).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))];
+};
 
 /** The workspace that contains a path, if any. */
 export const workspaceOf = (path: string, workspaces: string[]) =>
@@ -60,11 +79,11 @@ export type Row =
   | { t: "dir"; entry: Entry; depth: number; project: boolean; parentRel?: string }
   | { t: "file"; entry: Entry; depth: number; project: string | null; plot: boolean };
 
-/** The manifest orders chapter siblings at their real parent, ahead of the plot at the project root. */
+/** Each project's manifest orders its chapters at their real parent, ahead of the plot at the project root. */
 export const treeRows = (entries: Entry[], expanded: Set<string>, chaptersOf: (project: string) => string[], depth = 0, project: string | null = null, knownProjects?: ReadonlySet<string>): Row[] =>
   entries.flatMap((e): Row[] => {
     if (!e.dir) return shownFile(e) || inBuild(e.path, project) ? [{ t: "file", entry: e, depth, project, plot: project !== null && e.path === `${project}/plot.csv` }] : [];
-    const proj = project === null && (knownProjects ? knownProjects.has(e.path) : isProject(e));
+    const proj = !isBuildOf(e.path, project) && !inBuild(e.path, project) && (knownProjects ? knownProjects.has(e.path) : isProject(e));
     const root = proj ? e.path : project;
     const head: Row = { t: "dir", entry: e, depth, project: proj };
     if (!expanded.has(e.path)) return [head];
@@ -143,7 +162,7 @@ export const workspaceRows = (root: string, entries: Entry[], expanded: Set<stri
     : treeRows(entries, expanded, chaptersOf, 0, null, knownProjects);
 };
 
-/** The tree's rows with non-nested projects flattened to depth 0 in UTF-16 relative-path order (docs/adr/0309). */
+/** The tree's rows with the outermost projects flattened to depth 0 in UTF-16 relative-path order (docs/adr/0309). */
 export const flatProjectRows = (
   root: string,
   entries: Entry[],
