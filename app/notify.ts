@@ -327,7 +327,8 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
     /** Every one given, newest first, but the bars (docs/adr/0078) and the waits (docs/adr/0354). */
     history: (): Note[] => notes.filter((x) => !passing(x)),
     clearHistory: () => {
-      notes = notes.filter((x) => x.live);
+      // a wait closed by the user is not in the history: it stays until it ends, so that it does not come again
+      notes = notes.filter((x) => x.live || x.wait);
       changed();
     },
     unseen: () => ({ count: unseen.size, error: unseenErrors > 0 }),

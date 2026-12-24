@@ -197,6 +197,10 @@ test("ADR 0354 I9: a wait stays without a time limit, takes the place of a failu
   notes.dismissByUser(first.id);
   mark(2);
   assert.deepEqual(notes.shown().notes, []);
+  // nor does it come again once the history is cleared
+  notes.clearHistory();
+  mark(3);
+  assert.deepEqual(notes.shown().notes, []);
   notes.endWait("build:/p");
   mark(null);
   assert.equal(notes.shown().notes.length, 1);
