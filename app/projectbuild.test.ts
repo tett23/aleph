@@ -38,7 +38,7 @@ test("the result: a JSON array is the diagnostics; anything else a failure with 
 
 test("the status item: running, errors, warnings, success, never run", () => {
   assert.equal(buildStatus(null, false), null);
-  assert.deepEqual(buildStatus(null, true), { cls: "running", text: "● build" });
+  assert.deepEqual(buildStatus(null, true), { cls: "running", text: "build" });
   const r = (severities: string[], failed = false) => ({ failed, seconds: 0.7, items: severities.map((s) => ({ code: "", severity: s as "error", message: "" })) });
   assert.deepEqual(buildStatus(r(["error", "warning"]), false), { cls: "ng", text: "● build 0.7 秒" });
   assert.deepEqual(buildStatus(r(["warning"]), false), { cls: "warn", text: "● build 0.7 秒" });

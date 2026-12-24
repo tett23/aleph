@@ -84,7 +84,7 @@ test("ADR 0303 I1, I2: noteRowHtml renders <button type=\"button\"> when actions
     at: 0,
     repeats: 1,
     live: false,
-    progress: null,
+    progress: null, wait: null,
   };
   const html = noteRowHtml(base, icon, "12:00:00");
   assert.match(html, /<button type="button" class="btn pri" data-nid="7" data-na="0">直す<\/button>/);

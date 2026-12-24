@@ -492,7 +492,8 @@ test("ADR 0330 I6: the head follows a preview build to its failure", () => {
   const drawn = drawnStatus(priorPdf, "FollowProject", false);
   assert.equal(drawn, "最新");
   const after = (state: PublicationViewState) => statusAfter(drawn, state, "FollowProject", false);
-  assert.equal(after({ ...priorPdf, status: "loading" }), "出力中…");
+  // the wait is told by its mark (docs/adr/0354)
+  assert.equal(after({ ...priorPdf, status: "loading" }), "");
   assert.equal(after(buildPublicationStateOnFailure(null, "PdfX4", "x")), "更新失敗");
   assert.equal(after(buildPublicationStateOnFailure(priorPdf, "PdfX4", "x")), "更新失敗・以前の出力");
   const failedFixed = buildPublicationStateOnFailure(null, "PdfX4", "x");

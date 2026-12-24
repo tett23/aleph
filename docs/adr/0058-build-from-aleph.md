@@ -1,6 +1,6 @@
 # ADR 0058: Aleph からプロジェクトをビルドする
 
-Status: superseded [{"part":"ビルドでエラーがあるときの通知の文","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"}]
+Status: superseded [{"part":"ビルドでエラーがあるときの通知の文","by":["docs/adr/0189-say-what-to-do-next-in-error-messages.md"],"kind":"supplement"},{"part":"結果の出し方 の、走っているあいだの表示","by":["docs/adr/0354-show-waits-longer-than-500-ms.md"],"kind":"replace"}]
 
 ## 文脈
 

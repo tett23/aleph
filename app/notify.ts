@@ -1,13 +1,17 @@
 // The notifications (docs/adr/0064), apart from the DOM: those shown, their timers, the
 // history and the count since it was last seen. The clock is given, so tests move it.
+import type { WaitMark } from "./waiting.ts";
 
 export type Level = "info" | "warning" | "error";
 /** A button: `keep` leaves the notification open after it runs. */
 export type Action = { label: string; run: () => void; primary?: boolean; keep?: boolean };
 /** How far some work has gone (docs/adr/0078): `value` from 0 to 1, and a count to show beside the bar. */
 export type ProgressOpts = { value: number; text: string };
-/** `silent`: into the history only, never on the screen (docs/adr/0185). */
-export type NotifyOpts = { message: string; level?: Level; sticky?: boolean; actions?: Action[]; key?: string; progress?: ProgressOpts; silent?: boolean };
+/**
+ * `silent`: into the history only, never on the screen (docs/adr/0185). `wait`: the mark of a long wait, whose text is
+ * the message; it stays until the wait ends (docs/adr/0354).
+ */
+export type NotifyOpts = { message: string; level?: Level; sticky?: boolean; actions?: Action[]; key?: string; progress?: ProgressOpts; wait?: WaitMark; silent?: boolean };
 
 export type Note = {
   id: number;
@@ -24,7 +28,12 @@ export type Note = {
   live: boolean;
   /** A bar (docs/adr/0078): updated in place by its key, never kept in the history. */
   progress: ProgressOpts | null;
+  /** The mark of a long wait (docs/adr/0354): updated in place by its key, never kept in the history. */
+  wait: WaitMark | null;
 };
+
+/** Shows work under way: neither in the history nor counted. */
+const passing = (n: { progress?: ProgressOpts | null; wait?: WaitMark | null }) => !!(n.progress || n.wait);
 
 export type Clock = { now: () => number; set: (fn: () => void, ms: number) => number; clear: (id: number) => void };
 export type Handle = { id: number; dismiss: () => void; update: (message: string) => void };
@@ -65,11 +74,11 @@ export const validEvent = (v: unknown): NotificationEvent | null => {
 
 /**
  * The key that stacks the same notification (docs/adr/0224): one given by `notify` without a key,
- * buttons, a bar or `silent`, by its level, whether it stays, and its text. Keys given by callers
+ * buttons, a bar, a wait or `silent`, by its level, whether it stays, and its text. Keys given by callers
  * never begin with `same:`.
  */
 const sameKey = (o: NotifyOpts): string | undefined =>
-  o.key || o.actions?.length || o.progress || o.silent ? undefined : `same:${o.level ?? "info"}:${o.sticky ? "sticky" : "timed"}:${o.message}`;
+  o.key || o.actions?.length || passing(o) || o.silent ? undefined : `same:${o.level ?? "info"}:${o.sticky ? "sticky" : "timed"}:${o.message}`;
 const stacks = (key: string) => key.startsWith("same:");
 
 export const TIMEOUT = 5000;
@@ -83,6 +92,7 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
   const timers = new Map<number, { handle: number; started: number; left: number }>();
   const hovered = new Set<number>();
   const listeners: (() => void)[] = [];
+  const tickers: ((n: Note) => void)[] = [];
   // Occurrences outlive their history rows until they are seen.
   const unseen = new Map<number, Level>();
   let unseenErrors = 0;
@@ -127,7 +137,7 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
     }
     n.live = false;
     if (byUser) n.actions = [];
-    if (byUser && n.sticky && !n.progress) {
+    if (byUser && n.sticky && !passing(n)) {
       const ids = occurrences.get(n) ?? [id];
       for (const occurrence of ids) acknowledge(occurrence);
       occurrences.delete(n);
@@ -162,9 +172,18 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
         changed();
         return before;
       }
+      // a wait goes on in the same toast; when only its seconds change, only they are drawn (docs/adr/0354)
+      if (before?.wait && o.wait) {
+        const spoken = before.message !== o.message;
+        before.message = o.message;
+        before.wait = o.wait;
+        if (spoken) changed();
+        else if (before.live) tickers.forEach((f) => f(before));
+        return before;
+      }
       if (before) {
-        repeats = before.progress ? 1 : before.repeats + 1;
-        if (!o.progress) grouped = occurrences.get(before);
+        repeats = passing(before) ? 1 : before.repeats + 1;
+        if (!passing(o)) grouped = occurrences.get(before);
         occurrences.delete(before);
         stopTimer(before.id);
         hovered.delete(before.id);
@@ -172,9 +191,9 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
       }
     }
     const n: Note = {
-      id: ++seq, message: o.message, level: o.level ?? "info", sticky: !!o.sticky,
+      id: ++seq, message: o.message, level: o.level ?? "info", sticky: !!o.sticky || !!o.wait,
       actions: o.actions ?? [], key, at: remote?.at ?? clock.now(), repeats, live: show,
-      progress: o.progress ? clamp(o.progress) : null,
+      progress: o.progress ? clamp(o.progress) : null, wait: o.wait ?? null,
     };
     notes.unshift(n);
     if (remote) remoteRows.set(n, { origin: remote.origin, id: remote.id });
@@ -187,7 +206,7 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
         notes.splice(k, 1);
       }
     }
-    if (!n.progress) {
+    if (!passing(n)) {
       if (!alreadyAcknowledged) count(n.id, n.level);
       if (show && key) {
         const ids = grouped ?? [];
@@ -272,6 +291,13 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
       const n = notes.find((x) => x.key === key && x.live);
       if (n) close(n.id);
     },
+    /** Takes away the wait with this key, on the screen or closed by the user (docs/adr/0354). */
+    endWait: (key: string) => {
+      const n = notes.find((x) => x.key === key && x.wait);
+      if (!n) return;
+      close(n.id);
+      notes = notes.filter((x) => x !== n);
+    },
     /** The pointer on a timed notification stops its clock; off it, the clock starts again from the full time. */
     hover: (id: number, on: boolean) => {
       const n = notes.find((x) => x.id === id);
@@ -298,10 +324,11 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
       expanded = on;
       changed();
     },
-    /** Every one given, newest first, but the bars (docs/adr/0078). */
-    history: (): Note[] => notes.filter((x) => !x.progress),
+    /** Every one given, newest first, but the bars (docs/adr/0078) and the waits (docs/adr/0354). */
+    history: (): Note[] => notes.filter((x) => !passing(x)),
     clearHistory: () => {
-      notes = notes.filter((x) => x.live);
+      // a wait closed by the user is not in the history: it stays until it ends, so that it does not come again
+      notes = notes.filter((x) => x.live || x.wait);
       changed();
     },
     unseen: () => ({ count: unseen.size, error: unseenErrors > 0 }),
@@ -313,6 +340,8 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
       changed();
     },
     subscribe: (f: () => void) => void listeners.push(f),
+    /** Called when nothing but the seconds of a wait on the screen changed. */
+    onSeconds: (f: (n: Note) => void) => void tickers.push(f),
   };
 };
 

@@ -272,12 +272,12 @@ export type PublicationViewState = {
   error: string | null;
 };
 
-/** The status in the head of the tab, as it is drawn. */
+/** The status in the head of the tab, as it is drawn; a wait is told by its mark instead (docs/adr/0354). */
 export const drawnStatus = (state: PublicationViewState, source: OutputSource, hasUnsaved: boolean): string =>
   state.staleLabel
     ? state.staleLabel
     : state.status === "loading"
-      ? "出力中…"
+      ? ""
       : state.status === "failed"
         ? "更新失敗"
         : hasUnsaved

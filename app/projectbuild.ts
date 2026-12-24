@@ -71,9 +71,9 @@ export const readBuildResult = (code: number, stderr: string, stdout: string, ro
   return { failed: true, items: [{ code: "", severity: "error", message: text || `golem build が失敗しました（終了コード ${code}）` }] };
 };
 
-/** The status bar's item: null before the first build. */
+/** The status bar's item: null before the first build. `running`: a build has taken long, and the mark of its wait shows (docs/adr/0354). */
 export const buildStatus = (r: BuildResult | null, running: boolean): { cls: string; text: string } | null => {
-  if (running) return { cls: "running", text: "● build" };
+  if (running) return { cls: "running", text: "build" };
   if (!r) return null;
   const has = (s: Diagnostic["severity"]) => r.items.some((d) => d.severity === s);
   return { cls: r.failed || has("error") ? "ng" : has("warning") ? "warn" : "ok", text: `● build ${r.seconds.toFixed(1)} 秒` };

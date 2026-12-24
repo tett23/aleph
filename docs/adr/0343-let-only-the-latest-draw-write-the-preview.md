@@ -1,6 +1,6 @@
 # ADR 0343: プレビューの領域に書けるのは、最後に始めた描画だけにする
 
-Status: accepted
+Status: superseded [{"part":"別の本に変えたときに本体に出す「出力中…」","by":["docs/adr/0354-show-waits-longer-than-500-ms.md"],"kind":"replace"}]
 
 ## 文脈
 
