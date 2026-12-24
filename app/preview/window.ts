@@ -66,9 +66,12 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const waited = waitedFor(of, { build, load, redraw: redraw && { ...redraw, typeset: wait.content()?.typeset ?? "" } });
     wait.show(waited ?? (asking === null ? null : { of, brings: null, since: asking, stage: "load" }));
   };
-  /** When the wait for content that has just come began: this ends what was told of it, and what was asked. */
-  const arrived = (own = false) => {
-    const since = (own ? told.takeOwn() : told.take(followed))?.since ?? asking ?? undefined;
+  /**
+   * When the wait for content that has just come began: this ends what was told of it, and what was asked.
+   * `own`: the wait that this window's own images end.
+   */
+  const arrived = (own?: number) => {
+    const since = (own !== undefined ? told.takeOwn(own) : told.take(followed))?.since ?? asking ?? undefined;
     asking = null;
     return since;
   };
@@ -266,7 +269,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   /** What the next pages are of, as far as the main window has said. */
   let coming: { composeMode?: string; pdfTarget?: string; paths: readonly string[] } = { paths: [] };
   const take = createPreviewFeed((target) => target.mode === "pages" && target.project === project && target.workspace === workspace);
-  await keep(listen<PagesNotice>("aleph:pages", ({ payload: { target, generation, pages, viewer, error: problem, composeMode, pdfTarget } }) => {
+  await keep(listen<PagesNotice>("aleph:pages", ({ payload: { target, generation, pages, viewer, error: problem, composeMode, pdfTarget, wait: ends } }) => {
     if (viewer && viewer !== label) return;
     // images drawn again for another view: this one keeps its own, or has some drawn before the shared files go
     if (!viewer && pages && received && pages.typeset === received.data.typeset) {
@@ -291,7 +294,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
       updates.select(target, ++localGeneration);
       return follow();
     }
-    const brought = arrived(!!viewer);
+    const brought = arrived(viewer ? ends : undefined);
     if (problem !== undefined || !pages) {
       received = null;
       requested = "";

@@ -96,10 +96,11 @@ export const createToldWaits = () => {
   const OWN = "";
   const last = new Map<string, { generation: number; wait: Running | null }>();
   const keyOf = ({ workspace, project }: Project) => JSON.stringify([workspace, project]);
-  const taken = (key: string): Running | null => {
+  const taken = (key: string, generation?: number): Running | null => {
     const one = last.get(key);
-    if (one) last.set(key, { ...one, wait: null });
-    return one?.wait ?? null;
+    if (!one || (generation !== undefined && generation !== one.generation)) return null;
+    last.set(key, { ...one, wait: null });
+    return one.wait;
   };
   return {
     /** Whether the notice was for this window `label` and not older than what it knows; `now` is its own clock. */
@@ -120,6 +121,7 @@ export const createToldWaits = () => {
     of: (project: Project): Running | null => last.get(keyOf(project))?.wait ?? null,
     own: (): Running | null => last.get(OWN)?.wait ?? null,
     take: (project: Project) => taken(keyOf(project)),
-    takeOwn: () => taken(OWN),
+    /** Only the wait of that generation: images of an earlier wish leave the later one's. */
+    takeOwn: (generation: number) => taken(OWN, generation),
   };
 };

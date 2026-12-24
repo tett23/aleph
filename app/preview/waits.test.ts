@@ -337,6 +337,25 @@ test("ADR 0354 I3, I5, I8: a window's own drawing has a mark there alone, and it
   assert.equal(says(own.body), null);
 });
 
+test("ADR 0354 I4, I8: the images of a wish that another took over leave the mark of the last wish", async () => {
+  const book = await views.openBook(960);
+  const own = await views.openWindow(book.project, 960);
+  const [first, second] = [hold(), hold()];
+  views.state.held = first.until;
+  views.resize(own.body, 700);
+  await wait(350);
+  views.resize(own.body, 500);
+  await wait(350);
+  views.state.held = second.until;
+  first.end();
+  await wait(MARKED);
+  assert.equal(says(own.body), "ページを描いています…", "the last wish is still being drawn");
+  second.end();
+  await settled();
+  await wait(100);
+  assert.equal(says(own.body), null);
+});
+
 test("ADR 0354 I3, I5, I6: a PDF file is drawn with the mark in the middle, again at the top, and none after it is closed", async () => {
   const path = "/files/waits.pdf";
   views.papers.set(path, [{ media: A4, trim: A4 }]);

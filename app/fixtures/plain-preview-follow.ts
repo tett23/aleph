@@ -45,6 +45,7 @@ const checkWindow = async () => {
   const listeners = new Map<string, number>();
   let sent: (notice: PlainNotice) => void = () => {};
   Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {
+    metadata: { currentWindow: { label: "preview" }, currentWebview: { windowLabel: "preview", label: "preview" } },
     transformCallback: (handler: (event: { payload: PlainNotice }) => void) => {
       const id = callbacks.size + 1;
       callbacks.set(id, handler);

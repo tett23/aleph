@@ -115,7 +115,7 @@ export type Pages = Rasterized & {
 };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
-export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string; pdfTarget?: PdfPreviewTarget; composeMode?: ComposeMode; /** the one window these images are drawn for (docs/adr/0349); absent for every view */ viewer?: string };
+export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string; pdfTarget?: PdfPreviewTarget; composeMode?: ComposeMode; /** the one window these images are drawn for (docs/adr/0349); absent for every view */ viewer?: string; /** the wait these images end (docs/adr/0354), by the generation of its `aleph:wait` */ wait?: number };
 const pages = new Map<string, PagesNotice>();
 const lastGoodPages = new Map<string, { pages: NonNullable<PagesNotice["pages"]>; target: PreviewTarget; pdfTarget: PdfPreviewTarget; composeMode: ComposeMode }>();
 const pagesCacheKey = (project: string, mode: ComposeMode) => `${project}\0${mode}`;
@@ -333,6 +333,8 @@ const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant, queued
     return;
   }
   own.running = true;
+  // the last wish's, unless another comes while this one is drawn
+  const wait = own.asked?.generation;
   const { project, workspace, viewer } = want;
   const composeMode = ctx.store.get().composeMode;
   const key = pagesCacheKey(project, composeMode);
@@ -350,7 +352,7 @@ const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant, queued
       const { slot, pages: rendered } = await drawFor(ctx, project, view, { ...shared, inches, height, trim, measured, trimmed: refused }, { mode: composeMode, target: notice.pdfTarget ?? "pdf", slot: own.slot === 0 ? 1 : 0 }, { viewer });
       own.slot = slot;
       own.last = rendered;
-      await emit("aleph:pages", { ...notice, generation: nextGeneration(), pages: rendered, viewer } satisfies PagesNotice);
+      await emit("aleph:pages", { ...notice, generation: nextGeneration(), pages: rendered, viewer, wait } satisfies PagesNotice);
     });
   } catch {
     // the window keeps the images it has
