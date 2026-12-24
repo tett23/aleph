@@ -101,7 +101,7 @@ const mountCases = () => {
   case2.style.width = "280px";
   case2.innerHTML = `<div class="pwin"><div class="phead">
     <span>ページ</span>
-    <small data-preview-status>更新しています…</small>
+    <small data-preview-status>更新できませんでした</small>
     <span class="sp"></span>
     ${bookControls(book, "right", "")}
     ${zoomControls(1)}
@@ -113,7 +113,7 @@ const mountCases = () => {
   case3.style.width = "300px";
   case3.innerHTML = `<div class="editor-area"><div class="phead phead-stacked"><div class="phead-row phead-primary">
     <span class="pname">とても長い第三章のタイトルで狭いペイン幅からはみ出すはずの名前</span>
-    <small data-preview-status>組んでいます…</small>
+    <small data-preview-status>更新できませんでした</small>
     <span class="sp"></span>
     ${previewCopyButton}
     <span class="iconbtn" data-win="plain" title="別のウィンドウに出す">↗</span>
