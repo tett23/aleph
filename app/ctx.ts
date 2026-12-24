@@ -40,6 +40,10 @@ export type View = {
   previewTab?: (head: HTMLElement, body: HTMLElement, ctx: Ctx) => void;
   pausePreviewTab?: (body: HTMLElement) => void;
   closePreviewTab?: (body: HTMLElement) => void;
+  /** the project whose pages the preview tab shows, which 「表示するもの」 may have changed (docs/adr/0355) */
+  previewedProject?: () => string | null;
+  /** the tree was read again: 「表示するもの」 follows the projects (docs/adr/0355) */
+  previewProjectsRead?: () => void;
   /** Reads and draws the diff tab's head and body; called only while the diff tab is shown in its pane (docs/adr/0088). */
   diffTab?: (head: HTMLElement, body: HTMLElement, ctx: Ctx) => void;
   pauseDiffTab?: (body: HTMLElement) => void;

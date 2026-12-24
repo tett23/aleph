@@ -32,6 +32,20 @@ const link = createJumpLink("preview");
 /** The latest jump that asked for its runs; it counts apart from the link's, which moves only with a target. */
 let asked = 0;
 
+/** The caret that 「ページへ」 goes to once the pages of its sheet's project are back (docs/adr/0355). */
+let returning: { path: string; from: number; to: number } | null = null;
+export const dropPageJump = () => { returning = null; };
+/** The images of the shown pages are in place, so the jump that waited for them is made. */
+export const pagesPlaced = (ctx: Ctx) => {
+  const jump = returning;
+  returning = null;
+  if (jump && focused(ctx.store.get())?.path === jump.path) void toPage(ctx, jump.path, jump.from, jump.to, true);
+};
+
+/** The preview while it shows another project than that of the sheet it follows, and the way back (docs/adr/0355). */
+export type SheetPages = { elsewhere: (path: string) => boolean; show: () => void };
+let sheetPages: SheetPages | null = null;
+
 export const setShownPages = (pages: ShownPages | null) => { shown = pages; };
 
 const geometryOf = (map: LayoutIndex, page: number, dpi: number, trimmed: boolean) =>
@@ -76,6 +90,12 @@ const pageInView = (pane: HTMLElement): number | null => {
 
 /** From the caret of a sheet to its place on the pages shown. */
 const toPage = async (ctx: Ctx, path: string, from: number, to: number, explicit: boolean) => {
+  returning = null;
+  if (sheetPages?.elsewhere(path)) {
+    if (!explicit) return;
+    returning = { path, from, to };
+    return sheetPages.show();
+  }
   const pages = shown;
   if (!pages) return explicit && ctx.toast("ページのプレビューを開いてから使ってください");
   const map = layoutOf(pages.project, pages.composeMode ?? "final")?.map;
@@ -157,7 +177,8 @@ export const bindPageClicks = (ctx: Ctx, pane: HTMLElement) => {
   return () => pane.removeEventListener("click", click);
 };
 
-export const mountPageJumps = (ctx: Ctx) => {
+export const mountPageJumps = (ctx: Ctx, sheet?: SheetPages) => {
+  sheetPages = sheet ?? null;
   // a caret move of a .gm sheet, while following: after the caret has rested a moment
   let timer = 0;
   (ctx.canvasCaret ??= []).push(({ path, from, to }) => {

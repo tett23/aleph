@@ -286,7 +286,8 @@ export const mountCommands = (ctx: Ctx) => {
     run: (c) => {
       const s = c.store.get();
       const d = shownDoc(s)!;
-      void openWindow(c, s.previewMode === "pages" ? "pages" : "plain", d.project!);
+      const pages = s.previewMode === "pages";
+      void openWindow(c, pages ? "pages" : "plain", (pages && c.view.previewedProject?.()) || d.project!);
     },
   });
 

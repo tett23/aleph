@@ -25,7 +25,8 @@ import { golem } from "../tools.ts";
 import { waitClock, type WaitNotice, type WaitStage } from "../waiting.ts";
 import { waitNotice } from "../ui/notices.ts";
 import { item, toggle } from "../ui/settings.ts";
-import { IMAGE_KINDS } from "../workspace.ts";
+import { IMAGE_KINDS, projectsAround } from "../workspace.ts";
+import { chooseProject, keptChoice, projectOptions, projectShown, type ProjectChoice } from "./shown-project.ts";
 import {
   autoDpi, createPagesSlots, detailDpi, drawnInches, pageHeightInches, pageInches, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, widestOf,
   type DpiInput, type PagesPlace, type PdfPreviewTarget,
@@ -76,7 +77,7 @@ import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { createProjectInputWatch, previewInput, type InputChange, type InputContent } from "./project-inputs.ts";
 import { mountIsolatedError } from "./error-frame.ts";
 import { closeEveryTable, closeLayout, createSourceMapBuild, layoutOf, readLayout, setLayout, type PageLayout } from "./page-link.ts";
-import { bindPageClicks, mountPageJumps, pageLocator, setShownPages } from "./page-jump-mount.ts";
+import { bindPageClicks, dropPageJump, mountPageJumps, pageLocator, pagesPlaced, setShownPages } from "./page-jump-mount.ts";
 import { mountPageBreaks } from "../editor/page-breaks-mount.ts";
 import { withCause } from "../messages.ts";
 import { frameMarks, type GenerationOverflow } from "../frame-overflow.ts";
@@ -536,6 +537,9 @@ type TabPreview = {
   /** the project whose pages the tab shows, or null, and the images in its frames (docs/adr/0349) */
   pagesOf: string | null;
   frames: { project: string; data: Pages & PageSize; drawn: Rasterized } | null;
+  /** 「表示するもの」 (docs/adr/0355), and its options when the head was drawn */
+  choice: ProjectChoice;
+  projects: string;
   watch: ReturnType<typeof watchFit>;
   previousComposeMode: ComposeMode;
   /** the switch of the mode whose pages are not in place yet, and the text that was in the middle (docs/adr/0245) */
@@ -557,11 +561,29 @@ const reviewFontsActions = (ctx: Ctx, error: string): Action[] | undefined => {
 };
 
 const tabs = new WeakMap<HTMLElement, TabPreview>();
+/** The tab in the pane, and the project whose pages it shows (docs/adr/0355). */
+const tabNow = () => {
+  const body = document.querySelector<HTMLElement>(".preview-tab .pbody");
+  return body ? tabs.get(body) : undefined;
+};
+const previewedProject = (s: State) => projectShown(tabNow()?.choice ?? null, shownDoc(s));
+
+/** The tabs that show another project than their sheet's: a sheet opened while one is hidden ends its choice too. */
+const chosen = new Set<TabPreview>();
+const setChoice = (tab: TabPreview, choice: ProjectChoice) => {
+  tab.choice = choice;
+  if (choice) chosen.add(tab);
+  else chosen.delete(tab);
+};
+const settleChoices = (ctx: Ctx, s: State) => {
+  for (const tab of [...chosen]) setChoice(tab, keptChoice(tab.choice, shownDoc(s), ctx.projects ?? []));
+};
+
 const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview => {
   const existing = tabs.get(body);
   if (existing) return existing;
   const tab: TabPreview = {
-    revision: "", focusPath: null, controls: null, error: "", errorFrame: null, book: newBookSettings(), bookProject: "",
+    revision: "", focusPath: null, controls: null, error: "", errorFrame: null, book: newBookSettings(), bookProject: "", choice: null, projects: "",
     previousComposeMode: "final", pendingAnchor: null, ink: null,
     stopCopy: bindPreviewCopy(head, body),
     locate: null, stopClicks: bindPageClicks(ctx, body),
@@ -851,14 +873,15 @@ const landingOf = async (map: LayoutIndex | null | undefined, anchor: ModeSwitch
   return run && { map, run };
 };
 
-/** The switch to `mode` from the pages in the pane, whichever mode these are of; null when it shows none of the sheet's project. */
+/** The switch to `mode` from the pages in the pane, whichever mode these are of; null when it shows none of the tab's project. */
 const switchFrom = (body: HTMLElement, tab: TabPreview, doc: Doc | null, mode: ComposeMode): ModeSwitch | null => {
   const root = body.querySelector<HTMLElement>(":scope > .pages");
-  if (!doc?.project || !root || tab.frames?.project !== doc.project) return null;
+  const project = projectShown(tab.choice, doc);
+  if (!doc?.project || !project || !root || tab.frames?.project !== project) return null;
   const from: ComposeMode = root.dataset.generation?.startsWith("galley/") ? "galley" : "final";
   return {
-    mode, path: doc.path, file: mapFileOf(doc.project, doc.path), top: body.scrollTop, left: body.scrollLeft,
-    source: captureCenterAnchor(body, doc.project, from, tab.frames.drawn.dpi, root.dataset.trimmed === "true"),
+    mode, path: doc.path, file: project === doc.project ? mapFileOf(project, doc.path) : null, top: body.scrollTop, left: body.scrollLeft,
+    source: captureCenterAnchor(body, project, from, tab.frames.drawn.dpi, root.dataset.trimmed === "true"),
   };
 };
 
@@ -913,7 +936,15 @@ const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
 };
 
 const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: State, tab: TabPreview) => {
-  const project = doc.project!;
+  setChoice(tab, keptChoice(tab.choice, doc, ctx.projects ?? []));
+  const project = tab.choice?.shownProject ?? doc.project!;
+  // the sheet that the pages follow: none while they are another project's (docs/adr/0355)
+  const sheet = tab.choice ? null : doc.path;
+  if (!sheet) {
+    tab.locate = null;
+    setShownPages(null);
+    dropPageJump();
+  }
   const workspace = doc.workspace || s.workspace || "";
   const composeMode = s.composeMode;
   const cacheKey = pagesCacheKey(project, composeMode);
@@ -942,6 +973,11 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
         value: pdfTarget,
       })
     : "";
+  const projects = projectOptions(doc.project!, ctx.projects ?? []);
+  tab.projects = JSON.stringify(projects);
+  const projectSelect = projects.length
+    ? selectMenuHtml({ className: "small", attrs: 'data-preview-project title="表示するもの" aria-label="表示するもの"', options: projects, value: project })
+    : "";
   const hasError = Boolean(tab.error || notice?.error);
   const revertBtn = hasError && composeMode === "galley"
     ? `<button type="button" class="btn small" data-act="revert-compose-mode">${tab.previousComposeMode === "final" ? "本組に戻る" : "直前のモードに戻る"}</button>`
@@ -956,7 +992,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   head.innerHTML = `<div class="phead-row phead-primary">${headModeSeg(s, doc)}${composeModeSwitchHtml(composeMode)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small>${revertBtn}<span class="sp"></span><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
     14,
-  )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span></div><div class="phead-row phead-secondary">${bookControls(
+  )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span></div><div class="phead-row phead-secondary">${projectSelect}${bookControls(
     tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
     { allow3d: true },
   )}<span class="sp"></span>${outputSelect}${view.book3d ? "" : zoomControls(zoom)}${modeActions}</div>`;
@@ -997,6 +1033,10 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   tab.controls = () => { detach(); head.onchange = null; };
   head.onchange = (e) => {
     const el = e.target as HTMLElement;
+    if (el instanceof HTMLButtonElement && el.dataset.previewProject !== undefined) {
+      setChoice(tab, chooseProject(doc.project!, (el as SelectTriggerElement).value));
+      return ctx.refresh(["previewTab"]);
+    }
     if (el instanceof HTMLButtonElement && el.dataset.previewPdfOutput !== undefined) {
       const next = (el as SelectTriggerElement).value as PdfPreviewTarget;
       selectedPdfOutput.set(project, next);
@@ -1007,7 +1047,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   };
   tab.pagesOf = project;
   body.classList.toggle("pages-pane", !view.book3d);
-  const target: PreviewTarget = { ...(notice?.target ?? { workspace, project, paths: [], mode: "pages", vertical: false }), focusPath: doc.path };
+  const target: PreviewTarget = { ...(notice?.target ?? { workspace, project, paths: [], mode: "pages", vertical: false }), focusPath: sheet };
   const building = pageBuilds.get(cacheKey);
   const shows: Content = { of: subject([workspace, project, "pages", composeMode, pdfTarget], target.paths), typeset: String(data?.typeset ?? "") };
   followWait(body, () => {
@@ -1025,7 +1065,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   }
   const isTrimmed = view.trim && !!data?.trimmed?.ok;
   const size = isTrimmed ? data!.trim : data;
-  tab.locate = !view.book3d && data ? pageLocator(project, data.dpi, isTrimmed, composeMode) : null;
+  if (notice.error || view.book3d) dropPageJump();
+  tab.locate = sheet && !view.book3d && data ? pageLocator(project, data.dpi, isTrimmed, composeMode) : null;
   setShownPages(!view.book3d && data && !notice.error ? {
     project, generation: notice.generation, dpi: data.dpi, trimmed: isTrimmed, pane: body, composeMode,
     read: () => ({ x: body.scrollLeft, y: body.scrollTop }),
@@ -1080,6 +1121,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
         if (root) root.dataset.generation = stamp;
         applyFrameMarks(body, stamp, marks());
         tab.pendingAnchor = null;
+        if (sheet) pagesPlaced(ctx);
         return mounted;
       },
       place: () => {
@@ -1234,7 +1276,24 @@ export const mountPreview = (ctx: Ctx) => {
   // what the page before told the windows does not go on, nor what this one told once it goes (docs/adr/0354)
   endToldWaits();
   window.addEventListener("pagehide", endToldWaits);
-  mountPageJumps(ctx);
+  mountPageJumps(ctx, {
+    elsewhere: (path) => {
+      const s = ctx.store.get();
+      const doc = shownDoc(s);
+      return !!tabNow()?.choice && doc?.path === path && previewShows(doc, s.previewMode) === "pages" && !getPublicationSession(doc.project ?? "").active;
+    },
+    show: () => {
+      const tab = tabNow();
+      if (tab) setChoice(tab, null);
+      ctx.refresh(["previewTab"]);
+    },
+  });
+  ctx.view.previewedProject = () => previewedProject(ctx.store.get());
+  ctx.view.previewProjectsRead = () => {
+    const tab = tabNow();
+    const project = shownDoc(ctx.store.get())?.project;
+    if (tab?.pagesOf && project && tab.projects !== JSON.stringify(projectOptions(project, ctx.projects ?? []))) ctx.refresh(["previewTab"]);
+  };
   mountPageBreaks(ctx);
   onOpenFixedBuild((target) => {
     const ps = getPublicationSession(target.project);
@@ -1252,6 +1311,9 @@ export const mountPreview = (ctx: Ctx) => {
   }, rememberShown);
   for (const k of IMAGE_KINDS) ctx.kindViews[k] = (el, doc) => imageView(el, doc);
 
+  /** The projects that a file is an input of: its own, and for an .emet the books around it as well (docs/adr/0355). */
+  const inputReaders = (path: string, project: string) =>
+    [project, ...projectsAround(project, ctx.projects ?? [])].filter((p) => previewInput(p, path));
   const rebuildInput = (project: string, changes: InputChange[], kind: "explicit" | "automatic") => {
     const s = ctx.store.get();
     const cacheKey = pagesCacheKey(project, s.composeMode);
@@ -1261,7 +1323,7 @@ export const mountPreview = (ctx: Ctx) => {
       setting: ctx.config.rebuildOnSave, kind: "", input: true,
       hasPages: lastGoodPages.has(cacheKey), initialBuild: pending?.running,
       previewTab: s.panes.some((p) => p.tabs.some((t) => t.preview)), mode: s.previewMode,
-      followsProject: focused?.kind === "gm" && focused.project === project,
+      followsProject: focused?.kind === "gm" && previewedProject(s) === project,
     });
     pageSaves.change(project, changes, eligible ? (kind === "explicit" ? "now" : "wait") : null,
       () => void buildPages(ctx, project, false, true));
@@ -1280,25 +1342,31 @@ export const mountPreview = (ctx: Ctx) => {
     projectPdfOutputs.set(project, outputs);
     selectedPdfOutput.set(project, target);
     // another book, or 出力形式, does not show this PDF, and drawing 出力形式 again would build its output
-    if (shownDoc(ctx.store.get())?.project === project && !getPublicationSession(project).active) ctx.refresh(["previewTab"]);
+    const s = ctx.store.get();
+    const sheetProject = shownDoc(s)?.project;
+    if (sheetProject && previewedProject(s) === project && !getPublicationSession(sheetProject).active) ctx.refresh(["previewTab"]);
   };
   ctx.previewInputsChanged = (paths, rescan) =>
     projectInputs.changed(paths, rescan, (project, changes) => rebuildInput(project, changes, "automatic"));
 
   // after a save: the text is built again; the pages too when the setting says so, once the input has stopped (docs/adr/0056)
   ctx.store.subscribe((s, prev, action) => {
+    settleChoices(ctx, s);
     if (s.composeMode !== prev.composeMode) composeModeSwitched(ctx, s, prev);
     if (action.type === "saved") {
       const before = allDocs(prev).find((d) => d.path === action.path);
       if (before?.project) {
         const project = before.project;
-        markPublicationDirtyOnSave(project);
-        if (previewInput(project, action.path)) {
+        const readers = inputReaders(action.path, project);
+        [project, ...readers.filter((p) => p !== project)].forEach(markPublicationDirtyOnSave);
+        if (readers.length) {
           const old = action.beforeFormat ?? before.saved;
           const kind = action.pageSave ?? "automatic";
-          const result = projectInputs.saved(project, action.path, old, action.text, kind);
-          if (result === "changed") rebuildInput(project, [{ path: action.path, before: old, after: action.text }], kind === "explicit" ? "explicit" : "automatic");
-          if (result === "promote" && waiter.waiting(project)) rebuildInput(project, [], "explicit");
+          for (const reader of readers) {
+            const result = projectInputs.saved(reader, action.path, old, action.text, kind);
+            if (result === "changed") rebuildInput(reader, [{ path: action.path, before: old, after: action.text }], kind === "explicit" ? "explicit" : "automatic");
+            if (result === "promote" && waiter.waiting(reader)) rebuildInput(reader, [], "explicit");
+          }
         } else {
           const previewTab = s.panes.some((p) => p.tabs.some((t) => t.preview));
           const eligible = rebuildPagesOnSave({ setting: ctx.config.rebuildOnSave, kind: before.kind, hasPages: lastGoodPages.has(pagesCacheKey(project, s.composeMode)), previewTab, mode: s.previewMode });
@@ -1309,7 +1377,7 @@ export const mountPreview = (ctx: Ctx) => {
     }
     for (const d of allDocs(s)) {
       const before = allDocs(prev).find((x) => x.path === d.path);
-      if (before && d.project && before.text !== d.text) waiter.edited(d.project);
+      if (before && d.project && before.text !== d.text) [d.project, ...inputReaders(d.path, d.project)].forEach(waiter.edited);
       if (!before || before.saved === d.saved) continue;
       if (!d.project) continue;
       if (d.kind === "gm") {
