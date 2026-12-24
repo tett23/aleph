@@ -278,7 +278,10 @@ fn validate(plan: &Plan, registered: &[PathBuf]) -> Result<()> {
         ));
     }
     if owner(to_parent, &projects).is_some() && projects.iter().any(|p| p.starts_with(from)) {
-        return Err(at(to, "プロジェクトを入れ子にできません"));
+        return Err(at(
+            to,
+            "プロジェクトを含む項目は、ほかのプロジェクトの中へ移動できません",
+        ));
     }
     Ok(())
 }

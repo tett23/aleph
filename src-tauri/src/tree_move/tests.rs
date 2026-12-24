@@ -87,7 +87,9 @@ fn adr0355_i1_a_folder_that_holds_a_project_does_not_move_within_its_book() {
     fs::write(workspace.join(MANIFEST), "book").unwrap();
     fs::write(plan.from.join("children").join(MANIFEST), "cover").unwrap();
     let refused = apply(&plan, std::slice::from_ref(&workspace), None);
-    assert!(refused.is_err_and(|e| e.contains("プロジェクトを入れ子にできません")));
+    assert!(refused.is_err_and(
+        |e| e.contains("プロジェクトを含む項目は、ほかのプロジェクトの中へ移動できません")
+    ));
     // the settings of the project inside are protected like the book's
     plan.from = plan.from.join("children").join(MANIFEST);
     plan.to = workspace.join("b").join(MANIFEST);
