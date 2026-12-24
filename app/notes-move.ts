@@ -5,8 +5,15 @@ import { projectOf, projectsAround } from "./workspace.ts";
 
 export type MoveMetadata = { path: string; before: string | null; after: string };
 
-export const moveMetadataRoots = (workspace: string, from: string, to: string, projects: string[]) =>
-  [...new Set([workspace, ...projectsAround(from, projects), ...projectsAround(to, projects)])];
+/**
+ * The roots whose files a move may change, none outside the workspace. `done`: the files are at `to` already, so
+ * a project that went out of another is asked at its new place too (docs/adr/0355).
+ */
+export const moveMetadataRoots = (workspace: string, from: string, to: string, projects: string[], done = false) => {
+  const gone = projects.filter((p) => done && withinMove(p, from) && projectsAround(from, projects).some((outer) => outer !== from));
+  return [...new Set([workspace, ...projectsAround(from, projects), ...projectsAround(to, projects), ...gone.map((p) => movedPath(p, from, to))])]
+    .filter((root) => root === workspace || root.startsWith(`${workspace}/`));
+};
 
 const decode = (raw: string | null, path: string): Map<string, unknown> => {
   if (raw === null) return new Map();
@@ -33,8 +40,19 @@ export const planMoveMetadata = (workspace: string, from: string, to: string, pr
       if (!withinMove(old, from)) continue;
       const next = movedPath(old, from, to);
       if ((projectOf(old, projects) ?? workspace) !== root) {
-        // a record of a project inside `root` (docs/adr/0355) stays in the file of `root` under the sheet's new path
-        if (!projects.includes(root) || !next.startsWith(`${root}/`) || store.has(rel(root, next))) continue;
+        if (!projects.includes(root)) continue;
+        if (!next.startsWith(`${root}/`)) {
+          // out of `root`: the sheet takes a copy of what it showed, and the record of `root` stays (docs/adr/0355)
+          const copyRoot = projectOf(next, newProjects) ?? workspace;
+          const target = stores.get(copyRoot);
+          if (!target) throw new Error(`メタデータを確認できません：${pathOf(copyRoot)}`);
+          if (target.has(rel(copyRoot, next))) continue;
+          target.set(rel(copyRoot, next), meta);
+          changed.add(copyRoot);
+          continue;
+        }
+        // a record of a project inside `root` stays in the file of `root` under the sheet's new path
+        if (store.has(rel(root, next))) continue;
         store.delete(key);
         store.set(rel(root, next), meta);
         changed.add(root);

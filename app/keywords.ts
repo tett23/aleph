@@ -19,17 +19,19 @@ export const removeKeyword = (list: string[], kw: string): string[] => list.filt
 export type Root = { root: string; meta: Meta };
 /**
  * The roots with only the records that the sheets show, each in its sheet's own project (docs/adr/0355): a record
- * in an outer project's file counts when no project nearer to the sheet has one.
+ * in an outer project's file counts when no project nearer to the sheet has one and the tree has the sheet, since
+ * a sheet in the trash or moved away leaves its record there.
  */
-export const shownRecords = (roots: Root[], projects: string[]): Root[] => {
+export const shownRecords = (roots: Root[], projects: string[], sheets: ReadonlySet<string>): Root[] => {
   const shown = new Map(roots.map(({ root }): [string, Meta] => [root, {}]));
   for (const { root, meta } of [...roots].sort((a, b) => b.root.length - a.root.length)) {
     for (const [key, record] of Object.entries(meta)) {
       const path = `${root}/${key}`;
       const owner = projects.includes(root) ? projectOf(path, projects) : null;
       const own = owner && owner !== root ? shown.get(owner) : undefined;
-      if (own) own[rel(owner!, path)] ??= { ...record, shadows: true };
-      else shown.get(root)![key] = record;
+      if (own) {
+        if (sheets.has(path)) own[rel(owner!, path)] ??= { ...record, shadows: true };
+      } else shown.get(root)![key] = record;
     }
   }
   return roots.map(({ root }) => ({ root, meta: shown.get(root)! }));

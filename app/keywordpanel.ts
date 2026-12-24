@@ -11,6 +11,8 @@ import { plotRows } from "./plot/mount.ts";
 import { showContextMenu } from "./ui/context-menu.ts";
 import { ask, confirmDialog } from "./ui/dom.ts";
 import { icon } from "./icons.ts";
+import { treeEntries } from "./ui/tree.ts";
+import { flatten } from "./workspace.ts";
 
 /** The chosen keywords: the writer's (several, with ⌘) or one of the plot's. */
 let chosen: { kind: "mine" | "plot"; names: string[] } = { kind: "mine", names: [] };
@@ -21,6 +23,9 @@ const rootsOf = (ctx: Ctx): string[] => {
 };
 
 const loadRoots = async (ctx: Ctx): Promise<Root[]> => Promise.all(rootsOf(ctx).map(async (root) => ({ root, meta: await loadMeta(root) })));
+
+/** The files of the tree. */
+const sheetsNow = () => new Set(flatten(treeEntries()).map((entry) => entry.path));
 
 const loadPlots = async (ctx: Ctx) =>
   Promise.all(rootsOf(ctx).slice(1).map(async (project) => ({ project, rows: await plotRows(project) })));
@@ -35,7 +40,7 @@ const SOURCES: [keyof PlotKeywords, string][] = [
 const draw = async (el: HTMLElement, ctx: Ctx) => {
   const ws = ctx.store.get().workspace;
   if (!ws) return void (el.innerHTML = `<div class="empty">ワークスペースを選んでください。</div>`);
-  const roots = shownRecords(await loadRoots(ctx), ctx.projects);
+  const roots = shownRecords(await loadRoots(ctx), ctx.projects, sheetsNow());
   const plots = await loadPlots(ctx);
   const mine = collectKeywords(roots);
   const fromPlot = plotKeywords(plots.flatMap((p) => p.rows));
@@ -59,7 +64,7 @@ const draw = async (el: HTMLElement, ctx: Ctx) => {
 /** A keyword renamed or removed in every root; a record from an outer project's file is changed in its sheet's own (docs/adr/0355). */
 const everywhere = async (ctx: Ctx, f: (m: Root["meta"]) => Root["meta"]) => {
   const roots = await loadRoots(ctx);
-  for (const [i, { root, meta }] of shownRecords(roots, ctx.projects).entries()) {
+  for (const [i, { root, meta }] of shownRecords(roots, ctx.projects, sheetsNow()).entries()) {
     const changed = Object.entries(f(meta)).filter(([key, record]) => JSON.stringify(record) !== JSON.stringify(meta[key]));
     if (changed.length) await putMeta(root, { ...roots[i].meta, ...Object.fromEntries(changed) });
   }

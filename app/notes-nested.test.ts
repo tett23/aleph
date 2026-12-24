@@ -126,12 +126,15 @@ test("ADR 0355 I7: the keywords count a sheet's record once, and a change of it 
     { root: BOOK, meta: { "01.gm": record(["海"]), "cover/jacket/jacket.gm": record(["帯"]), "cover/jacket/flap.gm": record(["袖"]) } },
     { root: JACKET, meta: { "jacket.gm": record(["海"]) } },
   ];
-  assert.deepEqual(shownRecords(roots, [BOOK, JACKET]), [
+  const sheets = new Set([SHEET, `${JACKET}/flap.gm`]);
+  assert.deepEqual(shownRecords(roots, [BOOK, JACKET], sheets), [
     roots[0],
     { root: BOOK, meta: { "01.gm": record(["海"]) } },
     { root: JACKET, meta: { "jacket.gm": record(["海"]), "flap.gm": { ...record(["袖"]), shadows: true } } },
   ]);
-  assert.deepEqual(shownRecords(roots.slice(0, 2), [BOOK]), roots.slice(0, 2));
+  // what is left in the book of a cover's sheet that the tree no longer has counts nowhere
+  assert.deepEqual(shownRecords(roots, [BOOK, JACKET], new Set([SHEET]))[2], roots[2]);
+  assert.deepEqual(shownRecords(roots.slice(0, 2), [BOOK], new Set()), roots.slice(0, 2));
 });
 
 test("ADR 0355 I7: a record that hides an outer one is written though it is empty, in the form of the others", () => {
@@ -151,4 +154,37 @@ test("ADR 0355 I7: a record in the book's notes.json follows a cover's sheet tha
   ])).map(({ path, after }) => [path, JSON.parse(after)]);
   assert.deepEqual(planned({ "cover/jacket/jacket.gm": note }, null), [[notesOf(BOOK), { "cover/jacket/front.gm": note }]]);
   assert.deepEqual(planned({ "01.gm": note }, { "jacket.gm": note }), [[notesOf(JACKET), { "front.gm": note }]]);
+});
+
+test("ADR 0355 I7: a sheet moved out of the book outside Aleph takes a copy of the note it showed, and the book keeps its own", () => {
+  const projects = [BOOK, JACKET, "/w/other"];
+  const outer = { "cover/jacket/jacket.gm": { note: "外", done: [] }, "01.gm": { note: "章", done: [] } };
+  const mine = { note: "内", done: [] };
+  const planned = (to: string, stores: Record<string, object>) => {
+    const roots = moveMetadataRoots("/w", SHEET, to, projects);
+    return Object.fromEntries(planMoveMetadata("/w", SHEET, to, projects, new Map(roots.map((r) => [r, stores[r] ? text(stores[r]) : null])))
+      .map(({ path, after }) => [path, JSON.parse(after)]));
+  };
+  assert.deepEqual(planned("/w/other/x.gm", { [BOOK]: outer }), { [notesOf("/w/other")]: { "x.gm": outer["cover/jacket/jacket.gm"] } });
+  assert.deepEqual(planned("/w/x.gm", { [BOOK]: outer }), { [notesOf("/w")]: { "x.gm": outer["cover/jacket/jacket.gm"] } });
+  // the cover's own record is the one that goes, and one already there stays
+  assert.deepEqual(planned("/w/other/x.gm", { [BOOK]: outer, [JACKET]: { "jacket.gm": mine } }), { [notesOf(JACKET)]: {}, [notesOf("/w/other")]: { "x.gm": mine } });
+  assert.deepEqual(planned("/w/other/x.gm", { [BOOK]: outer, "/w/other": { "x.gm": mine } }), {});
+});
+
+test("ADR 0355 I7: a cover moved out of the book outside Aleph takes copies into its own file, at the new place", () => {
+  const projects = [BOOK, JACKET];
+  const outer = { "cover/jacket/jacket.gm": { note: "外", done: [] }, "cover/jacket/flap.gm": { note: "袖", done: [] } };
+  const roots = moveMetadataRoots("/w", JACKET, "/w/jacket", projects, true);
+  assert.ok(roots.includes("/w/jacket"));
+  const own = { "jacket.gm": { note: "内", done: [] } };
+  const plan = planMoveMetadata("/w", JACKET, "/w/jacket", projects, new Map(roots.map((r) => [r, r === BOOK ? text(outer) : r === "/w/jacket" ? text(own) : null])));
+  assert.deepEqual(plan.map(({ path, after }) => [path, JSON.parse(after)]), [[notesOf("/w/jacket"), { ...own, "flap.gm": outer["cover/jacket/flap.gm"] }]]);
+});
+
+test("ADR 0355 I7: a move reads no notes outside its workspace, though the book around the cover is another workspace", () => {
+  const roots = moveMetadataRoots(JACKET, SHEET, `${JACKET}/front.gm`, [BOOK, JACKET]);
+  assert.deepEqual(roots, [JACKET]);
+  const plan = planMoveMetadata(JACKET, SHEET, `${JACKET}/front.gm`, [BOOK, JACKET], new Map([[JACKET, text({ "jacket.gm": { note: "内", done: [] } })]]));
+  assert.deepEqual(plan.map(({ path, after }) => [path, JSON.parse(after)]), [[notesOf(JACKET), { "front.gm": { note: "内", done: [] } }]]);
 });
