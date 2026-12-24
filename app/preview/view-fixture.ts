@@ -2,6 +2,7 @@
 // elements, the observers and the windows' events, and a shem that notes each drawing and whose images have
 // the size the paper has at the dpi.
 import { createServer, type ViteDevServer } from "vite";
+import { markRegion, quietWindow } from "../waiting-fixture.ts";
 
 type Style = Record<string, string> & { setProperty: (name: string, value: string) => void };
 export type FakeNode = {
@@ -11,19 +12,34 @@ export type FakeNode = {
   onclick: ((e: unknown) => void) | null; onchange: ((e: unknown) => void) | null;
   querySelector: (selector: string) => FakeNode | null;
   querySelectorAll: (selector: string) => FakeNode[];
+  /** The siblings put after it. */
+  next: FakeNode[];
+};
+
+/** What is read of the mark over a region (docs/adr/0354): its words and seconds, and where it is; null when there is none. */
+export const markOf = (body: FakeNode): { text: string; at: "top" | "middle"; writes: number } | null => {
+  const over = body.next.filter((one) => one.className.split(" ").includes("wait-over"));
+  if (over.length > 1) throw new Error("a region has two marks");
+  const region = over[0] as (FakeNode & { mark: ReturnType<typeof markRegion> }) | undefined;
+  const text = region?.mark.seen();
+  return text ? { text, at: region!.classList.contains("empty") ? "middle" : "top", writes: region!.mark.writes } : null;
 };
 
 /** An element that knows its class, its children and the page figures written in its HTML. */
 export const fakeNode = (): FakeNode => {
   let html = "";
   let figures: FakeNode[] = [];
+  let parent: { children: FakeNode[] } | null = null;
+  const taking = (added: FakeNode[]) => added.map((one) => ((one as unknown as { into: (to: unknown) => void }).into(node), one));
   const parts = new Map<string, FakeNode>();
+  const mark = markRegion();
   const names = () => node.className.split(" ").filter(Boolean);
   const part = (name: string) => {
     if (!parts.has(name)) parts.set(name, fakeNode());
     return parts.get(name)!;
   };
   const node = {
+    mark, next: [] as FakeNode[],
     clientWidth: 0, clientHeight: 0, className: "", isConnected: true, hidden: false, textContent: "", title: "",
     scrollLeft: 0, scrollTop: 0, scrollWidth: 0, scrollHeight: 0, clientTop: 0, clientLeft: 0,
     dataset: {} as Record<string, string>,
@@ -41,24 +57,45 @@ export const fakeNode = (): FakeNode => {
     get innerHTML() { return html; },
     set innerHTML(value: string) {
       html = value;
+      mark.innerHTML = value;
       node.children = [];
       figures = [...value.matchAll(/<figure[^>]*data-page="(\d+)"/g)].map(([, page]) => Object.assign(fakeNode(), { dataset: { page } }));
     },
     querySelector: (selector: string): FakeNode | null => {
+      if (selector === "[data-wait-seconds]") return mark.querySelector(selector) as unknown as FakeNode;
       if (selector === "img" || selector.startsWith("[data-preview-status]") || selector === ".gutter-band" || selector === ".phead" || selector === ".pbody") return part(selector);
       const child = (name: string) => node.children.find((one) => one.className.split(" ").includes(name)) ?? null;
+      if (/\.toasts-head$/.test(selector)) return child("toasts-head");
       if (/\.pages$/.test(selector)) return child("pages");
       if (/\.pview$/.test(selector)) return child("pview");
       return null;
     },
     querySelectorAll: (selector: string): FakeNode[] =>
       selector.includes("figure") ? [...figures, ...node.children.flatMap((one) => one.querySelectorAll(selector))] : [],
-    append: (...added: FakeNode[]) => { node.children.push(...added); },
-    prepend: (...added: FakeNode[]) => { node.children.unshift(...added); },
-    // the frames near the view (docs/adr/0351); nothing here asks for their order
-    insertBefore: (added: FakeNode) => { node.children.push(added); },
-    replaceChildren: (...added: FakeNode[]) => { node.children = [...added]; },
-    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, insertAdjacentHTML() {}, remove() {}, focus() {}, setSelectionRange() {},
+    after: (...added: FakeNode[]) => { node.next.push(...added); },
+    into: (to: { children: FakeNode[] } | null) => {
+      if (parent) parent.children = parent.children.filter((one) => one !== (node as unknown as FakeNode));
+      parent = to;
+    },
+    append: (...added: FakeNode[]) => { node.children.push(...taking(added)); },
+    prepend: (...added: FakeNode[]) => { node.children.unshift(...taking(added)); },
+    insertBefore: (added: FakeNode, before: FakeNode | null) => {
+      taking([added]);
+      const at = before ? node.children.indexOf(before) : -1;
+      node.children.splice(at < 0 ? node.children.length : at, 0, added);
+    },
+    replaceChildren: (...added: FakeNode[]) => { node.children = [...taking(added)]; },
+    /** Of a template: its one element, with its class and its `data-id`. */
+    get content() {
+      const [, attributes, inner] = /^<\w+([^>]*)>([\s\S]*)<\/\w+>$/.exec(html)!;
+      const one = fakeNode();
+      one.className = /class="([^"]*)"/.exec(attributes)?.[1] ?? "";
+      const id = /data-id="([^"]*)"/.exec(attributes)?.[1];
+      if (id) one.dataset.id = id;
+      one.innerHTML = inner;
+      return { firstElementChild: one };
+    },
+    addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, insertAdjacentHTML() {}, remove: () => node.into(null), focus() {}, setSelectionRange() {},
     getAttribute: () => null,
     decode: async () => {},
     getBoundingClientRect: () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }),
@@ -92,7 +129,12 @@ export const startViews = async () => {
   const callbacks = new Map<number, (e: unknown) => void>();
   const listeners = new Map<string, number[]>();
   const state = {
-    label: "main", held: null as Promise<void> | null, finishing: null as { path: string; text: string } | null, sizes: true, sent: [] as { event: string; payload: unknown }[],
+    label: "main", held: null as Promise<void> | null,
+    /** Golem's answer, when a test gives its own; null for a run that was stopped. */
+    golem: null as (() => Promise<{ code: number; stdout: string; stderr: string } | null>) | null,
+    /** What the reading of the images waits for. */
+    images: null as Promise<void> | null,
+    finishing: null as { path: string; text: string } | null, sizes: true, sent: [] as { event: string; payload: unknown }[],
   };
   const sizesOf = (dir: string): [number, number][] => {
     const { pdf, dpi, box } = directories.get(dir)!;
@@ -101,7 +143,7 @@ export const startViews = async () => {
   const sizeOf = (path: string) => sizesOf(path.slice(0, path.lastIndexOf("/")))[Number(/page-(\d+)/.exec(path)?.[1] ?? 1) - 1];
   const commands: Record<string, (a: Args) => unknown> = {
     tool: async ({ name, args }) => {
-      if (name !== "shem") return { code: 0, stdout: "", stderr: "[]" };
+      if (name !== "shem") return state.golem ? state.golem() : { code: 0, stdout: "", stderr: "[]" };
       const at: Drawn = { dpi: Number(args[args.indexOf("--dpi") + 1]), box: args.includes("trim") ? "trim" : "media", pdf: args.at(-2)!, dir: args.at(-1)!.replace(/\/[^/]*\.png$/, "") };
       drawn.push(at);
       await state.held;
@@ -121,7 +163,8 @@ export const startViews = async () => {
     temp_dir: (a) => "/t/" + a.name,
     list_dir: ({ path }) => (directories.has(path) ? sizesOf(path).map((_, i) => `${path}/page-${i + 1}.png`) : [`${path.split("/build")[0]}/book.pdf`]),
     png_sizes: ({ paths }) => { if (!state.sizes) return paths.map(() => null); return paths.map(sizeOf); },
-    read_bytes: ({ path }) => {
+    read_bytes: async ({ path }) => {
+      if (path.endsWith(".png")) await state.images;
       const bytes = new ArrayBuffer(24);
       if (path.endsWith(".png")) sizeOf(path).forEach((n, i) => new DataView(bytes).setUint32(16 + 4 * i, n));
       return bytes;
@@ -143,7 +186,7 @@ export const startViews = async () => {
     const Silent = function () { return { observe() {}, disconnect() {} }; } as unknown as { new (): object };
     const app = fakeNode();
     const stubs = {
-      window: globalThis, HTMLButtonElement: function () {}, HTMLElement: function () {}, devicePixelRatio: 1, innerWidth: 1000,
+      window: quietWindow(), HTMLButtonElement: function () {}, HTMLElement: function () {}, devicePixelRatio: 1, innerWidth: 1000,
       ResizeObserver: Observer, MutationObserver: Silent, IntersectionObserver: Silent,
       addEventListener() {}, removeEventListener() {},
       matchMedia: () => ({
@@ -231,6 +274,7 @@ export const startViews = async () => {
       setUiState({ get: (key: string, none: unknown) => kept.get(key) ?? none, set: (key: string, value: unknown) => kept.set(key, value) });
       // one main window at a time answers the windows
       listeners.delete("aleph:pages-want");
+      listeners.delete("aleph:plain-want");
       mountPreview(ctx);
       const style = commands.read_text;
       commands.read_text = (a) => (a.path === `${project}/style.toml` ? options.style ?? '[page]\nsize = "A5"\n' : style(a));
@@ -239,15 +283,15 @@ export const startViews = async () => {
       await settled();
       return { project, body, head, ctx, click: (name: string, value: string) => head.onclick!(clickOn(name, value)), pages: () => body.querySelector(".pview.pages") };
     },
-    /** The pages window of a project, once it has asked for its pages. */
-    openWindow: async (project: string, width: number) => {
-      const label = `pages-${project.slice(1)}`;
+    /** The pages or the text window of a project, once it has asked for its pages. */
+    openWindow: async (project: string, width: number, view: "pages" | "plain" = "pages") => {
+      const label = `${view}-${project.slice(1)}`;
       const app = fakeNode();
       const body = Object.assign(app.querySelector(".pbody")!, { clientWidth: width });
       (globalThis as unknown as { document: { getElementById: () => unknown } }).document.getElementById = () => app;
       state.label = label;
       const { startPreviewWindow } = await server.ssrLoadModule("/app/preview/window.ts");
-      await startPreviewWindow("pages", project, "/");
+      await startPreviewWindow(view, project, "/");
       state.label = "main";
       await settled();
       return { label, body, head: app.querySelector(".phead")!, pages: () => body.querySelector(".pview.pages") };

@@ -22,6 +22,8 @@ import { allDocs, shown, shownDoc, type Doc, type PreviewMode, type State } from
 import { previewLabel, previewsFor, verticalOn } from "../toolbar.ts";
 import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
 import { golem } from "../tools.ts";
+import { waitClock, type WaitNotice, type WaitStage } from "../waiting.ts";
+import { waitNotice } from "../ui/notices.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS } from "../workspace.ts";
 import {
@@ -34,6 +36,7 @@ import { uiState } from "../uistate.ts";
 import { askPages, createPageTools, drawBoxes, drops, newPageBuild, REPLACED, type PageBuild, type PageRun } from "./page-runs.ts";
 import { createPageSaves } from "./page-saves.ts";
 import { createWaiter } from "./wait.ts";
+import { loadingSince, previewWait, subject, waitedFor, type Content, type Loading, type PreviewWait } from "./preview-wait.ts";
 import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
 import { withBuildDir } from "../buildlock.ts";
 import { showProof } from "./proof/view.ts";
@@ -140,6 +143,39 @@ const pageTools = createPageTools(api, loadName);
 let generation = 0;
 const nextGeneration = () => ++generation;
 
+// ---- waits (docs/adr/0354) ----
+
+/** A build or a drawing asked for: `done` once its result is out. The windows are not told of the tab's own redraws. */
+type Asked = { where: Pick<WaitNotice, "workspace" | "project" | "mode" | "viewer">; generation: number; since: number; stage: WaitStage; redraw: boolean; done: boolean };
+/** The last page request of each project and kind, and the last build of each project's text, until they end. */
+const pageWaits = new Map<string, Asked>();
+const htmlWaits = new Map<string, Asked>();
+/** The drawn tabs' marks, which follow the waits without the tab being drawn again. */
+const followers = new Map<HTMLElement, () => void>();
+
+const sendWait = (notice: WaitNotice) => void emit("aleph:wait", notice).catch(() => {});
+const tellWait = ({ where, generation, since, stage, redraw, done }: Asked) => {
+  if (!redraw) sendWait({ ...where, generation, stage: done ? null : stage, elapsed: waitClock.now() - since });
+};
+/** Ends every wait told, whoever told it: this page may have been loaded again. */
+const endToldWaits = () => {
+  for (const mode of ["plain", "pages"] as const) sendWait({ workspace: "", project: "", mode, generation: 0, stage: null, elapsed: 0 });
+};
+const askWait = (where: Asked["where"], redraw = false): Asked => {
+  const asked: Asked = { where, generation: nextGeneration(), since: waitClock.now(), stage: "queue", redraw, done: false };
+  tellWait(asked);
+  return asked;
+};
+const waitStage = (asked: Asked | null | undefined, stage: WaitStage) => {
+  if (!asked || asked.done || asked.stage === stage) return;
+  asked.stage = stage;
+  tellWait(asked);
+  followers.forEach((follow) => follow());
+};
+const running = (asked: Asked | undefined) => (asked && !asked.done ? asked : null);
+
+const workspaceOf = (s: State, project: string) => allDocs(s).find((doc) => doc.project === project)?.workspace || s.workspace || "";
+
 const out = (o: { stdout: string; stderr: string }) => (o.stderr || o.stdout).trim();
 
 const readInput = async (path: string) => {
@@ -163,11 +199,14 @@ const projectInputs = createProjectInputWatch(async (project) => {
   return paths;
 }, readInput);
 
-const buildHtml = async (ctx: Ctx, project: string, paths: string[]) => {
+/** `queued`: the request that waited for the build before, whose wait began when it was asked for. */
+const buildHtml = async (ctx: Ctx, project: string, paths: string[], queued = false) => {
+  if (!queued) htmlWaits.set(project, askWait({ workspace: workspaceOf(ctx.store.get(), project), project, mode: "plain" }));
   const b = htmlBuilds.get(project) ?? { busy: false, queued: null, error: "", revision: 0 };
   htmlBuilds.set(project, b);
   if (b.busy) {
     b.queued = [...new Set([...(b.queued ?? []), ...paths])];
+    followers.forEach((follow) => follow());
     return;
   }
   b.busy = true;
@@ -178,6 +217,8 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[]) => {
   void sendPlain(ctx);
   try {
     const result = await withBuildDir(project, async () => {
+      // once another request waits, the wait is that one's
+      if (!b.queued) waitStage(htmlWaits.get(project), "compose");
       await projectInputs.start(project);
       if (!current()) return [];
       const manifest = await api.readText(`${project}/manifest.toml`);
@@ -201,10 +242,14 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[]) => {
   if (b.queued) {
     const pending = b.queued;
     b.queued = null;
-    void buildHtml(ctx, project, pending);
+    void buildHtml(ctx, project, pending, true);
   } else {
+    const asked = htmlWaits.get(project);
+    if (asked) asked.done = true;
     ctx.refresh(["previewTab"]);
-    void sendPlain(ctx);
+    void sendPlain(ctx).then(() => { if (asked) tellWait(asked); });
+    // drawing the tab may have asked for another build
+    if (htmlWaits.get(project) === asked) htmlWaits.delete(project);
   }
 };
 
@@ -277,11 +322,12 @@ const pageSaves = createPageSaves(waiter);
 const sourceMapBuild = createSourceMapBuild();
 
 /** The images drawn for each window of its own, by its label (docs/adr/0349). */
-type ViewerPages = { slot: number; running: boolean; queued: PagesWant | null; last?: Pages & PageSize };
+type ViewerPages = { slot: number; running: boolean; queued: PagesWant | null; last?: Pages & PageSize; /** the wait of the last wish (docs/adr/0354) */ asked?: Asked };
 const viewers = new Map<string, ViewerPages>();
 
 /** Draws the shown PDF again for one window, into its own folders; the last of the wishes during a drawing follows it. */
-const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant): Promise<void> => {
+const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant, queued = false): Promise<void> => {
+  if (!queued) own.asked = askWait({ workspace: want.workspace, project: want.project, mode: "pages", viewer: want.viewer });
   if (own.running) {
     own.queued = want;
     return;
@@ -297,6 +343,7 @@ const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant): Promi
       if (!notice?.pages?.ok || notice.target.workspace !== workspace) return;
       const { trimmed, ...shared } = notice.pages;
       const view: PagesView = { ...want.viewport, facing: want.facing ?? false, trim: want.trim ?? false };
+      if (!own.queued) waitStage(own.asked, "draw");
       const refused = trimmed?.ok === false ? trimmed : undefined;
       // the page widths this window's own images have shown
       const { inches, height, trim, measured } = own.last?.typeset === shared.typeset ? own.last : shared;
@@ -311,7 +358,12 @@ const drawForViewer = async (ctx: Ctx, own: ViewerPages, want: PagesWant): Promi
   own.running = false;
   const next = own.queued;
   own.queued = null;
-  if (next) return drawForViewer(ctx, own, next);
+  if (next) return drawForViewer(ctx, own, next, true);
+  // drawn, failed, or nothing to draw: the window's wait ends all the same
+  if (own.asked) {
+    own.asked.done = true;
+    tellWait(own.asked);
+  }
 };
 
 /**
@@ -334,7 +386,7 @@ const buildPages = (
   if (drops(existing, { redraw, onlyChanged }, () => pageSaves.inputsFor(project).changed())) return;
   const request: PageRequest = {
     redraw, onlyChanged, view, pdfTarget, composeMode, generation: redraw && existing ? existing.generation : nextGeneration(),
-    workspace: workspace || allDocs(ctx.store.get()).find((doc) => doc.project === project)?.workspace || ctx.store.get().workspace || "",
+    workspace: workspace || workspaceOf(ctx.store.get(), project),
   };
   const b = existing ?? newPageBuild<PageRequest>();
   pageBuilds.set(key, b);
@@ -342,9 +394,16 @@ const buildPages = (
   // The next notification carries the new manifest's exact target.
   const before = pages.get(key);
   if (!redraw && before?.target.workspace === request.workspace && ctx.store.get().composeMode === composeMode)
-    void emit("aleph:pages", { target: before.target, generation: request.generation, composeMode } satisfies PagesNotice).catch(() => {});
+    void emit("aleph:pages", { target: before.target, generation: request.generation, composeMode, pdfTarget } satisfies PagesNotice).catch(() => {});
+  pageWaits.set(key, askWait({ workspace: request.workspace, project, mode: "pages" }, redraw));
   const waits = b.running;
   askPages(b, request, (next) => runPages(ctx, project, b, next), (drawn) => {
+    const asked = running(pageWaits.get(key));
+    if (asked) {
+      asked.done = true;
+      tellWait(asked);
+    }
+    pageWaits.delete(key);
     ctx.refresh(["previewTab"]);
     // the view may have changed meanwhile, or the images may have shown another page width (docs/adr/0349)
     if (drawn) comparePages(ctx, project);
@@ -368,8 +427,13 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
     if (!current()) return;
     b.published = generation;
     noticeGeneration ??= nextGeneration();
+    // the views take the wait's start over with the pages, and the windows get the pages before its end
+    const asked = result.pages || result.error !== undefined ? running(pageWaits.get(key)) : null;
+    if (asked) asked.done = true;
     publishPages(ctx, { target: { ...target }, generation: noticeGeneration, pdfTarget, composeMode, ...result });
+    if (asked) tellWait(asked);
   };
+  const stage = (now: WaitStage) => { if (current()) waitStage(pageWaits.get(key), now); };
   const inputs = pageSaves.inputsFor(project);
   try {
     await withBuildDir(project, async () => {
@@ -393,6 +457,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
         return;
       }
       if (!pdf) {
+        stage("compose");
         await projectInputs.start(project);
         if (!current()) return;
         const readSettings = () => Promise.all([api.readText(`${project}/manifest.toml`), api.readText(`${project}/style.toml`).catch(() => "")]);
@@ -428,6 +493,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
         layout = await readLayout(pdf).catch((): PageLayout => ({ map: null, pagesJson: [] }));
       }
       if (!current()) return;
+      stage("draw");
       const again = redraw ? prior : undefined;
       // the slot that the pages shown do not have
       const place: PagesPlace = { mode: composeMode, target: pdfTarget, slot: pagesSlots.next(project, composeMode, pdfTarget) };
@@ -477,6 +543,9 @@ type TabPreview = {
   stopClicks: () => void;
   // 「インキ量」 of the pages (docs/adr/0323): null while the button is off
   ink: InkReadout | null;
+  /** The mark over the pane, and the content on its way into it (docs/adr/0354). */
+  wait: PreviewWait;
+  load: Loading | null;
 };
 const reviewFontsActions = (ctx: Ctx, error: string): Action[] | undefined => {
   if (!error.includes("「出力フォントを確認…」")) return undefined;
@@ -494,7 +563,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
     previousComposeMode: "final", pendingAnchor: null, ink: null,
     stopCopy: bindPreviewCopy(head, body),
     locate: null, stopClicks: bindPageClicks(ctx, body),
-    pagesOf: null, frames: null,
+    pagesOf: null, frames: null, wait: previewWait(body), load: null,
     watch: watchFit(body, () => [zoom, tab.pagesOf].join("/"),
       () => fitTab(ctx, body, tab),
       () => { if (tab.pagesOf) comparePages(ctx, tab.pagesOf); }),
@@ -502,6 +571,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
       tab.error = String(error);
       const actions = reviewFontsActions(ctx, tab.error);
       if (empty) {
+        tab.wait.has(null);
         tab.errorFrame?.();
         tab.errorFrame = mountIsolatedError(body, tab.error, actions);
       }
@@ -515,6 +585,11 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
   };
   tabs.set(body, tab);
   return tab;
+};
+/** The tab's mark follows this wait until the tab is drawn for another one. */
+const followWait = (body: HTMLElement, follow: (() => void) | null) => {
+  if (follow) followers.set(body, follow);
+  else followers.delete(body);
 };
 const leavePages = (body: HTMLElement, tab: TabPreview) => {
   tab.pagesOf = null;
@@ -589,6 +664,9 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     tab.revision = "";
     tab.error = "";
     tab.updates.reset();
+    // 出力形式 shows its own waits with the same mark
+    tab.load = null;
+    followWait(body, null);
     head.classList.remove("phead-stacked");
     const project = doc.project;
     const dirty = allDocs(s).some((d) => d.project === project && d.text !== d.saved);
@@ -623,6 +701,10 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     tab.revision = "";
     tab.error = "";
     tab.updates.reset();
+    tab.load = null;
+    followWait(body, null);
+    tab.wait.show(null);
+    tab.wait.has(null);
     body.classList.remove("from-right");
     return renderHint(body, what === "pages" ? "Golem のプロジェクトの章で使えます" : previewMessage(what));
   }
@@ -630,7 +712,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   if (what === "pages") return drawPages(head, body, ctx, d, s, tab);
   const project = d.project ?? "";
   const hb = htmlBuilds.get(project);
-  const status = d.kind === "gm" && hb?.busy ? "組んでいます…" : tab.error ? "更新できませんでした" : "";
+  const status = tab.error && !(d.kind === "gm" && hb?.busy) ? "更新できませんでした" : "";
   const left = previewsFor(d.kind).length > 1 ? headModeSeg(s, d) : headLeft(s, ctx, d);
   head.classList.add("phead-stacked");
   head.innerHTML = `<div class="phead-row phead-primary">${left}<small class="${tab.error ? "ng" : ""}" data-preview-status>${status}</small><span class="sp"></span>${
@@ -644,26 +726,34 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   };
   const docs = d.kind === "gm" ? chaptersShown(s) : [d];
   const target = plainTarget(s, docs, d);
+  const contentOf = (typeset: string): Content => ({ of: subject([target.workspace, project, "plain"], target.paths), typeset });
+  followWait(body, () => {
+    const build = d.kind === "gm" ? running(htmlWaits.get(project)) : null;
+    tab.wait.show(waitedFor(contentOf("").of, { build, load: tab.load }));
+  });
   if (d.kind === "gm") {
     const sections = sectionsOf(docs);
     if (project && docs.some((x) => !html.has(x.path)) && !hb?.busy && !hb?.error) {
       void buildHtml(ctx, project, docs.map((x) => x.path));
       return;
     }
-    updateTab(tab, target, JSON.stringify([sections, hb?.busy, hb?.error]), hb?.busy ? undefined : async () => {
+    updateTab(body, tab, target, JSON.stringify([sections, hb?.busy, hb?.error]), contentOf(JSON.stringify(sections)), hb?.busy ? undefined : async () => {
       if (hb?.error) throw new Error(hb.error);
       return preparePlain(body, sections, target.vertical);
-    }, head);
+    }, head, htmlWaits.get(project));
     return;
   }
   if (d.kind === "md") {
-    updateTab(tab, target, JSON.stringify([d.text, markdownHook.version]), () => prepareMarkdown(body, d.text, target.vertical, d.path), head);
+    const content = JSON.stringify([d.text, markdownHook.version]);
+    updateTab(body, tab, target, content, contentOf(content), () => prepareMarkdown(body, d.text, target.vertical, d.path), head);
     return;
   }
   target.mode = "figure";
   // a Mermaid figure takes the theme's colours, so a change of theme draws it again in place (docs/adr/0099)
   const content = d.kind === "svg" ? d.text : drawingRevision(d.text, document.body.classList.contains("theme-dark"));
-  updateTab(tab, target, content, async () => {
+  // a figure is drawn by Aleph itself, and has no wait
+  followWait(body, () => tab.wait.show(null));
+  updateTab(body, tab, target, content, { of: subject([target.workspace, project, "figure"], target.paths), typeset: content }, async () => {
     const staging = document.createElement("div");
     if (d.kind === "svg") renderSvg(staging, d.text);
     else await renderMermaid(staging, d.text);
@@ -676,7 +766,12 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
 };
 
 type PreviewLoad = Parameters<ReturnType<typeof previewPane>["request"]>[2];
-const updateTab = (tab: TabPreview, target: PreviewTarget, content: string, load: PreviewLoad | undefined, head: HTMLElement) => {
+/** `shows`: what the pane has once `load` is in place; `asked`: the build or drawing that made it. */
+const updateTab = (body: HTMLElement, tab: TabPreview, target: PreviewTarget, content: string, shows: Content, load: PreviewLoad | undefined, head: HTMLElement, asked?: Asked) => {
+  loadTab(body, tab, target, content, shows, load, head, asked);
+  followers.get(body)?.();
+};
+const loadTab = (body: HTMLElement, tab: TabPreview, target: PreviewTarget, content: string, shows: Content, load: PreviewLoad | undefined, head: HTMLElement, asked?: Asked) => {
   const revision = JSON.stringify([previewKey(target), content]);
   const focusPath = followedPath(target);
   const sameContent = revision === tab.revision;
@@ -690,9 +785,30 @@ const updateTab = (tab: TabPreview, target: PreviewTarget, content: string, load
   tab.error = "";
   const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
   status.classList.remove("ng");
-  status.textContent = load ? "" : "組んでいます…";
-  if (load) void tab.updates.request(target, generation, load);
-  else tab.updates.select(target, generation);
+  status.textContent = "";
+  if (!load) {
+    tab.load = null;
+    return void tab.updates.select(target, generation);
+  }
+  const mine: Loading = { content: shows, since: loadingSince(tab.load, shows, asked?.done ? asked.since : undefined, waitClock.now()) };
+  tab.load = mine;
+  const ended = () => {
+    if (tab.load !== mine) return;
+    tab.load = null;
+    followers.get(body)?.();
+  };
+  void tab.updates.request(target, generation, async () => {
+    const next = await load();
+    return {
+      ...next,
+      mount: () => {
+        const ready = next.mount();
+        tab.wait.has(shows);
+        ended();
+        return ready;
+      },
+    };
+  }).then(ended);
 };
 
 const sectionsOf = (docs: Doc[]) => docs.map((x) => ({ path: x.path, title: stem(x.path), html: html.get(x.path) ?? plainHtml(x.saved) }));
@@ -755,6 +871,7 @@ const composeModeSwitched = (ctx: Ctx, s: State, prev: State) => {
   ctx.refresh(["previewTab"]);
 };
 
+let galleyPdfs = 0;
 const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
   const overlay = document.createElement("div");
   overlay.className = "dim";
@@ -771,13 +888,24 @@ const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
     const showRedlines = overlay.querySelector<HTMLInputElement>("[data-galley-show-redlines]")?.checked ?? false;
     close();
     const { args } = galleyPdfRequest({ showRedlines });
-    const result = await withBuildDir(project, () => golem(ctx, project, args));
-    if (result.code !== 0) {
-      const detail = out(result);
-      ctx.notify({ message: withCause("ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください", detail), level: "error", actions: reviewFontsActions(ctx, detail) });
-      return;
+    // the result takes the place of the wait of this export (docs/adr/0354)
+    const key = `galley-pdf:${++galleyPdfs}`;
+    const place = waitNotice(key);
+    const wait = place.begin("queue", "none");
+    const failed = (detail: string) =>
+      ctx.notify({ message: withCause("ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください", detail), level: "error", actions: reviewFontsActions(ctx, detail), key });
+    try {
+      const result = await withBuildDir(project, () => {
+        wait.stage("galleyPdf");
+        return golem(ctx, project, args);
+      });
+      if (result.code !== 0) failed(out(result));
+      else ctx.notify({ message: "ゲラ PDF を書き出しました", key });
+    } catch (error) {
+      failed(String(error));
+    } finally {
+      place.close();
     }
-    ctx.toast("ゲラ PDF を書き出しました");
   };
   document.body.append(overlay);
 };
@@ -821,7 +949,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     ? `<button type="button" class="btn small" data-act="ink" aria-pressed="${!!tab.ink}" title="${inkTitle}"${view.book3d ? " disabled" : ""}>インキ量</button>`
       + `<button type="button" class="btn small" data-act="proof" title="版と印刷条件を選んで確かめる（docs/adr/0243）">分版</button>`
     : `<button type="button" class="btn small" data-act="galley-pdf" title="ゲラ PDF を書き出す">ゲラ PDF</button>`;
-  const note = busy ? "組んでいます…" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
+  const note = busy ? "" : waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
   head.classList.add("phead-stacked");
   head.innerHTML = `<div class="phead-row phead-primary">${headModeSeg(s, doc)}${composeModeSwitchHtml(composeMode)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small>${revertBtn}<span class="sp"></span><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
@@ -859,7 +987,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       return refreshBook();
     }
     // the proof separates the built PDF itself, at the pages' dpi (docs/adr/0243)
-    if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.parentElement, { pdf: data.pdf, dpi: detailOf(ctx, data), pages: data.pngs.length });
+    if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.closest<HTMLElement>(".preview-tab") ?? body.parentElement, { pdf: data.pdf, dpi: detailOf(ctx, data), pages: data.pngs.length });
     if (t.closest("[data-win]")) void openWindow(ctx, "pages", project);
   };
   const detach = onWheelZoom(body, () => zoom, (z) => setZoom(ctx, project, z));
@@ -879,9 +1007,13 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   body.classList.toggle("pages-pane", !view.book3d);
   const target: PreviewTarget = { ...(notice?.target ?? { workspace, project, paths: [], mode: "pages", vertical: false }), focusPath: doc.path };
   const building = pageBuilds.get(cacheKey);
+  const shows: Content = { of: subject([workspace, project, "pages", composeMode, pdfTarget], target.paths), typeset: String(data?.typeset ?? "") };
+  followWait(body, () => {
+    const asked = running(pageWaits.get(cacheKey));
+    tab.wait.show(waitedFor(shows.of, asked?.redraw ? { load: tab.load, redraw: { ...asked, typeset: shows.typeset } } : { build: asked, load: tab.load }));
+  });
   if (!notice || (notice.pdfTarget ?? "pdf") !== pdfTarget || (building?.published !== building?.generation && busy)) {
-    updateTab(tab, target, `pending:${composeMode}`, undefined, head);
-    if (!body.firstElementChild) renderHint(body, "組んでいます…");
+    updateTab(body, tab, target, `pending:${composeMode}`, shows, undefined, head);
     if (!busy) buildPages(ctx, project, false, false, workspace, undefined, composeMode, pdfTarget);
     return;
   }
@@ -911,7 +1043,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   const marks = () => !view.book3d && data
     ? frameMarks(data.overflows ?? [], frameFocus(project), { media: { inches: data.inches, height: data.height }, trim: data.trim, trimmed: isTrimmed })
     : [];
-  updateTab(tab, target, JSON.stringify([composeMode, notice.generation, notice.error, !!data, isTrimmed, view.book3d]), notice.error || data ? async () => {
+  updateTab(body, tab, target, JSON.stringify([composeMode, notice.generation, notice.error, !!data, isTrimmed, view.book3d]), shows, notice.error || data ? async () => {
     if (notice.error) throw new Error(notice.error);
     if (view.book3d) {
       return prepareBook3d(body, {
@@ -958,9 +1090,8 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
         return pagePosition(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, { x: body.scrollLeft, y: body.scrollTop });
       },
     };
-  } : undefined, head);
+  } : undefined, head, pageWaits.get(cacheKey));
   if (!view.book3d) applyFrameMarks(body, stamp, marks());
-  if (!body.firstElementChild) renderHint(body, "組んでいます…");
 };
 
 const setZoom = (ctx: Ctx, project: string, z: number) => {
@@ -1076,6 +1207,9 @@ export const mountPreview = (ctx: Ctx) => {
     tab.errorFrame?.();
     tab.errorFrame = null;
     tab.updates.pause();
+    tab.load = null;
+    followWait(body, null);
+    tab.wait.show(null);
     tab.controls?.();
     tab.controls = null;
     tab.ink?.detach();
@@ -1087,12 +1221,17 @@ export const mountPreview = (ctx: Ctx) => {
     setShownPages(null);
     tab?.errorFrame?.();
     tab?.updates.close();
+    followWait(body, null);
+    tab?.wait.close();
     tab?.watch.close();
     tab?.controls?.();
     tab?.ink?.close();
     tabs.delete(body);
   };
   closeEveryTable();
+  // what the page before told the windows does not go on, nor what this one told once it goes (docs/adr/0354)
+  endToldWaits();
+  window.addEventListener("pagehide", endToldWaits);
   mountPageJumps(ctx);
   mountPageBreaks(ctx);
   onOpenFixedBuild((target) => {
@@ -1181,7 +1320,12 @@ export const mountPreview = (ctx: Ctx) => {
   });
 
   // the preview windows ask for what they show, and for a sharper drawing
-  void listen("aleph:plain-want", () => void sendPlain(ctx, true));
+  void listen("aleph:plain-want", () => {
+    const { project } = plainTarget(ctx.store.get(), [], shownDoc(ctx.store.get()));
+    const asked = running(htmlWaits.get(project));
+    if (asked) tellWait(asked);
+    void sendPlain(ctx, true);
+  });
   void listen<PagesWant>("aleph:pages-want", (e) => {
     const want = e.payload;
     const { project, workspace, viewer } = want;
@@ -1189,6 +1333,8 @@ export const mountPreview = (ctx: Ctx) => {
     const key = pagesCacheKey(project, mode);
     const notice = pages.get(key);
     const building = pageBuilds.get(key);
+    const asked = running(pageWaits.get(key));
+    if (asked) tellWait(asked);
     const own = viewers.get(viewer);
     if (!own) viewers.set(viewer, { slot: 1, running: false, queued: null });
     if (!notice || notice.target.workspace !== workspace) {

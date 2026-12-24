@@ -9,6 +9,8 @@ import { withBuildDir } from "../buildlock.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { mountEpubReader } from "./epub.ts";
 import { rasterizePdf } from "./pdf.ts";
+import { previewWait, subject } from "./preview-wait.ts";
+import { waitClock, type WaitStage } from "../waiting.ts";
 import { prepareMarkdownHtml, renderHint } from "./render.ts";
 import {
   PUBLICATION_FORMATS,
@@ -166,6 +168,9 @@ const renderPptxSlideCanvas = (canvas: HTMLCanvasElement, doc: PptxDocument, sli
   );
 };
 
+/** Numbers the outputs made for the preview: each is a typesetting of its own. */
+let madeOutputs = 0;
+
 export const drawPublicationOutput = async (
   head: HTMLElement,
   body: HTMLElement,
@@ -181,8 +186,15 @@ export const drawPublicationOutput = async (
   const { switched, live } = beginPreviewDraw(body, project);
   if (switched) {
     head.innerHTML = "";
-    body.innerHTML = `<div class="hint">出力中…</div>`;
+    body.innerHTML = "";
   }
+  // the mark of the wait over the region (docs/adr/0354)
+  const wait = previewWait(body);
+  if (switched) wait.has(null);
+  const asked = waitClock.now();
+  const waitFor = (since: number, brings: string | null, stage: WaitStage) =>
+    wait.show({ of: subject([project, "output", s.format]), brings, since, stage });
+  waitFor(asked, s.source === "FixedBuild" ? s.fixedPath : null, "compose");
 
   const found = await discoverGolem(ctx.config.golemPath || "golem", project);
   if (!live()) return;
@@ -301,6 +313,8 @@ export const drawPublicationOutput = async (
   };
 
   const renderUnsupported = () => {
+    wait.has(null);
+    wait.show(null);
     body.innerHTML = `<div class="pub-unsupported">
       <p class="ng">${esc(support.reason ?? "出力できる形式が分からないため、表示できません")}</p>
       ${targets ? "<p>利用可能な形式へ切り替えて確認できます。</p>" : ""}
@@ -308,7 +322,8 @@ export const drawPublicationOutput = async (
     </div>`;
   };
 
-  const loadAndRender = async () => {
+  /** `since`: when the wait for this output began. */
+  const loadAndRender = async (since = waitClock.now()) => {
     if (!live()) return;
     if (!support.available && s.source !== "FixedBuild") {
       renderUnsupported();
@@ -317,6 +332,19 @@ export const drawPublicationOutput = async (
     const gen = ++s.generation;
     /** Whether the region still waits for this request: checked after every wait (docs/adr/0343). */
     const current = () => live() && s.generation === gen;
+    try {
+      await load(gen, current, since);
+    } finally {
+      if (current()) wait.show(null);
+    }
+  };
+
+  const load = async (gen: number, current: () => boolean, since: number) => {
+    // a fixed build is only read again, and is the typesetting that the region shows
+    const typeset = s.source === "FixedBuild" ? `${s.fixedPath}` : String(++madeOutputs);
+    const stage = (now: WaitStage) => { if (current()) waitFor(since, typeset, now); };
+    const has = () => wait.has({ of: subject([project, "output", s.format]), typeset });
+    stage(s.source === "FixedBuild" ? "load" : "queue");
     const req: OutputRequest = {
       project,
       generation: gen,
@@ -339,7 +367,11 @@ export const drawPublicationOutput = async (
         renderUnsupported();
         return;
       }
-      const answer = await withBuildDir(project, async () => (current() ? api.buildOutputPreview(project, cliTarget, s.profile) : null))
+      const answer = await withBuildDir(project, async () => {
+        if (!current()) return null;
+        stage("compose");
+        return api.buildOutputPreview(project, cliTarget, s.profile);
+      })
         .then((build): PreviewAnswer | null => build && { build }, (error): PreviewAnswer => ({ error }));
       if (!answer || !shouldAcceptResponse(req, { project, generation: s.generation, format: s.format, outputId: s.fixedPath ?? s.format })) return;
       if ("build" in answer) s.outputDir = answer.build.dir;
@@ -348,6 +380,7 @@ export const drawPublicationOutput = async (
         s.state = outcome.state;
         if (!live()) return;
         showStatus();
+        wait.has(null);
         const cmd = outcome.reviewFonts ? ctx.commands.find((c) => c.id === "project.reviewOutputFonts") : undefined;
         const canReview = !!cmd && cmd.when(ctx.store.get());
         body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${canReview ? `<div class="preview-error-actions"><button type="button" class="btn small pri" data-pub-review-fonts>出力フォントを確認…</button></div>` : ""}${renderInfoPanel()}</div>`;
@@ -362,6 +395,7 @@ export const drawPublicationOutput = async (
     if (!targetPath) {
       s.state = buildPublicationStateOnFailure(s.state, s.format, "出力ファイルが見つかりませんでした");
       showStatus();
+      wait.has(null);
       body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
       return;
     }
@@ -390,9 +424,12 @@ export const drawPublicationOutput = async (
       const inspection = await api.pdfInspect(targetPath).catch(() => null);
       if (!current()) return;
       s.pdfInspection = inspection;
+      stage("draw");
       const rendered = await rasterizePdf(project, targetPath, 150).catch(() => null);
       if (!current()) return;
       body.innerHTML = `<div class="pub-pdf">${renderInfoPanel()}<div class="pub-pages"></div></div>`;
+      has();
+      stage("load");
       const pagesEl = body.querySelector(".pub-pages")!;
       if (rendered && rendered.ok) {
         for (const p of rendered.pngs) {
@@ -415,6 +452,7 @@ export const drawPublicationOutput = async (
         return;
       }
       body.innerHTML = `<div class="pub-epub"><div class="pub-epub-ed">${esc(ed.label)}</div>${renderInfoPanel()}<div class="pub-epub-host"></div></div>`;
+      has();
       const host = body.querySelector<HTMLElement>(".pub-epub-host")!;
       const epubPath = targetPath;
       const editor = mountEpubReader(
@@ -427,6 +465,7 @@ export const drawPublicationOutput = async (
       return;
     }
 
+    stage("load");
     if (s.format === "Pptx") {
       const doc = await api.pptxOpen(targetPath).catch((e) => {
         if (current()) s.state = buildPublicationStateOnFailure(s.state, s.format, String(e));
@@ -434,6 +473,7 @@ export const drawPublicationOutput = async (
       });
       if (!current()) return;
       if (!doc) {
+        wait.has(null);
         body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
         return;
       }
@@ -451,6 +491,7 @@ export const drawPublicationOutput = async (
         </div>
         <canvas class="pub-pptx-canvas"></canvas>
       </div>`;
+      has();
       const canvas = body.querySelector<HTMLCanvasElement>(".pub-pptx-canvas");
       if (canvas) renderPptxSlideCanvas(canvas, doc, s.pptxSlide, s.pptxZoom);
       body.onclick = (e) => {
@@ -492,6 +533,7 @@ export const drawPublicationOutput = async (
         <div class="pub-md-panes"><pre class="pub-md-raw">${esc(raw)}</pre></div>
       </div>`;
       body.querySelector(".pub-md-panes")!.append(rendered);
+      has();
       /** Both sides are drawn: a switch only hides one (docs/adr/0347). */
       const showMode = () => {
         body.querySelector<HTMLElement>(".pub-md-raw")!.hidden = s.markdownMode === "render";
@@ -511,6 +553,6 @@ export const drawPublicationOutput = async (
   if (!support.available && s.source !== "FixedBuild") {
     renderUnsupported();
   } else {
-    await loadAndRender();
+    await loadAndRender(asked);
   }
 };

@@ -16,6 +16,8 @@ import { createPreviewFeed, followedPath, previewKey, type PreviewTarget } from 
 import { recheckedHtml } from "./xhtmldom.ts";
 import { joinTabWindow } from "../tab-window.ts";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { waitClock, type WaitNotice } from "../waiting.ts";
+import { createToldWaits, loadingSince, previewWait, subject, waitedFor, type Content, type Loading, type Subject } from "./preview-wait.ts";
 import type { PagesNotice, PagesWant, PlainNotice } from "./mount.ts";
 
 /** `session`: the preview tab moved here (docs/adr/0175); the window can give it back. */
@@ -25,7 +27,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   mountAppearance(config);
   setUiState(windowUiState(config.ui, (part) => void emit("aleph:ui", part)));
   const app = document.getElementById("app")!;
-  app.innerHTML = `<div class="pwin"><div class="phead" data-tauri-drag-region></div><div class="pbody"></div></div>`;
+  app.innerHTML = `<div class="pwin"><div class="phead" data-tauri-drag-region></div><div class="wait-box"><div class="pbody"></div></div></div>`;
   const head = app.querySelector<HTMLElement>(".phead")!;
   const body = app.querySelector<HTMLElement>(".pbody")!;
   let error = "";
@@ -47,16 +49,63 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
     status.classList.toggle("ng", !!error);
     status.title = error;
-    status.textContent = error ? "更新できませんでした" : busy ? "更新しています…" : "";
+    status.textContent = error ? "更新できませんでした" : "";
+  };
+  // The waits of this window (docs/adr/0354): those the main window tells, the content on its way into the pane, and
+  // the time since something was asked of the main window until it says what is being done.
+  const wait = previewWait(body);
+  const told = createToldWaits();
+  let asking: number | null = waitClock.now();
+  let load: Loading | null = null;
+  let of: Subject = subject([workspace, project, view]);
+  /** The project whose text the main window shows; the pages window keeps its own. */
+  let followed = { workspace, project };
+  const follow = () => {
+    const build = told.of(followed);
+    const redraw = view === "pages" ? told.own() : null;
+    const waited = waitedFor(of, { build, load, redraw: redraw && { ...redraw, typeset: wait.content()?.typeset ?? "" } });
+    wait.show(waited ?? (asking === null ? null : { of, brings: null, since: asking, stage: "load" }));
+  };
+  /** When the wait for content that has just come began: this ends what was told of it, and what was asked. */
+  const arrived = (own = false) => {
+    const since = (own ? told.takeOwn() : told.take(followed))?.since ?? asking ?? undefined;
+    asking = null;
+    return since;
+  };
+  /** Loads content into the pane; `brought` is when the wait for it began, if it came from the main window. */
+  const request = (target: PreviewTarget, generation: number, shows: Content, brought: number | undefined, prepare: Parameters<typeof updates.request>[2]) => {
+    const mine: Loading = { content: shows, since: loadingSince(load, shows, brought, waitClock.now()) };
+    load = mine;
+    follow();
+    const ended = () => {
+      if (load !== mine) return;
+      load = null;
+      follow();
+    };
+    void updates.request(target, generation, async () => {
+      const next = await prepare();
+      return {
+        ...next,
+        mount: () => {
+          const ready = next.mount();
+          wait.has(shows);
+          ended();
+          return ready;
+        },
+      };
+    }).then(ended);
   };
   const updates = previewPane(body, (failure, empty) => {
     error = String(failure);
     busy = false;
-    if (empty) renderHint(body, error, true);
+    if (empty) {
+      renderHint(body, error, true);
+      wait.has(null);
+    }
     drawHead();
   });
   let closed = false;
-  const cleanup: (() => void)[] = [updates.close];
+  const cleanup: (() => void)[] = [updates.close, wait.close];
   if (view === "plain") cleanup.push(bindPreviewCopy(head, body));
   window.addEventListener("pagehide", () => {
     closed = true;
@@ -68,8 +117,16 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     else cleanup.push(off);
   };
   drawHead();
-  renderHint(body, "待っています…");
+  follow();
   if (session) await joinTabWindow(session, () => ({ kind: "preview", mode: view }));
+
+  const label = getCurrentWindow().label;
+  await keep(listen<WaitNotice>("aleph:wait", ({ payload }) => {
+    if (payload.mode !== view || !told.hear(payload, label, waitClock.now())) return;
+    // the main window has answered, or has gone and does not
+    if (!payload.project || (payload.project === followed.project && payload.workspace === followed.workspace)) asking = null;
+    follow();
+  }));
 
   if (view === "plain") {
     const take = createPreviewFeed((target) => target.mode === "plain");
@@ -80,14 +137,19 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
       error = "";
       busy = !ready;
       drawHead();
+      followed = { workspace: target.workspace, project: target.project };
+      of = subject([target.workspace, target.project, "plain"], target.paths);
       if (!ready) {
+        load = null;
+        asking = waitClock.now();
         updates.select(target, generation);
-        return;
+        return follow();
       }
+      const brought = arrived();
       const revision = JSON.stringify([previewKey(target), sections, markdownHtml, problem]);
-      if (problem === undefined && revision === contentKey && updates.followDisplayed(target, generation)) return;
+      if (problem === undefined && revision === contentKey && updates.followDisplayed(target, generation)) return follow();
       contentKey = revision;
-      void updates.request(target, generation, async () => {
+      request(target, generation, { of, typeset: JSON.stringify([sections, markdownHtml]) }, brought, async () => {
         if (problem !== undefined) throw new Error(problem);
         if (typeof markdownHtml === "string") {
           const path = followedPath(target);
@@ -103,7 +165,6 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     return;
   }
 
-  const label = getCurrentWindow().label;
   const viewport = () => ({ width: body.clientWidth, ratio: devicePixelRatio, zoom });
   /** What the dpi of `data` in this window comes from (docs/adr/0349). */
   const inputOf = (data: Shown): DpiInput => {
@@ -139,7 +200,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   };
   const watch = watchFit(body, () => String(zoom), fit, compare);
   cleanup.push(watch.close);
-  const drawPages = () => {
+  const drawPages = (brought?: number) => {
     if (!received) return;
     const { data, target, generation } = received;
     const view = bookView(book, data.binding);
@@ -150,7 +211,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const key = JSON.stringify([generation, isTrimmed, view.book3d]);
     if (key === requested) return;
     requested = key;
-    void updates.request(target, ++localGeneration, async () => {
+    request(target, ++localGeneration, { of, typeset: String(data.typeset) }, brought, async () => {
       if (view.book3d) {
         const content = await prepareBook3d(body, {
           project,
@@ -202,8 +263,10 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
   };
   head.onchange = (e) => { if (bookChange(e.target as HTMLElement, book)) changeBook(); };
   cleanup.push(onWheelZoom(body, () => zoom, setZoom));
+  /** What the next pages are of, as far as the main window has said. */
+  let coming: { composeMode?: string; pdfTarget?: string; paths: readonly string[] } = { paths: [] };
   const take = createPreviewFeed((target) => target.mode === "pages" && target.project === project && target.workspace === workspace);
-  await keep(listen<PagesNotice>("aleph:pages", ({ payload: { target, generation, pages, viewer, error: problem } }) => {
+  await keep(listen<PagesNotice>("aleph:pages", ({ payload: { target, generation, pages, viewer, error: problem, composeMode, pdfTarget } }) => {
     if (viewer && viewer !== label) return;
     // images drawn again for another view: this one keeps its own, or has some drawn before the shared files go
     if (!viewer && pages && received && pages.typeset === received.data.typeset) {
@@ -218,19 +281,25 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     error = "";
     busy = true;
     drawHead();
+    coming = { composeMode: composeMode ?? coming.composeMode, pdfTarget: pdfTarget ?? coming.pdfTarget, paths: target.paths };
+    of = subject([workspace, project, "pages", coming.composeMode, coming.pdfTarget], coming.paths);
     if (!ready) {
       received = null;
       requested = "";
-      return void updates.select(target, ++localGeneration);
+      load = null;
+      asking = waitClock.now();
+      updates.select(target, ++localGeneration);
+      return follow();
     }
+    const brought = arrived(!!viewer);
     if (problem !== undefined || !pages) {
       received = null;
       requested = "";
-      return void updates.request(target, ++localGeneration, async () => { throw new Error(problem ?? "ページ画像がありません"); });
+      return request(target, ++localGeneration, { of, typeset: "" }, brought, async () => { throw new Error(problem ?? "ページ画像がありません"); });
     }
     received = { data: pages, target, generation };
     own = !!viewer;
-    drawPages();
+    drawPages(brought);
   }));
   if (!closed) askForPages();
 };

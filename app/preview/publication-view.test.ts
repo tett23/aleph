@@ -55,8 +55,8 @@ test("ADR 0343 I1: a build that ends after another book is drawn leaves that boo
   await draw("/build-a");
   await draw("/build-b");
   await fixture.answer("build", "/build-a");
-  assert.equal(status(), "出力中…");
-  assert.match(body.innerHTML, /出力中…/);
+  assert.equal(status(), "");
+  assert.equal(body.innerHTML, "");
   assert.equal(view.getPublicationSession("/build-a").state.status, "fresh", "the result is still recorded for its book");
 });
 
@@ -65,7 +65,7 @@ test("ADR 0343 I1: a build that fails after another book is drawn leaves that bo
   await draw("/fail-a");
   await draw("/fail-b");
   await fixture.refuse("build", "/fail-a", "A の理由");
-  assert.equal(status(), "出力中…");
+  assert.equal(status(), "");
   assert.doesNotMatch(body.innerHTML, /A の理由/);
   assert.equal(view.getPublicationSession("/fail-a").state.status, "failed");
 });
@@ -90,7 +90,7 @@ test("ADR 0343 I2: another book's pages leave at once", async () => {
   fixture.slowTargets.add("/shown-b");
   await draw("/shown-b");
   assert.equal(head.innerHTML, "");
-  assert.match(body.innerHTML, /出力中…/);
+  assert.equal(body.innerHTML, "");
   await fixture.answer("targets", "/shown-b");
   assert.equal(fixture.waits("build", "/shown-b"), 1);
   assert.equal(pagesOf(body), null);
@@ -307,4 +307,52 @@ test("ADR 0343 I1: 保存して更新 draws the preview tab again once the save 
   assert.deepEqual(redraws, ["/save-a"]);
   assert.equal(fixture.waits("build", "/save-a"), 0);
   assert.equal(fixture.waits("build", "/save-b"), 1);
+});
+
+/** Longer than the 500 ms before a mark. */
+const marked = () => new Promise((next) => setTimeout(next, 650));
+
+test("ADR 0354 I1, I3, I5: 出力形式 has its words over an emptied region, and none once the pages show", async () => {
+  const { head, body, draw, status } = region();
+  await draw("/wait-a");
+  assert.equal(body.mark(), null);
+  await marked();
+  assert.equal(body.mark(), "組んでいます…");
+  assert.equal(body.innerHTML, "");
+  assert.equal(status(), "");
+  await fixture.answer("build", "/wait-a");
+  assert.equal(body.mark(), "ページを描いています…");
+  await fixture.answer("pages", "/wait-a");
+  assert.equal(body.mark(), null);
+
+  head.onclick!(clickOn("pub-act", "refresh"));
+  await settle();
+  await marked();
+  assert.equal(body.mark(), "前の版です。組んでいます…");
+  assert.equal(pagesOf(body)?.children.length, 1, "the pages stay");
+  head.onchange!(chooseFormat("Epub33"));
+  await settle();
+  await marked();
+  // the build of the format before still holds build/
+  assert.equal(body.mark(), "切り替える前の表示です。ほかの組版が終わるのを待っています…");
+  await fixture.answer("build", "/wait-a");
+  assert.equal(body.mark(), "切り替える前の表示です。組んでいます…");
+  await fixture.refuse("build", "/wait-a", "EPUB の理由");
+  assert.equal(body.mark(), null);
+  assert.match(body.innerHTML, /EPUB の理由/);
+});
+
+test("ADR 0354 I3, I4, I8: a book left during its build does not touch the mark of the next one", async () => {
+  const { body, draw } = region();
+  await draw("/left-a");
+  await marked();
+  await draw("/left-b");
+  assert.equal(body.mark(), null, "the wait of another book begins anew");
+  await marked();
+  assert.equal(body.mark(), "組んでいます…");
+  await fixture.refuse("build", "/left-a", "A の理由");
+  assert.equal(body.mark(), "組んでいます…");
+  await fixture.answer("build", "/left-b");
+  await fixture.answer("pages", "/left-b");
+  assert.equal(body.mark(), null);
 });

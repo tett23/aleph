@@ -106,6 +106,13 @@ export const renderPageImages = (pane: HTMLElement, images: PageImage[], book: P
   restorePage(pane, anchor);
 };
 
+/** Empties a pane, but for the controls of a PDF file. */
+export const emptyPane = (pane: HTMLElement) => {
+  const el = surface(pane);
+  el.className = "pview";
+  el.innerHTML = "";
+};
+
 export const renderHint = (pane: HTMLElement, text: string, error = false) => {
   const el = surface(pane);
   el.className = "pview";

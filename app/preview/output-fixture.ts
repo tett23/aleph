@@ -1,6 +1,7 @@
 // What the tests of the output preview share (docs/adr/0343): the modules read with Vite, stand-ins
 // for the preview's elements, and the commands, whose answers the test gives in the order it wants.
 import { createServer } from "vite";
+import { markRegion, quietWindow } from "../waiting-fixture.ts";
 
 type Handler = ((e: { target: unknown }) => void) | null;
 
@@ -15,6 +16,8 @@ export type FakeElement = {
   onchange: Handler;
   querySelector: (selector: string) => FakeElement | null;
   querySelectorAll: (selector: string) => FakeElement[];
+  /** What is seen of its mark, or of the mark over it (docs/adr/0354). */
+  mark: () => string | null;
 };
 
 const camel = (name: string) => name.replace(/-(.)/g, (_, c: string) => c.toUpperCase());
@@ -23,7 +26,13 @@ const camel = (name: string) => name.replace(/-(.)/g, (_, c: string) => c.toUppe
 export const fakeElement = (): FakeElement => {
   let html = "";
   let parts = new Map<string, FakeElement>();
+  const region = markRegion();
+  let over: FakeElement | null = null;
   const node = {
+    mark: (): string | null => (over ? over.mark() : region.seen()),
+    after(added: FakeElement) { over = added; },
+    setAttribute() {},
+    remove() {},
     textContent: "",
     className: "",
     hidden: false,
@@ -70,10 +79,12 @@ export const fakeElement = (): FakeElement => {
     },
     set innerHTML(value: string) {
       html = value;
+      region.innerHTML = value;
       parts = new Map();
       node.children = [];
     },
     querySelector(selector: string): FakeElement | null {
+      if (selector === "[data-wait-seconds]") return region.querySelector(selector) as unknown as FakeElement;
       if (!html.includes(selector.replace(/^[.[]|\]$/g, ""))) return null;
       const part = parts.get(selector) ?? fakeElement();
       parts.set(selector, part);
@@ -132,7 +143,7 @@ export const outputFixture = async () => {
     },
   };
   const stubs = {
-    window: globalThis,
+    window: quietWindow(),
     document: { createElement: fakeElement, addEventListener() {}, querySelector: () => null, body: fakeElement(), fonts: { ready: Promise.resolve() } },
     HTMLButtonElement: EventTarget,
     __TAURI_INTERNALS__: {

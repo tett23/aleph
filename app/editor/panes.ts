@@ -80,7 +80,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
       const view: View = { el: h(`<div class="tabview"></div>`), host: null, editors: new Map(), docs: t.open.map(bindEditorDoc), vertical: tabVertical(s, t) };
       if (t.preview) {
         view.el.classList.add("preview-tab");
-        view.el.append(h(`<div class="phead"></div>`), h(`<div class="pbody"></div>`));
+        view.el.append(h(`<div class="phead"></div>`), h(`<div class="wait-box"><div class="pbody"></div></div>`));
         return view;
       }
       if (t.diff) {

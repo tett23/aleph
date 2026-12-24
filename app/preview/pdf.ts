@@ -17,7 +17,9 @@ import {
 import { pageFit, watchFit } from "./page-fit.ts";
 import { autoDpi, drawnInches, pagesFolder, renderArgs, type DpiInput, type PagesPlace, type PixelSize } from "./pages.ts";
 import type { PageRun } from "./page-runs.ts";
-import { fitPages, layoutBookPages, renderHint, renderPageImages, type PageImage } from "./render.ts";
+import { previewWait, subject } from "./preview-wait.ts";
+import { waitClock, type WaitStage } from "../waiting.ts";
+import { emptyPane, fitPages, layoutBookPages, renderHint, renderPageImages, type PageImage } from "./render.ts";
 
 /** The pages of a PDF as PNG files drawn by shem. */
 export type Rasterized = {
@@ -67,8 +69,10 @@ const pngPage = async (path: string): Promise<PageImage | undefined> => {
 };
 
 export const closePdf = (pane: HTMLElement) => {
+  if (!viewers.has(pane)) return;
   viewers.get(pane)?.dispose();
   viewers.delete(pane);
+  previewWait(pane).close();
 };
 
 /** The width a PDF's page is taken to have until its first images show it: A4's, in inches. */
@@ -95,8 +99,27 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
   const head = existing ?? document.createElement("div");
   head.className = "book-file-head";
   pane.classList.add("pages-pane");
-  renderHint(pane, "描いています…");
+  emptyPane(pane);
   if (!existing) pane.prepend(head);
+  // The mark of the wait (docs/adr/0354). The file is one typesetting until it changes, which empties the pane.
+  const wait = previewWait(pane);
+  const content = { of: subject(["file", path]), typeset: "" };
+  let asked: number | null = null;
+  const opened = waitClock.now();
+  const waitStage = (stage: WaitStage) => wait.show({ of: content.of, brings: content.typeset, since: asked ?? opened, stage });
+  /** The first drawing is waited for since the file was opened; a later one since it is asked for. */
+  const askDrawing = () => {
+    asked = asked === null ? opened : waitClock.now();
+    waitStage("draw");
+  };
+  const hint = (text: string, error = false) => {
+    renderHint(pane, text, error);
+    wait.has(null);
+    wait.show(null);
+  };
+  const painting = () => wait.has(content);
+  wait.has(null);
+  waitStage("draw");
   const input = (inches: number, facing = false): DpiInput =>
     ({ width: pane.clientWidth, ratio: devicePixelRatio, zoom: 1, inches, facing, fixed: fixedDpi });
   let shown: PageImage[] = [];
@@ -122,7 +145,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     const wantedBox = (): Box => (bookView(settings, null).trim ? "trim" : "media");
     const fallback = () => {
       if (painted) return;
-      renderHint(pane, "shem で描けない PDF です。");
+      hint("shem で描けない PDF です。");
       const button = document.createElement("button");
       button.type = "button";
       button.className = "btn";
@@ -137,6 +160,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       const result = await rasterizePdf(cwd, path, dpi, "tab", box, windowLabel);
       if (!valid()) return true;
       if (!result.ok) return false;
+      waitStage("load");
       const fetched = await Promise.allSettled(result.pngs.map(pngPage));
       const images = fetched.flatMap((entry) => entry.status === "fulfilled" && entry.value ? [entry.value] : []);
       if (!valid() || images.length !== result.pngs.length) {
@@ -145,6 +169,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       }
       widths.learn(box, images, dpi);
       renderPageImages(pane, images, { settings, binding: null, trimmed: box === "trim" }, dpi, pageFit(inputFor(box), dpi, images));
+      painting();
       revoke(shown);
       shown = images;
       painted = { box, dpi };
@@ -158,12 +183,14 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       if (painted?.box === box && painted.dpi === dpi) {
         if (requested !== undefined && requested !== key) ++revision;
         requested = undefined;
+        wait.show(null);
         issue = "";
         heading();
         return;
       }
       if (key === requested) { heading(); return; }
       requested = key;
+      askDrawing();
       if (box === wantedBox()) issue = "";
       heading();
       const current = ++revision;
@@ -177,11 +204,13 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
           const status = bookView(settings, null).status;
           issue = "仕上がり表示を取得できませんでした" + (status ? "。 " + status : "");
           heading();
+          if (!painted) waitStage("draw");
           if (!painted && !(await paint("media", autoDpi(inputFor("media")), valid)) && valid()) fallback();
         }
       } finally {
         if (valid()) {
           requested = undefined;
+          wait.show(null);
           // the width may have changed meanwhile, or the images may have shown another page width
           if (drawn) compare();
         }
@@ -205,7 +234,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     const parsed = parseFinishing(rawFin);
     if (!parsed.ok) {
       head.innerHTML = "";
-      renderHint(pane, parsed.error, true);
+      hint(parsed.error, true);
       return;
     }
     const finishing = parsed.value;
@@ -226,6 +255,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       if (key === paintedKey) {
         if (requestedKey !== undefined && requestedKey !== key) ++coverRevision;
         requestedKey = undefined;
+        wait.show(null);
         head.innerHTML = coverControls(coverSettings, finishing, coverIssue, unsupported);
         return;
       }
@@ -234,6 +264,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
         return;
       }
       requestedKey = key;
+      askDrawing();
       coverIssue = "";
       unsupported = false;
       head.innerHTML = coverControls(coverSettings, finishing, coverIssue, unsupported);
@@ -253,16 +284,17 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
             unsupported = true;
             paintedKey = undefined;
             head.innerHTML = coverControls(coverSettings, finishing, "", true);
-            renderHint(pane, res.message, true);
+            hint(res.message, true);
             return;
           }
           if (res.kind === "error") {
             coverIssue = res.message;
             paintedKey = undefined;
             head.innerHTML = coverControls(coverSettings, finishing, coverIssue, false);
-            renderHint(pane, res.message, true);
+            hint(res.message, true);
             return;
           }
+          waitStage("load");
           const img = await pngPage(res.png);
           if (!valid()) {
             if (img) revoke([img]);
@@ -272,12 +304,13 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
             coverIssue = "shem cover-preview の出力画像を読み取れませんでした";
             paintedKey = undefined;
             head.innerHTML = coverControls(coverSettings, finishing, coverIssue, false);
-            renderHint(pane, coverIssue, true);
+            hint(coverIssue, true);
             return;
           }
           widths.learn(box, [img], dpi);
           painted = { box, dpi };
           renderPageImages(pane, [img], { settings: newBookSettings(), binding: null, trimmed: box === "trim" }, dpi, pageFit(input(widths.of(box)), dpi, [img]));
+          painting();
           revoke(shown);
           shown = [img];
           paintedKey = key;
@@ -286,6 +319,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       } finally {
         if (valid()) {
           requestedKey = undefined;
+          wait.show(null);
           if (paintedKey === key) compare();
         }
       }

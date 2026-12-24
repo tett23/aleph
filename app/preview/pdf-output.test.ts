@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
+import { markRegion, quietWindow } from "../waiting-fixture.ts";
 
 type Args = { stop: number; name: string; args: string[]; cwd: string; path: string; manifest: string };
 type Out = { code: number; stdout: string; stderr: string };
@@ -12,7 +13,10 @@ const settle = () => new Promise((next) => setTimeout(next, 60));
 
 const node = () => {
   let html = "";
+  const mark = markRegion();
   const el = {
+    mark, over: null as { mark: typeof mark } | null,
+    after(added: { mark: typeof mark }) { el.over = added; },
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     dataset: {} as Record<string, string>,
     children: [] as unknown[],
@@ -23,9 +27,9 @@ const node = () => {
     onclick: null as ((e: unknown) => void) | null,
     onchange: null as ((e: unknown) => void) | null,
     get innerHTML() { return html; },
-    set innerHTML(value: string) { html = value; },
+    set innerHTML(value: string) { html = value; mark.innerHTML = value; },
     get firstElementChild() { return html || el.children.length ? {} : null; },
-    querySelector: (selector: string): unknown => (["[data-preview-status]", "img", ".gutter-band"].includes(selector) ? node() : null),
+    querySelector: (selector: string): unknown => (selector === "[data-wait-seconds]" ? mark.querySelector(selector) : ["[data-preview-status]", "img", ".gutter-band"].includes(selector) ? node() : null),
     querySelectorAll: () => [],
     append(...nodes: unknown[]) { el.children.push(...nodes); },
     insertBefore(added: unknown) { el.children.push(added); },
@@ -91,7 +95,7 @@ const commands: Record<string, (a: Args) => unknown> = {
 before(async () => {
   let callbacks = 0;
   const stubs = {
-    window: globalThis, HTMLButtonElement: Button, HTMLElement: function () {}, devicePixelRatio: 1, innerWidth: 1000,
+    window: quietWindow(), HTMLButtonElement: Button, HTMLElement: function () {}, devicePixelRatio: 1, innerWidth: 1000,
     ResizeObserver: Observer, MutationObserver: Observer, IntersectionObserver: Observer,
     addEventListener() {}, removeEventListener() {},
     matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }),
@@ -166,6 +170,7 @@ const openBook = async () => {
     /** The choice in the head. */
     shown: () => /data-preview-pdf-output[\s\S]*?<\/button>/.exec(head.innerHTML)?.[0].replace(/^[^>]*>/, "").replace(/<[^>]*>/g, "").trim() ?? null,
     listed: () => head.innerHTML,
+    mark: () => body.over?.mark.seen() ?? null,
     choose: async (target: string) => {
       head.onchange!({ target: new Button(target) });
       await settle();
@@ -302,11 +307,13 @@ test("ADR 0353 I1, I5, I6: a request during the preview's golem stops it without
   await book.rebuildPages();
   assert.deepEqual(stopped, [first]);
   assert.equal(previews().length, 2);
-  assert.match(book.listed(), /組んでいます…/);
+  // the wait is told by its mark (docs/adr/0354)
+  await new Promise((next) => setTimeout(next, 600));
+  assert.match(book.mark() ?? "", /組んでいます…/);
   assert.doesNotMatch(book.listed(), /更新できませんでした/);
   [...heldPages.values()].at(-1)!(OK);
   await settle();
   assert.equal(previews().length, 2);
-  assert.doesNotMatch(book.listed(), /組んでいます…/);
+  assert.equal(book.mark(), null);
   assert.deepEqual(stopped, [first]);
 });
