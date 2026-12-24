@@ -93,7 +93,7 @@ pub struct Roots {
 #[derive(Debug, Clone, Serialize)]
 pub struct Project {
     #[serde(serialize_with = "crate::web_path::one")]
-    path: PathBuf,
+    pub(crate) path: PathBuf,
     #[serde(serialize_with = "crate::web_path::one")]
     workspace: PathBuf,
     language: Option<String>,
@@ -132,7 +132,7 @@ pub struct Inventory {
     pub items: Vec<Asset>,
     pub templates: Vec<templates::Template>,
     pub errors: Vec<String>,
-    projects: Vec<Project>,
+    pub(crate) projects: Vec<Project>,
     #[serde(serialize_with = "crate::web_path::many")]
     workspaces: Vec<PathBuf>,
     #[serde(serialize_with = "crate::web_path::opt")]
@@ -188,7 +188,7 @@ fn scan(
     let mut declarations = BTreeMap::new();
     let mut project = parent_project;
     let manifest = root.join("manifest.toml");
-    if !shared && project.is_none() && regular(&manifest) {
+    if !shared && is_project(workspace, root) {
         project = Some(root);
         let parsed = fs::read_to_string(&manifest)
             .map_err(|e| unlisted(&manifest, e))
@@ -437,22 +437,15 @@ fn registered(roots: &Roots, path: &Path) -> bool {
         })
 }
 
-fn project_target(roots: &Roots, path: &Path) -> bool {
-    registered(roots, path)
-        && roots.workspaces.iter().any(|workspace| {
-            path.starts_with(workspace)
-                && path
-                    .ancestors()
-                    .take_while(|a| a.starts_with(workspace))
-                    .find(|a| regular(&a.join("manifest.toml")))
-                    == Some(path)
-                && !path
-                    .parent()
-                    .into_iter()
-                    .flat_map(Path::ancestors)
-                    .take_while(|a| a.starts_with(workspace))
-                    .any(|a| regular(&a.join("manifest.toml")))
-        })
+/// Whether a folder is a project of a registered workspace, inside another one or not (docs/adr/0355).
+pub(crate) fn project_target(roots: &Roots, path: &Path) -> bool {
+    registered(roots, path) && roots.workspaces.iter().any(|w| is_project(w, path))
+}
+
+fn is_project(workspace: &Path, folder: &Path) -> bool {
+    let manifest = folder.join("manifest.toml");
+    regular(&manifest)
+        && crate::fsops::project_of(workspace, &manifest).is_some_and(|found| found == folder)
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]

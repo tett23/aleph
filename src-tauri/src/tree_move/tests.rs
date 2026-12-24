@@ -81,6 +81,23 @@ fn adr0100_i2_i3_project_nesting_protected_settings_and_symlinks_are_refused() {
 }
 
 #[test]
+fn adr0355_i1_a_folder_that_holds_a_project_does_not_move_within_its_book() {
+    let mut plan = fixture();
+    let workspace = plan.workspace.clone();
+    fs::write(workspace.join(MANIFEST), "book").unwrap();
+    fs::write(plan.from.join("children").join(MANIFEST), "cover").unwrap();
+    let refused = apply(&plan, std::slice::from_ref(&workspace), None);
+    assert!(refused.is_err_and(
+        |e| e.contains("プロジェクトを含む項目は、ほかのプロジェクトの中へ移動できません")
+    ));
+    // the settings of the project inside are protected like the book's
+    plan.from = plan.from.join("children").join(MANIFEST);
+    plan.to = workspace.join("b").join(MANIFEST);
+    let refused = apply(&plan, std::slice::from_ref(&workspace), None);
+    assert!(refused.is_err_and(|e| e.contains("設定ファイル")));
+}
+
+#[test]
 fn adr0100_i2_i5_stale_directory_inventory_or_text_stops_before_moving() {
     let mut plan = fixture();
     let path = plan.from.join("children/page.gm");

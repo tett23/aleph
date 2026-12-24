@@ -1,6 +1,6 @@
 # ADR 0004: ワークスペースとプロジェクト
 
-Status: superseded [{"part":"プロジェクト作成","by":["docs/adr/0101-initialize-workspace-root-as-golem-project.md"],"kind":"supplement"}]
+Status: superseded [{"part":"プロジェクト作成","by":["docs/adr/0101-initialize-workspace-root-as-golem-project.md"],"kind":"supplement"},{"part":"プロジェクトの中にプロジェクトは置かないという決まり","by":["docs/adr/0355-preview-the-projects-inside-a-book.md"]}]
 
 ## 文脈
 

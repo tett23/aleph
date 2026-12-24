@@ -1,0 +1,33 @@
+{
+  "about": "Projects inside projects as the screen and Rust both see them (docs/adr/0355): the files of a workspace, its projects, and the project of each sheet.",
+  "files": [
+    "book/manifest.toml",
+    "book/chapters/01.gm",
+    "book/cover/plan.gm",
+    "book/cover/case/manifest.toml",
+    "book/cover/case/case.gm",
+    "book/cover/jacket/manifest.toml",
+    "book/cover/jacket/jacket.gm",
+    "book/cover/jacket/build/html/manifest.toml",
+    "book/cover/jacket/build/html/copy.gm",
+    "book/cover/jacket/band/manifest.toml",
+    "book/cover/jacket/band/text/band.gm",
+    "book/build/html/manifest.toml",
+    "book/build/html/copy.gm",
+    "group/short/manifest.toml",
+    "group/short/short.gm",
+    "group/loose.gm"
+  ],
+  "projects": ["book", "book/cover/case", "book/cover/jacket", "book/cover/jacket/band", "group/short"],
+  "sheets": {
+    "book/chapters/01.gm": "book",
+    "book/cover/plan.gm": "book",
+    "book/cover/case/case.gm": "book/cover/case",
+    "book/cover/jacket/jacket.gm": "book/cover/jacket",
+    "book/cover/jacket/build/html/copy.gm": "book/cover/jacket",
+    "book/cover/jacket/band/text/band.gm": "book/cover/jacket/band",
+    "book/build/html/copy.gm": "book",
+    "group/short/short.gm": "group/short",
+    "group/loose.gm": null
+  }
+}

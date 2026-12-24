@@ -1,8 +1,10 @@
 // A sheet's goal, note, checked items and keywords, in .aleph/notes.json of its
 // project (or of its workspace, outside projects), keyed by the path from that
-// root (docs/adr/0012, keywords in docs/adr/0028).
+// root (docs/adr/0012, keywords in docs/adr/0028). A sheet of a project inside
+// another may have its record in the outer one's file instead (docs/adr/0355).
 
-export type SheetMeta = { goal?: number; note: string; done: string[]; keywords?: string[] };
+/** `shadows`: the record is kept though it is empty, since a record of an outer project would show without it (docs/adr/0355). */
+export type SheetMeta = { goal?: number; note: string; done: string[]; keywords?: string[]; shadows?: true };
 export type Meta = Record<string, SheetMeta>;
 
 const empty = (m: SheetMeta) => !m.note && !m.done.length && !m.goal && !m.keywords?.length;
@@ -28,6 +30,8 @@ export const parseMeta = (text: string): Meta => {
     const kws = Array.isArray(v.keywords) ? v.keywords.filter((x): x is string => typeof x === "string" && x.trim() !== "") : [];
     if (kws.length) m.keywords = kws;
     if (!empty(m)) out[k] = m;
+    // `{ "note": "", "done": [] }` is written only to hide an outer record
+    else if (v.note === "" && Array.isArray(v.done) && Object.keys(v).length === 2) out[k] = { ...m, shadows: true };
   }
   return out;
 };
@@ -36,9 +40,9 @@ export const writeMeta = (m: Meta): string =>
   JSON.stringify(
     Object.fromEntries(
       Object.entries(m)
-        .filter(([, v]) => !empty(v))
+        .filter(([, v]) => !empty(v) || v.shadows)
         .map(([k, v]) => {
-          const { keywords, ...rest } = v;
+          const { keywords, shadows: _, ...rest } = v;
           return [k, keywords?.length ? { ...rest, keywords } : rest];
         }),
     ),

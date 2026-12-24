@@ -694,7 +694,7 @@ test("ADR 0309 I7, A1, A2, A3: toggle-flat-projects switches views per workspace
       // Drag boundaries: project into project refused, project onto empty tree moves to root
       const refused = treeDrop("/a/math/alg", "/a/math/cat", "/a", ["/a"], ["/a/book", "/a/math/alg", "/a/math/cat"]);
       assert.equal(refused.kind, "invalid");
-      if (refused.kind === "invalid") assert.match(refused.reason, /プロジェクトの中にプロジェクトは置けないため、移せません/);
+      if (refused.kind === "invalid") assert.match(refused.reason, /プロジェクトを含む項目は、ほかのプロジェクトの中へ移せません/);
 
       const toRoot = treeDrop("/a/math/alg", "/a", "/a", ["/a"], ["/a/book", "/a/math/alg", "/a/math/cat"]);
       assert.deepEqual(toRoot, { kind: "move", to: "/a/alg" });

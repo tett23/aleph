@@ -251,6 +251,7 @@ const start = async () => {
   mountProjectBuild(ctx); // after lint and preflight: its status item sits right of them (docs/adr/0058)
   mountMigrate(ctx);
   mountPreview(ctx);
+  treeReloaded.push((c) => c.view.previewProjectsRead?.());
   mountGit(ctx);
   // the Window menu's 画面を再読み込み: save, write the kept tabs, then reload this page once (docs/adr/0135)
   const reload = reloadMain({

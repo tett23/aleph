@@ -7,7 +7,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::Match;
 use serde::Serialize;
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Entry {
@@ -27,12 +27,31 @@ pub(crate) fn shown(name: &str, dir: bool, show_hidden: bool, project: bool) -> 
         && !(dir && HIDDEN_DIRS.contains(&name) && !(project && name == "build"))
 }
 
-/// Where a walk stands: whether a folder above is a project, and whether it is
-/// inside a project's `build/`, which the .gitignore setting leaves shown (docs/adr/0077).
-#[derive(Clone, Copy)]
-struct Within {
-    project: bool,
-    build: bool,
+/// Whether a folder has a manifest.toml of its own, links not followed.
+fn holds_manifest(folder: &Path) -> bool {
+    std::fs::symlink_metadata(folder.join("manifest.toml")).is_ok_and(|m| m.is_file())
+}
+
+/// The innermost project of `root` that contains `path`, as the tree shows them: what is in a
+/// project's `build/`, or in a folder or a link of a project that the tree does not show,
+/// starts no project of its own (docs/adr/0355).
+pub(crate) fn project_of(root: &Path, path: &Path) -> Option<PathBuf> {
+    let mut folder = root.to_owned();
+    let mut project = holds_manifest(&folder).then(|| folder.clone());
+    for part in path.parent()?.strip_prefix(root).ok()? {
+        folder.push(part);
+        let hidden = || {
+            !shown(&part.to_string_lossy(), true, false, false)
+                || std::fs::symlink_metadata(&folder).is_ok_and(|m| m.file_type().is_symlink())
+        };
+        if project.is_some() && hidden() {
+            break;
+        }
+        if holds_manifest(&folder) {
+            project = Some(folder.clone());
+        }
+    }
+    project
 }
 
 /// Whether two paths lead to one file, links followed.
@@ -55,28 +74,23 @@ pub fn tree(p: &Path) -> Vec<Entry> {
 }
 
 pub fn tree_with_visibility(p: &Path, show_hidden: bool, show_ignored: bool) -> Vec<Entry> {
-    let within = Within {
-        project: false,
-        build: false,
-    };
-    tree_at(p, 0, show_hidden, show_ignored, &[], within)
+    tree_at(p, 0, show_hidden, show_ignored, &[], false)
 }
 
+/// `in_build`: inside a project's `build/`, where no folder is a project (docs/adr/0355) and
+/// which the .gitignore setting leaves shown (docs/adr/0077).
 fn tree_at(
     p: &Path,
     level: usize,
     show_hidden: bool,
     show_ignored: bool,
     parents: &[Gitignore],
-    within: Within,
+    in_build: bool,
 ) -> Vec<Entry> {
     if level >= MAX_DEPTH {
         return vec![];
     }
-    // a project inside a project is not one (docs/adr/0004)
-    let project = !within.project
-        && std::fs::symlink_metadata(p.join("manifest.toml"))
-            .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
+    let project = !in_build && holds_manifest(p);
     let ignore_file = p.join(".gitignore");
     let matcher = (!show_ignored
         && std::fs::symlink_metadata(&ignore_file)
@@ -102,7 +116,7 @@ fn tree_at(
                     if !shown(&name, dir, show_hidden, project) {
                         return None;
                     }
-                    let build = within.build || (project && dir && name == "build");
+                    let build = in_build || (project && dir && name == "build");
                     if !show_ignored
                         && !build
                         && matchers
@@ -120,17 +134,13 @@ fn tree_at(
                             if let Some(ref m) = matcher {
                                 ancestors.push(m.clone());
                             }
-                            let inner = Within {
-                                project: within.project || project,
-                                build,
-                            };
                             tree_at(
                                 &path,
                                 level + 1,
                                 show_hidden,
                                 show_ignored,
                                 &ancestors,
-                                inner,
+                                build,
                             )
                         } else {
                             vec![]
@@ -885,19 +895,24 @@ mod tests {
     }
 
     #[test]
-    fn adr0077_i1_a_root_project_shows_its_build_but_not_a_nested_projects() {
+    fn adr0355_i1_a_root_project_and_a_project_inside_it_show_their_builds() {
         let d = testdir::fresh("build-root");
         for p in [
             "manifest.toml",
             "build/text/a.txt",
             "inner/manifest.toml",
             "inner/build/b.pdf",
+            "build/copy/manifest.toml",
+            "build/copy/build/c.pdf",
         ] {
             write_text(&d.join(p), "x").unwrap();
         }
         let paths = all_paths(&tree(&d), &d);
         assert!(paths.contains(&"build/text/a.txt".to_string()));
-        assert!(!paths.contains(&"inner/build".to_string()));
+        assert!(paths.contains(&"inner/build/b.pdf".to_string()));
+        assert!(paths.contains(&"build/copy/manifest.toml".to_string()));
+        // a copy in a build/ is not a project, so its own build/ stays hidden
+        assert!(!paths.contains(&"build/copy/build".to_string()));
     }
 
     #[test]

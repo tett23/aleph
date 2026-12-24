@@ -96,18 +96,20 @@ impl Project {
             }
         }
 
+        // the innermost project on the way to the sheet (docs/adr/0355)
+        let mut found = None;
         let mut prefix = PathBuf::new();
         let mut remaining = target.components().peekable();
         for depth in 0..crate::fsops::MAX_DEPTH {
             if relative::entry_kind(&directory, OsStr::new("manifest.toml"))
                 .is_ok_and(|kind| kind == EntryKind::File)
             {
-                return Ok(Some(Self {
-                    root: directory,
+                found = Some(Self {
+                    root: directory.try_clone().map_err(description)?,
                     canonical_path: canonical_workspace.join(&prefix),
                     workspace_path: workspace_path.join(&prefix),
                     snapshots: HashMap::new(),
-                }));
+                });
             }
             let Some(part) = remaining.next().map(|part| part.as_os_str()) else {
                 break;
@@ -120,11 +122,12 @@ impl Project {
             }
             directory = match relative::open_dir(&directory, part) {
                 Ok(child) => child,
-                Err(_) => return Ok(None),
+                // a link: the sheet's file is asked of the project found so far
+                Err(_) => break,
             };
             prefix.push(part);
         }
-        Ok(None)
+        Ok(found)
     }
 
     fn open_file(&self, path: &Path) -> Result<File> {
@@ -349,7 +352,9 @@ mod tests {
     fn adr0122_i1_project_includes_closed_files_and_uses_the_open_snapshot() {
         let (workspace, root, other) = fixture();
         let path = root.join("chapters/01.gm");
-        fs::write(root.join("chapters/manifest.toml"), "chapters = []\n").unwrap();
+        // a copy in the build is no project (docs/adr/0355)
+        fs::create_dir_all(root.join("build/pdf")).unwrap();
+        fs::write(root.join("build/pdf/manifest.toml"), "chapters = []\n").unwrap();
         let project = Project::for_sheet(
             std::slice::from_ref(&workspace),
             &path,

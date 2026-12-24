@@ -8,19 +8,25 @@ import { esc } from "./esc.ts";
 import { gmBlocks } from "./gm.ts";
 import { forgetManifest, loadManifest, separatorOf } from "./separator.ts";
 import { addKeyword, collectKeywords, removeKeyword, suggest } from "./keywords.ts";
-import { goalOf, metaFor, parseMeta, renameKey, writeMeta, type Meta } from "./notes.ts";
+import { goalOf, metaFor, parseMeta, renameKey, writeMeta, type Meta, type SheetMeta } from "./notes.ts";
 import { dirname, rel } from "./path.ts";
 import { linesCell, namesCell, rowsFor } from "./plot/data.ts";
 import { plotRows, plotTargetNow } from "./plot/mount.ts";
 import { editingWorkspaces, allDocs, shownDoc } from "./store.ts";
 import { item } from "./ui/settings.ts";
-import { kindOf, projectOf, workspaceOf } from "./workspace.ts";
+import { kindOf, projectOf, projectsAround, workspaceOf } from "./workspace.ts";
 
 // ---- where a sheet's metadata lives ----
 
 /** The root whose .aleph/notes.json holds the sheet's metadata: its project, else its workspace. */
 const rootOf = (ctx: Ctx, path: string): string | null =>
   allDocs(ctx.store.get()).find((doc) => doc.path === path)?.project ?? projectOf(path, ctx.projects) ?? workspaceOf(path, editingWorkspaces(ctx.store.get()));
+
+/** The roots whose files may have the sheet's record: its own, then the projects around that, the innermost first (docs/adr/0355). */
+const recordRoots = (ctx: Ctx, path: string): string[] => {
+  const root = rootOf(ctx, path);
+  return root ? [root, ...projectsAround(root, ctx.projects)] : [];
+};
 
 const metas = new Map<string, Meta>();
 const pendingMetaSaves = new Map<string, number>();
@@ -50,6 +56,21 @@ export const loadMeta = (root: string): Promise<Meta> => {
   });
   readingMeta.set(root, read);
   return read;
+};
+
+/** The record that a sheet shows, in the first of the roots that has one; only the metadata read so far is asked. */
+const recordIn = (roots: string[], path: string): SheetMeta | undefined => {
+  for (const root of roots) {
+    const record = metas.get(root)?.[rel(root, path)];
+    if (record) return record;
+  }
+};
+
+/** The record that a sheet of the project `root` shows from the projects around that (docs/adr/0355), without its own. */
+export const outerRecord = async (root: string, path: string, projects: string[]): Promise<SheetMeta | undefined> => {
+  const roots = projectsAround(root, projects).filter((outer) => outer !== root);
+  await Promise.all(roots.map(loadMeta));
+  return recordIn(roots, path);
 };
 
 /** Replaces a root's metadata and writes it. */
@@ -148,15 +169,17 @@ const ring = (pct: number, size: number, stroke: number) => {
 
 /** A sheet's goal: set by hand in its metadata, else the plot's planned characters. */
 const goalFor = (ctx: Ctx, path: string) => {
-  const root = rootOf(ctx, path);
-  const m = root ? metas.get(root) : undefined;
-  if (root && !metas.has(root) && !pendingMeta.has(root)) {
+  const roots = recordRoots(ctx, path);
+  for (const root of roots) {
+    if (metas.has(root) || pendingMeta.has(root)) continue;
     pendingMeta.add(root);
     void loadMeta(root).finally(() => {
       pendingMeta.delete(root);
       scheduleSidebarRefresh(ctx);
     });
   }
+  // an outer record is not shown before the inner file is known to have none
+  const read = roots.every((root) => metas.has(root));
   const project = projectOf(path, ctx.projects);
   const target = project ? plotTargetNow(project, path) : null;
   if (project && target === undefined && delimitedCodecReady() && !pendingPlot.has(project)) {
@@ -166,7 +189,7 @@ const goalFor = (ctx: Ctx, path: string) => {
       scheduleSidebarRefresh(ctx);
     });
   }
-  return goalOf(m && root ? metaFor(m, rel(root, path)).goal : undefined, target ?? null);
+  return goalOf(read ? recordIn(roots, path)?.goal : undefined, target ?? null);
 };
 
 // ---- the panels ----
@@ -178,12 +201,15 @@ const KW_SUB = "#c9a862";
 const drawAttach = async (el: HTMLElement, ctx: Ctx) => {
   const d = shownDoc(ctx.store.get());
   if (!d) return void (el.innerHTML = `<div class="sec"><div class="muted">シートを開くと、目標、キーワード、書くこと、ノートがここに出ます。</div></div>`);
-  const root = rootOf(ctx, d.path);
+  const roots = recordRoots(ctx, d.path);
+  const [root] = roots;
   if (!root) return void (el.innerHTML = `<div class="sec"><div class="muted">ワークスペースの外のシートです。</div></div>`);
   if (d.project) await loadManifest(d.project);
-  const meta = await loadMeta(root);
+  const stores = await Promise.all(roots.map(async (r) => ({ root: r, meta: await loadMeta(r) })));
+  const { meta } = stores[0];
   const key = rel(root, d.path);
-  const m = metaFor(meta, key);
+  const record = () => recordIn(roots, d.path) ?? metaFor({}, key);
+  const m = record();
   const rows = d.project ? rowsFor(await plotRows(d.project), d.project, d.path) : [];
   const st = count(ctx, d.kind, d.project, d.path, d.text);
   const g = goalOf(m.goal, d.project ? plotTargetNow(d.project, d.path) ?? null : null);
@@ -207,7 +233,7 @@ const drawAttach = async (el: HTMLElement, ctx: Ctx) => {
       </div></div>` : ""}
     <div class="sec"><h5>キーワード</h5>
       <div class="kw mine">${(m.keywords ?? []).map((v) => `<span>${esc(v)}<i data-kw-rm="${esc(v)}" title="外す">×</i></span>`).join("")}<input class="field kwin" data-kw-add list="kw-cands" placeholder="足す（↩）"><datalist id="kw-cands">${suggest(
-        collectKeywords([{ root, meta }]),
+        collectKeywords(stores),
         "",
       )
         .filter((k) => !(m.keywords ?? []).includes(k))
@@ -232,9 +258,14 @@ const drawAttach = async (el: HTMLElement, ctx: Ctx) => {
     ctx.refresh(["rightSidebar"]);
     return false;
   };
-  const update = (f: (x: typeof m) => typeof m) => {
+  // a change is written with the rest of the record to the sheet's own project (docs/adr/0355)
+  const change = (f: (x: SheetMeta) => SheetMeta) => {
+    const next = f(record());
+    meta[key] = recordIn(roots.slice(1), d.path) ? { ...next, shadows: true } : next;
+  };
+  const update = (f: (x: SheetMeta) => SheetMeta) => {
     if (!current()) return;
-    meta[key] = f(metaFor(meta, key));
+    change(f);
     queueMetaSave(root);
   };
   el.oninput = (e) => {
@@ -246,13 +277,13 @@ const drawAttach = async (el: HTMLElement, ctx: Ctx) => {
     const x = e.target as HTMLInputElement;
     if (x.dataset.kwAdd === undefined || e.key !== "Enter" || e.isComposing || !current()) return;
     e.preventDefault();
-    meta[key] = { ...metaFor(meta, key), keywords: addKeyword(metaFor(meta, key).keywords ?? [], x.value) };
+    change((v) => ({ ...v, keywords: addKeyword(v.keywords ?? [], x.value) }));
     void saveMeta(root).then(() => ctx.refresh(["rightSidebar", "sidebar"]));
   };
   el.onclick = (e) => {
     const k = (e.target as HTMLElement).closest<HTMLElement>("[data-kw-rm]")?.dataset.kwRm;
     if (k === undefined || !current()) return;
-    meta[key] = { ...metaFor(meta, key), keywords: removeKeyword(metaFor(meta, key).keywords ?? [], k) };
+    change((v) => ({ ...v, keywords: removeKeyword(v.keywords ?? [], k) }));
     void saveMeta(root).then(() => ctx.refresh(["rightSidebar", "sidebar"]));
   };
   el.onchange = (e) => {

@@ -39,7 +39,7 @@ const windowFor = (ctx: Ctx, t: Tab, token: string, st: TabState | null) => {
     return { url: `index.html?view=plot&project=${encodeURIComponent(t.plot)}${session}`, title: `プロット — ${basename(t.plot)}`, width: 1300, height: 800 };
   }
   const doc = shownDoc(s);
-  const project = doc?.project ?? "";
+  const project = (s.previewMode === "pages" && ctx.view.previewedProject?.()) || (doc?.project ?? "");
   const workspace = doc?.workspace || s.workspace || "";
   // the pages are a project's; a sheet outside a project is shown as text
   const view = s.previewMode === "pages" && project ? "pages" : "plain";

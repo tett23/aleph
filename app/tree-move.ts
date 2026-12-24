@@ -16,6 +16,6 @@ export const treeDrop = (from: string, dir: string, workspace: string, workspace
   if (withinMove(dir, from)) return { kind: "invalid", reason: "項目を、それ自身かその中へは移せません。ほかのフォルダに落としてください" };
   if (dirname(from) === dir) return { kind: "noop" };
   if ((projects.includes(dir) || projectOf(dir, projects)) && projects.some((p) => withinMove(p, from)))
-    return { kind: "invalid", reason: "プロジェクトの中にプロジェクトは置けないため、移せません。プロジェクトの外のフォルダに落としてください" };
+    return { kind: "invalid", reason: "プロジェクトを含む項目は、ほかのプロジェクトの中へ移せません。プロジェクトの外のフォルダに落としてください" };
   return { kind: "move", to: dir + "/" + basename(from) };
 };

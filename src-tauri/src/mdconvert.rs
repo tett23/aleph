@@ -1,10 +1,10 @@
 //! Manuscript conversion via `golem import` and chapter registration (ADR 0061, ADR 0116).
+use crate::fsops::project_of;
 use crate::guard::{self, Access, Reach};
 use crate::process;
 use crate::tree_move::{self, DiskWrite, Document, WritePlan};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use tauri::AppHandle;
@@ -194,22 +194,6 @@ fn workspace(roots: &[PathBuf], path: &Path) -> Result<PathBuf> {
         .max_by_key(|root| root.components().count())
         .cloned()
         .ok_or_else(|| format!("登録済みのワークスペースの外です：{}", path.display()))
-}
-
-fn project_of(root: &Path, path: &Path) -> Option<PathBuf> {
-    // A manifest inside an existing project does not start a second project.
-    let mut ancestors: Vec<_> = path
-        .parent()?
-        .ancestors()
-        .take_while(|ancestor| ancestor.starts_with(root))
-        .collect();
-    ancestors.reverse();
-    ancestors
-        .into_iter()
-        .find(|ancestor| {
-            fs::symlink_metadata(ancestor.join(MANIFEST)).is_ok_and(|meta| meta.is_file())
-        })
-        .map(Path::to_owned)
 }
 
 fn planned_manifest(

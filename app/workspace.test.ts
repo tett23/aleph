@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import type { Entry } from "./api.ts";
-import { OPEN_KINDS, TEXT_KINDS, collectProjects, flatProjectRows, opensOnClick, projectsIn, workspaceRows, kindOf, projectOf, readGrid, titleOf, treeRows, workspaceOf } from "./workspace.ts";
+import { OPEN_KINDS, TEXT_KINDS, collectProjects, flatProjectRows, opensOnClick, projectsIn, workspaceRows, kindOf, projectFamily, projectOf, readGrid, titleOf, treeRows, workspaceOf } from "./workspace.ts";
 
 const f = (path: string): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), dir: false, children: [] });
 const d = (path: string, children: Entry[]): Entry => ({ path, name: path.slice(path.lastIndexOf("/") + 1), dir: true, children });
@@ -18,8 +19,8 @@ const tree: Entry[] = [
   d("/w/group", [d("/w/group/short", [f("/w/group/short/manifest.toml")])]),
 ];
 
-test("projects at any depth, but not inside a project", () => {
-  assert.deepEqual(collectProjects(tree), ["/w/novel", "/w/group/short"]);
+test("ADR 0355 I1: projects at any depth, inside a project too", () => {
+  assert.deepEqual(collectProjects(tree), ["/w/novel", "/w/novel/inner", "/w/group/short"]);
 });
 
 test("project and workspace of a path", () => {
@@ -105,9 +106,103 @@ const rootTree: Entry[] = [
   f("/r/style.toml"),
 ];
 
-test("a workspace whose root holds manifest.toml is the project, and nothing inside it is", () => {
-  assert.deepEqual(projectsIn("/r", rootTree), ["/r"]);
-  assert.deepEqual(projectsIn("/w", tree), ["/w/novel", "/w/group/short"]);
+test("ADR 0355 I1: a workspace whose root holds manifest.toml is a project, and so are those inside it", () => {
+  assert.deepEqual(projectsIn("/r", rootTree), ["/r", "/r/inner"]);
+  assert.deepEqual(projectsIn("/w", tree), ["/w/novel", "/w/novel/inner", "/w/group/short"]);
+});
+
+/** Every folder at `path` with or without manifest.toml, a folder `a` and a folder `build`, down to `depth` more levels. */
+const folders = (path: string, depth: number): Entry[] => {
+  const inside = (name: string) => [null, ...(depth ? folders(`${path}/${name}`, depth - 1) : [])];
+  const builds = inside("build");
+  return inside("a").flatMap((a) => builds.flatMap((build) => [false, true].map((manifest) =>
+    d(path, [...(a ? [a] : []), ...(build ? [build] : []), ...(manifest ? [f(`${path}/manifest.toml`)] : []), f(`${path}/x.gm`)]))));
+};
+
+test("ADR 0355 I1, I2: in every small tree each project is listed once, and a sheet belongs to the innermost", () => {
+  /** The projects by the rule itself, from the top: `owner` is the innermost project above. */
+  const byRule = (e: Entry, owner: string | null, projects: string[], owners: Map<string, string | null>) => {
+    const inBuild = owner !== null && `${e.path}/`.startsWith(`${owner}/build/`);
+    const own = !inBuild && e.children.some((c) => c.name === "manifest.toml") ? e.path : owner;
+    if (own === e.path) projects.push(e.path);
+    for (const c of e.children) {
+      if (c.dir) byRule(c, own, projects, owners);
+      else owners.set(c.path, own);
+    }
+  };
+  const trees = folders("/r", 2);
+  assert.equal(trees.length, 722);
+  for (const top of trees) {
+    const projects: string[] = [];
+    const owners = new Map<string, string | null>();
+    byRule(top, null, projects, owners);
+    const listed = projectsIn("/r", top.children);
+    assert.deepEqual([...listed].sort(), [...projects].sort());
+    for (const [sheet, owner] of owners) assert.equal(projectOf(sheet, listed), owner, `${sheet} in ${projects}`);
+    // the tree has one project row for each of them, whether the projects are given or read from the entries
+    const open = new Set(["/r", ...["", "/a", "/build"].flatMap((x) => ["/a", "/build"].map((y) => `/r${x}${y}`))]);
+    for (const known of [undefined, new Set(listed)]) {
+      const rows = workspaceRows("/r", top.children, open, () => [], known);
+      assert.deepEqual(rows.flatMap((r) => (r.t === "dir" && r.project ? [r.entry.path] : [])).sort(), [...projects].sort());
+      for (const r of rows) if (r.t === "file") assert.equal(r.project, owners.get(r.entry.path) ?? projectOf(r.entry.path, listed));
+    }
+  }
+});
+
+test("ADR 0355 I6: the projects and the sheets' projects are those of the table that Rust reads too", async () => {
+  const table = JSON.parse(await readFile(new URL("./nested-projects-fixture.json", import.meta.url), "utf8")) as
+    { files: string[]; projects: string[]; sheets: Record<string, string | null> };
+  const entries = (dir: string, files: string[]): Entry[] => [...new Set(files.map((file) => file.split("/")[0]))].map((name) => {
+    const below = files.filter((file) => file.startsWith(`${name}/`)).map((file) => file.slice(name.length + 1));
+    return below.length ? d(`${dir}/${name}`, entries(`${dir}/${name}`, below)) : f(`${dir}/${name}`);
+  });
+  const all = entries("/w", table.files);
+  const listed = projectsIn("/w", all);
+  assert.deepEqual([...listed].sort(), table.projects.map((p) => `/w/${p}`));
+  for (const [sheet, project] of Object.entries(table.sheets)) assert.equal(projectOf(`/w/${sheet}`, listed), project && `/w/${project}`, sheet);
+  // the book as the workspace itself
+  const book = all.find((e) => e.name === "book")!;
+  assert.deepEqual([...projectsIn(book.path, book.children)].sort(), table.projects.filter((p) => /^book(\/|$)/.test(p)).map((p) => `/w/${p}`));
+});
+
+test("ADR 0355 I1: a project inside a book has its row, its chapters' order and its build in place, and none at the top of the flat view", () => {
+  const book = d("/w/book", [
+    d("/w/book/cover", [d("/w/book/cover/jacket", [
+      d("/w/book/cover/jacket/build", [f("/w/book/cover/jacket/build/out.bin")]),
+      f("/w/book/cover/jacket/a.gm"), f("/w/book/cover/jacket/b.gm"), f("/w/book/cover/jacket/manifest.toml"), f("/w/book/cover/jacket/plot.csv"),
+    ])]),
+    f("/w/book/01.gm"),
+    f("/w/book/manifest.toml"),
+  ]);
+  const open = new Set(["/w/book", "/w/book/cover", "/w/book/cover/jacket", "/w/book/cover/jacket/build"]);
+  const chapters: Record<string, string[]> = { "/w/book": ["/w/book/01.gm"], "/w/book/cover/jacket": ["/w/book/cover/jacket/b.gm", "/w/book/cover/jacket/a.gm"] };
+  const jacket = "/w/book/cover/jacket";
+  for (const known of [undefined, new Set(["/w/book", jacket])]) {
+    const rows = workspaceRows("/w", [book], open, (p) => chapters[p] ?? [], known);
+    assert.deepEqual(rows.map((r) => [r.entry.path.slice("/w/".length), r.depth, r.t === "dir" ? r.project : r.project]), [
+      ["book", 0, true],
+      ["book/01.gm", 1, "/w/book"],
+      ["book/cover", 1, false],
+      ["book/cover/jacket", 2, true],
+      ["book/cover/jacket/b.gm", 3, jacket],
+      ["book/cover/jacket/a.gm", 3, jacket],
+      ["book/cover/jacket/plot.csv", 3, jacket],
+      ["book/cover/jacket/build", 3, false],
+      ["book/cover/jacket/build/out.bin", 4, jacket],
+      ["book/cover/jacket/manifest.toml", 3, jacket],
+      ["book/manifest.toml", 1, "/w/book"],
+    ]);
+    assert.deepEqual(flatProjectRows("/w", [book], open, (p) => chapters[p] ?? [], known), rows);
+  }
+});
+
+test("ADR 0355 I1: the family of a project is its book, then the projects inside in the order of their paths", () => {
+  const projects = ["/w/book/exam/b", "/w/book", "/w/book/cover/jacket", "/w/bookish", "/w/book/cover/jacket/band", "/w/book/cover/case", "/w/other"];
+  const family = ["/w/book", "/w/book/cover/case", "/w/book/cover/jacket", "/w/book/cover/jacket/band", "/w/book/exam/b"];
+  for (const one of family) assert.deepEqual(projectFamily(one, projects), family);
+  assert.deepEqual(projectFamily("/w/other", projects), ["/w/other"]);
+  // before the tree is read
+  assert.deepEqual(projectFamily("/w/book", []), ["/w/book"]);
 });
 
 test("the tree of a root project: its row first, then its chapters in order", () => {

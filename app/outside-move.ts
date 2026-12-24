@@ -60,7 +60,7 @@ const why = (error: unknown) => (error instanceof Error && !(error instanceof Ag
 
 /** The notes and goals carried by the moves, from the plan only (I9); none move when one cannot. */
 const moveMetadata = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Move[], oldProjects: string[]) => {
-  const roots = [...new Set(moves.flatMap((m) => moveMetadataRoots(workspace, m.from, m.to, oldProjects)))];
+  const roots = [...new Set(moves.flatMap((m) => moveMetadataRoots(workspace, m.from, m.to, oldProjects, true)))];
   const unfreeze = await deps.freezeMeta(roots);
   try {
     let stores = new Map(await Promise.all(roots.map(async (r) => [r, await api.treeMoveRead(workspace, r + NOTES)] as const)));

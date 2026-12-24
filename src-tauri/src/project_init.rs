@@ -150,8 +150,12 @@ fn check_projects(root: &Path) -> Result<()> {
         Ok(())
     } else {
         Err(format!(
-            "配下に Golem プロジェクトがあります。ルートを初期化すると、これらのプロジェクトは認識されなくなります。\n{}",
-            nested.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n")
+            "中に Golem プロジェクトのあるフォルダは初期化できません。\n{}",
+            nested
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
         ))
     }
 }
