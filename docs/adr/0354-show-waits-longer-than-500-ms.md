@@ -1,6 +1,6 @@
 # ADR 0354: ビルドとプレビューの待ちが 500 ミリ秒を超えたら、時間がかかっていることを見せる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
