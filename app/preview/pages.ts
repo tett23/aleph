@@ -55,13 +55,29 @@ const pageBinding = (page: string[] | null): Binding | null => {
   return read === "left" || read === "right" ? read : null;
 };
 
+/** The table written for `size`, without comments; the panels in it may take several lines. */
+const sizeTable = (lines: string[]): string => {
+  const start = lines.findIndex((line) => /^\s*(?:size|"size"|'size')\s*=\s*\{/.test(line));
+  if (start < 0) return "";
+  const bare = lines.slice(start).map((line) => line.replace(/#.*$/, ""));
+  return bare.slice(0, bare.findIndex((line) => line.includes("}")) + 1).join(" ");
+};
+
+/** The sum of the panels of a size in inches (Golem root ADR 0797); null when they are not all lengths. */
+const panelsInches = (size: string): number | null => {
+  const panels = /\bpanels["']?\s*=\s*\[([^\]]*)\]/.exec(size)?.[1].split(",").map((panel) => panel.trim());
+  if (panels?.at(-1) === "") panels.pop();
+  const widths = panels?.map((panel) => lengthInches(stringValue(panel) ?? "")) ?? [];
+  return widths.length ? widths.reduce((sum, width) => (sum === null || width === null ? null : sum + width), 0) : null;
+};
+
 /** The physical trim size and the default PDF page size, including the bleed, in inches. */
 const pageSize = (styleToml: string) => {
   const page = pageTable(styleToml);
-  const size = value(page ?? [], "size") ?? "";
-  const named = stringValue(size);
+  const named = stringValue(value(page ?? [], "size"));
+  const size = sizeTable(page ?? []);
   const written = (key: string) => lengthInches(new RegExp(key + "\\s*=\\s*([\"\x27])([^\x22\x27]+)\\1").exec(size)?.[2] ?? "");
-  const [width, height] = named ? NAMED[named] ?? [null, null] : [written("width"), written("height")];
+  const [width, height] = named ? NAMED[named] ?? [null, null] : [panelsInches(size) ?? written("width"), written("height")];
   const bleed = lengthInches(stringValue(value(page ?? [], "bleed")) ?? "") ?? 0;
   const trim = { inches: width ?? NAMED.A5[0], height: height ?? NAMED.A5[1] };
   const binding = pageBinding(page);
