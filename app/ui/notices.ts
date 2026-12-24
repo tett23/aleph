@@ -7,10 +7,11 @@ import { api } from "../api.ts";
 import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
 import { headHtml, noteHtml, showsDismissAll } from "../notice-html.ts";
+import { createWaitPlace, waitClock, writeSeconds, type WaitMark, type WaitPlace } from "../waiting.ts";
 import { swallowLatePress } from "./press.ts";
 import { copyDisplayedText } from "./copy-displayed-text.ts";
 import { createFolds, foldKey } from "../notice-fold.ts";
-import { createNotifications, type Handle, type Note, type NotificationEvent, type Notifications, type NotifyOpts } from "../notify.ts";
+import { createNotifications, type Clock, type Handle, type Note, type NotificationEvent, type Notifications, type NotifyOpts } from "../notify.ts";
 
 export { LEVEL_ICON } from "../notice-html.ts";
 
@@ -47,6 +48,7 @@ export const notifications = (): Notifications => {
     });
   }
   model.subscribe(draw);
+  model.onSeconds(writeWait);
   return model;
 };
 
@@ -56,6 +58,23 @@ export const copyText = (text: string) => copyDisplayedText(text, api.copyText, 
 
 /** A failure: an error that stays until closed. */
 export const notifyError = (message: string, actions?: NotifyOpts["actions"]) => notify({ message, level: "error", sticky: true, actions });
+
+/**
+ * A wait shown among the notifications (docs/adr/0354): a notification with the same key takes its place, and one
+ * closed by the user does not come again. `also` gets the mark too.
+ */
+export const waitNotice = (key: string, clock: Clock = waitClock, also?: (mark: WaitMark | null) => void): WaitPlace =>
+  createWaitPlace(clock, (mark) => {
+    if (mark) notify({ key, message: mark.text, wait: mark });
+    else notifications().endWait(key);
+    also?.(mark);
+  });
+
+/** Only the seconds of a wait are written when only they change (docs/adr/0354 I7). */
+const writeWait = (n: Note) => {
+  const el = els.get(n.id);
+  if (el && n.wait) writeSeconds(el, n.wait);
+};
 
 const elOf = (n: Note) => {
   let el = els.get(n.id);
@@ -69,6 +88,7 @@ const elOf = (n: Note) => {
   if (el.dataset.html !== html) {
     el.innerHTML = html;
     el.dataset.html = html;
+    writeWait(n);
   }
   return el;
 };

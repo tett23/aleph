@@ -3,6 +3,7 @@
 import { esc } from "./esc.ts";
 import type { Fold } from "./notice-fold.ts";
 import type { Level, Note } from "./notify.ts";
+import { SPINNER, waitTextHtml } from "./waiting.ts";
 
 export const LEVEL_ICON: Record<Level, string> = { info: "info", warning: "triangle-alert", error: "circle-x" };
 
@@ -21,8 +22,13 @@ const foldHtml = (f: Fold) => (f.long ? `<span class="fold-btn" data-fold>${f.op
 const stackHtml = (n: Note) =>
   n.repeats < 2 ? "" : `${'<span class="edge"></span>'.repeat(Math.min(2, n.repeats - 1))}<span class="count">${n.repeats} 件</span>`;
 
+/** The icon, or the turning mark of a wait (docs/adr/0354). */
+const iconHtml = (n: Note, icon: Icon) => (n.wait ? `<span class="wait-mark">${SPINNER}</span>` : icon(LEVEL_ICON[n.level], 16));
+/** The text; a wait leaves the place of its seconds, which are written apart. */
+const messageHtml = (n: Note) => (n.wait ? waitTextHtml({ text: n.message, seconds: null }) : esc(n.message));
+
 export const noteHtml = (n: Note, f: Fold, icon: Icon) =>
-  `${stackHtml(n)}<span class="ic">${icon(LEVEL_ICON[n.level], 16)}</span><div class="msg${f.long ? (f.open ? " open" : " fold") : ""}">${esc(n.message)}</div><span class="x" data-x title="閉じる">${icon("x", 13)}</span>${foldHtml(f)}${barHtml(n)}${
+  `${stackHtml(n)}<span class="ic">${iconHtml(n, icon)}</span><div class="msg${f.long ? (f.open ? " open" : " fold") : ""}">${messageHtml(n)}</div><span class="x" data-x title="閉じる">${icon("x", 13)}</span>${foldHtml(f)}${barHtml(n)}${
     n.actions.length ? `<div class="btns">${n.actions.map((a, i) => `<span class="btn${a.primary ? " pri" : ""}" data-a="${i}">${esc(a.label)}</span>`).join("")}</div>` : ""
   }`;
 

@@ -5,7 +5,7 @@ import type { Note } from "./notify.ts";
 
 const icon = (name: string) => `<i data-icon="${name}"></i>`;
 const note = (repeats: number): Note => ({
-  id: 1, message: "失敗しました", level: "error", sticky: true, actions: [], key: null, at: 0, repeats, live: true, progress: null,
+  id: 1, message: "失敗しました", level: "error", sticky: true, actions: [], key: null, at: 0, repeats, live: true, progress: null, wait: null,
 });
 const folded = { long: false, open: false };
 const edges = (html: string) => html.match(/class="edge"/g)?.length ?? 0;
