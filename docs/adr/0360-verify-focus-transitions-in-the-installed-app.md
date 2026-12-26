@@ -1,6 +1,6 @@
 # ADR 0360: フォーカスの遷移を操作の前提と製品版で確かめる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
