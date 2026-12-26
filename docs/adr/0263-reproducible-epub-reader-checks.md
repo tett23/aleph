@@ -1,6 +1,6 @@
 # ADR 0263: EPUB の読書環境ごとの検査を同じ入力で再開できるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
