@@ -1,6 +1,6 @@
 # ADR 0351: 見えているページの近くだけ、ページの枠を DOM に置く
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0355: 本の中に置いたカバーのプロジェクトを、ページプレビューで見る
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

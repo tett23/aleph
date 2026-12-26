@@ -124,12 +124,12 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0348](adr/0348-show-the-pdf-that-was-just-built.md) | `pdf` か `pdf:<name>` のビルドが成功すると、その PDF をページプレビューに出す（実装済み） |
 | [ADR 0349](adr/0349-show-page-images-pixel-for-pixel.md) | ページと PDF の画像を枠に合う dpi で描き、画像の 1 画素を画面の 1 画素に載せる（実装済み、手動受けいれ条件 A3 から A5 待ち） |
 | [ADR 0350](adr/0350-run-preflight-only-when-asked.md) | preflight を人が求めたときだけ走らせ、後の変更で古くなった結果をそう示す（実装済み） |
-| [ADR 0351](adr/0351-keep-only-nearby-page-frames-in-the-dom.md) | 見えているページの近くだけにページの枠を置き、ほかのページは同じ高さの余白で置き換える（実装済み、受けいれ条件 A3 待ち） |
+| [ADR 0351](adr/0351-keep-only-nearby-page-frames-in-the-dom.md) | 見えているページの近くだけにページの枠を置き、ほかのページは同じ高さの余白で置き換える（実装済み） |
 | [ADR 0352](adr/0352-read-the-layout-map-outside-the-webview.md) | レイアウトの対応表を Rust の側で読んで持ち、画面には小さい表と、要る分の文字の配置だけを渡す（実装済み） |
 | [ADR 0353](adr/0353-stop-a-build-that-a-newer-save-replaced.md) | 新しい要求に代わられたページの golem と shem を、途中で子孫ごと止める（実装済み） |
 | [ADR 0354](adr/0354-show-waits-longer-than-500-ms.md) | 組版と描画の待ちが 500 ミリ秒を超えたら、回る印、していること、経過の秒を出す（実装済み） |
-| [ADR 0355](adr/0355-preview-the-projects-inside-a-book.md) | 本の中に置いたカバーなどのプロジェクトも一つのプロジェクトとし、ページプレビューの「表示するもの」で選んで見る（実装済み、受けいれ条件 A1 から A5 待ち） |
-| [ADR 0356](adr/0356-show-fold-positions-in-the-page-preview.md) | ページプレビューに、折りと仕上がりの線、面の幅と高さを重ねる（実装済み、受けいれ条件 A1 から A4 待ち） |
+| [ADR 0355](adr/0355-preview-the-projects-inside-a-book.md) | 本の中に置いたカバーなどのプロジェクトも一つのプロジェクトとし、ページプレビューの「表示するもの」で選んで見る（実装済み） |
+| [ADR 0356](adr/0356-show-fold-positions-in-the-page-preview.md) | ページプレビューに、折りと仕上がりの線、面の幅と高さを重ねる（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
