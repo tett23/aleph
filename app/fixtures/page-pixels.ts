@@ -179,6 +179,8 @@ const checkScrollBar = async () => {
   api.listDir = async () => ["/one/1.png"];
   api.pngSizes = async (paths) => paths.map((path) => { const size = files.get(path)!; return [size.width, size.height]; });
   api.tool = async (_name, _cwd, args) => {
+    // A one-page PDF cannot render the provisional range 1–4.
+    if (args.includes("--pages")) return { code: 1, stdout: "", stderr: "page range exceeds document length" };
     const dpi = Number(args[args.indexOf("--dpi") + 1]);
     dpis.push(dpi);
     files.set("/one/1.png", { width: Math.ceil(paper.inches * dpi), height: Math.ceil(paper.height * dpi) });

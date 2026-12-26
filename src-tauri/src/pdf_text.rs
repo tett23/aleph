@@ -179,7 +179,7 @@ mod tests {
             let result = extract(&program, &pdf, 1, &Stop::NEVER).unwrap().unwrap();
             match expected {
                 "exact" => assert_eq!(result.text.unwrap().len(), 1024 * 1024),
-                reason => assert_eq!(result.reason.as_deref(), Some(reason)),
+                reason => assert_eq!(result.reason, Some(reason)),
             }
         }
     }
@@ -200,7 +200,7 @@ mod tests {
         ] {
             let program = testkit::fake_tool(&dir, name, script);
             let result = extract(&program, &pdf, 1, &Stop::NEVER).unwrap().unwrap();
-            assert_eq!(result.reason.as_deref(), Some(reason));
+            assert_eq!(result.reason, Some(reason));
         }
     }
 
