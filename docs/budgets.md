@@ -37,3 +37,12 @@ Aleph の性能の予算の一覧である。
 Aleph の一回の検索は、ktav を多くても 2 回動かす。
 そのため 10 秒は、測った中でいちばん遅い実行を 2 回続けた時間（約 1 秒）の約 10 倍で、遅い機械の正しい検索を打ち切りにくい。
 一方、10 秒より長くすると、止まった検索に気づくのがそのぶん遅れる。
+
+## 手動のアクセシビリティ検査
+
+この表は検査を指示されたときに、行にある計測コマンドで確かめる。定期 CI が読む先頭の表から分けて記録する。
+
+| 名前 | 指標と単位 | 比較 | 値 | 計測のコマンド | ADR |
+| --- | --- | --- | --- | --- | --- |
+| 直接 PDF のページ番号 | 4.5:1 未満のページ番号のコントラスト不足（件） | `<=` | 0 | `node scripts/measure-direct-pdf-accessibility.mjs --metric caption-contrast-failures` | [ADR 0358](adr/0358-make-direct-pdf-preview-readable-and-keep-focus.md) A2 |
+| 直接 PDF の操作と描画の切り替え | 直接 PDF 操作中のフォーカス喪失（件） | `<=` | 0 | `node scripts/measure-direct-pdf-accessibility.mjs --metric focus-losses` | [ADR 0358](adr/0358-make-direct-pdf-preview-readable-and-keep-focus.md) A3 |

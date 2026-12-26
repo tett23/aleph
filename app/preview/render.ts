@@ -282,6 +282,13 @@ export const scrollPane = (pane: HTMLElement, at: { x: number; y: number }) => {
   views.get(pane)?.update();
 };
 
+/** The top of a numbered page, including pages whose frame is outside the loaded range. */
+export const scrollToPage = (pane: HTMLElement, index: number) => {
+  const places = views.get(pane)?.places();
+  if (!places || !Number.isInteger(index) || index < 0 || index >= places.rowOf.length) return;
+  scrollPane(pane, { x: 0, y: places.rows[places.rowOf[index]].top });
+};
+
 /** Apply preview-only options, retaining the page visible at the top when its slot changes. */
 export const layoutBookPages = (pane: HTMLElement, book: Omit<PageBook, "trimmed">, inches: number, dpi?: number) => {
   const root = pane.querySelector<HTMLElement>(":scope > .pages");
@@ -330,7 +337,7 @@ export const PAGE_FAILED = "このページを読み込めませんでした";
  * before the swap, the others after it, and those far from the view are given back.
  */
 export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: PageFiles, fit: () => PageFit, size: PageSize, book?: PageBook,
-  options: { keep?: HTMLElement; initialRange?: PageRange; anchor?: ReturnType<typeof pageAnchor>; deferNear?: boolean } = {}) => {
+  options: { keep?: HTMLElement | HTMLElement[]; initialRange?: PageRange; anchor?: ReturnType<typeof pageAnchor>; deferNear?: boolean } = {}) => {
   const staging = document.createElement("div");
   const el = surface(staging);
   el.className = "pview pages";
@@ -447,7 +454,7 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
     },
     mount: () => {
       pane.classList.remove("from-right");
-      pane.replaceChildren(...(options.keep ? [options.keep] : []), ...staging.childNodes);
+      pane.replaceChildren(...(options.keep ? Array.isArray(options.keep) ? options.keep : [options.keep] : []), ...staging.childNodes);
       now = measure(fit(), book ?? null);
       put();
       if (now.book) frames.each((figure, i) => orderPage(figure, i, now.book!, size.inches));

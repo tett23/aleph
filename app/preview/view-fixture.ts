@@ -6,7 +6,7 @@ import { markRegion, quietWindow } from "../waiting-fixture.ts";
 
 type Style = Record<string, string> & { setProperty: (name: string, value: string) => void };
 export type FakeNode = {
-  clientWidth: number; clientHeight: number; className: string; innerHTML: string; isConnected: boolean;
+  clientWidth: number; clientHeight: number; className: string; innerHTML: string; textContent: string; isConnected: boolean;
   dataset: Record<string, string>; children: FakeNode[]; childNodes: FakeNode[]; style: Style;
   classList: { contains: (name: string) => boolean };
   onclick: ((e: unknown) => void) | null; onchange: ((e: unknown) => void) | null;

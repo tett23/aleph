@@ -19,7 +19,7 @@ import { autoDpi, drawnInches, pagesFolder, renderArgs, type DpiInput, type Page
 import type { PageRun } from "./page-runs.ts";
 import { previewWait, subject } from "./preview-wait.ts";
 import { waitClock, type WaitStage } from "../waiting.ts";
-import { emptyPane, fitPages, layoutBookPages, pageAnchor, preparePages, renderHint, renderPageImages, shownRange, type PageImage } from "./render.ts";
+import { emptyPane, fitPages, layoutBookPages, pageAnchor, preparePages, renderHint, renderPageImages, scrollToPage, shownRange, type PageImage } from "./render.ts";
 
 /** The pages of a PDF as PNG files drawn by shem. */
 export type Rasterized = {
@@ -133,7 +133,8 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
   let compare = () => {};
   const watch = watchFit(pane, () => "", () => fit(), () => { if (!closed && pane.isConnected && pane.clientWidth > 0) compare(); });
   const revoke = (images: PageImage[]) => images.forEach((image) => URL.revokeObjectURL(image.url));
-  viewers.set(pane, { settings, coverSettings, dispose: () => { closed = true; watch.close(); directPages?.dispose(); revoke(shown); } });
+  let closeText = () => {};
+  viewers.set(pane, { settings, coverSettings, dispose: () => { closed = true; closeText(); watch.close(); directPages?.dispose(); revoke(shown); } });
 
   const windowLabel = getCurrentWindow().label;
 
@@ -145,9 +146,112 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     let issue = "";
     let progress = false;
     let revision = 0;
+    let textMode = false;
+    let textPage = 1;
+    let textMax = 0;
+    let textFinal = false;
+    let textNeedsRead = false;
+    let textRevision = 0;
+    let textStop: number | null = null;
+    let textQueue = Promise.resolve();
+    const liveStatus = document.createElement("div");
+    liveStatus.className = "sr-only";
+    liveStatus.setAttribute("role", "status");
+    liveStatus.setAttribute("aria-live", "polite");
+    pane.append(liveStatus);
+    const textView = document.createElement("section");
+    textView.className = "pdf-text-view";
+    const textNote = document.createElement("p");
+    textNote.className = "pdf-text-note";
+    textNote.textContent = "PDF から抽出したテキストです。読み順と図の説明は保証されません";
+    const textBody = document.createElement("div");
+    textBody.className = "pdf-text-body";
+    textView.append(textNote, textBody);
+    const operation = (element: Element) => {
+      for (const key of ["pdf-action", "book-mode", "book-gutter", "book-binding", "book-width"]) {
+        const value = element.getAttribute(`data-${key}`);
+        if (value !== null) return `[data-${key}${value ? `="${value}"` : ""}]`;
+      }
+      return null;
+    };
+    const focusedOperation = () => {
+      const active = document.activeElement;
+      return active && head.contains(active) ? operation(active) : null;
+    };
+    const restoreOperation = (selector: string | null) => {
+      if (!selector) return;
+      const same = head.querySelector<HTMLElement>(selector);
+      const fallback = head.querySelector<HTMLElement>(selector.includes("book-") ? '[data-book-mode="single"]' : '[data-pdf-action="text"]');
+      const next = same && !same.matches(":disabled") ? same : fallback;
+      if (next && !next.matches(":disabled")) next.focus({ preventScroll: true });
+    };
+    const textMessage = (result: { text?: string; reason?: "empty" | "failed" | "limit" } | null) => {
+      textBody.replaceChildren();
+      if (result?.text) {
+        const pre = document.createElement("pre");
+        pre.className = "pdf-text-content";
+        pre.textContent = result.text;
+        textBody.append(pre);
+        liveStatus.textContent = `ページ ${textPage} の本文を表示しました`;
+      } else {
+        const message = document.createElement("p");
+        const detail = result?.reason === "empty" ? "テキストがありません" : result?.reason === "limit" ? "出力の上限を超えました" : "抽出に失敗しました";
+        message.textContent = `このページの本文を読み取れません。${detail}`;
+        liveStatus.textContent = message.textContent;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn";
+        button.textContent = "既定の PDF アプリで開く";
+        button.onclick = () => void api.openPdf(path).catch(failed);
+        textBody.append(message, button);
+      }
+    };
+    const displayText = () => {
+      const image = pane.querySelector<HTMLElement>(":scope > .pview");
+      if (image) image.hidden = textMode;
+      if (textMode) {
+        pane.append(textView);
+        pane.scrollTop = 0;
+      } else textView.remove();
+    };
+    const invalidateText = () => {
+      ++textRevision;
+      if (textStop !== null) void api.stopPdfText(textStop).catch(failed);
+    };
+    const readText = () => {
+      invalidateText();
+      if (!textMode || !textMax) return;
+      textBody.textContent = "本文を読み込んでいます…";
+      liveStatus.textContent = `ページ ${textPage} の本文を読み込んでいます…`;
+      const current = textRevision;
+      const page = textPage;
+      const max = textMax;
+      textQueue = textQueue.catch(() => {}).then(async () => {
+        if (closed || !textMode || current !== textRevision) return;
+        let stop: number;
+        try { stop = await api.newPdfTextStop(); }
+        catch { if (!closed && current === textRevision) textMessage({ reason: "failed" }); return; }
+        if (closed || !textMode || current !== textRevision) { await api.stopPdfText(stop).catch(failed); return; }
+        textStop = stop;
+        let result: { text?: string; reason?: "empty" | "failed" | "limit" } | null;
+        try { result = await api.pdfText(path, page, max, stop); }
+        catch { result = { reason: "failed" }; }
+        finally { if (textStop === stop) textStop = null; }
+        if (!closed && textMode && current === textRevision && page === textPage && max <= textMax) textMessage(result);
+      });
+    };
+    closeText = () => { invalidateText(); textView.remove(); liveStatus.remove(); };
     const heading = () => {
-      head.innerHTML = bookControls(settings, null, issue) + (progress ? '<small class="book-progress" role="status">残りのページを描いています…</small>' : "");
+      const focus = focusedOperation();
+      const pageStatus = textMax ? textFinal ? `${textPage} / ${textMax}` : `${textPage} / 4　4 ページまで準備済み。総ページ数を確認中` : "ページを準備しています";
+      head.innerHTML = bookControls(settings, null, issue)
+        + `<span class="pdf-text-controls" aria-label="PDF の本文"><button type="button" data-pdf-action="text" aria-pressed="${textMode}" ${textMax || textMode ? "" : "disabled"}>${textMode ? "画像に戻る" : "本文を読む"}</button>`
+        + (textMode ? `<button type="button" data-pdf-action="prev" ${textPage <= 1 ? "disabled" : ""}>前のページ</button><span class="pdf-text-page-number">${pageStatus}</span><button type="button" data-pdf-action="next" ${textPage >= textMax ? "disabled" : ""}>次のページ</button>` : "")
+        + '<button type="button" data-pdf-action="open">既定の PDF アプリで開く</button></span>'
+        + (progress ? '<small class="book-progress" role="status">残りのページを描いています…</small>' : "");
       mountSelectMenus(head);
+      liveStatus.textContent = textMode ? pageStatus : progress ? "残りのページを描いています…" : issue;
+      restoreOperation(focus);
     };
     const inputFor = (box: Box) => input(widths.of(box), box === "trim" && bookView(settings, null).facing);
     const wantedBox = (): Box => (bookView(settings, null).trim ? "trim" : "media");
@@ -179,16 +283,25 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
           () => pageFit(inputFor(displayBox), result.dpi, result.sizes),
           { inches: result.sizes[0].width / result.dpi, height: result.sizes[0].height / result.dpi },
           { settings, binding: null, trimmed: displayBox === "trim" },
-          { keep: head, anchor, initialRange, deferNear: true });
+          { keep: [head, liveStatus], anchor, initialRange, deferNear: true });
         return { page, sizes: result.sizes };
       };
       const swap = async (next: Awaited<ReturnType<typeof prepare>>, restoring = false, provisional = false) => {
         if (!next) return false;
         if ((!valid() && !restoring) || closed) { next.page.dispose(); return false; }
         const before = directPages;
+        const focus = focusedOperation();
         const mounted = next.page.mount();
+        restoreOperation(focus);
         before?.dispose();
         directPages = next.page;
+        textMax = next.sizes.length;
+        textFinal = !provisional;
+        pane.dataset.pdfStage = provisional ? "first" : "full";
+        if (textPage > textMax) { textPage = textMax; textNeedsRead = true; }
+        if (textMode && textNeedsRead) { textNeedsRead = false; readText(); }
+        displayText();
+        heading();
         if (!restoring) replaced = true;
         if (provisional) firstShown = true;
         await mounted;
@@ -255,6 +368,11 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       }
       if (key === requested) { heading(); return; }
       requested = key;
+      invalidateText();
+      if (textMode) { textNeedsRead = true; textBody.textContent = "ページを準備しています…"; }
+      textMax = 0;
+      textFinal = false;
+      delete pane.dataset.pdfStage;
       askDrawing();
       if (box === wantedBox()) issue = "";
       heading();
@@ -264,6 +382,11 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       try {
         drawn = await paint(box, dpi, valid);
         if (drawn || !valid()) return;
+        if (painted) {
+          textMax = painted.sizes.length;
+          textFinal = true;
+          if (textMode) { textNeedsRead = false; readText(); }
+        }
         if (box === "media") {
           if (painted) { issue = "PDF の描画に失敗しました"; heading(); }
           else fallback();
@@ -287,7 +410,29 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     fit = () => { if (painted) fitPages(pane, pageFit(inputFor(painted.box), painted.dpi, painted.sizes)); };
     // the pages shown, at their new dpi; a trim that could not be drawn is asked for again only by the controls
     compare = () => { if (painted && requested === undefined && painted.dpi !== autoDpi(inputFor(painted.box))) void show(painted.box); };
-    head.onclick = (e) => { if (bookClick(e.target as HTMLElement, settings)) void show(); };
+    head.onclick = (e) => {
+      const action = (e.target as HTMLElement).closest<HTMLElement>("[data-pdf-action]")?.dataset.pdfAction;
+      if (action === "open") { void api.openPdf(path).catch(failed); return; }
+      if (action === "text") {
+        if (!textMax && !textMode) return;
+        if (!textMode) textPage = Math.min(textMax, (shownRange(pane)?.first ?? 0) + 1);
+        textMode = !textMode;
+        if (textMode) readText();
+        else { invalidateText(); displayText(); scrollToPage(pane, textPage - 1); }
+        displayText();
+        heading();
+        return;
+      }
+      if (textMode && (action === "prev" || action === "next")) {
+        const next = textPage + (action === "next" ? 1 : -1);
+        if (next < 1 || next > textMax) return;
+        textPage = next;
+        readText();
+        heading();
+        return;
+      }
+      if (bookClick(e.target as HTMLElement, settings)) void show();
+    };
     head.onchange = (e) => { if (bookChange(e.target as HTMLElement, settings)) void show(); };
     void show();
   };

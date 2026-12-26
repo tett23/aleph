@@ -52,6 +52,18 @@ pub(crate) fn host(webview: &Webview) -> R<()> {
     admit(Callers::Main, webview.label(), webview.window().label())
 }
 
+/// Direct PDF text is available only to main and tab/sheet windows (root ADR 0358).
+pub(crate) fn pdf_text(webview: &Webview) -> R<()> {
+    let label = webview.label();
+    if label == webview.window().label()
+        && (label == MAIN || label.starts_with("tab-") || label.starts_with("sheet-"))
+    {
+        Ok(())
+    } else {
+        Err(refused(label))
+    }
+}
+
 /// The caller is the main window or the library window.
 pub(crate) fn approval_manager(webview: &Webview) -> R<()> {
     admit(

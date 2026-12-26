@@ -348,6 +348,10 @@ export const api = {
   copyFiles: (paths: string[]) => invoke<void>("copy_files", { paths }),
   pasteText: () => invoke<string | null>("paste_text"),
   openPdf: (path: string) => invoke<void>("open_pdf", { path }),
+  /** One bounded page of direct PDF text (root ADR 0358); null means stopped. */
+  newPdfTextStop: () => invoke<number>("new_pdf_text_stop"),
+  stopPdfText: (stop: number) => invoke<void>("stop_pdf_text", { stop }),
+  pdfText: (path: string, page: number, maxPage: number, stop: number) => invoke<{ text?: string; reason?: "empty" | "failed" | "limit" } | null>("pdf_text", { path, page, maxPage, stop }),
   epubOpen: (path: string) => invoke<EpubSnapshot>("epub_open", { path }),
   epubUpdate: (session: string, action: EpubAction) => invoke<EpubSnapshot>("epub_update", { session, action }),
   epubClose: (session: string) => invoke<void>("epub_close", { session }),

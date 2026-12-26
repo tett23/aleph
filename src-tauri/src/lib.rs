@@ -39,6 +39,7 @@ mod nested_project_tests;
 mod output_preview;
 mod panini;
 mod pdf_open;
+mod pdf_text;
 mod platform;
 mod plot_data;
 mod plot_timeline;
@@ -1465,6 +1466,46 @@ async fn pdf_inspect(app: AppHandle, path: String) -> R<output_preview::PdfInspe
         let p = Path::new(&path);
         reach.check(p, RD)?;
         output_preview::inspect_pdf_file(p)
+    })
+    .await
+}
+
+/// A separate stop number for the current direct-PDF text request (root ADR 0358).
+#[tauri::command]
+fn new_pdf_text_stop(window: tauri::Webview, runs: tauri::State<pdf_text::Runs>) -> R<u64> {
+    window_guard::pdf_text(&window)?;
+    Ok(runs.stops.new_stop("pdf-text".into()))
+}
+
+#[tauri::command]
+fn stop_pdf_text(window: tauri::Webview, runs: tauri::State<pdf_text::Runs>, stop: u64) -> R<()> {
+    window_guard::pdf_text(&window)?;
+    runs.stops.stop(stop);
+    Ok(())
+}
+
+/// One page of visible text; the caller supplies the page count already shown by rendering.
+#[tauri::command]
+async fn pdf_text(
+    app: AppHandle,
+    window: tauri::Webview,
+    path: String,
+    page: u32,
+    max_page: u32,
+    stop: u64,
+) -> R<Option<pdf_text::Reply>> {
+    window_guard::pdf_text(&window)?;
+    pdf_text::valid_page(page, max_page)?;
+    blocking(move || {
+        may(&app, &path, RD)?;
+        let pdf = Path::new(&path);
+        pdf_open::check(pdf)?;
+        let program = tool_path(&app, "shem")?;
+        let runs = app.state::<pdf_text::Runs>();
+        let _slot = runs.running.lock().unwrap_or_else(|e| e.into_inner());
+        runs.stops.run(stop, |stopped| {
+            pdf_text::extract(&program, pdf, page, stopped)
+        })
     })
     .await
 }
@@ -4870,6 +4911,7 @@ pub fn run_app() {
         .manage(crash::Crashed::default())
         .manage(stall::Stall::default())
         .manage(stops::Stops::default())
+        .manage(pdf_text::Runs::default())
         .manage(layout_map::Tables::default())
         .manage(emet_repl::Sessions::default())
         .manage(emet_repl::LspSessions::default());
@@ -5118,6 +5160,9 @@ pub fn run_app() {
             epub_close,
             pptx_open,
             pdf_inspect,
+            pdf_text,
+            new_pdf_text_stop,
+            stop_pdf_text,
             output_artifact_digest,
             render_font_specimen,
             find_variants,

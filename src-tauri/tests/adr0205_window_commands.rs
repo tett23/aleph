@@ -374,6 +374,25 @@ fn glob_matches_like_tauri() {
     assert!(!glob("a*b*c", "aXbY"));
 }
 
+#[test]
+fn adr0358_i1_pdf_text_commands_are_main_and_tab_only() {
+    let sets = sets();
+    let names = [
+        "allow-pdf-text",
+        "allow-new-pdf-text-stop",
+        "allow-stop-pdf-text",
+    ];
+    for (set, permissions) in sets {
+        for name in names {
+            assert_eq!(
+                permissions.iter().any(|permission| permission == name),
+                set == "window-main" || set == "window-tab",
+                "{set} {name}"
+            );
+        }
+    }
+}
+
 mod i5 {
     use std::sync::atomic::{AtomicUsize, Ordering};
 

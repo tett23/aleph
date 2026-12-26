@@ -554,7 +554,7 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 /* automatic resolution (docs/adr/0349): the frames take the images' proportions, and their pixels when those fit */
 .pages-auto .page[style*="--across"] { aspect-ratio: var(--across) / var(--down); width: calc(var(--zoom, 1) * 100% * var(--share)); }
 .page-failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center; font: 12px var(--ui); color: #777; }
-.page figcaption { position: absolute; bottom: -18px; width: 100%; text-align: center; font-size: 10.5px; color: var(--faint); }
+.page figcaption { position: absolute; bottom: -18px; width: 100%; text-align: center; font-size: 10.5px; color: var(--text-2); }
 .media { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
 .media img, .media svg { max-width: 100%; max-height: 100%; }
 .media iframe { width: 100%; flex: 1; border: none; background: #fff; }
@@ -1548,6 +1548,15 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
   background: var(--bg);
   font: 12px var(--ui);
 }
+.pdf-text-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: 8px; }
+.pdf-text-controls button { border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); padding: 2px 6px; font: inherit; }
+.pdf-text-controls button[aria-pressed="true"] { border-color: var(--text-2); background: var(--sel); }
+.pdf-text-controls button:disabled { color: var(--text-2); }
+.pdf-text-page-number { color: var(--text-2); }
+.pdf-text-view { padding: 18px; color: var(--text); font: 14px/1.7 var(--ui); user-select: text; -webkit-user-select: text; }
+.pdf-text-view .pdf-text-body { max-width: 75ch; margin: 0 auto; }
+.pdf-text-view .pdf-text-content { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.pdf-text-view .pdf-text-note { max-width: 75ch; margin: 0 auto 12px; color: var(--text-2); }
 .book3d-host { padding: 8px 12px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
 .book3d { display: grid; grid-template-rows: auto auto 1fr auto; gap: 8px; flex: 1; min-height: 0; font: 12px var(--ui); }
 .book3d-controls, .book3d-papers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
