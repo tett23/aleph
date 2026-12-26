@@ -1,6 +1,6 @@
 # ADR 0359: 手動 WCAG 項目の観測と適合判断を分ける
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
