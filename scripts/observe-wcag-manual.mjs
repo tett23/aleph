@@ -9,6 +9,41 @@ const meanings = {
   "3.3.8": "認証時の認知機能テストを代替できるか",
 };
 
+export function assessFocusTransition(step) {
+  const review = (reason) => ({ ...step, status: "要確認", reason, lost: false });
+  if (!step || !step.before?.dom || !step.after?.dom || step.before.dom === "未確認" || step.after.dom === "未確認") {
+    return review("操作前後のフォーカス先が未確認");
+  }
+  if (!step.expectedOperationId || step.expectedOperationId === "未確認"
+      || step.actualOperationId !== step.expectedOperationId || step.before.dom !== step.expectedOperationId) {
+    return review("操作直前のフォーカスが対象ボタンにない");
+  }
+  if (step.kind === "replacement") {
+    if (step.replacementCompleted !== true || step.before.dom === "未確認" || !step.waited?.includes("full replacement complete")) {
+      return review("全ページ差し替えの前後または完了を確認できない");
+    }
+  } else if (step.key === "Enter" || step.key === "Space") {
+    if (!step.expectedDisplay || step.beforeDisplay === step.afterDisplay || step.afterDisplay !== step.expectedDisplay) {
+      return review("期待した表示状態の変更を確認できない");
+    }
+  } else if (step.key === "Tab" || step.key === "Shift+Tab") {
+    if (!step.predictedDestination || step.predictedDestination === "未確認") {
+      return review("画面上の順序から移動先を特定できない");
+    }
+    if (step.after.dom !== "BODY" && step.after.dom !== step.predictedDestination) {
+      return review("移動先が予測した操作と異なる");
+    }
+  } else return review("キーの操作種別が未確認");
+  const lost = step.after.dom === "BODY" && step.before.dom !== "BODY";
+  return { ...step, status: lost ? "フォーカス喪失" : "観測済み", reason: "", lost };
+}
+
+export function candidateFixAssessment(identity) {
+  return identity?.appKind === "installed-product" && identity.packageSourceConfirmed === true
+    && identity.sourceCommit && identity.sourceCommit !== "未確認" && identity.executableSha256 && identity.executableSha256 !== "未確認"
+    ? "比較可能" : "未確認";
+}
+
 export function assess(raw) {
   if (!raw || typeof raw.screen !== "string" || !raw.screen.trim()) throw Error("screen is required");
   if (typeof raw.scenario !== "string" || !raw.scenario.trim()) throw Error("scenario is required");
@@ -28,7 +63,7 @@ export function assess(raw) {
   return [
     row("1.1.1", "content", "pdf-content", observed.content?.images?.some((image) => image.alt === "") ? "違反候補" : "要確認"),
     row("1.4.1", "selection", "selection", "要確認"),
-    row("2.4.3", "focus", "keyboard-focus", observed.focus?.some((step) => step.lost) ? "違反候補" : "要確認"),
+    row("2.4.3", "focus", "keyboard-focus", observed.focus?.some((step) => assessFocusTransition(step).lost) ? "違反候補" : "要確認"),
     {
       ...row("2.5.7", "drag", "author-drag", noAlternative ? "違反候補" : drag.length === 0 && dragRegistrations.length === 0 ? "対象外候補" : "要確認", ["作者が登録した pointer/drag 操作を観測した範囲に限る"]),
       observed: { drag, dragRegistrations },
@@ -56,11 +91,20 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const raw = JSON.parse(output.split("\n").at(-1));
     if (raw.ok !== true) throw Error(`fixture failed: ${JSON.stringify(raw)}`);
     raw.screen = args[1];
+    if (Array.isArray(raw.observations?.focus)) raw.observations.focus = raw.observations.focus.map(assessFocusTransition);
     const rows = assess(raw);
+    const identity = {
+      appKind: raw.appKind ?? "fixture", sourceCommit: raw.appKind === "installed-product" ? raw.sourceCommit ?? "未確認" : run("git", ["rev-parse", "HEAD"]),
+      appVersion: raw.appVersion ?? "未確認", executableSha256: raw.executableSha256 ?? "未確認",
+      packageSourceConfirmed: raw.packageSourceConfirmed === true,
+      os: `${process.platform} ${release()}`, webview: raw.userAgent ?? "未確認",
+      pdfId: raw.pdfId ?? "未確認", pdfPages: raw.pdfPages ?? "未確認",
+    };
     const report = {
-      commit: run("git", ["rev-parse", "HEAD"]), os: `${process.platform} ${release()}`,
-      webview: raw.userAgent ?? "WKWebView (version unreported)", fixture,
+      commit: identity.sourceCommit, os: identity.os,
+      webview: identity.webview, fixture, identity, candidateFixAssessment: candidateFixAssessment(identity),
       screen: raw.screen, scenario: raw.scenario, criteria: rows,
+      focusLosses: raw.observations?.focus?.filter((step) => step.lost).length ?? 0,
     };
     console.log(JSON.stringify(report));
     console.log("| 基準 | 画面・操作 | 観測値 | 候補判定 | 未確認の意味判断 |");

@@ -22,8 +22,23 @@ const key = async (name: string) => {
 };
 const focus = () => {
   const active = document.activeElement as HTMLElement | null;
-  return active?.dataset.bookMode ?? active?.dataset.pdfAction ?? active?.tagName ?? "none";
+  if (active?.dataset.bookMode) return `book-mode:${active.dataset.bookMode}`;
+  if (active?.dataset.pdfAction) return `pdf-action:${active.dataset.pdfAction}`;
+  return active?.tagName ?? "未確認";
 };
+const display = () => {
+  const single = pane.querySelector<HTMLButtonElement>('[data-book-mode="single"]');
+  return single ? single.getAttribute("aria-pressed") === "true" ? "single" : "facing" : "未確認";
+};
+const accessibilityFocus = () => "未確認"; // DOM focus is not the native accessibility focus.
+const focusState = () => ({ dom: focus(), accessibility: accessibilityFocus(), visibleRing: "未確認" });
+const focusableOrder = () => [...pane.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]
+  .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+  .map((button) => {
+  if (button.dataset.bookMode) return `book-mode:${button.dataset.bookMode}`;
+  if (button.dataset.pdfAction) return `pdf-action:${button.dataset.pdfAction}`;
+  return "未確認";
+});
 const content = () => ({
   images: [...pane.querySelectorAll<HTMLImageElement>("figure.page img")].map((image) => ({ alt: image.getAttribute("alt"), page: image.closest("figure")?.getAttribute("data-page") })),
   visibleText: pane.querySelector(".pdf-text-content")?.textContent ?? "",
@@ -57,7 +72,7 @@ try {
   const image = await blob.arrayBuffer();
   let count = 0;
   let releaseFull!: () => void;
-  const fullHeld = new Promise<void>((done) => { releaseFull = done; });
+  let fullHeld = new Promise<void>((done) => { releaseFull = done; });
   api.readText = async () => { throw Error("not found"); };
   api.tempDir = async (name) => `/rendered/${name}`;
   api.listDir = async (dir) => Array.from({ length: count }, (_, i) => `${dir}/page-${String(i + 1).padStart(4, "0")}.png`);
@@ -79,30 +94,48 @@ try {
   record("first four pages");
   const controls = () => [...pane.querySelectorAll<HTMLButtonElement>(".book-controls button")];
   const button = pane.querySelector<HTMLButtonElement>('[data-book-mode="single"]')!;
-  const focusSteps: { operation: string; before: string; after: string; lost: boolean }[] = [];
-  const press = async (operation: string) => {
-    const before = focus();
-    await key(operation);
-    const after = focus();
-    focusSteps.push({ operation, before, after, lost: after === "BODY" });
+  const focusSteps: Record<string, unknown>[] = [];
+  const press = async (name: "Tab" | "Shift+Tab" | "Enter" | "Space", expectedOperationId: string, expectedDisplay: string | null = null) => {
+    const before = focusState();
+    const beforeDisplay = display();
+    const order = focusableOrder();
+    const index = order.indexOf(before.dom);
+    const predictedDestination = name === "Tab" || name === "Shift+Tab"
+      ? order[index + (name === "Tab" ? 1 : -1)] ?? "未確認" : null;
+    await key(name);
+    focusSteps.push({ kind: "key", key: name, expectedOperationId, actualOperationId: before.dom,
+      before, after: focusState(), beforeDisplay, afterDisplay: display(),
+      expectedDisplay, predictedDestination, waited: ["native key", "two animation frames", "20 ms timer"] });
   };
   button.focus();
-  await press("Tab");
-  await press("Shift+Tab");
-  await press("Enter");
-  await press("Space");
-  button.click();
+  await press("Tab", "book-mode:single");
+  await press("Shift+Tab", "book-mode:facing");
+  document.body.tabIndex = -1;
+  document.body.focus();
+  await press("Enter", "book-mode:single", "single");
+  pane.querySelector<HTMLButtonElement>('[data-book-mode="facing"]')?.focus();
+  await press("Space", "book-mode:single", "single");
+  pane.querySelector<HTMLButtonElement>('[data-book-mode="single"]')?.focus();
+  await press("Space", "book-mode:single", "single");
+  pane.querySelector<HTMLButtonElement>('[data-book-mode="single"]')?.focus();
+  await press("Space", "book-mode:single", "single"); // unchanged state: operation not established
   await settle();
   const firstFocus = focus();
   record("single page");
   pane.querySelector<HTMLButtonElement>('[data-book-mode="facing"]')?.click();
   await settle();
   record("facing pages");
-  const beforeFull = focus();
+  pane.querySelector<HTMLButtonElement>('[data-book-mode="facing"]')?.focus();
+  const beforeFull = focusState();
+  const beforeFullDisplay = display();
   releaseFull();
+  for (let i = 0; i < 100 && pane.dataset.pdfStage !== "full"; i++) await new Promise((done) => setTimeout(done, 20));
   await settle();
   const fullFocus = focus();
-  focusSteps.push({ operation: "full page replacement", before: beforeFull, after: fullFocus, lost: fullFocus === "BODY" });
+  focusSteps.push({ kind: "replacement", key: null, expectedOperationId: "book-mode:facing", actualOperationId: beforeFull.dom,
+    before: beforeFull, after: focusState(), beforeDisplay: beforeFullDisplay,
+    afterDisplay: display(), expectedDisplay: null, replacementCompleted: pane.dataset.pdfStage === "full",
+    waited: [pane.dataset.pdfStage === "full" ? "full replacement complete" : "full replacement timed out", "two animation frames", "20 ms timer"] });
   record("full replacement");
   const images = [...pane.querySelectorAll<HTMLImageElement>("figure.page img")];
   const imagePane = pane.querySelector<HTMLElement>(":scope > .pview");
@@ -125,6 +158,8 @@ try {
   record("unreadable text");
   const payload = {
     ok: true,
+    appKind: "fixture", appVersion: "未確認", executableSha256: "未確認", packageSourceConfirmed: false,
+    pdfId: "/book/long.pdf (synthetic fixture)", pdfPages: 300,
     focusAfterClick: firstFocus,
     focusAfterFullSwap: fullFocus,
     controlNames: buttons.map((item) => item.textContent?.trim()),
@@ -154,6 +189,22 @@ try {
       counts: { draggable: pane.querySelectorAll('[draggable="true"]').length, helpLinks: pane.querySelectorAll('a[href*="help"], a[href*="support"]').length, formFields: pane.querySelectorAll("input, textarea, select").length, passwordFields: pane.querySelectorAll('input[type="password"]').length },
     },
   };
+  closePdf(pane);
+  count = 0;
+  fullHeld = new Promise<void>((done) => { releaseFull = done; });
+  drawPdf(pane, "/book/moved-focus.pdf", "/book", 72, () => {});
+  for (let i = 0; i < 100 && pane.dataset.pdfStage !== "first"; i++) await new Promise((done) => setTimeout(done, 20));
+  pane.querySelector<HTMLButtonElement>('[data-book-mode="facing"]')?.focus();
+  pane.querySelector<HTMLButtonElement>('[data-pdf-action="text"]')?.focus();
+  const movedBefore = focusState();
+  const movedDisplay = display();
+  releaseFull();
+  for (let i = 0; i < 100 && pane.dataset.pdfStage !== "full"; i++) await new Promise((done) => setTimeout(done, 20));
+  await settle();
+  focusSteps.push({ kind: "replacement", key: null, expectedOperationId: "book-mode:facing", actualOperationId: movedBefore.dom,
+    before: movedBefore, after: focusState(), beforeDisplay: movedDisplay,
+    afterDisplay: display(), expectedDisplay: null, replacementCompleted: pane.dataset.pdfStage === "full",
+    waited: [pane.dataset.pdfStage === "full" ? "full replacement complete" : "full replacement timed out", "two animation frames", "20 ms timer"] });
   closePdf(pane);
   probe.webkit?.messageHandlers.report.postMessage(JSON.stringify(payload));
 } catch (error) {
