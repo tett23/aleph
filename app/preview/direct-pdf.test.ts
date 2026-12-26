@@ -101,7 +101,7 @@ test("ADR 0274 I6: canceling a provisional trim restores the stable media pages"
   opened.close();
 });
 
-test("root ADR 0358 I1, I2: provisional text reads only one page and unlocks the fifth after the full stage", async () => {
+test("ADR 0358 I1, I2: provisional text reads only one page and unlocks the fifth after the full stage", async () => {
   const calls: number[] = [];
   views.commands.pdf_text = (args) => {
     const page = Number((args as unknown as { page: number }).page);
@@ -143,7 +143,7 @@ test("root ADR 0358 I1, I2: provisional text reads only one page and unlocks the
   }
 });
 
-test("root ADR 0358 I2, I4: a late old page is discarded and a limited page offers the PDF app", async () => {
+test("ADR 0358 I2, I4: a late old page is discarded and a limited page offers the PDF app", async () => {
   let finish!: (value: { text: string }) => void;
   const pending = new Promise<{ text: string }>((done) => { finish = done; });
   const called: number[] = [];
@@ -171,7 +171,7 @@ test("root ADR 0358 I2, I4: a late old page is discarded and a limited page offe
   } finally { finish({ text: "old page" }); opened.close(); }
 });
 
-test("root ADR 0358 I1, I2: an invalidated stop number is released before the next page starts", async () => {
+test("ADR 0358 I1, I2: an invalidated stop number is released before the next page starts", async () => {
   let giveStop!: (id: number) => void;
   const firstStop = new Promise<number>((done) => { giveStop = done; });
   let requested = 0;

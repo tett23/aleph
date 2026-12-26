@@ -97,6 +97,38 @@ final class Probe: NSObject, WKScriptMessageHandler {
             web.keyDown(with: event)
             return
         }
+        if message.name == "wcagKey" {
+            guard let name = message.body as? String,
+                  ["Tab", "Shift+Tab", "Enter", "Space"].contains(name) else {
+                fputs("Invalid WCAG key\n", stderr)
+                exit(1)
+            }
+            let shift = name == "Shift+Tab"
+            let character = name == "Tab" || shift ? "\t" : name == "Enter" ? "\r" : " "
+            let keyCode: UInt16 = name == "Tab" || shift ? 48 : name == "Enter" ? 36 : 49
+            let flags: NSEvent.ModifierFlags = shift ? .shift : []
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(web)
+            guard let down = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                              timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil,
+                                              characters: character, charactersIgnoringModifiers: character,
+                                              isARepeat: false, keyCode: keyCode),
+                  let up = NSEvent.keyEvent(with: .keyUp, location: .zero, modifierFlags: flags,
+                                            timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil,
+                                            characters: character, charactersIgnoringModifiers: character,
+                                            isARepeat: false, keyCode: keyCode) else {
+                fputs("WKWebView key event unavailable\n", stderr)
+                exit(1)
+            }
+            web.keyDown(with: down)
+            web.keyUp(with: up)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                web.evaluateJavaScript("window.resumeProbe()")
+            }
+            return
+        }
         if message.name == "wheel" {
             guard let json = message.body as? String,
                   let options = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Double],
@@ -236,7 +268,7 @@ let probe = Probe()
 web.configuration.userContentController.add(probe, name: "report")
 web.configuration.userContentController.add(probe, name: "zoom")
 web.configuration.userContentController.add(probe, name: "wheel")
-for name in ["mark", "commit", "ink", "pixels", "ratio"] {
+for name in ["mark", "commit", "ink", "pixels", "ratio", "wcagKey"] {
     web.configuration.userContentController.add(probe, name: name)
 }
 if benchmark != nil {
