@@ -110,7 +110,7 @@ export const clickOn = (name: string, value: string) => {
   return { target };
 };
 
-export type Drawn = { dpi: number; box: "media" | "trim"; pdf: string; dir: string };
+export type Drawn = { dpi: number; box: "media" | "trim"; pdf: string; dir: string; firstPages?: number };
 type Args = { name: string; args: string[]; path: string; paths: string[]; event: string; handler: number; payload: unknown };
 type Paper = { media: [number, number]; trim: [number, number] };
 
@@ -121,6 +121,7 @@ export const settled = () => wait(420);
 
 export const startViews = async () => {
   const drawn: Drawn[] = [];
+  const tempDirs: string[] = [];
   /** The paper of each PDF in inches, one for each page; A5 when not written. */
   const papers = new Map<string, Paper[]>();
   const directories = new Map<string, Drawn>();
@@ -130,6 +131,7 @@ export const startViews = async () => {
   const listeners = new Map<string, number[]>();
   const state = {
     label: "main", held: null as Promise<void> | null,
+    firstError: false, fullError: false, fullHeld: null as Promise<void> | null, tempDirs, reads: [] as string[],
     /** Golem's answer, when a test gives its own; null for a run that was stopped. */
     golem: null as (() => Promise<{ code: number; stdout: string; stderr: string } | null>) | null,
     /** What the reading of the images waits for. */
@@ -144,9 +146,12 @@ export const startViews = async () => {
   const commands: Record<string, (a: Args) => unknown> = {
     tool: async ({ name, args }) => {
       if (name !== "shem") return state.golem ? state.golem() : { code: 0, stdout: "", stderr: "[]" };
-      const at: Drawn = { dpi: Number(args[args.indexOf("--dpi") + 1]), box: args.includes("trim") ? "trim" : "media", pdf: args.at(-2)!, dir: args.at(-1)!.replace(/\/[^/]*\.png$/, "") };
+      const firstPages = args.includes("--pages") ? Number(args[args.indexOf("--pages") + 1].split("-")[1]) : undefined;
+      const at: Drawn = { dpi: Number(args[args.indexOf("--dpi") + 1]), box: args.includes("trim") ? "trim" : "media", pdf: args.at(-2)!, dir: args.at(-1)!.replace(/\/[^/]*\.png$/, ""), firstPages };
       drawn.push(at);
       await state.held;
+      if (!firstPages) await state.fullHeld;
+      if (firstPages ? state.firstError || (papers.get(at.pdf)?.length ?? 1) < firstPages : state.fullError) return { code: 1, stdout: "", stderr: "render failed" };
       directories.set(at.dir, at);
       return { code: 0, stdout: "", stderr: "" };
     },
@@ -160,10 +165,11 @@ export const startViews = async () => {
     new_stop: () => 1,
     tool_stoppable: (a) => commands.tool(a),
     stop_tool: () => {},
-    temp_dir: (a) => "/t/" + a.name,
-    list_dir: ({ path }) => (directories.has(path) ? sizesOf(path).map((_, i) => `${path}/page-${i + 1}.png`) : [`${path.split("/build")[0]}/book.pdf`]),
+    temp_dir: (a) => { tempDirs.push(a.name); directories.delete("/t/" + a.name); return "/t/" + a.name; },
+    list_dir: ({ path }) => (directories.has(path) ? sizesOf(path).slice(0, directories.get(path)?.firstPages).map((_, i) => `${path}/page-${i + 1}.png`) : [`${path.split("/build")[0]}/book.pdf`]),
     png_sizes: ({ paths }) => { if (!state.sizes) return paths.map(() => null); return paths.map(sizeOf); },
     read_bytes: async ({ path }) => {
+      state.reads.push(path);
       if (path.endsWith(".png")) await state.images;
       const bytes = new ArrayBuffer(24);
       if (path.endsWith(".png")) sizeOf(path).forEach((n, i) => new DataView(bytes).setUint32(16 + 4 * i, n));

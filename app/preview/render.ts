@@ -176,6 +176,9 @@ type PagesView = {
 };
 const views = new WeakMap<HTMLElement, PagesView>();
 
+/** The visible pages before a shorter first stage replaces them. */
+export const shownRange = (pane: HTMLElement) => views.get(pane)?.shown();
+
 export type PageBook = {
   settings: BookSettings;
   binding: Binding | null;
@@ -245,7 +248,7 @@ const boxesOf = (pane: HTMLElement): { seen: () => number[]; box: (page: number)
   };
 };
 
-const pageAnchor = (pane: HTMLElement) => {
+export const pageAnchor = (pane: HTMLElement) => {
   const top = pane.scrollTop;
   const center = pane.scrollLeft + pane.clientWidth / 2;
   const { seen, box } = boxesOf(pane);
@@ -326,7 +329,8 @@ export const PAGE_FAILED = "このページを読み込めませんでした";
  * page's size, and an empty space stands for the others (docs/adr/0351); the pages in view are read and decoded
  * before the swap, the others after it, and those far from the view are given back.
  */
-export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: PageFiles, fit: () => PageFit, size: PageSize, book?: PageBook) => {
+export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: PageFiles, fit: () => PageFit, size: PageSize, book?: PageBook,
+  options: { keep?: HTMLElement; initialRange?: PageRange; anchor?: ReturnType<typeof pageAnchor>; deferNear?: boolean } = {}) => {
   const staging = document.createElement("div");
   const el = surface(staging);
   el.className = "pview pages";
@@ -370,7 +374,9 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
 
   const before = views.get(pane)?.shown();
   // near the pages that the last version shows; at the top when there is none
-  let shown: PageRange = before
+  let shown: PageRange = options.initialRange && count
+    ? { first: Math.min(options.initialRange.first, count - 1), last: Math.min(options.initialRange.last, count - 1) }
+    : before
     ? { first: Math.min(before.first, count - 1), last: Math.min(before.last, count - 1) }
     : pagesAt(now.places, 0, pane.clientHeight) ?? { first: 0, last: 0 };
   /** Writes the measures to the pages and puts the frames near `shown`; reads nothing of the layout. */
@@ -392,8 +398,9 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
     if (!range) return;
     shown = range;
     frames.place(now.places, framedPages(now.places, shown), now.facing !== null);
-    loader.show(rangeIndices(shown));
+    if (!options.deferNear || nearReady) loader.show(rangeIndices(shown));
   };
+  let nearReady = false;
   /** Measures the pages anew, keeping the page at the top. The place is computed before anything is written, so the pages are laid out once. */
   const arrange = (nextFit: PageFit, nextBook: PageBook | null) => {
     const anchor = pageAnchor(pane);
@@ -431,6 +438,7 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
   // the height too: a lower panel that closes shows more pages without a scroll
   const resize = new ResizeObserver(() => view.fit(fit()));
   return {
+    loadNear: () => { nearReady = true; loader.show(rangeIndices(shown)); },
     dispose: () => {
       resize.disconnect();
       pane.removeEventListener("scroll", update);
@@ -439,14 +447,15 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
     },
     mount: () => {
       pane.classList.remove("from-right");
-      pane.replaceChildren(...staging.childNodes);
+      pane.replaceChildren(...(options.keep ? [options.keep] : []), ...staging.childNodes);
       now = measure(fit(), book ?? null);
       put();
       if (now.book) frames.each((figure, i) => orderPage(figure, i, now.book!, size.inches));
       views.set(pane, view);
-      if (count) loader.show(rangeIndices(shown));
+      if (count && !options.deferNear) loader.show(rangeIndices(shown));
       pane.addEventListener("scroll", update);
       resize.observe(pane);
+      if (options.anchor) restorePage(pane, options.anchor);
       void pane.scrollWidth;
       return document.fonts.ready;
     },

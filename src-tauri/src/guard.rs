@@ -260,6 +260,8 @@ enum Takes {
     OneOf(&'static [&'static str]),
     /// A whole dpi from 36 to 1200, written without a sign or leading zeros.
     Dpi,
+    /// A range from page 1 through 65535, without leading zeros.
+    FirstPages,
     /// A path checked against `Reach` with the given access mode.
     Path(Access),
     /// 規則名 (`^[a-z0-9][a-z0-9-]*$`) を受け取り、複数回指定できる。
@@ -331,7 +333,11 @@ fn shape(program: &str, sub: &str) -> Option<(Options, &'static [Positional])> {
             &[Positional::Path(Access::Read)],
         )),
         ("shem", "render") => Some((
-            &[("--dpi", Takes::Dpi), ("--box", Takes::OneOf(&["trim"]))],
+            &[
+                ("--dpi", Takes::Dpi),
+                ("--box", Takes::OneOf(&["trim"])),
+                ("--pages", Takes::FirstPages),
+            ],
             &[
                 Positional::Path(Access::Read),
                 Positional::Path(Access::Write),
@@ -403,6 +409,17 @@ fn dpi(s: &str) -> bool {
         && s.parse::<u32>().is_ok_and(|n| (36..=1200).contains(&n))
 }
 
+fn first_pages(s: &str) -> bool {
+    let Some(last) = s.strip_prefix("1-") else {
+        return false;
+    };
+    !last.is_empty()
+        && !last.starts_with('0')
+        && last.bytes().all(|b| b.is_ascii_digit())
+        // shem expands the range before comparing it with the document length.
+        && last.parse::<u16>().is_ok_and(|n| n > 0)
+}
+
 fn rule_name(s: &str) -> bool {
     let mut bytes = s.bytes();
     matches!(bytes.next(), Some(b) if b.is_ascii_lowercase() || b.is_ascii_digit())
@@ -414,6 +431,7 @@ fn takes(t: Takes, v: &str) -> bool {
         Takes::Nothing => true,
         Takes::OneOf(list) => list.contains(&v),
         Takes::Dpi => dpi(v),
+        Takes::FirstPages => first_pages(v),
         Takes::Path(_) => !v.is_empty() && !v.starts_with('-'),
         Takes::RuleName => rule_name(v),
         Takes::TargetOrNamedPdf(list) => list.contains(&v) || is_named_pdf_target(v),
@@ -1343,6 +1361,25 @@ mod tests {
             &r
         )
         .is_err());
+    }
+
+    #[test]
+    fn adr0203_i2_shem_render_accepts_only_first_page_ranges() {
+        let (_, cwd, r) = tool_setup("adr0274-pages");
+        for pages in ["1-1", "1-4", "1-516", "1-65535"] {
+            let args = ["render", "--pages", pages, "./a.pdf", "./out"];
+            assert_eq!(tool_ok("shem", &args, &cwd, &r), Ok(()), "{pages}");
+        }
+        for pages in [
+            "2-4", "1", "1-0", "1-", "-4", "1-04", "1-4,6", "01-4", "", "1-65536",
+        ] {
+            let args = ["render", "--pages", pages, "./a.pdf", "./out"];
+            assert!(tool_ok("shem", &args, &cwd, &r).is_err(), "{pages:?}");
+        }
+        let duplicate = [
+            "render", "--pages", "1-4", "--pages", "1-4", "./a.pdf", "./out",
+        ];
+        assert!(tool_ok("shem", &duplicate, &cwd, &r).is_err());
     }
 
     #[test]

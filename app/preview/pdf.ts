@@ -19,14 +19,16 @@ import { autoDpi, drawnInches, pagesFolder, renderArgs, type DpiInput, type Page
 import type { PageRun } from "./page-runs.ts";
 import { previewWait, subject } from "./preview-wait.ts";
 import { waitClock, type WaitStage } from "../waiting.ts";
-import { emptyPane, fitPages, layoutBookPages, renderHint, renderPageImages, type PageImage } from "./render.ts";
+import { emptyPane, fitPages, layoutBookPages, pageAnchor, preparePages, renderHint, renderPageImages, shownRange, type PageImage } from "./render.ts";
 
 /** The pages of a PDF as PNG files drawn by shem. */
 export type Rasterized = {
-  pdf: string; pngs: string[]; dpi: number; ok: boolean; log: string;
+  pdf: string; pngs: string[]; dpi: number; ok: boolean; log: string; dir?: string;
   /** Every page's size in pixels; null when one of them could not be read. */
   sizes: PixelSize[] | null;
 };
+
+export type PdfStage = { firstPages?: number; dir?: string; slot?: number };
 
 const hash = (value: string) => Math.abs([...value].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7));
 const out = (o: { stdout: string; stderr: string }) => (o.stderr || o.stdout).trim();
@@ -41,15 +43,16 @@ const readSizes = async (pngs: string[]): Promise<PixelSize[] | null> => {
  * shem draws a PDF at `dpi` into a temporary folder: one for the PDF and dpi, the project's place for the pages, or
  * the PDF's own ("tab"), which a drawing at another dpi replaces. `run` runs shem: the pages' can be stopped (docs/adr/0353).
  */
-export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, place?: PagesPlace | "tab", box: "media" | "trim" = "media", windowLabel = "", run: PageRun["tool"] = api.tool): Promise<Rasterized> => {
+export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, place?: PagesPlace | "tab", box: "media" | "trim" = "media", windowLabel = "", run: PageRun["tool"] = api.tool, stage: PdfStage = {}): Promise<Rasterized> => {
   const name = place === undefined ? `pdf-${hash(pdf)}-${dpi}` : place === "tab" ? `pdf-${hash(pdf)}` : pagesFolder(cwd, place);
-  const dir = await api.tempDir(name
+  const dir = stage.dir ?? await api.tempDir(name
     + (windowLabel ? "-" + hash(windowLabel) : "")
-    + (box === "trim" ? "-trim" : ""));
-  const o = await run("shem", cwd, renderArgs(pdf, dir, dpi, box));
+    + (box === "trim" ? "-trim" : "")
+    + (stage.slot === undefined ? "" : `-stage-${stage.slot}`));
+  const o = await run("shem", cwd, renderArgs(pdf, dir, dpi, box, stage.firstPages));
   const pngs = o.code === 0 ? (await api.listDir(dir)).filter((p) => p.endsWith(".png")).sort() : [];
   const sizes = pngs.length ? await readSizes(pngs) : null;
-  return { pdf, pngs, dpi, sizes, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "shem render に失敗しました" };
+  return { pdf, pngs, dpi, sizes, dir, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "shem render に失敗しました" };
 };
 
 const viewers = new WeakMap<
@@ -123,24 +126,29 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
   const input = (inches: number, facing = false): DpiInput =>
     ({ width: pane.clientWidth, ratio: devicePixelRatio, zoom: 1, inches, facing, fixed: fixedDpi });
   let shown: PageImage[] = [];
+  let directPages: { dispose: () => void } | null = null;
   let closed = false;
   /** Sizes the pages shown, and draws them again when their dpi is not the one wanted. */
   let fit = () => {};
   let compare = () => {};
   const watch = watchFit(pane, () => "", () => fit(), () => { if (!closed && pane.isConnected && pane.clientWidth > 0) compare(); });
   const revoke = (images: PageImage[]) => images.forEach((image) => URL.revokeObjectURL(image.url));
-  viewers.set(pane, { settings, coverSettings, dispose: () => { closed = true; watch.close(); revoke(shown); } });
+  viewers.set(pane, { settings, coverSettings, dispose: () => { closed = true; watch.close(); directPages?.dispose(); revoke(shown); } });
 
   const windowLabel = getCurrentWindow().label;
 
   const startStandardPdf = () => {
     type Box = "media" | "trim";
     const widths = measuredWidths<Box>();
-    let painted: { box: Box; dpi: number } | undefined;
+    let painted: { box: Box; dpi: number; sizes: PixelSize[]; pngs: string[]; dir: string; slot: number } | undefined;
     let requested: string | undefined;
     let issue = "";
+    let progress = false;
     let revision = 0;
-    const heading = () => { head.innerHTML = bookControls(settings, null, issue); mountSelectMenus(head); };
+    const heading = () => {
+      head.innerHTML = bookControls(settings, null, issue) + (progress ? '<small class="book-progress" role="status">残りのページを描いています…</small>' : "");
+      mountSelectMenus(head);
+    };
     const inputFor = (box: Box) => input(widths.of(box), box === "trim" && bookView(settings, null).facing);
     const wantedBox = (): Box => (bookView(settings, null).trim ? "trim" : "media");
     const fallback = () => {
@@ -157,23 +165,80 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     // (docs/adr/0189), so a failure here carries no text.
     const paint = (box: Box, dpi: number, valid: () => boolean) => withLock("pdf\n" + path, async () => {
       if (!valid()) return true;
-      const result = await rasterizePdf(cwd, path, dpi, "tab", box, windowLabel);
-      if (!valid()) return true;
-      if (!result.ok) return false;
-      waitStage("load");
-      const fetched = await Promise.allSettled(result.pngs.map(pngPage));
-      const images = fetched.flatMap((entry) => entry.status === "fulfilled" && entry.value ? [entry.value] : []);
-      if (!valid() || images.length !== result.pngs.length) {
-        revoke(images);
-        return !valid();
+      const prior = painted;
+      const originalAnchor = pageAnchor(pane);
+      const originalRange = shownRange(pane);
+      const slot = prior?.slot === 0 ? 1 : 0;
+      let firstShown = false;
+      let replaced = false;
+      let firstPosition: { x: number; y: number } | null = null;
+      const prepare = async (result: Rasterized, displayBox: Box, anchor: ReturnType<typeof pageAnchor>, initialRange?: ReturnType<typeof shownRange>) => {
+        if (!result.ok || !result.sizes || result.sizes.length !== result.pngs.length) return null;
+        waitStage("load");
+        const page = await preparePages(pane, { paths: result.pngs, sizes: result.sizes, dpi: result.dpi },
+          () => pageFit(inputFor(displayBox), result.dpi, result.sizes),
+          { inches: result.sizes[0].width / result.dpi, height: result.sizes[0].height / result.dpi },
+          { settings, binding: null, trimmed: displayBox === "trim" },
+          { keep: head, anchor, initialRange, deferNear: true });
+        return { page, sizes: result.sizes };
+      };
+      const swap = async (next: Awaited<ReturnType<typeof prepare>>, restoring = false, provisional = false) => {
+        if (!next) return false;
+        if ((!valid() && !restoring) || closed) { next.page.dispose(); return false; }
+        const before = directPages;
+        const mounted = next.page.mount();
+        before?.dispose();
+        directPages = next.page;
+        if (!restoring) replaced = true;
+        if (provisional) firstShown = true;
+        await mounted;
+        if ((!valid() && !restoring) || closed) { next.page.dispose(); if (directPages === next.page) directPages = null; return false; }
+        painting();
+        next.page.loadNear();
+        return true;
+      };
+      let dir: string | undefined;
+      try {
+        const first = await rasterizePdf(cwd, path, dpi, "tab", box, windowLabel, api.tool, { firstPages: 4, slot });
+        dir = first.dir;
+        if (valid()) {
+          const ready = await prepare(first, box, originalRange && originalRange.first >= 4 ? null : originalAnchor,
+            originalRange && originalRange.first >= 4 ? { first: 0, last: 0 } : undefined);
+          if (ready && await swap(ready, false, true)) {
+            firstPosition = { x: pane.scrollLeft, y: pane.scrollTop };
+            progress = true;
+            heading();
+          }
+        }
+      } catch { /* The full render decides whether this PDF can be displayed. */ }
+      let complete = false;
+      try {
+        if (!valid()) return true;
+        const result = await rasterizePdf(cwd, path, dpi, "tab", box, windowLabel, api.tool, { dir, slot });
+        if (!valid()) return true;
+        const movedInFirst = firstPosition && (Math.abs(pane.scrollLeft - firstPosition.x) > 0.5 || Math.abs(pane.scrollTop - firstPosition.y) > 0.5);
+        const ready = await prepare(result, box, movedInFirst ? pageAnchor(pane) : firstShown ? originalAnchor : pageAnchor(pane),
+          firstShown && !movedInFirst && originalRange && originalRange.first >= 4 ? originalRange : undefined);
+        if (!ready || !(await swap(ready))) return !valid();
+        widths.learn(box, ready.sizes, dpi);
+        painted = { box, dpi, sizes: ready.sizes, pngs: result.pngs, dir: result.dir!, slot };
+        complete = true;
+        return true;
+      } catch { return false; }
+      finally {
+        if (!complete && replaced && !closed) {
+          directPages?.dispose();
+          directPages = null;
+          if (prior) {
+            try {
+              const old = await prepare({ pdf: path, pngs: prior.pngs, dpi: prior.dpi, sizes: prior.sizes, dir: prior.dir, ok: true, log: "" }, prior.box, originalAnchor, originalRange);
+              if (old) await swap(old, true);
+            } catch { painted = undefined; emptyPane(pane); }
+          } else emptyPane(pane);
+        }
+        progress = false;
+        if (!closed) heading();
       }
-      widths.learn(box, images, dpi);
-      renderPageImages(pane, images, { settings, binding: null, trimmed: box === "trim" }, dpi, pageFit(inputFor(box), dpi, images));
-      painting();
-      revoke(shown);
-      shown = images;
-      painted = { box, dpi };
-      return true;
     }).catch(() => false);
     const show = async (box = wantedBox()) => {
       const dpi = autoDpi(inputFor(box));
@@ -199,7 +264,10 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       try {
         drawn = await paint(box, dpi, valid);
         if (drawn || !valid()) return;
-        if (box === "media") fallback();
+        if (box === "media") {
+          if (painted) { issue = "PDF の描画に失敗しました"; heading(); }
+          else fallback();
+        }
         else {
           const status = bookView(settings, null).status;
           issue = "仕上がり表示を取得できませんでした" + (status ? "。 " + status : "");
@@ -216,7 +284,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
         }
       }
     };
-    fit = () => { if (painted) fitPages(pane, pageFit(inputFor(painted.box), painted.dpi, shown)); };
+    fit = () => { if (painted) fitPages(pane, pageFit(inputFor(painted.box), painted.dpi, painted.sizes)); };
     // the pages shown, at their new dpi; a trim that could not be drawn is asked for again only by the controls
     compare = () => { if (painted && requested === undefined && painted.dpi !== autoDpi(inputFor(painted.box))) void show(painted.box); };
     head.onclick = (e) => { if (bookClick(e.target as HTMLElement, settings)) void show(); };

@@ -412,7 +412,7 @@ try {
   click('[data-book-mode="single"]');
   finishFirst();
   await settle();
-  expect(maxInFlight === 1 && rendered.join(",") === "media,media" && figures().length === 2,
+  expect(maxInFlight === 1 && rendered.join(",") === "media,media,media" && figures().length === 2,
     "ADR 0271 I3: fast switches did not serialize the renders for the same PDF");
   click('[data-book-mode="facing"]');
   await settle();
@@ -424,7 +424,7 @@ try {
   await settle();
   click("[data-book-gutter]");
   change("[data-book-width]", "10");
-  expect(!!pane.querySelector(".pages-facing") && directories.some((dir) => dir.endsWith("-trim"))
+  expect(!!pane.querySelector(".pages-facing") && directories.some((dir) => dir.includes("-trim-stage-"))
     && !select<HTMLElement>(".gutter-band").hidden && pane.querySelector(".book-status")?.textContent?.includes("未検査") === true,
     "ADR 0271 I2, I3: direct PDF lost the trim image, guide or uninspected status");
   closePdf(pane);

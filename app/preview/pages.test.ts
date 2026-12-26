@@ -143,6 +143,7 @@ test("ADR 0203 I1: shem render gets a whole dpi and paths that never read as opt
   assert.deepEqual(renderArgs("a.pdf", "/tmp/out", 150.5), ["render", "--dpi", "151", "./a.pdf", "/tmp/out"]);
   assert.deepEqual(renderArgs("/w/a.pdf", "out", 144), ["render", "--dpi", "144", "/w/a.pdf", "./out"]);
   assert.deepEqual(renderArgs("a.pdf", "out", 36.4), ["render", "--dpi", "36", "./a.pdf", "./out"]);
+  assert.deepEqual(renderArgs("a.pdf", "out", 72, "media", 4), ["render", "--dpi", "72", "--pages", "1-4", "./a.pdf", "./out"]);
 });
 
 test("ADR 0287 I2: pdfOutputDir and pdfBuildArgs isolate pdf:<name> under build/pdf-outputs/<name>", () => {

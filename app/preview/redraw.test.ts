@@ -12,7 +12,7 @@ let views: Views;
 before(async () => { views = await startViews(); });
 after(() => views.close());
 const shape = ({ dpi, box }: Drawn) => `${dpi} ${box}`;
-const drawings = () => views.drawn.map(shape);
+const drawings = () => views.drawn.filter(({ firstPages }) => firstPages === undefined).map(shape);
 const forget = () => { views.drawn.length = 0; };
 
 test("ADR 0349 I1, I4: the tab draws at the dpi that fits, once, and refreshing draws nothing", async () => {
@@ -224,11 +224,11 @@ test("ADR 0349 I1, I4: a PDF tab draws an A4 PDF once and an A5 one twice, and f
   await settled();
   await settled();
   assert.deepEqual(drawings(), ["111 media", "158 media", "113 media"]);
-  assert.equal(new Set(views.drawn.map(({ dir }) => dir)).size, 1, "a width does not leave a folder behind");
+  assert.equal(new Set(views.drawn.map(({ dir }) => dir)).size, 2, "the previous stable folder remains during a redraw");
   a5.close();
   views.resize(a5.pane, 960);
   await settled();
-  assert.equal(views.drawn.length, 3, "a closed tab draws nothing");
+  assert.equal(drawings().length, 3, "a closed tab draws nothing");
 });
 
 test("ADR 0349 I3: a PDF tab keeps a fixed dpi, and counts an unknown width as 500 px", async () => {

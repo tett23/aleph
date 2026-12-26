@@ -185,5 +185,5 @@ export const pdfBuildArgs = (target: PdfPreviewTarget = "pdf", mode: ComposeMode
     : ["build", "--target", target, "--format", "json"];
 
 /** `shem render`'s arguments: Rust takes only a whole dpi (docs/adr/0203), and paths never read as options (docs/adr/0048). */
-export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media"): string[] =>
-  ["render", "--dpi", String(Math.round(dpi)), ...(box === "trim" ? ["--box", box] : []), argPath(pdf), argPath(dir)];
+export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media", firstPages?: number): string[] =>
+  ["render", "--dpi", String(Math.round(dpi)), ...(box === "trim" ? ["--box", box] : []), ...(firstPages ? ["--pages", `1-${firstPages}`] : []), argPath(pdf), argPath(dir)];
