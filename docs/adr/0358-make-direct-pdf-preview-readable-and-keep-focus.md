@@ -1,6 +1,6 @@
 # ADR 0358: 直接 PDF プレビューの本文を読む導線とフォーカスを整える
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
