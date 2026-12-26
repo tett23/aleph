@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "books": [
+    {
+      "id": "fiction",
+      "path": "fiction.epub",
+      "sha256": "a094aad18ca7782b69c7a8d160e05a14b02ae19667034b1cbb700ef35a05ff3a",
+      "items": [
+        {
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start",
+          "expected": "灯りを消す前に、葵は机の上の小さな鍵を見つけた。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second",
+          "expected": "鍵は庭の箱に合った。中には来年の自分に宛てた白紙の封筒があった。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "note",
+          "expected": "この注は短編の場面を補うために書いた。"
+        }
+      ],
+      "toc": [
+        {
+          "label": "第一章・窓辺",
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start"
+        },
+        {
+          "label": "第二章・鍵の行方",
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second"
+        }
+      ],
+      "note": {
+        "chapter": "chapter-1.xhtml",
+        "anchor": "note-ref",
+        "target_chapter": "chapter-2.xhtml",
+        "target_anchor": "note",
+        "expected": "この注は短編の場面を補うために書いた。"
+      }
+    },
+    {
+      "id": "technical",
+      "path": "technical.epub",
+      "sha256": "aa27d8afc6abf94f20ef79307d4d1587b69a3e1d43818093784348f7d545faf2",
+      "items": [
+        {
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start",
+          "expected": "一回の測定では温度と時刻を同じ行に記す。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second",
+          "expected": "再現する人は同じ順序で三回測り、中央値を記録する。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "note",
+          "expected": "この注は測定値の単位を摂氏と定める。"
+        }
+      ],
+      "toc": [
+        {
+          "label": "第一章・測定",
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start"
+        },
+        {
+          "label": "第二章・再現",
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second"
+        }
+      ],
+      "note": {
+        "chapter": "chapter-1.xhtml",
+        "anchor": "note-ref",
+        "target_chapter": "chapter-2.xhtml",
+        "target_anchor": "note",
+        "expected": "この注は測定値の単位を摂氏と定める。"
+      }
+    },
+    {
+      "id": "paper",
+      "path": "paper.epub",
+      "sha256": "72579b010c390f3626e024d54945312301219872bb96ba8f405986e7fbd51e2c",
+      "items": [
+        {
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start",
+          "expected": "本稿は紙面上の注記を章の移動後も追えるかを検討する。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second",
+          "expected": "二つの章を往復した後も、参照先の識別子は変わらなかった。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "note",
+          "expected": "この注は観察対象を本書の二章に限る。"
+        }
+      ],
+      "toc": [
+        {
+          "label": "第一節・問い",
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start"
+        },
+        {
+          "label": "第二節・観察",
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second"
+        }
+      ],
+      "note": {
+        "chapter": "chapter-1.xhtml",
+        "anchor": "note-ref",
+        "target_chapter": "chapter-2.xhtml",
+        "target_anchor": "note",
+        "expected": "この注は観察対象を本書の二章に限る。"
+      }
+    },
+    {
+      "id": "catalog",
+      "path": "catalog.epub",
+      "sha256": "8b520bbead204c4cfbe1934939ceaed1114cb7deb84417e6ba6f382ffcef0732",
+      "items": [
+        {
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start",
+          "expected": "青い箱には番号一と番号二の札を収めた。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second",
+          "expected": "番号二の札は第二棚の右端に置いた。"
+        },
+        {
+          "chapter": "chapter-2.xhtml",
+          "anchor": "note",
+          "expected": "この注は棚番号を入口から数える。"
+        }
+      ],
+      "toc": [
+        {
+          "label": "第一部・収録品",
+          "chapter": "chapter-1.xhtml",
+          "anchor": "start"
+        },
+        {
+          "label": "第二部・索引",
+          "chapter": "chapter-2.xhtml",
+          "anchor": "second"
+        }
+      ],
+      "note": {
+        "chapter": "chapter-1.xhtml",
+        "anchor": "note-ref",
+        "target_chapter": "chapter-2.xhtml",
+        "target_anchor": "note",
+        "expected": "この注は棚番号を入口から数える。"
+      }
+    }
+  ]
+}

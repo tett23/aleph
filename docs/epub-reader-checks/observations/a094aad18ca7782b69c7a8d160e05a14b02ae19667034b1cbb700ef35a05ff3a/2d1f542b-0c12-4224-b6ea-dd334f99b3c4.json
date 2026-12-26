@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "2d1f542b-0c12-4224-b6ea-dd334f99b3c4",
+  "recordedAt": "2026-12-26T03:22:17.456Z",
+  "bookId": "fiction",
+  "epubSha256": "a094aad18ca7782b69c7a8d160e05a14b02ae19667034b1cbb700ef35a05ff3a",
+  "chapter": "chapter-2.xhtml",
+  "anchor": "note",
+  "expected": "この注は短編の場面を補うために書いた。",
+  "reader": "Aleph",
+  "status": "pending",
+  "reason": "同じ EPUB を開いて追記できる別端末をこのセッションでは利用できない。"
+}

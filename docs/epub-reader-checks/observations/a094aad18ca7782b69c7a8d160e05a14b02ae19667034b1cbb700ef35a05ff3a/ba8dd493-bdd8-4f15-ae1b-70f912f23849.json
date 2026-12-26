@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "ba8dd493-bdd8-4f15-ae1b-70f912f23849",
+  "recordedAt": "2026-12-26T03:26:07.122Z",
+  "bookId": "fiction",
+  "epubSha256": "a094aad18ca7782b69c7a8d160e05a14b02ae19667034b1cbb700ef35a05ff3a",
+  "chapter": "chapter-2.xhtml",
+  "anchor": "second",
+  "expected": "鍵は庭の箱に合った。中には来年の自分に宛てた白紙の封筒があった。",
+  "reader": "Apple Books",
+  "version": "9.0 (6655)",
+  "platform": "macOS 27.0 (26A428)",
+  "status": "observed",
+  "actual": "第二章の縦書きで、鍵が庭の箱に合い白紙の封筒を見つける本文が表示された。"
+}

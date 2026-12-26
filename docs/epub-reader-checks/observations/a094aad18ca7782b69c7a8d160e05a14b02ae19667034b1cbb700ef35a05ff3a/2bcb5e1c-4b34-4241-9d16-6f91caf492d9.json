@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "2bcb5e1c-4b34-4241-9d16-6f91caf492d9",
+  "recordedAt": "2026-12-26T03:22:17.357Z",
+  "bookId": "fiction",
+  "epubSha256": "a094aad18ca7782b69c7a8d160e05a14b02ae19667034b1cbb700ef35a05ff3a",
+  "chapter": "chapter-2.xhtml",
+  "anchor": "note",
+  "expected": "この注は短編の場面を補うために書いた。",
+  "reader": "AlephCovers",
+  "version": "1.0.0-rc7 dev",
+  "platform": "macOS 27.0 (26A428)",
+  "status": "observed",
+  "actual": "縦組みを有効にし、目次から第二章を開くと「この注は短編の場面を補うために書いた。」が表示された。"
+}

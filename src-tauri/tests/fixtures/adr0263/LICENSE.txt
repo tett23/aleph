@@ -1,0 +1,1 @@
+All text and EPUB structures in these four synthetic fixtures are original material created for Aleph. They may be copied, modified, and redistributed under the MIT License in the repository root LICENSE file. No third-party book or recording is included.

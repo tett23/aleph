@@ -185,3 +185,170 @@ fn adr0189_i3_a_wrong_direction_or_window_carries_the_url_to_report() {
     let error = super::check_window("sheet-1").unwrap_err();
     assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");
 }
+
+#[test]
+fn adr0263_a2_corpus_uses_the_shared_reader_for_contents_order_and_notes() {
+    #[derive(serde::Deserialize)]
+    struct ExpectedItem {
+        chapter: String,
+        anchor: String,
+        expected: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct ExpectedToc {
+        label: String,
+        chapter: String,
+        anchor: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct ExpectedNote {
+        chapter: String,
+        anchor: String,
+        target_chapter: String,
+        target_anchor: String,
+        expected: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct ExpectedBook {
+        id: String,
+        path: String,
+        sha256: String,
+        items: Vec<ExpectedItem>,
+        toc: Vec<ExpectedToc>,
+        note: ExpectedNote,
+    }
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        schema_version: u8,
+        books: Vec<ExpectedBook>,
+    }
+
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/adr0263");
+    let manifest: Manifest =
+        serde_json::from_slice(&fs::read(directory.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest.schema_version, 1);
+    assert_eq!(manifest.books.len(), 4);
+    for expected in manifest.books {
+        let path = directory.join(&expected.path);
+        assert_eq!(path.extension().unwrap(), "epub", "{}", expected.id);
+        let book = load(&path, |_| Ok(())).unwrap();
+        for (index, toc) in expected.toc.iter().enumerate() {
+            assert_eq!(
+                book.chapter_path(index),
+                Some(toc.chapter.as_str()),
+                "{}",
+                expected.id
+            );
+        }
+        let readers = Readers::default();
+        let first = readers.open("main", book).unwrap();
+        assert_eq!(first.sha256, expected.sha256, "{}", expected.id);
+        assert_eq!(first.chapter_count, 2, "{}", expected.id);
+        assert_eq!(first.chapter_index, 0, "{}", expected.id);
+        assert_eq!(first.contents.len(), expected.toc.len(), "{}", expected.id);
+
+        for (index, toc) in expected.toc.iter().enumerate() {
+            assert_eq!(first.contents[index].label, toc.label, "{}", expected.id);
+            let target = first.contents[index].index.unwrap();
+            let view = readers
+                .update("main", &first.session, Action::Contents { index: target })
+                .unwrap();
+            assert_eq!(view.chapter_index, index, "{}", expected.id);
+            assert_eq!(
+                view.element_id.as_deref(),
+                Some(toc.anchor.as_str()),
+                "{}",
+                expected.id
+            );
+            assert!(
+                view.chapter_html.contains(&toc.label),
+                "{}: {}",
+                expected.id,
+                toc.chapter
+            );
+        }
+
+        let start = readers
+            .update("main", &first.session, Action::Step { direction: -1 })
+            .unwrap();
+        assert_eq!(start.chapter_index, 0, "{}", expected.id);
+        let next = readers
+            .update("main", &first.session, Action::Step { direction: 1 })
+            .unwrap();
+        assert_eq!(next.chapter_index, 1, "{}", expected.id);
+
+        for item in &expected.items {
+            let chapter_index = expected
+                .toc
+                .iter()
+                .position(|entry| entry.chapter == item.chapter)
+                .unwrap();
+            let view = readers
+                .update(
+                    "main",
+                    &first.session,
+                    Action::Follow {
+                        href: format!("{}#{}", item.chapter, item.anchor),
+                    },
+                )
+                .unwrap();
+            assert_eq!(view.chapter_index, chapter_index, "{}", expected.id);
+            assert_eq!(
+                view.element_id.as_deref(),
+                Some(item.anchor.as_str()),
+                "{}",
+                expected.id
+            );
+            assert!(
+                view.chapter_html.contains(&item.expected),
+                "{}: {}#{}",
+                expected.id,
+                item.chapter,
+                item.anchor
+            );
+        }
+
+        let source = readers
+            .update(
+                "main",
+                &first.session,
+                Action::Follow {
+                    href: format!("{}#{}", expected.note.chapter, expected.note.anchor),
+                },
+            )
+            .unwrap();
+        assert_eq!(source.chapter_index, 0, "{}", expected.id);
+        assert!(
+            source.chapter_html.contains(&format!(
+                "{}#{}",
+                expected.note.target_chapter, expected.note.target_anchor
+            )),
+            "{}",
+            expected.id
+        );
+        let target = readers
+            .update(
+                "main",
+                &first.session,
+                Action::Follow {
+                    href: format!(
+                        "{}#{}",
+                        expected.note.target_chapter, expected.note.target_anchor
+                    ),
+                },
+            )
+            .unwrap();
+        assert_eq!(target.chapter_index, 1, "{}", expected.id);
+        assert_eq!(
+            target.element_id.as_deref(),
+            Some(expected.note.target_anchor.as_str()),
+            "{}",
+            expected.id
+        );
+        assert!(
+            target.chapter_html.contains(&expected.note.expected),
+            "{}",
+            expected.id
+        );
+    }
+}
