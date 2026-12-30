@@ -46,3 +46,13 @@ Aleph の一回の検索は、ktav を多くても 2 回動かす。
 | --- | --- | --- | --- | --- | --- |
 | 直接 PDF のページ番号 | 4.5:1 未満のページ番号のコントラスト不足（件） | `<=` | 0 | `node scripts/measure-direct-pdf-accessibility.mjs --metric caption-contrast-failures` | [ADR 0358](adr/0358-make-direct-pdf-preview-readable-and-keep-focus.md) A2 |
 | 直接 PDF の操作と描画の切り替え | 直接 PDF 操作中のフォーカス喪失（件） | `<=` | 0 | `node scripts/measure-direct-pdf-accessibility.mjs --metric focus-losses` | [ADR 0358](adr/0358-make-direct-pdf-preview-readable-and-keep-focus.md) A3 |
+
+## 手元のマシンで測る予算
+
+次の予算は、空いた M1 Max の壁時計で決めたので、CI では確かめない。
+シートのプレビューを速さに関わる形で変えたときに、手元で測る。
+手順とスクリプトは、最後の計測の記録にある。
+
+| 名前 | 上限 | ADR | 最後の計測 |
+| --- | --- | --- | --- |
+| 開いているシートのプレビュー | 30 ページまでのシートで、打ち終わってから新しいページが見えるまでが、5 回の中央値で 3 秒 | [ADR 0361](adr/0361-preview-only-the-open-sheet.md) A1 | [2026-12-31](benchmarks/2026-12-31-sheet-preview-on-a-free-machine.md)：画像の差し替えを除いて 1.1 秒から 1.5 秒 |
