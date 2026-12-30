@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Layout of the unsettled Git conflicts</title>
+<link rel="stylesheet" href="../style.css">
+<pre id="result"></pre>
+<script>
+  window.addEventListener("error", ({ message }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: message }));
+  });
+  window.addEventListener("unhandledrejection", ({ reason }) => {
+    window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ ok: false, error: String(reason) }));
+  });
+</script>
+<script type="module" src="./git-conflicts.ts"></script>

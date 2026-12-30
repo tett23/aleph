@@ -155,7 +155,7 @@ fn https_credentials(error: Error, password: &str) -> Credentials {
     Credentials {
         username: "aleph-fixture".to_owned(),
         password: password.to_owned(),
-        target: error.auth_target.unwrap(),
+        target: error.auth_target.unwrap().into(),
     }
 }
 

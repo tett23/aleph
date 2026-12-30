@@ -605,6 +605,14 @@ mark { background: rgba(240, 200, 60, 0.4); color: inherit; border-radius: 2px; 
 .git .file .st { margin-left: auto; font: 11px var(--mono); color: var(--mod); }
 /* a folder holding its own repository, never staged (docs/adr/0185) */
 .git .file .nested { flex: none; font-size: 11px; color: var(--text-2); }
+/* the conflicted files not settled yet, with the lines to open (docs/adr/0366) */
+.git .conflicts { list-style: none; margin: 10px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-left: 3px solid var(--del); border-radius: 4px; font-size: 12.5px; }
+.git .conflicts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 4px 0; }
+.git .conflicts li + li { border-top: 1px solid var(--border); }
+.git .conflicts .path { flex: 1 0 100%; overflow-wrap: anywhere; }
+.git .conflicts .place { padding: 2px 8px; font-size: 12px; }
+.git .conflicts .why { color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.git .conflicts-done { margin: 10px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
 .git textarea { height: 72px; margin: 8px -8px; }
 .git .row { display: flex; gap: 6px; flex-wrap: wrap; }
 .git pre { font: 11px/1.6 var(--mono); white-space: pre-wrap; margin: 8px 0 0; color: var(--text-2); }
@@ -1360,6 +1368,9 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .mdconv-dialog .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
 .mdconv-dialog .mbuttons .btn { white-space: nowrap; }
 .dialog.small.choice { width: 560px; }
+.dialog.small.choice .mtitle { white-space: pre-line; }
+/* a long list of files scrolls, so that the buttons stay in the window (docs/adr/0366) */
+.dialog.small.choice .mmsg { max-height: 50vh; overflow: auto; overflow-wrap: anywhere; }
 .dialog.small.choice .mbuttons { flex-wrap: wrap; }
 /* the options, all alike, then the cancel on its own row (docs/adr/0278) */
 .dialog.small.choice .mbuttons.choices { justify-content: flex-start; }

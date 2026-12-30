@@ -131,7 +131,7 @@ impl Exchange {
             Err(_) if self.rejected.get() => Err(Error::invalid(REJECTED)),
             Err(_) if protocol == Protocol::Https && self.requested_secret.get() && !self.used_secret.get() => {
                 let mut error = Error::new(ErrorKind::AuthRequired, "接続先が HTTPS の認証を求めています。ユーザー名とパスワードまたはトークンを入力してください");
-                error.auth_target = Some(target);
+                error.auth_target = Some(target.into());
                 Err(error)
             }
             Err(error) if error.code() == ErrorCode::NotFastForward => Err(Error::invalid("リモートの履歴が先に進んでいるため push できません。先に pull して取り込んでから push してください")),

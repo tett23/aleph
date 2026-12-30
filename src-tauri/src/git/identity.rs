@@ -96,7 +96,7 @@ pub fn signature<'a>(repo: &Repository, config: &Config) -> Result<Signature<'a>
                 ErrorKind::IdentityRequired,
                 "Git の名前とメールアドレスが無いため、コミットできません。設定の「Git」か、Git のパネルの「Git 設定を開く」で設定してください",
             );
-            error.repository = repo.workdir().and_then(web_path);
+            error.repository = repo.workdir().and_then(web_path).map(Into::into);
             error.identity_target = repo
                 .commondir()
                 .canonicalize()

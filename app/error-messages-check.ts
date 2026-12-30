@@ -9,7 +9,7 @@ const JAPANESE = /[ぁ-んァ-ン一-龥]/;
 const SLOT = "<>";
 
 /** The list's text with each `<名前>` made the same mark. */
-export const normalizeListed = (text: string) => text.replace(/<[^<>]+>/g, SLOT);
+export const normalizeListed = (text: string) => text.replace(/(?<!<)<[^<>]+>(?!>)/g, SLOT);
 
 /** The code's text with each insertion made the same mark. */
 export const normalizeCode = (text: string, lang: "rust" | "ts") =>
