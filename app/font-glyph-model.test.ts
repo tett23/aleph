@@ -144,7 +144,14 @@ test("composite glyphs expand their components and list names, references and tr
     "A（グリフ 1） · 移動 (10, 20) · 行列 [1, 0, 0, 1]",
     "B（グリフ 2） · 移動 (0, 700) · 行列 [0.5, 0, 0, 0.5]",
   ]);
-  assert.deepEqual(glyphMarks(view, glyph), []);
+});
+
+test("ADR 0364 I4: a composite glyph has the points of its placed components", () => {
+  const view = font();
+  assert.deepEqual(glyphMarks(view, view.glyphs[3]!).map(mark => [mark.at, mark.kind]), [
+    [[10, 20], "on"], [[110, 320], "off"], [[210, 320], "implied"], [[310, 320], "off"], [[410, 20], "on"],
+    [[25, 690], "on"], [[40, 1000], "off"], [[210, 1000], "off"], [[225, 690], "on"],
+  ]);
 });
 
 // ADR 0251: properties and the before and after of the target pair.

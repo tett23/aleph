@@ -118,6 +118,8 @@ export const featureLabel = (tag: string) => {
 };
 
 const axisNames: Record<string, string> = {wght: "太さ", wdth: "幅", ital: "イタリック", slnt: "傾き", opsz: "光学サイズ"};
+/** The name of an axis in a sentence: 太さ, or the tag when it has no registered name. */
+export const axisName = (tag: string) => Object.hasOwn(axisNames, tag) ? axisNames[tag]! : tag;
 export const axisLabel = (tag: string) => Object.hasOwn(axisNames, tag) ? `${tag} ${axisNames[tag]}` : tag;
 
 // I2: the features that are not 既定, in list order; undefined when there are none.

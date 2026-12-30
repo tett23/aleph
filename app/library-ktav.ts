@@ -1,5 +1,5 @@
 import { esc } from "./esc.ts";
-import { mountFontBatchInspector, type FontBatchView } from "./font-batch-inspect.ts";
+import { mountFontBatchInspector, type AxisValues, type FontBatchView, type GlyphsAt } from "./font-batch-inspect.ts";
 import type { Batch, BatchApplyResult } from "./font-batch-session.ts";
 import { decodeSpecimenLine, lineCanvas, mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import { defaultSample } from "./font-specimens.ts";
@@ -372,6 +372,8 @@ type CatalogActions = {
   // The `ktav font inspect` face of a specimen file (ADR 0198).
   inspect: (path: string, face: number) => Promise<unknown>;
   inspectBatch?: (id: string) => Promise<FontBatchView>;
+  // A few glyphs at chosen axis values (ADR 0364, ktav ADR 0091).
+  readGlyphs?: (id: string, values: AxisValues, glyphs: number[]) => Promise<GlyphsAt>;
   applyBatch?: (id: string, batch: Batch, to: string) => Promise<BatchApplyResult>;
   reveal?: (path: string) => void;
   // A P5 line of the row's family name drawn with its own file, or null (ADR 0167).
@@ -876,7 +878,11 @@ export function mountKtavCatalog(root: HTMLElement, mode: "catalog" | "local", a
       select(font);
       rows.querySelectorAll("[data-ktav-font]").forEach(el => el.setAttribute("aria-pressed", String(el === button)));
     } else if (button.hasAttribute("data-ktav-glyphs") && selected && selected.available !== false) {
-      glyphs?.open(selected.id, `${selected.family} ${selected.style} の字形`);
+      const id = selected.id, list = readAxes() ?? [], read = actions.readGlyphs;
+      glyphs?.open(id, {family: selected.family, style: selected.style}, read && {
+        axes: list, values: Object.fromEntries(list.map(axis => [axis.tag, types.value(axis.tag)])),
+        read: (values, wanted) => read(id, values, wanted),
+      });
     } else if (button.hasAttribute("data-ktav-specimen") && selected?.origin === "catalog") {
       void specimen.load(selected.id);
     } else if (button.hasAttribute("data-ktav-retry")) {

@@ -26,6 +26,11 @@
   --del: #d25544;
   --cmd: #9a7b37;
   --expr: #3d8a8a;
+  --glyph-handle: #1f6feb;
+  --glyph-heights: #8a5a00;
+  --glyph-body: #00756f;
+  --glyph-face: #a8326e;
+  --glyph-vertical: #6b4fc0;
   --ui: -apple-system, "Hiragino Sans", "Helvetica Neue", sans-serif;
   --body: "Hiragino Mincho ProN", "Yu Mincho", serif;
   --mono: "Aleph IBM Plex Mono", "SF Mono", Menlo, "Hiragino Sans", monospace;
@@ -53,6 +58,11 @@ body.theme-dark {
   --hover: rgba(255, 255, 255, 0.04);
   --cmd: #b39566;
   --expr: #6cc0c0;
+  --glyph-handle: #79a8ff;
+  --glyph-heights: #d9a441;
+  --glyph-body: #5cc4bd;
+  --glyph-face: #ec8ab8;
+  --glyph-vertical: #b39df0;
   --paper: #2a2a2a;
   color-scheme: dark;
 }

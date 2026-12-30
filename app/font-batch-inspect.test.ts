@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { createFontBatchInspector, editorMarkup, outlineCommands, type FontBatchView } from "./font-batch-inspect.ts";
+import { axesMarkup, createFontBatchInspector, editorMarkup, outlineCommands, type FontBatchView } from "./font-batch-inspect.ts";
 
 const font = (face: number): FontBatchView => ({
   sha256: "c".repeat(64), face, units_per_em: 1000, characters: {"65": 1},
@@ -78,6 +78,16 @@ test("ADR 0251 I1, ADR 0269 I1: editor markup exposes advance, pair, trial, undo
   const editorControlBlock = /\.ktav-glyph-editor[\s\S]*?min-height:\s*(2[4-9]|[3-9]\d)px/.exec(css)?.[0] ?? "";
   assert.ok(editorControlBlock.length > 0, ".ktav-glyph-editor controls must have min-height >= 24px");
   assert.match(css, /\.ktav-glyph-editor[\s\S]*?appearance:\s*none/, ".ktav-glyph-editor controls must reset native appearance");
+});
+
+test("ADR 0364 I8: the axes of a ktav that takes no axis values are disabled at the defaults, with the reason", () => {
+  const axes = [{tag: "wght", min: 100, default: 400, max: 900}, {tag: "wdth", min: 75, default: 100, max: 125}];
+  const off = axesMarkup(axes, false), on = axesMarkup(axes, true);
+  assert.equal(off.match(/<input[^>]* disabled/g)?.length, 4);
+  assert.match(off, /data-glyph-axes-reset disabled/);
+  assert.match(off, /この ktav は軸の値を受けないので、既定の軸の値で表示しています/);
+  assert.match(off, /value="400"[\s\S]*value="100"/);
+  assert.doesNotMatch(on, /disabled|この ktav/);
 });
 
 test("ADR 0318 I3: sidebar, toolbar, and manage popover controls enforce min-height >= 24px and appearance: none", () => {

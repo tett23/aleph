@@ -1,6 +1,8 @@
 // ADR 0251: the read-only glyph browser as pure functions of a `font batch inspect` view.
 // Nothing here edits the view; the browser has no editing API before Golem v3.
 
+import { guidesOf, shownByDefault, type FontMetrics, type Guide, type GuideGroup } from "./font-glyph-guides.ts";
+
 export type Point = [number, number];
 export type QuadPoint = {x: number; y: number; on_curve: boolean};
 export type PathCommand =
@@ -23,6 +25,8 @@ export type Glyph = {
   advance: number;
   left_side_bearing: number;
   vertical?: [number, number] | null;
+  /** The y of the vertical origin stored in VORG. */
+  vertical_origin?: number | null;
   outline: Outline;
 };
 export type Pair = {
@@ -46,6 +50,9 @@ export type FontBatchView = {
   pairs: Pair[];
   conditional_pairs: {kind: "class" | "context" | "featureVariation"}[];
   positioning_unavailable: string | null;
+  /** ktav ADR 0091; an older ktav leaves both out. */
+  metrics?: FontMetrics;
+  axis_values?: Record<string, number>;
 };
 
 /** ADR 0251 型: a segment keeps its control points from start to end. */
@@ -121,17 +128,17 @@ function transformSegment(segment: Segment, map: (p: Point) => Point): Segment {
   return {kind: segment.kind, points: segment.points.map(map)} as Segment;
 }
 
-/**
- * The segments of a glyph in its own font units, with composite components placed.
- * `unresolved` lists the component glyph IDs that could not be placed: missing glyphs,
- * reference cycles, chains deeper than 32, and components anchored by point numbers.
- */
-export function glyphSegments(view: FontBatchView, glyph: Glyph, depth = 0, path: number[] = []): {segments: Segment[]; unresolved: number[]} {
-  const {outline} = glyph;
-  if (outline.kind !== "composite") return {segments: segmentsOf(outlineCommands(outline)), unresolved: []};
-  const segments: Segment[] = [];
+type Placed<T> = {items: T[]; unresolved: number[]};
+
+/** Places what `leaf` returns for each simple component of a composite, through every level. */
+function placeComponents<T>(
+  view: FontBatchView, glyph: Glyph, leaf: (child: Glyph) => T[], move: (item: T, map: (p: Point) => Point) => T,
+  depth = 0, path: number[] = [],
+): Placed<T> {
+  if (glyph.outline.kind !== "composite") return {items: leaf(glyph), unresolved: []};
+  const items: T[] = [];
   const unresolved: number[] = [];
-  for (const component of outline.components) {
+  for (const component of glyph.outline.components) {
     const child = view.glyphs.find(candidate => candidate.id === component.glyph);
     if (!child || depth >= 32 || path.includes(component.glyph) || child.id === glyph.id) {
       unresolved.push(component.glyph);
@@ -142,19 +149,31 @@ export function glyphSegments(view: FontBatchView, glyph: Glyph, depth = 0, path
     const flags = component.flags ?? ARGS_ARE_XY_VALUES;
     if (!(flags & ARGS_ARE_XY_VALUES)) unresolved.push(component.glyph);
     const offset: Point = !(flags & ARGS_ARE_XY_VALUES) ? [0, 0] : flags & SCALED_COMPONENT_OFFSET ? linear(component.args) : component.args;
-    const inner = glyphSegments(view, child, depth + 1, [...path, glyph.id]);
+    const inner = placeComponents(view, child, leaf, move, depth + 1, [...path, glyph.id]);
     unresolved.push(...inner.unresolved);
-    segments.push(...inner.segments.map(segment => transformSegment(segment, p => {
+    items.push(...inner.items.map(item => move(item, p => {
       const [x, y] = linear(p);
       return [x + offset[0], y + offset[1]];
     })));
   }
-  return {segments, unresolved};
+  return {items, unresolved};
 }
 
-/** The selectable points of a simple glyph; composite glyphs store no points of their own. */
-export function glyphMarks(_view: FontBatchView, glyph: Glyph): Mark[] {
+/**
+ * The segments of a glyph in its own font units, with composite components placed.
+ * `unresolved` lists the component glyph IDs that could not be placed: missing glyphs,
+ * reference cycles, chains deeper than 32, and components anchored by point numbers.
+ */
+export function glyphSegments(view: FontBatchView, glyph: Glyph): {segments: Segment[]; unresolved: number[]} {
+  const {items, unresolved} = placeComponents(view, glyph, child => segmentsOf(outlineCommands(child.outline)), transformSegment);
+  return {segments: items, unresolved};
+}
+
+/** The points of a glyph; a composite shows those of its placed components (ADR 0364). */
+export function glyphMarks(view: FontBatchView, glyph: Glyph): Mark[] {
   const {outline} = glyph;
+  if (outline.kind === "composite") return placeComponents(view, glyph, child => glyphMarks(view, child),
+    (mark, map) => ({...mark, at: map(mark.at)})).items;
   if (outline.kind === "quadratic") {
     return outline.contours.flatMap(contour => contour.flatMap((current, index): Mark[] => {
       const next = contour[(index + 1) % contour.length]!;
@@ -222,13 +241,26 @@ export function fontFormat(view: FontBatchView): string {
 const codeLabel = (codepoint: number) => "U+" + codepoint.toString(16).toUpperCase().padStart(4, "0");
 const glyphLabel = (view: FontBatchView, id: number) => view.glyphs.find(glyph => glyph.id === id)?.name ?? `グリフ ${id}`;
 
-export function codesOf(view: FontBatchView, id: number): string[] {
-  return Object.entries(view.characters)
-    .filter(([, glyph]) => glyph === id)
-    .map(([codepoint]) => Number(codepoint))
-    .sort((a, b) => a - b)
-    .map(codeLabel);
+// A large font maps tens of thousands of characters, which every redraw would otherwise scan.
+const codepointIndex = new WeakMap<Record<string, number>, Map<number, number[]>>();
+
+/** The characters of a glyph in ascending order. */
+export function codepointsOf({characters}: Pick<FontBatchView, "characters">, id: number): number[] {
+  let index = codepointIndex.get(characters);
+  if (!index) {
+    index = new Map();
+    // Integer keys of an object come in ascending order.
+    for (const [codepoint, glyph] of Object.entries(characters)) {
+      const codes = index.get(glyph);
+      if (codes) codes.push(Number(codepoint));
+      else index.set(glyph, [Number(codepoint)]);
+    }
+    codepointIndex.set(characters, index);
+  }
+  return index.get(id) ?? [];
 }
+
+export const codesOf = (view: FontBatchView, id: number): string[] => codepointsOf(view, id).map(codeLabel);
 
 export function glyphProperties(view: FontBatchView, glyph: Glyph) {
   const {segments, unresolved} = glyphSegments(view, glyph);
@@ -319,12 +351,22 @@ export type BrowserAction =
   | {type: "pairBy"; delta: number}
   | {type: "menu"; menu: MenuId | null}
   | {type: "tool"; tool: Tool}
+  | {type: "show"; layer: Layer}
+  | {type: "panelScroll"; lines: number}
+  | {type: "details"}
   | {type: "scroll"; rows: number}
   | {type: "resize"; width: number; height: number}
   | {type: "character"; text: string}
   | {type: "cancel"};
 export type MenuId = "view" | "select";
 export type Tool = "select" | "pan";
+export type Layer = GuideGroup | "points" | "handles";
+/** What the user switched; the rest follows the glyph (ADR 0364). */
+export type Layers = Readonly<Partial<Record<Layer, boolean>>>;
+export const layerShown = (state: Pick<BrowserState, "view" | "glyph" | "layers">, layer: Layer): boolean => {
+  const glyph = state.view.glyphs[state.glyph];
+  return state.layers[layer] ?? (layer === "points" || layer === "handles" || (!!glyph && shownByDefault(state.view, glyph, layer)));
+};
 
 export type BrowserState = {
   view: FontBatchView;
@@ -340,6 +382,10 @@ export type BrowserState = {
   listTop: number;
   menu: MenuId | null;
   tool: Tool;
+  layers: Layers;
+  panelTop: number;
+  /** Whether the panel names the source tables of the guides. */
+  details: boolean;
   notice: string | null;
   closed: boolean;
   /** Always null: browsing publishes no edited font (ADR 0251 I2). */
@@ -354,6 +400,14 @@ export const menuDefinitions: {id: MenuId; label: string; items: {label: string;
     {label: "拡大", action: {type: "zoom", factor: 2}},
     {label: "縮小", action: {type: "zoom", factor: 0.5}},
     {label: "全体を表示", action: {type: "fit"}},
+    {label: "x ハイトとキャップハイト", action: {type: "show", layer: "heights"}},
+    {label: "アセンダーとディセンダー", action: {type: "show", layer: "ascent"}},
+    {label: "仮想ボディ", action: {type: "show", layer: "body"}},
+    {label: "平均字面", action: {type: "show", layer: "face"}},
+    {label: "縦組みの送り", action: {type: "show", layer: "vertical"}},
+    {label: "点", action: {type: "show", layer: "points"}},
+    {label: "ハンドル", action: {type: "show", layer: "handles"}},
+    {label: "基準の値の出どころ", action: {type: "details"}},
   ]},
   {id: "select", label: "選択", items: [
     {label: "前の字形", action: {type: "glyphBy", delta: -1}},
@@ -372,7 +426,10 @@ export const toolDefinitions: {label: string; action: BrowserAction}[] = [
   {label: "全体", action: {type: "fit"}},
 ];
 
-export type PanelLine = {text: string; heading?: boolean; pair?: number};
+export type PanelLine = {text: string; heading?: boolean; pair?: number; action?: BrowserAction};
+
+/** The margins around the drawing hold the names, so that no text lies over the glyph. */
+export const MARGIN = {left: 80, right: 70, bottom: 18} as const;
 
 export function browserLayout(width: number, height: number) {
   const top = MENU_HEIGHT + TOOLBAR_HEIGHT;
@@ -380,7 +437,10 @@ export function browserLayout(width: number, height: number) {
   const panelWidth = Math.min(260, Math.max(160, Math.round(width * 0.28)));
   const list: Rect = {x: 0, y: top, w: listWidth, h: Math.max(0, height - top)};
   const panel: Rect = {x: Math.max(listWidth, width - panelWidth), y: top, w: Math.min(panelWidth, width - listWidth), h: Math.max(0, height - top)};
-  const outline: Rect = {x: listWidth, y: top, w: Math.max(0, panel.x - listWidth), h: Math.max(0, height - top)};
+  const outline: Rect = {
+    x: listWidth + MARGIN.left, y: top,
+    w: Math.max(0, panel.x - listWidth - MARGIN.left - MARGIN.right), h: Math.max(0, height - top - MARGIN.bottom),
+  };
   const menus = menuDefinitions.map((menu, index): Rect & {id: MenuId; label: string} =>
     ({id: menu.id, label: menu.label, x: 8 + index * 56, y: 0, w: 52, h: MENU_HEIGHT}));
   const tools = toolDefinitions.map((tool, index) => ({...tool, rect: {x: 8 + index * 60, y: MENU_HEIGHT + 4, w: 56, h: TOOLBAR_HEIGHT - 8}}));
@@ -390,7 +450,7 @@ export function browserLayout(width: number, height: number) {
     menuItems(id: MenuId) {
       const anchor = menus.find(menu => menu.id === id)!;
       return menuDefinitions.find(menu => menu.id === id)!.items.map((item, index) =>
-        ({...item, rect: {x: anchor.x, y: MENU_HEIGHT + index * 24, w: 168, h: 24}}));
+        ({...item, rect: {x: anchor.x, y: MENU_HEIGHT + index * 24, w: 216, h: 24}}));
     },
     panelLines,
   };
@@ -398,6 +458,26 @@ export function browserLayout(width: number, height: number) {
 export type BrowserLayout = ReturnType<typeof browserLayout>;
 
 const glyphAt = (state: BrowserState) => state.view.glyphs[state.glyph];
+
+const units = (value: number) => String(Math.round(value * 100) / 100);
+export const guideValue = (guide: Guide): string =>
+  guide.shape === "line" ? units(guide.y)
+  : guide.shape === "vertical" ? `${units(guide.yMax)} から ${units(guide.yMin)}`
+  : `${units(guide.yMin)} から ${units(guide.yMax)}`;
+
+/** True when an axis is away from its default, where the glyphs can only be viewed (ADR 0364). */
+export const atOtherAxisValues = ({axes = [], axis_values: values = {}}: FontBatchView): boolean =>
+  axes.some(axis => (values[axis.tag] ?? axis.default) !== axis.default);
+
+/** Whether a command that switches the display is on; null for the other commands. */
+export function switchedOn(state: BrowserState, action: BrowserAction): boolean | null {
+  return action.type === "show" ? layerShown(state, action.layer) : action.type === "details" ? state.details : null;
+}
+
+export const shownGuides = (state: BrowserState): Guide[] => {
+  const glyph = glyphAt(state);
+  return glyph ? guidesOf(state.view, glyph).filter(guide => layerShown(state, guide.group)) : [];
+};
 
 export function panelLines(state: BrowserState): PanelLine[] {
   const glyph = glyphAt(state);
@@ -418,9 +498,25 @@ export function panelLines(state: BrowserState): PanelLine[] {
       {text: `上側サイドベアリング ${p.topSideBearing}`},
     ] : []),
     {text: `形式 ${p.format}`},
+    ...(p.outline === "empty" ? [{text: "輪郭なし"}] : []),
+    ...(p.outline === "unavailable" ? [{text: "この形式の輪郭を表示できません"}] : []),
   ];
   const mark = state.point === null ? undefined : glyphMarks(state.view, glyph)[state.point];
   if (mark) lines.push({text: `選択点 (${mark.at.join(", ")}) ${markLabel[mark.kind]}`});
+  const guides = shownGuides(state);
+  if (!state.view.metrics) lines.push({text: "基準", heading: true}, {text: "この ktav は基準の値を返しません"});
+  if (guides.length) {
+    lines.push({text: "基準", heading: true}, ...guides.flatMap(guide => [
+      {text: `${guide.label} ${guideValue(guide)}${guide.estimated ? "（推定）" : ""}`},
+      ...(state.details ? [{text: `  ${guide.source}`}] : []),
+    ]));
+    if (state.details) {
+      const {typo, hhea, win} = state.view.metrics!;
+      if (typo && (typo[0] !== hhea[0] || typo[1] !== hhea[1])) lines.push({text: `hhea の上下 ${hhea[0]}、${hhea[1]}`});
+      if (win && typo && (typo[0] !== win[0] || typo[1] !== -win[1])) lines.push({text: `usWin の上下 ${win[0]}、${-win[1]}`});
+    }
+    lines.push({text: `${state.details ? "▾" : "▸"} 出どころ`, action: {type: "details"}});
+  }
   if (p.components.length) {
     // A component takes two lines, so that its transform fits the panel.
     lines.push({text: "部品", heading: true}, ...p.components.flatMap(text => {
@@ -430,6 +526,7 @@ export function panelLines(state: BrowserState): PanelLine[] {
     if (p.unresolved.length) lines.push({text: `配置できない部品 ${p.unresolved.join(", ")}`});
   }
   lines.push({text: "カーニングのペア", heading: true});
+  if (atOtherAxisValues(state.view)) lines.push({text: "既定の軸の値でのカーニングです。"});
   if (state.view.positioning_unavailable) lines.push({text: state.view.positioning_unavailable});
   const pairs = pairsOf(state.view, glyph.id);
   if (!pairs.length) lines.push({text: "この字形に個別ペアはありません。"});
@@ -470,7 +567,8 @@ export function hitTarget(state: BrowserState, layout: BrowserLayout, at: Point)
   }
   if (inside(layout.outline, at)) return {kind: "outline", at};
   if (inside(layout.panel, at)) {
-    const line = layout.panelLines(state)[Math.floor((at[1] - layout.panel.y - 8) / LINE)];
+    const line = layout.panelLines(state)[state.panelTop + Math.floor((at[1] - layout.panel.y - 8) / LINE)];
+    if (line?.action) return {kind: "action", action: line.action};
     return line?.pair === undefined ? null : {kind: "action", action: {type: "pair", index: line.pair}};
   }
   return null;
@@ -482,11 +580,15 @@ function fitted(state: BrowserState): ViewMatrix {
   const upm = state.view.units_per_em || 1000;
   const frame: Bounds = {xMin: 0, xMax: Math.max(glyph?.advance ?? 0, upm / 3), yMin: -upm * 0.2, yMax: upm * 0.8};
   const bounds = glyph ? boundsOf(glyphSegments(state.view, glyph).segments) : null;
+  for (const guide of shownGuides(state)) {
+    frame.yMin = Math.min(frame.yMin, guide.shape === "line" ? guide.y : guide.yMin);
+    frame.yMax = Math.max(frame.yMax, guide.shape === "line" ? guide.y : guide.yMax);
+  }
   const union = bounds ? {
     xMin: Math.min(frame.xMin, bounds.xMin), xMax: Math.max(frame.xMax, bounds.xMax),
     yMin: Math.min(frame.yMin, bounds.yMin), yMax: Math.max(frame.yMax, bounds.yMax),
   } : frame;
-  return fitMatrix(union, layout.outline);
+  return fitMatrix(union, layout.outline, 12);
 }
 
 const clampIndex = (index: number, length: number) => Math.min(Math.max(index, 0), Math.max(length - 1, 0));
@@ -497,16 +599,21 @@ function selectGlyph(state: BrowserState, index: number): BrowserState {
   const glyph = clampIndex(index, state.view.glyphs.length);
   const rows = browserLayout(state.width, state.height).rows;
   const listTop = glyph < state.listTop ? glyph : glyph >= state.listTop + rows ? glyph - rows + 1 : state.listTop;
-  const next = {...state, glyph, point: null, pair: null, listTop, menu: null, notice: null};
+  const next = {...state, glyph, point: null, pair: null, listTop, panelTop: 0, menu: null, notice: null};
   return {...next, matrix: fitted(next)};
 }
 
-export function initialState(view: FontBatchView, width: number, height: number): BrowserState {
+/** What the user chose to see, which outlives a dialog. */
+export type GlyphDisplay = Pick<BrowserState, "layers" | "details">;
+
+export function initialState(
+  view: FontBatchView, width: number, height: number, {layers, details}: GlyphDisplay = {layers: {}, details: false},
+): BrowserState {
   const preferred = view.characters["65"];
   const index = Math.max(0, view.glyphs.findIndex(glyph => glyph.id === preferred));
   const state: BrowserState = {
     view, width, height, glyph: index, matrix: {scale: 1, x: 0, y: 0}, point: null, pair: null, listTop: 0,
-    menu: null, tool: "select", notice: null, closed: false, published: null,
+    menu: null, tool: "select", layers, panelTop: 0, details, notice: null, closed: false, published: null,
   };
   return selectGlyph(state, index);
 }
@@ -533,6 +640,12 @@ export function step(state: BrowserState, action: BrowserAction): BrowserState {
     case "pair": return {...closeMenu, pair: action.index};
     case "pairBy": return {...closeMenu, pair: cycle(state.pair, action.delta, glyph ? pairsOf(state.view, glyph.id).length : 0)};
     case "menu": return {...state, menu: action.menu};
+    case "show": return {...closeMenu, layers: {...state.layers, [action.layer]: !layerShown(state, action.layer)}};
+    case "details": return {...closeMenu, details: !state.details};
+    case "panelScroll": {
+      const visible = Math.floor((browserLayout(state.width, state.height).panel.h - 16) / LINE);
+      return {...state, panelTop: clampIndex(state.panelTop + action.lines, Math.max(1, panelLines(state).length - visible + 1))};
+    }
     case "tool": return {...closeMenu, tool: action.tool};
     case "scroll": {
       const rows = browserLayout(state.width, state.height).rows;

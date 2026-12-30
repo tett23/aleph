@@ -904,6 +904,23 @@ async fn library_ktav_batch_inspect(
     .await
 }
 
+/// A few glyphs of a managed font ID and its metrics at chosen axis values (ADR 0364).
+#[tauri::command]
+async fn library_ktav_batch_glyphs(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+    glyphs: Vec<u32>,
+    values: std::collections::BTreeMap<String, f64>,
+) -> R<serde_json::Value> {
+    library_window(&window)?;
+    blocking(move || {
+        let (shared, ktav, catalog) = library_ktav_paths(&app)?;
+        ktav_library::inspect_glyphs(&shared, &ktav, &catalog, &id, &glyphs, &values)
+    })
+    .await
+}
+
 /// Save the tried version-one batch of a managed font ID into a new folder `to` (ADR 0269).
 #[tauri::command]
 async fn library_ktav_batch_apply(
@@ -5101,6 +5118,7 @@ pub fn run_app() {
             library_ktav_specimen,
             library_ktav_inspect,
             library_ktav_batch_inspect,
+            library_ktav_batch_glyphs,
             library_ktav_batch_apply,
             library_ktav_specimen_cache_size,
             library_ktav_clear_specimen_cache,
