@@ -1,6 +1,6 @@
 # ADR 0366: Git の競合が決まっていないファイルをコミットしない
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 

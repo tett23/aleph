@@ -1,7 +1,7 @@
 //! Branch-scoped HTTPS and SSH transport, and safe integration after fetch.
 use super::{
-    check_filter, check_filter_with_flags, find_head, identity, status_entries, Error, ErrorKind,
-    Result,
+    check_filter, check_filter_with_flags, conflicts, find_head, identity, status_entries, Error,
+    ErrorKind, Result,
 };
 use crate::messages;
 use git2::build::CheckoutBuilder;
@@ -392,6 +392,7 @@ fn integrate(repo: &Repository, branch: &str, incoming: &AnnotatedCommit<'_>) ->
         .map_err(checkout_error)?;
     let mut index = repo.index()?;
     if index.has_conflicts() {
+        conflicts::keep_ours_whole(repo)?;
         return Err(Error::new(
             ErrorKind::Conflict,
             "pull で Git の競合が起きました。競合を解消してから、Git のパネルの「コミット」でコミットしてください",
@@ -461,6 +462,52 @@ mod tests {
         );
         fs::write(dir.join("chapter.gm"), "ローカルの変更\n").unwrap();
         assert_eq!(clean(&repo).unwrap_err().kind, ErrorKind::Dirty);
+    }
+
+    #[test]
+    fn adr0368_a4_a_pull_writes_no_marks_in_the_records_of_imports() {
+        let dir = testdir::fresh("git-pull-record");
+        let repo = super::super::initialize(&dir).unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_bool("core.autocrlf", false).unwrap();
+        config.set_str("merge.conflictStyle", "merge").unwrap();
+        config.set_str("user.name", "Editor").unwrap();
+        config
+            .set_str("user.email", "editor@example.invalid")
+            .unwrap();
+        let records = dir.join(".aleph/imports/chapters");
+        fs::create_dir_all(&records).unwrap();
+        // the names have the letters of a pattern, and the second is merged as text
+        let (record, chapter) = (".aleph/imports/chapters/[1].gm.json", "[1].gm");
+        add(&repo, ".aleph/imports/.gitattributes", "*.json -merge\n");
+        add(&repo, record, "{\"markdown\":\"一\"}\n");
+        let base = add(&repo, chapter, "一\n");
+        add(&repo, record, "{\"markdown\":\"著者の二\"}\n");
+        let theirs = add(&repo, chapter, "著者の二\n");
+        let base = repo.find_object(base, None).unwrap();
+        repo.reset(&base, git2::ResetType::Hard, None).unwrap();
+        let ours = "{\"markdown\":\"編集者の二\"}\n";
+        add(&repo, record, ours);
+        add(&repo, chapter, "編集者の二\n");
+        let branch = current_branch(&repo).unwrap();
+        let incoming = repo.find_annotated_commit(theirs).unwrap();
+        let error = integrate(&repo, &branch, &incoming).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Conflict);
+        assert_eq!(fs::read_to_string(dir.join(record)).unwrap(), ours);
+        assert!(fs::read_to_string(dir.join(chapter))
+            .unwrap()
+            .starts_with("<<<<<<< "));
+        // both still wait for the writer
+        assert_eq!(repo.index().unwrap().conflicts().unwrap().count(), 2);
+        assert_eq!(repo.state(), RepositoryState::Merge);
+        let left = conflicts::unsettled(&repo, &dir.canonicalize().unwrap(), &[]).unwrap();
+        assert_eq!(
+            serde_json::to_value(left).unwrap(),
+            serde_json::json!([
+                { "kind": "choice", "path": record, "reason": "notMerged" },
+                { "kind": "marks", "path": chapter, "places": [{ "start": 1, "end": 5 }] },
+            ])
+        );
     }
 
     fn failed(code: ErrorCode, message: &str) -> std::result::Result<(), git2::Error> {

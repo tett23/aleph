@@ -455,6 +455,26 @@ fn discover(path: &Path) -> Result<Option<Repository>> {
     }
 }
 
+/// Whether a file has a conflict that the writer has not settled (docs/adr/0368); a file outside Git has none.
+/// `path` is a resolved one.
+pub fn is_unsettled(path: &Path) -> Result<bool> {
+    let Some(folder) = path.parent() else {
+        return Ok(false);
+    };
+    let Some(repo) = discover(folder)? else {
+        return Ok(false);
+    };
+    let Some(root) = repo.workdir().map(Path::canonicalize).transpose()? else {
+        return Ok(false);
+    };
+    if !repo.index()?.has_conflicts() {
+        return Ok(false);
+    }
+    Ok(conflicts::unsettled(&repo, folder, &[])?
+        .iter()
+        .any(|file| root.join(file.path()) == path))
+}
+
 fn initialize(path: &Path) -> Result<Repository> {
     let mut opts = git2::RepositoryInitOptions::new();
     opts.no_reinit(true).external_template(false);

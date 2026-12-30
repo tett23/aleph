@@ -195,7 +195,7 @@ fn adr0061_i1_cli_output_matches_golem_import_byte_for_byte() {
         fs::write(&source, input).unwrap();
         let cli = process::run_input(&golem, &root, &format.args(), input).unwrap();
         assert_eq!(cli.code, 0, "{name} cli stderr={}", cli.stderr);
-        let plan = prepare(&reach, &roots, &source, None, format).unwrap();
+        let plan = prepare(&reach, &roots, &source, None, format, None).unwrap();
         let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
         assert_eq!(
             preview.gm.as_bytes(),
@@ -224,7 +224,15 @@ fn adr0061_i2_raw_preserves_unknown_spans_and_preamble_without_writing() {
     fs::write(&manifest, "chapters = []\n").unwrap();
     fs::write(&source, tex).unwrap();
 
-    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Latex).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Latex,
+        None,
+    )
+    .unwrap();
     let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
 
     assert!(!destination.exists(), "preview must not write .gm");
@@ -274,7 +282,15 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
     );
 
     // Old golem without `import` fails explicitly and does NOT write anything
-    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     let err = preview_with_golem(&old_golem, &reach, plan, None).unwrap_err();
     assert!(err.contains("以前の変換器には切り替えません"), "{err}");
     assert!(!destination.exists());
@@ -284,13 +300,29 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
     );
 
     // Unsaved live text is previewed and bound into revision
-    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     let preview = preview_with_golem(&fake_golem, &reach, plan, Some("# 編集中\n".into())).unwrap();
     assert_eq!(preview.gm, "# 編集中\n");
 
     // External change to destination invalidates revision
     fs::write(&destination, "# 他のエディタ\n").unwrap();
-    let current = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let current = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     assert!(apply_with_golem(
         &fake_golem,
         &reach,
@@ -313,9 +345,25 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
     );
 
     // Existing destination requires overwrite = true
-    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     let preview = preview_with_golem(&fake_golem, &reach, plan, Some("# 編集中\n".into())).unwrap();
-    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     assert!(apply_with_golem(
         &fake_golem,
         &reach,
@@ -330,7 +378,15 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
     .is_err());
 
     // Live edit change after preview invalidates revision
-    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     assert!(apply_with_golem(
         &fake_golem,
         &reach,
@@ -350,7 +406,15 @@ fn adr0061_i3_cancel_rejects_stale_plan_overwrite_and_missing_import_without_fal
         "[source]\nparagraph-separator = \"blank-line\"\n",
     )
     .unwrap();
-    let plan = prepare(&reach, &roots, &source, Some(&root), ImportFormat::Gfm).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&root),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     assert!(apply_with_golem(
         &fake_golem,
         &reach,
@@ -380,7 +444,7 @@ fn adr0339_i6_a_conversion_waits_for_no_other_aleph_and_leaves_no_record() {
     fs::write(&source, "# 新\n").unwrap();
     fs::write(&destination, "# 旧\n").unwrap();
     let golem = crate::platform::testkit::fake_tool(&root, "fake-golem", "cat\n");
-    let prepared = || prepare(&reach, &roots, &source, None, ImportFormat::Gfm).unwrap();
+    let prepared = || prepare(&reach, &roots, &source, None, ImportFormat::Gfm, None).unwrap();
     let revision = preview_with_golem(&golem, &reach, prepared(), None)
         .unwrap()
         .revision;
@@ -432,10 +496,10 @@ fn adr0061_a1_project_separates_save_from_chapter_registration_for_all_formats()
     // Outside project
     let outside = root.join("outside.md");
     fs::write(&outside, "# 外\n").unwrap();
-    let plan = prepare(&reach, &roots, &outside, None, ImportFormat::Gfm).unwrap();
+    let plan = prepare(&reach, &roots, &outside, None, ImportFormat::Gfm, None).unwrap();
     let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
     assert!(preview.project.is_none());
-    let plan = prepare(&reach, &roots, &outside, None, ImportFormat::Gfm).unwrap();
+    let plan = prepare(&reach, &roots, &outside, None, ImportFormat::Gfm, None).unwrap();
     let outcome = apply_with_golem(
         &golem,
         &reach,
@@ -484,9 +548,9 @@ fn adr0061_a1_project_separates_save_from_chapter_registration_for_all_formats()
         let src = proj.join(name);
         fs::write(&src, body).unwrap();
         let before_manifest = fs::read_to_string(&manifest).unwrap();
-        let plan = prepare(&reach, &roots, &src, Some(&proj), format).unwrap();
+        let plan = prepare(&reach, &roots, &src, Some(&proj), format, None).unwrap();
         let preview = preview_with_golem(&golem, &reach, plan, None).unwrap();
-        let plan = prepare(&reach, &roots, &src, Some(&proj), format).unwrap();
+        let plan = prepare(&reach, &roots, &src, Some(&proj), format, None).unwrap();
         let outcome = apply_with_golem(
             &golem,
             &reach,
@@ -535,10 +599,26 @@ fn adr0355_i6_a_conversion_in_a_cover_uses_the_covers_manifest() {
     fs::write(&source, "# 袖\n").unwrap();
     let reach = make_reach(&root);
     let roots = [root.clone()];
-    let plan = prepare(&reach, &roots, &source, Some(&jacket), ImportFormat::Gfm).unwrap();
+    let plan = prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&jacket),
+        ImportFormat::Gfm,
+        None,
+    )
+    .unwrap();
     let manifest = plan.manifest.unwrap();
     assert_eq!(manifest.path, jacket.join(MANIFEST));
     assert_eq!(manifest.chapter, "flap.gm");
-    assert!(prepare(&reach, &roots, &source, Some(&book), ImportFormat::Gfm).is_err());
+    assert!(prepare(
+        &reach,
+        &roots,
+        &source,
+        Some(&book),
+        ImportFormat::Gfm,
+        None
+    )
+    .is_err());
     fs::remove_dir_all(root).unwrap();
 }

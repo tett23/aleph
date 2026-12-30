@@ -57,6 +57,9 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
     api.treeMoveRead = async (_root: string, path: string) => disk.get(path) ?? null;
     api.exists = async (path: string) => disk.has(path);
     api.treeMoveRecover = async () => false;
+    api.planImportRecordMoves = async (...args: unknown[]) => (recordPlans.push(args), [recordWrite]);
+    const recordPlans: unknown[][] = [];
+    const recordWrite = { path: "/w/a/.aleph/imports/draft/one.gm.json", before: "記録", after: null };
     const errors: string[] = [];
     let expected = "ok";
     let chapterText = "saved chapter";
@@ -150,8 +153,11 @@ test("ADR 0100 I2, I4, I5, I7: complete cross-project move, cancellation and fai
         assert.equal(updated?.project, "/w/b");
         assert.equal(updated?.text, chapterText);
         assert.equal(editors.get(index)?.text(), scenario === "leftover" ? wiki.text : changedIndex);
-        assert.deepEqual(plans[0].writes.map(({ path }) => path), [a, b, "/w/a/.aleph/notes.json", "/w/b/.aleph/notes.json"]);
-        assert.match(plans[0].writes[3].after, /draft\/one\.gm/);
+        assert.deepEqual(plans[0].writes.map(({ path }) => path), [a, b, "/w/a/.aleph/notes.json", "/w/b/.aleph/notes.json", recordWrite.path]);
+        // ADR 0368: the records of imports move in the same plan
+        assert.deepEqual(plans[0].writes[4], recordWrite);
+        assert.deepEqual(recordPlans.at(-1), ["/w", from, destination.slice(0, -"/one.gm".length), ["/w/a", "/w/b"]]);
+        assert.match(plans[0].writes[3].after!, /draft\/one\.gm/);
       } else {
         assert.ok(store.get().open.some((d) => d.path === source));
         assert.equal(editors.get(index)?.text(), wiki.text);

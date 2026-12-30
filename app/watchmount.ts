@@ -65,6 +65,18 @@ const useDisk = async (ctx: Ctx, path: string) => {
   clear(path);
 };
 
+/**
+ * The sheet follows a file that Aleph itself wrote, without the notice of another app. Unsaved text and
+ * a file that cannot be read are left to `followChange`, so this never stops what comes after the write.
+ */
+export const followOwnWrite = async (ctx: Ctx, path: string): Promise<void> => {
+  const disk = await readDisk(path).catch(() => null);
+  const d = docOf(ctx, path);
+  if (!d || disk === null || textOf(ctx, d) !== d.saved) return;
+  put(ctx, d, disk, disk);
+  finishWrite(path);
+};
+
 const confirmOverwrite = (path: string) => confirmDialog(`${basename(path)} を Aleph の内容で上書きします。ほかのアプリでの変更はなくなります`, "上書きする");
 
 /** Aleph's text written over the disk's, after asking. */

@@ -42,10 +42,10 @@ export type TreeMoveDiskPlan = {
   rename?: boolean;
   documents: { path: string; text: string }[];
   directories: { path: string; entries: { path: string; kind: "file" | "directory" | "symlink" }[] }[];
-  writes: { path: string; before: string | null; after: string }[];
+  writes: { path: string; before: string | null; after: string | null }[];
 };
 /** The reference edits of a move made outside Aleph (docs/adr/0108): writes only. */
-export type TreeMoveWritePlan = { workspace: string; documents: { path: string; text: string }[]; writes: { path: string; before: string | null; after: string }[] };
+export type TreeMoveWritePlan = { workspace: string; documents: { path: string; text: string }[]; writes: { path: string; before: string | null; after: string | null }[] };
 export type TreeMoveOutcome = { moved: boolean; error: string | null; remainingWrites: string[] };
 export type Out = { code: number; stdout: string; stderr: string };
 /** A stretch of a three-way merge by lines (docs/adr/0063): lines both sides agree on, or a conflict. */
@@ -54,6 +54,64 @@ export type MergeChunk = { t: "ok"; lines: string[] } | { t: "conflict"; base: s
 export type MergeChoice = "ours" | "theirs" | "both";
 /** `text`: every conflict taken as ours, the merged text when there is no conflict. */
 export type Merge = { chunks: MergeChunk[]; conflicts: number; text: string };
+export type ImportFormat = "gfm" | "zenn" | "latex" | "tikz";
+export type ImportDiagnostic = {
+  line: number;
+  column: number;
+  severity: string;
+  code: string;
+  message: string;
+  snippet: string | null;
+  isPreamble: boolean;
+  isUnsupported: boolean;
+  outputLine: number | null;
+};
+/** Where a Markdown goes (docs/adr/0368), before anything is converted. */
+export type ImportRoute =
+  | { kind: "fresh" }
+  | { kind: "again"; destination: string; dialect: "gfm" | "zenn"; other: string | null }
+  | { kind: "noBase"; destination: string; reason: string | null }
+  | { kind: "missing"; manuscript: string }
+  | { kind: "choose"; manuscripts: string[] }
+  | { kind: "renamed"; manuscripts: string[]; sources: string[] };
+/** A place that the author and the editor changed differently (docs/adr/0368). */
+export type ReimportPlace = { base: string[]; author: string[]; current: string[]; combined: string[] | null; before: string[] };
+export type ReimportPick = "combined" | "author" | "current" | "both";
+export type ReimportMark = { kind: "index" | "label" | "caption" | "codeCaption"; source: string; on: string; refs: number };
+export type ReimportReport = {
+  checks: { line: number; text: string; doubt: "twice" | "leftOver" }[];
+  lost: ReimportMark[];
+  moved: { mark: ReimportMark; to: string | null; line: number | null }[];
+  quotes: string[];
+  taken: { line: number; before: string[]; after: string[] }[];
+};
+/** The manuscript as the picks settle it; `open`: how many places have no pick. */
+export type Settled = { text: string; open: number; report: ReimportReport };
+export type ReimportPreview = {
+  source: string;
+  destination: string;
+  project: string | null;
+  format: ImportFormat;
+  revision: string;
+  unchanged: boolean;
+  base: string;
+  current: string;
+  author: string;
+  places: ReimportPlace[];
+  settled: Settled;
+  diagnostics: ImportDiagnostic[];
+  orphans: string[];
+};
+export type Reimport = ({ kind: "ready" } & ReimportPreview) | { kind: "noBase"; reason: string };
+export type ReimportOutcome = {
+  destination: string;
+  project: string | null;
+  chapterRegistered: boolean;
+  settled: Settled;
+  workspace: string;
+  /** The writes that put the manuscript and its record back. */
+  undo: { path: string; before: string | null; after: string | null }[];
+};
 /** How paragraphs of a file are separated (Golem's paragraph-separator). */
 export type Separator = "blank-line" | "line";
 /**
@@ -197,43 +255,50 @@ export const api = {
   /** The manifest with removed chapters put back at their places; `moved`: every quoted path starting with `from` starts with `to`. */
   restoreManifestChapters: (manifest: string, removed: RemovedChapter[], moved?: { from: string; to: string }) =>
     invoke<string>("restore_manifest_chapters", { manifest, removed, moved: moved ?? null }),
-  previewManuscriptConversion: (source: string, project: string | null, format: "gfm" | "zenn" | "latex" | "tikz", text: string | null) =>
+  previewManuscriptConversion: (source: string, project: string | null, format: ImportFormat, text: string | null, destination?: string) =>
     invoke<{
       source: string;
       destination: string;
       project: string | null;
-      format: "gfm" | "zenn" | "latex" | "tikz";
+      format: ImportFormat;
       overwrite: boolean;
       revision: string;
       sourceText: string;
       existingGm: string | null;
       gm: string;
-      diagnostics: {
-        line: number;
-        column: number;
-        severity: string;
-        code: string;
-        message: string;
-        snippet: string | null;
-        isPreamble: boolean;
-        isUnsupported: boolean;
-        outputLine: number | null;
-      }[];
+      diagnostics: ImportDiagnostic[];
       rawStderr: string;
-    }>("preview_manuscript_conversion", { source, project, format, text }),
+      orphans?: string[];
+    }>("preview_manuscript_conversion", { source, project, format, text, destination: destination ?? null }),
   saveManuscriptConversion: (
     source: string,
     project: string | null,
-    format: "gfm" | "zenn" | "latex" | "tikz",
+    format: ImportFormat,
     revision: string,
     overwrite: boolean,
     registerChapter: boolean,
     text: string | null,
+    destination?: string,
   ) =>
     invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>(
       "save_manuscript_conversion",
-      { source, project, format, revision, overwrite, registerChapter, text },
+      { source, project, format, revision, overwrite, registerChapter, text, destination: destination ?? null },
     ),
+  /** The manuscript a Markdown goes to and what can be done there; `destination`: the one the writer chose (docs/adr/0368). */
+  locateImport: (source: string, project: string | null, destination?: string) =>
+    invoke<ImportRoute>("locate_import", { source, project, destination: destination ?? null }),
+  previewReimport: (source: string, project: string | null, destination: string, format: ImportFormat, text: string | null) =>
+    invoke<Reimport>("preview_reimport", { source, project, destination, format, text }),
+  settleReimport: (base: string, current: string, author: string, picks: (ReimportPick | null)[]) =>
+    invoke<Settled>("settle_reimport", { base, current, author, picks }),
+  saveReimport: (source: string, project: string | null, destination: string, format: ImportFormat, revision: string, picks: (ReimportPick | null)[], registerChapter: boolean, text: string | null) =>
+    invoke<ReimportOutcome>("save_reimport", { source, project, destination, format, revision, picks, registerChapter, text }),
+  /** Records the Markdown as the one the manuscript already has; the manuscript stays as it is. */
+  recordImport: (source: string, project: string | null, destination: string, format: ImportFormat, text: string | null) =>
+    invoke<void>("record_import", { source, project, destination, format, text }),
+  /** The writes that keep the import records with their files in a move or a rename. */
+  planImportRecordMoves: (workspace: string, from: string, to: string, projects: string[]) =>
+    invoke<TreeMoveDiskPlan["writes"]>("plan_import_record_moves", { workspace, from, to, projects }),
   updateManifestChapter: (project: string, chapter: string, mode: "add" | "toggle") => invoke<{ text: string; registered: boolean }>("update_manifest_chapter", { project, chapter, mode }),
   planEmetWasm: (source: string, project: string | null, destination?: string | null) =>
     invoke<{ input: string; project: string | null; destination: string | null; overwrite: boolean; revision: string; needsDestination: boolean }>(

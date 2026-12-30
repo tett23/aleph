@@ -86,7 +86,8 @@ pub fn match_lines(a: &[String], b: &[String]) -> Vec<i64> {
     let mut found = -1i64;
     let mut d = 0i64;
     while d <= max.min(MAX_EDITS) && found < 0 {
-        trace.push(v.clone());
+        // only the diagonals that this step reads, so that long texts do not fill the memory
+        trace.push(v[at(-d - 1)..=at(d + 1)].to_vec());
         let mut k = -d;
         while k <= d {
             let mut i = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) {
@@ -117,6 +118,7 @@ pub fn match_lines(a: &[String], b: &[String]) -> Vec<i64> {
     let mut j = m;
     for d in (1..=found).rev() {
         let tv = &trace[d as usize];
+        let at = |k: i64| (k + d + 1) as usize;
         let k = i - j;
         let pk = if k == -d || (k != d && tv[at(k - 1)] < tv[at(k + 1)]) {
             k + 1

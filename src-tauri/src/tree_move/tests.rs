@@ -125,12 +125,12 @@ fn adr0100_i2_i5_i7_failed_metadata_write_rolls_back_reference_and_path() {
         DiskWrite {
             path: chapter.clone(),
             before: Some("本文".into()),
-            after: "新しい参照".into(),
+            after: Some("新しい参照".into()),
         },
         DiskWrite {
             path: notes.clone(),
             before: None,
-            after: "{}".into(),
+            after: Some("{}".into()),
         },
     ];
     let outcome = stages(&plan, std::slice::from_ref(&plan.workspace), None, |p| {
@@ -156,12 +156,12 @@ fn adr0100_i3_i7_external_edits_and_failed_path_restore_are_reported_and_kept() 
         DiskWrite {
             path: chapter,
             before: Some("本文".into()),
-            after: "新しい参照".into(),
+            after: Some("新しい参照".into()),
         },
         DiskWrite {
             path: notes.clone(),
             before: None,
-            after: "{}".into(),
+            after: Some("{}".into()),
         },
     ];
     let outcome = stages(&plan, std::slice::from_ref(&plan.workspace), None, |p| {
@@ -189,7 +189,7 @@ fn adr0100_i3_i7_rollback_keeps_external_text_that_happens_to_equal_the_planned_
     plan.writes = vec![DiskWrite {
         path: chapter.clone(),
         before: Some("本文".into()),
-        after: "同じ文".into(),
+        after: Some("同じ文".into()),
     }];
     let outcome = stages(&plan, std::slice::from_ref(&plan.workspace), None, |path| {
         assert_eq!(path, moved);
@@ -208,7 +208,7 @@ fn adr0100_i4_i7_replaced_destination_is_not_reported_as_the_moved_item() {
     plan.writes.push(DiskWrite {
         path: plan.workspace.join("b/.aleph/notes.json"),
         before: None,
-        after: "{}".into(),
+        after: Some("{}".into()),
     });
     let outcome = stages(&plan, std::slice::from_ref(&plan.workspace), None, |path| {
         fs::rename(&plan.to, &elsewhere).unwrap();
@@ -235,7 +235,7 @@ fn adr0100_i2_i5_new_reference_in_read_only_dependency_aborts_before_commit() {
     plan.writes.push(DiskWrite {
         path: notes.clone(),
         before: None,
-        after: "{}".into(),
+        after: Some("{}".into()),
     });
     let outcome = stages(&plan, std::slice::from_ref(&plan.workspace), None, |_| {
         fs::write(&dependency, "[[a/draft/children/page.gm]]").unwrap();
@@ -270,12 +270,12 @@ fn written() -> (WritePlan, PathBuf, PathBuf) {
             DiskWrite {
                 path: a.clone(),
                 before: Some("![](img/a.png)".into()),
-                after: "![](sub/a.png)".into(),
+                after: Some("![](sub/a.png)".into()),
             },
             DiskWrite {
                 path: b.clone(),
                 before: Some("![](img/a.png)".into()),
-                after: "![](sub/a.png)".into(),
+                after: Some("![](sub/a.png)".into()),
             },
         ],
         workspace,
@@ -380,7 +380,7 @@ fn renamed_chapter() -> Plan {
             .map(|(path, before, after)| DiskWrite {
                 path,
                 before: Some(before.into()),
-                after: after.into(),
+                after: Some(after.into()),
             })
             .collect(),
     }
@@ -398,7 +398,7 @@ fn befores(plan: &Plan) -> Vec<Option<String>> {
 }
 
 fn afters(plan: &Plan) -> Vec<Option<String>> {
-    plan.writes.iter().map(|w| Some(w.after.clone())).collect()
+    plan.writes.iter().map(|w| w.after.clone()).collect()
 }
 
 /// The number of records, without the files of the locks.
@@ -578,7 +578,7 @@ fn adr0265_i2_an_outside_edit_after_the_termination_holds_the_recovery_and_keeps
         );
         assert_eq!(
             read_optional(&plan.writes[0].path).unwrap().as_deref(),
-            Some(plan.writes[0].after.as_str())
+            plan.writes[0].after.as_deref()
         );
         assert!(plan.to.exists());
         assert_eq!(records_in(&records), 1);
@@ -599,7 +599,7 @@ fn self_edited_chapter(index: usize) -> Plan {
         DiskWrite {
             path: plan.from.clone(),
             before: Some("本文".into()),
-            after: "新しい本文".into(),
+            after: Some("新しい本文".into()),
         },
     );
     plan
@@ -693,7 +693,7 @@ fn adr0342_i3_i4_recovery_puts_the_file_back_unless_an_outside_change_hides_it()
         for write in plan.writes[..3].iter().rev() {
             write_checked(
                 &moved(&write.path, &plan.from, &plan.to),
-                Some(&write.after),
+                write.after.as_deref(),
                 write.before.as_deref().unwrap(),
                 &mut None,
             )
@@ -753,7 +753,7 @@ fn moved_folder() -> Plan {
     .map(|(path, before, after)| DiskWrite {
         path,
         before: Some(before.into()),
-        after: after.into(),
+        after: Some(after.into()),
     })
     .into();
     plan
@@ -779,9 +779,13 @@ fn adr0339_i3_a_stop_between_the_renames_of_any_write_goes_back() {
                 let path = moved(&edit.path, &plan.from, &plan.to);
                 let before = edit.before.as_deref().unwrap();
                 if back {
-                    write_checked(&path, Some(before), &edit.after, &mut None).unwrap();
+                    change(&path, Some(before), edit.after.as_deref(), &mut None).unwrap();
                 }
-                let text = if back { before } else { &edit.after };
+                let text = if back {
+                    before
+                } else {
+                    edit.after.as_ref().unwrap()
+                };
                 let aside = stop_exchange(&path, text, renames);
                 assert!(recover_all(&records, &plan).unwrap(), "{case}");
                 assert_put_back(&plan, &records, &case);
@@ -814,7 +818,7 @@ fn adr0339_i4_recovery_keeps_a_text_that_the_record_does_not_have() {
         let records = fresh("stopped-exchange");
         interrupted(&plan, &records, 1);
         let edit = &plan.writes[1];
-        let aside = stop_exchange(&edit.path, &edit.after, renames);
+        let aside = stop_exchange(&edit.path, edit.after.as_ref().unwrap(), renames);
         let changed = if at_aside { &aside } else { &edit.path };
         fs::write(changed, "外の編集").unwrap();
         let held = || (on_disk(&plan), read_optional(&aside).unwrap());
@@ -838,7 +842,7 @@ fn adr0339_i5_the_start_gives_a_file_its_name_back_and_nothing_else() {
         interrupted(&plan, &records, write);
         let edit = &plan.writes[write];
         let path = moved(&edit.path, &plan.from, &plan.to);
-        let aside = stop_exchange(&path, &edit.after, 1);
+        let aside = stop_exchange(&path, edit.after.as_ref().unwrap(), 1);
         assert!(!path.exists());
         restore_with(&records, &plan.workspace, platform::renames::set_aside).unwrap();
         assert_eq!(read_optional(&path).unwrap(), edit.before);
@@ -909,7 +913,14 @@ fn adr0339_i3_a_failed_exchange_that_took_the_text_away_counts_as_a_write() {
     let write = |exchange: fn(&Path, &Path) -> io::Result<()>| {
         let mut published = None;
         let before = edit.before.as_deref();
-        write_with(exchange, &a, before, &edit.after, &mut published).unwrap_err();
+        write_with(
+            exchange,
+            &a,
+            before,
+            edit.after.as_ref().unwrap(),
+            &mut published,
+        )
+        .unwrap_err();
         let left = children(a.parent().unwrap()).unwrap().len();
         (published.is_some(), left)
     };
@@ -926,4 +937,96 @@ fn adr0339_i3_a_failed_exchange_that_took_the_text_away_counts_as_a_write() {
         }),
         (true, 2)
     );
+}
+
+/// A record of an import that moves to another file, in folders that are not there yet (ADR 0368).
+fn moved_record() -> WritePlan {
+    let workspace = fresh("import-record");
+    let imports = workspace.join(".aleph/imports");
+    fs::create_dir_all(&imports).unwrap();
+    fs::write(imports.join("01.gm.json"), "記録").unwrap();
+    WritePlan {
+        documents: vec![],
+        writes: vec![
+            DiskWrite {
+                path: imports.join("一/二/01.gm.json"),
+                before: None,
+                after: Some("新しい記録".into()),
+            },
+            DiskWrite {
+                path: imports.join("01.gm.json"),
+                before: Some("記録".into()),
+                after: None,
+            },
+            DiskWrite {
+                path: workspace.join("01.gm"),
+                before: None,
+                after: Some("本文".into()),
+            },
+        ],
+        workspace,
+    }
+}
+
+fn record_texts(plan: &WritePlan) -> Vec<Option<String>> {
+    plan.writes
+        .iter()
+        .map(|w| read_optional(&w.path).unwrap())
+        .collect()
+}
+
+#[test]
+fn adr0368_i5_a_file_is_taken_away_and_folders_are_made_in_one_plan() {
+    let plan = moved_record();
+    let outcome = apply_writes(&plan, std::slice::from_ref(&plan.workspace), None).unwrap();
+    assert_eq!(outcome.error, None);
+    assert_eq!(
+        record_texts(&plan),
+        [Some("新しい記録".into()), None, Some("本文".into())]
+    );
+}
+
+#[test]
+fn adr0368_i5_a_failure_at_each_write_puts_back_files_and_folders() {
+    for index in 0..3 {
+        let plan = moved_record();
+        let mut n = 0;
+        let outcome = write_stages(&plan, std::slice::from_ref(&plan.workspace), None, |_| {
+            n += 1;
+            if n > index {
+                return Err("injected failure".into());
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert!(outcome.error.unwrap().contains("injected failure"));
+        assert!(outcome.remaining_writes.is_empty(), "{index}");
+        assert_eq!(record_texts(&plan), [None, Some("記録".into()), None]);
+        assert!(!plan.workspace.join(".aleph/imports/一").exists());
+    }
+}
+
+#[test]
+fn adr0368_i5_a_stopped_removal_is_put_back_from_the_record() {
+    for index in 0..3 {
+        let plan = moved_record();
+        let records = fresh("import-record-journal");
+        let mut n = 0;
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            write_stages(
+                &plan,
+                std::slice::from_ref(&plan.workspace),
+                Some(&records),
+                |_| {
+                    n += 1;
+                    assert!(n <= index, "terminated");
+                    Ok(())
+                },
+            )
+        }));
+        assert!(stopped.is_err());
+        assert!(recover(&records, &plan.workspace).unwrap());
+        assert_eq!(record_texts(&plan), [None, Some("記録".into()), None]);
+        assert!(!plan.workspace.join(".aleph/imports/一").exists());
+    }
 }

@@ -1,6 +1,7 @@
 //! The conflicted files the writer has not settled, which stop a commit (docs/adr/0366).
 use super::{Error, ErrorKind, Result, OUTSIDE_WORKTREE};
 use crate::{guard, platform};
+use git2::build::CheckoutBuilder;
 use git2::{AttrCheckFlags, AttrValue, IndexConflict, IndexEntry, Repository};
 use serde::Serialize;
 use std::path::Path;
@@ -19,7 +20,7 @@ pub enum Unsettled {
 }
 
 impl Unsettled {
-    fn path(&self) -> &str {
+    pub(super) fn path(&self) -> &str {
         match self {
             Self::Marks { path, .. } | Self::Choice { path, .. } => path,
         }
@@ -148,13 +149,46 @@ fn choice(
             return Ok(Some(ChoiceReason::Binary));
         }
     }
+    Ok(kept_whole(repo, path)?.then_some(ChoiceReason::NotMerged))
+}
+
+/// Whether the attributes say that Git does not merge the file as text.
+fn kept_whole(repo: &Repository, path: &Path) -> Result<bool> {
     let merge = repo.get_attr_bytes(path, "merge", AttrCheckFlags::default())?;
-    Ok(match AttrValue::from_bytes(merge) {
-        AttrValue::False | AttrValue::String("binary") | AttrValue::Bytes(b"binary") => {
-            Some(ChoiceReason::NotMerged)
+    Ok(matches!(
+        AttrValue::from_bytes(merge),
+        AttrValue::False | AttrValue::String("binary") | AttrValue::Bytes(b"binary")
+    ))
+}
+
+/// Puts our side back in the files that the attributes keep from being merged as text, as
+/// Git does. libgit2 leaves them in conflict, but writes marks in them (docs/adr/0368).
+pub(super) fn keep_ours_whole(repo: &Repository) -> Result<()> {
+    let mut ours = CheckoutBuilder::new();
+    ours.force()
+        .use_ours(true)
+        .update_index(false)
+        .disable_pathspec_match(true);
+    let mut any = false;
+    for conflict in repo.index()?.conflicts()? {
+        let IndexConflict {
+            our: Some(our),
+            their: Some(_),
+            ..
+        } = conflict?
+        else {
+            continue;
+        };
+        let path = platform::path_from_bytes(&our.path)?;
+        if kept_whole(repo, &path)? {
+            ours.path(&path);
+            any = true;
         }
-        _ => None,
-    })
+    }
+    if any {
+        repo.checkout_index(None, Some(&mut ours))?;
+    }
+    Ok(())
 }
 
 /// The marks in the text that neither side had before the merge.

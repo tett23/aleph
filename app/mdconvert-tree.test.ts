@@ -44,6 +44,7 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
       return { destination: source.replace(/\.(md|tex)$/i, ".gm"), project, chapterRegistered: registerChapter };
     };
     api.listTree = async () => [];
+    api.locateImport = async () => ({ kind: "fresh" });
     const errors: string[] = [];
     const ctx = {
       store: { get: () => state },
@@ -154,6 +155,7 @@ test("ADR 0061 A1, I2, I3: supports all four formats, highlights unsupported and
       return { destination: "/w/book/fig.gm", project: "/w/book", chapterRegistered: false };
     };
     api.listTree = async () => [];
+    api.locateImport = async () => ({ kind: "fresh" });
     const ctx = {
       store: { get: () => initialState() },
       projects: ["/w/book"],

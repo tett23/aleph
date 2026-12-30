@@ -17,6 +17,47 @@ const marked = (base: string, side: string) => {
   return `${esc(side.slice(0, d.from))}<ins>${esc(d.insert)}</ins>${esc(side.slice(d.from + d.insert.length))}`;
 };
 
+/** What one place to settle shows, with the names of the sides and the ways to settle it (docs/adr/0063, docs/adr/0368). */
+export type Hunk<C extends string> = {
+  index: number;
+  total: number;
+  /** The first words of the place. */
+  title: string;
+  before: string[];
+  base: string[];
+  sides: { id: C; label: string; lines: string[] }[];
+  /** A text both changes fit in, shown below the sides. */
+  fitted?: { id: C; label: string; lines: string[] };
+  ways: { id: C; label: string }[];
+  /** The way chosen; null when none is yet. */
+  on: C | null;
+  /** The way that keeps every side. */
+  both: C;
+};
+
+export const hunkHtml = <C extends string>({ index, total, title, before, base, sides, fitted, ways, on, both }: Hunk<C>) => {
+  const b = base.join("\n");
+  const side = ({ id, label, lines }: { id: C; label: string; lines: string[] }, both: C | null) =>
+    `<div class="mside${on !== null && (on === id || on === both) ? " on" : ""}" data-pick="${index}:${id}"><div class="lab"><span>${label}</span>${
+      on === id ? "<span>✓ 選択中</span>" : ""
+    }</div><div class="txt">${lines.length ? marked(b, lines.join("\n")) : '<span class="none">（消されています）</span>'}</div></div>`;
+  return `<div class="hunk"><div class="mh"><span>${title}</span><span>${index + 1} / ${total}</span></div>
+              ${before.length ? `<div class="ctx">${esc(before.join("\n"))}</div>` : ""}
+              <div class="two">${sides.map((x) => side(x, both)).join("")}</div>
+              ${fitted ? side(fitted, null) : ""}
+              <div class="choose"><span class="seg">${ways
+                .map((w) => `<span class="${on === w.id ? "on" : ""}" data-pick="${index}:${w.id}">${w.label}</span>`)
+                .join("")}</span></div></div>`;
+};
+
+/** The place and the way that a press chose, when it was on one. */
+export const pickedIn = (target: HTMLElement): { index: number; way: string } | null => {
+  const pick = target.closest<HTMLElement>("[data-pick]")?.dataset.pick;
+  if (!pick) return null;
+  const [index, way] = pick.split(":");
+  return { index: Number(index), way };
+};
+
 const LABEL: Record<Choice, string> = { theirs: "左を使う", ours: "右を使う", both: "両方残す" };
 
 /** Resolves to the settled text, or null when the writer stops. */
@@ -49,17 +90,17 @@ export const settleConflicts = (name: string, chunks: Chunk[]): Promise<string |
         <div class="hunks">${conflicts
           .map((c, i) => {
             const p = places[i];
-            const b = c.base.join("\n");
-            const side = (who: "theirs" | "ours", label: string, lines: string[]) =>
-              `<div class="mside${choices[i] === who || choices[i] === "both" ? " on" : ""}" data-pick="${i}:${who}"><div class="lab"><span>${label}</span>${
-                choices[i] === who ? "<span>✓ 選択中</span>" : ""
-              }</div><div class="txt">${lines.length ? marked(b, lines.join("\n")) : '<span class="none">（消されています）</span>'}</div></div>`;
-            return `<div class="hunk"><div class="mh"><span>${i + 1} か所目（${p.line} 行目）</span><span>${i + 1} / ${conflicts.length}</span></div>
-              ${p.before.length ? `<div class="ctx">${esc(p.before.join("\n"))}</div>` : ""}
-              <div class="two">${side("theirs", "ほかのアプリでの変更", c.theirs)}${side("ours", "Aleph での変更", c.ours)}</div>
-              <div class="choose"><span class="seg">${(["theirs", "ours", "both"] as Choice[])
-                .map((w) => `<span class="${choices[i] === w ? "on" : ""}" data-pick="${i}:${w}">${LABEL[w]}</span>`)
-                .join("")}</span></div></div>`;
+            return hunkHtml<Choice>({
+              index: i,
+              total: conflicts.length,
+              title: `${i + 1} か所目（${p.line} 行目）`,
+              before: p.before,
+              base: c.base,
+              sides: [{ id: "theirs", label: "ほかのアプリでの変更", lines: c.theirs }, { id: "ours", label: "Aleph での変更", lines: c.ours }],
+              ways: (["theirs", "ours", "both"] as Choice[]).map((id) => ({ id, label: LABEL[id] })),
+              on: choices[i],
+              both: "both",
+            });
           })
           .join("")}</div>
         <div class="rlab">決まる全文</div><div class="result">${esc(result)}</div>
@@ -90,10 +131,9 @@ export const settleConflicts = (name: string, chunks: Chunk[]): Promise<string |
         swallowLatePress();
         return void text.then(done, () => done(null));
       }
-      const pick = t.closest<HTMLElement>("[data-pick]")?.dataset.pick;
+      const pick = pickedIn(t);
       if (!pick) return;
-      const [i, w] = pick.split(":");
-      choices[Number(i)] = w as Choice;
+      choices[pick.index] = pick.way as Choice;
       const scroll = box.querySelector(".hunks")?.scrollTop ?? 0;
       draw();
       refresh();

@@ -70,7 +70,8 @@ pub struct DirectoryEntry {
 pub struct DiskWrite {
     pub path: PathBuf,
     pub before: Option<String>,
-    pub after: String,
+    /// `None` takes the file away (docs/adr/0368).
+    pub after: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -286,7 +287,7 @@ fn validate(plan: &Plan, registered: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-fn moved(path: &Path, from: &Path, to: &Path) -> PathBuf {
+pub fn moved(path: &Path, from: &Path, to: &Path) -> PathBuf {
     path.strip_prefix(from).map_or_else(
         |_| path.to_owned(),
         |tail| {
@@ -373,6 +374,44 @@ fn write_checked(
     published: &mut Option<FileId>,
 ) -> Result<()> {
     write_with(platform::exchange, path, before, after, published)
+}
+
+/// Changes the text of a file from one to the other, where `None` is no file. A write that goes back is
+/// the change the other way.
+fn change(
+    path: &Path,
+    from: Option<&str>,
+    to: Option<&str>,
+    published: &mut Option<FileId>,
+) -> Result<()> {
+    match to {
+        Some(text) => write_checked(path, from, text, published),
+        None => cleanup(path, from),
+    }
+}
+
+/// The folders of a new file that are missing, the outermost first, from the `.aleph` of its root down.
+fn missing_folders(path: &Path) -> Vec<PathBuf> {
+    let mut missing: Vec<PathBuf> = path
+        .ancestors()
+        .skip(1)
+        .take_while(|p| p.components().any(|c| c.as_os_str() == ".aleph") && !p.is_dir())
+        .map(Path::to_owned)
+        .collect();
+    missing.reverse();
+    missing
+}
+
+/// Creates the missing folders of a new file, and adds them to `created`.
+fn create_folders(path: &Path, created: &mut Vec<PathBuf>) -> Result<()> {
+    for folder in missing_folders(path) {
+        match fs::create_dir(&folder) {
+            Ok(()) => created.push(folder),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(at(&folder, e)),
+        }
+    }
+    Ok(())
 }
 
 fn write_with(
@@ -504,8 +543,8 @@ fn check_after_relocation(plan: &Plan, item: &Item, dirs: &[PathBuf]) -> Result<
             .writes
             .iter()
             .find(|w| w.path == doc.path)
-            .map_or(doc.text.as_str(), |w| w.after.as_str());
-        if inspect_text(&plan.workspace, &path)?.as_deref() != Some(expected) {
+            .map_or(Some(doc.text.as_str()), |w| w.after.as_deref());
+        if inspect_text(&plan.workspace, &path)?.as_deref() != expected {
             return Err(at(&path, "移動処理中に検査対象の本文が変わりました"));
         }
     }
@@ -616,21 +655,20 @@ fn stages(
                 return Err(at(&plan.to, "移動した項目を確認できません"));
             }
             inside(&plan.workspace, &path, true)?;
-            let parent = path.parent().unwrap();
-            if !parent.is_dir()
-                && edit.before.is_none()
-                && parent.file_name().is_some_and(|n| n == ".aleph")
-            {
-                match fs::create_dir(parent) {
-                    Ok(()) => dirs.push(parent.to_owned()),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(at(parent, e)),
-                }
+            if edit.before.is_none() {
+                create_folders(&path, &mut dirs)?;
             }
             let mut published = None;
-            let result = write_checked(&path, edit.before.as_deref(), &edit.after, &mut published);
+            let result = change(
+                &path,
+                edit.before.as_deref(),
+                edit.after.as_deref(),
+                &mut published,
+            );
             if let Some(id) = published {
                 item.wrote(&path, &plan.to, id);
+            }
+            if published.is_some() || (result.is_ok() && edit.after.is_none()) {
                 applied.push((path, edit));
             }
             result?;
@@ -653,9 +691,13 @@ fn stages(
             continue;
         }
         let mut published = None;
-        let r = inside(&plan.workspace, &path, false).and_then(|()| match &edit.before {
-            Some(text) => write_checked(&path, Some(&edit.after), text, &mut published),
-            None => cleanup(&path, Some(&edit.after)),
+        let r = inside(&plan.workspace, &path, edit.after.is_none()).and_then(|()| {
+            change(
+                &path,
+                edit.after.as_deref(),
+                edit.before.as_deref(),
+                &mut published,
+            )
         });
         if let Some(id) = published {
             item.wrote(&path, &plan.to, id);
@@ -753,25 +795,17 @@ fn write_stages(
         for edit in &plan.writes {
             before_write(&edit.path)?;
             inside(&plan.workspace, &edit.path, true)?;
-            let parent = edit.path.parent().unwrap();
-            if !parent.is_dir()
-                && edit.before.is_none()
-                && parent.file_name().is_some_and(|n| n == ".aleph")
-            {
-                match fs::create_dir(parent) {
-                    Ok(()) => dirs.push(parent.to_owned()),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                    Err(e) => return Err(at(parent, e)),
-                }
+            if edit.before.is_none() {
+                create_folders(&edit.path, &mut dirs)?;
             }
             let mut published = None;
-            let result = write_checked(
+            let result = change(
                 &edit.path,
                 edit.before.as_deref(),
-                &edit.after,
+                edit.after.as_deref(),
                 &mut published,
             );
-            if published.is_some() {
+            if published.is_some() || (result.is_ok() && edit.after.is_none()) {
                 applied.push(edit);
             }
             result?;
@@ -788,9 +822,13 @@ fn write_stages(
     let mut errors = vec![error];
     let mut remaining_writes = Vec::new();
     for edit in applied.into_iter().rev() {
-        let r = inside(&plan.workspace, &edit.path, false).and_then(|()| match &edit.before {
-            Some(text) => write_checked(&edit.path, Some(&edit.after), text, &mut None),
-            None => cleanup(&edit.path, Some(&edit.after)),
+        let r = inside(&plan.workspace, &edit.path, edit.after.is_none()).and_then(|()| {
+            change(
+                &edit.path,
+                edit.after.as_deref(),
+                edit.before.as_deref(),
+                &mut None,
+            )
         });
         if let Err(e) = r {
             remaining_writes.push(edit.path.clone());

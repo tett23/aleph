@@ -53,6 +53,7 @@ mod project_init;
 mod project_settings;
 mod proofread_numbers;
 mod publication_library;
+mod reimport;
 mod reload_menu;
 mod replace;
 mod resource_library;
@@ -5204,6 +5205,12 @@ pub fn run_app() {
             project_settings::restore_manifest_chapters,
             mdconvert::preview_manuscript_conversion,
             mdconvert::save_manuscript_conversion,
+            mdconvert::again::locate_import,
+            mdconvert::again::preview_reimport,
+            mdconvert::again::settle_reimport,
+            mdconvert::again::save_reimport,
+            mdconvert::again::record_import,
+            mdconvert::again::plan_import_record_moves,
             mdconvert::update_manifest_chapter,
             plan_emet_wasm,
             pick_emet_wasm_destination,
