@@ -1,8 +1,6 @@
 //! The record of a move or rename that stays on disk until all its writes are confirmed, and the recovery
 //! of one that a terminated process left unfinished (docs/adr/0265).
-use super::{
-    at, cleanup, inside, moved, read_optional, relocate, write_checked, DiskWrite, Result,
-};
+use super::{at, change, cleanup, inside, moved, read_optional, relocate, DiskWrite, Result};
 use crate::platform::{self, FileId};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -50,13 +48,15 @@ pub struct Record {
 
 /// The `.aleph` folders that do not exist yet and that a new file of the writes would create.
 pub fn missing_folders(writes: &[DiskWrite]) -> Vec<PathBuf> {
-    writes
-        .iter()
-        .filter(|w| w.before.is_none())
-        .filter_map(|w| w.path.parent())
-        .filter(|p| p.file_name().is_some_and(|n| n == ".aleph") && !p.is_dir())
-        .map(Path::to_owned)
-        .collect()
+    let mut missing: Vec<PathBuf> = Vec::new();
+    for write in writes.iter().filter(|w| w.before.is_none()) {
+        for folder in super::missing_folders(&write.path) {
+            if !missing.contains(&folder) {
+                missing.push(folder);
+            }
+        }
+    }
+    missing
 }
 
 fn named(records: &Path, workspace: &Path, extension: &str) -> PathBuf {
@@ -132,7 +132,7 @@ pub fn settle(journal: Option<Journal>) -> Result<()> {
 /// paths that has anything (docs/adr/0342).
 fn rewritten(relocation: &Relocation, writes: &[DiskWrite]) -> Option<bool> {
     let own = writes.iter().find(|w| w.path == relocation.from)?;
-    let is_own = |text: &String| own.before.as_ref() == Some(text) || own.after == *text;
+    let is_own = |text: &String| [&own.before, &own.after].contains(&&Some(text.clone()));
     let text = |p: &Path| read_optional(p).ok();
     match (text(&relocation.from)?, text(&relocation.to)?) {
         (Some(text), None) if is_own(&text) => Some(false),
@@ -223,7 +223,7 @@ fn put_back(path: &Path, set_aside: SetAside) -> Result<()> {
         let current = place(&write.path);
         match read_optional(&current) {
             Ok(text) if text == write.before => {}
-            Ok(Some(text)) if text == write.after => back.push((current, write)),
+            Ok(text) if text == write.after => back.push((current, write)),
             _ => conflicts.push(current),
         }
     }
@@ -233,7 +233,7 @@ fn put_back(path: &Path, set_aside: SetAside) -> Result<()> {
         for aside in paths.iter().filter_map(|p| set_aside(p)) {
             match read_optional(&aside) {
                 Ok(None) => {}
-                Ok(Some(text)) if write.before.as_ref() == Some(&text) || write.after == text => {
+                Ok(Some(text)) if [&write.before, &write.after].contains(&&Some(text.clone())) => {
                     spare.push((aside, text));
                 }
                 _ => conflicts.push(aside),
@@ -256,11 +256,13 @@ fn put_back(path: &Path, set_aside: SetAside) -> Result<()> {
         cleanup(aside, Some(text))?;
     }
     for (current, write) in back.iter().rev() {
-        inside(&record.workspace, current, false)?;
-        match &write.before {
-            Some(text) => write_checked(current, Some(&write.after), text, &mut None)?,
-            None => cleanup(current, Some(&write.after))?,
-        }
+        inside(&record.workspace, current, write.after.is_none())?;
+        change(
+            current,
+            write.after.as_deref(),
+            write.before.as_deref(),
+            &mut None,
+        )?;
     }
     for folder in record.folders.iter().rev() {
         // Only an empty folder goes; a file added to it since keeps it.

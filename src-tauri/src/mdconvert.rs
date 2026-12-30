@@ -461,7 +461,7 @@ fn apply_with_golem(
     let mut writes = vec![DiskWrite {
         path: plan.destination.clone(),
         before: plan.old_destination,
-        after: gm,
+        after: Some(gm),
     }];
     let mut chapter_registered = false;
     let project = plan
@@ -481,7 +481,7 @@ fn apply_with_golem(
                 writes.push(DiskWrite {
                     path,
                     before: Some(text),
-                    after: next,
+                    after: Some(next),
                 });
             } else {
                 documents.push(Document { path, text });
@@ -604,7 +604,7 @@ pub async fn update_manifest_chapter(
                     writes: vec![DiskWrite {
                         path,
                         before: Some(text),
-                        after: next.clone(),
+                        after: Some(next.clone()),
                     }],
                 },
             )?;
