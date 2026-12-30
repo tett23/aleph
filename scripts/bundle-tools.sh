@@ -6,7 +6,9 @@
 #   <name> <tag> <archive> <sha256>
 #       a release of github.com/tett23/<name> (golem, shem, ktav, sofel),
 #       checked against <sha256> and against the release's SHA256SUMS
-#       (<archive>.sha256 for ktav); installs <name> and licenses/<name>/.
+#       (<archive>.sha256 for ktav); installs <name>, and the LICENSE*, NOTICE*
+#       and THIRD_PARTY_* of the archive into licenses/<name>/. An archive
+#       without a document its tool needs stops the script.
 #       Unless every such row has a lowercase 64-digit <sha256>, nothing is
 #       fetched and the script stops with 64.
 #   <name> <tag> <archive> <repo> <sha256> <file>...
@@ -136,9 +138,16 @@ released() { # name tag pattern [sha256]
     fi
   fi
   mkdir -p "$stage/licenses/$name"
-  cp "$top/LICENSE" "$stage/licenses/$name/LICENSE"
-  if [ "$name" = sofel ]; then cp "$top/THIRD_PARTY_NOTICES.md" "$stage/licenses/$name/THIRD_PARTY_NOTICES.md"; fi
-  if [ -d "$top/THIRD_PARTY_LICENSES" ]; then cp -R "$top/THIRD_PARTY_LICENSES" "$stage/licenses/$name/"; fi
+  # the documents that the tool's own data and code need, besides its LICENSE
+  required=LICENSE
+  if [ "$name" = shem ]; then required="LICENSE LICENSE-Adobe-AGL.md LICENSE-Adobe-CMaps.md"; fi
+  if [ "$name" = sofel ]; then required="LICENSE THIRD_PARTY_NOTICES.md"; fi
+  for document in $required; do
+    [ -s "$top/$document" ] || fail "no $document in $archive"
+  done
+  for document in "$top"/LICENSE* "$top"/NOTICE* "$top"/THIRD_PARTY_*; do
+    if [ -e "$document" ]; then cp -R "$document" "$stage/licenses/$name/"; fi
+  done
   if [ -n "$pin" ]; then echo "checked $name $tag against tools.versions"
   else echo "checked $name $tag"; fi
 }
