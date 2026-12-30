@@ -1,6 +1,6 @@
 # ADR 0061: Markdown と TeX の原稿変換を Golem に集約し、変換結果を保存前に確認する
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"LaTeX の呼び方と保存で書くファイル","by":["docs/adr/0369-add-theorem-styles-when-importing-latex.md"],"kind":"supplement"}]
 
 ## 文脈
 

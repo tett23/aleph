@@ -1,6 +1,6 @@
 # ADR 0369: LaTeX の取り込みで足りない定理の設定を、保存の前に見せて style.toml に足す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
