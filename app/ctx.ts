@@ -1,5 +1,6 @@
 // The app's context: the store, the settings and the registries through which
 // each part (panels, views, status items, settings sections, commands) plugs in.
+import type { SheetServer } from "./preview/sheet-preview.ts";
 import type { Config } from "./config.ts";
 import type { Handle, NotifyOpts } from "./notify.ts";
 import type { Diag, Editor, EditorPlugin } from "./editor/types.ts";
@@ -113,6 +114,8 @@ export type Ctx = {
   gitChanged: (() => void)[];
   /** The preview also reads watched inputs that have no open editor. */
   previewInputsChanged?: (paths: string[], rescan: string[]) => void;
+  /** Golem's language server, asked for the pages of the open sheet (docs/adr/0361). */
+  sheetServer?: SheetServer;
   /** A build of "pdf" or "pdf:<name>" succeeded: the page preview shows that PDF (docs/adr/0348). */
   pdfBuilt?: (project: string, target: "pdf" | NamedPdfTarget, outputs: string[]) => void;
   settings: SettingsSection[];

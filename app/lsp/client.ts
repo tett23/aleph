@@ -28,7 +28,10 @@ export type Client = {
   supportsFileMove: () => boolean;
   /** Golem root ADR 0426: the reference edits after a move made outside (docs/adr/0108). */
   supportsMovedReferences: () => boolean;
-  request: <T>(method: string, params: unknown) => Promise<T>;
+  /** Golem root ADR 0830: golem/sheetPdf, the pages of one sheet (docs/adr/0361). */
+  supportsSheetPdf?: () => boolean;
+  /** Rejects when no answer came in 10 s; with `signal` it waits until the signal gives it up (docs/adr/0361). */
+  request: <T>(method: string, params: unknown, signal?: AbortSignal) => Promise<T>;
   notify: (method: string, params: unknown) => void;
   notifyAndWait: (method: string, params: unknown) => Promise<void>;
   stop: () => Promise<void>;
@@ -61,6 +64,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
   let supportsInlayHints = false;
   let supportsFileMove = false;
   let supportsMovedReferences = false;
+  let supportsSheetPdf = false;
   const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   const unlisten: UnlistenFn[] = [];
   const inactive = () => state === "failed" || state === "stopped";
@@ -70,13 +74,19 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     sent = task.catch(() => {});
     return task;
   };
-  const request = <T>(method: string, params: unknown) =>
+  const request = <T>(method: string, params: unknown, signal?: AbortSignal) =>
     new Promise<T>((resolve, reject) => {
       if (inactive()) return reject(new Error("LSP is not running"));
+      if (signal?.aborted) return reject(signal.reason);
       const n = ++seq;
       pending.set(n, { resolve: resolve as (v: unknown) => void, reject });
       void send({ id: n, method, params }).catch((error) => { pending.delete(n); reject(error); });
-      setTimeout(() => pending.has(n) && (pending.delete(n), reject(new Error(`${method}: timeout`))), 10000);
+      if (!signal) return void setTimeout(() => pending.has(n) && (pending.delete(n), reject(new Error(`${method}: timeout`))), 10000);
+      signal.addEventListener("abort", () => {
+        if (!pending.delete(n)) return;
+        void send({ method: "$/cancelRequest", params: { id: n } }).catch(() => {});
+        reject(signal.reason);
+      }, { once: true });
     });
   const notify = (method: string, params: unknown) => {
     if (state === "ready") void send({ method, params }).catch(() => {});
@@ -125,6 +135,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     supportsInlayHints: () => supportsInlayHints,
     supportsFileMove: () => supportsFileMove,
     supportsMovedReferences: () => supportsMovedReferences,
+    supportsSheetPdf: () => supportsSheetPdf,
     request,
     notify,
     notifyAndWait,
@@ -159,7 +170,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     starting = api.lspStart(id, root, temporary);
     await starting;
     if (inactive()) return false;
-    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; typeDefinitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | { prepareProvider?: boolean }; hoverProvider?: boolean | object; inlayHintProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
+    const init = await request<{ capabilities: { experimental?: { golem?: { planFileMove?: number; planMovedReferences?: number; sheetPdf?: number } }; semanticTokensProvider?: { legend: Legend }; codeActionProvider?: boolean | object; definitionProvider?: boolean | object; typeDefinitionProvider?: boolean | object; referencesProvider?: boolean | object; renameProvider?: boolean | { prepareProvider?: boolean }; hoverProvider?: boolean | object; inlayHintProvider?: boolean | object; workspace?: { fileOperations?: { willRename?: unknown; didRename?: unknown } } } }>("initialize", {
       processId: null,
       rootUri: uriOf(root),
       workspaceFolders: [{ uri: uriOf(root), name: root.split("/").pop() }],
@@ -201,6 +212,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
     supportsInlayHints = !!init.capabilities.inlayHintProvider;
     supportsFileMove = init.capabilities.experimental?.golem?.planFileMove === fileMoveVersion;
     supportsMovedReferences = init.capabilities.experimental?.golem?.planMovedReferences === 1;
+    supportsSheetPdf = init.capabilities.experimental?.golem?.sheetPdf === 1;
     state = "ready";
     void send({ method: "initialized", params: {} }).catch(() => {});
     return true;
