@@ -888,6 +888,52 @@ fn parse_plan(first: &str, requested: &BTreeSet<String>) -> Result<Plan> {
     Ok(plan)
 }
 
+/// Golem's diagnostic for a font whose own settings forbid the embedding. Golem stops before its
+/// plan, so ktav is never asked about the font.
+const EMBEDDING_REFUSED: &str = "G08004";
+
+/// What `EMBEDDING_REFUSED` says to the writer: the reason and the next step that ktav's code for
+/// the same setting has (docs/adr/0365).
+fn embedding_refusal(diagnostic: &serde_json::Value) -> Option<String> {
+    let text = |key: &str| diagnostic.get(key).and_then(serde_json::Value::as_str);
+    if text("code") != Some(EMBEDDING_REFUSED) {
+        return None;
+    }
+    let (what, path) = text("message")?.split_once(": ")?;
+    let bits = what
+        .split_once("0x")
+        .and_then(|(_, rest)| u16::from_str_radix(rest.get(..4)?, 16).ok());
+    let reason = reasons::denied(match bits {
+        Some(bits) if bits & 0x000e == 0x0002 => "embedding_restricted",
+        Some(bits) if bits & 0x0100 != 0 => "embedding_no_subsetting",
+        Some(bits) if bits & 0x0200 != 0 => "embedding_bitmaps_only",
+        _ => "embedding_restricted",
+    });
+    Some(messages::with_cause(
+        &format!("フォント「{path}」: {}。{}", reason.why, reason.next),
+        bits.map_or_else(
+            || EMBEDDING_REFUSED.to_owned(),
+            |bits| format!("{EMBEDDING_REFUSED}: fsType 0x{bits:04X}"),
+        ),
+    ))
+}
+
+/// The diagnostics of a build that stopped, with the refused fonts in the writer's words.
+fn explain_refusals(out: Out) -> Out {
+    let Ok(mut diagnostics) = serde_json::from_str::<Vec<serde_json::Value>>(&out.stderr) else {
+        return out;
+    };
+    for diagnostic in &mut diagnostics {
+        if let Some(text) = embedding_refusal(diagnostic) {
+            diagnostic["message"] = text.into();
+        }
+    }
+    Out {
+        stderr: serde_json::Value::from(diagnostics).to_string(),
+        ..out
+    }
+}
+
 fn missing_plan(out: &Out) -> String {
     let details = out.stderr.trim();
     if details.is_empty() {
@@ -895,6 +941,10 @@ fn missing_plan(out: &Out) -> String {
     }
     if let Ok(diagnostics) = serde_json::from_str::<Vec<serde_json::Value>>(details) {
         if !diagnostics.is_empty() && diagnostics.iter().all(serde_json::Value::is_object) {
+            let refusals: Vec<String> = diagnostics.iter().filter_map(embedding_refusal).collect();
+            if !refusals.is_empty() {
+                return refusals.join("\n");
+            }
             let mut codes = BTreeSet::new();
             for item in &diagnostics {
                 if let Some(code) = item.get("code").and_then(serde_json::Value::as_str) {
@@ -914,6 +964,15 @@ fn missing_plan(out: &Out) -> String {
                     diagnostics.len()
                 )
             };
+            let stopped = diagnostics.iter().any(|item| {
+                item.get("severity").and_then(serde_json::Value::as_str) == Some("error")
+            });
+            if stopped {
+                return messages::with_cause(
+                    "原稿か設定にエラーがあるので、出力に使うフォントを確かめられませんでした。「問題」のエラーを直してから、もう一度開いてください",
+                    summary,
+                );
+            }
             return messages::with_cause(
                 "Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
                 summary,
@@ -1045,7 +1104,7 @@ fn checked_build<T>(
             .is_ok_and(|diagnostics| !diagnostics.is_empty())
             && out.code != 0
         {
-            return Ok((out, None));
+            return Ok((explain_refusals(out), None));
         }
         return Err(missing_plan(&out));
     };

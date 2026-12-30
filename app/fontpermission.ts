@@ -106,10 +106,19 @@ const termsHtml = (items: TermsText[]): string =>
     const only = item.faces.length ? `<span class="fp-only">${esc(item.faces.join("、"))} だけ</span>` : "";
     const body = item.text === null
       ? "<p>この画面では表示できません。</p>"
-      : `<textarea class="field wide" readonly data-text="${i}" aria-labelledby="fp-item-${i}" rows="${textRows(item.text)}">\n${esc(item.text)}</textarea>`;
+      : `<textarea class="field wide" aria-readonly="true" spellcheck="false" data-text="${i}" aria-labelledby="fp-item-${i}" rows="${textRows(item.text)}">\n${esc(item.text)}</textarea>`;
     return `<section><h4 id="fp-item-${i}">${esc(item.heading)}${only}</h4>${item.note ? `<p class="muted">${esc(item.note)}</p>` : ""}${body}
       ${item.path ? button(`data-reveal="${i}"`, "Finder で表示") : ""}${item.url ? button(`data-url="${i}"`, "配布元を開く") : ""}</section>`;
   }).join("") : "<p>フォントの中にも隣にも、規約の文がありません。配布元で規約を確かめてください。</p>";
+
+/** Refuses every change to a field. WebKit moves no caret with the arrow keys in a `readonly` one,
+ * so its text could not be selected without a mouse (docs/adr/0365 A5). */
+export const keepText = (field: HTMLTextAreaElement) => {
+  const kept = field.value;
+  field.addEventListener("beforeinput", (event) => event.preventDefault());
+  // what an input method composes cannot be refused, only taken back
+  field.addEventListener("input", () => { field.value = kept; });
+};
 
 const questionHtml = (purpose: string, i: number, documents: string[]): string => `<fieldset data-purpose="${i}">
   <legend>${esc(purposeLabel(purpose))}</legend>
@@ -158,6 +167,7 @@ export const termsForm = (row: FontRow, project: string, day: string, opener: Op
     // the text selected last: the button of a use takes the quotation from it
     let selected: HTMLTextAreaElement | null = null;
     for (const text of dialog.querySelectorAll<HTMLTextAreaElement>("[data-text]")) {
+      keepText(text);
       text.addEventListener("select", () => { selected = text; });
       text.addEventListener("focus", () => { selected ??= text; });
     }
