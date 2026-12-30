@@ -142,26 +142,30 @@ export const sheetNote = (shown: SheetNumbers | null | undefined): string =>
 
 export type ScopeInput = {
   composeMode: ComposeMode;
-  scope: PageScope;
+  /** The choice remembered for the project; null shows the sheet (docs/adr/0362). */
+  scope: PageScope | null;
   /** Whether golem builds one sheet; null until its server has answered. */
   supported: boolean | null;
   /** The open sheet is of the project whose pages are shown (docs/adr/0355). */
   ownSheet: boolean;
+  /** The open file is not a sheet, and none was shown alone before it (docs/adr/0362). */
+  noSheetYet: boolean;
   pdfTarget: PdfPreviewTarget;
 };
 /** The scope shown, and why 「シート」 cannot be chosen. */
 export type ScopeSwitch = { shown: PageScope; refused: string | null };
 
-const refusalOf = ({ composeMode, supported, ownSheet, pdfTarget }: ScopeInput): string | null =>
+const refusalOf = ({ composeMode, supported, ownSheet, noSheetYet, pdfTarget }: ScopeInput): string | null =>
   composeMode === "galley" ? "「本組」に切り替えると使えます"
     : supported === false ? "この Golem はシートだけの組版に対応していません。Golem を新しくすると使えます"
       : pdfTarget !== "pdf" ? "名前付きの PDF 出力は本の全体で組みます。「標準 PDF」を選ぶと使えます"
         : !ownSheet ? "表示しているプロジェクトのシートを開くと使えます"
-          : null;
+          : noSheetYet ? "シートを開くと使えます"
+            : null;
 
 export const scopeSwitch = (input: ScopeInput): ScopeSwitch => {
   const refused = refusalOf(input);
-  return { shown: refused ? "all" : input.scope, refused };
+  return { shown: refused ? "all" : input.scope ?? "sheet", refused };
 };
 
 export const pageKind = (input: ScopeInput): PageKind =>

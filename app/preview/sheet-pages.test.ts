@@ -37,8 +37,8 @@ const built = (params: SheetPdfParams, more: Partial<Extract<SheetPdfResult, { k
   firstPage: { physical: 5, shown: "5" }, pageNumbers: "current", position: "current", ...more,
 });
 
-type Options = { supported?: boolean | null; scope?: "all" | "sheet" | null; held?: boolean; more?: Parameters<typeof built>[1]; config?: object };
-const open = async ({ supported = true, scope = "sheet", held = false, more = {}, config = {} }: Options = {}) => {
+type Options = { supported?: boolean | null; scope?: "all" | "sheet" | null; held?: boolean; first?: string; more?: Parameters<typeof built>[1]; config?: object };
+const open = async ({ supported = true, scope = "sheet", held = false, first = "a.gm", more = {}, config = {} }: Options = {}) => {
   const asks: Ask[] = [];
   const told: { message: string }[] = [];
   const server = { supported, held, more };
@@ -53,7 +53,7 @@ const open = async ({ supported = true, scope = "sheet", held = false, more = {}
       }),
     },
   };
-  const book = await views.openBook(960, { ctx, kept: scope ? { pageScopes: new Proxy({}, { get: () => scope }) } : {} });
+  const book = await views.openBook(960, { ctx, first, kept: scope ? { pageScopes: new Proxy({}, { get: () => scope, ownKeys: () => [] }) } : {} });
   const path = `${book.project}/a.gm`;
   const docs = (text: string, saved: string) => {
     const s = (book.ctx.store as { get: () => { open: object[]; panes: { tabs: { open: object[] }[] }[] } }).get();
@@ -66,10 +66,18 @@ const open = async ({ supported = true, scope = "sheet", held = false, more = {}
     ...book, asks, told, server, path,
     type: (text: string) => book.tell({ type: "edit", path, text }, docs(text, "")),
     save: (text: string, pageSave: "explicit" | "automatic" = "explicit") => book.tell({ type: "saved", path, text, pageSave }, docs(text, text)),
+    /** Another file of the project takes the place of the open one. */
+    show: (name: string) => {
+      const now = docs("", "");
+      Object.assign(now.open[0], { path: `${book.project}/${name}`, kind: name.endsWith(".gm") ? "gm" : "toml" });
+      book.tell({ type: "open" }, now);
+    },
     says: () => (book.head.querySelector("[data-sheet-status]") as FakeNode).textContent,
     sheetPages: () => (book.pages() as FakeNode | null)?.dataset.generation?.startsWith("sheet/") ?? false,
   };
 };
+/** What is remembered of the choices made, by project. */
+const scopes = (book: { kept: Map<string, unknown> }) => Object.values(book.kept.get("pageScopes") ?? {});
 const button = (head: FakeNode, attribute: string) => new RegExp(`<button[^>]*${attribute}[^>]*>`).exec(head.innerHTML)?.[0] ?? "";
 
 test("ADR 0361 I4: the sheet is asked for into the app's folders, and its pages are shown without a build of the whole", async () => {
@@ -223,11 +231,11 @@ test("ADR 0361 I1: the whole is not built while the numbers are current or a fil
 test("ADR 0361 I5: 「シート」 disables what needs the whole, is remembered for this project, and writes no file of the book", async () => {
   let writes = 0;
   for (const name of ["write_text", "write_bytes", "tree_move_write", "replace_files"]) views.commands[name] = () => { writes++; };
-  const book = await open({ scope: null });
+  const book = await open({ scope: "all" });
   assert.equal(whole, 1, "the whole, as before");
   book.click("page-scope", "sheet");
   await settled();
-  assert.deepEqual(book.kept.get("pageScopes"), { [book.project]: "sheet" });
+  assert.equal(scopes(book).at(-1), "sheet");
   assert.ok(book.sheetPages());
   assert.match(button(book.head, 'data-page-scope="sheet"'), /aria-pressed="true"/);
   for (const name of ['data-act="ink"', 'data-act="proof"', 'data-compose-mode="galley"']) assert.match(button(book.head, name), / disabled/, name);
@@ -236,7 +244,7 @@ test("ADR 0361 I5: 「シート」 disables what needs the whole, is remembered 
   assert.equal(view.galleyRefused(), "「全体」に切り替えると使えます", "the switch over the editor too");
   book.click("page-scope", "all");
   await settled();
-  assert.deepEqual(book.kept.get("pageScopes"), { [book.project]: "all" });
+  assert.equal(scopes(book).at(-1), "all");
   assert.equal(book.sheetPages(), false);
   assert.doesNotMatch(button(book.head, 'data-act="proof"'), / disabled/);
   assert.equal(whole, 1, "nothing was saved meanwhile");
@@ -253,7 +261,7 @@ test("ADR 0361 I5: a Golem that builds no sheet shows the whole, and says why �
 });
 
 test("ADR 0361 I1: a save builds the whole only for a window that shows it", async () => {
-  const book = await open({ scope: null });
+  const book = await open({ scope: "all" });
   book.click("page-scope", "sheet");
   await settled();
   book.type("1");
@@ -312,4 +320,47 @@ test("ADR 0361 I6: 「出力形式」 opened from 「シート」 builds the who
   assert.equal((outputs[0] as { project: string }).project, book.project);
   assert.doesNotMatch(JSON.stringify(outputs[0]), /a\.gm|sheet/, "no build is given a sheet");
   assert.equal(book.asks.length, 1);
+});
+
+test("ADR 0362 I1, I2: a project without a choice shows the open sheet, and nothing is remembered until a click", async () => {
+  const book = await open({ scope: null });
+  assert.ok(book.sheetPages());
+  assert.equal(whole, 0);
+  assert.deepEqual(scopes(book), []);
+  book.click("page-scope", "all");
+  await settled();
+  assert.deepEqual(book.kept.get("pageScopes"), { [book.project]: "all" });
+  assert.equal(book.sheetPages(), false);
+});
+
+test("ADR 0362 I2: a Golem that builds no sheet shows the whole, and remembers nothing", async () => {
+  const book = await open({ scope: null, supported: false });
+  assert.equal(whole, 1);
+  assert.ok(book.pages());
+  assert.deepEqual(scopes(book), []);
+});
+
+test("ADR 0362 I1, I2: style.toml opened first shows the whole, then a sheet is shown alone, and stays for style.toml", async () => {
+  const book = await open({ scope: null, first: "style.toml" });
+  assert.equal(whole, 1);
+  assert.ok(book.pages());
+  assert.equal(book.sheetPages(), false);
+  assert.equal(book.asks.length, 0);
+  assert.deepEqual(scopes(book), []);
+  book.show("a.gm");
+  await settled();
+  assert.equal(book.asks.length, 1);
+  assert.ok(book.sheetPages());
+  const pages = book.pages();
+  book.show("style.toml");
+  await settled();
+  assert.equal(book.pages(), pages);
+  assert.equal(book.asks.length, 1);
+  assert.deepEqual(scopes(book), []);
+});
+
+test("ADR 0362 I3: 「全体」 remembered is shown", async () => {
+  const book = await open({ scope: "all" });
+  assert.equal(whole, 1);
+  assert.equal(book.asks.length, 0);
 });

@@ -241,14 +241,14 @@ export const startViews = async () => {
       [...media].forEach((f) => f());
     },
     /** The page preview tab of a new A5 book, `width` wide, once it is drawn. */
-    openBook: async (width: number, options: { dpi?: number; paper?: Paper[]; style?: string; /** put over what the preview is given */ ctx?: object; /** what is remembered of the window */ kept?: Record<string, unknown> } = {}) => {
+    openBook: async (width: number, options: { dpi?: number; paper?: Paper[]; style?: string; /** put over what the preview is given */ ctx?: object; /** the file opened, a.gm when absent */ first?: string; /** what is remembered of the window */ kept?: Record<string, unknown> } = {}) => {
       const project = `/book${++books}`;
       if (options.paper) papers.set(`${project}/book.pdf`, options.paper);
       const body = Object.assign(fakeNode(), { clientWidth: width });
       const head = fakeNode();
       (globalThis as unknown as { document: { querySelector: (s: string) => unknown } }).document.querySelector =
         (selector) => (selector === ".preview-tab .pbody" ? body : null);
-      const doc = { path: `${project}/a.gm`, project, kind: "gm", workspace: "/", text: "", saved: "" };
+      const doc = { path: `${project}/${options.first ?? "a.gm"}`, project, kind: (options.first ?? "a.gm").split(".").at(-1)!, workspace: "/", text: "", saved: "" };
       const sheet = { id: 1, open: [doc], focus: 0, plot: null };
       const preview = { id: 2, open: [], focus: 0, plot: null, preview: true };
       const s = { open: [doc], focus: 0, pane: 0, followed: 1, workspace: "/", previewMode: "pages", composeMode: "final", vertical: {}, panes: [{ active: 0, tabs: [sheet] }, { active: 0, tabs: [preview] }] };

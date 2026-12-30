@@ -128,7 +128,7 @@ test("ADR 0361 I3: the note says what of the pages is provisional", () => {
 });
 
 const input = (over: Partial<ScopeInput> = {}): ScopeInput =>
-  ({ composeMode: "final", scope: "sheet", supported: true, ownSheet: true, pdfTarget: "pdf", ...over });
+  ({ composeMode: "final", scope: "sheet", supported: true, ownSheet: true, noSheetYet: false, pdfTarget: "pdf", ...over });
 
 test("ADR 0361 I5: 「シート」 is refused with a reason where a sheet cannot be built, and the whole is shown", () => {
   assert.deepEqual(scopeSwitch(input()), { shown: "sheet", refused: null });
@@ -147,6 +147,18 @@ test("ADR 0361 I5: 「シート」 is refused with a reason where a sheet cannot
   assert.equal(pageKind(input()), "sheet");
   assert.equal(pageKind(input({ supported: false })), "final");
   assert.equal(pageKind(input({ composeMode: "galley" })), "galley");
+});
+
+test("ADR 0362 I1, I2, I3: what is shown first, by the choice remembered, Golem, the output and the open file", () => {
+  const shown = (over: Partial<ScopeInput>) => scopeSwitch(input(over)).shown;
+  assert.equal(shown({ scope: null }), "sheet");
+  assert.equal(shown({ scope: null, supported: false }), "all");
+  assert.equal(shown({ scope: null, pdfTarget: "pdf:print" }), "all");
+  assert.equal(shown({ scope: null, noSheetYet: true }), "all");
+  assert.match(scopeSwitch(input({ scope: null, noSheetYet: true })).refused ?? "", /シートを開く/);
+  assert.equal(shown({ scope: "all" }), "all");
+  assert.equal(shown({ scope: "sheet", supported: false }), "all", "as far as a sheet can be built");
+  assert.equal(shown({ scope: "sheet" }), "sheet");
 });
 
 test("ADR 0361 I5: the switch is two buttons, and the refused one is disabled with its reason", () => {

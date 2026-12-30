@@ -340,15 +340,19 @@ const sourceMapBuild = createSourceMapBuild();
 // ---- 「全体」 and 「シート」 (docs/adr/0361) ----
 
 const SCOPES = "pageScopes";
-const scopeOf = (project: string): PageScope =>
-  (uiState().get<Record<string, unknown>>(SCOPES, {})[project] === "sheet" ? "sheet" : "all");
+/** The choice remembered for the project; null until 「全体」 or 「シート」 was pressed (docs/adr/0362). */
+const scopeOf = (project: string): PageScope | null => {
+  const kept = uiState().get<Record<string, unknown>>(SCOPES, {})[project];
+  return kept === "sheet" || kept === "all" ? kept : null;
+};
 const keepScope = (project: string, scope: PageScope) =>
   uiState().set(SCOPES, { ...uiState().get<Record<string, unknown>>(SCOPES, {}), [project]: scope });
 
 const scopeInput = (ctx: Ctx, project: string): ScopeInput => ({
   composeMode: ctx.store.get().composeMode, scope: scopeOf(project),
   supported: ctx.sheetServer ? ctx.sheetServer.supported(project) : false,
-  ownSheet: tabNow()?.choice?.shownProject !== project, pdfTarget: activePdfTarget(project),
+  ownSheet: tabNow()?.choice?.shownProject !== project,
+  noSheetYet: !lastSheets.has(project) && shownDoc(ctx.store.get())?.kind !== "gm", pdfTarget: activePdfTarget(project),
 });
 /** The kind of pages that the tab shows of a project. */
 const kindOf = (ctx: Ctx, project: string): PageKind => pageKind(scopeInput(ctx, project));
@@ -361,6 +365,10 @@ const followedDoc = (ctx: Ctx, s: State): Doc | null => {
   if (!doc?.project || s.previewMode !== "pages" || previewShows(doc, s.previewMode) !== "none") return doc;
   return (kindOf(ctx, doc.project) === "sheet" && lastSheets.get(doc.project)) || doc;
 };
+/** Whether a file that is not a sheet has the whole book in the place of the sheet that is to be shown (docs/adr/0362). */
+const wholeInstead = (s: State, doc: Doc | null, tab: TabPreview): boolean =>
+  !!doc?.project && s.previewMode === "pages" && s.composeMode === "final" && previewShows(doc, s.previewMode) === "none"
+    && !tab.choice && scopeOf(doc.project) !== "all";
 /** The sheet whose pages the tab shows alone now. */
 const sheetShown = (ctx: Ctx): (Doc & { project: string }) | null => {
   const s = ctx.store.get();
@@ -852,8 +860,8 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     return;
   }
   beginPreviewDraw(body, null);
-  const what = previewShows(doc, s.previewMode);
   const tab = tabPreview(head, body, ctx);
+  const what = wholeInstead(s, doc, tab) ? "pages" : previewShows(doc, s.previewMode);
   tab.ofSheet = false;
   if (what !== "pages") {
     tab.locate = null;
@@ -1109,7 +1117,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
   setChoice(tab, keptChoice(tab.choice, doc, ctx.projects ?? []));
   const project = tab.choice?.shownProject ?? doc.project!;
   // the sheet that the pages follow: none while they are another project's (docs/adr/0355)
-  const sheet = tab.choice ? null : doc.path;
+  const sheet = tab.choice || doc.kind !== "gm" ? null : doc.path;
   if (!sheet) {
     tab.locate = null;
     setShownPages(null);
