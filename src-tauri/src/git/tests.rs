@@ -173,6 +173,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
             scope: Scope::Automatic {
                 exclude: Vec::new(),
             },
+            decided: Vec::new(),
         }),
         Err(Error {
             kind: ErrorKind::IdentityRequired,
@@ -283,7 +284,8 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
     assert!(matches!(
         run(Operation::Commit {
             message: "filter".into(),
-            scope: Scope::Workspace
+            scope: Scope::Workspace,
+            decided: Vec::new(),
         }),
         Err(Error {
             kind: ErrorKind::UnsupportedFilter,
@@ -295,7 +297,8 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
     assert!(matches!(
         run(Operation::Commit {
             message: "manual".into(),
-            scope: Scope::Workspace
+            scope: Scope::Workspace,
+            decided: Vec::new(),
         })
         .unwrap(),
         Response::Commit(CommitOutcome {
@@ -313,6 +316,7 @@ fn adr0105_i1_i3_i4_isolated_git_lifecycle() {
             scope: Scope::Automatic {
                 exclude: Vec::new(),
             },
+            decided: Vec::new(),
         })
         .unwrap(),
         Response::Commit(CommitOutcome {
@@ -441,7 +445,8 @@ fn adr0105_i2_staged_changes_outside_the_registered_workspace_are_refused() {
             &workspace,
             Operation::Commit {
                 message: "outside".into(),
-                scope: Scope::Repository
+                scope: Scope::Repository,
+                decided: Vec::new(),
             }
         ),
         Err(Error {
@@ -530,6 +535,7 @@ fn adr0105_i2_two_workspaces_of_one_repository_serialize_commits() {
             Operation::Commit {
                 message: "Save current change".into(),
                 scope: Scope::Repository,
+                decided: Vec::new(),
             },
         )
         .unwrap()
@@ -744,6 +750,7 @@ fn adr0185_i1_operation_reports_skipped_paths_relative_to_the_workspace() {
         Operation::Commit {
             message: "Scoped".into(),
             scope: Scope::Workspace,
+            decided: Vec::new(),
         },
     )
     .unwrap();
@@ -930,6 +937,7 @@ impl Adr0328 {
                 scope: Scope::Automatic {
                     exclude: exclude.to_vec(),
                 },
+                decided: Vec::new(),
             },
         )
         .map(|response| match response {
@@ -1255,6 +1263,9 @@ type Adr0366File<'a> = (
     Option<&'a [u8]>,
 );
 
+/// The files of a working tree with their bytes.
+type Adr0366Kept = Vec<(PathBuf, Vec<u8>)>;
+
 const ADR0366_BASE: &str = "最初の段落。\n";
 const ADR0366_OURS: &str = "編集者の段落。\n";
 const ADR0366_THEIRS: &str = "著者の段落。\n";
@@ -1349,8 +1360,8 @@ impl Adr0366 {
     }
 
     /// What I3 keeps: HEAD, the bytes of the index and those of the files.
-    fn kept(&self) -> (git2::Oid, Vec<u8>, Vec<(PathBuf, Vec<u8>)>) {
-        fn files(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn kept(&self) -> (git2::Oid, Vec<u8>, Adr0366Kept) {
+        fn files(folder: &Path) -> Adr0366Kept {
             let mut found: Vec<_> = std::fs::read_dir(folder)
                 .unwrap()
                 .map(|entry| entry.unwrap().path())

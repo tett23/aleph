@@ -1,4 +1,5 @@
 //! Aleph's typed, embedded Git operations (ADR 0105).
+mod conflicts;
 mod identity;
 mod remote;
 pub use identity::Identity;
@@ -12,6 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 type Result<T> = std::result::Result<T, Error>;
+
+const CONFLICTS_LEFT: &str = "Git の競合が残っているため、コミットできません。競合を解消してから、Git のパネルの「コミット」でコミットしてください";
 
 const OUTSIDE_WORKTREE: &str = "ワークスペースが Git の作業ツリーの外にあるため、Git を使えません。設定の「ワークスペース」で、作業ツリーの中のフォルダをワークスペースとして足してください";
 
@@ -37,9 +40,9 @@ pub struct Error {
     kind: ErrorKind,
     message: String,
     #[serde(rename = "authTarget", skip_serializing_if = "Option::is_none")]
-    auth_target: Option<String>,
+    auth_target: Option<Box<str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    repository: Option<String>,
+    repository: Option<Box<str>>,
     #[serde(
         rename = "identityTarget",
         skip_serializing_if = "Option::is_none",
@@ -48,6 +51,9 @@ pub struct Error {
     identity_target: Option<Box<Path>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     missing: Vec<identity::Field>,
+    /// The conflicted files that stopped a commit (docs/adr/0366).
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    unsettled: Box<[conflicts::Unsettled]>,
 }
 
 impl Error {
@@ -59,6 +65,7 @@ impl Error {
             repository: None,
             identity_target: None,
             missing: Vec::new(),
+            unsettled: Box::default(),
         }
     }
 
@@ -141,9 +148,14 @@ pub enum Operation {
         name: String,
         email: String,
     },
+    Conflicts,
     Commit {
         message: String,
         scope: Scope,
+        /// The conflicted files without a mark that the writer keeps as they are, by their
+        /// paths from the root of the repository (docs/adr/0366).
+        #[serde(default)]
+        decided: Vec<String>,
     },
     Push {
         credentials: Option<remote::Credentials>,
@@ -176,6 +188,7 @@ pub enum Response {
     Diff(DiffResult),
     RedlineHistory(RedlineHistoryResult),
     Identity(Option<Box<identity::Identity>>),
+    Conflicts(Vec<conflicts::Unsettled>),
     Commit(CommitOutcome),
     Done,
 }
@@ -341,6 +354,7 @@ pub fn operate_with_reach(
             .map_err(|_| Error::invalid("ファイルが Git の作業ツリーの外にあるため、Git で比べられません。作業ツリーの中のファイルを選んでください"))?
             .to_path_buf())
     };
+    let can_write_root = || reach.check(&root, Access::Write).is_ok();
     match operation {
         Operation::Repository | Operation::Initialize => {
             Ok(Response::Repository(Some(repository_info(&repo)?)))
@@ -377,6 +391,7 @@ pub fn operate_with_reach(
         Operation::Commit {
             message,
             scope: Scope::Automatic { exclude },
+            ..
         } => Ok(Response::Commit(commit(
             &repo,
             &workspace,
@@ -384,16 +399,29 @@ pub fn operate_with_reach(
             &message,
             Some(&Range::new(&root, &workspace, cwd, &exclude)?),
         )?)),
-        Operation::Commit { message, scope } => {
-            let can_write_root = reach.check(&root, access).is_ok();
-            if !can_write_root {
+        // the files that a commit of the Git panel would take in
+        Operation::Conflicts => {
+            let folder = if can_write_root() { &root } else { &workspace };
+            Ok(Response::Conflicts(conflicts::unsettled(
+                &repo,
+                folder,
+                &[],
+            )?))
+        }
+        Operation::Commit {
+            message,
+            scope,
+            decided,
+        } => {
+            if !can_write_root() {
                 check_scoped_commit(&repo, &root, &workspace)?;
             }
-            let stage = if matches!(scope, Scope::Repository) && can_write_root {
+            let stage = if matches!(scope, Scope::Repository) && can_write_root() {
                 &root
             } else {
                 &workspace
             };
+            conflicts::check(&repo, stage, &decided)?;
             Ok(Response::Commit(commit(
                 &repo,
                 stage,
@@ -1042,11 +1070,15 @@ fn commit(
     }
     let mut index = repo.index()?;
     if let Some(range) = range {
+        // no conflict is settled where the writer does not see it (docs/adr/0366)
+        if index.has_conflicts() {
+            return Err(Error::new(ErrorKind::Conflict, "Git の競合が残っているため、自動ではコミットしませんでした。競合を解消してから、Git のパネルの「コミット」でコミットしてください"));
+        }
         range.check_staged(repo, &index)?;
     }
     let skipped = stage(repo, workspace, &mut index, range)?;
     if index.has_conflicts() {
-        return Err(Error::new(ErrorKind::Conflict, "Git の競合が残っているため、コミットできません。競合を解消してから、Git のパネルの「コミット」でコミットしてください"));
+        return Err(Error::new(ErrorKind::Conflict, CONFLICTS_LEFT));
     }
     let tree = repo.find_tree(index.write_tree()?)?;
     let mut parents: Vec<git2::Commit<'_>> = find_head(repo)?
