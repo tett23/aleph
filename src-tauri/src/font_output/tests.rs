@@ -2860,7 +2860,7 @@ fn adr0361_i7_a_sheets_font_that_ktav_refuses_or_that_differs_is_not_approved() 
         "pdf",
         "embedded",
         "none",
-        json!({ "status": "disabled", "reason": "license" }),
+        json!({ "status": "disabled", "reason": "embedding_restricted" }),
         vec![],
     );
     let err = sheets
@@ -2871,7 +2871,7 @@ fn adr0361_i7_a_sheets_font_that_ktav_refuses_or_that_differs_is_not_approved() 
             &mut |_| None,
         )
         .unwrap_err();
-    assert!(err.contains("許可していません"), "{err}");
+    assert!(err.contains("埋め込みか同梱を禁じています"), "{err}");
     let fonts = adr0361_fonts(&f);
     f.write(FONT, "a different edition");
     let err = sheets
