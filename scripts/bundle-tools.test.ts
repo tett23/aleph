@@ -97,7 +97,7 @@ test("archives that match SHA256SUMS are unpacked into the resources with their 
 test("every license document of shem's archive is bundled, and other files are not", () => {
   const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
   const documents = [...releaseDocuments("shem"), "NOTICE"];
-  const r = run(release(base, "shem", "v2", "shem-2", false, undefined, [...documents, "README.md"]), base);
+  const r = run(release(base, "shem", "v2", "shem-2", false, undefined, [...documents, "BUILDINFO"]), base);
   assert.equal(r.status, 0, r.stderr);
   const dir = join(r.res, "licenses", "shem");
   assert.deepEqual(readdirSync(dir).sort(), [...documents].sort());
