@@ -65,6 +65,7 @@ import { mountDiagnostics } from "./diag/mount.ts";
 import { mountRedlines } from "./redlinepanel.ts";
 import { mountSearch } from "./searchpanel.ts";
 import { redrawsBottomPanel } from "./problems.ts";
+import { redrawsPreviewTab } from "./preview/tab.ts";
 import { mountBottomPanel } from "./problemsmount.ts";
 import { mountAssistant } from "./assistant/mount.ts";
 import { mountProjectBuild } from "./projectbuildmount.ts";
@@ -230,7 +231,7 @@ const start = async () => {
       cleanupEditorArea = ctx.view.editorArea?.(shell.editorAreaBody, ctx);
     }
     // the preview tab, drawn only while it is shown in its pane (docs/adr/0087); the panes draw it when it is selected
-    if (what.includes("previewTab") || changed("previewMode") || changed("panes") || changed("pane") || changed("followed") || changed("vertical")) {
+    if (redrawsPreviewTab(prev, s, what)) {
       const tab = document.querySelector<HTMLElement>(".tabview.preview-tab:not([hidden])");
       if (tab) ctx.view.previewTab?.(tab.querySelector<HTMLElement>(".phead")!, tab.querySelector<HTMLElement>(".pbody")!, ctx);
     }
