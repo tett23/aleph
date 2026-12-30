@@ -20,7 +20,7 @@ export const markName = ({ kind, source }: ReimportMark): string => {
   return `キャプション「${kind === "caption" ? source.replace(/^\s*@caption\s*/, "") : /caption="(.*)"/s.exec(source)?.[1] ?? source}」`;
 };
 
-export const DOUBT = { twice: "同じ行が二か所に入りました", leftOver: "消したはずの行が残っています" } as const;
+export const DOUBT = { twice: "同じ行が二か所に入りました", leftOver: "一方が消したか直した行が、別の所に残っています" } as const;
 
 const cut = (text: string, most = 60) => (text.length > most ? `${text.slice(0, most)}…` : text);
 

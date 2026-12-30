@@ -279,7 +279,7 @@ const follow = async (ctx: Ctx, asks: Asks, source: Source, route: ImportRoute, 
       return way === 0 ? convertWhole(ctx, asks, source) : undefined;
     }
     case "choose": {
-      const way = await asks.ask(TITLE, `${md} は、二つ以上の原稿に取り込まれています。どの原稿に取り込みなおしますか。`, route.manuscripts.map((p) => basename(p)));
+      const way = await asks.ask(TITLE, `${md} は、二つ以上の原稿に取り込まれています。どの原稿に取り込みなおしますか。`, route.manuscripts.map((p) => source.project ? rel(source.project, p) : p));
       return way === null ? undefined : chosen(route.manuscripts[way]);
     }
     case "renamed": {

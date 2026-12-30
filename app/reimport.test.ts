@@ -152,7 +152,7 @@ test("ADR 0368 I5: the notification stays, opens the lines to look at, and puts 
   const { did, notes } = await run({ routes: [again] });
   const [note] = notes;
   assert.equal(note.sticky, true);
-  assert.match(note.message, /42 行目　消したはずの行が残っています：行[\s\S]*@label a/);
+  assert.match(note.message, /42 行目　一方が消したか直した行が、別の所に残っています：行[\s\S]*@label a/);
   assert.deepEqual(note.actions!.map((a) => a.label), ["42 行目を開く", "無くなった記法を写す", "元に戻す"]);
   note.actions![0].run();
   assert.equal(did.at(-1), "open /w/p/01.gm:42");
@@ -204,6 +204,8 @@ test("ADR 0368 I10: the editor is asked where a renamed file leaves the pair ope
   assert.deepEqual(used.did.slice(0, 3), ["locate", "locate /w/p/00.gm", "preview"]);
   assert.equal((await run({ routes: [renamed], answers: [1] })).did[1], "whole");
 
-  const two: ImportRoute = { kind: "choose", manuscripts: ["/w/p/a.gm", "/w/p/b.gm"] };
-  assert.equal((await run({ routes: [two, again], answers: [1] })).did[1], "locate /w/p/b.gm");
+  const two: ImportRoute = { kind: "choose", manuscripts: ["/w/p/one/01.gm", "/w/p/two/01.gm"] };
+  const picked = await run({ routes: [two, again], answers: [1] });
+  assert.equal(picked.did[1], "locate /w/p/two/01.gm");
+  assert.deepEqual(picked.asked[0].options, ["one/01.gm", "two/01.gm"], "files of one name are told apart");
 });
