@@ -1,5 +1,6 @@
 // Thin wrappers over the Rust commands (docs/adr/0003).
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { ApprovedFont, PlannedFont } from "./preview/sheet-preview.ts";
 import type { Outcome } from "./dropin.ts";
 import type { AssistantModelsSnapshot } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
@@ -319,6 +320,10 @@ export const api = {
   toolInput: (cwd: string, args: string[], input: string) => invoke<Out>("tool_input", { cwd, args, input }),
   buildOutputPreview: (project: string, target: string, profile: "dev" | "prod") =>
     invoke<OutputPreviewBuild>("build_output_preview", { project, target, profile }),
+  /** The fonts approved for a project's sheets since the app started; none once a file they came from changed (docs/adr/0361). */
+  approvedSheetFonts: (project: string) => invoke<ApprovedFont[]>("approved_sheet_fonts", { project }),
+  /** Checks the fonts Golem asks for as a whole build does, and gives every one approved; the reason of a refusal is thrown (docs/adr/0361). */
+  approveSheetFonts: (project: string, fonts: PlannedFont[]) => invoke<ApprovedFont[]>("approve_sheet_fonts", { project, fonts }),
   reviewOutputFonts: (cwd: string, args: string[], includeEditions = false) =>
     invoke<OutputFontReview[]>("review_output_fonts", { cwd, args, includeEditions }),
   rememberOutputFonts: (cwd: string, args: string[], selections: OutputFontChoice[]) =>

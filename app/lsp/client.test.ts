@@ -14,6 +14,7 @@ const bridge = (t: TestContext, capabilities: (params: Record<string, unknown>) 
   const listeners = new Map<number, { event: string; handle: Handler }>();
   const late = new Map<string, Handler>();
   const calls: { command: string; id?: string }[] = [];
+  const sent: { id?: number; method: string; params: unknown }[] = [];
   let serial = 0;
   let waitForListen: Promise<unknown> | undefined;
   let waitForStart: Promise<unknown> | undefined;
@@ -39,6 +40,7 @@ const bridge = (t: TestContext, capabilities: (params: Record<string, unknown>) 
         if (command === "lsp_stop") await waitForStop;
         if (command === "lsp_send") {
           const request = JSON.parse(args.message!);
+          sent.push(request);
           if (request.method === "initialize") {
             late.get("lsp-" + args.id)?.({ payload: JSON.stringify({ id: request.id, result: { capabilities: capabilities(request.params) } }) });
           }
@@ -52,7 +54,7 @@ const bridge = (t: TestContext, capabilities: (params: Record<string, unknown>) 
     else Reflect.deleteProperty(globalThis, "window");
   });
   return {
-    calls, listeners, late,
+    calls, sent, listeners, late,
     delayListen: (promise: Promise<unknown>) => { waitForListen = promise; },
     delayStart: (promise: Promise<unknown>) => { waitForStart = promise; },
     delayStop: (promise: Promise<unknown>) => { waitForStop = promise; },
@@ -125,4 +127,39 @@ test("ADR 0265 I1: a rename client asks for contract 2 and accepts only a server
   assert.equal(older.supportsFileMove(), false);
   assert.deepEqual(asked, [2, 2]);
   await Promise.all([complete.stop(), older.stop()]);
+});
+
+test("ADR 0361 I4: a request with a signal has no deadline, and giving it up tells the server", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ipc = bridge(t, () => ({ experimental: { golem: { sheetPdf: 1 } } }));
+  const client = startClient("/project", handlers);
+  assert.equal(await client.ready, true);
+  assert.equal(client.supportsSheetPdf?.(), true);
+  const gaveUp = new AbortController();
+  const ends = (asked: Promise<unknown>) => asked.then(() => "answer", (error: unknown) => String(error));
+  const slow = client.request("golem/sheetPdf", {}, gaveUp.signal);
+  const usual = ends(client.request("textDocument/hover", {}));
+  await setImmediate();
+  t.mock.timers.tick(48_000);
+  assert.match(await usual, /timeout/);
+  const sheet = ipc.sent.find((message) => message.method === "golem/sheetPdf")!;
+  ipc.late.get("lsp-" + ipc.calls.find((call) => call.command === "lsp_start")!.id)!({ payload: JSON.stringify({ id: sheet.id, result: { kind: "built" } }) });
+  assert.deepEqual(await slow, { kind: "built" });
+  const stopped = ends(client.request("golem/sheetPdf", {}, gaveUp.signal));
+  await setImmediate();
+  gaveUp.abort(new Error("replaced"));
+  assert.match(await stopped, /replaced/);
+  await setImmediate();
+  const last = ipc.sent.at(-1)!;
+  assert.equal(last.method, "$/cancelRequest");
+  assert.deepEqual(last.params, { id: ipc.sent.filter((message) => message.method === "golem/sheetPdf").at(-1)!.id });
+  await client.stop();
+});
+
+test("ADR 0361 I5: a server that does not announce golem/sheetPdf does not build a sheet", async t => {
+  bridge(t, () => ({ experimental: { golem: { planFileMove: 1 } } }));
+  const client = startClient("/project", handlers);
+  await client.ready;
+  assert.equal(client.supportsSheetPdf?.(), false);
+  await client.stop();
 });

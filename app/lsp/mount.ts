@@ -25,6 +25,7 @@ import { inlayHints, type InlayHint } from "./inlay-hints.ts";
 import { startClient, type Client, type LspDiagnostic } from "./client.ts";
 import { passToCanvas, type Exchange } from "./canvas-diagnostics.ts";
 import type { CheckPort } from "../sheet-checks.ts";
+import type { SheetPdfResult, SheetServer } from "../preview/sheet-preview.ts";
 import { applyFileRenamePlans, pathOfFileUri, planFileRename, validPosition, type Snapshot } from "./file-rename.ts";
 import { completionStart, decodeSemanticTokens, editsToChanges, offsetOf, tokenRanges, tomlCompletionStart, uriOf, type Position, type TextEdit, type TokenRange } from "./protocol.ts";
 import { withCause } from "../messages.ts";
@@ -226,7 +227,7 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
       if (clients.get(project) !== dead) return;
       clients.delete(project);
       failedAt.set(project, Date.now());
-      ctx.refresh(["status"]);
+      ctx.refresh(["status", "previewTab"]);
     },
   }, { plotCsv: uriOf(`${project}/plot.csv`), workspaceUri: ws ? uriOf(ws) : undefined, wikiSheets });
   wikiReady.set(project, wikiSheets !== undefined);
@@ -235,8 +236,10 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
   void n.ready.then((ok) => {
     if (clients.get(project) !== n) return;
     if (!ok) failedAt.set(project, Date.now());
-    else for (const [path, s] of synced) if (s.project === project) openOn(ctx, n, path, s);
-    ctx.refresh(["status"]);
+    else failedAt.delete(project);
+    if (ok) for (const [path, s] of synced) if (s.project === project) openOn(ctx, n, path, s);
+    // the head of the pages says whether this Golem builds one sheet (docs/adr/0361)
+    ctx.refresh(["status", "previewTab"]);
   });
   return n;
 };
@@ -289,6 +292,35 @@ const flushLatest = (ctx: Ctx, path: string, current = ctx.editors.get(path)?.te
       requestProjectInlays(ctx, c, state.project);
     }
   } else flush(ctx, path);
+};
+
+const NO_SERVER = `Golem の言語サーバーが動いていません。設定の「${TOOL_SETTINGS_LABEL}」で、Golem の行の「再読み込み」を押してください`;
+
+/** The project's server as the page preview asks it for one sheet (docs/adr/0361). */
+const sheetServer = (ctx: Ctx): SheetServer => ({
+  supported: (project) => {
+    const c = clients.get(project);
+    if (c?.state() === "ready") return !!c.supportsSheetPdf?.();
+    // one that failed is tried again behind the whole, which stays until it is ready
+    return failedAt.has(project) || c?.state() === "failed" ? "down" : null;
+  },
+  request: async (project, params, signal) => {
+    const c = clientFor(ctx, project);
+    if (!c || !await c.ready || clients.get(project) !== c) throw new Error(NO_SERVER);
+    if (!c.supportsSheetPdf?.()) throw new Error("この Golem はシートだけの組版に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を新しくしてください");
+    // the text on the screen, saved or not
+    for (const [path, s] of synced) if (s.project === project) flushLatest(ctx, path);
+    return c.request<SheetPdfResult>("golem/sheetPdf", params, signal);
+  },
+});
+
+const FILE_CHANGE = { created: 1, changed: 2, deleted: 3 } as const;
+
+/** Tells the project's server of files that changed on disk: it reads its settings, and what is not open, from there. */
+const filesChanged = (project: string, files: { path: string; change: keyof typeof FILE_CHANGE }[]) => {
+  const c = clients.get(project);
+  if (c?.state() !== "ready" || !files.length) return;
+  c.notify("workspace/didChangeWatchedFiles", { changes: files.map(({ path, change }) => ({ uri: uriOf(path), type: FILE_CHANGE[change] })) });
 };
 
 /** Keeps the servers in step with the open sheets: open, change, save, close. */
@@ -780,6 +812,8 @@ export const mountLsp = (ctx: Ctx) => {
   };
   // the Golem reload (docs/adr/0112): every connection stopped, then the open documents synced without waiting for the store
   ctx.stopAllLsp = () => ctx.resetLspAfterMove?.([...clients.keys()]);
+  ctx.sheetServer = sheetServer(ctx);
+  ctx.lspFilesChanged = filesChanged;
   ctx.syncLsp = () => sync(ctx, ctx.store.get(), null);
   // the setting 「Emet の型のヒントを表示」 (docs/adr/0277 I9): off takes the hints away, on asks for them again
   ctx.refreshInlayHints = () => {

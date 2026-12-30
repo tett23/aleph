@@ -1,5 +1,6 @@
 // The app's context: the store, the settings and the registries through which
 // each part (panels, views, status items, settings sections, commands) plugs in.
+import type { SheetServer } from "./preview/sheet-preview.ts";
 import type { Config } from "./config.ts";
 import type { Handle, NotifyOpts } from "./notify.ts";
 import type { Diag, Editor, EditorPlugin } from "./editor/types.ts";
@@ -42,6 +43,10 @@ export type View = {
   closePreviewTab?: (body: HTMLElement) => void;
   /** the project whose pages the preview tab shows, which 「表示するもの」 may have changed (docs/adr/0355) */
   previewedProject?: () => string | null;
+  /** why the galley cannot be chosen now: the preview tab shows one sheet alone (docs/adr/0361) */
+  galleyRefused?: () => string | null;
+  /** Draws the switch of the galley again in every pane, once the preview tab was drawn. */
+  drawComposeModes?: () => void;
   /** the tree was read again: 「表示するもの」 follows the projects (docs/adr/0355) */
   previewProjectsRead?: () => void;
   /** Reads and draws the diff tab's head and body; called only while the diff tab is shown in its pane (docs/adr/0088). */
@@ -113,6 +118,10 @@ export type Ctx = {
   gitChanged: (() => void)[];
   /** The preview also reads watched inputs that have no open editor. */
   previewInputsChanged?: (paths: string[], rescan: string[]) => void;
+  /** Golem's language server, asked for the pages of the open sheet (docs/adr/0361). */
+  sheetServer?: SheetServer;
+  /** Tells the language server of a project that files of it changed on disk, by Aleph or outside it. */
+  lspFilesChanged?: (project: string, files: { path: string; change: "created" | "changed" | "deleted" }[]) => void;
   /** A build of "pdf" or "pdf:<name>" succeeded: the page preview shows that PDF (docs/adr/0348). */
   pdfBuilt?: (project: string, target: "pdf" | NamedPdfTarget, outputs: string[]) => void;
   settings: SettingsSection[];

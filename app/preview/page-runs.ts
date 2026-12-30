@@ -30,6 +30,15 @@ const start = async <R, T>(b: PageBuild<R>, request: R, pages: (request: R) => P
   }
 };
 
+/** Stops the request that runs, and the one that waits, for a `generation` that nothing builds (docs/adr/0361). */
+export const stopPages = (b: PageBuild<unknown>, generation: number): void => {
+  b.generation = generation;
+  b.queued = null;
+  const stop = b.stop;
+  b.stop = null;
+  stop?.();
+};
+
 /** Starts `pages` for the request, or stops the one that runs and leaves the request to start after it. `idle` gets what the last of them gave. */
 export const askPages = <R extends { generation: number }, T>(b: PageBuild<R>, request: R, pages: (request: R) => Promise<T>, idle: (result?: T) => void): void => {
   b.generation = request.generation;
@@ -46,12 +55,27 @@ export const REPLACED = new Error("replaced");
 export type StoppableTools = Pick<typeof api, "newStop" | "toolStoppable" | "stopTool">;
 /** One request's golem and shem: each is started only while the request is the latest, and throws REPLACED when it is not. */
 export type PageRun = { current: () => boolean; tool: (name: "golem" | "shem", cwd: string, args: string[]) => Promise<Out> };
+/** An answer that a program which runs on gives: the signal gives it up when the request was replaced (docs/adr/0361). */
+export type PageAsk = <T>(answer: (signal: AbortSignal) => Promise<T>) => Promise<T>;
 
 /** `page` names this load of the webview: Rust stops the runs of the load before (docs/adr/0353). */
-export const createPageTools = (tools: StoppableTools, page: string) => (b: PageBuild<unknown>, generation: number): PageRun => {
+export const createPageTools = (tools: StoppableTools, page: string) => (b: PageBuild<unknown>, generation: number): PageRun & { ask: PageAsk } => {
   const current = () => b.generation === generation;
   return {
     current,
+    ask: async (answer) => {
+      if (!current()) throw REPLACED;
+      const gaveUp = new AbortController();
+      const stop = () => gaveUp.abort(REPLACED);
+      b.stop = stop;
+      try {
+        const given = await Promise.race([answer(gaveUp.signal), new Promise<never>((_, reject) => gaveUp.signal.addEventListener("abort", () => reject(REPLACED), { once: true }))]);
+        if (!current()) throw REPLACED;
+        return given;
+      } finally {
+        if (b.stop === stop) b.stop = null;
+      }
+    },
     tool: async (name, cwd, args) => {
       if (!current()) throw REPLACED;
       const number = await tools.newStop(page);

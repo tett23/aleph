@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Out } from "../api.ts";
 import { createSourceMapBuild } from "./page-link.ts";
-import { askPages, createPageTools, drawBoxes, drops, newPageBuild, REPLACED, type PageRun, type StoppableTools } from "./page-runs.ts";
+import { askPages, createPageTools, drawBoxes, drops, newPageBuild, REPLACED, stopPages, type PageRun, type StoppableTools } from "./page-runs.ts";
 
 type Run = { stop: number; name: string; args: string[]; ended: boolean; end: (out: Out | null) => void };
 const ok: Out = { code: 0, stdout: "", stderr: "" };
@@ -245,4 +245,18 @@ test("ADR 0353 I6: a request that fails says so, and the next one starts once", 
   p.save("b");
   await settle();
   assert.deepEqual(p.log.begun, ["a", "b"]);
+});
+
+test("ADR 0361 I4: an answer that a new request replaces is given up at once, and its late result is not used", async () => {
+  const build = newPageBuild<Request>();
+  const { ask } = createPageTools(fakeTools().tools, "load-1")(build, 0);
+  let signal: AbortSignal | undefined;
+  let late = (_: string) => {};
+  const asked = ask((given) => { signal = given; return new Promise<string>((done) => { late = done; }); });
+  stopPages(build, 1);
+  await assert.rejects(asked, (error) => error === REPLACED);
+  assert.equal(signal?.aborted, true);
+  late("old");
+  await assert.rejects(ask(async () => "never asked"), (error) => error === REPLACED);
+  assert.equal(build.stop, null);
 });

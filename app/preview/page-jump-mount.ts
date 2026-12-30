@@ -14,12 +14,12 @@ import { geometryFor } from "./page-geometry.ts";
 import { byteAt, clickSources, createJumpLink, firstRunOf, offsetOf, pagePlace, runAtCaret, type Jump, type Target } from "./page-jump.ts";
 import { layoutOf } from "./page-link.ts";
 import { pagePosition, type PageLocation } from "./render.ts";
-import type { ComposeMode } from "./galley-mode.ts";
+import type { PageKind } from "./sheet-preview.ts";
 
 /** The pages drawn in the preview tab: what a jump needs to place a run on them. */
 export type ShownPages = {
   project: string; generation: number; dpi: number; trimmed: boolean; pane: HTMLElement;
-  composeMode?: ComposeMode;
+  composeMode?: PageKind;
   /** scrolls the pane to a place, as a user's scroll (it cancels a pending restoration) */
   scrollTo: (at: { x: number; y: number }) => void;
   read: () => { x: number; y: number };
@@ -63,7 +63,7 @@ const stillShown = (turn: number, pages: ShownPages): ShownPages | null =>
   turn === asked && shown?.generation === pages.generation && shown.project === pages.project && inPlace(shown) ? shown : null;
 
 /** The first line of a sheet on the pages of a project, for the preview's following (docs/adr/0238 I1). */
-export const pageLocator = (project: string, dpi: number, trimmed: boolean, composeMode: ComposeMode = "final") => (path: string): PageLocation | null => {
+export const pageLocator = (project: string, dpi: number, trimmed: boolean, composeMode: PageKind = "final") => (path: string): PageLocation | null => {
   const map = layoutOf(project, composeMode)?.map;
   const file = mapFileOf(project, path);
   const run = map && file !== null ? firstRunOf(map, file) : null;
@@ -143,7 +143,7 @@ const toSource = async (ctx: Ctx, click: NonNullable<typeof lastClick>, explicit
   showContextMenu(event, pages.pane, sources.map((s, i) => ({ label: `${basename(s.file)} ${s.start.line + 1} 行`, run: () => go(i) })));
 };
 
-const open = async (ctx: Ctx, project: string, source: { file: string; start: Parameters<typeof offsetOf>[1]; end: Parameters<typeof offsetOf>[1] }, jump: Jump, mode: ComposeMode = "final") => {
+const open = async (ctx: Ctx, project: string, source: { file: string; start: Parameters<typeof offsetOf>[1]; end: Parameters<typeof offsetOf>[1] }, jump: Jump, mode: PageKind = "final") => {
   const map = layoutOf(project, mode)?.map;
   if (!map) return;
   const path = `${project}/${source.file}`;

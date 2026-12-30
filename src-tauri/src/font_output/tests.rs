@@ -2818,3 +2818,114 @@ fn adr0365_i5_a_permission_for_a_replaced_font_drops_the_edition_chosen_for_the_
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
     assert_eq!(kept, json!([other]));
 }
+
+/// The fonts that Golem names for a sheet, as in its plan.
+fn adr0361_fonts(f: &Fixture) -> Vec<super::Font> {
+    serde_json::from_value(f.plan(&[("pdf", "pdf-subset")], true)["fonts"].clone()).unwrap()
+}
+
+fn adr0361_shas(fonts: &[super::ApprovedFont]) -> serde_json::Value {
+    serde_json::to_value(fonts).unwrap()
+}
+
+#[test]
+fn adr0361_i7_a_sheets_font_is_approved_once_by_the_check_of_a_whole_build() {
+    let f = Fixture::new();
+    let sheets = super::SheetFonts::default();
+    assert_eq!(adr0361_shas(&sheets.approved(&f.root).unwrap()), json!([]));
+    let mut asked = Vec::new();
+    let approved = sheets
+        .approve(
+            &f.root,
+            &adr0361_fonts(&f),
+            &mut |args| {
+                asked.push(args.join(" "));
+                Ok(f.enabled_pdf())
+            },
+            &mut |_| None,
+        )
+        .unwrap();
+    let expected = json!([{ "sha256": f.digest, "face": 0 }]);
+    assert_eq!(adr0361_shas(&approved), expected);
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].contains("--font-use embedded"), "{asked:?}");
+    assert_eq!(adr0361_shas(&sheets.approved(&f.root).unwrap()), expected);
+}
+
+#[test]
+fn adr0361_i7_a_sheets_font_that_ktav_refuses_or_that_differs_is_not_approved() {
+    let f = Fixture::new();
+    let sheets = super::SheetFonts::default();
+    let refused = f.report(
+        "pdf",
+        "embedded",
+        "none",
+        json!({ "status": "disabled", "reason": "embedding_restricted" }),
+        vec![],
+    );
+    let err = sheets
+        .approve(
+            &f.root,
+            &adr0361_fonts(&f),
+            &mut |_| Ok(refused.clone()),
+            &mut |_| None,
+        )
+        .unwrap_err();
+    assert!(err.contains("埋め込みか同梱を禁じています"), "{err}");
+    let fonts = adr0361_fonts(&f);
+    f.write(FONT, "a different edition");
+    let err = sheets
+        .approve(
+            &f.root,
+            &fonts,
+            &mut |_| panic!("the bytes are not those of the plan"),
+            &mut |_| None,
+        )
+        .unwrap_err();
+    assert!(err.contains("SHA-256"), "{err}");
+    assert_eq!(adr0361_shas(&sheets.approved(&f.root).unwrap()), json!([]));
+}
+
+#[test]
+fn adr0361_i7_the_approvals_go_when_a_file_they_came_from_changes() {
+    for (path, text) in [
+        (".aleph/font-approvals.json", "[]"),
+        (".ktav/font-permissions.json", "{}"),
+        (LICENSE, "another license"),
+        (FONT, "another font of another length"),
+    ] {
+        let f = Fixture::new();
+        let sheets = super::SheetFonts::default();
+        sheets
+            .approve(
+                &f.root,
+                &adr0361_fonts(&f),
+                &mut |_| Ok(f.enabled_pdf()),
+                &mut |_| None,
+            )
+            .unwrap();
+        f.write("chapters/01.gm", "a manuscript is not one of them");
+        assert_eq!(sheets.approved(&f.root).unwrap().len(), 1, "{path}");
+        f.write(path, text);
+        assert_eq!(sheets.approved(&f.root).unwrap().len(), 0, "{path}");
+    }
+}
+
+#[test]
+fn adr0361_i7_a_change_during_the_check_approves_nothing() {
+    let f = Fixture::new();
+    let sheets = super::SheetFonts::default();
+    let err = sheets
+        .approve(
+            &f.root,
+            &adr0361_fonts(&f),
+            &mut |_| {
+                f.write(LICENSE, "another license");
+                Ok(f.enabled_pdf())
+            },
+            &mut |_| None,
+        )
+        .unwrap_err();
+    assert!(err.contains("変更されました"), "{err}");
+    assert!(sheets.approved(&f.root).unwrap().is_empty());
+}

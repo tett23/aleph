@@ -1,5 +1,6 @@
 // The physical layout and gutter guide of the page preview (ADR 0271, ADR 0285).
 
+import { esc } from "../esc.ts";
 import { selectMenuHtml, type SelectOption, type SelectTriggerElement } from "../ui/select-menu.ts";
 
 export type Binding = "left" | "right";
@@ -13,10 +14,13 @@ export type BookSettings = {
 
 export const newBookSettings = (): BookSettings => ({ mode: "single", binding: null, gutter: false, gutterWidth: null });
 
-/** The physical slot of the page at the zero-based index; traversal always follows the input order. */
-export const pagePlacement = (index: number, binding: Binding): { row: number; side: Binding } => ({
-  row: Math.floor((index + 1) / 2) + 1,
-  side: index % 2 === (binding === "left" ? 0 : 1) ? "right" : "left",
+/**
+ * The physical slot of the page at the zero-based index; traversal always follows the input order.
+ * `evenStart`: the first of the pages is an even one of the book, as a sheet's may be (docs/adr/0361).
+ */
+export const pagePlacement = (index: number, binding: Binding, evenStart = false): { row: number; side: Binding } => ({
+  row: Math.floor((index + (evenStart ? 0 : 1)) / 2) + 1,
+  side: index % 2 === (binding === "left" ? 0 : 1) !== evenStart ? "right" : "left",
 });
 
 export const readGutterWidth = (value: string): number | null => {
@@ -25,9 +29,9 @@ export const readGutterWidth = (value: string): number | null => {
 };
 
 /** A visual guide scaled from the physical width; it does not inspect the page contents. */
-export const gutterBand = (index: number, binding: Binding, width: number | null, trimWidth: number) =>
+export const gutterBand = (index: number, binding: Binding, width: number | null, trimWidth: number, evenStart = false) =>
   width && trimWidth > 0 ? {
-    edge: pagePlacement(index, binding).side === "left" ? "right" : "left",
+    edge: pagePlacement(index, binding, evenStart).side === "left" ? "right" : "left",
     percent: Math.min(100, width / trimWidth * 100),
   } : null;
 
@@ -49,7 +53,7 @@ export const bookControls = (
   settings: BookSettings,
   projectBinding: Binding | null,
   issue = "",
-  options?: { allow3d?: boolean },
+  options?: { allow3d?: boolean; /** why the 3D book cannot be chosen now */ refused3d?: string | null },
 ) => {
   const view = bookView(settings, projectBinding);
   const binding = view.binding;
@@ -63,7 +67,7 @@ export const bookControls = (
   return '<span class="book-controls" aria-label="ページの表示">'
     + '<button type="button" data-book-mode="single" aria-pressed="' + (settings.mode === "single") + '">単ページ</button>'
     + '<button type="button" data-book-mode="facing" aria-pressed="' + (settings.mode === "facing") + '">見開き</button>'
-    + (options?.allow3d ? '<button type="button" data-book-mode="book3d" aria-pressed="' + (settings.mode === "book3d") + '">製本 3D</button>' : "")
+    + (options?.allow3d ? '<button type="button" data-book-mode="book3d" aria-pressed="' + (settings.mode === "book3d") + '"' + (options.refused3d ? ` title="${esc(options.refused3d)}" disabled` : "") + '>製本 3D</button>' : "")
     + (!is3d ? '<button type="button" data-book-gutter aria-pressed="' + settings.gutter + '">ノドの警告</button>' : "")
     + (!is3d && (settings.mode === "facing" || settings.gutter) ? selectMenuHtml({
       attrs: "data-book-binding",
