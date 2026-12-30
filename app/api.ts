@@ -76,18 +76,34 @@ export type OutputFontCandidate = {
   license_kind: string | null; licenses: { path: string; sha256: string }[];
 };
 export type OutputFontPermission = {
-  id: string; sha256: string; basis: string; documents: { path: string; sha256: string }[];
+  id: string; path: string; face: number; sha256: string; purpose: string; basis: string;
+  documents: { path: string; sha256: string }[];
 };
+/** Whether a font can be used in the output, as the build will judge it (docs/adr/0365). */
+export type OutputFontState = "terms-changed" | "eligible" | "denied" | "ktav-too-old" | "edition-missing" | "usable";
+/** What ktav asks the writer to read before a permission; the digest is ktav's own. */
+export type FontTermsItem =
+  | { source: "embedded"; name_id: number; language_id: number; text: string }
+  | { source: "document"; path: string; sha256: string; applied: boolean; text: string | null }
+  | { source: "standard"; kind: string; sha256: string; text: string };
+export type FontTerms = { digest: string; items: FontTermsItem[] };
 export type OutputFontUse = {
-  purpose: string; family: string | null; version: string | null; reason: string | null;
-  eligible: boolean; permissions: OutputFontPermission[]; documents: string[];
+  purpose: string; family: string | null; version: string | null;
+  state: OutputFontState; why: string; next: string; detail: string;
+  terms: FontTerms | null; nearby_documents: string[];
+  permissions: OutputFontPermission[]; documents: string[];
 };
 export type OutputFontReview = Omit<OutputFontChoice, "id"> & {
   documents: string[]; candidates: OutputFontCandidate[]; selected: string | null; uses: OutputFontUse[];
+  texts: { path: string; sha256: string; bytes: number[] }[];
 };
 export type OutputFontPermissionInput = Omit<OutputFontChoice, "id"> & {
-  purpose: string; basis: string; documents: string[];
+  purpose: string; basis: string; documents: string[]; reviewed_terms: string | null;
 };
+/** How far a save of several permissions went: the first `saved` of them are kept. */
+export type OutputFontAdded =
+  | { kind: "saved" }
+  | { kind: "stopped"; saved: number; reason: { kind: "terms-changed" } | { kind: "refused"; text: string } };
 
 export type ToolInfo = { path: string; version: string; bundled: string };
 
@@ -307,8 +323,8 @@ export const api = {
     invoke<OutputFontReview[]>("review_output_fonts", { cwd, args, includeEditions }),
   rememberOutputFonts: (cwd: string, args: string[], selections: OutputFontChoice[]) =>
     invoke<void>("remember_output_fonts", { cwd, args, selections }),
-  addOutputFontPermission: (cwd: string, args: string[], input: OutputFontPermissionInput) =>
-    invoke<void>("add_output_font_permission", { cwd, args, input }),
+  addOutputFontPermissions: (cwd: string, args: string[], inputs: OutputFontPermissionInput[]) =>
+    invoke<OutputFontAdded>("add_output_font_permission", { cwd, args, inputs }),
   revokeOutputFontPermission: (cwd: string, id: string) =>
     invoke<void>("revoke_output_font_permission", { cwd, id }),
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),

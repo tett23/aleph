@@ -1,6 +1,6 @@
 # ADR 0179: フォントの版と用途を指定して出力の許可を記録する
 
-Status: accepted
+Status: superseded [{"part":"許可を追加、確認、取り消す画面と、根拠の入力の形","by":["docs/adr/0365-permit-fonts-after-reading-their-terms.md"]}]
 
 ## 文脈
 

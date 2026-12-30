@@ -115,6 +115,7 @@ impl Fixture {
             "golem",
             &format!(
                 r#"printf '%s ' "$@" > {arguments}
+printf x >> {runs}
 stage=
 while [ "$#" -gt 0 ]; do
     if [ "$1" = --staging-dir ]; then
@@ -141,6 +142,7 @@ printf '%s\n' '{done}'
                 unchecked = write(""),
                 staged = write("$stage/"),
                 arguments = testkit::quoted(&self.dir.path().join("arguments")),
+                runs = testkit::quoted(&self.dir.path().join("runs")),
                 stamp = testkit::quoted(&self.dir.path().join("approved")),
             ),
         );
@@ -636,7 +638,7 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
         )),
         _ => unreachable!(),
     };
-    let review = super::review(&f.golem, &f.root, &args, false, ktav).unwrap();
+    let review = super::review(&f.golem, &f.root, &args, false, ktav, || false).unwrap();
     let [review] = review.as_slice() else {
         panic!("expected the one reviewed font")
     };
@@ -676,7 +678,7 @@ fn adr0178_i3_the_user_selects_an_exact_ktav_review_candidate() {
     choice.id = FONT_ID.into();
     super::remember(&f.golem, &f.root, &f.locks(), &args, vec![choice], lookup).unwrap();
     assert_eq!(
-        super::review(&f.golem, &f.root, &args, false, ktav).unwrap()[0]
+        super::review(&f.golem, &f.root, &args, false, ktav, || false).unwrap()[0]
             .selected
             .as_deref(),
         Some(FONT_ID)
@@ -795,47 +797,40 @@ fn adr0179_i4_native_add_requires_the_current_plan_and_a_nonblank_basis() {
         "build/pdf/book.pdf",
         "",
     );
-    let input = |basis: &str| super::PermissionInput {
-        path: FONT.into(),
-        face: 0,
-        sha256: f.digest.clone(),
-        purpose: "pdf-subset".into(),
-        basis: basis.into(),
-        documents: vec![LICENSE.into()],
+    let input = |basis: &str| permission_input(&f, "pdf-subset", basis, None);
+    let add = |basis: &str, ktav: &mut dyn FnMut(&[String]) -> Added| {
+        super::add_permissions(
+            &f.golem,
+            &f.root,
+            &f.locks(),
+            &args,
+            vec![super::PermissionInput {
+                documents: vec![LICENSE.into()],
+                ..input(basis)
+            }],
+            ktav,
+        )
     };
-    assert!(
-        super::add_permission(&f.golem, &f.root, &args, input("  "), |_| {
-            panic!("empty basis must not reach ktav")
-        })
-        .is_err()
-    );
-    super::add_permission(
-        &f.golem,
-        &f.root,
-        &args,
-        input("- published conditions"),
-        |request| {
-            assert_eq!(&request[..3], ["license", "permission", "add"]);
-            assert!(request
-                .iter()
-                .any(|arg| arg == "--basis=- published conditions"));
-            assert!(request
-                .windows(2)
-                .any(|pair| pair[0] == "--document" && pair[1] == LICENSE));
-            assert!(request
-                .windows(2)
-                .any(|pair| pair[0] == "--purpose" && pair[1] == "pdf-subset"));
-            Ok(json!({}))
-        },
-    )
+    assert!(add("  ", &mut |_| panic!("empty basis must not reach ktav")).is_err());
+    add("- published conditions", &mut |request| {
+        assert_eq!(&request[..3], ["license", "permission", "add"]);
+        assert!(request
+            .iter()
+            .any(|arg| arg == "--basis=- published conditions"));
+        assert!(request
+            .windows(2)
+            .any(|pair| pair[0] == "--document" && pair[1] == LICENSE));
+        assert!(request
+            .windows(2)
+            .any(|pair| pair[0] == "--purpose" && pair[1] == "pdf-subset"));
+        Ok(json!({}))
+    })
     .unwrap();
     fs::write(f.root.join(FONT), "changed after review").unwrap();
-    assert!(
-        super::add_permission(&f.golem, &f.root, &args, input("confirmed"), |_| {
-            panic!("changed font must not reach ktav")
-        })
-        .is_err()
-    );
+    assert!(add("confirmed", &mut |_| panic!(
+        "changed font must not reach ktav"
+    ))
+    .is_err());
 }
 
 #[test]
@@ -847,18 +842,23 @@ fn adr0179_i4_portable_review_can_open_without_enumerating_system_fonts() {
         "build/pdf/book.pdf",
         "",
     );
-    let review = super::review(&f.golem, &f.root, &args, false, |request| {
-        match request.get(..2) {
+    let review = super::review(
+        &f.golem,
+        &f.root,
+        &args,
+        false,
+        |request| match request.get(..2) {
             Some([one, two]) if one == "license" && two == "permission" => Ok(json!([])),
             Some([one, two]) if one == "license" && two == "check" => {
                 Ok(manual_report(&f, "pdf", "embedded", None, &[]))
             }
             _ => panic!("portable permission should be offered before requesting system fonts"),
-        }
-    })
+        },
+        || false,
+    )
     .unwrap();
     assert_eq!(review[0].selected.as_deref(), Some(FONT_ID));
-    assert!(review[0].uses[0].eligible);
+    assert_eq!(review[0].uses[0].state, super::UseState::Eligible);
 }
 
 #[test]
@@ -871,8 +871,12 @@ fn adr0179_i4_an_explicit_edition_search_is_still_available_with_portable_permis
         "",
     );
     let mut searched = false;
-    let review = super::review(&f.golem, &f.root, &args, true, |request| {
-        match request.get(..2) {
+    let review = super::review(
+        &f.golem,
+        &f.root,
+        &args,
+        true,
+        |request| match request.get(..2) {
             Some([one, two]) if one == "license" && two == "permission" => Ok(json!([])),
             Some([one, two]) if one == "license" && two == "check" => {
                 Ok(manual_report(&f, "pdf", "embedded", None, &[]))
@@ -882,8 +886,9 @@ fn adr0179_i4_an_explicit_edition_search_is_still_available_with_portable_permis
                 Ok(json!([]))
             }
             _ => panic!("unexpected operation {request:?}"),
-        }
-    })
+        },
+        || false,
+    )
     .unwrap();
     assert!(searched);
     assert_eq!(review[0].selected.as_deref(), Some(FONT_ID));
@@ -931,7 +936,15 @@ fn adr0275_i1_a_candidate_without_a_source_is_listed() {
     fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
     let args = ["build", "--target", "pdf"].map(str::to_owned);
 
-    let empty = super::review(&f.golem, &f.root, &args, true, adr0275_ktav(&f, json!([]))).unwrap();
+    let empty = super::review(
+        &f.golem,
+        &f.root,
+        &args,
+        true,
+        adr0275_ktav(&f, json!([])),
+        || false,
+    )
+    .unwrap();
     assert!(empty[0].candidates.is_empty());
 
     let review = super::review(
@@ -940,6 +953,7 @@ fn adr0275_i1_a_candidate_without_a_source_is_listed() {
         &args,
         true,
         adr0275_ktav(&f, adr0275_rows(&f)),
+        || false,
     )
     .unwrap();
     let ids: Vec<_> = review[0]
@@ -978,7 +992,15 @@ fn adr0275_i2_a_candidate_without_a_source_can_be_remembered() {
     };
     super::remember(&f.golem, &f.root, &f.locks(), &args, vec![choice], lookup).unwrap();
     assert_eq!(
-        super::review(&f.golem, &f.root, &args, false, adr0275_ktav(&f, json!([]))).unwrap()[0]
+        super::review(
+            &f.golem,
+            &f.root,
+            &args,
+            false,
+            adr0275_ktav(&f, json!([])),
+            || false
+        )
+        .unwrap()[0]
             .selected
             .as_deref(),
         Some("local:null")
@@ -999,6 +1021,7 @@ fn adr0189_i2_a_project_that_cannot_be_opened_puts_the_os_text_after_alephs() {
         &["build".to_owned()],
         false,
         |_| unreachable!(),
+        || false,
     )
     .err()
     .unwrap();
@@ -1777,9 +1800,14 @@ fn adr0332_i3_a_plan_without_the_requested_named_pdf_is_not_approved() {
             .chain(requested.iter().flat_map(|target| ["--target", target]))
             .map(str::to_owned)
             .collect::<Vec<_>>();
-        let Err(error) = super::review(&f.golem, &f.root, &args, false, |_| {
-            panic!("no font to ask about")
-        }) else {
+        let Err(error) = super::review(
+            &f.golem,
+            &f.root,
+            &args,
+            false,
+            |_| panic!("no font to ask about"),
+            || false,
+        ) else {
             panic!("the review must stop");
         };
         assert!(error.contains("pdf:bunko"), "{error}");
@@ -2332,4 +2360,427 @@ fn adr0353_stopped_at(f: &Fixture, step: Option<Step>) -> Result<Option<Out>, St
     });
     AT_STEP.set(None);
     out
+}
+
+type Added = Result<serde_json::Value, crate::ktav_library::Refusal>;
+
+fn permission_input(
+    f: &Fixture,
+    purpose: &str,
+    basis: &str,
+    reviewed_terms: Option<&str>,
+) -> super::PermissionInput {
+    super::PermissionInput {
+        path: FONT.into(),
+        face: 0,
+        sha256: f.digest.clone(),
+        purpose: purpose.into(),
+        basis: basis.into(),
+        documents: vec![],
+        reviewed_terms: reviewed_terms.map(str::to_owned),
+    }
+}
+
+/// Every code ktav 2027bc7 can give for a font in an output.
+const KTAV_CODES: [&str; 23] = [
+    "collection_bundling_unverified",
+    "embedded_license_incomplete",
+    "embedded_license_unreadable",
+    "embedded_license_unverified",
+    "embedding_bitmaps_only",
+    "embedding_no_subsetting",
+    "embedding_restricted",
+    "embedding_unverified",
+    "font_changed",
+    "font_edition_unverified",
+    "font_license_unverified",
+    "font_unavailable",
+    "invalid_font",
+    "license_conflict",
+    "license_document_not_specific",
+    "license_document_unverified",
+    "license_review_required",
+    "license_unconfirmed",
+    "macos_font_bundling_restricted",
+    "macos_pdf_subset_required",
+    "modification_prohibited",
+    "permission_terms_changed",
+    "reserved_font_names_unverified",
+];
+
+const PDF_ARGS: [&str; 3] = ["build", "--target", "pdf"];
+
+fn refused_report(f: &Fixture, code: &str, eligible: bool) -> serde_json::Value {
+    let mut report = f.report(
+        "pdf",
+        "embedded",
+        "review",
+        json!({"status": "disabled", "reason": code}),
+        vec![],
+    );
+    report["fonts"][0]["reason"] = json!("the text of ktav");
+    report["fonts"][0]["manual_confirmation_eligible"] = json!(eligible);
+    report
+}
+
+/// The list, with `report` as every judgement of ktav.
+fn listed(
+    f: &Fixture,
+    report: &Result<serde_json::Value, String>,
+    permits: &serde_json::Value,
+    reads_terms: bool,
+) -> serde_json::Value {
+    let review = super::review(
+        &f.golem,
+        &f.root,
+        &PDF_ARGS.map(str::to_owned),
+        false,
+        |request| match (request[0].as_str(), request.get(1).map(String::as_str)) {
+            ("search", _) => Ok(json!([])),
+            (_, Some("permission")) => Ok(permits.clone()),
+            _ => report.clone(),
+        },
+        || reads_terms,
+    )
+    .unwrap();
+    serde_json::to_value(review).unwrap()
+}
+
+fn pdf_fixture() -> Fixture {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    f
+}
+
+#[test]
+fn adr0365_i5_the_list_says_usable_exactly_when_the_build_passes() {
+    let f = pdf_fixture();
+    let record = f.root.join(".aleph/font-approvals.json");
+    let current = fs::read_to_string(&record).unwrap();
+    let stale = current.replace(&f.digest, &"0".repeat(64));
+    let mut reports = vec![
+        Ok(f.enabled_pdf()),
+        Ok(manual_report(&f, "pdf", "embedded", Some("grant"), &[])),
+        Err("ktav stopped".to_owned()),
+    ];
+    for code in KTAV_CODES {
+        reports.extend([false, true].map(|eligible| Ok(refused_report(&f, code, eligible))));
+    }
+    let mut usable = 0;
+    for choice in [Some(&current), Some(&stale), None] {
+        match choice {
+            Some(text) => fs::write(&record, text).unwrap(),
+            None => fs::remove_file(&record).unwrap(),
+        }
+        for report in &reports {
+            let built = f.build(Some("pdf"), |_| report.clone());
+            let list = listed(&f, report, &json!([]), true);
+            let state = &list[0]["uses"][0]["state"];
+            assert_eq!(
+                state == "usable",
+                built.is_ok(),
+                "{state} {report:?} {choice:?} {built:?}"
+            );
+            usable += usize::from(built.is_ok());
+        }
+    }
+    assert!(usable > 0);
+}
+
+#[test]
+fn adr0365_i5_an_enabled_font_without_a_chosen_edition_is_listed_as_such() {
+    let f = pdf_fixture();
+    fs::remove_file(f.root.join(".aleph/font-approvals.json")).unwrap();
+    let list = listed(&f, &Ok(f.enabled_pdf()), &json!([]), true);
+    assert_eq!(list[0]["uses"][0]["state"], "edition-missing");
+}
+
+#[test]
+fn adr0365_i6_every_code_of_ktav_has_a_reason_and_a_next_step() {
+    let f = pdf_fixture();
+    for code in KTAV_CODES.into_iter().chain(["a_code_of_a_later_ktav"]) {
+        for eligible in [false, true] {
+            let report = Ok(refused_report(&f, code, eligible));
+            let list = listed(&f, &report, &json!([]), true);
+            let row = &list[0]["uses"][0];
+            let expected = match (eligible, code) {
+                (true, "permission_terms_changed") => "terms-changed",
+                (true, _) => "eligible",
+                (false, _) => "denied",
+            };
+            assert_eq!(row["state"], expected, "{code}");
+            assert_eq!(row["detail"], format!("{code}: the text of ktav"));
+            let error = f.build(Some("pdf"), |_| report.clone()).unwrap_err();
+            for part in ["why", "next", "detail"] {
+                let text = row[part].as_str().unwrap();
+                assert!(!text.is_empty(), "{code}");
+                assert!(error.contains(text), "{error}");
+            }
+            assert!(error.contains("出力フォントを確認…"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn adr0365_i6_a_replaced_font_lists_the_permission_of_its_earlier_file() {
+    let f = pdf_fixture();
+    let permit = |id: &str, face: u32, sha256: &str, purpose: &str| {
+        json!({"id": id, "path": FONT, "face": face, "sha256": sha256, "purpose": purpose,
+               "basis": "read", "documents": []})
+    };
+    let permits = json!([
+        permit("earlier", 0, &"0".repeat(64), "pdf-subset"),
+        permit("earlier-face", 1, &"0".repeat(64), "html-bundle"),
+        permit("other-face", 1, &f.digest, "pdf-subset"),
+        permit("other-use", 0, &f.digest, "html-bundle"),
+        permit("current", 0, &f.digest, "pdf-subset"),
+    ]);
+    let list = listed(
+        &f,
+        &Ok(refused_report(&f, "font_changed", false)),
+        &permits,
+        true,
+    );
+    let ids: Vec<_> = list[0]["uses"][0]["permissions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|permit| permit["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["earlier", "earlier-face", "current"]);
+}
+
+#[test]
+fn adr0365_i6_i10_only_a_ktav_without_reviewed_terms_is_called_too_old() {
+    let f = pdf_fixture();
+    let terms = json!({"digest": "d", "items": []});
+    for code in KTAV_CODES {
+        for (eligible, with_terms, reads) in [
+            (false, false, false),
+            (false, false, true),
+            (false, true, false),
+            (true, false, false),
+        ] {
+            let mut report = refused_report(&f, code, eligible);
+            if with_terms {
+                report["fonts"][0]["terms"] = terms.clone();
+            }
+            let list = listed(&f, &Ok(report), &json!([]), reads);
+            let too_old = matches!(
+                code,
+                "embedded_license_incomplete" | "embedded_license_unverified"
+            ) && !eligible
+                && !with_terms
+                && !reads;
+            assert_eq!(
+                list[0]["uses"][0]["state"] == "ktav-too-old",
+                too_old,
+                "{code} {eligible} {with_terms} {reads}"
+            );
+        }
+    }
+}
+
+#[test]
+fn adr0365_i2_the_list_carries_the_terms_and_the_bytes_ktav_did_not_decode() {
+    let f = pdf_fixture();
+    let sjis = [0x8b, 0x4b, 0x96, 0xf1];
+    fs::write(f.root.join("fonts/LICENSE.txt"), sjis).unwrap();
+    f.write("fonts/利用規約.TXT", "商用利用できます");
+    f.write("fonts/manual.pdf", "not shown");
+    let mut large = vec![b'a'; 1_048_576];
+    fs::write(f.root.join("fonts/limit.md"), &large).unwrap();
+    large.push(b'a');
+    fs::write(f.root.join("fonts/large.txt"), &large).unwrap();
+    let sha256 = crate::sha256::file_hex(&f.root.join("fonts/LICENSE.txt")).unwrap();
+    let report = |sha256: &str| {
+        let mut report = refused_report(&f, "embedded_license_incomplete", true);
+        report["fonts"][0]["terms"] = json!({"digest": "d", "items": [
+            {"source": "embedded", "name_id": 13, "language_id": 1041, "text": "説明"},
+            {"source": "document", "path": "fonts/LICENSE.txt", "sha256": sha256,
+             "applied": false, "text": null},
+            {"source": "document", "path": LICENSE, "sha256": f.license_digest,
+             "applied": true, "text": "font license"}
+        ]});
+        report["fonts"][0]["nearby_documents"] = json!([
+            "fonts/利用規約.TXT",
+            "fonts/manual.pdf",
+            "fonts/limit.md",
+            "fonts/large.txt",
+            "fonts/missing.txt"
+        ]);
+        report
+    };
+    let list = listed(&f, &Ok(report(&sha256)), &json!([]), true);
+    let row = &list[0]["uses"][0];
+    assert_eq!(row["terms"], report(&sha256)["fonts"][0]["terms"]);
+    assert_eq!(row["nearby_documents"].as_array().unwrap().len(), 5);
+    let texts = list[0]["texts"].as_array().unwrap();
+    let paths: Vec<_> = texts
+        .iter()
+        .map(|text| text["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        paths,
+        ["fonts/LICENSE.txt", "fonts/利用規約.TXT", "fonts/limit.md"]
+    );
+    assert_eq!(texts[0]["bytes"], json!(sjis));
+    assert_eq!(texts[0]["sha256"], sha256);
+
+    let error = super::review(
+        &f.golem,
+        &f.root,
+        &PDF_ARGS.map(str::to_owned),
+        false,
+        |request| match request[1].as_str() {
+            "permission" => Ok(json!([])),
+            _ => Ok(report(&"0".repeat(64))),
+        },
+        || true,
+    )
+    .err()
+    .unwrap();
+    assert!(error.contains("fonts/LICENSE.txt"), "{error}");
+}
+
+/// Saves `inputs` with the answers of `ktav`; gives the outcome, the requests and Golem's runs.
+fn added(
+    f: &Fixture,
+    inputs: Vec<super::PermissionInput>,
+    mut ktav: impl FnMut(usize) -> Added,
+) -> (Result<super::AddOutcome, String>, Vec<Vec<String>>) {
+    let mut requests = Vec::new();
+    let outcome = super::add_permissions(
+        &f.golem,
+        &f.root,
+        &f.locks(),
+        &["build", "--target", "pdf", "--target", "html"].map(str::to_owned),
+        inputs,
+        |request| {
+            requests.push(request.to_vec());
+            ktav(requests.len())
+        },
+    );
+    (outcome, requests)
+}
+
+fn two_uses() -> Fixture {
+    let f = Fixture::new();
+    f.set_golem(
+        &f.plan(&[("pdf", "pdf-subset"), ("html", "html-bundle")], false),
+        "build/pdf/book.pdf",
+        "",
+    );
+    f
+}
+
+#[test]
+fn adr0365_i1_i9_i10_each_permission_carries_its_own_digest_and_golem_plans_once() {
+    let f = two_uses();
+    let (outcome, requests) = added(
+        &f,
+        vec![
+            permission_input(&f, "pdf-subset", "read", Some("digest-1")),
+            permission_input(&f, "html-bundle", "read", None),
+            permission_input(&f, "pdf-subset", "read", Some("digest-2")),
+            permission_input(&f, "html-bundle", "read", Some("digest-3")),
+        ],
+        |_| Ok(json!({})),
+    );
+    assert_eq!(outcome.unwrap(), super::AddOutcome::Saved);
+    let digests: Vec<_> = requests
+        .iter()
+        .map(|request| {
+            let at = request.iter().position(|arg| arg == "--reviewed-terms");
+            at.map(|at| request[at + 1].as_str())
+        })
+        .collect();
+    assert_eq!(
+        digests,
+        [Some("digest-1"), None, Some("digest-2"), Some("digest-3")]
+    );
+    assert_eq!(fs::read_to_string(f.dir.path().join("runs")).unwrap(), "x");
+}
+
+#[test]
+fn adr0365_i8_a_refusal_stops_the_save_and_keeps_the_earlier_ones() {
+    for (code, reason) in [
+        (Some("terms_not_reviewed"), super::StopReason::TermsChanged),
+        (
+            Some("invalid_basis"),
+            super::StopReason::Refused("the terms".into()),
+        ),
+        (None, super::StopReason::Refused("the terms".into())),
+    ] {
+        let f = two_uses();
+        let input = |purpose| permission_input(&f, purpose, "read", Some("d"));
+        let (outcome, requests) = added(
+            &f,
+            vec![
+                input("pdf-subset"),
+                input("html-bundle"),
+                input("pdf-subset"),
+            ],
+            |call| match call {
+                1 => Ok(json!({})),
+                _ => Err(crate::ktav_library::Refusal {
+                    code: code.map(str::to_owned),
+                    text: "the terms".into(),
+                }),
+            },
+        );
+        assert_eq!(
+            outcome.unwrap(),
+            super::AddOutcome::Stopped { saved: 1, reason }
+        );
+        assert_eq!(requests.len(), 2);
+    }
+}
+
+#[test]
+fn adr0365_i9_one_unusable_input_saves_nothing() {
+    let f = two_uses();
+    let (outcome, requests) = added(
+        &f,
+        vec![
+            permission_input(&f, "pdf-subset", "read", None),
+            permission_input(&f, "html-bundle", " ", None),
+        ],
+        |_| panic!("nothing may reach ktav"),
+    );
+    assert!(outcome.is_err());
+    assert!(requests.is_empty());
+}
+
+#[test]
+fn adr0365_i5_a_permission_for_a_replaced_font_drops_the_edition_chosen_for_the_old_file() {
+    let f = two_uses();
+    let record = f.root.join(".aleph/font-approvals.json");
+    let other = json!({"path": "fonts/Other.ttf", "face": 0, "sha256": "x", "id": "catalog:x"});
+    fs::write(
+        &record,
+        json!([
+            {"path": FONT, "face": 0, "sha256": "0".repeat(64), "id": FONT_ID},
+            other
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let inputs = || vec![permission_input(&f, "pdf-subset", "read", None)];
+    let before = fs::read(&record).unwrap();
+    let refused = |_| {
+        Err(crate::ktav_library::Refusal {
+            code: None,
+            text: "no".into(),
+        })
+    };
+    added(&f, inputs(), refused).0.unwrap();
+    assert_eq!(fs::read(&record).unwrap(), before);
+    added(&f, inputs(), |_| Ok(json!({}))).0.unwrap();
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert_eq!(kept, json!([other]));
 }

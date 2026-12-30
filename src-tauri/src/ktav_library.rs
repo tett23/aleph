@@ -431,19 +431,19 @@ impl Drop for SearchWait {
     }
 }
 
-pub(crate) fn run_project(
+fn project_value(
     ktav: &Path,
     catalog: &KtavCatalog,
     project: &Path,
     args: &[String],
-) -> Result<Value> {
+) -> std::result::Result<Value, Failure> {
     let mut command = vec![
         "--catalog-dir".into(),
-        path_text(catalog.path())?,
+        path_text(catalog.path()).map_err(Failure::Aleph)?,
         "--json".into(),
     ];
     command.extend_from_slice(args);
-    run_json(ktav, project, &command)
+    run_value(ktav, project, &command)
 }
 
 pub(crate) fn run_for_output(
@@ -453,10 +453,72 @@ pub(crate) fn run_for_output(
     project: &Path,
     args: &[String],
 ) -> Result<Value> {
+    output_value(shared, ktav, catalog, project, args).map_err(Failure::text)
+}
+
+fn output_value(
+    shared: Option<&Path>,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    project: &Path,
+    args: &[String],
+) -> std::result::Result<Value, Failure> {
     match shared {
-        Some(shared) => run(shared, ktav, catalog, args),
-        None => run_project(ktav, catalog, project, args),
+        Some(shared) => run_state(shared, ktav, catalog, args),
+        None => project_value(ktav, catalog, project, args),
     }
+}
+
+/// A failed ktav call, with ktav's own code when it refused.
+pub(crate) struct Refusal {
+    pub code: Option<String>,
+    pub text: String,
+}
+
+/// [`run_for_output`] for a caller that tells ktav's refusals apart (docs/adr/0365).
+pub(crate) fn run_for_permission(
+    shared: Option<&Path>,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    project: &Path,
+    args: &[String],
+) -> std::result::Result<Value, Refusal> {
+    output_value(shared, ktav, catalog, project, args).map_err(|failure| Refusal {
+        code: match &failure {
+            Failure::Refused { reason, .. } => reason.clone(),
+            _ => None,
+        },
+        text: failure.text(),
+    })
+}
+
+/// Whether this ktav takes a permission for terms the writer has read (ktav ADR 0090), asked once
+/// for each build of the program.
+pub(crate) fn reads_terms(ktav: &Path, cwd: &Path) -> bool {
+    type Known = Mutex<Vec<(PathBuf, Option<std::time::SystemTime>, bool)>>;
+    static KNOWN: Known = Mutex::new(Vec::new());
+    let modified = std::fs::metadata(ktav)
+        .and_then(|data| data.modified())
+        .ok();
+    let known = |list: &[(PathBuf, Option<std::time::SystemTime>, bool)]| {
+        list.iter()
+            .find(|(path, at, _)| path == ktav && *at == modified)
+            .map(|(_, _, answer)| *answer)
+    };
+    let mut list = KNOWN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(answer) = known(&list) {
+        return answer;
+    }
+    let args = ["license", "permission", "add", "--help"].map(str::to_owned);
+    let Ok(out) = crate::process::run(ktav, cwd, &args) else {
+        return false;
+    };
+    let answer = out.code == 0 && out.stdout.contains("--reviewed-terms");
+    list.retain(|(path, _, _)| path != ktav);
+    list.push((ktav.to_owned(), modified, answer));
+    answer
 }
 
 pub(crate) const CATALOG_DIR_UNSUPPORTED: &str = "設定した ktav は --catalog-dir に対応していません。設定の「Golem・shem・ktav・Sofel」で、新しい版の ktav を選んでください";
@@ -470,15 +532,13 @@ fn unsupported_catalog_dir_line(message: &str) -> Option<&str> {
     })
 }
 
-fn run_json(ktav: &Path, cwd: &Path, args: &[String]) -> Result<Value> {
-    run_value(ktav, cwd, args).map_err(Failure::text)
-}
-
 /// Why a ktav call gave no value: ktav refused with a nonzero exit, or Aleph could not
 /// start it or read its result.
 enum Failure {
     Refused {
         code: i32,
+        /// The name ktav gives to the refusal, such as `terms_not_reviewed`.
+        reason: Option<String>,
         message: String,
         path: Option<String>,
     },
@@ -494,6 +554,7 @@ impl Failure {
                 code,
                 message,
                 path,
+                ..
             } => {
                 // ktav's own text is the lower layer's: it follows Aleph's in parentheses (ADR 0189 I2).
                 let cause = match path {
@@ -530,6 +591,7 @@ fn value_of(out: &crate::process::Out) -> std::result::Result<Value, Failure> {
         };
         return Err(Failure::Refused {
             code: out.code,
+            reason: text("code"),
             message: text("message").unwrap_or_else(|| raw.to_owned()),
             path: text("path"),
         });
@@ -1259,6 +1321,7 @@ static BATCH_FILE: AtomicU64 = AtomicU64::new(0);
 fn batch_failure(failure: Failure, edits: Option<&str>) -> String {
     let Failure::Refused {
         code,
+        reason,
         message,
         path,
     } = failure
@@ -1293,6 +1356,7 @@ fn batch_failure(failure: Failure, edits: Option<&str>) -> String {
         ),
         _ => Failure::Refused {
             code,
+            reason,
             message,
             path,
         }
@@ -2950,7 +3014,7 @@ esac
             r#"{"message":"no such edition","path":"/x/y"}"#,
             2,
         );
-        let error = run_project(&json, &catalog, &sandbox, &[]).unwrap_err();
+        let error = run_for_output(None, &json, &catalog, &sandbox, &[]).unwrap_err();
         assert!(
             error.starts_with("ktav が操作を終えられませんでした。"),
             "{error}"
@@ -2960,8 +3024,54 @@ esac
             "{error}"
         );
         let plain = failing_ktav(&sandbox, "broken state", 2);
-        let error = run_project(&plain, &catalog, &sandbox, &[]).unwrap_err();
+        let error = run_for_output(None, &plain, &catalog, &sandbox, &[]).unwrap_err();
         assert!(error.ends_with("ください（broken state）"), "{error}");
+    }
+
+    #[test]
+    fn adr0365_i8_a_refusal_keeps_the_code_of_ktav() {
+        let sandbox = testdir::fresh("adr0365-refusal-code");
+        let catalog = test_catalog(&sandbox);
+        for (stderr, code) in [
+            (
+                r#"{"code":"terms_not_reviewed","message":"the terms"}"#,
+                Some("terms_not_reviewed"),
+            ),
+            (r#"{"message":"the terms"}"#, None),
+            ("the terms", None),
+        ] {
+            let ktav = failing_ktav(&sandbox, stderr, 2);
+            let refusal = run_for_permission(None, &ktav, &catalog, &sandbox, &[])
+                .err()
+                .unwrap();
+            assert_eq!(refusal.code.as_deref(), code);
+            assert!(refusal.text.contains("the terms"), "{}", refusal.text);
+        }
+    }
+
+    #[test]
+    fn adr0365_i10_the_help_of_ktav_says_whether_it_takes_reviewed_terms() {
+        let sandbox = testdir::fresh("adr0365-reads-terms");
+        for (name, help, reads) in [
+            ("new", "  --reviewed-terms <DIGEST>", true),
+            ("old", "  --basis <BASIS>", false),
+        ] {
+            let ktav = testkit::fake_tool(
+                &sandbox.join(name),
+                "ktav",
+                &format!(
+                    "printf x >> {}\nprintf '%s' '{help}'\n",
+                    testkit::quoted(&sandbox.join(name).join("runs"))
+                ),
+            );
+            assert_eq!(reads_terms(&ktav, &sandbox), reads);
+            assert_eq!(reads_terms(&ktav, &sandbox), reads);
+            assert_eq!(
+                fs::read_to_string(sandbox.join(name).join("runs")).unwrap(),
+                "x"
+            );
+        }
+        assert!(!reads_terms(&sandbox.join("absent"), &sandbox));
     }
 
     #[test]
@@ -2969,7 +3079,7 @@ esac
         let sandbox = testdir::fresh("adr0189-ktav-silent");
         let catalog = test_catalog(&sandbox);
         let ktav = failing_ktav(&sandbox, "", 3);
-        let error = run_project(&ktav, &catalog, &sandbox, &[]).unwrap_err();
+        let error = run_for_output(None, &ktav, &catalog, &sandbox, &[]).unwrap_err();
         assert!(error.contains("終了コード 3"), "{error}");
         assert!(error.contains("「Golem・shem・ktav・Sofel」"), "{error}");
     }
@@ -3561,7 +3671,8 @@ exit 2
             serde_json::from_value(json!("catalog")).unwrap(),
         )
         .unwrap_err();
-        let err_proj = run_project(
+        let err_proj = run_for_output(
+            None,
             &old_ktav,
             &catalog,
             &project,

@@ -7,7 +7,8 @@ import { withBuildDir } from "./buildlock.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
-import { permissionForm, purposeLabel } from "./fontpermission.ts";
+import { canPermit, fontRows, leftOver, type FontRow } from "./fontpermission-model.ts";
+import { fontList, permissionsDialog, termsForm, type Opener } from "./fontpermission.ts";
 import { h } from "./icons.ts";
 import { missingFontReruns } from "./libpanel.ts";
 import { basename } from "./path.ts";
@@ -56,33 +57,11 @@ const LABEL: Record<string, string> = { all: "すべて", none: "なし", japane
 const seg = <T extends string>(name: string, list: T[], on: T) =>
   `<span class="seg" data-opt="${name}">${list.map((v) => `<span data-v="${v}" class="${v === on ? "on" : ""}">${esc(LABEL[v] ?? v)}</span>`).join("")}</span>`;
 
-const permissionActions = (rows: OutputFontReview[], project: string, args: string[]) =>
-  rows.flatMap((row) => row.uses.flatMap((use) => {
-    const purpose = purposeLabel(use.purpose);
-    const description = `${row.path}（フェイス ${row.face}、${purpose}）`;
-    const adds = use.eligible && !use.permissions.some((permission) => permission.sha256 === row.sha256)
-      ? [{
-        label: `個別許可を追加…　${description}`,
-        run: async () => {
-          const input = await permissionForm(row, use);
-          if (input === null) return false;
-          await withBuildDir(project, () => api.addOutputFontPermission(project, args, input));
-          return true;
-        },
-      }]
-      : [];
-    return [...adds, ...use.permissions.map((permission) => ({
-      label: `個別許可を確認・取り消し…　${description}`,
-      run: async () => {
-        const documents = permission.documents.map((doc) => doc.path).join("、");
-        const detail = [description, `SHA-256 ${permission.sha256}`, permission.basis, documents]
-          .filter(Boolean).join("\n");
-        if (await choiceDialog("登録済みの個別許可", detail, ["許可を取り消す"]) === null) return false;
-        await withBuildDir(project, () => api.revokeOutputFontPermission(project, permission.id));
-        return true;
-      },
-    }))];
-  }));
+/** Today as YYYY-MM-DD, in the writer's time zone. */
+const today = () => {
+  const now = new Date();
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+};
 
 /** `clock`: of the waits (docs/adr/0354); the tests move it. */
 export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
@@ -107,60 +86,105 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
   const projectNow = () => shownDoc(ctx.store.get())?.project ?? null;
 
   const reviewing = new Set<string>();
+  /** The fonts of the output as ktav judges them now, with a notice while it works. */
+  const judgedFonts = async (project: string, args: string[], editions = false) => {
+    const key = `build:fonts:${project}`;
+    ctx.notify({ message: editions ? "ktav にあるフォントの版を検索中…" : "出力フォントを照合中…", key, sticky: true });
+    try {
+      return await withBuildDir(project, () => api.reviewOutputFonts(project, args, editions));
+    } finally {
+      notifications().dismissKey(key);
+    }
+  };
+  /** Asks for the edition of each font with candidates; whether they were kept. */
+  const chooseEditions = async (project: string, args: string[], listed: OutputFontReview[]): Promise<boolean> => {
+    const fonts = listed.some((row) => row.candidates.length > 0) ? listed : await judgedFonts(project, args, true);
+    const selectable = fonts.filter((row) => row.candidates.length > 0);
+    if (selectable.length === 0) {
+      const missing = fonts[0];
+      throw new Error(`「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);
+    }
+    const selections: OutputFontChoice[] = [];
+    const summary: string[] = [];
+    for (const { path, face, sha256, candidates, documents, selected } of selectable) {
+      const label = `${path}（フェイス ${face}）`;
+      const descriptions = candidates.map((font) => {
+        const saved = font.id === selected ? "（現在の選択）" : "";
+        const notices = font.licenses.map((doc) => basename(doc.path)).join("、");
+        return [describeVersion(font) + saved, notices].filter(Boolean).join(" · ");
+      });
+      const index = candidates.length === 1 ? 0
+        : await choiceDialog(label, "ktav のフォントの版を選んでください", descriptions);
+      if (index === null) return false;
+      selections.push({ path, face, sha256, id: candidates[index].id });
+      const attachment = documents.length ? `添付文書　${documents.join("、")}` : "";
+      summary.push([label, descriptions[index], attachment].filter(Boolean).join("\n"));
+    }
+    const message = `${summary.join("\n\n")}
+
+出力時に形式ごとの許諾を確認します。`;
+    if (await choiceDialog("出力フォントの版を確定", message, ["確定"]) === null) return false;
+    await withBuildDir(project, () => api.rememberOutputFonts(project, args, selections));
+    ctx.toast("出力フォントの版を確定しました");
+    return true;
+  };
+  const opener = (project: string): Opener => ({
+    reveal: (path) => reveal(`${project}/${path}`),
+    url: (url) => void api.openUrl(url).catch((error) => ctx.notify({ message: String(error), level: "error", sticky: true })),
+  });
+  /** Reads the terms of a row and saves its permissions; what the list says next, or null when nothing changed. */
+  const permit = async (project: string, args: string[], asked: FontRow, refresh: () => Promise<FontRow[]>): Promise<string | null> => {
+    let row = asked;
+    let notice = "";
+    for (;;) {
+      const inputs = await termsForm(row, basename(project), today(), opener(project), notice);
+      if (inputs === null) return null;
+      const added = await withBuildDir(project, () => api.addOutputFontPermissions(project, args, inputs));
+      if (added.kind === "saved") {
+        ctx.toast("許可を保存しました");
+        return "";
+      }
+      const left = `${added.saved} 件の許可を保存しました。${leftOver(row, inputs, added.saved)}の許可は保存していません。`;
+      if (added.reason.kind === "refused") return `${left}${added.reason.text}`;
+      notice = `規約が、表示した後に変わりました。もう一度読んでください。${added.saved ? left : ""}`;
+      const again = (await refresh()).find((next) => canPermit(next) && next.name === row.name && next.folder === row.folder);
+      if (!again) return notice;
+      row = again;
+    }
+  };
   const reviewFonts = async (project: string) => {
     if (reviewing.has(project)) return;
     reviewing.add(project);
-    const key = `build:fonts:${project}`;
-    const args = buildArgs(await optionsFor(project));
-    ctx.notify({ message: "出力フォントを照合中…", key, sticky: true });
     try {
-      let rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args));
-      notifications().dismissKey(key);
-      if (rows.length === 0) return ctx.toast("この出力に含まれるフォントファイルはありません");
-      const actions = permissionActions(rows, project, args);
-      if (actions.length > 0) {
-        const choices = [...actions.map((action) => action.label), "ktav にある版を検索…"];
-        const selection = await choiceDialog("出力フォントを確認", "フォントの版を選ぶか、用途ごとの個別許可を確認します。", choices);
-        if (selection === null) return;
-        if (selection < actions.length) {
-          if (await actions[selection].run()) ctx.toast("個別許可を更新しました");
-          return;
+      const args = buildArgs(await optionsFor(project));
+      let fonts = await judgedFonts(project, args);
+      const refresh = async () => fontRows(fonts = await judgedFonts(project, args));
+      let notice = "";
+      while (fonts.length > 0) {
+        const action = await fontList(fontRows(fonts), basename(project), notice);
+        notice = "";
+        if (action === null) return;
+        if (action.kind === "editions") {
+          if (await chooseEditions(project, args, fonts)) await refresh();
+        } else if (action.kind === "terms") {
+          const said = await permit(project, args, action.row, refresh);
+          if (said === null) continue;
+          notice = said;
+          await refresh();
+        } else {
+          const ids = await permissionsDialog(action.row, opener(project));
+          if (ids === null) continue;
+          await withBuildDir(project, async () => {
+            for (const id of ids) await api.revokeOutputFontPermission(project, id);
+          });
+          ctx.toast("許可を取り消しました");
+          await refresh();
         }
-        ctx.notify({ message: "ktav にあるフォントの版を検索中…", key, sticky: true });
-        rows = await withBuildDir(project, () => api.reviewOutputFonts(project, args, true));
-        notifications().dismissKey(key);
       }
-      const selectable = rows.filter((row) => row.candidates.length > 0);
-      if (selectable.length === 0) {
-        const missing = rows[0];
-        throw new Error(`「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);
-      }
-      const selections: OutputFontChoice[] = [];
-      const summary: string[] = [];
-      for (const { path, face, sha256, candidates, documents, selected } of selectable) {
-        const label = `${path}（フェイス ${face}）`;
-        const descriptions = candidates.map((font) => {
-          const saved = font.id === selected ? "（現在の選択）" : "";
-          const notices = font.licenses.map((doc) => basename(doc.path)).join("、");
-          return [describeVersion(font) + saved, notices].filter(Boolean).join(" · ");
-        });
-        const index = candidates.length === 1 ? 0
-          : await choiceDialog(label, "ktav のフォントの版を選んでください", descriptions);
-        if (index === null) return;
-        selections.push({ path, face, sha256, id: candidates[index].id });
-        const attachment = documents.length ? `添付文書　${documents.join("、")}` : "";
-        summary.push([label, descriptions[index], attachment].filter(Boolean).join("\n"));
-      }
-      const message = `${summary.join("\n\n")}
-
-出力時に形式ごとの許諾を確認します。`;
-      if (await choiceDialog("出力フォントの版を確定", message, ["確定"]) === null) return;
-      await withBuildDir(project, () => api.rememberOutputFonts(project, args, selections));
-      ctx.toast("出力フォントの版を確定しました");
+      ctx.toast("この出力に含まれるフォントファイルはありません");
     } catch (error) {
       ctx.notify({ message: error instanceof Error ? error.message : String(error), level: "error", sticky: true });
     } finally {
-      notifications().dismissKey(key);
       reviewing.delete(project);
     }
   };

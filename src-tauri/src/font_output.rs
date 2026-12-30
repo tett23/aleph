@@ -1,8 +1,10 @@
 //! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
 mod publish;
+mod reasons;
 #[cfg(test)]
 mod tests;
 
+use crate::ktav_library::Refusal;
 use crate::process::{Out, Running};
 use crate::resource_library::usable_shared_folder;
 use crate::stops::Stop;
@@ -97,6 +99,58 @@ pub(crate) struct Review {
     candidates: Vec<Candidate>,
     selected: Option<String>,
     uses: Vec<UseReview>,
+    /// The documents next to the font whose text ktav did not give (docs/adr/0365).
+    texts: Vec<DocumentText>,
+}
+
+/// A document next to a font, read by Aleph: the screen finds its character encoding.
+#[derive(Serialize)]
+struct DocumentText {
+    #[serde(serialize_with = "crate::web_path::one")]
+    path: PathBuf,
+    sha256: String,
+    bytes: Vec<u8>,
+}
+
+/// Whether a font can be used in the output, as the build itself will judge it (ADR 0365 I5).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum UseState {
+    TermsChanged,
+    Eligible,
+    Denied,
+    KtavTooOld,
+    EditionMissing,
+    Usable,
+}
+
+/// What ktav asks the writer to read before a permission (ktav ADR 0090). The digest is ktav's own.
+#[derive(Clone, Deserialize, Serialize)]
+struct Terms {
+    digest: String,
+    items: Vec<TermsItem>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+enum TermsItem {
+    Embedded {
+        name_id: u16,
+        language_id: u16,
+        text: String,
+    },
+    Document {
+        #[serde(serialize_with = "crate::web_path::one")]
+        path: PathBuf,
+        sha256: String,
+        applied: bool,
+        text: Option<String>,
+    },
+    Standard {
+        kind: String,
+        sha256: String,
+        text: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -104,8 +158,14 @@ struct UseReview {
     purpose: String,
     family: Option<String>,
     version: Option<String>,
-    reason: Option<String>,
-    eligible: bool,
+    state: UseState,
+    why: String,
+    next: String,
+    /// ktav's code and its own text, for the details.
+    detail: String,
+    terms: Option<Terms>,
+    #[serde(serialize_with = "crate::web_path::many")]
+    nearby_documents: Vec<PathBuf>,
     permissions: Vec<Permission>,
     #[serde(serialize_with = "crate::web_path::many")]
     documents: Vec<PathBuf>,
@@ -131,6 +191,28 @@ pub(crate) struct PermissionInput {
     purpose: String,
     basis: String,
     documents: Vec<PathBuf>,
+    /// The digest of the terms on the screen, when ktav gave any (ADR 0365 I1).
+    reviewed_terms: Option<String>,
+}
+
+/// How far a save of several permissions went.
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub(crate) enum AddOutcome {
+    Saved,
+    /// The first `saved` permissions are kept; the next one was refused.
+    Stopped {
+        saved: usize,
+        reason: StopReason,
+    },
+}
+
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "text", rename_all = "kebab-case")]
+pub(crate) enum StopReason {
+    /// The terms are not the ones on the screen any more.
+    TermsChanged,
+    Refused(String),
 }
 
 #[derive(Deserialize)]
@@ -164,6 +246,53 @@ struct LicenseFont {
     evidence_documents: Vec<Document>,
     #[serde(default)]
     documents: Vec<RequiredDocument>,
+    terms: Option<Terms>,
+    #[serde(default)]
+    nearby_documents: Vec<PathBuf>,
+}
+
+/// Why a font cannot go into the output; `text` is without the font's label.
+struct Denial {
+    kind: DenialKind,
+    text: String,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DenialKind {
+    /// ktav does not enable the font for this use.
+    NotEnabled,
+    /// ktav enables the font, but the writer has not chosen its edition.
+    EditionMissing,
+    Other,
+}
+
+impl From<String> for Denial {
+    fn from(text: String) -> Self {
+        Self {
+            kind: DenialKind::Other,
+            text,
+        }
+    }
+}
+
+impl From<&str> for Denial {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
+}
+
+impl LicenseFont {
+    fn code(&self) -> &str {
+        self.selection.reason.as_deref().unwrap_or("unknown")
+    }
+
+    /// ktav's code and its own text.
+    fn detail(&self) -> String {
+        match self.reason.as_deref().filter(|reason| !reason.is_empty()) {
+            Some(reason) => format!("{}: {reason}", self.code()),
+            None => self.code().to_owned(),
+        }
+    }
 }
 
 struct LicenseApproval {
@@ -439,25 +568,35 @@ impl Font {
         result: serde_json::Value,
     ) -> Result<LicenseApproval> {
         let report = self.license_report(result)?;
+        self.approve(id, &report)
+            .map_err(|denial| self.deny(&denial.text))
+    }
+
+    /// The one judgement of the build and of the list of the output's fonts (ADR 0365 I5).
+    fn approve(
+        &self,
+        id: Option<&str>,
+        report: &LicenseReport,
+    ) -> std::result::Result<LicenseApproval, Denial> {
         let font = &report.fonts[0];
         if font.selection.status != "enabled" {
-            let code = font.selection.reason.as_deref().unwrap_or("判定不能");
-            let detail = match font.reason.as_deref().filter(|r| !r.is_empty()) {
-                Some(reason) => format!("{code}: {reason}"),
-                None => code.to_owned(),
-            };
-            return Err(self.deny(&if font.manual_confirmation_eligible {
-                format!(
-                    "ktav がこの用途での使用を許可していません。「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください（{detail}）"
-                )
+            let code = font.code();
+            let reason = if font.manual_confirmation_eligible {
+                reasons::eligible(code)
             } else {
-                format!(
-                    "ktav がこの用途での使用を許可していません。「出力フォントを確認…」で別の版を選ぶか、ライセンス表記・配布元のライセンス文書を確認してください（個別許可の対象外です）（{detail}）"
-                )
-            }));
+                reasons::denied(code)
+            };
+            let mut text = format!("{}。{}", reason.why, reason.next);
+            if !font.manual_confirmation_eligible {
+                text = format!("{text}。{}", reasons::DETAILS);
+            }
+            return Err(Denial {
+                kind: DenialKind::NotEnabled,
+                text: messages::with_cause(&text, font.detail()),
+            });
         }
         if font.sha256 != self.sha256 {
-            return Err(self.deny("ktav が確かめたフォントの SHA-256 が、出力に使うフォントと違います。「出力フォントを確認…」で版を選びなおしてください"));
+            return Err("ktav が確かめたフォントの SHA-256 が、出力に使うフォントと違います。「出力フォントを確認…」で版を選びなおしてください".into());
         }
         let grant = font.manual_permission_id.as_deref();
         let project_doc = grant.is_none()
@@ -469,10 +608,13 @@ impl Font {
                     || !font.manual_confirmation_eligible
                     || font.path.as_ref() != Some(&self.path) =>
             {
-                return Err(self.deny("ktav の個別許可の結果を確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください"));
+                return Err("ktav の個別許可の結果を確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
             }
             None if id != Some(font.id.as_str()) && !project_doc => {
-                return Err(self.deny("出力に使うフォントの版が決まっていません。「出力フォントを確認…」で版を選んでください"));
+                return Err(Denial {
+                    kind: DenialKind::EditionMissing,
+                    text: "出力に使うフォントの版が決まっていません。「出力フォントを確認…」で版を選んでください".into(),
+                });
             }
             _ => (),
         }
@@ -480,7 +622,7 @@ impl Font {
             || !matches!(report.status.as_str(), "none" | "required")
             || font.body_credit_required != Some(false)
         {
-            return Err(self.deny("ktav が、要る許諾や記載の条件を確かめられませんでした。「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください"));
+            return Err("ktav が、要る許諾や記載の条件を確かめられませんでした。「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください".into());
         }
         let documents = font
             .documents
@@ -495,7 +637,7 @@ impl Font {
         }) || ((font.status == "required" || report.status == "required")
             && documents.count() == 0)
         {
-            return Err(self.deny("ktav が求めるライセンス文書を、成果物に含められません。「出力フォントを確認…」で、ライセンス文書のそろった版を選んでください"));
+            return Err("ktav が求めるライセンス文書を、成果物に含められません。「出力フォントを確認…」で、ライセンス文書のそろった版を選んでください".into());
         }
         let evidence = if project_doc {
             font.evidence_documents.clone()
@@ -1154,12 +1296,162 @@ fn plan_for_review(golem: &Path, project: &Path, args: &[String]) -> Result<Plan
     Ok(plan)
 }
 
+/// What the list of the output's fonts says of one use.
+struct Judged {
+    state: UseState,
+    why: String,
+    next: String,
+    detail: String,
+}
+
+impl Font {
+    /// The state of this use. `stale`: the edition chosen for the path has other bytes, which the
+    /// build refuses whatever ktav says.
+    fn judge(
+        &self,
+        root: &File,
+        id: Option<&str>,
+        stale: bool,
+        report: &Result<LicenseReport>,
+        reads_terms: &mut impl FnMut() -> bool,
+    ) -> Judged {
+        let judged = |state, reason: reasons::Reason, detail: String| Judged {
+            state,
+            why: reason.why.into(),
+            next: reason.next.into(),
+            detail,
+        };
+        let report = match report {
+            Ok(report) => report,
+            Err(error) => return judged(UseState::Denied, reasons::denied(""), error.clone()),
+        };
+        let font = &report.fonts[0];
+        let denial = match self.approve(id, report) {
+            Ok(_) if stale => Denial {
+                kind: DenialKind::EditionMissing,
+                text: String::new(),
+            },
+            Ok(approval) => match self.verify_evidence(root, &approval.evidence) {
+                Ok(()) => {
+                    return Judged {
+                        state: UseState::Usable,
+                        why: String::new(),
+                        next: String::new(),
+                        detail: String::new(),
+                    }
+                }
+                Err(text) => text.into(),
+            },
+            Err(denial) => denial,
+        };
+        let code = font.code();
+        match denial.kind {
+            DenialKind::NotEnabled if font.sha256 != self.sha256 => judged(
+                UseState::Denied,
+                reasons::denied("font_changed"),
+                font.detail(),
+            ),
+            DenialKind::NotEnabled if font.manual_confirmation_eligible => {
+                let state = match code {
+                    "permission_terms_changed" => UseState::TermsChanged,
+                    _ => UseState::Eligible,
+                };
+                judged(state, reasons::eligible(code), font.detail())
+            }
+            DenialKind::NotEnabled
+                if matches!(
+                    code,
+                    "embedded_license_incomplete" | "embedded_license_unverified"
+                ) && font.terms.is_none()
+                    && !reads_terms() =>
+            {
+                judged(UseState::KtavTooOld, reasons::KTAV_TOO_OLD, font.detail())
+            }
+            DenialKind::NotEnabled => {
+                judged(UseState::Denied, reasons::denied(code), font.detail())
+            }
+            DenialKind::EditionMissing => Judged {
+                state: UseState::EditionMissing,
+                why: String::new(),
+                next: String::new(),
+                detail: denial.text,
+            },
+            DenialKind::Other => judged(UseState::Denied, reasons::denied(""), denial.text),
+        }
+    }
+}
+
+const MAX_DOCUMENT_BYTES: u64 = 1_048_576;
+
+/// The bytes of a document of up to 1 MiB; none for a larger one or one that cannot be read.
+fn document_bytes(root: &File, path: &Path) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    regular_file(root, path)
+        .ok()?
+        .take(MAX_DOCUMENT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_DOCUMENT_BYTES).then_some(bytes)
+}
+
+/// Reads what ktav named without its text: the terms' documents that are not UTF-8, and the
+/// text files next to the font (docs/adr/0365).
+fn read_documents(
+    root: &File,
+    terms: Option<&Terms>,
+    nearby: &[PathBuf],
+    texts: &mut Vec<DocumentText>,
+) -> Result<()> {
+    let named = terms
+        .into_iter()
+        .flat_map(|terms| &terms.items)
+        .filter_map(|item| match item {
+            TermsItem::Document {
+                path,
+                sha256,
+                text: None,
+                ..
+            } => Some((path, Some(sha256))),
+            _ => None,
+        });
+    let plain = nearby.iter().filter(|path| {
+        path.extension().and_then(OsStr::to_str).is_some_and(|ext| {
+            ["txt", "md"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
+    });
+    for (path, expected) in named.chain(plain.map(|path| (path, None))) {
+        if texts.iter().any(|known| known.path == *path) {
+            continue;
+        }
+        let Some(bytes) = document_bytes(root, path) else {
+            continue;
+        };
+        let sha256 =
+            sha256::reader_hex(bytes.as_slice()).map_err(|error| unreadable(path, error))?;
+        if expected.is_some_and(|expected| *expected != sha256) {
+            return Err(format!(
+                "規約の文書 {} が、確かめているあいだに変わりました。「出力フォントを確認…」をもう一度開いてください",
+                path.display()
+            ));
+        }
+        texts.push(DocumentText {
+            path: path.clone(),
+            sha256,
+            bytes,
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn review(
     golem: &Path,
     project: &Path,
     args: &[String],
     include_editions: bool,
     mut ktav: impl FnMut(&[String]) -> Result<serde_json::Value>,
+    mut reads_terms: impl FnMut() -> bool,
 ) -> Result<Vec<Review>> {
     let root = project_root(project)?;
     let plan = plan_for_review(golem, project, args)?;
@@ -1191,25 +1483,51 @@ pub(crate) fn review(
             candidates: Vec::new(),
             selected,
             uses: Vec::new(),
+            texts: Vec::new(),
         });
         row.documents
             .extend(font.documents.iter().map(|doc| doc.path.clone()));
         if !row.uses.iter().any(|usage| usage.purpose == font.use_) {
             let args = font.license_args(project, row.selected.as_deref())?;
-            let report = font.license_report(ktav(&args)?)?;
-            let details = &report.fonts[0];
+            let report = match ktav(&args) {
+                Ok(value) => Ok(font.license_report(value)?),
+                Err(error) => Err(error),
+            };
+            let stale = saved
+                .get(&(font.path.clone(), font.face))
+                .is_some_and(|choice| choice.sha256 != font.sha256);
+            let judged = font.judge(
+                &root,
+                row.selected.as_deref(),
+                stale,
+                &report,
+                &mut reads_terms,
+            );
+            let details = report
+                .ok()
+                .and_then(|report| report.fonts.into_iter().next());
+            let (family, version, terms, nearby_documents) = details.map_or_else(
+                || (None, None, None, Vec::new()),
+                |font| (font.family, font.version, font.terms, font.nearby_documents),
+            );
+            read_documents(&root, terms.as_ref(), &nearby_documents, &mut row.texts)?;
             row.uses.push(UseReview {
                 purpose: font.use_.clone(),
-                family: details.family.clone(),
-                version: details.version.clone(),
-                reason: details.selection.reason.clone(),
-                eligible: details.sha256 == font.sha256 && details.manual_confirmation_eligible,
+                family,
+                version,
+                state: judged.state,
+                why: judged.why,
+                next: judged.next,
+                detail: judged.detail,
+                terms,
+                nearby_documents,
+                // a permission of an earlier file at the path stops every use of the font in ktav
                 permissions: permits
                     .iter()
                     .filter(|permit| {
                         permit.path == font.path
-                            && permit.face == font.face
-                            && permit.purpose == font.use_
+                            && (permit.sha256 != font.sha256
+                                || (permit.face == font.face && permit.purpose == font.use_))
                     })
                     .cloned()
                     .collect(),
@@ -1221,9 +1539,10 @@ pub(crate) fn review(
     // A portable permission uses the workspace bytes and makes system font enumeration optional.
     if !include_editions
         && rows.values().any(|row| {
-            row.uses
-                .iter()
-                .any(|usage| usage.eligible || !usage.permissions.is_empty())
+            row.uses.iter().any(|usage| {
+                matches!(usage.state, UseState::TermsChanged | UseState::Eligible)
+                    || !usage.permissions.is_empty()
+            })
         })
     {
         return Ok(rows.into_values().collect());
@@ -1258,15 +1577,77 @@ fn permission_args(command: &str, project: &Path) -> Result<Vec<String>> {
     ])
 }
 
-pub(crate) fn add_permission(
+/// Saves the permissions of one screen, with one plan of Golem for all of them (ADR 0365 I9).
+/// Every input is checked before the first save; a refusal of ktav keeps those already saved.
+/// `cache` is that of [`build`].
+pub(crate) fn add_permissions(
     golem: &Path,
     project: &Path,
+    cache: &Path,
     args: &[String],
-    input: PermissionInput,
-    ktav: impl FnOnce(&[String]) -> Result<serde_json::Value>,
-) -> Result<()> {
+    inputs: Vec<PermissionInput>,
+    mut ktav: impl FnMut(&[String]) -> std::result::Result<serde_json::Value, Refusal>,
+) -> Result<AddOutcome> {
     let root = project_root(project)?;
     let plan = plan_for_review(golem, project, args)?;
+    let commands = inputs
+        .iter()
+        .map(|input| permission_command(&root, project, &plan, input))
+        .collect::<Result<Vec<_>>>()?;
+    let mut saved = 0;
+    let mut stopped = None;
+    for command in &commands {
+        match ktav(command) {
+            Ok(_) => saved += 1,
+            Err(refusal) => {
+                stopped = Some(match refusal.code.as_deref() {
+                    Some("terms_not_reviewed") => StopReason::TermsChanged,
+                    _ => StopReason::Refused(refusal.text),
+                });
+                break;
+            }
+        }
+    }
+    forget_replaced(&root, cache, &inputs[..saved])?;
+    Ok(match stopped {
+        None => AddOutcome::Saved,
+        Some(reason) => AddOutcome::Stopped { saved, reason },
+    })
+}
+
+/// Drops the chosen editions of files that a permission has replaced: the permission records the
+/// edition from now on (docs/adr/0179), and the old choice would stop every build.
+fn forget_replaced(root: &File, cache: &Path, permitted: &[PermissionInput]) -> Result<()> {
+    let replaced = |choice: &Choice| {
+        permitted.iter().any(|input| {
+            input.path == choice.path && input.face == choice.face && input.sha256 != choice.sha256
+        })
+    };
+    if !choices(root)?.values().any(replaced) {
+        return Ok(());
+    }
+    let _lock = publish::lock(root, cache)?;
+    let kept: Vec<_> = choices(root)?
+        .into_values()
+        .filter(|choice| !replaced(choice))
+        .collect();
+    save_choices(root, &kept)
+}
+
+fn save_choices(root: &File, choices: &[Choice]) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(choices).map_err(|error| {
+        messages::internal_with_cause("出力フォントの選択を JSON にできません", error)
+    })?;
+    publish::save_choices(root, &bytes)
+}
+
+/// The ktav command that saves one permission of the plan.
+fn permission_command(
+    root: &File,
+    project: &Path,
+    plan: &Plan,
+    input: &PermissionInput,
+) -> Result<Vec<String>> {
     let Some(font) = plan.fonts.iter().find(|font| {
         font.path == input.path
             && font.face == input.face
@@ -1278,9 +1659,11 @@ pub(crate) fn add_permission(
             input.path.display()
         ));
     };
-    font.verify(&root)?;
+    font.verify(root)?;
     if input.basis.trim().is_empty() {
-        return Err(font.deny("許可の根拠が空です。個別許可の「許可の根拠」を入力してください"));
+        return Err(
+            font.deny("許可の根拠が空です。規約から根拠にする文を選ぶか、補足を書いてください")
+        );
     }
     let mut command = permission_args("add", project)?;
     command.extend([
@@ -1289,22 +1672,25 @@ pub(crate) fn add_permission(
         "--face".into(),
         input.face.to_string(),
         "--sha256".into(),
-        input.sha256,
+        input.sha256.clone(),
         "--purpose".into(),
-        input.purpose,
+        input.purpose.clone(),
         format!("--basis={}", input.basis.trim()),
     ]);
-    for document in input.documents {
+    if let Some(digest) = &input.reviewed_terms {
+        command.extend(["--reviewed-terms".into(), digest.clone()]);
+    }
+    for document in &input.documents {
         if !font
             .documents
             .iter()
-            .any(|planned| planned.path == document)
+            .any(|planned| planned.path == *document)
         {
             return Err(font.deny("選んだ添付文書が、出力の計画にありません。「出力フォントを確認…」からもう一度個別許可を追加してください"));
         }
-        command.extend(["--document".into(), utf8(&document)?]);
+        command.extend(["--document".into(), utf8(document)?]);
     }
-    ktav(&command).map(|_| ())
+    Ok(command)
 }
 
 pub(crate) fn revoke_permission(
@@ -1376,10 +1762,6 @@ pub(crate) fn remember(
     let _lock = publish::lock(&root, cache)?;
     let mut saved = choices(&root)?;
     saved.extend(changes);
-    let bytes =
-        serde_json::to_vec_pretty(&saved.into_values().collect::<Vec<_>>()).map_err(|error| {
-            messages::internal_with_cause("出力フォントの選択を JSON にできません", error)
-        })?;
     still_current(&root, &before, &plan)?;
-    publish::save_choices(&root, &bytes)
+    save_choices(&root, &saved.into_values().collect::<Vec<_>>())
 }
