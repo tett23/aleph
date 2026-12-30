@@ -1,6 +1,6 @@
 # ADR 0362: ページのプレビューは、初めに開いているシートを出す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0361: ページのプレビューを、本の全体と開いているシートで切り替える
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"「全体」と「シート」の二択の初期値","by":["docs/adr/0362-show-the-open-sheet-first.md"]}]
 
 ## 文脈
 
