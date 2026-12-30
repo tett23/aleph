@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FontTermsItem, OutputFontPermission, OutputFontReview, OutputFontState, OutputFontUse } from "./api.ts";
-import { formHtml, listHtml, permissionsHtml } from "./fontpermission.ts";
+import { formHtml, keepText, listHtml, permissionsHtml } from "./fontpermission.ts";
 import {
   basisDay, basisText, blocked, canPermit, decodeText, faceLabel, fontRows, keptPermissions, leftOver, MAX_BASIS, MAX_QUOTE, permissionInputs,
   quoteOf, rowTerms, scopeText, type PurposeAnswer, type Quote,
@@ -235,6 +235,20 @@ test("the scope names the outputs of the row and what a permission does not reac
   assert.equal(scope.use, "「星の測り方」の PDF と HTML で使うこと");
   assert.match(scope.limits, /別の本、EPUB、更新後のフォントには効きません/);
   assert.match(scope.limits, /Aleph は気付きません/);
+});
+
+test("ADR 0365 A5: the terms are in a field whose text the arrow keys can select and nothing can change", () => {
+  const [shown] = fontRows([font("fonts/a.ttf", [use({ terms: { digest: "d", items: [embedded("使えます")] } })])]);
+  const html = formHtml(shown, rowTerms(shown), "本", "");
+  assert.match(html, /<textarea[^>]* aria-readonly="true"[^>]*>\n使えます</);
+  assert.doesNotMatch(html, / readonly/);
+
+  const field = Object.assign(new EventTarget(), { value: "使えます" });
+  keepText(field as unknown as HTMLTextAreaElement);
+  assert.equal(field.dispatchEvent(new Event("beforeinput", { cancelable: true })), false);
+  field.value = "使えまあす";
+  field.dispatchEvent(new Event("input"));
+  assert.equal(field.value, "使えます");
 });
 
 test("the texts of a font are escaped", () => {

@@ -1160,6 +1160,59 @@ fn missing_plan_summarizes_json_diagnostics_instead_of_dumping_raw_json() {
     assert!(!message.contains("overfull 1"), "{message}");
 }
 
+fn refused(message: &str) -> crate::process::Out {
+    crate::process::Out {
+        code: 1,
+        stdout: String::new(),
+        stderr: json!([
+            { "code": "G08004", "severity": "error", "message": message },
+            { "code": "G03120", "severity": "notice", "message": "段落の区切り方" }
+        ])
+        .to_string(),
+    }
+}
+
+/// docs/adr/0365 A4: Golem stops at such a font before its plan.
+#[test]
+fn a_font_that_forbids_embedding_gives_its_reason_and_the_next_step() {
+    for (bits, why) in [
+        ("0x0002", "この出力への埋め込みか同梱を禁じています"),
+        ("0x0100", "使う文字だけの埋め込みを禁じています"),
+        ("0x0200", "輪郭の埋め込みを禁じています"),
+        ("0x0102", "この出力への埋め込みか同梱を禁じています"),
+        ("0x0108", "使う文字だけの埋め込みを禁じています"),
+    ] {
+        let out = refused(&format!(
+            "ライセンスが埋め込みを禁じているフォントです（fsType {bits}）: fonts/A: b.otf"
+        ));
+        let expected = format!(
+            "フォント「fonts/A: b.otf」: フォントの設定が、{why}。別の書体に替えるか、この出力に使える版を配布元に求めてください（G08004: fsType {bits}）"
+        );
+        assert_eq!(super::missing_plan(&out), expected);
+        let shown: Vec<serde_json::Value> =
+            serde_json::from_str(&super::explain_refusals(out).stderr).unwrap();
+        assert_eq!(shown[0]["message"], expected);
+        assert_eq!(shown[1]["message"], "段落の区切り方");
+    }
+    let web = refused("ライセンスが埋め込みを禁じているフォントです: fonts/a.woff2");
+    assert!(super::missing_plan(&web).ends_with("求めてください（G08004）"));
+}
+
+#[test]
+fn an_error_before_the_plan_does_not_ask_for_another_golem() {
+    let out = crate::process::Out {
+        code: 1,
+        stdout: String::new(),
+        stderr: json!([{ "code": "G01001", "severity": "error", "message": "x" }]).to_string(),
+    };
+    let message = super::missing_plan(&out);
+    assert!(
+        message.contains("「問題」のエラーを直してから"),
+        "{message}"
+    );
+    assert!(!message.contains("対応版"), "{message}");
+}
+
 #[test]
 fn galley_build_allows_galley_output_under_pdf_target_only_with_galley_flag() {
     let f = Fixture::new();
