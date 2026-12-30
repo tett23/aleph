@@ -1,6 +1,7 @@
 //! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
 mod publish;
 mod reasons;
+mod sheet;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +19,8 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{ChildStdout, Command, Stdio};
 use std::thread::{self, JoinHandle};
+
+pub(crate) use sheet::{ApprovedFont, SheetFonts};
 
 type Result<T> = std::result::Result<T, String>;
 const PERMISSIONS: &str = ".ktav/font-permissions.json";
@@ -45,7 +48,7 @@ struct Plan {
 }
 
 #[derive(Debug, Deserialize)]
-struct Font {
+pub(crate) struct Font {
     target: String,
     role: String,
     path: PathBuf,
@@ -970,6 +973,54 @@ struct Staged<'a> {
     files: Vec<PathBuf>,
 }
 
+/// What the check of a plan's fonts found, to be made sure of again before the outputs are placed.
+struct Inspected<'a> {
+    /// A manual permission: the font, the edition chosen, the question to ktav, and the permission.
+    grants: Vec<(&'a Font, Option<&'a str>, Vec<String>, String)>,
+    /// The documents of the project that a decision came from.
+    evidence: Vec<(&'a Font, Vec<Document>)>,
+}
+
+/// Checks each font as the output uses it: the edition chosen, and what ktav says of its license
+/// (docs/adr/0178). A whole build and a sheet (docs/adr/0361) both go through here.
+fn inspect<'a>(
+    root: &File,
+    project: &Path,
+    fonts: &'a [Font],
+    approvals: &'a BTreeMap<(PathBuf, u32), Choice>,
+    license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
+    missing: &mut impl FnMut(&str) -> Option<String>,
+    stop: &Stop,
+) -> Result<Inspected<'a>> {
+    let mut grants = Vec::new();
+    let mut evidence = Vec::new();
+    for font in fonts {
+        let chosen = approvals.get(&(font.path.clone(), font.face));
+        if chosen.is_some_and(|chosen| chosen.sha256 != font.sha256) {
+            return Err(font.deny("SHA-256 が、版を選んだときと違います。元のファイルに戻すか、「出力フォントを確認…」で版を選びなおしてください"));
+        }
+        let id = chosen.map(|chosen| chosen.id.as_str());
+        let request = font.license_args(project, id)?;
+        stop.unless_asked()?;
+        let approval = license(&request)
+            .map_err(|reason| font.deny(&reason))
+            .and_then(|report| font.check_license(id, report))
+            .map_err(|reason| {
+                id.filter(|_| !stop.asked())
+                    .and_then(&mut *missing)
+                    .map_or(reason, |text| font.deny(&text))
+            })?;
+        if !approval.evidence.is_empty() {
+            font.verify_evidence(root, &approval.evidence)?;
+            evidence.push((font, approval.evidence));
+        }
+        if let Some(grant) = approval.grant {
+            grants.push((font, id, request, grant));
+        }
+    }
+    Ok(Inspected { grants, evidence })
+}
+
 /// Builds in a temporary folder with the fonts checked, and gives the outputs to `place`
 /// with the check for each step until they are put in place. A stop that is asked before the end of
 /// the last check is an error without a text (docs/adr/0353). A build that failed places
@@ -1010,37 +1061,19 @@ fn checked_build<T>(
         optional_hash(&root, Path::new(PERMISSIONS))?
     };
     // a stop ends golem at once; the ktav that runs goes on to its end, and no other starts
-    let inspection = job.program.during(|| -> Result<(Vec<_>, Vec<_>)> {
+    let inspection = job.program.during(|| {
         still_current(&root, &before, &plan)?;
-        let mut grants = Vec::new();
-        let mut evidence_checks = Vec::new();
-        for font in &plan.fonts {
-            let chosen = approvals.get(&(font.path.clone(), font.face));
-            if chosen.is_some_and(|chosen| chosen.sha256 != font.sha256) {
-                return Err(font.deny("SHA-256 が、版を選んだときと違います。元のファイルに戻すか、「出力フォントを確認…」で版を選びなおしてください"));
-            }
-            let id = chosen.map(|chosen| chosen.id.as_str());
-            let request = font.license_args(project, id)?;
-            stop.unless_asked()?;
-            let approval = license(&request)
-                .map_err(|reason| font.deny(&reason))
-                .and_then(|report| font.check_license(id, report))
-                .map_err(|reason| {
-                    id.filter(|_| !stop.asked())
-                        .and_then(&mut *missing)
-                        .map_or(reason, |text| font.deny(&text))
-                })?;
-            if !approval.evidence.is_empty() {
-                font.verify_evidence(&root, &approval.evidence)?;
-                evidence_checks.push((font, approval.evidence));
-            }
-            if let Some(grant) = approval.grant {
-                grants.push((font, id, request, grant));
-            }
-        }
-        Ok((grants, evidence_checks))
+        inspect(
+            &root,
+            project,
+            &plan.fonts,
+            &approvals,
+            license,
+            missing,
+            stop,
+        )
     });
-    let (grants, evidence_checks) = match inspection {
+    let Inspected { grants, evidence } = match inspection {
         Ok(checked) => checked,
         Err(reason) => {
             let _ = job.reply(&plan, false);
@@ -1080,8 +1113,8 @@ fn checked_build<T>(
                 return Err(font.deny("ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください"));
             }
         }
-        for (font, evidence) in &evidence_checks {
-            font.verify_evidence(&root, evidence)?;
+        for (font, documents) in &evidence {
+            font.verify_evidence(&root, documents)?;
         }
         if !grants.is_empty() && optional_hash(&root, Path::new(PERMISSIONS))? != permissions_before
         {

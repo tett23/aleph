@@ -4084,6 +4084,41 @@ async fn build_output_preview(
     .await
 }
 
+/// The fonts that a sheet of the project may embed, approved since the app started (docs/adr/0361).
+#[tauri::command]
+async fn approved_sheet_fonts(
+    app: AppHandle,
+    project: String,
+) -> R<Vec<font_output::ApprovedFont>> {
+    blocking(move || {
+        may(&app, &project, RD)?;
+        app.state::<font_output::SheetFonts>()
+            .approved(Path::new(&project))
+    })
+    .await
+}
+
+/// Checks the fonts that Golem asks for before it writes the PDF of a sheet, as a whole build does
+/// (docs/adr/0361), and gives every font approved for the project.
+#[tauri::command]
+async fn approve_sheet_fonts(
+    app: AppHandle,
+    project: String,
+    fonts: Vec<font_output::Font>,
+) -> R<Vec<font_output::ApprovedFont>> {
+    blocking(move || {
+        may(&app, &project, RD)?;
+        let project = Path::new(&project);
+        app.state::<font_output::SheetFonts>().approve(
+            project,
+            &fonts,
+            &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
+            &mut |id| missing_output_font(&app, project, id),
+        )
+    })
+    .await
+}
+
 /// Why the shared font approved for the output cannot be used (docs/adr/0329).
 fn missing_output_font(app: &AppHandle, project: &Path, id: &str) -> Option<String> {
     let config = kept_config(app);
@@ -4937,6 +4972,7 @@ pub fn run_app() {
         .manage(crash::Crashed::default())
         .manage(stall::Stall::default())
         .manage(stops::Stops::default())
+        .manage(font_output::SheetFonts::default())
         .manage(pdf_text::Runs::default())
         .manage(layout_map::Tables::default())
         .manage(emet_repl::Sessions::default())
@@ -5222,6 +5258,8 @@ pub fn run_app() {
             tool_input,
             build_output_preview,
             review_output_fonts,
+            approved_sheet_fonts,
+            approve_sheet_fonts,
             remember_output_fonts,
             add_output_font_permission,
             revoke_output_font_permission,

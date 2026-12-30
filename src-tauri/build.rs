@@ -160,6 +160,8 @@ const COMMANDS: &[&str] = &[
     "tool_input",
     "build_output_preview",
     "review_output_fonts",
+    "approved_sheet_fonts",
+    "approve_sheet_fonts",
     "remember_output_fonts",
     "add_output_font_permission",
     "revoke_output_font_permission",

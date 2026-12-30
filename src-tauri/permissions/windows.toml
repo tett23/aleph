@@ -162,6 +162,8 @@ permissions = [
   "allow-tool-input",
   "allow-build-output-preview",
   "allow-review-output-fonts",
+  "allow-approved-sheet-fonts",
+  "allow-approve-sheet-fonts",
   "allow-remember-output-fonts",
   "allow-add-output-font-permission",
   "allow-revoke-output-font-permission",
