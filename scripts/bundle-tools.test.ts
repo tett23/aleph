@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,17 +14,21 @@ import { runExecutable } from "./run-executable.ts";
 const script = join(dirname(fileURLToPath(import.meta.url)), "bundle-tools.sh");
 const tauriMacConfig = join(dirname(fileURLToPath(import.meta.url)), "..", "src-tauri", "tauri.macos.conf.json");
 
+/** The license documents that an archive of `name` holds; the script requires them. */
+const releaseDocuments = (name: string) =>
+  name === "shem" ? ["LICENSE", "LICENSE-Adobe-AGL.md", "LICENSE-Adobe-CMaps.md"] : ["LICENSE"];
+
 /**
  * A fake release of `name` with an archive holding an executable that prints
  * `out`. The row pins the archive's SHA-256, or `pin` when given (ADR 0206).
  */
-const release = (base: string, name: string, tag: string, out: string, tamper = false, pin?: string) => {
+const release = (base: string, name: string, tag: string, out: string, tamper = false, pin?: string, documents = releaseDocuments(name)) => {
   const top = `${name}-${tag}-test`;
   const build = mkdtempSync(join(tmpdir(), "aleph-rel-"));
   mkdirSync(join(build, top), { recursive: true });
   writeFileSync(join(build, top, name), `#!/bin/sh\necho ${out}\n`);
   chmodSync(join(build, top, name), 0o755);
-  writeFileSync(join(build, top, "LICENSE"), "MIT\n");
+  for (const file of documents) writeFileSync(join(build, top, file), `${file} of ${name}\n`);
   const dl = join(base, name, "releases", "download", tag);
   mkdirSync(dl, { recursive: true });
   execFileSync("tar", ["-czf", join(dl, `${top}.tar.gz`), "-C", build, top]);
@@ -88,6 +92,27 @@ test("archives that match SHA256SUMS are unpacked into the resources with their 
   assert.equal(runExecutable(join(r.res, "golem")), "golem-1\n");
   assert.equal(runExecutable(join(r.res, "shem")), "shem-2\n");
   assert.ok(existsSync(join(r.res, "licenses", "golem", "LICENSE")));
+});
+
+test("every license document of shem's archive is bundled, and other files are not", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const documents = [...releaseDocuments("shem"), "NOTICE"];
+  const r = run(release(base, "shem", "v2", "shem-2", false, undefined, [...documents, "BUILDINFO"]), base);
+  assert.equal(r.status, 0, r.stderr);
+  const dir = join(r.res, "licenses", "shem");
+  assert.deepEqual(readdirSync(dir).sort(), [...documents].sort());
+  for (const file of documents) assert.equal(readFileSync(join(dir, file), "utf8"), `${file} of shem\n`);
+});
+
+test("a shem archive without one of its license documents stops the script and installs nothing", () => {
+  for (const missing of releaseDocuments("shem")) {
+    const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+    const documents = releaseDocuments("shem").filter((file) => file !== missing);
+    const r = run(release(base, "shem", "v2", "shem-2", false, undefined, documents), base);
+    assert.equal(r.status, 1, missing);
+    assert.ok(r.stderr.includes(`no ${missing} in shem-v2-test.tar.gz`), r.stderr);
+    assert.ok(!existsSync(join(r.res, "shem")));
+  }
 });
 
 test("ADR 0206 I2, I5: the flat ktav release uses its own checksum and includes the license", () => {

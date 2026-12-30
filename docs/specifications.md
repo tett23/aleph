@@ -592,6 +592,8 @@ golem、shem、ktav、Sofel の行は、名前、タグ、配布物の名前、�
 次に、GitHub Releases から配布物と照合のファイル（ktav では `<archive>.sha256`、そのほかでは `SHA256SUMS`）を取る。
 配布物の SHA-256 を、`tools.versions` の値と、照合のファイルの値の両方と照らし、どちらかと一致しなければ何も入れずに止まる。
 両方と一致した行は `checked <名前> <タグ> against tools.versions` を出し、バイナリとライセンスを `src-tauri/resources/` に入れる（[ADR 0206](adr/0206-pin-bundled-tools-by-sha256.md)）。
+ライセンスは、配布物の一番上にある名前が `LICENSE`、`NOTICE`、`THIRD_PARTY_` で始まるファイルとフォルダーを、`src-tauri/resources/licenses/<名前>/` に写す。
+どの道具でも `LICENSE` が、shem では Adobe の文書（`LICENSE-Adobe-AGL.md` と `LICENSE-Adobe-CMaps.md`）も、Sofel では `THIRD_PARTY_NOTICES.md` も要り、配布物に無いか空なら、何も入れずに止まる。
 道具の版を上げるときは、タグと SHA-256 を同じ変更で書き換え、SHA-256 は取った配布物から計算した値を書く。
 
 Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `scripts/bundle-tools.sh --macos` を実行する。スクリプトは `tools.versions` に固定した ktav と Sofel のアーカイブを取得し、`tools.versions` の SHA-256 と配布元のチェックサムの両方と照合する。取得と照合に成功すると、実行ファイルとライセンス文書を同梱する。どちらかが失敗すると、パッケージの作成を止める（[ADR 0157](adr/0157-bundle-ktav-for-macos.md)、[ADR 0160](adr/0160-manage-and-bundle-sofel.md)、[ADR 0206](adr/0206-pin-bundled-tools-by-sha256.md)）。
