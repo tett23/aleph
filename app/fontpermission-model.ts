@@ -221,6 +221,8 @@ export const blocked = (answers: PurposeAnswer[], faces: RowFace[], day: string)
       : "規約がこの使い方を許しているかを選んでください。";
   }
   if (!faces.length) return "許可する書体を一つ以上選んでください。";
+  const unused = saved.find(({ purpose }) => !faces.some(({ uses }) => uses.some((use) => use.purpose === purpose)));
+  if (unused) return `「${purposeLabel(unused.purpose)}」で使う書体を一つ以上選んでください。`;
   return saved.map((answer) => missing(answer, day)).find((text) => text !== null) ?? null;
 };
 

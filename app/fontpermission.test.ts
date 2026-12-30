@@ -137,6 +137,14 @@ for (const [name, answers, saves] of SAVABLE) {
   });
 }
 
+test("ADR 0365 I3: an answer for a use that no chosen face has cannot be saved", () => {
+  const answers = [answer({ purpose: "html-bundle" })];
+  const [, bold] = row.faces;
+  assert.deepEqual(permissionInputs([bold], answers, new Set(), DAY), []);
+  assert.match(blocked(answers, [bold], DAY)!, /HTML に同梱する/);
+  assert.equal(blocked(answers, row.faces, DAY), null);
+});
+
 test("ADR 0365 I3: only the allowed use is saved when the other is forbidden", () => {
   const inputs = permissionInputs(row.faces, [answer(), answer({ purpose: "html-bundle", answer: "forbidden" })], new Set(), DAY);
   assert.deepEqual(inputs.map((input) => [input.path, input.purpose]), [["fonts/A-Regular.ttf", "pdf-subset"], ["fonts/A-Bold.ttf", "pdf-subset"]]);
