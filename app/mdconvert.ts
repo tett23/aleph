@@ -13,6 +13,7 @@ import { choiceDialog, onPress } from "./ui/dom.ts";
 import { hasUnsaved, notifyReimport } from "./reimport-notice.ts";
 import { settleReimport } from "./ui/reimportdialog.ts";
 import { reloadTree, treeMenus } from "./ui/tree.ts";
+import { followOwnWrite } from "./watchmount.ts";
 import { projectOf } from "./workspace.ts";
 
 export type { ImportDiagnostic, ImportFormat };
@@ -256,6 +257,7 @@ const importAgain = async (ctx: Ctx, asks: Asks, source: Source, destination: st
   const outcome = await api.saveReimport(
     source.path, source.project, destination, format, preview.revision, choice.picks, choice.registerChapter, source.text(),
   );
+  await followOwnWrite(ctx, destination);
   await reloadTree(ctx);
   await ctx.open([destination]);
   notifyReimport(ctx, outcome);

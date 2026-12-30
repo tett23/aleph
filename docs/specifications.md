@@ -2281,7 +2281,7 @@ Markdown から変換した原稿には、何から変換したかの記録を�
 - `source` は、記録を置いたルートからの Markdown の相対パスで、区切りは `/` とする。ルートの外の Markdown は `..` でたどる。
 - `dialect` は `gfm` か `zenn`、`markdown` は変換に渡した文の全体である。
 - `sha256` は、`[version, source, dialect, markdown]` を空白なしの JSON で書いた UTF-8 のバイト列から求める。
-- Markdown から `.gm` を書くたびに、原稿と同じ計画で書く。`.aleph/imports/.gitattributes` が無ければ、`*.json -merge` の一行で作る。Git は、記録の中に競合の印を書かない。
+- Markdown から `.gm` を書くたびに、原稿と同じ計画で書く。`.aleph/imports/.gitattributes` が無ければ、`*.json -merge` の一行で作る。Git も Aleph の pull も、記録の中に競合の印を書かず、自分の版を残す。
 - Aleph で原稿、Markdown、フォルダの名前を変えるか移すと、同じ操作の中で記録を移し、`source` を書き換える。
 
 変換先は、その Markdown を `source` に持つ記録の原稿とし、無ければ同じ名前の `.gm` とする。

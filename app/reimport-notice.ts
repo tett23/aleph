@@ -9,6 +9,7 @@ import { allDocs } from "./store.ts";
 import { copyText } from "./ui/notices.ts";
 import { reloadTree } from "./ui/tree.ts";
 import { DOUBT, lostText } from "./ui/reimport-html.ts";
+import { followOwnWrite } from "./watchmount.ts";
 
 /** Whether an open sheet has changes that are not on disk. */
 export const hasUnsaved = (ctx: Ctx, path: string): boolean => {
@@ -22,6 +23,7 @@ const putBack = async (ctx: Ctx, { destination, workspace, undo }: ReimportOutco
     if (hasUnsaved(ctx, destination)) throw new Error("原稿に未保存の直しがあります");
     const out = await api.treeMoveWrite({ workspace, documents: [], writes: undo });
     if (out.error) throw new Error(out.error);
+    await followOwnWrite(ctx, destination);
     await reloadTree(ctx);
     ctx.toast(`${basename(destination)} を、取り込みなおす前に戻しました`);
   } catch (error) {

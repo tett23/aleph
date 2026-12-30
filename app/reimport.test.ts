@@ -89,6 +89,7 @@ const run = async (o: {
   const answers = [...(o.answers ?? [])];
   const routes = [...o.routes];
   let docs = o.docs ?? [];
+  let disk = "前";
   const state = { ...store.initialState() };
   const live = () => docs.reduce((s, d) => store.reduce(s, {
     type: "open", newTab: true, docs: [{ ...d, kind: "gm", project: "/w/p", workspace: "/w", grid: { chars: 40, lines: 20, vertical: false } } as never],
@@ -96,7 +97,9 @@ const run = async (o: {
   const fake: Record<string, unknown> = {
     locateImport: async (_s: string, _p: string, to?: string) => (did.push(`locate ${to ?? ""}`.trim()), routes.shift()!),
     previewReimport: async () => (did.push("preview"), o.again ?? { kind: "ready", ...preview() }),
-    saveReimport: async (...a: unknown[]) => (did.push(`save ${JSON.stringify(a[5])}`), {
+    exists: async () => true,
+    readText: async () => disk,
+    saveReimport: async (...a: unknown[]) => (disk = "新", did.push(`save ${JSON.stringify(a[5])}`), {
       destination: "/w/p/01.gm", project: "/w/p", chapterRegistered: false, workspace: "/w",
       settled: settled(0, { checks: [{ line: 42, text: "行", doubt: "leftOver" }], lost: [{ kind: "label", source: "@label a", on: "## 節", refs: 0 }] }),
       undo: [{ path: "/w/p/01.gm", before: "新", after: "旧" }],
@@ -107,11 +110,15 @@ const run = async (o: {
     }),
     saveManuscriptConversion: async () => (did.push("save whole"), { destination: "/w/p/01.gm", project: "/w/p", chapterRegistered: false }),
     listTree: async () => [],
-    treeMoveWrite: async (plan: { writes: unknown[] }) => (did.push(`undo ${JSON.stringify(plan.writes)}`), { moved: false, error: o.undoError ?? null, remainingWrites: [] }),
+    treeMoveWrite: async (plan: { writes: unknown[] }) => (disk = o.undoError ? disk : "旧", did.push(`undo ${JSON.stringify(plan.writes)}`), { moved: false, error: o.undoError ?? null, remainingWrites: [] }),
   };
   Object.assign(api, fake);
   const ctx = {
-    store: { get: live }, projects: ["/w/p"], editors: new Map(), titles: new Map(), refresh() {},
+    store: {
+      get: live,
+      dispatch: (a: { type: "edit" | "saved"; path: string; text: string }) =>
+        void (docs = docs.map((d) => (d.path === a.path ? { ...d, [a.type === "edit" ? "text" : "saved"]: a.text } : d))),
+    }, projects: ["/w/p"], editors: new Map(), titles: new Map(), refresh() {},
     open: async (paths: string[], at?: { line: number }) => void did.push(`open ${paths[0]}${at ? `:${at.line}` : ""}`),
     save: async (paths: string[]) => {
       did.push(`save sheet ${paths[0]}`);
@@ -129,7 +136,7 @@ const run = async (o: {
     settle: o.settle ?? (async () => ({ picks: ["author", "current"], registerChapter: false, runCheck: false })),
   });
   const type = (text: string) => void (docs = docs.map((d) => ({ ...d, text })));
-  return { did, notes, asked, offered, type };
+  return { did, notes, asked, offered, type, docs: () => docs };
 };
 const again: ImportRoute = { kind: "again", destination: "/w/p/01.gm", dialect: "zenn", other: null };
 const tick = () => new Promise((r) => setTimeout(r));
@@ -170,6 +177,19 @@ test("ADR 0368 I5: the notification stays, opens the lines to look at, and puts 
   await tick();
   assert.match(unsaved.notes[1].message, /未保存の直し/);
   assert.ok(!unsaved.did.some((x) => x.startsWith("undo")));
+});
+
+test("ADR 0368 I5: the open manuscript follows the import and the way back, and unsaved text stays", async () => {
+  const path = "/w/p/01.gm";
+  const open = await run({ routes: [again], docs: [{ path, text: "前", saved: "前" }] });
+  assert.deepEqual(open.docs(), [{ path, text: "新", saved: "新" }]);
+  open.notes[0].actions![2].run();
+  await tick();
+  assert.deepEqual(open.docs(), [{ path, text: "旧", saved: "旧" }]);
+  api.readText = async () => { throw new Error("読めません"); };
+  api.exists = async () => { throw new Error("読めません"); };
+  const { followOwnWrite } = (await server.ssrLoadModule("/app/watchmount.ts")) as typeof import("./watchmount.ts");
+  await followOwnWrite({ store: { get: () => store.initialState() }, editors: new Map() } as never, path);
 });
 
 test("ADR 0368 I10: a manuscript without a record is recorded, written over, or left", async () => {
