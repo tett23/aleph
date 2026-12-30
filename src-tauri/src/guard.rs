@@ -585,13 +585,32 @@ fn aleph_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> 
     }
 }
 
-/// `golem import` takes stdin/stdout only with an explicit format (docs/adr/0061, docs/adr/0203).
-fn import_args(rest: &[String]) -> Result<(), String> {
+/// `golem import` takes stdin/stdout only with an explicit format (docs/adr/0061, docs/adr/0203). LaTeX
+/// is read from its absolute path, and its answer goes to stdout too (docs/adr/0369).
+fn import_args(rest: &[String], reach: &Reach) -> Result<(), String> {
+    let words = rest.iter().map(String::as_str).collect::<Vec<_>>();
+    let latex = match words.as_slice() {
+        ["latex", source, "--project", project, tail @ ..] => Some((*source, Some(*project), tail)),
+        ["latex", source, tail @ ..] => Some((*source, None, tail)),
+        _ => None,
+    };
+    if let Some((source, project, ["--snapshot-stdin", "--output", "-", "--format", "json"])) =
+        latex
+    {
+        let source = Path::new(source);
+        if source.is_absolute()
+            && source
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("tex"))
+            && project.is_none_or(|project| Path::new(project).is_absolute())
+        {
+            return std::iter::once(source)
+                .chain(project.map(Path::new))
+                .try_for_each(|path| reach.check(path, Access::Read));
+        }
+    }
     let ok = matches!(
-        rest.iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .as_slice(),
+        words.as_slice(),
         [
             "markdown",
             "--dialect",
@@ -599,8 +618,7 @@ fn import_args(rest: &[String]) -> Result<(), String> {
             "-",
             "--output",
             "-"
-        ] | ["latex", "-", "--output", "-"]
-            | ["tikz", "-", "--output", "-"]
+        ] | ["tikz", "-", "--output", "-"]
     );
     if ok {
         Ok(())
@@ -684,7 +702,7 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
         return aleph_args(rest, cwd, reach);
     }
     if program == "golem" && sub == "import" {
-        return import_args(rest);
+        return import_args(rest, reach);
     }
     let what = format!("{program} {sub}");
     let Some((options, kinds)) = shape(program, sub) else {

@@ -782,7 +782,7 @@ fn stages(
 
 /// Checks the plan's texts, then writes each edit in turn; on a failure the written ones go back in reverse
 /// (docs/adr/0108 I6). `moved` is always false.
-fn write_stages(
+pub(crate) fn write_stages(
     plan: &WritePlan,
     registered: &[PathBuf],
     records: Option<&Path>,

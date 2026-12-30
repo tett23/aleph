@@ -5,21 +5,24 @@ use crate::process;
 use crate::tree_move::{self, DiskWrite, Document, WritePlan};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use tauri::AppHandle;
 
 pub mod again;
+mod latex;
 mod manifest;
 mod record;
 
+use latex::{Given, Sheets, StyleAddition};
 use record::{Dialect, Slot};
 
 type Result<T> = std::result::Result<T, String>;
 const MANIFEST: &str = "manifest.toml";
 
 static DIAG_LINE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^-:(\d+):(\d+):\s*(warning|error)\[([^\]]+)\]:\s*(.*)$").unwrap()
+    Regex::new(r"^(.+?):(\d+):(\d+):\s*(warning|error)\[([^\]]+)\]:\s*(.*)$").unwrap()
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -39,41 +42,25 @@ pub enum ImportFormat {
 }
 
 impl ImportFormat {
-    pub fn args(self) -> Vec<String> {
-        match self {
-            Self::Gfm => [
-                "import",
-                "markdown",
-                "--dialect",
-                "gfm",
-                "-",
-                "--output",
-                "-",
-            ]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-            Self::Zenn => [
-                "import",
-                "markdown",
-                "--dialect",
-                "zenn",
-                "-",
-                "--output",
-                "-",
-            ]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-            Self::Latex => ["import", "latex", "-", "--output", "-"]
+    /// Markdown and TikZ go through the standard input. LaTeX is read from its place in the book, with
+    /// the unsaved files on the standard input (docs/adr/0369).
+    fn args(self, source: &Path, project: Option<&Path>) -> Vec<String> {
+        let source = source.to_string_lossy();
+        let project = project.map(Path::to_string_lossy);
+        let words: Vec<&str> = match self {
+            Self::Gfm => vec!["markdown", "--dialect", "gfm", "-", "--output", "-"],
+            Self::Zenn => vec!["markdown", "--dialect", "zenn", "-", "--output", "-"],
+            Self::Tikz => vec!["tikz", "-", "--output", "-"],
+            Self::Latex => ["latex", &source]
                 .into_iter()
-                .map(str::to_owned)
+                .chain(project.iter().flat_map(|project| ["--project", project]))
+                .chain(["--snapshot-stdin", "--output", "-", "--format", "json"])
                 .collect(),
-            Self::Tikz => ["import", "tikz", "-", "--output", "-"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        }
+        };
+        std::iter::once("import")
+            .chain(words)
+            .map(str::to_owned)
+            .collect()
     }
 
     /// The dialect of Markdown, which a record keeps (docs/adr/0368).
@@ -105,6 +92,8 @@ impl ImportFormat {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportDiagnostic {
+    /// The file that the source reads, when the line is not of the source itself (docs/adr/0369).
+    pub file: Option<String>,
     pub line: usize,
     pub column: usize,
     pub severity: String,
@@ -136,6 +125,8 @@ pub struct ConversionPreview {
     /// The manuscripts whose Markdown is gone (docs/adr/0368).
     #[serde(serialize_with = "crate::web_path::many")]
     pub orphans: Vec<PathBuf>,
+    /// What style.toml lacks for the theorems of a LaTeX source (docs/adr/0369).
+    pub style: StyleAddition,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -146,6 +137,7 @@ pub struct ConversionOutcome {
     #[serde(serialize_with = "crate::web_path::opt")]
     pub project: Option<PathBuf>,
     pub chapter_registered: bool,
+    pub style_appended: bool,
 }
 
 #[derive(Serialize)]
@@ -163,12 +155,15 @@ struct Manifest {
 struct Preparation {
     root: PathBuf,
     source: PathBuf,
+    /// The book of the source.
+    project: Option<PathBuf>,
     destination: PathBuf,
     old_destination: Option<String>,
     manifest: Option<Manifest>,
     format: ImportFormat,
     /// The record of what the destination was imported from (docs/adr/0368).
     slot: Slot,
+    sheets: Sheets,
 }
 
 impl Preparation {
@@ -314,11 +309,13 @@ fn prepare(
     Ok(Preparation {
         root,
         source,
+        project: detected,
         destination,
         old_destination,
         manifest,
         format,
         slot,
+        sheets: Sheets::default(),
     })
 }
 
@@ -350,8 +347,9 @@ fn byte_offset_to_line(text: &str, offset: usize) -> usize {
 }
 
 /// Parses `golem import` stderr diagnostics and locates raw snippets in `gm`
-/// in source order so both input and output panes can highlight them (ADR 0061).
-pub(crate) fn parse_import_diagnostics(stderr: &str, gm: &str) -> Vec<ImportDiagnostic> {
+/// in source order so both input and output panes can highlight them (ADR 0061). Golem names the source
+/// as it was given: `-`, or the path of a LaTeX source (ADR 0369).
+fn parse_import_diagnostics(stderr: &str, gm: &str, source: &Path) -> Vec<ImportDiagnostic> {
     let mut diagnostics = Vec::new();
     let mut lines = stderr.lines().peekable();
     let mut output_cursor = 0usize;
@@ -359,11 +357,14 @@ pub(crate) fn parse_import_diagnostics(stderr: &str, gm: &str) -> Vec<ImportDiag
         let Some(caps) = DIAG_LINE.captures(line) else {
             continue;
         };
-        let src_line = caps[1].parse::<usize>().unwrap_or(1);
-        let column = caps[2].parse::<usize>().unwrap_or(1);
-        let severity = caps[3].to_owned();
-        let code = caps[4].to_owned();
-        let message = caps[5].to_owned();
+        let file = Some(&caps[1])
+            .filter(|name| *name != "-" && Path::new(name) != source)
+            .map(str::to_owned);
+        let src_line = caps[2].parse::<usize>().unwrap_or(1);
+        let column = caps[3].parse::<usize>().unwrap_or(1);
+        let severity = caps[4].to_owned();
+        let code = caps[5].to_owned();
+        let message = caps[6].to_owned();
         let snippet = lines
             .peek()
             .and_then(|next| next.strip_prefix("  | "))
@@ -383,6 +384,7 @@ pub(crate) fn parse_import_diagnostics(stderr: &str, gm: &str) -> Vec<ImportDiag
             }
         });
         diagnostics.push(ImportDiagnostic {
+            file,
             line: src_line,
             column,
             severity,
@@ -403,17 +405,21 @@ fn is_missing_import_subcommand(code: i32, stderr: &str) -> bool {
         || (code == 2 && stderr.contains("import"))
 }
 
+fn unsupported(label: &str, detail: &str) -> String {
+    format!("error[A14011]: この Golem は golem import（{label} 変換）に対応していません。新しい版に更新してください。以前の変換器には切り替えません：{detail}")
+}
+
 /// Runs `golem import` with UTF-8 stdin/stdout. Never falls back to a legacy converter (ADR 0061).
 fn run_golem_import(
     golem: &Path,
     cwd: &Path,
     reach: &Reach,
     format: ImportFormat,
+    args: &[String],
     input: &str,
 ) -> Result<(String, String)> {
-    let args = format.args();
-    guard::allowed("golem", &args, cwd, reach)?;
-    let out = process::run_input(golem, cwd, &args, input).map_err(|e| {
+    guard::allowed("golem", args, cwd, reach)?;
+    let out = process::run_input(golem, cwd, args, input).map_err(|e| {
         format!("error[A14010]: golem import に対応した Golem を起動できませんでした。以前の変換器には切り替えません：{e}")
     })?;
     if out.code != 0 {
@@ -423,10 +429,7 @@ fn run_golem_import(
             out.code.to_string()
         };
         if is_missing_import_subcommand(out.code, &out.stderr) {
-            return Err(format!(
-                "error[A14011]: この Golem は golem import（{} 変換）に対応していません。新しい版に更新してください。以前の変換器には切り替えません：{detail}",
-                format.label()
-            ));
+            return Err(unsupported(format.label(), &detail));
         }
         return Err(format!(
             "error[A14012]: golem import に失敗しました（{}）：{detail}",
@@ -455,6 +458,50 @@ fn read_source_text(
     }
 }
 
+/// A manuscript as Golem converted it.
+struct Converted {
+    gm: String,
+    stderr: String,
+    style: StyleAddition,
+    /// What Golem was given of the book, for LaTeX.
+    given: Option<Given>,
+}
+
+impl Converted {
+    fn revision(&self, plan: &Preparation, source_text: &str) -> String {
+        let revision = plan.revision(source_text, &self.gm);
+        match &self.given {
+            Some(given) => given.revision(&revision, &self.style),
+            None => revision,
+        }
+    }
+}
+
+fn convert(
+    golem: &Path,
+    reach: &Reach,
+    plan: &Preparation,
+    source_text: &str,
+) -> Result<Converted> {
+    let given = matches!(plan.format, ImportFormat::Latex)
+        .then(|| Given::of(reach, plan, source_text))
+        .transpose()?;
+    let args = plan.format.args(&plan.source, plan.project.as_deref());
+    let stdin = given.as_ref().map(Given::stdin);
+    let input = stdin.as_deref().unwrap_or(source_text);
+    let (stdout, stderr) = run_golem_import(golem, &plan.root, reach, plan.format, &args, input)?;
+    let (gm, style) = match given {
+        Some(_) => latex::answer(&stdout)?,
+        None => (stdout, StyleAddition::None),
+    };
+    Ok(Converted {
+        gm,
+        stderr,
+        style,
+        given,
+    })
+}
+
 fn preview_with_golem(
     golem: &Path,
     reach: &Reach,
@@ -462,9 +509,15 @@ fn preview_with_golem(
     live: Option<String>,
 ) -> Result<ConversionPreview> {
     let (source_text, _) = read_source_text(&plan, live)?;
-    let (gm, raw_stderr) = run_golem_import(golem, &plan.root, reach, plan.format, &source_text)?;
-    let diagnostics = parse_import_diagnostics(&raw_stderr, &gm);
-    let revision = plan.revision(&source_text, &gm);
+    let converted = convert(golem, reach, &plan, &source_text)?;
+    let revision = converted.revision(&plan, &source_text);
+    let Converted {
+        gm,
+        stderr: raw_stderr,
+        style,
+        ..
+    } = converted;
+    let diagnostics = parse_import_diagnostics(&raw_stderr, &gm, &plan.source);
     let project = plan
         .manifest
         .as_ref()
@@ -484,12 +537,16 @@ fn preview_with_golem(
         diagnostics,
         raw_stderr,
         orphans,
+        style,
     })
 }
 
 /// Recorded as a move is, so that a write that is stopped can go back (docs/adr/0339).
 fn write(roots: &[PathBuf], records: &Path, plan: WritePlan) -> Result<()> {
-    let result = tree_move::apply_writes(&plan, roots, Some(records))?;
+    settled(tree_move::apply_writes(&plan, roots, Some(records))?)
+}
+
+fn settled(result: tree_move::Outcome) -> Result<()> {
     match result.error {
         None => Ok(()),
         Some(error) if result.remaining_writes.is_empty() => Err(error),
@@ -534,6 +591,69 @@ fn register(
     Ok(true)
 }
 
+/// Converts again, and plans the writes when the revision is still that of the preview. The settings of
+/// the theorems come before the manuscript that needs them (docs/adr/0369).
+fn planned(
+    golem: &Path,
+    reach: &Reach,
+    plan: Preparation,
+    revision: &str,
+    register_chapter: bool,
+    live: Option<String>,
+) -> Result<(WritePlan, ConversionOutcome)> {
+    let (source_text, source_doc) = read_source_text(&plan, live)?;
+    let converted = convert(golem, reach, &plan, &source_text)?;
+    let style = match (&converted.given, &converted.style) {
+        (Some(given), StyleAddition::Append { toml, .. }) if plan.sheets.append_style => {
+            Some(given.append(reach, plan.sheets.style_saved.as_deref(), toml)?)
+        }
+        _ => None,
+    };
+    if converted.revision(&plan, &source_text) != revision {
+        let style = converted.given.as_ref().map_or("", |_| "style.toml、");
+        return Err(format!(
+            "変換元の原稿、変換先、{style}または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください"
+        ));
+    }
+    let style_appended = style.is_some();
+    let mut documents: Vec<Document> = source_doc.into_iter().collect();
+    // the record names a Markdown that a manuscript from TeX no longer comes from
+    let (record, removal) = match plan.format.dialect() {
+        Some(dialect) => (
+            plan.slot
+                .writes(&plan.root, &plan.source, dialect, source_text)?,
+            None,
+        ),
+        None => (Vec::new(), plan.slot.removal()),
+    };
+    let mut writes: Vec<DiskWrite> = style.into_iter().chain(record).collect();
+    writes.push(DiskWrite {
+        path: plan.destination.clone(),
+        before: plan.old_destination,
+        after: Some(converted.gm),
+    });
+    let project = plan
+        .manifest
+        .as_ref()
+        .and_then(|m| m.path.parent().map(Path::to_owned));
+    let chapter_registered =
+        register(plan.manifest, register_chapter, &mut writes, &mut documents)?;
+    writes.extend(removal);
+    Ok((
+        WritePlan {
+            workspace: plan.root,
+            documents,
+            writes,
+        },
+        ConversionOutcome {
+            destination: plan.destination,
+            project,
+            chapter_registered,
+            style_appended,
+        },
+    ))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn apply_with_golem(
     golem: &Path,
@@ -549,50 +669,9 @@ fn apply_with_golem(
     if plan.old_destination.is_some() && !overwrite {
         return Err("error[A14033]: 変換先を上書きするには確認が必要です".into());
     }
-    let (source_text, source_doc) = read_source_text(&plan, live)?;
-    let (gm, _) = run_golem_import(golem, &plan.root, reach, plan.format, &source_text)?;
-    if plan.revision(&source_text, &gm) != revision {
-        return Err(
-            "error[A14015]: 変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください"
-                .into(),
-        );
-    }
-    let mut documents = Vec::new();
-    if let Some(doc) = source_doc {
-        documents.push(doc);
-    }
-    let mut writes = match plan.format.dialect() {
-        Some(dialect) => plan
-            .slot
-            .writes(&plan.root, &plan.source, dialect, source_text)?,
-        // the record names a Markdown that the manuscript no longer comes from
-        None => plan.slot.removal().into_iter().collect(),
-    };
-    writes.push(DiskWrite {
-        path: plan.destination.clone(),
-        before: plan.old_destination,
-        after: Some(gm),
-    });
-    let project = plan
-        .manifest
-        .as_ref()
-        .and_then(|m| m.path.parent().map(Path::to_owned));
-    let chapter_registered =
-        register(plan.manifest, register_chapter, &mut writes, &mut documents)?;
-    write(
-        roots,
-        records,
-        WritePlan {
-            workspace: plan.root,
-            documents,
-            writes,
-        },
-    )?;
-    Ok(ConversionOutcome {
-        destination: plan.destination,
-        project,
-        chapter_registered,
-    })
+    let (writes, outcome) = planned(golem, reach, plan, revision, register_chapter, live)?;
+    write(roots, records, writes)?;
+    Ok(outcome)
 }
 
 fn canonical_workspaces(app: &AppHandle) -> Vec<PathBuf> {
@@ -611,6 +690,7 @@ fn import_golem_bin(app: &AppHandle) -> Result<PathBuf> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn preview_manuscript_conversion(
     app: AppHandle,
     source: PathBuf,
@@ -618,6 +698,8 @@ pub async fn preview_manuscript_conversion(
     format: ImportFormat,
     text: Option<String>,
     destination: Option<PathBuf>,
+    drafts: BTreeMap<PathBuf, String>,
+    style_saved: Option<String>,
 ) -> Result<ConversionPreview> {
     crate::blocking(move || {
         let reach = crate::reach(&app)?;
@@ -631,6 +713,14 @@ pub async fn preview_manuscript_conversion(
             format,
             destination.as_deref(),
         )?;
+        let plan = Preparation {
+            sheets: Sheets {
+                drafts,
+                style_saved,
+                append_style: false,
+            },
+            ..plan
+        };
         preview_with_golem(&golem, &reach, plan, text)
     })
     .await
@@ -648,6 +738,9 @@ pub async fn save_manuscript_conversion(
     register_chapter: bool,
     text: Option<String>,
     destination: Option<PathBuf>,
+    drafts: BTreeMap<PathBuf, String>,
+    style_saved: Option<String>,
+    append_style: bool,
 ) -> Result<ConversionOutcome> {
     crate::blocking(move || {
         let reach = crate::reach(&app)?;
@@ -661,6 +754,14 @@ pub async fn save_manuscript_conversion(
             format,
             destination.as_deref(),
         )?;
+        let plan = Preparation {
+            sheets: Sheets {
+                drafts,
+                style_saved,
+                append_style,
+            },
+            ..plan
+        };
         apply_with_golem(
             &golem,
             &reach,

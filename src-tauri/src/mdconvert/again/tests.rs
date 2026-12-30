@@ -477,9 +477,14 @@ fn adr0368_i10_an_overwrite_from_latex_takes_the_record_away() {
         )
         .unwrap()
     };
-    let shown = preview_with_golem(&book.golem, &book.reach, plan(), None).unwrap();
+    let golem = crate::platform::testkit::fake_tool(
+        &book.root,
+        "latex-golem",
+        "cat > /dev/null\ncat <<'E'\n{\"schema\":1,\"gm\":\"本文\\n\",\"style\":{\"status\":\"none\"}}\nE\n",
+    );
+    let shown = preview_with_golem(&golem, &book.reach, plan(), None).unwrap();
     apply_with_golem(
-        &book.golem,
+        &golem,
         &book.reach,
         plan(),
         &book.roots(),
