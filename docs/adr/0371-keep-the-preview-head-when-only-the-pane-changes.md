@@ -1,6 +1,6 @@
 # ADR 0371: ペインを選んだだけではプレビューを描きなおさず、見出しのボタンを一度で効かせる
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
