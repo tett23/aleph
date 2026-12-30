@@ -62,10 +62,12 @@ export const diagFixture = async () => {
   const files = new Map<string, string>([["/lib/fonts/ja.otf", "font"]]);
   let replaced: Replaced[] = [];
   let shownProjects: string[] = [];
+  /** What golem's check and lint find in each project. */
+  const found = new Map<string, unknown[]>();
   const commands: Record<string, (a: Args) => unknown> = {
     tool: ({ cwd, args: [kind] }) => {
       runs.push({ project: cwd, kind });
-      return kind === "preflight" ? new Promise((ok) => waiting.push({ project: cwd, ok })) : { code: 0, stdout: "", stderr: "[]" };
+      return kind === "preflight" ? new Promise((ok) => waiting.push({ project: cwd, ok })) : { code: 0, stdout: "", stderr: JSON.stringify(found.get(cwd) ?? []) };
     },
     read_text: ({ path }) => files.get(path) ?? Promise.reject(new Error(`no file ${path}`)),
     exists: ({ path }) => files.has(path),
@@ -106,6 +108,9 @@ export const diagFixture = async () => {
   const { createStore, initialState } = await load<typeof import("../store.ts")>("/app/store.ts");
   const diag = await load<typeof import("./mount.ts")>("/app/diag/mount.ts");
   const { fontsFor } = await load<typeof import("../libpanel.ts")>("/app/libpanel.ts");
+  const { mountBottomPanel } = await load<typeof import("../problemsmount.ts")>("/app/problemsmount.ts");
+  const { buildLogs } = await load<typeof import("../projectbuildmount.ts")>("/app/projectbuildmount.ts");
+  const { createUiState, setUiState } = await load<typeof import("../uistate.ts")>("/app/uistate.ts");
   const { mountStylePanel } = await load<typeof import("../stylepanel.ts")>("/app/stylepanel.ts");
   const { mountSearch } = await load<typeof import("../searchpanel.ts")>("/app/searchpanel.ts");
 
@@ -124,13 +129,17 @@ export const diagFixture = async () => {
     diag.mountDiagnostics(ctx);
     mountSearch(ctx);
     mountStylePanel(ctx);
+    setUiState(createUiState({ showBottomPanel: true }, () => {}));
+    const pressed = ctx.statusActions.problems; // panels() counts the presses, so the bottom panel's own action stays out
+    mountBottomPanel(ctx);
+    ctx.statusActions.problems = pressed;
     const render = (panel: "diagnostics" | "search") => {
       const el = element();
       void ctx.sidebar[panel]!.render(el as unknown as HTMLElement, ctx);
       return el;
     };
     return {
-      open: (path: string, project: string) => {
+      open: (path: string, project: string | null) => {
         const doc: Doc = { path, kind: path.split(".").pop()!, text: "", saved: "", project, workspace: "/", grid: { chars: 40, lines: 16, vertical: false } };
         store.dispatch({ type: "open", docs: [doc], newTab: true });
       },
@@ -150,6 +159,16 @@ export const diagFixture = async () => {
         return { text, cls: cls.trim().replace(/ +/g, " ") };
       },
       drawPanel: () => render("diagnostics"),
+      /** An editor on the sheet whose own diagnostics are these. */
+      editor: (path: string, diagnostics: object[]) => void ctx.editors.set(path, { diagnostics: () => diagnostics } as never),
+      state: () => store.get(),
+      dispatch: store.dispatch,
+      /** The HTML of the bottom panel, drawn for the state now. */
+      bottomPanel: () => {
+        const el = Object.assign(element(), { style: {}, querySelector: () => null });
+        ctx.view.bottomPanel!(el as unknown as HTMLElement, ctx);
+        return el.innerHTML;
+      },
       /** The 「プレビュー」 button, or a press in a pane, as app/editor/panes.ts takes it. */
       showPreview: () => store.dispatch({ type: "showPreview", mode: "pages" }),
       selectPane: (pane: number) => store.dispatch({ type: "selectPane", pane }),
@@ -187,6 +206,10 @@ export const diagFixture = async () => {
       run.ok(typeof items === "string" ? { code: 1, stdout: "", stderr: items } : { code: 0, stdout: "", stderr: JSON.stringify(items) });
       await settle();
     },
+    /** What golem's check and lint find in the project from now on. */
+    finds: (project: string, items: unknown[]) => void found.set(project, items),
+    /** A build of the project that ended. */
+    built: (project: string) => buildLogs.run(project, ["build"], async () => ({ code: 0, stdout: "", stderr: "" })),
     /** The project's style.toml names a font that only the library has. */
     missing: (project: string) => void files.set(`${project}/style.toml`, 'main = "fonts/ja.otf"\n'),
     close: async () => {

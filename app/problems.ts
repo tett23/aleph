@@ -3,6 +3,7 @@
 import type { Diagnostic } from "./diag/parse.ts";
 import type { Overflow } from "./frame-overflow.ts";
 import { rel } from "./path.ts";
+import type { State } from "./store.ts";
 
 /** One diagnostic, from any source; the line and column are 1-based, null when it has no place. */
 export type Problem = {
@@ -136,3 +137,7 @@ export const problemsCopyText = (groups: readonly Group[]): string =>
       problemSeverityLabel[x.severity], problemSourceText(x), x.code, x.line === null ? "" : `[${x.line}, ${x.col ?? 1}]`, x.message,
     ].filter(Boolean).join(" ")),
   ].join("\n")).join("\n\n");
+
+/** Whether the bottom panel is drawn again after a change of the state (the followed tab included, docs/adr/0363), or because `what` asks for it. */
+export const redrawsBottomPanel = (prev: State | null, s: State, what: readonly string[]): boolean =>
+  !prev || what.includes("bottomPanel") || prev.focus !== s.focus || prev.open !== s.open || prev.followed !== s.followed;

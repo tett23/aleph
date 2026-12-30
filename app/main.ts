@@ -64,6 +64,7 @@ import { mountDragOut } from "./dragout.ts";
 import { mountDiagnostics } from "./diag/mount.ts";
 import { mountRedlines } from "./redlinepanel.ts";
 import { mountSearch } from "./searchpanel.ts";
+import { redrawsBottomPanel } from "./problems.ts";
 import { mountBottomPanel } from "./problemsmount.ts";
 import { mountAssistant } from "./assistant/mount.ts";
 import { mountProjectBuild } from "./projectbuildmount.ts";
@@ -233,7 +234,7 @@ const start = async () => {
       const tab = document.querySelector<HTMLElement>(".tabview.preview-tab:not([hidden])");
       if (tab) ctx.view.previewTab?.(tab.querySelector<HTMLElement>(".phead")!, tab.querySelector<HTMLElement>(".pbody")!, ctx);
     }
-    if (what.includes("bottomPanel") || changed("focus") || changed("open") || !prev) ctx.view.bottomPanel?.(shell.bottomPanelEl, ctx);
+    if (redrawsBottomPanel(prev, s, what)) ctx.view.bottomPanel?.(shell.bottomPanelEl, ctx);
     renderStatus(shell, s, ctx);
     keep(s);
   };
