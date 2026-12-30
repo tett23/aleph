@@ -10,7 +10,9 @@ export type CoverPlanRect = {
 
 export type CoverPlanSpine =
   | { widthMm: number; mode: "explicit" }
-  | { widthMm: number; mode: "automatic"; bodyPages?: number; adjustmentMm?: number };
+  | { widthMm: number; mode: "automatic"; bodyPages?: number; adjustmentMm?: number }
+  /** Taken from the book's production.json (docs/adr/0367). */
+  | { widthMm: number; mode: "production" };
 
 export type CoverPlan = {
   kind: "cover" | "jacket";
@@ -47,7 +49,7 @@ const isSpine = (v: unknown): v is CoverPlanSpine =>
   isRecord(v) &&
   typeof v.widthMm === "number" &&
   Number.isFinite(v.widthMm) &&
-  (v.mode === "explicit" || v.mode === "automatic");
+  (v.mode === "explicit" || v.mode === "automatic" || v.mode === "production");
 
 export const coverPlanArgs = (configPath: string): string[] => [
   "cover",
@@ -106,6 +108,12 @@ export const fitsOutputPaper = (plan: Pick<CoverPlan, "bleed" | "media">): boole
   );
 };
 
+const SPINE_LABEL: Record<CoverPlanSpine["mode"], string> = {
+  explicit: "明示",
+  automatic: "自動",
+  production: "製本の指示",
+};
+
 const FINISH_LABEL: Record<CoverPlan["finish"], string> = {
   none: "PP なし",
   "pp-gloss": "PP グロス",
@@ -115,11 +123,10 @@ const FINISH_LABEL: Record<CoverPlan["finish"], string> = {
 export const formatCoverPlanSummary = (plan: CoverPlan): string => {
   const kind = plan.kind === "cover" ? "本体表紙" : "ブックカバー";
   const binding = plan.binding === "left" ? "左綴じ" : "右綴じ";
-  const spineMode = plan.spine.mode === "explicit" ? "明示" : "自動";
   const fits = fitsOutputPaper(plan) ? "出力用紙に収まる" : "出力用紙に収まらない";
   const lines = [
     `種別: ${kind} / 綴じ方向: ${binding}`,
-    `背幅: ${plan.spine.widthMm} mm（${spineMode}）`,
+    `背幅: ${plan.spine.widthMm} mm（${SPINE_LABEL[plan.spine.mode]}）`,
     `仕上がり: ${plan.trim.widthMm} × ${plan.trim.heightMm} mm / 塗り足し: ${plan.bleed.widthMm} × ${plan.bleed.heightMm} mm`,
     `用紙収まり: ${fits}（出力用紙 ${plan.media.widthMm} × ${plan.media.heightMm} mm）`,
     `加工: ${FINISH_LABEL[plan.finish]}${plan.template ? " / 設計用テンプレート" : ""}`,
