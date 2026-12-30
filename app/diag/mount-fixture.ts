@@ -19,6 +19,7 @@ type Element = EventTarget & {
   value: string;
   dataset: Record<string, string>;
   onclick: Click | null;
+  onchange: ((e: { target: unknown }) => void) | null;
   querySelector: (selector: string) => Element;
   click: (name: string, value?: string) => void;
 };
@@ -31,6 +32,7 @@ const element = (): Element => {
     value: "",
     dataset: {} as Record<string, string>,
     onclick: null as Click | null,
+    onchange: null as Element["onchange"],
     contains: () => false,
     focus() {},
     getAttribute: () => null,
@@ -104,6 +106,7 @@ export const diagFixture = async () => {
   const { createStore, initialState } = await load<typeof import("../store.ts")>("/app/store.ts");
   const diag = await load<typeof import("./mount.ts")>("/app/diag/mount.ts");
   const { fontsFor } = await load<typeof import("../libpanel.ts")>("/app/libpanel.ts");
+  const { mountStylePanel } = await load<typeof import("../stylepanel.ts")>("/app/stylepanel.ts");
   const { mountSearch } = await load<typeof import("../searchpanel.ts")>("/app/searchpanel.ts");
 
   /** A fresh store and the diagnostics on it; the results stay with their projects, so each test names its own. */
@@ -120,6 +123,7 @@ export const diagFixture = async () => {
     } as unknown as Ctx;
     diag.mountDiagnostics(ctx);
     mountSearch(ctx);
+    mountStylePanel(ctx);
     const render = (panel: "diagnostics" | "search") => {
       const el = element();
       void ctx.sidebar[panel]!.render(el as unknown as HTMLElement, ctx);
@@ -146,6 +150,16 @@ export const diagFixture = async () => {
         return { text, cls: cls.trim().replace(/ +/g, " ") };
       },
       drawPanel: () => render("diagnostics"),
+      /** The 「プレビュー」 button, or a press in a pane, as app/editor/panes.ts takes it. */
+      showPreview: () => store.dispatch({ type: "showPreview", mode: "pages" }),
+      selectPane: (pane: number) => store.dispatch({ type: "selectPane", pane }),
+      /** The right sidebar's 「スタイル」, drawn for the state now. */
+      stylePanel: async () => {
+        const el = element();
+        void ctx.rightSidebar.style!.render(el as unknown as HTMLElement, ctx);
+        await settle();
+        return el;
+      },
       /** すべて置換, over files that are not open. */
       replace: async (answers: Replaced[]) => {
         replaced = answers;
