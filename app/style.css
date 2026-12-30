@@ -1298,6 +1298,26 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .dialog.merge .rlab { font-size: 12px; color: var(--text-2); }
 .dialog.merge .result { background: var(--bg-2); border-radius: 6px; padding: 8px 10px; font: 13px/1.7 var(--body); white-space: pre-wrap; max-height: 22%; overflow: auto; flex: none; }
 .dialog.merge .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
+/* the preview of the conversion to a sheet (docs/adr/0061): the title, the notices and the buttons keep their height, and the panes, the diagnostics and the diff scroll inside themselves */
+.dialog.mdconv-dialog { flex-direction: column; padding: 16px 18px; gap: 10px; }
+.mdconv-dialog > * { flex: none; min-width: 0; margin: 0; }
+.mdconv-dialog .mtitle { font-weight: 600; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.mdconv-sub { flex: none; font-size: 11.5px; color: var(--text-2); overflow-wrap: anywhere; }
+.mdconv-preamble-note, .mdconv-diags, .mdconv-diags-empty { font-size: 12px; line-height: 1.6; color: var(--text-2); }
+.mdconv-dialog > .mdconv-panes { flex: 2 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+.mdconv-panes > section, .mdconv-diff { min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.mdconv-code, .mdconv-diff pre { flex: 1; min-height: 0; margin: 0; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mdconv-line { display: flex; gap: 8px; }
+.mdconv-line > :last-child { min-width: 0; }
+.mdconv-no { flex: none; width: 3.5ch; text-align: right; color: var(--faint); user-select: none; -webkit-user-select: none; }
+.mdconv-preamble { background: var(--bg-2); }
+.mdconv-unsupported, .mdconv-diff-del { background: color-mix(in srgb, var(--del) 16%, transparent); }
+.mdconv-diff-add { background: color-mix(in srgb, var(--add) 16%, transparent); }
+.mdconv-dialog > .mdconv-diags { max-height: 20%; overflow: auto; padding-left: 18px; }
+.mdconv-dialog > .mdconv-diff { flex: 1 1 0; }
+.mdconv-opts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
+.mdconv-dialog .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
+.mdconv-dialog .mbuttons .btn { white-space: nowrap; }
 .dialog.small.choice { width: 560px; }
 .dialog.small.choice .mbuttons { flex-wrap: wrap; }
 /* the options, all alike, then the cancel on its own row (docs/adr/0278) */
