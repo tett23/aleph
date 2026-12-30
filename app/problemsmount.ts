@@ -28,7 +28,7 @@ import { dispatchMissingFontRowClick, missingFontButtonHtml } from "./missing-fo
 import { setFrameFocus } from "./preview/frame-marks.ts";
 import { icon } from "./icons.ts";
 import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromEditor, fromGolem, groupProblems, nextFilter, panelHeight, problemsCopyText, problemSourceText, problemSeverityLabel, type Filter, type Problem } from "./problems.ts";
-import { allDocs, focused, shownDoc } from "./store.ts";
+import { allDocs, shownDoc } from "./store.ts";
 import { uiState } from "./uistate.ts";
 import { copyText, notifications } from "./ui/notices.ts";
 import { noteRowHtml } from "./notice-html.ts";
@@ -50,7 +50,7 @@ const editorProblems = (ctx: Ctx): Problem[] =>
   allDocs(ctx.store.get()).flatMap((d) => fromEditor(d.path, ctx.editors.get(d.path)?.diagnostics?.() ?? []));
 
 const allProblems = (ctx: Ctx): Problem[] => {
-  const project = focused(ctx.store.get())?.project;
+  const project = shownDoc(ctx.store.get())?.project;
   // the style panel's trial passes its G07139 here (docs/adr/0254, docs/adr/0239)
   return [...editorProblems(ctx), ...emetWasmProblems(), ...(project ? [...golemResults(project).flatMap((r) => fromGolem(project, r.kind, r.items, r.stale)), ...buildProblems(project), ...migrateProblems(project), ...stylePanelProblems(project)] : [])];
 };
@@ -77,7 +77,7 @@ const toggleHtml = (r: ProblemRow) => {
 
 /** "Show the following frames": the page preview marks this chain from its own typesetting (docs/adr/0239 I5). */
 const showFrames = (ctx: Ctx, problem: Problem) => {
-  const project = focused(ctx.store.get())?.project;
+  const project = shownDoc(ctx.store.get())?.project;
   if (!project || !problem.overflow || !problem.file?.startsWith(project + "/")) return;
   setFrameFocus(project, { file: problem.file.slice(project.length + 1), origin: problem.overflow.origin });
   ctx.store.dispatch({ type: "showPreview", mode: "pages" });
@@ -150,7 +150,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
     info: () => api.toolInfo("golem"),
     run: (code) => {
       const s = ctx.store.get();
-      return api.tool("golem", focused(s)?.project ?? s.workspace ?? "", ["explain", code]);
+      return api.tool("golem", shownDoc(s)?.project ?? s.workspace ?? "", ["explain", code]);
     },
   });
   const explain = (key: string, code: string) => {
@@ -203,10 +203,10 @@ export const mountBottomPanel = (ctx: Ctx) => {
     // a redraw keeps the open rows whose diagnostic is still there (A2)
     opened = keptOpen(opened, list);
     for (const k of drawn.keys()) if (!opened.has(k)) drawn.delete(k);
-    const groups = groupProblems(list, focused(s)?.path ?? null, s.workspace);
+    const groups = groupProblems(list, shownDoc(s)?.path ?? null, s.workspace);
     // the list shows the filter's severity only; the counts above stay those of every diagnostic
     const shownGroups = filterGroups(groups, filter);
-    const project = focused(s)?.project;
+    const project = shownDoc(s)?.project;
     const log = project && buildLogs.get(project);
     const t = tab() === "build-log" && !log ? "problems" : tab();
     const ns = notifications();
