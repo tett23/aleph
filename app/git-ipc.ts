@@ -9,6 +9,11 @@ export type GitHead = { kind: "notRepository" | "unborn" | "missing" } | { kind:
 export type GitCommit = { id: string; summary: string };
 /** A commit, if one was made, and the nested repositories left out of it (docs/adr/0185). */
 export type GitCommitOutcome = { commit: GitCommit | null; skipped: string[] };
+export type ChoiceReason = "binary" | "oneSide" | "notMerged";
+/** A conflicted file the writer has not settled (docs/adr/0366): its path from the root of the repository, and 1-based lines. */
+export type GitUnsettled =
+  | { kind: "marks"; path: string; places: { start: number; end: number }[] }
+  | { kind: "choice"; path: string; reason: ChoiceReason };
 export type GitDiffSpan = { kind: "same" | "removed" | "added"; text: string };
 export type GitDiff = {
   body: "lines" | "binary" | "folder" | "empty";
@@ -56,7 +61,9 @@ type Operations = {
   initialize: [NoInput, GitRepository];
   identity: [NoInput, GitIdentity | null];
   saveIdentity: [IdentityInput, GitIdentity];
-  commit: [{ message: string; scope: CommitScope }, GitCommitOutcome];
+  conflicts: [NoInput, GitUnsettled[]];
+  /** `decided`: the files without a mark that the writer keeps as they are (docs/adr/0366). */
+  commit: [{ message: string; scope: CommitScope; decided?: string[] }, GitCommitOutcome];
   push: [{ credentials?: GitCredentials }, null];
   pull: [{ credentials?: GitCredentials }, null];
 };
@@ -67,7 +74,7 @@ export const globalIdentity = () => invoke<GitIdentity>("git_global_identity");
 // null when the writer stopped the native confirmation (docs/adr/0204).
 export const saveGlobalIdentity = (input: IdentityInput) => invoke<GitIdentity | null>("git_save_global_identity", input);
 
-export type GitFailure = { kind: string; message: string; repository?: string; identityTarget?: string; missing?: IdentityKey[]; authTarget?: string };
+export type GitFailure = { kind: string; message: string; repository?: string; identityTarget?: string; missing?: IdentityKey[]; authTarget?: string; unsettled?: GitUnsettled[] };
 export const gitFailure = (failure: unknown): GitFailure =>
   failure !== null && typeof failure === "object" && "kind" in failure && "message" in failure
     ? failure as GitFailure

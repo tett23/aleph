@@ -11,12 +11,14 @@ import { MAX_LINES } from "./difftab/read.ts";
 import { historyEmptyText } from "./empty-states.ts";
 import { esc } from "./esc.ts";
 import { autosaveMessage, nestedRepositoryNotice, ymd } from "./git.ts";
+import { choiceQuestion, conflictsHtml, marksNotice, type MarksNotice } from "./git-conflicts.ts";
 import { gitFailure, gitOperation, type GitCommitOutcome, type GitStatus } from "./git-ipc.ts";
 import { askGitCredentials, mountGitSettings, openRepositorySettings, showIdentityRequired, withPullInProgress } from "./git-settings.ts";
 import { commitWithIdentity, identityWarningKey, withGitCredentials } from "./git-workflow.ts";
 import { icon } from "./icons.ts";
 import { basename } from "./path.ts";
 import { allDocs, dirty, type State } from "./store.ts";
+import { choiceDialog } from "./ui/dom.ts";
 import { item, toggle } from "./ui/settings.ts";
 import { renderWorkspaceBar } from "./ui/shell.ts";
 import { reloadTree } from "./ui/tree.ts";
@@ -85,17 +87,58 @@ const afterCommit = async (ctx: Ctx, ws: string, result: GitCommitOutcome, autom
   committed.forEach((f) => f(ws));
 };
 
+/** Opens a file of the repository at a line with the marks of a conflict. */
+const openPlace = async (ctx: Ctx, root: string, path: string, line: number) => {
+  const file = `${root}/${path}`;
+  await ctx.open([file], { line });
+  // an editor already open does not take the place given to `open`
+  ctx.editors.get(file)?.goto(line);
+};
+
+/** A commit stopped by the marks of a conflict: tells the first place, and opens it from the notice. */
+const reportMarks = (ctx: Ctx, ws: string, { message, level, path, line }: MarksNotice) => {
+  const open = async () => {
+    const repo = await gitOperation(ws, "repository", {});
+    if (repo) await openPlace(ctx, repo.root, path, line);
+  };
+  ctx.notify({
+    message, level, sticky: true, key: `git-conflict:${ws}`,
+    actions: [{ label: "直す場所を開く", run: () => void open().catch((error) => reportFailure(ctx, ws, error)) }],
+  });
+};
+
+/**
+ * Commits, and asks about the conflicted files without a mark until the writer has decided on all of them.
+ * Null when a mark is left or the writer stops (docs/adr/0366).
+ */
+const commitSettled = async (ctx: Ctx, ws: string, attempt: (decided: string[]) => Promise<GitCommitOutcome>, decided: string[] = []): Promise<GitCommitOutcome | null> => {
+  try {
+    return await attempt(decided);
+  } catch (error) {
+    const unsettled = gitFailure(error).unsettled ?? [];
+    if (!unsettled.length) throw error;
+    // the sheets were saved: the panel lists what is left on the disk
+    ctx.refresh(["sidebar"]);
+    const notice = marksNotice(unsettled);
+    if (notice) return reportMarks(ctx, ws, notice), null;
+    const { title, message, option, paths } = choiceQuestion(unsettled);
+    if ((await choiceDialog(title, message, [option], { escape: true })) !== 0) return null;
+    return commitSettled(ctx, ws, attempt, [...decided, ...paths]);
+  }
+};
+
 /** A commit by hand: check the author before saving any sheets, then stage and commit in Rust. */
 export const commit = async (ctx: Ctx, ws: string, message: string, opts: { here?: boolean } = {}): Promise<boolean> => {
   let result;
   try {
-    result = await commitWithIdentity(() => checkIdentity(ws, false),
+    result = await commitSettled(ctx, ws, (decided) => commitWithIdentity(() => checkIdentity(ws, false),
       () => ctx.save(opts.here ? allDocs(ctx.store.get()).filter((d) => d.workspace === ws).map((d) => d.path) : undefined),
-      () => gitOperation(ws, "commit", { message, scope: { kind: opts.here ? "workspace" : "repository" } }));
+      () => gitOperation(ws, "commit", { message, scope: { kind: opts.here ? "workspace" : "repository" }, ...(decided.length ? { decided } : {}) })));
   } catch (error) {
     reportFailure(ctx, ws, error);
     return false;
   }
+  if (!result) return false;
   await afterCommit(ctx, ws, result, false);
   if (!result.commit) ctx.toast("コミットする変更はありません");
   return !!result.commit;
@@ -130,6 +173,7 @@ const autoCommit = async (ctx: Ctx) => {
 let selected: string | null = null;
 let message = "";
 let panelGeneration = 0;
+let panelRoot = "";
 
 const drawPanel = async (el: HTMLElement, ctx: Ctx) => {
   const ws = ctx.store.get().workspace;
@@ -142,10 +186,12 @@ const drawPanel = async (el: HTMLElement, ctx: Ctx) => {
     if (!repo) return void (el.innerHTML = `<div class="sec"><div class="muted">${esc(basename(ws))} は Git のリポジトリではありません。</div><div class="row"><button type="button" class="btn" data-a="init">初期化する</button></div></div>`);
     const files = await refreshStatus(ws);
     if (stale()) return;
+    panelRoot = repo.root;
     const entry = files.find((f) => f.path === selected);
     if (!entry) selected = null;
-    const [log, diff] = await Promise.all([
+    const [log, conflicts, diff] = await Promise.all([
       gitOperation(ws, "history", {}),
+      repo.conflicted ? gitOperation(ws, "conflicts", {}).catch((error) => gitFailure(error).message) : undefined,
       entry ? gitOperation(ws, "diff", { path: entry.path, from: entry.from ?? undefined }) : undefined,
     ]);
     if (stale()) return;
@@ -154,7 +200,7 @@ const drawPanel = async (el: HTMLElement, ctx: Ctx) => {
       <div class="sec"><button type="button" class="iconbtn git-panel-settings" title="Git 設定を開く" aria-label="Git 設定を開く" data-a="settings">${icon("settings", 14)}</button>
         <h5>${esc(basename(ws))} <small>${icon("git-branch", 12)} ${esc(repo.branch ?? "")}</small></h5>
         ${files.length ? files.map((f) => `<div class="file ${selected === f.path ? "on" : ""}" data-f="${esc(f.path)}" title="${esc(f.path)}">${icon("file-text", 13)}<span>${esc(f.path)}</span>${f.path.endsWith("/") ? '<span class="nested" title="中に別の Git のリポジトリがあるので、コミットに含めません">別のリポジトリ</span>' : ""}<span class="st">${esc(f.xy.trim())}</span></div>`).join("") : '<div class="muted">変更はありません</div>'}
-        ${repo.conflicted ? '<p class="ng">競合を解消して手動でコミットしてください。</p>' : ""}
+        ${conflicts === undefined ? "" : conflictsHtml(conflicts)}
         <textarea class="soft commitmsg" placeholder="コミットメッセージ（⌘↩ でコミット）">${esc(message)}</textarea>
         <div class="row"><button type="button" class="btn pri" data-a="commit">コミット</button><button type="button" class="btn" data-a="push">push</button><button type="button" class="btn" data-a="pull">pull</button><button type="button" class="btn" data-a="refresh" title="読みなおす">${icon("refresh-cw", 12)}</button></div>
         ${view ? `<pre>${diffTextHtml(view.lines)}</pre>${view.moreLines ? `<small>ほか ${view.moreLines} 行</small>` : ""}` :
@@ -259,6 +305,7 @@ export const mountGit = (ctx: Ctx) => {
           if ((e as MouseEvent).detail === 2 && OPEN_KINDS.includes(kindOf(f))) return void ctx.open([`${ctx.store.get().workspace}/${f}`]);
           return void drawPanel(el, ctx);
         }
+        if (t.dataset.a === "place") return openPlace(ctx, panelRoot, t.dataset.path!, Number(t.dataset.line));
         await run(el, ctx, t.dataset.a!, t);
       };
     },

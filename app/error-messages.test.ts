@@ -47,6 +47,7 @@ test("ADR 0189 I1: insertions of the code and names of the list become one mark"
   assert.equal(normalizeCode("{} に未対応の属性 {attr} があります", "rust"), "<> に未対応の属性 <> があります");
   assert.equal(normalizeCode("${path} がありません", "ts"), "<> がありません");
   assert.equal(normalizeListed("<パス> に未対応の属性 <属性> があります"), "<> に未対応の属性 <> があります");
+  assert.equal(normalizeListed("<パス> の <<<<<<< から >>>>>>> まで"), "<> の <<<<<<< から >>>>>>> まで");
 });
 
 test("ADR 0189 I1: a literal given to a helper is checked as the text it shows", () => {
