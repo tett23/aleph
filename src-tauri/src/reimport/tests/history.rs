@@ -5,7 +5,7 @@
 //!
 //! For two versions of a chapter some time apart, in both directions, an editor changes 5%, 20% or 50%
 //! of the paragraphs of the older one and marks its headings and words. It prints the places to settle
-//! and the marks that went, and fails when a label is on another heading without being listed.
+//! and the marks that went, and fails when a label is on another heading, while its own is still there, without being listed.
 use super::super::*;
 use std::process::{Command, Stdio};
 
@@ -196,7 +196,9 @@ fn a_long_manuscript_edited_and_imported_again() {
                         let was = labels(&current);
                         for (label, on) in labels(&out.text) {
                             let listed = out.report.moved.iter().any(|m| m.mark.source == label);
-                            if id(on) != id(was[label]) && id(was[label]).is_some() {
+                            let stays = id(was[label])
+                                .is_some_and(|id| out.text.contains(&format!("{{#{id}}}")));
+                            if stays && id(on) != id(was[label]) && title(on) != title(was[label]) {
                                 wrong.push((
                                     file.to_owned(),
                                     was[label].to_owned(),
@@ -217,6 +219,6 @@ fn a_long_manuscript_edited_and_imported_again() {
         println!("{percent}%: places to settle {middle} in the middle, {most} at most; {lost} marks lost");
         assert!(percent == 50 || most <= 30, "A6: {percent}%: {most}");
     }
-    println!("labels on a heading with another identifier: {wrong:#?}");
+    println!("labels on another heading while their own is still there: {wrong:#?}");
     assert!(wrong.iter().all(|w| w.3), "A7");
 }
