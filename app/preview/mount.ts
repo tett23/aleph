@@ -701,6 +701,8 @@ type TabPreview = {
   folds: boolean;
   /** What failed is one sheet's pages (docs/adr/0361): the next failure takes the place of its notification. */
   ofSheet: boolean;
+  /** The kind of pages and the project drawn last. */
+  kind: string;
   failure: Handle | null;
   /** The mark over the pane, and the content on its way into it (docs/adr/0354). */
   wait: PreviewWait;
@@ -737,7 +739,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
   if (existing) return existing;
   const tab: TabPreview = {
     revision: "", focusPath: null, controls: null, error: "", errorFrame: null, book: newBookSettings(), bookProject: "", choice: null, projects: "",
-    previousComposeMode: "final", pendingAnchor: null, ink: null, folds: true, ofSheet: false, failure: null,
+    previousComposeMode: "final", pendingAnchor: null, ink: null, folds: true, ofSheet: false, kind: "", failure: null,
     stopCopy: bindPreviewCopy(head, body),
     locate: null, stopClicks: bindPageClicks(ctx, body),
     pagesOf: null, frames: null, wait: previewWait(body), load: null,
@@ -1052,24 +1054,22 @@ const composeModeSwitched = (ctx: Ctx, s: State, prev: State) => {
   ctx.refresh(["previewTab"]);
 };
 
+/** Whether files were saved after the whole was built, which 「シート」 leaves unbuilt. */
+const owesWhole = (ctx: Ctx, project: string) =>
+  ctx.config.rebuildOnSave && lastGoodPages.has(pagesCacheKey(project, "final")) && pageSaves.inputsFor(project).changed();
+const buildSaved = (ctx: Ctx, project: string, doc: Doc) =>
+  buildPages(ctx, project, false, true, doc.workspace ?? "", undefined, "final", undefined, { keepShown: true });
+
 /** 「全体」 or 「シート」 chosen for the project shown: the text in the middle stays there (docs/adr/0361). */
 const chooseScope = (ctx: Ctx, body: HTMLElement, tab: TabPreview, doc: Doc, project: string, scope: PageScope) => {
   keepScope(project, scope);
   const kind = kindOf(ctx, project);
   tab.pendingAnchor = switchFrom(body, tab, doc, kind);
-  const again = () => buildPages(ctx, project, false, true, doc.workspace ?? "", undefined, "final", undefined, { keepShown: true });
-  const owes = ctx.config.rebuildOnSave && lastGoodPages.has(pagesCacheKey(project, "final")) && pageSaves.inputsFor(project).changed();
+  // the whole waits for a pause of 60 s from here on, unless a window shows it
   if (kind === "sheet") {
-    // the whole waits for a pause of 60 s from here on, unless a window shows it
     waiter.cancel(project);
-    if (owes) withPagesWindow(ctx, project, () => waiter.request(project, again));
+    if (owesWhole(ctx, project)) withPagesWindow(ctx, project, () => waiter.request(project, () => buildSaved(ctx, project, doc)));
     if (pages.get(pagesCacheKey(project, "sheet"))?.error) sheetAsked.delete(project);
-    background?.check(project);
-  } else {
-    background?.release(project);
-    sheetWaiter.cancel(project);
-    // what was saved meanwhile; a build that already runs is used
-    if (owes && !pageBuilds.get(pagesCacheKey(project, "final"))?.running) again();
   }
   ctx.refresh(["previewTab"]);
 };
@@ -1139,7 +1139,13 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     if (tab.book.mode === "book3d") tab.book.mode = "single";
     tab.ink?.close();
     tab.ink = null;
+  } else if (composeMode === "final" && tab.kind === `sheet/${project}`) {
+    // by a click, or since the sheet cannot be built now; a build that already runs is used
+    background?.release(project);
+    sheetWaiter.cancel(project);
+    if (owesWhole(ctx, project) && !pageBuilds.get(pagesCacheKey(project, "final"))?.running) buildSaved(ctx, project, doc);
   }
+  tab.kind = `${composeMode}/${project}`;
   const cacheKey = pagesCacheKey(project, composeMode);
   const cached = pages.get(cacheKey);
   const notice = cached?.target.workspace === workspace && (!alone || cached.target.paths[0] === doc.path) ? cached : undefined;
@@ -1547,6 +1553,8 @@ export const mountPreview = (ctx: Ctx) => {
   const inputReaders = (path: string, project: string) =>
     [project, ...projectsAround(project, ctx.projects ?? [])].filter((p) => previewInput(p, path));
   const rebuildInput = (project: string, changes: InputChange[], kind: "explicit" | "automatic") => {
+    // before the sheet is asked for: its server reads these again (docs/adr/0361)
+    ctx.lspFilesChanged?.(project, changes.map(({ path, before, after }) => ({ path, change: after === null ? "deleted" : before === null ? "created" : "changed" })));
     const s = ctx.store.get();
     const cacheKey = pagesCacheKey(project, s.composeMode);
     const pending = pageBuilds.get(cacheKey);
@@ -1589,8 +1597,13 @@ export const mountPreview = (ctx: Ctx) => {
     const sheetProject = shownDoc(s)?.project;
     if (sheetProject && previewedProject(s) === project && !getPublicationSession(sheetProject).active) ctx.refresh(["previewTab"]);
   };
-  ctx.previewInputsChanged = (paths, rescan) =>
-    projectInputs.changed(paths, rescan, (project, changes) => rebuildInput(project, changes, "automatic"));
+  ctx.previewInputsChanged = (paths, rescan) => {
+    // the tables and the lock of the plugins, which the server reads as well; the other inputs are compared first
+    for (const project of ctx.projects ?? [])
+      ctx.lspFilesChanged?.(project, paths.filter((path) => path.startsWith(project + "/") && !path.startsWith(project + "/build/") && !previewInput(project, path))
+        .map((path) => ({ path, change: "changed" })));
+    void projectInputs.changed(paths, rescan, (project, changes) => rebuildInput(project, changes, "automatic"));
+  };
 
   // after a save: the text is built again; the pages too when the setting says so, once the input has stopped (docs/adr/0056)
   ctx.store.subscribe((s, prev, action) => {

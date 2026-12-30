@@ -120,6 +120,8 @@ export type Ctx = {
   previewInputsChanged?: (paths: string[], rescan: string[]) => void;
   /** Golem's language server, asked for the pages of the open sheet (docs/adr/0361). */
   sheetServer?: SheetServer;
+  /** Tells the language server of a project that files of it changed on disk, by Aleph or outside it. */
+  lspFilesChanged?: (project: string, files: { path: string; change: "created" | "changed" | "deleted" }[]) => void;
   /** A build of "pdf" or "pdf:<name>" succeeded: the page preview shows that PDF (docs/adr/0348). */
   pdfBuilt?: (project: string, target: "pdf" | NamedPdfTarget, outputs: string[]) => void;
   settings: SettingsSection[];

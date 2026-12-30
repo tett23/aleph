@@ -180,7 +180,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
       } : undefined,
       capabilities: {
         general: { positionEncodings: ["utf-16"] },
-        workspace: { fileOperations: { willRename: true, didRename: true }, workspaceEdit: { documentChanges: true }, inlayHint: { refreshSupport: true } },
+        workspace: { fileOperations: { willRename: true, didRename: true }, workspaceEdit: { documentChanges: true }, didChangeWatchedFiles: { dynamicRegistration: true, relativePatternSupport: true }, inlayHint: { refreshSupport: true } },
         textDocument: {
           synchronization: { didSave: true, dynamicRegistration: false },
           publishDiagnostics: {},

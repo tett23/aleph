@@ -25,10 +25,12 @@ export type SheetNumbers = { pageNumbers: "current" | "provisional" | "none"; po
 export type SheetPdfBuilt = SheetNumbers & { kind: "built"; pdf: string; layoutMap: string; firstPage: { physical: number; shown: string } };
 export type SheetPdfResult = SheetPdfBuilt | { kind: "font-approval"; fonts: PlannedFont[] };
 
+/** Whether the project's server builds one sheet: null while it starts, "down" when it could not start or ended. */
+export type SheetSupport = boolean | null | "down";
+
 /** The language server as the page preview asks it. */
 export type SheetServer = {
-  /** Whether the project's server builds one sheet; null until it has answered. */
-  supported: (project: string) => boolean | null;
+  supported: (project: string) => SheetSupport;
   /** Sends what the editor has, then the request; `signal` gives the answer up. */
   request: (project: string, params: SheetPdfParams, signal: AbortSignal) => Promise<SheetPdfResult>;
 };
@@ -144,8 +146,7 @@ export type ScopeInput = {
   composeMode: ComposeMode;
   /** The choice remembered for the project; null shows the sheet (docs/adr/0362). */
   scope: PageScope | null;
-  /** Whether golem builds one sheet; null until its server has answered. */
-  supported: boolean | null;
+  supported: SheetSupport;
   /** The open sheet is of the project whose pages are shown (docs/adr/0355). */
   ownSheet: boolean;
   /** The open file is not a sheet, and none was shown alone before it (docs/adr/0362). */
@@ -158,6 +159,7 @@ export type ScopeSwitch = { shown: PageScope; refused: string | null };
 const refusalOf = ({ composeMode, supported, ownSheet, noSheetYet, pdfTarget }: ScopeInput): string | null =>
   composeMode === "galley" ? "「本組」に切り替えると使えます"
     : supported === false ? "この Golem はシートだけの組版に対応していません。Golem を新しくすると使えます"
+      : supported === "down" ? "Golem の言語サーバーが動いていません。設定の「Golem・shem・ktav・Sofel」で、Golem の行の「再読み込み」を押すと使えます"
       : pdfTarget !== "pdf" ? "名前付きの PDF 出力は本の全体で組みます。「標準 PDF」を選ぶと使えます"
         : !ownSheet ? "表示しているプロジェクトのシートを開くと使えます"
           : noSheetYet ? "シートを開くと使えます"

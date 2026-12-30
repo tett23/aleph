@@ -136,6 +136,7 @@ test("ADR 0361 I5: 「シート」 is refused with a reason where a sheet cannot
   assert.deepEqual(scopeSwitch(input({ supported: null })), { shown: "sheet", refused: null }, "the server has not answered yet");
   for (const [over, says] of [
     [{ supported: false }, /Golem を新しくする/],
+    [{ supported: "down" }, /言語サーバーが動いていません/],
     [{ pdfTarget: "pdf:print" }, /標準 PDF/],
     [{ ownSheet: false }, /プロジェクト/],
     [{ composeMode: "galley" }, /本組/],
@@ -153,6 +154,8 @@ test("ADR 0362 I1, I2, I3: what is shown first, by the choice remembered, Golem,
   const shown = (over: Partial<ScopeInput>) => scopeSwitch(input(over)).shown;
   assert.equal(shown({ scope: null }), "sheet");
   assert.equal(shown({ scope: null, supported: false }), "all");
+  assert.equal(shown({ scope: null, supported: "down" }), "all");
+  assert.equal(shown({ scope: null, supported: null }), "sheet", "a server that starts is waited for");
   assert.equal(shown({ scope: null, pdfTarget: "pdf:print" }), "all");
   assert.equal(shown({ scope: null, noSheetYet: true }), "all");
   assert.match(scopeSwitch(input({ scope: null, noSheetYet: true })).refused ?? "", /シートを開く/);

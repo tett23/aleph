@@ -2,7 +2,7 @@
 // the elements, and a language server that answers when a test says so.
 import assert from "node:assert/strict";
 import test, { after, afterEach, before } from "node:test";
-import type { SheetPdfParams, SheetPdfResult } from "./sheet-preview.ts";
+import type { SheetPdfParams, SheetPdfResult, SheetSupport } from "./sheet-preview.ts";
 import { markOf, settled, startViews, wait, type FakeNode, type Views } from "./view-fixture.ts";
 
 let views: Views;
@@ -37,18 +37,23 @@ const built = (params: SheetPdfParams, more: Partial<Extract<SheetPdfResult, { k
   firstPage: { physical: 5, shown: "5" }, pageNumbers: "current", position: "current", ...more,
 });
 
-type Options = { supported?: boolean | null; scope?: "all" | "sheet" | null; held?: boolean; first?: string; more?: Parameters<typeof built>[1]; config?: object };
+type Options = { supported?: SheetSupport; scope?: "all" | "sheet" | null; held?: boolean; first?: string; more?: Parameters<typeof built>[1]; config?: object };
 const open = async ({ supported = true, scope = "sheet", held = false, first = "a.gm", more = {}, config = {} }: Options = {}) => {
   const asks: Ask[] = [];
   const told: { message: string }[] = [];
   const server = { supported, held, more };
+  /** What the server is sent, in order. */
+  const sent: string[] = [];
   const ctx = {
     config: { dpi: 0, golemPath: "", rebuildOnSave: true, ...config },
     notify: (one: { message: string }) => { told.push(one); return { id: 1, dismiss() {}, update() {} }; },
+    lspFilesChanged: (project: string, files: { path: string; change: string }[]) =>
+      files.forEach(({ path, change }) => sent.push(`${change} ${path.slice(project.length + 1)}`)),
     sheetServer: {
       supported: () => server.supported,
       request: (_: string, params: SheetPdfParams, signal: AbortSignal) => new Promise<SheetPdfResult>((answer, fail) => {
         asks.push({ params, signal, answer, fail });
+        sent.push("golem/sheetPdf");
         if (!server.held) answer(built(params, server.more));
       }),
     },
@@ -63,7 +68,7 @@ const open = async ({ supported = true, scope = "sheet", held = false, first = "
     return { open: [doc], panes };
   };
   return {
-    ...book, asks, told, server, path,
+    ...book, asks, told, server, sent, path,
     type: (text: string) => book.tell({ type: "edit", path, text }, docs(text, "")),
     save: (text: string, pageSave: "explicit" | "automatic" = "explicit") => book.tell({ type: "saved", path, text, pageSave }, docs(text, text)),
     /** Another file of the project takes the place of the open one. */
@@ -71,6 +76,11 @@ const open = async ({ supported = true, scope = "sheet", held = false, first = "
       const now = docs("", "");
       Object.assign(now.open[0], { path: `${book.project}/${name}`, kind: name.endsWith(".gm") ? "gm" : "toml" });
       book.tell({ type: "open" }, now);
+    },
+    saveShown: (name: string, text: string) => {
+      const now = docs(text, text);
+      Object.assign(now.open[0], { path: `${book.project}/${name}` });
+      book.tell({ type: "saved", path: `${book.project}/${name}`, text, pageSave: "explicit" }, now);
     },
     says: () => (book.head.querySelector("[data-sheet-status]") as FakeNode).textContent,
     sheetPages: () => (book.pages() as FakeNode | null)?.dataset.generation?.startsWith("sheet/") ?? false,
@@ -363,4 +373,93 @@ test("ADR 0362 I3: 「全体」 remembered is shown", async () => {
   const book = await open({ scope: "all" });
   assert.equal(whole, 1);
   assert.equal(book.asks.length, 0);
+});
+
+test("ADR 0362 I1, I2: a server that is down gives the whole with the reason, and 「シート」 comes back once it runs", async () => {
+  const book = await open({ scope: null, supported: "down" });
+  assert.equal(book.asks.length, 0);
+  assert.equal(whole, 1);
+  assert.match(button(book.head, 'data-page-scope="sheet"'), /title="Golem の言語サーバーが動いていません[^"]*" disabled/);
+  assert.equal(book.told.length, 0);
+  book.server.supported = true;
+  book.ctx.refresh();
+  await settled();
+  assert.ok(book.sheetPages());
+  assert.deepEqual(scopes(book), []);
+});
+
+test("ADR 0362 I1, I2: a server that ends while the sheet is asked for gives the whole with what was saved, and tells no error", async () => {
+  const book = await open({ scope: "all" });
+  book.click("page-scope", "sheet");
+  await settled();
+  book.server.held = true;
+  book.type("1");
+  book.save("1");
+  await wait(50);
+  assert.equal(whole, 1);
+  book.server.supported = "down";
+  book.asks.at(-1)!.fail(new Error("the server ended"));
+  await settled();
+  assert.equal(whole, 2);
+  assert.equal(book.sheetPages(), false);
+  assert.equal(book.told.length, 0);
+  assert.equal(scopes(book).at(-1), "sheet", "the choice stays");
+  book.ctx.refresh();
+  await settled();
+  assert.equal(whole, 2, "once");
+});
+
+test("ADR 0361 I4: a setting or an extension changed on disk is told to the server, and then the sheet is asked for", async () => {
+  const book = await open();
+  const at = (name: string) => `${book.project}/${name}`;
+  const texts = new Map([[at("style.toml"), "[page]\n"], [at("manifest.toml"), "x"], [at("lib.emet"), "a = 1"]]);
+  const read = views.commands.read_text;
+  views.commands.read_text = (a) => texts.get(a.path) ?? read(a);
+  const changed = book.ctx.previewInputsChanged as (paths: string[], rescan: string[]) => void;
+  Object.assign(book.ctx, { projects: [book.project] });
+  try {
+    for (const name of ["style.toml", "manifest.toml", "lib.emet"]) {
+      changed([at(name)], []);
+      await settled();
+      texts.set(at(name), `${texts.get(at(name))} # ${name}`);
+      book.sent.length = 0;
+      changed([at(name)], []);
+      await wait(100);
+      assert.deepEqual(book.sent, [`changed ${name}`], "300 ms have not passed");
+      await settled();
+      assert.deepEqual(book.sent, [`changed ${name}`, "golem/sheetPdf"]);
+    }
+    book.sent.length = 0;
+    changed([at("data.csv"), at("build/pdf/book.pdf")], []);
+    await settled();
+    assert.deepEqual(book.sent, ["changed data.csv"], "what a build writes is not told");
+  } finally {
+    views.commands.read_text = read;
+  }
+});
+
+test("ADR 0361 I4: style.toml saved in Aleph is told to the server, and then the sheet is asked for at once", async () => {
+  const book = await open();
+  book.show("style.toml");
+  await settled();
+  book.sent.length = 0;
+  book.saveShown("style.toml", "[page]\nsize = \"A6\"\n");
+  await wait(50);
+  assert.deepEqual(book.sent, ["changed style.toml", "golem/sheetPdf"]);
+});
+
+test("ADR 0361 I6: the check before submission takes the whole book while 「シート」 is shown", async () => {
+  const book = await open();
+  const { runDiag } = await views.load("/app/diag/mount.ts");
+  const runs: { cwd: string; args: string[] }[] = [];
+  const tool = views.commands.tool;
+  views.commands.tool = (a) => { runs.push({ cwd: (a as unknown as { cwd: string }).cwd, args: a.args }); return { code: 0, stdout: "", stderr: "[]" }; };
+  try {
+    await runDiag(book.ctx, book.project, "preflight");
+  } finally {
+    views.commands.tool = tool;
+  }
+  assert.ok(book.sheetPages());
+  assert.deepEqual(runs, [{ cwd: book.project, args: ["preflight", "--format", "json"] }]);
+  assert.equal(book.asks.length, 1);
 });

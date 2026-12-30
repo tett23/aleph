@@ -14,7 +14,7 @@ const path = `${project}/a.gm`;
 
 test("ADR 0361 I4: the request for a sheet goes after the text on the screen, and only to a Golem that builds one", async (t) => {
   const sent: Sent[] = [];
-  const golem = { sent, sheets: true };
+  const golem = { sent, sheets: true, starts: true, exit: () => {} };
   Object.assign(globalThis, {
     __sheetPdfGolem: golem,
     window: { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms).unref(), addEventListener() {} },
@@ -27,10 +27,10 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
       resolveId: (source, importer) => (source === "./client.ts" && importer?.endsWith("/lsp/mount.ts") ? "virtual:sheet-pdf-client" : null),
       load: (id) => (id === "virtual:sheet-pdf-client" ? `
         const golem = globalThis.__sheetPdfGolem;
-        export const startClient = () => {
+        export const startClient = (_root, handlers) => {
           let state = "starting";
-          return {
-            ready: Promise.resolve().then(() => { state = "ready"; return true; }),
+          const client = {
+            ready: Promise.resolve().then(() => { state = golem.starts ? "ready" : "failed"; return golem.starts; }),
             state: () => state,
             legend: () => null,
             supportsInlayHints: () => false,
@@ -39,15 +39,19 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
             notify: (method, params) => { golem.sent.push({ method, params }); },
             request: async (method, params, signal) => { golem.sent.push({ method, params, signal }); return null; },
           };
+          golem.exit = () => { state = "failed"; handlers.onExit(client); };
+          return client;
         };` : null),
     }],
   });
   t.after(() => server.close());
   const { mountLsp } = await server.ssrLoadModule("/app/lsp/mount.ts");
   const store = createStore({ ...initialState(), workspace: "/w", workspaces: ["/w"] });
+  const refreshed: string[] = [];
   const ctx = {
     store, editors: new Map<string, Editor>(), config: {}, editorPlugins: [] as ((doc: Doc, ctx: unknown) => EditorPlugin | null)[],
-    refresh() {}, onRename: [], status: [], settings: [], titles: new Map(), sheetServer: undefined as SheetServer | undefined,
+    refresh: (what: string[]) => { refreshed.push(...what); }, onRename: [], status: [], settings: [], titles: new Map(), sheetServer: undefined as SheetServer | undefined,
+    lspFilesChanged: undefined as ((project: string, files: { path: string; change: string }[]) => void) | undefined,
   };
   mountLsp(ctx);
   const doc: Doc = { path, workspace: "/w", project, kind: "gm", text: "a", saved: "a", grid: { chars: 40, lines: 20, vertical: false } };
@@ -77,4 +81,31 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
   const before = sent.length;
   await assert.rejects(sheets.request(project, params, signal), /シートだけの組版に対応していません/);
   assert.equal(sent.length, before);
+
+  // the files changed on disk go before the request that follows them
+  golem.sheets = true;
+  ctx.lspFilesChanged!(project, [{ path: `${project}/style.toml`, change: "changed" }, { path: `${project}/lib.emet`, change: "created" }, { path: `${project}/old.emet`, change: "deleted" }]);
+  await sheets.request(project, params, signal);
+  assert.deepEqual(sent.slice(-2).map((one) => one.method), ["workspace/didChangeWatchedFiles", "golem/sheetPdf"]);
+  assert.deepEqual(sent.at(-2)!.params, { changes: [
+    { uri: uriOf(`${project}/style.toml`), type: 2 }, { uri: uriOf(`${project}/lib.emet`), type: 1 }, { uri: uriOf(`${project}/old.emet`), type: 3 },
+  ] });
+  const told = sent.length;
+  ctx.lspFilesChanged!(project, []);
+  ctx.lspFilesChanged!("/w/other", [{ path: "/w/other/style.toml", change: "changed" }]);
+  assert.equal(sent.length, told);
+
+  // a server that ended is down, and the pages are drawn again to say so
+  refreshed.length = 0;
+  golem.exit();
+  assert.equal(sheets.supported(project), "down");
+  assert.ok(refreshed.includes("previewTab"));
+
+  // one that cannot start is down too, and stays so while it is tried again
+  golem.starts = false;
+  const other = "/w/other";
+  store.dispatch({ type: "open", docs: [{ ...doc, path: `${other}/b.gm`, project: other }], newTab: true });
+  assert.equal(sheets.supported(other), null, "it is waited for while it starts");
+  await new Promise((done) => setImmediate(done));
+  assert.equal(sheets.supported(other), "down");
 });
