@@ -25,7 +25,7 @@ const quote: Quote = { text: "使えます", source: "利用規約.txt" };
 const answer = (more: Partial<PurposeAnswer> = {}): PurposeAnswer => ({ purpose: "pdf-subset", answer: "allowed", quotes: [quote], note: "", ...more });
 const SJIS = [0x8b, 0x4b, 0x96, 0xf1]; // 規約
 
-test("ADR 0365: a row has the faces of one family, folder and state, with the writer's work first", () => {
+test("a row has the faces of one family, folder and state, with the writer's work first", () => {
   const rows = fontRows([
     font("fonts/B.ttf", [use({ family: "B", state: "usable", why: "" })]),
     font("fonts/A-Regular.ttf", [use(), use({ purpose: "html-bundle", state: "denied" })]),
@@ -42,7 +42,7 @@ test("ADR 0365: a row has the faces of one family, folder and state, with the wr
   ]);
 });
 
-test("ADR 0365: a face is named by the style in its file's name, and each file of one style by its whole name", () => {
+test("a face is named by the style in its file's name, and each file of one style by its whole name", () => {
   assert.equal(faceLabel({ path: "fonts/Noto-SemiBoldItalic.otf", face: 0 }, false), "SemiBoldItalic");
   assert.equal(faceLabel({ path: "fonts/Noto-3.otf", face: 0 }, false), "Noto-3");
   assert.equal(faceLabel({ path: "fonts/Noto.ttc", face: 2 }, true), "Noto（フェイス 2）");
@@ -161,7 +161,7 @@ test("ADR 0365 I4: a quotation is a part of the shown text, up to its limit", ()
   assert.equal(typeof quoteOf(item("𠮷".repeat(MAX_QUOTE)), 0, 2 * MAX_QUOTE), "object");
 });
 
-test("ADR 0365: the basis has the answer, the quotations with their sources, the note and the day, up to its limit", () => {
+test("the basis has the answer, the quotations with their sources, the note and the day, up to its limit", () => {
   const basis = basisText(answer({ note: " FAQ も同じ " }), DAY);
   assert.equal(basis, `規約が許している\n「使えます」（利用規約.txt）\n補足: FAQ も同じ\n${DAY} に確認`);
   assert.equal(basisDay(basis), DAY);
@@ -192,7 +192,7 @@ test("ADR 0365 I6: a font replaced after its permission offers the permission of
   assert.match(permissionsHtml(shown, kept, []), /前のフォントのファイル/);
 });
 
-test("ADR 0365: the faces of one use and basis are taken back together", () => {
+test("the faces of one use and basis are taken back together", () => {
   const [shown] = fontRows([
     font("fonts/A-Regular.ttf", [use({ state: "usable", permissions: [permission()] })]),
     font("fonts/A-Bold.ttf", [use({ state: "usable", permissions: [permission({ id: "p2", sha256: "sha-fonts/A-Bold.ttf" })] })]),
@@ -222,14 +222,14 @@ test("ADR 0365 I10: a font without terms has the same screen without them", () =
   assert.equal(html.match(/<fieldset/g)?.length, 2);
 });
 
-test("ADR 0365: the scope names the outputs of the row and what a permission does not reach", () => {
+test("the scope names the outputs of the row and what a permission does not reach", () => {
   const scope = scopeText(row, "星の測り方");
   assert.equal(scope.use, "「星の測り方」の PDF と HTML で使うこと");
   assert.match(scope.limits, /別の本、EPUB、更新後のフォントには効きません/);
   assert.match(scope.limits, /Aleph は気付きません/);
 });
 
-test("ADR 0365: the texts of a font are escaped", () => {
+test("the texts of a font are escaped", () => {
   const [shown] = fontRows([font("fonts/<i>.ttf", [use({ family: "<b>", detail: "<s>", state: "denied", terms: { digest: "d", items: [embedded("</textarea><script>")] } })])]);
   for (const html of [listHtml([shown], "<u>"), formHtml(shown, rowTerms(shown), "<p>", "")]) assert.doesNotMatch(html, /<i>|<b>|<s>|<u>|<script>/);
 });
