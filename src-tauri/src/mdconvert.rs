@@ -610,10 +610,11 @@ fn planned(
         _ => None,
     };
     if converted.revision(&plan, &source_text) != revision {
-        let style = converted.given.as_ref().map_or("", |_| "style.toml、");
-        return Err(format!(
-            "変換元の原稿、変換先、{style}または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください"
-        ));
+        return Err(match converted.given {
+            Some(_) => "変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
+            None => "変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
+        }
+        .into());
     }
     let style_appended = style.is_some();
     let mut documents: Vec<Document> = source_doc.into_iter().collect();

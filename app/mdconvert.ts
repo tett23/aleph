@@ -146,7 +146,7 @@ export const buildPreviewHtml = (preview: ConversionPreview): string => {
   </div></div>`;
 };
 
-const showPreviewDialog = (preview: ConversionPreview): Promise<PreviewChoice | null> =>
+export const showPreviewDialog = (preview: ConversionPreview): Promise<PreviewChoice | null> =>
   new Promise((resolve) => {
     const wrapper = document.createElement("template");
     wrapper.innerHTML = buildPreviewHtml(preview);
@@ -223,10 +223,10 @@ const convertWhole = async (ctx: Ctx, asks: Asks, source: Source, destination?: 
   await reloadTree(ctx);
   await ctx.open([to]);
   const also = [...(appendStyle ? ["style.toml に定理などの設定を足しました"] : []), ...(chapterRegistered ? ["manifest.toml の chapters に登録しました"] : [])];
-  const message = `${basename(to)} を保存しました${also.length ? `（${also.join("、")}）` : ""}`;
+  const added = also.length ? `（${also.join("、")}）` : "";
   if (style && !appendStyle)
-    ctx.notify({ level: "warning", sticky: true, message: `${message}。定理などの設定が足りないので、まだ組めません。もう一度「原稿に変換」を選ぶと足せます` });
-  else ctx.toast(message);
+    ctx.notify({ level: "warning", sticky: true, message: `${basename(to)} を保存しました${added}。定理などの設定が足りないので、まだ組めません。もう一度「原稿に変換」を選ぶと足せます` });
+  else ctx.toast(`${basename(to)} を保存しました${added}`);
   if (choice.runCheck && project) await checkAfter(ctx, project, to);
 };
 
