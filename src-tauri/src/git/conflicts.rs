@@ -19,7 +19,7 @@ pub enum Unsettled {
 }
 
 impl Unsettled {
-    fn path(&self) -> &str {
+    pub(super) fn path(&self) -> &str {
         match self {
             Self::Marks { path, .. } | Self::Choice { path, .. } => path,
         }

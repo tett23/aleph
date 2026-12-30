@@ -9,7 +9,11 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use tauri::AppHandle;
 
+pub mod again;
 mod manifest;
+mod record;
+
+use record::{Dialect, Slot};
 
 type Result<T> = std::result::Result<T, String>;
 const MANIFEST: &str = "manifest.toml";
@@ -72,6 +76,15 @@ impl ImportFormat {
         }
     }
 
+    /// The dialect of Markdown, which a record keeps (docs/adr/0368).
+    fn dialect(self) -> Option<Dialect> {
+        match self {
+            Self::Gfm => Some(Dialect::Gfm),
+            Self::Zenn => Some(Dialect::Zenn),
+            Self::Latex | Self::Tikz => None,
+        }
+    }
+
     fn expected_extension(self) -> &'static str {
         match self {
             Self::Gfm | Self::Zenn => "md",
@@ -120,6 +133,9 @@ pub struct ConversionPreview {
     pub gm: String,
     pub diagnostics: Vec<ImportDiagnostic>,
     pub raw_stderr: String,
+    /// The manuscripts whose Markdown is gone (docs/adr/0368).
+    #[serde(serialize_with = "crate::web_path::many")]
+    pub orphans: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -151,6 +167,8 @@ struct Preparation {
     old_destination: Option<String>,
     manifest: Option<Manifest>,
     format: ImportFormat,
+    /// The record of what the destination was imported from (docs/adr/0368).
+    slot: Slot,
 }
 
 impl Preparation {
@@ -163,6 +181,7 @@ impl Preparation {
             &self.old_destination,
             manifest,
             &self.format,
+            &self.slot.text,
             input,
             gm,
         ))
@@ -226,6 +245,7 @@ fn prepare(
     source: &Path,
     project: Option<&Path>,
     format: ImportFormat,
+    destination: Option<&Path>,
 ) -> Result<Preparation> {
     let ext = format.expected_extension();
     if !has_extension(source, ext) {
@@ -243,10 +263,21 @@ fn prepare(
         ));
     }
     let root = workspace(roots, &source)?;
-    let destination = source.with_extension("gm");
+    let destination = match destination {
+        Some(path) => checked_destination(reach, &root, path)?,
+        None => source.with_extension("gm"),
+    };
     reach.check(&destination, Access::Read)?;
     reach.check(&destination, Access::Write)?;
+    for path in [&source, &destination] {
+        // Git's own troubles are told by the Git panel
+        if crate::git::is_unsettled(path).unwrap_or(false) {
+            return Err(unsettled(path));
+        }
+    }
     let old_destination = tree_move::inspect_text(&root, &destination)?;
+    let slot = Slot::of(&root, &destination)?;
+    reach.check(&slot.path, Access::Write)?;
     let detected = project_of(&root, &source);
     if let Some(project) = project {
         let project = checked_path(reach, project, Access::Read)?;
@@ -254,7 +285,7 @@ fn prepare(
             return Err(format!("プロジェクトが変わりました：{}", source.display()));
         }
     }
-    let manifest = detected
+    let manifest = project_of(&root, &destination)
         .as_deref()
         .map(|project| planned_manifest(reach, &root, project, &destination))
         .transpose()?;
@@ -265,7 +296,27 @@ fn prepare(
         old_destination,
         manifest,
         format,
+        slot,
     })
+}
+
+/// A manuscript that an import goes to by its record, not by the name of the Markdown (docs/adr/0368).
+fn checked_destination(reach: &Reach, root: &Path, path: &Path) -> Result<PathBuf> {
+    let path = checked_path(reach, path, Access::Read)?;
+    if !has_extension(&path, "gm") || !path.starts_with(root) {
+        return Err(format!(
+            "取り込み先の原稿ではありません：{}",
+            path.display()
+        ));
+    }
+    Ok(path)
+}
+
+fn unsettled(path: &Path) -> String {
+    format!(
+        "{} に、Git の競合が残っています。先に競合を直してください",
+        path.display()
+    )
 }
 
 fn byte_offset_to_line(text: &str, offset: usize) -> usize {
@@ -396,6 +447,7 @@ fn preview_with_golem(
         .as_ref()
         .and_then(|m| m.path.parent().map(Path::to_owned));
     let overwrite = plan.old_destination.is_some();
+    let orphans = again::orphans(&plan);
     Ok(ConversionPreview {
         source: plan.source,
         destination: plan.destination,
@@ -408,6 +460,7 @@ fn preview_with_golem(
         gm,
         diagnostics,
         raw_stderr,
+        orphans,
     })
 }
 
@@ -429,6 +482,34 @@ fn write(roots: &[PathBuf], records: &Path, plan: WritePlan) -> Result<()> {
             ))
         }
     }
+}
+
+/// Adds the chapter to the manifest when it is asked for and not there yet. True when it was added.
+fn register(
+    manifest: Option<Manifest>,
+    asked: bool,
+    writes: &mut Vec<DiskWrite>,
+    documents: &mut Vec<Document>,
+) -> Result<bool> {
+    let Some(Manifest {
+        path,
+        text,
+        chapter,
+    }) = manifest.filter(|_| asked)
+    else {
+        return Ok(false);
+    };
+    let (next, _) = manifest::update(&text, &chapter, ChapterMode::Add)?;
+    if next == text {
+        documents.push(Document { path, text });
+        return Ok(false);
+    }
+    writes.push(DiskWrite {
+        path,
+        before: Some(text),
+        after: Some(next),
+    });
+    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -458,36 +539,24 @@ fn apply_with_golem(
     if let Some(doc) = source_doc {
         documents.push(doc);
     }
-    let mut writes = vec![DiskWrite {
+    let mut writes = match plan.format.dialect() {
+        Some(dialect) => plan
+            .slot
+            .writes(&plan.root, &plan.source, dialect, source_text)?,
+        // the record names a Markdown that the manuscript no longer comes from
+        None => plan.slot.removal().into_iter().collect(),
+    };
+    writes.push(DiskWrite {
         path: plan.destination.clone(),
         before: plan.old_destination,
         after: Some(gm),
-    }];
-    let mut chapter_registered = false;
+    });
     let project = plan
         .manifest
         .as_ref()
         .and_then(|m| m.path.parent().map(Path::to_owned));
-    if register_chapter {
-        if let Some(Manifest {
-            path,
-            text,
-            chapter,
-        }) = plan.manifest
-        {
-            let (next, _) = manifest::update(&text, &chapter, ChapterMode::Add)?;
-            chapter_registered = next != text;
-            if chapter_registered {
-                writes.push(DiskWrite {
-                    path,
-                    before: Some(text),
-                    after: Some(next),
-                });
-            } else {
-                documents.push(Document { path, text });
-            }
-        }
-    }
+    let chapter_registered =
+        register(plan.manifest, register_chapter, &mut writes, &mut documents)?;
     write(
         roots,
         records,
@@ -526,12 +595,20 @@ pub async fn preview_manuscript_conversion(
     project: Option<PathBuf>,
     format: ImportFormat,
     text: Option<String>,
+    destination: Option<PathBuf>,
 ) -> Result<ConversionPreview> {
     crate::blocking(move || {
         let reach = crate::reach(&app)?;
         let roots = canonical_workspaces(&app);
         let golem = import_golem_bin(&app)?;
-        let plan = prepare(&reach, &roots, &source, project.as_deref(), format)?;
+        let plan = prepare(
+            &reach,
+            &roots,
+            &source,
+            project.as_deref(),
+            format,
+            destination.as_deref(),
+        )?;
         preview_with_golem(&golem, &reach, plan, text)
     })
     .await
@@ -548,12 +625,20 @@ pub async fn save_manuscript_conversion(
     overwrite: bool,
     register_chapter: bool,
     text: Option<String>,
+    destination: Option<PathBuf>,
 ) -> Result<ConversionOutcome> {
     crate::blocking(move || {
         let reach = crate::reach(&app)?;
         let roots = canonical_workspaces(&app);
         let golem = import_golem_bin(&app)?;
-        let plan = prepare(&reach, &roots, &source, project.as_deref(), format)?;
+        let plan = prepare(
+            &reach,
+            &roots,
+            &source,
+            project.as_deref(),
+            format,
+            destination.as_deref(),
+        )?;
         apply_with_golem(
             &golem,
             &reach,
