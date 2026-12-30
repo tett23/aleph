@@ -29,10 +29,26 @@ export type VariableFace = {
   read: ReadGlyphs;
 };
 
-// Kept until the app quits, whichever font is open (ADR 0364).
-let display: GlyphDisplay = {layers: {}, details: false};
+// Kept until the app quits, whichever font is open (ADR 0364): sessionStorage outlives a reload
+// of the page and not the app. Reading or writing it may throw (a page of no origin).
+const DISPLAY_KEY = "aleph-glyph-display";
+function storedDisplay(): GlyphDisplay {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(DISPLAY_KEY) ?? "null") as Partial<GlyphDisplay> | null;
+    return {layers: stored?.layers ?? {}, details: stored?.details === true};
+  } catch {
+    return {layers: {}, details: false};
+  }
+}
+let display = storedDisplay();
 export const glyphDisplay = (): GlyphDisplay => display;
-export const setGlyphDisplay = ({layers, details}: GlyphDisplay) => { display = {layers, details}; };
+export function setGlyphDisplay({layers, details}: GlyphDisplay): void {
+  if (layers === display.layers && details === display.details) return;
+  display = {layers, details};
+  try {
+    sessionStorage.setItem(DISPLAY_KEY, JSON.stringify(display));
+  } catch { /* kept in memory until the page is reloaded */ }
+}
 
 const axesUnsupported = "この ktav は軸の値を受けないので、既定の軸の値で表示しています";
 

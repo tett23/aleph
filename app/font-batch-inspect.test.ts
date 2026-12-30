@@ -107,3 +107,23 @@ test("ADR 0318 I3: sidebar, toolbar, and manage popover controls enforce min-hei
   assert.doesNotMatch(css, /\.ktav-font-nav\b/);
   assert.doesNotMatch(css, /\.resource-library-drop\b\s*\{/);
 });
+
+test("ADR 0364 I5: the chosen display of the glyph view outlives a reload of the page", async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const items = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", {configurable: true, value: {
+    getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value),
+  }});
+  // A query makes Node load the module again, as a reload of the page does.
+  const load = (at: string): Promise<typeof import("./font-batch-inspect.ts")> => import(`./font-batch-inspect.ts?${at}`);
+  try {
+    const chosen = {layers: {handles: false}, details: true};
+    (await load("before")).setGlyphDisplay(chosen);
+    assert.deepEqual((await load("after")).glyphDisplay(), chosen);
+    items.clear();
+    assert.deepEqual((await load("quit")).glyphDisplay(), {layers: {}, details: false});
+  } finally {
+    if (before) Object.defineProperty(globalThis, "sessionStorage", before);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});
