@@ -9,6 +9,7 @@ import {
   coverClick,
   coverControls,
   finishingJsonPath,
+  isDiePdf,
   newCoverPreviewSettings,
   parseFinishing,
   renderCoverPreview,
@@ -451,6 +452,10 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       return;
     }
     const finishing = parsed.value;
+    if (isDiePdf(path, finishing)) {
+      startStandardPdf();
+      return;
+    }
     let fallbackToStandard = false;
     let unsupported = false;
     let coverIssue = "";
@@ -489,14 +494,15 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
           const dir = await api.tempDir(`cover-${hash(path)}` + (windowLabel ? "-" + hash(windowLabel) : ""));
           const outPng = `${dir}/cover-${coverSettings.box}-${coverSettings.guides ? 1 : 0}-${coverSettings.pp ? 1 : 0}.png`;
           const res = await renderCoverPreview(
-            { cwd, pdf: path, finishingPath: finPath, outputPng: outPng, dpi, settings: coverSettings },
+            { cwd, pdf: path, finishingPath: finPath, outputPng: outPng, dpi, settings: coverSettings, version: finishing.version },
             api.tool,
           );
           if (!valid()) return;
           if (res.kind === "unsupported") {
             unsupported = true;
+            coverIssue = res.message;
             paintedKey = undefined;
-            head.innerHTML = coverControls(coverSettings, finishing, "", true);
+            head.innerHTML = coverControls(coverSettings, finishing, coverIssue, true);
             hint(res.message, true);
             return;
           }

@@ -2,7 +2,7 @@
 // the PDF tab are mounted with stand-ins for the elements and for shem.
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
-import { fakeNode, settled, startViews, wait, type Drawn, type Views } from "./view-fixture.ts";
+import { clickOn, fakeNode, settled, startViews, wait, type Drawn, type Views } from "./view-fixture.ts";
 
 const A4: [number, number] = [210 / 25.4, 297 / 25.4];
 const A5: [number, number] = [148 / 25.4, 210 / 25.4];
@@ -265,4 +265,52 @@ test("ADR 0349 I1, I4: the cover check measures the cover once, and follows the 
   assert.equal(new Set(views.drawn.map(({ dir }) => dir)).size, 1);
   closePdf(pane);
   views.state.finishing = null;
+});
+
+/** Opens a PDF next to a version 2 finishing.json with a die (docs/adr/0367). */
+const openFinished = async (path: string) => {
+  const paper = { name: "p", weight: { grammageGsm: 100 } };
+  views.state.finishing = {
+    path: "/dies/finishing.json",
+    text: JSON.stringify({
+      version: 2, kind: "cover", binding: "left", paper: { body: paper, output: paper }, finish: "none", template: false,
+      spine: { widthMm: 5.2, mode: "production", productionPdfSha256: "b".repeat(64), blockThicknessMm: 4.9, adjustmentMm: 0.3 },
+      die: { outline: null, corners: { radiusMm: 5, at: ["topRight", "bottomRight"] }, windows: [[]], plate: null, pdf: "die.pdf", pdfSha256: "c".repeat(64) },
+    }),
+  };
+  views.papers.set(path, [{ media: A5, trim: A5 }]);
+  forget();
+  const { drawPdf, closePdf } = await views.load("/app/preview/pdf.ts");
+  const pane = Object.assign(fakeNode(), { clientWidth: 960 });
+  drawPdf(pane, path, "/dies", 72, (error: unknown) => assert.fail(String(error)));
+  await settled();
+  const head = pane.children.find((one) => one.className === "book-file-head")!;
+  return { pane, head, close: () => { closePdf(pane); views.state.finishing = null; views.state.cover = null; } };
+};
+
+test("ADR 0367 A3: an old shem's cover tab tells which shem it needs and turns to the usual view", async () => {
+  views.state.cover = { code: 1, stdout: "", stderr: "shem: finishing.json: version: expected integer 1" };
+  const { pane, head, close } = await openFinished("/dies/cover.pdf");
+  assert.match(head.innerHTML, /version 2 に対応していません。shem ADR 0146 に対応した shem が必要です。/);
+  assert.match(head.innerHTML, /data-cover-fallback/);
+  assert.equal(pane.querySelector(":scope > .pages"), null);
+  forget();
+  head.onclick!(clickOn("cover-fallback", ""));
+  await settled();
+  assert.deepEqual(drawings(), ["72 media"]);
+  assert.doesNotMatch(head.innerHTML, /data-cover-box/);
+  assert.ok(pane.querySelector(":scope > .pages"));
+  close();
+});
+
+test("ADR 0367 A4: the die.pdf next to a cover opens in the usual view", async () => {
+  const die = await openFinished("/dies/die.pdf");
+  assert.deepEqual(drawings(), ["72 media"], "shem render draws it, not cover-preview");
+  assert.doesNotMatch(die.head.innerHTML, /data-cover-box/);
+  assert.ok(die.pane.querySelector(":scope > .pages"));
+  die.close();
+  const cover = await openFinished("/dies/cover.pdf");
+  assert.match(cover.head.innerHTML, /data-cover-box/);
+  assert.match(cover.head.innerHTML, /型：角丸 5 mm（2 か所）、窓 1/);
+  cover.close();
 });

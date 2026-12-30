@@ -136,7 +136,9 @@ export const startViews = async () => {
     golem: null as (() => Promise<{ code: number; stdout: string; stderr: string } | null>) | null,
     /** What the reading of the images waits for. */
     images: null as Promise<void> | null,
-    finishing: null as { path: string; text: string } | null, sizes: true, sent: [] as { event: string; payload: unknown }[],
+    finishing: null as { path: string; text: string } | null, sizes: true,
+    /** shem's answer to the drawing of a cover, when a test gives its own (docs/adr/0367). */
+    cover: null as { code: number; stdout: string; stderr: string } | null, sent: [] as { event: string; payload: unknown }[],
   };
   const sizesOf = (dir: string): [number, number][] => {
     const { pdf, dpi, box } = directories.get(dir)!;
@@ -149,6 +151,7 @@ export const startViews = async () => {
       const firstPages = args.includes("--pages") ? Number(args[args.indexOf("--pages") + 1].split("-")[1]) : undefined;
       const at: Drawn = { dpi: Number(args[args.indexOf("--dpi") + 1]), box: args.includes("trim") ? "trim" : "media", pdf: args.at(-2)!, dir: args.at(-1)!.replace(/\/[^/]*\.png$/, ""), firstPages };
       drawn.push(at);
+      if (state.cover && args[0] === "cover-preview") return state.cover;
       await state.held;
       if (!firstPages) await state.fullHeld;
       if (firstPages ? state.firstError || (papers.get(at.pdf)?.length ?? 1) < firstPages : state.fullError) return { code: 1, stdout: "", stderr: "render failed" };
