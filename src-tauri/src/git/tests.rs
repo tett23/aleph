@@ -1239,3 +1239,479 @@ fn the_scope_of_a_commit_and_the_exclusion_of_a_status_are_read_from_json() {
         serde_json::json!(["stagedOutside", "excludeUnresolved"])
     );
 }
+
+/// A repository in the middle of a merge of two branches that changed the same files.
+struct Adr0366 {
+    root: PathBuf,
+    repo: Repository,
+    reach: guard::Reach,
+}
+
+/// A file as the common commit, our side and their side have it; none where it is not.
+type Adr0366File<'a> = (
+    &'a str,
+    Option<&'a [u8]>,
+    Option<&'a [u8]>,
+    Option<&'a [u8]>,
+);
+
+const ADR0366_BASE: &str = "最初の段落。\n";
+const ADR0366_OURS: &str = "編集者の段落。\n";
+const ADR0366_THEIRS: &str = "著者の段落。\n";
+const ADR0366_EXAMPLE: &str = "<<<<<<< HEAD\n晴れ\n=======\n雨\n>>>>>>> feature\n";
+
+/// The same paragraph changed on both sides.
+fn adr0366_text(path: &str) -> Adr0366File<'_> {
+    (
+        path,
+        Some(ADR0366_BASE.as_bytes()),
+        Some(ADR0366_OURS.as_bytes()),
+        Some(ADR0366_THEIRS.as_bytes()),
+    )
+}
+
+/// An image changed on both sides.
+fn adr0366_image(path: &str) -> Adr0366File<'_> {
+    (path, Some(b"\0base"), Some(b"\0ours"), Some(b"\0theirs"))
+}
+
+fn adr0366_merge(name: &str, files: &[Adr0366File<'_>]) -> Adr0366 {
+    let (root, repo, mut config) = adr0185_repository(name);
+    // whatever the settings of the machine say
+    config.set_str("merge.conflictStyle", "merge").unwrap();
+    let put = |path: &str, bytes: Option<&[u8]>| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        match bytes {
+            Some(bytes) => std::fs::write(path, bytes).unwrap(),
+            None => std::fs::remove_file(path).unwrap_or_default(),
+        }
+    };
+    let commit_now = |message: &str| {
+        commit(&repo, &root, &config, message, None).unwrap();
+        repo.head().unwrap().peel_to_commit().unwrap().id()
+    };
+    put("always.gm", Some(b"base"));
+    files.iter().for_each(|(path, base, ..)| put(path, *base));
+    let base = commit_now("Base");
+    put("always.gm", Some(b"theirs"));
+    files.iter().for_each(|(path, _, _, side)| put(path, *side));
+    let theirs = commit_now("Theirs");
+    let base = repo.find_object(base, None).unwrap();
+    repo.reset(&base, git2::ResetType::Hard, None).unwrap();
+    drop(base);
+    put("ours.gm", Some(b"ours"));
+    files.iter().for_each(|(path, _, side, _)| put(path, *side));
+    commit_now("Ours");
+    let incoming = repo.find_annotated_commit(theirs).unwrap();
+    repo.merge(&[&incoming], None, None).unwrap();
+    drop(incoming);
+    let reach = guard::Reach {
+        roots: vec![root.clone()],
+        ..Default::default()
+    };
+    Adr0366 { root, repo, reach }
+}
+
+impl Adr0366 {
+    /// An operation as the screen sends it, and its answer or its error as the screen reads it.
+    fn send(
+        &self,
+        workspace: &Path,
+        operation: serde_json::Value,
+    ) -> std::result::Result<serde_json::Value, serde_json::Value> {
+        let operation = serde_json::from_value(operation).unwrap();
+        operate(&self.reach, workspace, operation)
+            .map(|response| serde_json::to_value(response).unwrap())
+            .map_err(|error| serde_json::to_value(error).unwrap())
+    }
+
+    fn conflicts(&self) -> serde_json::Value {
+        self.send(&self.root, serde_json::json!({ "kind": "conflicts" }))
+            .unwrap()
+    }
+
+    fn commit(
+        &self,
+        decided: &[&str],
+    ) -> std::result::Result<serde_json::Value, serde_json::Value> {
+        let mut operation = serde_json::json!({
+            "kind": "commit", "message": "合わせる", "scope": { "kind": "repository" },
+        });
+        if !decided.is_empty() {
+            operation["decided"] = serde_json::json!(decided);
+        }
+        self.send(&self.root, operation)
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        std::fs::write(self.root.join(path), text).unwrap();
+    }
+
+    /// What I3 keeps: HEAD, the bytes of the index and those of the files.
+    fn kept(&self) -> (git2::Oid, Vec<u8>, Vec<(PathBuf, Vec<u8>)>) {
+        fn files(folder: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+            let mut found: Vec<_> = std::fs::read_dir(folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .filter(|path| !path.ends_with(".git"))
+                .flat_map(|path| match path.is_dir() {
+                    true => files(&path),
+                    false => vec![(path.clone(), std::fs::read(path).unwrap())],
+                })
+                .collect();
+            found.sort();
+            found
+        }
+        (
+            self.repo.head().unwrap().target().unwrap(),
+            std::fs::read(self.repo.path().join("index")).unwrap(),
+            files(&self.root),
+        )
+    }
+
+    /// A commit by hand is refused with this list, which the panel shows too, and changes nothing.
+    fn assert_stopped(&self, decided: &[&str], unsettled: serde_json::Value) {
+        let before = self.kept();
+        let error = self.commit(decided).unwrap_err();
+        assert_eq!(error["kind"], "conflict");
+        assert_eq!(error["unsettled"], unsettled);
+        assert!(self.kept() == before);
+        if decided.is_empty() {
+            assert_eq!(self.conflicts(), unsettled);
+            assert!(self.kept() == before);
+        }
+    }
+
+    /// A commit by hand ends the merge with a commit of two parents.
+    fn assert_merged(&self, decided: &[&str]) {
+        let answer = self.commit(decided).unwrap();
+        assert_eq!(answer["commit"]["summary"], "合わせる");
+        let head = self.repo.head().unwrap().peel_to_commit().unwrap();
+        assert_eq!(head.parent_count(), 2);
+        let after = Repository::open(&self.root).unwrap();
+        assert_eq!(after.state(), RepositoryState::Clean);
+        assert!(!after.index().unwrap().has_conflicts());
+        assert_eq!(self.conflicts(), serde_json::json!([]));
+    }
+
+    /// The bytes of a file in HEAD.
+    fn head(&self, path: &str) -> Option<Vec<u8>> {
+        let tree = self.repo.head().unwrap().peel_to_tree().unwrap();
+        let entry = tree.get_path(Path::new(path)).ok()?;
+        Some(self.repo.find_blob(entry.id()).unwrap().content().to_vec())
+    }
+}
+
+fn adr0366_marks(path: &str, places: &[(usize, usize)]) -> serde_json::Value {
+    let places: Vec<_> = places
+        .iter()
+        .map(|(start, end)| serde_json::json!({ "start": start, "end": end }))
+        .collect();
+    serde_json::json!({ "kind": "marks", "path": path, "places": places })
+}
+
+fn adr0366_choice(path: &str, reason: &str) -> serde_json::Value {
+    serde_json::json!({ "kind": "choice", "path": path, "reason": reason })
+}
+
+#[test]
+fn adr0366_a1_a3_i1_i3_i4_i5_a_merge_is_committed_only_after_its_marks_are_gone() {
+    let at = adr0366_merge("adr0366-one", &[adr0366_text("a.gm")]);
+    let text = std::fs::read_to_string(at.root.join("a.gm")).unwrap();
+    assert!(text.starts_with("<<<<<<<"), "{text}");
+    at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(1, 5)])]));
+    at.assert_stopped(
+        &["a.gm"],
+        serde_json::json!([adr0366_marks("a.gm", &[(1, 5)])]),
+    );
+    at.write("a.gm", "二人の段落。\n");
+    assert_eq!(at.conflicts(), serde_json::json!([]));
+    at.assert_merged(&[]);
+    assert_eq!(at.head("a.gm").unwrap(), "二人の段落。\n".as_bytes());
+    assert_eq!(at.head("always.gm").unwrap(), b"theirs");
+}
+
+#[test]
+fn adr0366_i1_i3_i5_the_list_holds_every_file_and_place_left_in_order() {
+    let at = adr0366_merge(
+        "adr0366-many",
+        &[
+            adr0366_text("b/第二章.gm"),
+            adr0366_text("a.gm"),
+            adr0366_text("c.gm"),
+            adr0366_image("b/cover.png"),
+        ],
+    );
+    let mark = "<<<<<<< HEAD\n一\n=======\n二\n>>>>>>> theirs\n";
+    at.write("c.gm", &format!("前\n{mark}間\n{mark}"));
+    let chapter = adr0366_marks("b/第二章.gm", &[(1, 5)]);
+    let last = adr0366_marks("c.gm", &[(2, 6), (8, 12)]);
+    let image = adr0366_choice("b/cover.png", "binary");
+    at.assert_stopped(
+        &[],
+        serde_json::json!([adr0366_marks("a.gm", &[(1, 5)]), image, chapter, last]),
+    );
+    // one of them corrected: the others are left
+    at.write("a.gm", "二人の段落。\n");
+    at.assert_stopped(&[], serde_json::json!([image, chapter, last]));
+    at.assert_stopped(&["b/cover.png"], serde_json::json!([chapter, last]));
+
+    // a commit of a folder alone counts the files of that folder
+    let error = at
+        .send(
+            &at.root.join("b"),
+            serde_json::json!({ "kind": "commit", "message": "章だけ", "scope": { "kind": "workspace" } }),
+        )
+        .unwrap_err();
+    assert_eq!(error["unsettled"], serde_json::json!([image, chapter]));
+}
+
+#[test]
+fn adr0366_i1_i4_marks_have_the_form_of_golem_adr_0853() {
+    let at = adr0366_merge("adr0366-form", &[adr0366_text("a.gm")]);
+    let diff3 = include_str!("../../tests/fixtures/git-conflicts/diff3.txt");
+    let cases: &[(&str, &[(usize, usize)])] = &[
+        ("", &[]),
+        ("=======\n", &[]),
+        ("<<<<<<<\n", &[]),
+        ("<<<<<<<\n=======\n>>>>>>>\n", &[(1, 3)]),
+        ("<<<<<<< HEAD\n一\n=======\n二\n", &[]),
+        ("<<<<<<< HEAD\n一\n=======\n二\n>>>>>>> t", &[(1, 5)]),
+        (diff3, &[(3, 9)]),
+        (
+            "前\r\n<<<<<<< HEAD\r\n一\r\n=======\r\n二\r\n>>>>>>> t\r\n",
+            &[(2, 6)],
+        ),
+        ("<<<<<< HEAD\n一\n======\n二\n>>>>>> t\n", &[]),
+        ("<<<<<<<< HEAD\n一\n========\n二\n>>>>>>>> t\n", &[]),
+        ("<<<<<<<HEAD\n一\n=======\n二\n>>>>>>> t\n", &[]),
+        ("<<<<<<< HEAD\n一\n======= x\n二\n>>>>>>> t\n", &[]),
+        (" <<<<<<< HEAD\n 一\n =======\n 二\n >>>>>>> t\n", &[]),
+        (
+            "<<<<<<< HEAD\n一\n=======\n二\n=======\n三\n>>>>>>> t\n",
+            &[(1, 7)],
+        ),
+        (
+            "<<<<<<< HEAD\n<<<<<<< HEAD\n一\n=======\n二\n>>>>>>> t\n",
+            &[(2, 6)],
+        ),
+        (
+            "<<<<<<< a\n=======\n>>>>>>> b\n<<<<<<< a\n=======\n>>>>>>> b\n",
+            &[(1, 3), (4, 6)],
+        ),
+        // the closing line alone starts over
+        ("<<<<<<< a\n>>>>>>> b\n=======\n>>>>>>> b\n", &[]),
+    ];
+    for (text, places) in cases {
+        at.write("a.gm", text);
+        let expected = match places {
+            [] => serde_json::json!([]),
+            places => serde_json::json!([adr0366_marks("a.gm", places)]),
+        };
+        assert_eq!(at.conflicts(), expected, "{text}");
+    }
+    at.write("a.gm", diff3);
+    at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(3, 9)])]));
+    at.write("a.gm", "見出し\n=======\n");
+    at.assert_merged(&[]);
+}
+
+#[test]
+fn adr0366_i1_the_attribute_adds_a_length_of_marks() {
+    let attributes = "*.gm conflict-marker-size=10\n".as_bytes();
+    let at = adr0366_merge(
+        "adr0366-size",
+        &[
+            (
+                ".gitattributes",
+                Some(attributes),
+                Some(attributes),
+                Some(attributes),
+            ),
+            adr0366_text("a.gm"),
+        ],
+    );
+    let ten = include_str!("../../tests/fixtures/git-conflicts/marker-size-10.txt");
+    // the marks of Aleph's pull have seven characters whatever the attribute says
+    let seven = "<<<<<<< HEAD\n一\n=======\n二\n>>>>>>> t\n";
+    at.write("a.gm", &format!("{ten}{seven}"));
+    at.assert_stopped(
+        &[],
+        serde_json::json!([adr0366_marks("a.gm", &[(3, 7), (10, 14)])]),
+    );
+    at.write("a.gm", ten);
+    at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(3, 7)])]));
+}
+
+#[test]
+fn adr0366_i4_i6_an_example_that_a_side_had_does_not_stop_the_commit() {
+    let side = |text: &str| format!("{ADR0366_EXAMPLE}間の段落。\n{text}");
+    let (base, ours, theirs) = (side(ADR0366_BASE), side(ADR0366_OURS), side(ADR0366_THEIRS));
+    let at = adr0366_merge(
+        "adr0366-example",
+        &[(
+            "a.gm",
+            Some(base.as_bytes()),
+            Some(ours.as_bytes()),
+            Some(theirs.as_bytes()),
+        )],
+    );
+    at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(7, 11)])]));
+    // a mark around the example is found though the example is not one
+    at.write(
+        "a.gm",
+        &format!("<<<<<<< HEAD\n{ADR0366_EXAMPLE}=======\n二\n>>>>>>> t\n"),
+    );
+    at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(1, 9)])]));
+    // an example written during the merge is taken for a mark
+    at.write("a.gm", &ours.replace("晴れ", "曇り"));
+    at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(1, 5)])]));
+    at.write("a.gm", &ours.replace('\n', "\r\n"));
+    at.assert_merged(&[]);
+}
+
+#[test]
+fn adr0366_i1_i2_i4_files_that_are_not_merged_as_text_need_a_decision() {
+    let attributes = "*.csv -merge\n*.dat merge=binary\n".as_bytes();
+    let at = adr0366_merge(
+        "adr0366-attribute",
+        &[
+            (
+                ".gitattributes",
+                Some(attributes),
+                Some(attributes),
+                Some(attributes),
+            ),
+            adr0366_text("a.csv"),
+            adr0366_text("b.dat"),
+        ],
+    );
+    at.write("a.csv", ADR0366_EXAMPLE);
+    at.write("b.dat", ADR0366_OURS);
+    let marked = adr0366_marks("a.csv", &[(1, 5)]);
+    let other = adr0366_choice("b.dat", "notMerged");
+    at.assert_stopped(&[], serde_json::json!([marked, other]));
+    at.assert_stopped(&["a.csv", "b.dat"], serde_json::json!([marked]));
+    at.write("a.csv", ADR0366_THEIRS);
+    at.assert_stopped(
+        &["b.dat"],
+        serde_json::json!([adr0366_choice("a.csv", "notMerged")]),
+    );
+    at.assert_merged(&["a.csv", "b.dat"]);
+    assert_eq!(at.head("a.csv").unwrap(), ADR0366_THEIRS.as_bytes());
+}
+
+#[test]
+fn adr0366_a4_i2_i3_i4_an_image_changed_on_both_sides_needs_a_decision() {
+    let at = adr0366_merge("adr0366-image", &[adr0366_image("images/cover.png")]);
+    let image = serde_json::json!([adr0366_choice("images/cover.png", "binary")]);
+    at.assert_stopped(&[], image.clone());
+    at.assert_stopped(&["cover.png"], image);
+    at.assert_merged(&["images/cover.png"]);
+    assert_eq!(at.head("images/cover.png").unwrap(), b"\0ours");
+}
+
+#[test]
+fn adr0366_i2_i4_a_file_removed_on_one_side_needs_a_decision() {
+    let (base, ours, theirs) = (
+        Some(ADR0366_BASE.as_bytes()),
+        Some(ADR0366_OURS.as_bytes()),
+        Some(ADR0366_THEIRS.as_bytes()),
+    );
+    let at = adr0366_merge(
+        "adr0366-one-side",
+        &[("a.gm", base, None, theirs), ("b.gm", base, ours, None)],
+    );
+    let list = [
+        adr0366_choice("a.gm", "oneSide"),
+        adr0366_choice("b.gm", "oneSide"),
+    ];
+    at.assert_stopped(&[], serde_json::json!(list));
+    std::fs::remove_file(at.root.join("b.gm")).unwrap();
+    at.assert_stopped(&[], serde_json::json!(list));
+    at.assert_stopped(&["a.gm"], serde_json::json!([list[1]]));
+    at.assert_merged(&["a.gm", "b.gm"]);
+    assert_eq!(at.head("a.gm").unwrap(), ADR0366_THEIRS.as_bytes());
+    assert_eq!(at.head("b.gm"), None);
+}
+
+#[test]
+fn adr0366_i4_files_removed_from_the_working_tree_or_both_sides_are_settled() {
+    let long = "同じ長い段落が続く。\n".repeat(40);
+    let long = Some(long.as_bytes());
+    // both sides renamed `old.gm`, each to a name of its own: neither has it any more
+    let at = adr0366_merge(
+        "adr0366-gone",
+        &[
+            adr0366_text("a.gm"),
+            ("old.gm", long, None, None),
+            ("ours-name.gm", None, long, None),
+            ("theirs-name.gm", None, None, long),
+        ],
+    );
+    let index = at.repo.index().unwrap();
+    assert!(index.conflicts().unwrap().any(|conflict| {
+        let conflict = conflict.unwrap();
+        conflict.our.is_none() && conflict.their.is_none()
+    }));
+    std::fs::remove_file(at.root.join("a.gm")).unwrap();
+    at.assert_stopped(
+        &[],
+        serde_json::json!([
+            adr0366_choice("ours-name.gm", "oneSide"),
+            adr0366_choice("theirs-name.gm", "oneSide"),
+        ]),
+    );
+    at.assert_merged(&["ours-name.gm", "theirs-name.gm"]);
+    assert_eq!(at.head("a.gm"), None);
+    assert_eq!(at.head("old.gm"), None);
+    assert!(at.head("ours-name.gm").is_some() && at.head("theirs-name.gm").is_some());
+}
+
+#[test]
+fn adr0366_i1_i7_a_conflict_outside_a_merge_stops_both_commits() {
+    let at = adr0366_merge("adr0366-stash", &[adr0366_text("a.gm")]);
+    let automatic = || {
+        let before = at.kept();
+        let error = at
+            .send(
+                &at.root,
+                serde_json::json!({ "kind": "commit", "message": "Autosave", "scope": { "kind": "automatic", "exclude": [] } }),
+            )
+            .unwrap_err();
+        assert_eq!(error["kind"], "conflict");
+        assert!(error.get("unsettled").is_none());
+        assert!(at.kept() == before);
+        error["message"].as_str().unwrap().to_owned()
+    };
+    automatic();
+    // `git stash pop` leaves conflicts in the index without a merge under way
+    at.repo.cleanup_state().unwrap();
+    assert_eq!(at.repo.state(), RepositoryState::Clean);
+    let left = "Git の競合が残っているため、自動ではコミットしませんでした。競合を解消してから、Git のパネルの「コミット」でコミットしてください";
+    assert_eq!(automatic(), left);
+    at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(1, 5)])]));
+    // the marks are gone, but the writer has not settled the conflict
+    at.write("a.gm", "二人の段落。\n");
+    assert_eq!(automatic(), left);
+    at.commit(&[]).unwrap();
+    let head = at.repo.head().unwrap().peel_to_commit().unwrap();
+    assert_eq!(head.parent_count(), 1);
+    assert_eq!(at.head("a.gm").unwrap(), "二人の段落。\n".as_bytes());
+}
+
+#[test]
+fn adr0366_i8_without_a_conflict_a_text_like_marks_is_committed() {
+    let (root, repo, _) = adr0185_repository("adr0366-none");
+    let reach = guard::Reach {
+        roots: vec![root.clone()],
+        ..Default::default()
+    };
+    let at = Adr0366 { root, repo, reach };
+    at.write("a.gm", ADR0366_EXAMPLE);
+    at.commit(&[]).unwrap();
+    assert_eq!(at.head("a.gm").unwrap(), ADR0366_EXAMPLE.as_bytes());
+    // nothing changed: no commit, as before
+    assert_eq!(at.commit(&[]).unwrap()["commit"], serde_json::Value::Null);
+}
