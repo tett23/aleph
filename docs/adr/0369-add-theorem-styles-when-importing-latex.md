@@ -136,7 +136,7 @@ golem が足せないと答えたときは、印の代わりに理由を出し�
 
 ### 取り込みなおしとの関係
 
-aleph ADR 0368（草案、採択待ち）は、直した Markdown を今の `.gm` に合わせる。
+aleph [ADR 0368](0368-merge-a-reimported-manuscript.md)（草案、採択待ち）は、直した Markdown を今の `.gm` に合わせる。
 その「実装しないこと」の節は `.tex` を外し、今のとおり上書きの差分を出す。
 一方、足す設定ができるのは LaTeX だけである。
 したがって、二つの流れは同じ取り込みでは動かず、この ADR は 0368 の有無によらず実装できる。
@@ -246,4 +246,4 @@ struct AddedStyle { environment: String, style: String, example: String, numbere
 
 - [golem root ADR 0835](https://github.com/tett23/golem/blob/main/docs/adr/0835-limit-latex-import-to-counted-commands.md)（取り込む命令の範囲）
 - [golem root ADR 0855](https://github.com/tett23/golem/blob/main/docs/adr/0855-add-theorem-styles-on-latex-import.md)（足りない定理のスタイルを足す）
-- aleph ADR 0368（草案。取り込みなおすときに、編集者の直しを残す）
+- aleph [ADR 0368](0368-merge-a-reimported-manuscript.md)（草案。取り込みなおすときに、編集者の直しを残す）
