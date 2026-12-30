@@ -1,6 +1,6 @@
 # ADR 0365: フォントの規約を Aleph の画面で読み、読んだ規約に対して出力を許可する
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
