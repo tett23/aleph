@@ -57,6 +57,8 @@ export type MergeChoice = "ours" | "theirs" | "both";
 export type Merge = { chunks: MergeChunk[]; conflicts: number; text: string };
 export type ImportFormat = "gfm" | "zenn" | "latex" | "tikz";
 export type ImportDiagnostic = {
+  /** The file that the source reads, when the line is not of the source itself (docs/adr/0369). */
+  file?: string | null;
   line: number;
   column: number;
   severity: string;
@@ -68,6 +70,16 @@ export type ImportDiagnostic = {
   outputLine: number | null;
 };
 /** Where a Markdown goes (docs/adr/0368), before anything is converted. */
+/** `example` is the head at chapter 1, number 1; `shares` is the head whose numbers it continues (docs/adr/0369). */
+export type AddedStyle = { environment: string; style: string; example: string; numbered: boolean; shares: string | null };
+/** What style.toml lacks for the theorems of a LaTeX source, as Golem answers it (docs/adr/0369). */
+export type StyleAddition =
+  | { status: "none" }
+  | { status: "append"; toml: string; added: AddedStyle[] }
+  | { status: "blocked"; reason: string; toml: string; added: AddedStyle[] };
+/** The unsaved texts by their paths, and the text last saved of style.toml's sheet; null when it is not open. */
+export type ImportSheets = { drafts: Record<string, string>; styleSaved: string | null };
+const NO_SHEETS: ImportSheets = { drafts: {}, styleSaved: null };
 export type ImportRoute =
   | { kind: "fresh" }
   | { kind: "again"; destination: string; dialect: "gfm" | "zenn"; other: string | null }
@@ -264,7 +276,7 @@ export const api = {
   /** The manifest with removed chapters put back at their places; `moved`: every quoted path starting with `from` starts with `to`. */
   restoreManifestChapters: (manifest: string, removed: RemovedChapter[], moved?: { from: string; to: string }) =>
     invoke<string>("restore_manifest_chapters", { manifest, removed, moved: moved ?? null }),
-  previewManuscriptConversion: (source: string, project: string | null, format: ImportFormat, text: string | null, destination?: string) =>
+  previewManuscriptConversion: (source: string, project: string | null, format: ImportFormat, text: string | null, destination?: string, sheets = NO_SHEETS) =>
     invoke<{
       source: string;
       destination: string;
@@ -278,7 +290,8 @@ export const api = {
       diagnostics: ImportDiagnostic[];
       rawStderr: string;
       orphans?: string[];
-    }>("preview_manuscript_conversion", { source, project, format, text, destination: destination ?? null }),
+      style?: StyleAddition;
+    }>("preview_manuscript_conversion", { source, project, format, text, destination: destination ?? null, ...sheets }),
   saveManuscriptConversion: (
     source: string,
     project: string | null,
@@ -288,10 +301,12 @@ export const api = {
     registerChapter: boolean,
     text: string | null,
     destination?: string,
+    sheets = NO_SHEETS,
+    appendStyle = false,
   ) =>
-    invoke<{ destination: string; project: string | null; chapterRegistered: boolean }>(
+    invoke<{ destination: string; project: string | null; chapterRegistered: boolean; styleAppended?: boolean }>(
       "save_manuscript_conversion",
-      { source, project, format, revision, overwrite, registerChapter, text, destination: destination ?? null },
+      { source, project, format, revision, overwrite, registerChapter, text, destination: destination ?? null, ...sheets, appendStyle },
     ),
   /** The manuscript a Markdown goes to and what can be done there; `destination`: the one the writer chose (docs/adr/0368). */
   locateImport: (source: string, project: string | null, destination?: string) =>

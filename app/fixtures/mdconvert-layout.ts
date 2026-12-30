@@ -22,6 +22,14 @@ const full: ConversionPreview = {
   ...short, project: "/w", overwrite: true, sourceText: lines(300, long), gm: lines(300, long),
   existingGm: lines(300, `前の${long}`), diagnostics: Array.from({ length: 40 }, (_, i) => diagnostic(i + 1)),
 };
+const latex: ConversionPreview = {
+  ...full, source: "/w/01.tex", destination: "/w/01.gm", format: "latex", styleUnsaved: true,
+  style: {
+    status: "append", toml: `\n[paragraph-styles.thm]\n${"# 設定\n".repeat(40)}`,
+    added: Array.from({ length: 20 }, (_, i) => ({ environment: `thm${i}`, style: `thm${i}`, example: "定理 1.1", numbered: true, shares: i ? "定理" : null })),
+  },
+};
+const blocked: ConversionPreview = { ...latex, style: { ...latex.style, status: "blocked", reason: "style.toml を TOML として読めません（UTF-8 として不正なバイト列があります）" } as ConversionPreview["style"] };
 
 const checks: string[] = [];
 const report = (result: Record<string, unknown>) => {
@@ -49,13 +57,13 @@ const open = async (preview: ConversionPreview, width: number, height: number) =
 };
 
 try {
-  for (const [name, preview] of [["short", short], ["full", full]] as const) {
+  for (const [name, preview] of [["short", short], ["full", full], ["latex", latex], ["blocked", blocked]] as const) {
     for (const [width, height] of [[900, 600], [1440, 900], [1920, 1080]]) {
       const { frame, doc } = await open(preview, width, height);
       const box = doc.querySelector(".mdconv-dialog")!.getBoundingClientRect();
       check(box.width > 0 && box.width <= width && box.height <= height, `the dialog is in the window: ${JSON.stringify(box)}`);
-      const parts = [...doc.querySelectorAll(".mtitle, .mdconv-code, .mdconv-diags, .mdconv-diff pre, .mdconv-opt, .btn")];
-      check(parts.length === (preview === full ? 9 : 5), `the parts of the dialog: ${parts.length}`);
+      const parts = [...doc.querySelectorAll(".mtitle, .mdconv-code, .mdconv-diags, .mdconv-style-body, .mdconv-diff pre, .mdconv-opt, .btn")];
+      check(parts.length === ({ short: 5, full: 9, latex: 11, blocked: 11 }[name]), `the parts of the dialog: ${parts.length}`);
       for (const part of parts) {
         const r = part.getBoundingClientRect();
         check(
