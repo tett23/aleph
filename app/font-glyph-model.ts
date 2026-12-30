@@ -281,7 +281,8 @@ export function glyphProperties(view: FontBatchView, glyph: Glyph) {
     baseline: 0,
     advance: glyph.advance,
     leftSideBearing: glyph.left_side_bearing,
-    rightSideBearing: bounds ? Math.round((glyph.advance - bounds.xMax) * 1e6) / 1e6 : null,
+    // A whole unit as ktav gives the left one; the outline has fractions at chosen axis values (ADR 0364).
+    rightSideBearing: bounds ? Math.round(glyph.advance - bounds.xMax) : null,
     ...(glyph.vertical ? {verticalAdvance: glyph.vertical[0], topSideBearing: glyph.vertical[1]} : {}),
     bounds,
     format: fontFormat(view),
@@ -502,7 +503,7 @@ export function panelLines(state: BrowserState): PanelLine[] {
     ...(p.outline === "unavailable" ? [{text: "この形式の輪郭を表示できません"}] : []),
   ];
   const mark = state.point === null ? undefined : glyphMarks(state.view, glyph)[state.point];
-  if (mark) lines.push({text: `選択点 (${mark.at.join(", ")}) ${markLabel[mark.kind]}`});
+  if (mark) lines.push({text: `選択点 (${mark.at.map(value => Math.round(value * 100) / 100).join(", ")}) ${markLabel[mark.kind]}`});
   const guides = shownGuides(state);
   if (!state.view.metrics) lines.push({text: "基準", heading: true}, {text: "この ktav は基準の値を返しません"});
   if (guides.length) {
