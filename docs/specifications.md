@@ -2280,18 +2280,51 @@ check、lint、preflight の診断と検索は [ADR 0015](adr/0015-diagnostics-a
 `.md` と `.tex` のシートで、ほかの操作かツリーの右クリックの「原稿に変換」を選ぶと、入力形式を確認してから同じディレクトリに同じ名前の `.gm` へ変換するプレビューを開く（[ADR 0016](adr/0016-markdown-to-gm.md)、[ADR 0061](adr/0061-valid-golem-from-markdown.md)、[ADR 0065](adr/0065-tree-create-and-convert.md)）。右クリックではその行の原稿を使い、開いているなら編集中の本文から変換する。
 
 - 拡張子だけで形式を確定せず、`.md` では GFM（`gfm`）と Zenn Markdown（`zenn`）、`.tex` では LaTeX 本文（`latex`）と単体の TikZ（`tikz`）を利用者が選ぶ。
-- Rust がパスと入力形式を検証し、標準入力と標準出力で `golem import` を呼ぶ。Aleph の既存の Markdown プレビューや字数の読み方は変えない。対応する Golem がない場合や `golem import` が失敗した場合は、不足する機能と理由を示し、以前の変換器へ黙って切り替えない。
+- Rust がパスと入力形式を検証し、標準入力と標準出力で `golem import` を呼ぶ。LaTeX 本文の呼び方は[定理などの設定](#latex-の定理などの設定)に書く。Aleph の既存の Markdown プレビューや字数の読み方は変えない。対応する Golem がない場合や `golem import` が失敗した場合は、不足する機能と理由を示し、以前の変換器へ黙って切り替えない。
 - プレビューは変換前の原文、変換後の `.gm`、および診断を並べて表示する。未対応の命令・環境（`G10100`）とプリアンブル（`G10102`）は変換前後の双方を強調し、プリアンブルには評価せず原文を保持したことを示す。変換だけでは保存、`manifest.toml` への章登録、`golem check`、ビルドを始めない。
-- 変換先の `.gm` がある場合は、`.tex` か、記録の無い `.md` のときに上書き差分を示す。記録のある `.md` は[取り込みなおす](#markdown-の取り込みなおし)。保存時には入力本文・変換先・`manifest.toml`・形式・変換結果から作った版（`revision`）を再検査し、変更や取消があった場合は元の原稿も `.gm` も `manifest.toml` も変更しない。
+- 変換先の `.gm` がある場合は、`.tex` か、記録の無い `.md` のときに上書き差分を示す。記録のある `.md` は[取り込みなおす](#markdown-の取り込みなおし)。保存時には入力本文・変換先・`manifest.toml`・形式・変換結果（LaTeX 本文では、Golem に渡したファイルと足す設定も）から作った版（`revision`）を再検査し、変更や取消があった場合は元の原稿も `.gm` も `manifest.toml` も変更しない。
 - 章登録（`manifest.toml` の `chapters` への追記）と `golem check` は、保存の確認画面で利用者が個別に選んだときだけ実行する（既定はどちらもオフ）。元の `.md` と `.tex` は更新しない。
 
 Markdown の本文プレビューには Rust の構文解析を使い続ける。変換先と章登録の書き込みは、確認した版と対象ファイルに変更がないことを Rust で確かめてからまとめて行う（[ADR 0116](adr/0116-own-domain-logic-in-rust.md)）。
+
+### LaTeX の定理などの設定
+
+`\newtheorem` で宣言した環境は、同じ名前の段落スタイルの段落になる。
+本の `style.toml` に足りない設定は Golem が作り、Aleph は保存の前に見せて、原稿と一緒に書く（[ADR 0369](adr/0369-add-theorem-styles-when-importing-latex.md)）。
+この節の「LaTeX」は、入力形式の LaTeX 本文だけを指し、単体の TikZ を含まない。
+
+LaTeX は、次の形で変換する。
+
+```console
+$ golem import latex <原稿の絶対パス> --project <本のフォルダー> --snapshot-stdin --output - --format json
+```
+
+- 本のフォルダーは、`manifest.toml` のある最も近いフォルダーである。本の外の原稿では `--project` を省く。
+- 標準入力には `{"revision":1,"files":{…}}` を渡す。`files` には、変換する原稿と、あれば `style.toml` の今の中身を入れる。原稿のフォルダーの中の `.tex`、`.cls`、`.sty` は、開いていて保存していない変更があるときだけ入れる。UTF-8 として読めない `style.toml` とリンクの `style.toml` は入れず、Golem の答えに任せる。
+- 標準出力の JSON から `.gm` と足す設定を、標準エラーから診断を受け取る。この形を知らない Golem と、`schema` が 1 でない答えでは、更新を求める文を出して止める。前の形で呼びなおさない。
+- `\input` で読んだファイルなど、変換する原稿でないファイルの診断には、ファイルの名前を添える。変換前の強調は、変換する原稿の行だけに付ける。
+
+足りない設定があるときだけ、プレビューの診断の下に「定理などの設定」を置く。
+
+- 原稿での名前、本での見え方、番号、スタイルの名前の表と、`style.toml` に足す文字の全体を出す。どれも Golem が返した値である。
+- 「保存するときに style.toml に足す」の印は、初めから入っている。外すと「足すまで、この原稿は組めません」と出す。
+- `style.toml` に保存していない変更があれば、一緒に保存することを印の上に出す。
+- 本の外の原稿や、壊れた `style.toml` のように、Golem が足せないと答えたときは、印の代わりに理由と「足す内容をコピー」のボタンを置く。このときも `.gm` は保存できる。
+
+保存では、`style.toml`、`.gm`、`manifest.toml` の順に、一つの計画として書く。
+途中で失敗すれば、書いたファイルを逆の順に書き戻す。
+
+- `style.toml` の新しい中身は、シートの今の中身（開いていなければディスクの中身）の後ろに、足す設定をそのままつないだものである。
+- ディスクの `style.toml` がシートの保存済みの中身と違うときと、`style.toml` のシートで日本語を変換しているときは、何も書かずに止める。印を外した保存では、どちらも確かめない。
+- 書く間は、`style.toml` の自動保存と、外の変更への追従を止める。書けた後に、足した設定を一つの編集としてシートに入れるので、⌘Z で設定だけを取り消せる。`.gm` と `manifest.toml` は戻らない。
+- 書く間にシートで打った続きは、足した設定と合わせて残す。合わせられなければ、ほかのアプリでの変更と食い違うときと同じ通知を出す（[ADR 0063](adr/0063-watch-files-changed-outside.md)）。
+- 印を外して保存すると、まだ組めないことを、消すまで残る警告で知らせる。もう一度「原稿に変換」を選べば足せる。
 
 ### Markdown の取り込みなおし
 
 Markdown から変換した原稿には、何から変換したかの記録を残し、同じ Markdown をもう一度変換するときは、編集者の直しを残したまま、著者の直しだけを原稿に入れる（[ADR 0368](adr/0368-merge-a-reimported-manuscript.md)）。
 `.tex` には記録を残さず、今ある `.gm` には上書きの差分を示す。
-記録のある `.gm` を `.tex` の変換で上書きしたら、記録を消す。
+記録のある `.gm` を `.tex` の変換で上書きしたら、`manifest.toml` を書いた後に記録を消す。
 
 - 流れは、原稿の未保存の直しを保存し、記録の Markdown と新しい Markdown をどちらも今の Golem で変換し、三つの文を合わせ、合わせられない所を選んでもらい、原稿と記録を一つの計画で書く、の順である。
 - 未保存の直しは、整形せずに保存する。保存できなければ、取り込みなおしを始めない。
@@ -3750,14 +3783,14 @@ Rust の側の文は、短い理由である。
 
 ### Markdown から gm への変換
 
-対象のファイル：`src-tauri/src/mdconvert.rs`、`src-tauri/src/mdconvert/manifest.rs`、`src-tauri/src/mdconvert/again.rs`、`src-tauri/src/mdconvert/record.rs`、`app/mdconvert.ts`、`app/reimport-notice.ts`
+対象のファイル：`src-tauri/src/mdconvert.rs`、`src-tauri/src/mdconvert/latex.rs`、`src-tauri/src/mdconvert/manifest.rs`、`src-tauri/src/mdconvert/again.rs`、`src-tauri/src/mdconvert/record.rs`、`app/mdconvert.ts`、`app/theorem-style.ts`、`app/reimport-notice.ts`
 
 この種類は、「原稿に変換」で `.md`（GFM / Zenn）と `.tex`（LaTeX / TikZ）を `golem import` で `.gm` に変換し、必要なら作った章を `manifest.toml` の `chapters` に足すことと、ツリーで章を `chapters` に足すことを含む（[ADR 0016](adr/0016-markdown-to-gm.md)、[ADR 0061](adr/0061-valid-golem-from-markdown.md)、[ADR 0065](adr/0065-tree-create-and-convert.md)）。
 Rust の側の文は短い理由で、「原稿に変換できませんでした。…」の括弧に入る。
 ツリーで章を足せなかったときは、Rust の側の理由を、種類「ファイル」の「manifest.toml の章の一覧を更新できませんでした。…」の括弧に入れる。
 読む範囲の外のファイルを渡されたときは、種類「範囲の制限」の文を出す。
 
-コードの種類：14。次の番号：40。廃止したコード：なし
+コードの種類：14。次の番号：45。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3800,6 +3833,11 @@ Rust の側の文は短い理由で、「原稿に変換できませんでした
 | A14037 | `manifest.toml の chapters に扱えない項目があります` | 括弧に入る、`chapters` に文字列と表のほかの項目があること |
 | A14038 | `manifest.toml の chapters は配列にしてください` | 括弧に入る、`chapters` が配列でないこと |
 | A14039 | `manifest.toml の chapters の配列が閉じていません` | 括弧に入る、`chapters` の配列が閉じていないこと |
+| A14040 | `変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください` | 括弧に入る、LaTeX のプレビュー後に、Golem に渡したファイル、足す設定、変換先、`manifest.toml` のどれかが変わったこと |
+| A14041 | `style.toml がほかのアプリで変わっています。style.toml のシートで変更を確かめてから、もう一度「原稿に変換」を選んでください` | 括弧に入る、設定を足す保存で、ディスクの `style.toml` がシートの保存済みの中身と違うこと |
+| A14042 | `style.toml のシートで日本語の変換を確定してから、もう一度「原稿に変換」を選んでください` | 括弧に入る、設定を足す保存で、`style.toml` のシートが日本語の変換の途中であること |
+| A14043 | `style.toml を読めないので、定理などの設定を足せません` | 括弧に入る、Aleph が読めない `style.toml` に、Golem が足せると答えたこと。Golem も同じファイルを拒むので、ふつうは届かない |
+| A14044 | `<原稿> を保存しました。定理などの設定が足りないので、まだ組めません。もう一度「原稿に変換」を選ぶと足せます` | 「保存するときに style.toml に足す」の印を外して保存したとき。章も登録したら、一文目の括弧に添える |
 
 ### 見た目の回帰
 
