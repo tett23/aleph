@@ -133,7 +133,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0361](adr/0361-preview-only-the-open-sheet.md) | ページのプレビューを、本の全体と、開いているシートだけとで切り替える（実装済み。速さと手の確かめが残る） |
 | [ADR 0362](adr/0362-show-the-open-sheet-first.md) | ページのプレビューは、初めに開いているシートを出す（実装済み） |
 | [ADR 0363](adr/0363-keep-problems-while-the-preview-is-selected.md) | シートを持たないタブを選んでいるあいだも、下部パネルは映すタブのプロジェクトを出す（実装済み） |
-| [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み、手動受けいれ条件 A1 から A5 待ち） |
+| [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み、手動受けいれ条件 A5 待ち） |
 | [ADR 0371](adr/0371-keep-the-preview-head-when-only-the-pane-changes.md) | ペインを選んだだけではプレビューを描きなおさず、見出しのボタンを一度で効かせる（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
