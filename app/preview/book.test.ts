@@ -55,3 +55,10 @@ test("ADR 0271 I4: trim is selected only for the book view and does not change t
   assert.deepEqual(renderArgs("doc.pdf", "out", 72, "trim"), ["render", "--dpi", "72", "--box", "trim", "./doc.pdf", "./out"]);
   assert.deepEqual(renderArgs("doc.pdf", "out", 72), ["render", "--dpi", "72", "./doc.pdf", "./out"]);
 });
+
+test("ADR 0361 I4: a sheet that begins on an even page has it on the side of an even page", () => {
+  const sides = (binding: "left" | "right") => [0, 1, 2].map((index) => pagePlacement(index, binding, true));
+  assert.deepEqual(sides("left"), [{ row: 1, side: "left" }, { row: 1, side: "right" }, { row: 2, side: "left" }]);
+  assert.deepEqual(sides("right"), [{ row: 1, side: "right" }, { row: 1, side: "left" }, { row: 2, side: "right" }]);
+  assert.deepEqual(gutterBand(0, "left", 12, 120, true), { edge: "right", percent: 10 });
+});

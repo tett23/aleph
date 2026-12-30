@@ -5,7 +5,7 @@ import { api } from "../api.ts";
 import { parsePagesJson, type PageStartEntry } from "../editor/page-breaks.ts";
 import { dirname } from "../path.ts";
 import type { LayoutIndex } from "./layout-map.ts";
-import type { ComposeMode } from "./galley-mode.ts";
+import type { PageKind } from "./sheet-preview.ts";
 
 export type PageLayout = {
   /** the table of the PDF shown, or null */
@@ -65,10 +65,10 @@ export const closeLayout = (layout: PageLayout | undefined): void => {
 
 /** The layout of each project's pages shown (per compose mode), and those that wait for it. */
 const layouts = new Map<string, PageLayout>();
-const listeners = new Set<(project: string, mode: ComposeMode) => void>();
-const layoutKey = (project: string, mode: ComposeMode) => `${project}\0${mode}`;
-export const layoutOf = (project: string, mode: ComposeMode = "final") => layouts.get(layoutKey(project, mode));
-export const setLayout = (project: string, layout: PageLayout | undefined, mode: ComposeMode = "final") => {
+const listeners = new Set<(project: string, mode: PageKind) => void>();
+const layoutKey = (project: string, mode: PageKind) => `${project}\0${mode}`;
+export const layoutOf = (project: string, mode: PageKind = "final") => layouts.get(layoutKey(project, mode));
+export const setLayout = (project: string, layout: PageLayout | undefined, mode: PageKind = "final") => {
   const key = layoutKey(project, mode);
   const before = layouts.get(key);
   if (before !== layout) closeLayout(before);
@@ -76,7 +76,7 @@ export const setLayout = (project: string, layout: PageLayout | undefined, mode:
   else layouts.delete(key);
   listeners.forEach((f) => f(project, mode));
 };
-export const onLayout = (f: (project: string, mode: ComposeMode) => void) => {
+export const onLayout = (f: (project: string, mode: PageKind) => void) => {
   listeners.add(f);
   return () => listeners.delete(f);
 };

@@ -183,6 +183,8 @@ export type PageBook = {
   settings: BookSettings;
   binding: Binding | null;
   trimmed: boolean;
+  /** The first page is an even one of the book (docs/adr/0361). */
+  evenStart?: boolean;
 };
 
 /** Says on the pages' root how they are laid out; each frame takes its own part from `orderPage`. */
@@ -194,16 +196,16 @@ const orderRoot = (root: HTMLElement, { settings, binding: own, trimmed }: PageB
 };
 
 /** Puts a page in its slot and draws its gutter guide; `width` is the page's in inches. */
-const orderPage = (figure: HTMLElement, page: number, { settings, binding: own, trimmed }: PageBook, width: number) => {
+const orderPage = (figure: HTMLElement, page: number, { settings, binding: own, trimmed, evenStart }: PageBook, width: number) => {
   const { binding, guide } = bookView(settings, own);
   if (binding) {
-    const slot = pagePlacement(page, binding);
+    const slot = pagePlacement(page, binding, evenStart);
     figure.style.gridColumn = slot.side === "left" ? "1" : "2";
     figure.style.gridRow = String(slot.row);
     figure.dataset.side = slot.side;
   }
   const overlay = figure.querySelector<HTMLElement>(".gutter-band")!;
-  const band = guide && trimmed && binding ? gutterBand(page, binding, settings.gutterWidth, width * 25.4) : null;
+  const band = guide && trimmed && binding ? gutterBand(page, binding, settings.gutterWidth, width * 25.4, evenStart) : null;
   overlay.hidden = !band;
   if (band) {
     overlay.dataset.edge = band.edge;
@@ -350,7 +352,7 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
     const width = contentWidth(pane);
     const view = nextBook && bookView(nextBook.settings, nextBook.binding);
     const facing = view?.facing && nextBook?.trimmed ? view.binding : null;
-    return { fit: nextFit, book: nextBook && kept(nextBook), width, facing, places: pagePlaces({ count, width, fit: nextFit, paper, sizes, facing }) };
+    return { fit: nextFit, book: nextBook && kept(nextBook), width, facing, places: pagePlaces({ count, width, fit: nextFit, paper, sizes, facing, evenStart: nextBook?.evenStart }) };
   };
   let now = measure(fit(), book ?? null);
 

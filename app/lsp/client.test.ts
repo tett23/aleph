@@ -129,7 +129,7 @@ test("ADR 0265 I1: a rename client asks for contract 2 and accepts only a server
   await Promise.all([complete.stop(), older.stop()]);
 });
 
-test("ADR 0361: a request with a signal has no deadline, and giving it up tells the server", async t => {
+test("ADR 0361 I4: a request with a signal has no deadline, and giving it up tells the server", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const ipc = bridge(t, () => ({ experimental: { golem: { sheetPdf: 1 } } }));
   const client = startClient("/project", handlers);
@@ -156,7 +156,7 @@ test("ADR 0361: a request with a signal has no deadline, and giving it up tells 
   await client.stop();
 });
 
-test("ADR 0361: a server that does not announce golem/sheetPdf does not build a sheet", async t => {
+test("ADR 0361 I5: a server that does not announce golem/sheetPdf does not build a sheet", async t => {
   bridge(t, () => ({ experimental: { golem: { planFileMove: 1 } } }));
   const client = startClient("/project", handlers);
   await client.ready;

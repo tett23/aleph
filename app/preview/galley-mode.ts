@@ -269,14 +269,15 @@ export const galleyPdfRequest = (options: GalleyPdfOptions = {}): { args: string
 
 /**
  * Renders the two-way Galley / Final segmented toggle with ADR 0291 compliant `<button type="button">` elements.
+ * `refused`: why the galley cannot be chosen now, while the pages are of one sheet (docs/adr/0361).
  */
-export const composeModeSwitchHtml = (mode: ComposeMode): string => {
+export const composeModeSwitchHtml = (mode: ComposeMode, refused: string | null = null): string => {
   const items: { value: ComposeMode; label: string }[] = [
     { value: "galley", label: "ゲラ" },
     { value: "final", label: "本組" },
   ];
   return `<span class="seg compose-mode-seg" role="group" aria-label="組版モード">${items.map((item) => {
     const active = mode === item.value;
-    return `<button type="button" data-compose-mode="${item.value}" aria-pressed="${active}" class="${active ? "on" : ""}">${esc(item.label)}</button>`;
+    return `<button type="button" data-compose-mode="${item.value}" aria-pressed="${active}" class="${active ? "on" : ""}"${refused && item.value === "galley" && !active ? ` title="${esc(refused)}" disabled` : ""}>${esc(item.label)}</button>`;
   }).join("")}</span>`;
 };

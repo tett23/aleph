@@ -107,7 +107,7 @@ test("ADR 0361 I2: an edit stops the background build, which starts again after 
   assert.deepEqual(did, ["start", "stop", "start"]);
 });
 
-test("ADR 0361: a background build kept for 「全体」 is not stopped by an edit, and none starts there", () => {
+test("ADR 0361 I2: a background build kept for 「全体」 is not stopped by an edit, and none starts there", () => {
   const { did, runs, pass } = background();
   runs.edited("/p");
   pass(60_000);
@@ -130,7 +130,7 @@ test("ADR 0361 I3: the note says what of the pages is provisional", () => {
 const input = (over: Partial<ScopeInput> = {}): ScopeInput =>
   ({ composeMode: "final", scope: "sheet", supported: true, ownSheet: true, pdfTarget: "pdf", ...over });
 
-test("ADR 0361: 「シート」 is refused with a reason where a sheet cannot be built, and the whole is shown", () => {
+test("ADR 0361 I5: 「シート」 is refused with a reason where a sheet cannot be built, and the whole is shown", () => {
   assert.deepEqual(scopeSwitch(input()), { shown: "sheet", refused: null });
   assert.deepEqual(scopeSwitch(input({ scope: "all" })), { shown: "all", refused: null });
   assert.deepEqual(scopeSwitch(input({ supported: null })), { shown: "sheet", refused: null }, "the server has not answered yet");
@@ -149,7 +149,7 @@ test("ADR 0361: 「シート」 is refused with a reason where a sheet cannot be
   assert.equal(pageKind(input({ composeMode: "galley" })), "galley");
 });
 
-test("ADR 0361: the switch is two buttons, and the refused one is disabled with its reason", () => {
+test("ADR 0361 I5: the switch is two buttons, and the refused one is disabled with its reason", () => {
   const html = pageScopeSwitchHtml({ shown: "all", refused: 'a "reason"' });
   assert.match(html, /data-page-scope="all" aria-pressed="true"[^>]*>全体</);
   assert.match(html, /data-page-scope="sheet" aria-pressed="false"[^>]*disabled[^>]*>シート</);

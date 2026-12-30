@@ -28,6 +28,8 @@ export type PlacesInput = {
   sizes: PixelSize[] | null;
   /** The binding of the pages shown side by side; null for single pages. */
   facing: Binding | null;
+  /** The first page is an even one of the book (docs/adr/0361). */
+  evenStart?: boolean;
 };
 
 /** The padding of `.pages`, and the space below each page. */
@@ -40,7 +42,7 @@ const BETWEEN = 26;
  */
 const cut = (length: number): number => Math.floor(length * 64 + 1e-3) / 64;
 
-export const pagePlaces = ({ count, width, fit, paper, sizes, facing }: PlacesInput): PagePlaces => {
+export const pagePlaces = ({ count, width, fit, paper, sizes, facing, evenStart }: PlacesInput): PagePlaces => {
   const { mode, zoom, ratio } = fit;
   const content = Math.max(0, width - 2 * PAD);
   // side by side, the zoom widens `.pages`; for single pages, each frame
@@ -60,7 +62,7 @@ export const pagePlaces = ({ count, width, fit, paper, sizes, facing }: PlacesIn
   const rowOf: number[] = [];
   const heights: number[] = [];
   const frames = Array.from({ length: count }, (_, page) => {
-    const slot = facing && pagePlacement(page, facing);
+    const slot = facing && pagePlacement(page, facing, evenStart);
     const column = slot ? columnOf[slot.side] : content;
     const size = sizeOf(page, column);
     const row = slot ? slot.row - 1 : page;

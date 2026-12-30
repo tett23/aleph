@@ -3,7 +3,7 @@
 import { argPath } from "../path.ts";
 import { readGrid } from "../workspace.ts";
 import type { Binding } from "./book.ts";
-import type { ComposeMode } from "./galley-mode.ts";
+import type { PageKind } from "./sheet-preview.ts";
 
 const UNIT: Record<string, number> = { mm: 1 / 25.4, pt: 1 / 72, Q: 0.25 / 25.4, H: 0.25 / 25.4, in: 1 };
 
@@ -154,13 +154,13 @@ export const drawnInches = (assumed: number, sizes: PixelSize[] | null, dpi: num
 export type PdfPreviewTarget = "pdf" | `pdf:${string}`;
 
 /** Where Golem writes the PDF, layout-map.json and pages.json for `target` and `mode` (docs/adr/0287, docs/adr/0245). */
-export const pdfOutputDir = (project: string, target: PdfPreviewTarget = "pdf", mode: ComposeMode = "final"): string =>
+export const pdfOutputDir = (project: string, target: PdfPreviewTarget = "pdf", mode: PageKind = "final"): string =>
   mode === "galley"
     ? `${project}/build/galley`
     : target === "pdf" ? `${project}/build/pdf` : `${project}/build/pdf-outputs/${target.slice(4)}`;
 
 /** Whose page images a folder holds: `slot`, 0 or 1, takes turns so that the images shown stay (docs/adr/0353). */
-export type PagesPlace = { mode: ComposeMode; target: PdfPreviewTarget; slot: number };
+export type PagesPlace = { mode: PageKind; target: PdfPreviewTarget; slot: number };
 
 const hash = (value: string, by = 31) => Math.abs([...value].reduce((h, c) => (Math.imul(h, by) + c.charCodeAt(0)) | 0, 7));
 
@@ -171,15 +171,15 @@ export const pagesFolder = (project: string, { mode, target, slot }: PagesPlace)
 /** The slot of the last pages drawn, for each project, kind and PDF output apart (docs/adr/0353). */
 export const createPagesSlots = () => {
   const last = new Map<string, number>();
-  const key = (project: string, mode: ComposeMode, target: PdfPreviewTarget) => [project, mode, target].join("\0");
+  const key = (project: string, mode: PageKind, target: PdfPreviewTarget) => [project, mode, target].join("\0");
   return {
-    next: (project: string, mode: ComposeMode, target: PdfPreviewTarget) => (last.get(key(project, mode, target)) === 0 ? 1 : 0),
+    next: (project: string, mode: PageKind, target: PdfPreviewTarget) => (last.get(key(project, mode, target)) === 0 ? 1 : 0),
     keep: (project: string, { mode, target, slot }: PagesPlace) => void last.set(key(project, mode, target), slot),
   };
 };
 
 /** `golem build` arguments for the pages preview's PDF target (docs/adr/0287, docs/adr/0245). */
-export const pdfBuildArgs = (target: PdfPreviewTarget = "pdf", mode: ComposeMode = "final"): string[] =>
+export const pdfBuildArgs = (target: PdfPreviewTarget = "pdf", mode: PageKind = "final"): string[] =>
   mode === "galley"
     ? ["build", "--galley", "--format", "json"]
     : ["build", "--target", target, "--format", "json"];

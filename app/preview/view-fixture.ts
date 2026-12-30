@@ -63,7 +63,7 @@ export const fakeNode = (): FakeNode => {
     },
     querySelector: (selector: string): FakeNode | null => {
       if (selector === "[data-wait-seconds]") return mark.querySelector(selector) as unknown as FakeNode;
-      if (selector === "img" || selector.startsWith("[data-preview-status]") || selector === ".gutter-band" || selector === ".fold-guides" || selector === ".phead" || selector === ".pbody") return part(selector);
+      if (selector === "img" || selector.startsWith("[data-preview-status]") || selector === "[data-sheet-status]" || selector === ".gutter-band" || selector === ".fold-guides" || selector === ".phead" || selector === ".pbody") return part(selector);
       const child = (name: string) => node.children.find((one) => one.className.split(" ").includes(name)) ?? null;
       if (/\.toasts-head$/.test(selector)) return child("toasts-head");
       if (/\.pages$/.test(selector)) return child("pages");
@@ -241,7 +241,7 @@ export const startViews = async () => {
       [...media].forEach((f) => f());
     },
     /** The page preview tab of a new A5 book, `width` wide, once it is drawn. */
-    openBook: async (width: number, options: { dpi?: number; paper?: Paper[]; style?: string } = {}) => {
+    openBook: async (width: number, options: { dpi?: number; paper?: Paper[]; style?: string; /** put over what the preview is given */ ctx?: object; /** what is remembered of the window */ kept?: Record<string, unknown> } = {}) => {
       const project = `/book${++books}`;
       if (options.paper) papers.set(`${project}/book.pdf`, options.paper);
       const body = Object.assign(fakeNode(), { clientWidth: width });
@@ -266,7 +266,7 @@ export const startViews = async () => {
             heard.forEach((f) => f(s, prev, action));
           },
         },
-        toast() {}, notify() {},
+        toast() {}, notify() {}, ...options.ctx,
         refresh: (what: string[] = ["previewTab"]) => {
           if (what.includes("previewTab")) (base.view as { previewTab: (...a: unknown[]) => void }).previewTab(head, body, ctx);
         },
@@ -276,7 +276,7 @@ export const startViews = async () => {
       }) as Record<string, unknown> & { refresh: (what?: string[]) => void; config: { dpi: number } };
       const { mountPreview } = await server.ssrLoadModule("/app/preview/mount.ts");
       const { setUiState } = await server.ssrLoadModule("/app/uistate.ts");
-      const kept = new Map<string, unknown>();
+      const kept = new Map<string, unknown>(Object.entries(options.kept ?? {}));
       setUiState({ get: (key: string, none: unknown) => kept.get(key) ?? none, set: (key: string, value: unknown) => kept.set(key, value) });
       // one main window at a time answers the windows
       listeners.delete("aleph:pages-want");
@@ -287,7 +287,14 @@ export const startViews = async () => {
       drawn.length = 0;
       ctx.refresh();
       await settled();
-      return { project, body, head, ctx, click: (name: string, value: string) => head.onclick!(clickOn(name, value)), pages: () => body.querySelector(".pview.pages") };
+      /** Another change of the store, as the app would tell it: `next` is put over the state. */
+      const tell = (action: object, next: object = {}) => {
+        const prev = { ...s, panes: structuredClone(s.panes) };
+        Object.assign(s, next);
+        heard.forEach((f) => f(s, prev, action as Mode));
+        ctx.refresh();
+      };
+      return { project, body, head, ctx, kept, tell, click: (name: string, value: string) => head.onclick!(clickOn(name, value)), pages: () => body.querySelector(".pview.pages") };
     },
     /** The pages or the text window of a project, once it has asked for its pages. */
     openWindow: async (project: string, width: number, view: "pages" | "plain" = "pages") => {

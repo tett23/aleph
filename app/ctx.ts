@@ -43,6 +43,10 @@ export type View = {
   closePreviewTab?: (body: HTMLElement) => void;
   /** the project whose pages the preview tab shows, which 「表示するもの」 may have changed (docs/adr/0355) */
   previewedProject?: () => string | null;
+  /** why the galley cannot be chosen now: the preview tab shows one sheet alone (docs/adr/0361) */
+  galleyRefused?: () => string | null;
+  /** Draws the switch of the galley again in every pane, once the preview tab was drawn. */
+  drawComposeModes?: () => void;
   /** the tree was read again: 「表示するもの」 follows the projects (docs/adr/0355) */
   previewProjectsRead?: () => void;
   /** Reads and draws the diff tab's head and body; called only while the diff tab is shown in its pane (docs/adr/0088). */

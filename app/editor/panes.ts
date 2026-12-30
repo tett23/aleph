@@ -207,6 +207,19 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
 
     const shownPreviews: HTMLElement[] = [];
     const shownDiffs: HTMLElement[] = [];
+    const drawComposeMode = (s: State, pi: number) => {
+      const p = s.panes[pi];
+      const modeHost = paneEls[pi]?.querySelector<HTMLElement>(".editor-compose-mode");
+      if (!p || !modeHost) return;
+      const shownTab = p.tabs[p.active]?.window ? undefined : p.tabs[p.active];
+      const hasGm = !!shownTab && !shownTab.preview && !shownTab.diff && !shownTab.plot && !shownTab.fontSpecimen && !shownTab.library && shownTab.open.some((d) => d.kind === "gm");
+      modeHost.hidden = !hasGm;
+      const markup = hasGm ? composeModeSwitchHtml(s.composeMode, ctx.view.galleyRefused?.()) : "";
+      if (tabMarkup.get(modeHost) === markup) return;
+      modeHost.innerHTML = markup;
+      tabMarkup.set(modeHost, markup);
+    };
+    ctx.view.drawComposeModes = () => ctx.store.get().panes.forEach((_, pi) => drawComposeMode(ctx.store.get(), pi));
     const draw = (s: State, prev: State | null) => {
       layout(s);
       const live = new Set<string>();
@@ -223,14 +236,7 @@ export const mountPanes = (ctx: Ctx, editorFor: (el: HTMLElement, doc: Doc, inde
         // the formatting toolbar, over a pane that shows Golem sheets (docs/adr/0191)
         const fmt = pe.querySelector<HTMLElement>(".format-toolbar")!;
         const shownTab = p.tabs[p.active]?.window ? undefined : p.tabs[p.active];
-        const modeHost = pe.querySelector<HTMLElement>(".editor-compose-mode")!;
-        const hasGm = !!shownTab && !shownTab.preview && !shownTab.diff && !shownTab.plot && !shownTab.fontSpecimen && !shownTab.library && shownTab.open.some((d) => d.kind === "gm");
-        modeHost.hidden = !hasGm;
-        const modeMarkup = hasGm ? composeModeSwitchHtml(s.composeMode) : "";
-        if (tabMarkup.get(modeHost) !== modeMarkup) {
-          modeHost.innerHTML = modeMarkup;
-          tabMarkup.set(modeHost, modeMarkup);
-        }
+        drawComposeMode(s, pi);
         fmt.hidden = !showsFormatToolbar(ctx.config.formatToolbar, shownTab);
         const fmtMarkup = fmt.hidden || !shownTab ? "" : formatToolbarHtml(tabVertical(s, shownTab));
         if (tabMarkup.get(fmt) !== fmtMarkup) {
