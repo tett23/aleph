@@ -2,7 +2,9 @@
 // The warning reads the process plates as shem separated them, whatever the display hides.
 import type { Rational } from "./state.ts";
 
-export type PlateRole = "spot" | "white" | "varnish" | "op-varnish" | "high-uv" | "emboss" | "pseudo-emboss" | "foil" | "height";
+export type PlateRole = "spot" | "white" | "varnish" | "op-varnish" | "high-uv" | "emboss" | "pseudo-emboss" | "foil" | "height" | "deboss" | "cut" | "crease" | "perforate";
+/** A plate's role as it is shown: a role that this Aleph does not know is neither a spot nor a finish (docs/adr/0367). */
+export type ShownRole = PlateRole | "unknown";
 
 /** "" is no limit; otherwise a decimal from 0 to 400 with at most four decimals. */
 export const parseLimit = (text: string): { limit: Rational | null } | { error: string } => {
@@ -39,19 +41,22 @@ export type Density = {
   total: number;
   spots: { plate: number; percent: number }[];
   finishing: { plate: number; percent: number }[];
+  unknown: { plate: number; percent: number }[];
 };
 
-/** The densities of pixel `i`: the process plates and their total, then the spots and the finishing plates apart. */
-export const densityAt = (planes: Uint16Array[], roles: (PlateRole | null)[], i: number): Density => {
+/** The densities of pixel `i`: the process plates and their total, then the spots, the finishing plates and those of unknown roles apart. */
+export const densityAt = (planes: Uint16Array[], roles: (ShownRole | null)[], i: number): Density => {
   const process = planes.slice(0, 4).map((p) => percent(p[i]));
   const total = percent(planes.slice(0, 4).reduce((n, p) => n + p[i], 0));
   const rest = planes.slice(4).map((p, j) => ({ plate: j + 4, percent: percent(p[i]), role: roles[j + 4] ?? "spot" }));
-  const isSpot = (r: PlateRole) => r === "spot" || r === "white";
+  const kindOf = (r: ShownRole) => (r === "spot" || r === "white" ? "spots" : r === "unknown" ? "unknown" : "finishing");
+  const of = (kind: ReturnType<typeof kindOf>) => rest.filter((r) => kindOf(r.role) === kind).map(({ plate, percent }) => ({ plate, percent }));
   return {
     process,
     total,
-    spots: rest.filter((r) => isSpot(r.role)).map(({ plate, percent }) => ({ plate, percent })),
-    finishing: rest.filter((r) => !isSpot(r.role)).map(({ plate, percent }) => ({ plate, percent })),
+    spots: of("spots"),
+    finishing: of("finishing"),
+    unknown: of("unknown"),
   };
 };
 

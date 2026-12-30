@@ -3,8 +3,8 @@
 // Nothing here touches the DOM; app/preview/proof/readout-view.ts draws it.
 import type { LayoutIndex } from "../layout-map.ts";
 import { geometryFor, toImage } from "../page-geometry.ts";
-import { densityAt, type PlateRole } from "./ink.ts";
-import { platesJson } from "./plates.ts";
+import { densityAt, type ShownRole } from "./ink.ts";
+import { platesJson, shownRole } from "./plates.ts";
 import type { Key, RawSeparated } from "./readout-worker.ts";
 
 export type { Key } from "./readout-worker.ts";
@@ -17,7 +17,7 @@ export const TRIM_UNMAPPED = "仕上がり表示の位置を版に合わせら�
 export const SIZE_UNMAPPED = "ページの画像と版の画素の数が合いません。組みなおしてから、もう一度ページを指してください";
 
 export type Separated =
-  | { kind: "ready"; key: Key; width: number; height: number; labels: string[]; roles: (PlateRole | null)[]; note: string; planes: Uint16Array[] }
+  | { kind: "ready"; key: Key; width: number; height: number; labels: string[]; roles: (ShownRole | null)[]; note: string; planes: Uint16Array[] }
   | { kind: "failed"; key: Key; message: string };
 
 /** Newest first; `bytes` is the size of all the planes kept. */
@@ -77,17 +77,18 @@ export const withRoles = (raw: RawSeparated, platesText: string | null): Separat
   const { hexes, ...rest } = raw;
   if (hexes.length <= 4) return { ...rest, roles: hexes.map(() => null), note: "" };
   const r = platesJson(platesText ?? "", raw.key.pdfSha256);
-  const roles = "roles" in r ? r.roles : new Map();
-  return { ...rest, roles: hexes.map((hex, i) => (i < 4 ? null : roles.get(hex)?.role ?? "spot")), note: "error" in r ? r.error : "" };
+  const use = (hex: string) => ("roles" in r ? r.roles.get(hex) : undefined);
+  return { ...rest, roles: hexes.map((hex, i) => (i < 4 ? null : shownRole(use(hex)))), note: "error" in r ? r.error : r.note };
 };
 
 /** The lines of pixel `i`, in the form of 「分版」's 「指した画素」. */
-export const readoutLines = (planes: Uint16Array[], roles: (PlateRole | null)[], labels: string[], i: number): string[] => {
+export const readoutLines = (planes: Uint16Array[], roles: (ShownRole | null)[], labels: string[], i: number): string[] => {
   const d = densityAt(planes, roles, i);
   return [
     `C ${d.process[0]}%　M ${d.process[1]}%　Y ${d.process[2]}%　K ${d.process[3]}%　合計 ${d.total}%`,
     ...d.spots.map((s) => `特色 ${labels[s.plate]}：${s.percent}%`),
     ...d.finishing.map((s) => `加工 ${labels[s.plate]}：${s.percent}%`),
+    ...d.unknown.map((s) => `用途不明 ${labels[s.plate]}：${s.percent}%`),
   ];
 };
 

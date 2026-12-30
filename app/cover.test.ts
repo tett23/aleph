@@ -152,3 +152,28 @@ test("ADR 0288 I2, I3, ADR 0288 A1: generateCoverWorkflow opens preview on succe
   assert.equal(errorsOnFailure.length, 1);
   assert.match(errorsOnFailure[0], /output directory exists/);
 });
+
+test("ADR 0367 I6: --plan takes a production spine, and an unknown one generates no cover", async () => {
+  const production = { widthMm: 5.2, mode: "production", productionPdfSha256: "b".repeat(64), blockThicknessMm: 4.9, adjustmentMm: 0.3 };
+  const generate = async (spine: unknown) => {
+    const calls: string[][] = [];
+    const errors: string[] = [];
+    const summaries: string[] = [];
+    const ok = await generateCoverWorkflow({ cwd: "/proj", configPath: "/proj/cover.json", defaultOutputDir: "/proj/build/cover" }, {
+      runTool: async (_tool, _cwd, args) => {
+        calls.push(args);
+        return { code: 0, stdout: args.includes("--plan") ? JSON.stringify({ ...samplePlan(), spine }) : "", stderr: "" };
+      },
+      confirmPlan: async (summary) => { summaries.push(summary); return true; },
+      askOutputDir: async (dir) => dir,
+      reloadTree: async () => {},
+      openPreview: async () => {},
+      notifyError: (message) => { errors.push(message); },
+    });
+    return { ok, calls: calls.length, errors, summaries };
+  };
+  const taken = await generate(production);
+  assert.deepEqual([taken.ok, taken.calls, taken.errors], [true, 2, []]);
+  assert.match(taken.summaries[0], /背幅: 5\.2 mm（製本の指示）/);
+  assert.deepEqual(await generate({ ...production, mode: "unknown" }), { ok: false, calls: 1, errors: ["golem cover --plan: spine が不正です"], summaries: [] });
+});

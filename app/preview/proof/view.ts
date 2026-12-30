@@ -10,9 +10,9 @@ import { finishLayer, lightVector } from "./finish.ts";
 import { canEnableHeight3d, DEFAULT_EXAGGERATION, HEIGHT_3D_DISCLAIMER, mountHeight3dViewer, type Height3dViewer } from "./height3d.ts";
 import { prepareApproximation, linkProgram, setDrawingSpace } from "./gpu.ts";
 import { profileName } from "./icc.ts";
-import { densityAt, inkWarnings, parseLimit, warningLayer, type PlateRole } from "./ink.ts";
+import { inkWarnings, parseLimit, warningLayer, type ShownRole } from "./ink.ts";
 import {
-  APPROXIMATE_SPOT, COLOR_BOOK, CONTEXT_LOST, P3_UNAVAILABLE, PAPER_COLOR_UNAVAILABLE, SAVE_UNCONFIRMED, WEBGL_UNAVAILABLE, intentFailed, profileFailed,
+  APPROXIMATE_SPOT, CONTEXT_LOST, P3_UNAVAILABLE, PAPER_COLOR_UNAVAILABLE, SAVE_UNCONFIRMED, WEBGL_UNAVAILABLE, intentFailed, profileFailed,
 } from "./messages.ts";
 import {
   PAPER_COLOR_SOURCE_LABEL, formatThickness, initialPaperForm, paperColorStatus, validatePaperForm,
@@ -20,7 +20,8 @@ import {
 } from "./paper.ts";
 import { createProofSlot, filesKey, waitText, type ProofFiles } from "./proof-client.ts";
 import { transferOf, type FromWorker, type SeparatedPage } from "./proof-worker.ts";
-import { colorBookName, platesJson, ROLE_LABEL, type Manifest, type PlateUse } from "./plates.ts";
+import { plateRowHtml, platesJson, shownRole, type Manifest, type PlateUse } from "./plates.ts";
+import { readoutLines } from "./readout.ts";
 import { setBlack, setFinish, setLimit, setPaper, setPaperColor, setSpace, showAll, solo, toggle, type Proof } from "./state.ts";
 
 export type ProofTarget = { pdf: string; dpi: number; pages: number };
@@ -138,7 +139,12 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     root.innerHTML = `<div class="proof-side"><p class="msg ng">${esc(text)}</p>${pickProfile ? `<p><button type="button" class="btn" data-act="pick">印刷条件を選ぶ</button></p>` : ""}<p><button type="button" class="btn" data-act="close">通常表示に戻る</button></p></div>`;
   };
 
-  const role = (i: number): PlateRole | null => (i < 4 ? null : roles.get(manifest!.plates[i].hex)?.role ?? "spot");
+  const useOf = (i: number) => (i < 4 ? undefined : roles.get(manifest!.plates[i].hex));
+  const role = (i: number): ShownRole | null => (i < 4 ? null : shownRole(useOf(i)));
+  const maxUmOf = (i: number): number | null => {
+    const use = i < 0 ? undefined : useOf(i);
+    return use?.kind === "known" ? use.maxUm : null;
+  };
 
   const p3 = () => {
     if (!p3Screen()) return false;
@@ -153,7 +159,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     const out = warningLayer(inkWarnings(planes, width, height, s.proof.limitPercent), width);
     if (s.proof.finish) {
       const relief = manifest.plates.findIndex((_, i) => role(i) === "height");
-      const maxUm = relief >= 0 ? roles.get(manifest.plates[relief].hex)?.maxUm ?? null : null;
+      const maxUm = maxUmOf(relief);
       const varnish = planes.filter((_, i) => role(i) === "varnish" || role(i) === "op-varnish" || role(i) === "high-uv");
       const layer = finishLayer({
         width, height, dpi: manifest.dpi, varnish, light: lightVector(light.azimuth, light.elevation),
@@ -180,25 +186,11 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     ctx?.putImageData(new ImageData(new Uint8ClampedArray(f!.rgba), manifest.width, manifest.height, { colorSpace: s.proof.space }), 0, 0);
   };
 
-  const plateRow = (i: number, proof: Proof) => {
-    const p = manifest!.plates[i];
-    const r = role(i);
-    const kind = r === null ? "プロセス" : r === "spot" ? `特色（近似表示）` : r === "white" ? "白インク（近似表示）" : `加工：${ROLE_LABEL[r]}`;
-    const book = colorBookName(p.label) ? `<div class="ng">${esc(COLOR_BOOK)}</div>` : "";
-    return `<div class="plate"><label class="check-hit"><input type="checkbox" data-plate="${i}" ${proof.visible[i] ? "checked" : ""}></label>`
-      + `<details><summary>${esc(p.label)}</summary><div>${esc(kind)}</div><div class="hash">${esc(p.detail)}</div>${book}</details>`
-      + `<button type="button" class="btn small" data-solo="${i}" title="この版だけを表示する">単独</button></div>`;
-  };
+  const plateRow = (i: number, proof: Proof) => plateRowHtml(manifest!.plates[i], i, proof.visible[i], useOf(i));
 
   const readout = () => {
     if (pointed === null || !manifest || !planes.length) return "版の上を指すと、その画素の濃度が出ます";
-    const d = densityAt(planes, manifest.plates.map((_, i) => role(i)), pointed);
-    const name = (i: number) => manifest!.plates[i].label;
-    return [
-      `C ${d.process[0]}%　M ${d.process[1]}%　Y ${d.process[2]}%　K ${d.process[3]}%　合計 ${d.total}%`,
-      ...d.spots.map((s) => `特色 ${name(s.plate)}：${s.percent}%`),
-      ...d.finishing.map((s) => `加工 ${name(s.plate)}：${s.percent}%`),
-    ].join("\n");
+    return readoutLines(planes, manifest.plates.map((_, i) => role(i)), manifest.plates.map((p) => p.label), pointed).join("\n");
   };
 
   const render = () => {
@@ -256,7 +248,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
  ${paperError ? `<div class="ng">${esc(paperError)}</div>` : ""}</section>
 <section><h4>版</h4><button type="button" class="btn" data-act="all">全版を表示</button>
  ${manifest.plates.map((_, i) => plateRow(i, proof)).join("")}
- ${manifest.plates.length > 4 ? `<div>${esc(APPROXIMATE_SPOT)}</div>` : ""}${rolesNote ? `<div class="ng">${esc(rolesNote)}</div>` : ""}</section>
+ ${manifest.plates.length > 4 ? `<div>${esc(APPROXIMATE_SPOT)}</div>` : ""}${rolesNote ? `<div class="msg ng">${esc(rolesNote)}</div>` : ""}</section>
 <section><h4>表示</h4>
  <label><input type="checkbox" data-act="paper" ${proof.paper ? "checked" : ""}> 紙白</label>
  <label><input type="checkbox" data-act="black" ${proof.black ? "checked" : ""} ${proof.paper ? "disabled title=\"紙白の間は黒インキをオンに固定します\"" : ""}> 黒インキ</label>
@@ -281,7 +273,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
  ${(() => {
    const reliefIdx = manifest.plates.findIndex((_, i) => role(i) === "height");
    const reliefSamples = reliefIdx >= 0 ? planes[reliefIdx] : null;
-   const reliefMaxUm = reliefIdx >= 0 ? roles.get(manifest.plates[reliefIdx].hex)?.maxUm ?? null : null;
+   const reliefMaxUm = maxUmOf(reliefIdx);
    const h3d = canEnableHeight3d(reliefSamples, reliefMaxUm);
    return `<div style="margin-top:6px"><button type="button" class="btn" data-act="height3d" ${h3d.enabled ? "" : `disabled title="${esc(h3d.reason ?? "")}"`}>${height3dOpen ? "3D を閉じる" : "高さを 3D で見る"}</button>${
      h3d.reason ? `<div class="msg">${esc(h3d.reason)}</div>` : ""
@@ -367,7 +359,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     if (closed || separated !== next) return;
     const r = text === null ? null : platesJson(text, next.manifest.pdfSha256);
     roles = r && "roles" in r ? r.roles : new Map();
-    rolesNote = r && "error" in r ? r.error : "";
+    rolesNote = !r ? "" : "error" in r ? r.error : r.note;
     paperStock = { ...paperStock, ...(profile ? { outputIcc: profile } : {}) };
     if (paperForm.colorMode === "explicit" && next.supportsPaperColor && paperStock.colorXyzD50) {
       controller.update((p) => setPaperColor(p, paperStock.colorXyzD50 ?? null));
@@ -456,7 +448,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
       } else {
         const reliefIdx = manifest.plates.findIndex((_, i) => role(i) === "height");
         const reliefSamples = reliefIdx >= 0 ? planes[reliefIdx] : null;
-        const reliefMaxUm = reliefIdx >= 0 ? roles.get(manifest.plates[reliefIdx].hex)?.maxUm ?? null : null;
+        const reliefMaxUm = maxUmOf(reliefIdx);
         if (reliefSamples && reliefMaxUm) {
           const widthMm = (manifest.width / manifest.dpi) * 25.4;
           const heightMm = (manifest.height / manifest.dpi) * 25.4;
