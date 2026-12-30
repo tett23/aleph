@@ -130,7 +130,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0354](adr/0354-show-waits-longer-than-500-ms.md) | 組版と描画の待ちが 500 ミリ秒を超えたら、回る印、していること、経過の秒を出す（実装済み） |
 | [ADR 0355](adr/0355-preview-the-projects-inside-a-book.md) | 本の中に置いたカバーなどのプロジェクトも一つのプロジェクトとし、ページプレビューの「表示するもの」で選んで見る（実装済み） |
 | [ADR 0356](adr/0356-show-fold-positions-in-the-page-preview.md) | ページプレビューに、折りと仕上がりの線、面の幅と高さを重ねる（実装済み） |
-| [ADR 0363](adr/0363-keep-problems-while-the-preview-is-selected.md) | シートを持たないタブを選んでいるあいだも、下部パネルは映すタブのプロジェクトを出す（実装済み、手動受けいれ条件 A2 待ち） |
+| [ADR 0363](adr/0363-keep-problems-while-the-preview-is-selected.md) | シートを持たないタブを選んでいるあいだも、下部パネルは映すタブのプロジェクトを出す（実装済み） |
 | [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み、手動受けいれ条件 A1 から A5 待ち） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
