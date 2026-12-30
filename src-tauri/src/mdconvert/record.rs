@@ -140,11 +140,8 @@ impl Slot {
     pub fn of(workspace: &Path, manuscript: &Path) -> Result<Self> {
         let root = root_of(workspace, manuscript);
         let path = record_path(&root, manuscript)?;
-        let text = match tree_move::inspect_text(workspace, &path) {
-            // a file that is not UTF-8 is a broken record, which is replaced only by hand
-            Err(e) => return Err(e),
-            Ok(text) => text,
-        };
+        // a file that is not UTF-8 is an error, for it could not be put back
+        let text = tree_move::inspect_text(workspace, &path)?;
         Ok(Self { root, path, text })
     }
 
