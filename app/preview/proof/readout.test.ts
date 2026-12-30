@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { inkPdf } from "./fixture.ts";
 import { densityAt, type PlateRole } from "./ink.ts";
 import {
-  CACHE_LIMIT, OFF, SEPARATING, TRIM_UNMAPPED, hitAt, labelPlace, point, readoutLines, receive, setPdf, trimOffset, turnOn,
+  CACHE_LIMIT, OFF, SEPARATING, TRIM_UNMAPPED, hitAt, labelPlace, point, readoutLines, readoutText, receive, setPdf, trimOffset, turnOn, withRoles,
   type Key, type ReadoutState, type Separated,
 } from "./readout.ts";
 import { createSeparator, type FromWorker, type ToWorker } from "./readout-worker.ts";
@@ -242,6 +242,47 @@ test("the label of the readout stays inside the pane", () => {
   assert.deepEqual(labelPlace({ x: 250, y: 10 }, { width: 100, height: 40 }, pane), { left: 138, top: 22 });
   assert.deepEqual(labelPlace({ x: 250, y: 190 }, { width: 100, height: 40 }, pane), { left: 138, top: 138 });
   assert.deepEqual(labelPlace({ x: 5, y: 5 }, { width: 400, height: 40 }, pane), { left: 0, top: 17 });
+});
+
+const hexOf = (s: string) => [...new TextEncoder().encode(s)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/** The page of a PDF with one full plate after C, M, Y and K for each role, read with its plates.json. */
+const finished = (version: number, roles: string[], material: string | null = null): Extract<Separated, { kind: "ready" }> => {
+  const labels = [...CMYK, ...roles.map((role) => `P ${role}`)];
+  const text = JSON.stringify({
+    version, pdfSha256: SHA_A,
+    plates: roles.map((role) => ({ name: `P ${role}`, role, cmyk: [0, 0, 0, 0], maxUm: null, ...(version === 2 ? { material } : {}) })),
+  });
+  const s = withRoles({
+    kind: "ready", key: key(0), width: 1, height: 1, labels, hexes: labels.map(hexOf), planes: labels.map((_, i) => Uint16Array.of(i < 4 ? 0 : 65535)),
+  }, text);
+  assert.ok(s.kind === "ready");
+  return s;
+};
+const textOf = (s: Separated) => readoutText(s, { kind: "pixel", x: 0, y: 0, index: 0 })!.split("\n");
+
+test("ADR 0367 I2, I3: the label parts spots, finishing plates and unknown roles in each version", () => {
+  const nine = ["spot", "white", "varnish", "op-varnish", "high-uv", "emboss", "pseudo-emboss", "foil", "height"];
+  const four = ["deboss", "cut", "crease", "perforate"];
+  for (const [version, known] of [[1, nine], [2, [...nine, ...four]]] as const) {
+    const lines = textOf(finished(version, [...nine, ...four, "laser"]));
+    for (const role of [...nine, ...four, "laser"]) {
+      const kind = !(known as string[]).includes(role) ? "用途不明" : role === "spot" || role === "white" ? "特色" : "加工";
+      assert.ok(lines.includes(`${kind} P ${role}：100%`), `${version} ${role}: ${lines.join("|")}`);
+    }
+    assert.ok(lines.some((line) => line === "plates.json の用途「laser」を、この Aleph は知りません。Aleph を新しくしてください"));
+  }
+});
+
+test("ADR 0367 A1: foil, deboss and cut are three finishing lines of the label", () => {
+  assert.deepEqual(textOf(finished(2, ["foil", "deboss", "cut"], "ツヤ消し金 No.8")).slice(1), ["加工 P foil：100%", "加工 P deboss：100%", "加工 P cut：100%"]);
+});
+
+test("ADR 0367 I4: material changes no line of the densities", () => {
+  assert.deepEqual(textOf(finished(2, ["foil", "spot"], "<b>金</b>")), textOf(finished(2, ["foil", "spot"], null)));
+});
+
+test("ADR 0367 I6: a plates.json of version 3 leaves the plates as spots with the reason at the end", () => {
+  assert.deepEqual(textOf(finished(3, ["foil"])).slice(1), ["特色 P foil：100%", "plates.json の version 3 を、この Aleph は読めません。Aleph を新しくしてください"]);
 });
 
 // ADR 0323: what the pointer shows while a page is being separated

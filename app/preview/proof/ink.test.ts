@@ -48,3 +48,13 @@ test("ADR 0243 I1: the hatch is a diagonal of two pixels in eight", () => {
   assert.deepEqual(row, [true, true, false, false, false, false, false, false]);
   assert.equal(hatched(7, 1), true);
 });
+
+test("ADR 0367 I2, I3: the densities of the new roles are finishing, and an unknown role has its own", () => {
+  const planes = [0, 0, 0, 0, 65535, 65535, 65535, 65535, 65535, 65535, 65535].map((v) => Uint16Array.of(v));
+  const d = densityAt(planes, [null, null, null, null, "spot", "white", "deboss", "cut", "crease", "perforate", "unknown"], 0);
+  assert.deepEqual(d.spots.map((s) => s.plate), [4, 5]);
+  assert.deepEqual(d.finishing.map((s) => s.plate), [6, 7, 8, 9]);
+  assert.deepEqual(d.unknown, [{ plate: 10, percent: 100 }]);
+  assert.equal(d.total, 0);
+  assert.deepEqual([...inkWarnings(planes, 1, 1, { num: 1, den: 1 })], [0], "no finishing plate counts for the warning");
+});
