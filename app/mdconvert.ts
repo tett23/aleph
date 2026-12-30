@@ -10,7 +10,7 @@ import { withCause } from "./messages.ts";
 import { basename, rel } from "./path.ts";
 import { allDocs, focused } from "./store.ts";
 import { choiceDialog, onPress } from "./ui/dom.ts";
-import { notifyReimport } from "./reimport-notice.ts";
+import { hasUnsaved, notifyReimport } from "./reimport-notice.ts";
 import { settleReimport } from "./ui/reimportdialog.ts";
 import { reloadTree, treeMenus } from "./ui/tree.ts";
 import { projectOf } from "./workspace.ts";
@@ -227,11 +227,8 @@ const withoutBase = async (ctx: Ctx, asks: Asks, source: Source, destination: st
 
 /** Saves the unsaved changes of the manuscript, which the import goes into; false when they stay unsaved. */
 const saveManuscript = async (ctx: Ctx, path: string): Promise<boolean> => {
-  const doc = allDocs(ctx.store.get()).find((d) => d.path === path);
-  if (!doc) return true;
-  const editor = ctx.editors.get(path);
-  if (editor?.composing()) throw new Error("日本語の変換を確定してからやりなおしてください");
-  if ((editor?.text() ?? doc.text) === doc.saved) return true;
+  if (ctx.editors.get(path)?.composing()) throw new Error("日本語の変換を確定してからやりなおしてください");
+  if (!hasUnsaved(ctx, path)) return true;
   const written = await ctx.save([path], { explicit: true });
   return written.has(path);
 };
@@ -254,7 +251,7 @@ const importAgain = async (ctx: Ctx, asks: Asks, source: Source, destination: st
   }
   const choice = await asks.settle(preview, asks.ask);
   if (!choice) return;
-  if (allDocs(ctx.store.get()).some((d) => d.path === destination && (ctx.editors.get(destination)?.text() ?? d.text) !== d.saved))
+  if (hasUnsaved(ctx, destination))
     throw new Error(`選んでいるあいだに ${basename(destination)} が直されました。もう一度「原稿に変換」から確認してください`);
   const outcome = await api.saveReimport(
     source.path, source.project, destination, format, preview.revision, choice.picks, choice.registerChapter, source.text(),

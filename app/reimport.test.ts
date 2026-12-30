@@ -128,7 +128,8 @@ const run = async (o: {
     ask: async (title, message, options) => (asked.push({ title, message, options }), answers.shift() ?? null),
     settle: o.settle ?? (async () => ({ picks: ["author", "current"], registerChapter: false, runCheck: false })),
   });
-  return { did, notes, asked, offered };
+  const type = (text: string) => void (docs = docs.map((d) => ({ ...d, text })));
+  return { did, notes, asked, offered, type };
 };
 const again: ImportRoute = { kind: "again", destination: "/w/p/01.gm", dialect: "zenn", other: null };
 const tick = () => new Promise((r) => setTimeout(r));
@@ -163,6 +164,12 @@ test("ADR 0368 I5: the notification stays, opens the lines to look at, and puts 
   later.notes[0].actions![2].run();
   await tick();
   assert.match(later.notes[1].message, /変えていません.*原稿が変わっています/);
+  const unsaved = await run({ routes: [again], docs: [{ path: "/w/p/01.gm", text: "前", saved: "前" }] });
+  unsaved.type("保存の後の直し");
+  unsaved.notes[0].actions![2].run();
+  await tick();
+  assert.match(unsaved.notes[1].message, /未保存の直し/);
+  assert.ok(!unsaved.did.some((x) => x.startsWith("undo")));
 });
 
 test("ADR 0368 I10: a manuscript without a record is recorded, written over, or left", async () => {

@@ -5,13 +5,21 @@ import type { Ctx } from "./ctx.ts";
 import { withCause } from "./messages.ts";
 import type { Handle } from "./notify.ts";
 import { basename } from "./path.ts";
+import { allDocs } from "./store.ts";
 import { copyText } from "./ui/notices.ts";
 import { reloadTree } from "./ui/tree.ts";
 import { DOUBT, lostText } from "./ui/reimport-html.ts";
 
+/** Whether an open sheet has changes that are not on disk. */
+export const hasUnsaved = (ctx: Ctx, path: string): boolean => {
+  const doc = allDocs(ctx.store.get()).find((d) => d.path === path);
+  return doc !== undefined && (ctx.editors.get(path)?.text() ?? doc.text) !== doc.saved;
+};
+
 /** Puts the manuscript and its record back, unless one of them changed since. */
 const putBack = async (ctx: Ctx, { destination, workspace, undo }: ReimportOutcome) => {
   try {
+    if (hasUnsaved(ctx, destination)) throw new Error("原稿に未保存の直しがあります");
     const out = await api.treeMoveWrite({ workspace, documents: [], writes: undo });
     if (out.error) throw new Error(out.error);
     await reloadTree(ctx);
