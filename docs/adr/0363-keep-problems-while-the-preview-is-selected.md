@@ -1,6 +1,6 @@
 # ADR 0363: プレビューを選んでいるあいだも、下部パネルは映すタブのプロジェクトを出す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
