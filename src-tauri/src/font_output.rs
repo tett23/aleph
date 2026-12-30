@@ -1422,25 +1422,31 @@ fn read_documents(
         })
     });
     for (path, expected) in named.chain(plain.map(|path| (path, None))) {
-        if texts.iter().any(|known| known.path == *path) {
-            continue;
-        }
-        let Some(bytes) = document_bytes(root, path) else {
-            continue;
+        // another use of the font may have read the document before it changed
+        let (sha256, bytes) = match texts.iter().find(|known| known.path == *path) {
+            Some(known) => (known.sha256.clone(), None),
+            None => {
+                let Some(bytes) = document_bytes(root, path) else {
+                    continue;
+                };
+                let sha256 = sha256::reader_hex(bytes.as_slice())
+                    .map_err(|error| unreadable(path, error))?;
+                (sha256, Some(bytes))
+            }
         };
-        let sha256 =
-            sha256::reader_hex(bytes.as_slice()).map_err(|error| unreadable(path, error))?;
         if expected.is_some_and(|expected| *expected != sha256) {
             return Err(format!(
                 "規約の文書 {} が、確かめているあいだに変わりました。「出力フォントを確認…」をもう一度開いてください",
                 path.display()
             ));
         }
-        texts.push(DocumentText {
-            path: path.clone(),
-            sha256,
-            bytes,
-        });
+        if let Some(bytes) = bytes {
+            texts.push(DocumentText {
+                path: path.clone(),
+                sha256,
+                bytes,
+            });
+        }
     }
     Ok(())
 }

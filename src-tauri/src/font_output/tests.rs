@@ -2647,6 +2647,40 @@ fn adr0365_i2_the_list_carries_the_terms_and_the_bytes_ktav_did_not_decode() {
     assert!(error.contains("fonts/LICENSE.txt"), "{error}");
 }
 
+#[test]
+fn adr0365_i2_a_document_that_changes_between_two_uses_stops_the_list() {
+    let f = two_uses();
+    let path = f.root.join("fonts/LICENSE.txt");
+    let mut checks = 0;
+    let error = super::review(
+        &f.golem,
+        &f.root,
+        &["build", "--target", "pdf", "--target", "html"].map(str::to_owned),
+        false,
+        |request| {
+            if request[1] == "permission" {
+                return Ok(json!([]));
+            }
+            checks += 1;
+            fs::write(&path, [0x8b, 0x4b, 0x96, 0xf0 + checks]).unwrap();
+            let html = request.iter().any(|arg| arg == "html");
+            let mut report = refused_report(&f, "embedded_license_incomplete", true);
+            report["format"] = json!(if html { "html" } else { "pdf" });
+            report["usage"] = json!(if html { "bundled" } else { "embedded" });
+            report["fonts"][0]["terms"] = json!({"digest": "d", "items": [
+                {"source": "document", "path": "fonts/LICENSE.txt", "applied": false, "text": null,
+                 "sha256": crate::sha256::file_hex(&path).unwrap()}
+            ]});
+            Ok(report)
+        },
+        || true,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(checks, 2);
+    assert!(error.contains("fonts/LICENSE.txt"), "{error}");
+}
+
 /// Saves `inputs` with the answers of `ktav`; gives the outcome, the requests and Golem's runs.
 fn added(
     f: &Fixture,
