@@ -1,6 +1,6 @@
 // What the preview tab shows and when the pages are built again after a save (docs/adr/0087).
 // Pure: no DOM and no Tauri here, so that node --test can run it.
-import type { PreviewMode } from "../store.ts";
+import type { PreviewMode, State } from "../store.ts";
 
 /** What the preview tab shows: the text, the pages, a figure, or a line saying why there is nothing. */
 export type PreviewShows = "plain" | "pages" | "figure" | "none" | "empty";
@@ -31,3 +31,12 @@ export const rebuildPagesOnSave = (o: {
   o.setting && (o.input
     ? o.hasPages || !!o.initialBuild || (o.previewTab && o.mode === "pages" && !!o.followsProject)
     : o.kind === "gm" && (o.hasPages || (o.previewTab && o.mode === "pages")));
+
+/**
+ * Whether a change of the state draws the preview tab shown in its pane again. The selected pane alone does not
+ * (docs/adr/0371): the sheets shown follow from the panes and the followed tab, and a head written again between
+ * a press and its release loses the click on the button pressed.
+ */
+export const redrawsPreviewTab = (prev: State | null, s: State, what: readonly string[]): boolean =>
+  !prev || what.includes("previewTab") || prev.previewMode !== s.previewMode || prev.panes !== s.panes ||
+  prev.followed !== s.followed || prev.vertical !== s.vertical;
