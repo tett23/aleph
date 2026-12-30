@@ -1,8 +1,9 @@
-// Checks of docs/adr/0251 in WKWebView: run with
+// Checks of docs/adr/0251 and docs/adr/0364 in WKWebView: run with
 // sh scripts/check-diff-hover-webkit.sh app/fixtures/font-glyph-browser.html
 // The probe types through the input method's own path (NSTextInputClient's setMarkedText and insertText).
 import { mountFontBatchInspector } from "../font-batch-inspect.ts";
-import { glyphMarks, initialState, step, toScreen, type FontBatchView, type Point } from "../font-glyph-model.ts";
+import type { FontMetrics } from "../font-glyph-guides.ts";
+import { browserLayout, glyphMarks, initialState, MARGIN, step, toScreen, type BrowserAction, type FontBatchView, type Point } from "../font-glyph-model.ts";
 
 type Probe = Record<"report" | "mark" | "commit", { postMessage: (message: string) => void }>;
 const probe = (window as typeof window & { webkit?: { messageHandlers: Probe } }).webkit?.messageHandlers;
@@ -97,6 +98,148 @@ try {
     {composing, status: status.textContent, value: input.value});
 
   inspector.close();
+
+  // ADR 0364: a variable font whose metrics leave the x-height out, read again by a stub of ktav.
+  const metrics: FontMetrics = {
+    x_height: null, cap_height: 700, typo: [900, -250, 0], hhea: [900, -250, 0], win: null, vhea: null, baselines: [], cjk: false,
+  };
+  const variable: FontBatchView = {
+    ...view, characters: {...view.characters, "120": 1}, metrics, axes: [{tag: "wght", min: 100, default: 400, max: 900}], axis_values: {wght: 400},
+  };
+  const reads: {values: Record<string, number>; resolve: (at: Pick<FontBatchView, "glyphs" | "metrics">) => void; reject: (error: Error) => void}[] = [];
+  const read = (values: Record<string, number>) => new Promise<Pick<FontBatchView, "glyphs" | "metrics">>((resolve, reject) => reads.push({values, resolve, reject}));
+  const dialogs = document.createElement("div");
+  host.replaceChildren(dialogs);
+  let answer = variable;
+  const glyphView = mountFontBatchInspector(dialogs, async () => answer, {apply: async () => ({font: "", record: ""})});
+  const name = {family: "Fixture", style: "Regular"}, detail = {axes: [], values: {}, read: (values: Record<string, number>) => read(values)};
+  const part = <T extends HTMLElement>(selector: string) => dialogs.querySelector<T>(selector)!;
+  const title = () => part("h3").textContent;
+
+  // What the canvas writes, with the box of each text, and with the writing itself left out on demand.
+  type Written = {text: string; x: number; y: number; w: number};
+  let written: Written[] = [], mute = false;
+  const fillText = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (text: string, x: number, y: number) {
+    const w = this.measureText(text).width;
+    written.push({text, x: this.textAlign === "right" ? x - w : this.textAlign === "center" ? x - w / 2 : x, y, w});
+    if (!mute) fillText.call(this, text, x, y);
+  };
+  const near = ([r, g, b, a]: number[], color: string, slack = 60, alpha = 150) => {
+    const want = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
+    return a! > alpha && Math.abs(r! - want[0]!) + Math.abs(g! - want[1]!) + Math.abs(b! - want[2]!) < slack;
+  };
+
+  for (const theme of ["", "theme-dark"]) {
+    document.body.className = theme;
+    glyphView.open("variable", name, detail);
+    await frames(6);
+    const shown = part<HTMLCanvasElement>("canvas"), ink = shown.getContext("2d")!, scale = shown.width / shown.clientWidth;
+    // The build shortens colours; a canvas gives them back with six digits.
+    const swatch = document.createElement("canvas").getContext("2d")!;
+    const color = (name: string) => { swatch.fillStyle = getComputedStyle(shown).getPropertyValue(name).trim(); return swatch.fillStyle; };
+    const area = ([x, y]: Point, reach = 1) => {
+      const {data} = ink.getImageData(Math.round((x - reach) * scale), Math.round((y - reach) * scale), Math.round(2 * reach * scale), Math.round(2 * reach * scale));
+      return Array.from({length: data.length / 4}, (_, index) => [...data.slice(index * 4, index * 4 + 4)]);
+    };
+    let drawn = initialState(variable, shown.clientWidth, shown.clientHeight);
+    const {outline} = browserLayout(shown.clientWidth, shown.clientHeight);
+    const place = (point: Point) => toScreen(drawn.matrix, point);
+    const label = theme || "light";
+    const off = place([100, 700]), on = place([0, 0]);
+    // ADR 0364: what the maintainer tells apart by eye in A4.
+    check(`a handle and the hollow control point have the handle colour and a point does not (${label})`,
+      area(place([50, 350])).some(pixel => near(pixel, color("--glyph-handle"), 120)) &&
+      area([off[0] - 3, off[1]]).some(pixel => near(pixel, color("--glyph-handle"), 120)) &&
+      area(off, 1).every(pixel => near(pixel, color("--bg"))) &&
+      area(on, 1).every(pixel => near(pixel, color("--text"))),
+      {handle: area(place([50, 350])), off: area(off, 1), edge: area([off[0] - 3, off[1]]), on: area(on, 1)});
+
+    // The frame is Golem's estimate; the ascender comes from the font.
+    const row = (y: number, name: string) => {
+      const height = toScreen(drawn.matrix, [0, y])[1];
+      const from = toScreen(drawn.matrix, [0, 0])[0] + 4, to = toScreen(drawn.matrix, [560, 0])[0] - 4;
+      const steps = Array.from({length: Math.floor(to - from)}, (_, index) => area([from + index, height], 1).some(pixel => near(pixel, color(name), 140, 50)));
+      return steps.filter(Boolean).length / steps.length;
+    };
+    const dotted = row(880, "--glyph-body"), solid = row(900, "--text-2");
+    check(`ADR 0364 I1: the estimated frame is dotted and a line of the font is not (${label})`, dotted > 0.2 && dotted < 0.85 && solid > 0.95, {dotted, solid});
+
+    const push = (action: BrowserAction, label: string) => {
+      [...dialogs.querySelectorAll<HTMLButtonElement>("[data-glyph-actions] button")].find(button => button.textContent === label)!.click();
+      drawn = step(drawn, action);
+    };
+    const separate = async (when: string, names: string[] = []) => {
+      written = [];
+      mute = true;
+      shown.dispatchEvent(new WheelEvent("wheel", {deltaY: 0, clientX: shown.getBoundingClientRect().left + outline.x + 5, clientY: shown.getBoundingClientRect().top + outline.y + 5, bubbles: true, cancelable: true}));
+      await frames();
+      mute = false;
+      const inside = written.filter(({x, y, w}) => x < outline.x + outline.w && x + w > outline.x && y > outline.y && y - 11 < outline.y + outline.h);
+      // Seven pixels beside the drawing hold the short lines from the names to the guides.
+      const strips = [[outline.x - MARGIN.left + 1, outline.y + 1, MARGIN.left - 8, outline.h - 1], [outline.x + outline.w + 7, outline.y + 1, MARGIN.right - 8, outline.h - 1],
+        [outline.x, outline.y + outline.h + 1, outline.w, MARGIN.bottom - 1]] as const;
+      const marked = strips.map(([x, y, w, h]) => {
+        const {data} = ink.getImageData(Math.ceil(x * scale), Math.ceil(y * scale), Math.floor(w * scale), Math.floor(h * scale));
+        return data.filter((value, index) => index % 4 === 3 && value > 0).length;
+      });
+      check(`ADR 0364 I9: no text lies in the drawing and no line of it in the margins ${when} (${label})`,
+        written.length > 0 && names.every(name => written.some(({text}) => text === name)) && !inside.length && marked.every(count => count === 0), {inside, marked});
+    };
+    await separate("at first", ["基線", "送り", "仮想ボディ", "推定"]);
+    for (let times = 0; times < 3; times++) push({type: "zoom", factor: 2}, "拡大");
+    await separate("after zooming in");
+    push({type: "tool", tool: "pan"}, "移動");
+    const box = shown.getBoundingClientRect(), middle = [box.left + outline.x + outline.w / 2, box.top + outline.y + outline.h / 2] as const;
+    shown.setPointerCapture = () => {};
+    shown.dispatchEvent(new PointerEvent("pointerdown", {clientX: middle[0], clientY: middle[1], bubbles: true}));
+    shown.dispatchEvent(new PointerEvent("pointermove", {clientX: middle[0] + 90, clientY: middle[1] - 70, bubbles: true}));
+    shown.dispatchEvent(new PointerEvent("pointerup", {bubbles: true}));
+    await separate("after moving");
+  }
+  document.body.className = "";
+
+  const range = () => part<HTMLInputElement>("[data-glyph-axis-range]"), number = () => part<HTMLInputElement>("[data-glyph-axis-number]");
+  const slide = (value: string) => { range().value = value; range().dispatchEvent(new Event("input", {bubbles: true})); };
+  const bold = () => ({glyphs: [{...variable.glyphs[1]!, advance: 640}], metrics});
+  const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+  const button = (label: string) => [...dialogs.querySelectorAll<HTMLButtonElement>("[data-glyph-actions] button")].find(item => item.textContent === label)!;
+  check("ADR 0364 I10: the title has the style and the weight at the default values", title() === "Fixture Regular（太さ 400）の字形", title());
+  slide("700");
+  await wait(620);
+  check("ADR 0364 I8: a read of more than 500 ms keeps the title and tells that it reads",
+    title() === "Fixture Regular（太さ 400）の字形" && part("[data-glyph-read]").textContent === "字形を読み込んでいます…" && number().value === "700",
+    {title: title(), read: part("[data-glyph-read]").textContent});
+  reads.at(-1)!.resolve(bold());
+  await frames(6);
+  check("ADR 0364 I8: the title, the properties and the editor change with the glyph that arrived",
+    title() === "Fixture（太さ 700）の字形" && part("[data-glyph-status]").textContent!.includes("送り幅 640") && part("[data-glyph-read]").textContent === "" &&
+    part(".ktav-glyph-editor").offsetHeight === 0 && part("[data-glyph-view-only]").textContent!.startsWith("既定以外の軸の値では、閲覧だけできます。"),
+    {title: title(), status: part("[data-glyph-status]").textContent});
+  slide("900");
+  reads.at(-1)!.reject(new Error("ktav: broken"));
+  await frames(6);
+  check("ADR 0364 I8: a failed read is told and the slider goes back to the drawn value",
+    range().value === "700" && number().value === "700" && title() === "Fixture（太さ 700）の字形" &&
+    part("[data-glyph-read]").textContent === "太さ 900 の字形を読み込めませんでした。 ktav: broken", {value: range().value, read: part("[data-glyph-read]").textContent});
+  part<HTMLButtonElement>("[data-glyph-axes-reset]").click();
+  await frames(6);
+  check("ADR 0364 I12: 既定に戻す brings the editor and the default glyph back",
+    title() === "Fixture Regular（太さ 400）の字形" && part(".ktav-glyph-editor").offsetHeight > 0 && part<HTMLButtonElement>("[data-glyph-axes-reset]").disabled &&
+    part("[data-glyph-read]").textContent === "", title());
+
+  const pressed = button("平均字面").getAttribute("aria-pressed");
+  button("平均字面").click();
+  button("基準の値の出どころ").click();
+  answer = {...variable, axis_values: undefined};
+  glyphView.open("old", name, {...detail, values: {wght: 700}});
+  await frames(6);
+  check("ADR 0364 I5: a switch tells its state and stays for the next font",
+    pressed === "false" && button("平均字面").getAttribute("aria-pressed") === "true" && button("基準の値の出どころ").getAttribute("aria-pressed") === "true" &&
+    button("全体").getAttribute("aria-pressed") === null, pressed);
+  check("ADR 0364 I8: the sliders of a ktav without axis values are disabled at the default",
+    range().disabled && number().disabled && range().value === "400" && title() === "Fixture Regular（太さ 400）の字形", title());
+  glyphView.close();
   result.textContent = JSON.stringify({ ok: true, cases });
 } catch (error) {
   result.textContent = JSON.stringify({ ok: false, error: String(error), cases });

@@ -1,4 +1,5 @@
 import { defaultSample, type SpecimenSample } from "./font-specimens.ts";
+import type { GlyphDisplay } from "./font-glyph-model.ts";
 import type { NotifyOpts } from "./notify.ts";
 
 export type LibraryEntry = {
@@ -32,6 +33,8 @@ export type LibraryViewState = {
   selected: string | null;
   targets: string[];
   samples: Record<string, SpecimenSample>;
+  /** What the glyph view shows, handed on when the library moves to another window (ADR 0364). */
+  glyphDisplay?: GlyphDisplay;
 };
 
 export const initialLibraryViewState = (scope = "all"): LibraryViewState => ({

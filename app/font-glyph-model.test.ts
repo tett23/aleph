@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   browserLayout, describeState, glyphMarks, glyphProperties, glyphSegments, handlesOf, hitTarget, initialState,
-  pairAdjustment, pairsOf, pointAt, step, toFont, toScreen, zoomAbout,
+  pairAdjustment, pairsOf, panelLines, pointAt, step, toFont, toScreen, zoomAbout,
   type BrowserAction, type FontBatchView, type Point, type ViewMatrix,
 } from "./font-glyph-model.ts";
 
@@ -144,7 +144,14 @@ test("composite glyphs expand their components and list names, references and tr
     "A（グリフ 1） · 移動 (10, 20) · 行列 [1, 0, 0, 1]",
     "B（グリフ 2） · 移動 (0, 700) · 行列 [0.5, 0, 0, 0.5]",
   ]);
-  assert.deepEqual(glyphMarks(view, glyph), []);
+});
+
+test("ADR 0364 I4: a composite glyph has the points of its placed components", () => {
+  const view = font();
+  assert.deepEqual(glyphMarks(view, view.glyphs[3]!).map(mark => [mark.at, mark.kind]), [
+    [[10, 20], "on"], [[110, 320], "off"], [[210, 320], "implied"], [[310, 320], "off"], [[410, 20], "on"],
+    [[25, 690], "on"], [[40, 1000], "off"], [[210, 1000], "off"], [[225, 690], "on"],
+  ]);
 });
 
 // ADR 0251: properties and the before and after of the target pair.
@@ -164,6 +171,19 @@ test("properties give code points, side bearings and the target pair before and 
   assert.match(describeState(state), /A → B · 調整前 500 · 調整後 460/);
   state = step(state, {type: "glyph", index: 0});
   assert.equal(state.pair, null);
+});
+
+test("the right side bearing is a whole unit and a selected point has two decimals where the outline has fractions", () => {
+  const view = font(), glyph = view.glyphs[1]!;
+  assert.equal(glyph.outline.kind, "quadratic");
+  const moved = structuredClone(view), outline = moved.glyphs[1]!.outline;
+  if (outline.kind !== "quadratic") return;
+  for (const contour of outline.contours) for (const point of contour) point.x -= 0.179733;
+  assert.equal(glyphProperties(moved, moved.glyphs[1]!).rightSideBearing, 100);
+  const state = step(initialState(moved, 900, 520), {type: "pointBy", delta: 1});
+  const line = panelLines(state).find(({text}) => text.startsWith("選択点"))?.text ?? "";
+  assert.match(line, /-?\d+\.\d{2}[,)]/);
+  assert.doesNotMatch(line, /\.\d{3}/);
 });
 
 // ADR 0251: the off-screen input selects the glyph of the typed (or IME-confirmed) character.

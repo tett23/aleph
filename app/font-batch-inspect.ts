@@ -1,15 +1,91 @@
+import { esc } from "./esc.ts";
+import {
+  axisValuesText, createGlyphScreen, defaultsOf, glyphTitle, viewOnlyNote, withAxis,
+  type AxisValues, type FaceName, type ReadGlyphs,
+} from "./font-glyph-axes.ts";
+import { axisLabel, formatAxisValue, type InspectAxis } from "./library-ktav-type-controls.ts";
 import { latestOnly } from "./library-view-model.ts";
 import {
-  browserLayout, codesOf, describeState, glyphMarks, glyphProperties, glyphSegments, handlesOf, hitTarget,
-  initialState, menuDefinitions, pairsOf, step, toScreen, toolDefinitions, LINE, ROW,
-  type BrowserAction, type BrowserLayout, type BrowserState, type FontBatchView, type Point, type Rect, type Segment,
+  browserLayout, codepointsOf, codesOf, describeState, glyphMarks, glyphSegments, handlesOf, hitTarget,
+  initialState, layerShown, menuDefinitions, pairsOf, shownGuides, switchedOn, toScreen, toolDefinitions, LINE, MARGIN, ROW,
+  type BrowserAction, type BrowserLayout, type BrowserState, type FontBatchView, type GlyphDisplay, type Point, type Rect,
+  type Segment,
 } from "./font-glyph-model.ts";
+import { marginLabels, type GuideGroup, type PlacedLabel } from "./font-glyph-guides.ts";
 import {
   createFontBatchSession, formatTrialComposition, previewBatchView, trialComposition,
   type Batch, type BatchApplyResult,
 } from "./font-batch-session.ts";
+import { createWaitPlace, waitClock } from "./waiting.ts";
 
+export type { AxisValues, FaceName, GlyphsAt } from "./font-glyph-axes.ts";
 export { outlineCommands, type FontBatchView } from "./font-glyph-model.ts";
+
+export type VariableFace = {
+  /** The axes read in the detail pane, for a ktav that does not list them with the glyphs. */
+  axes: InspectAxis[];
+  /** The values chosen in the detail pane. */
+  values: AxisValues;
+  read: ReadGlyphs;
+};
+
+// Kept until the app quits, whichever font is open (ADR 0364): sessionStorage outlives a reload
+// of the page and not the app. Reading or writing it may throw (a page of no origin).
+const DISPLAY_KEY = "aleph-glyph-display";
+function storedDisplay(): GlyphDisplay {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(DISPLAY_KEY) ?? "null") as Partial<GlyphDisplay> | null;
+    return {layers: stored?.layers ?? {}, details: stored?.details === true};
+  } catch {
+    return {layers: {}, details: false};
+  }
+}
+let display = storedDisplay();
+export const glyphDisplay = (): GlyphDisplay => display;
+export function setGlyphDisplay({layers, details}: GlyphDisplay): void {
+  if (layers === display.layers && details === display.details) return;
+  display = {layers, details};
+  try {
+    sessionStorage.setItem(DISPLAY_KEY, JSON.stringify(display));
+  } catch { /* kept in memory until the page is reloaded */ }
+}
+
+const axesUnsupported = "この ktav は軸の値を受けないので、既定の軸の値で表示しています";
+
+/** The axes above the canvas; a ktav that takes no axis values gets them disabled, with the reason. */
+export function axesMarkup(axes: InspectAxis[], supported: boolean): string {
+  const off = supported ? "" : " disabled";
+  return `<div class="ktav-glyph-axes" role="group" aria-label="可変軸">${axes.map(axis => {
+    const label = esc(axisLabel(axis.tag));
+    const limits = `min="${axis.min}" max="${axis.max}" value="${formatAxisValue(axis.default)}"${off}`;
+    return `<label class="ktav-glyph-axis"><span>${label}</span>
+      <input type="range" step="1" ${limits} data-glyph-axis-range="${esc(axis.tag)}" aria-label="${label}">
+      <input type="number" step="0.01" ${limits} data-glyph-axis-number="${esc(axis.tag)}" aria-label="${label} の値"></label>`;
+  }).join("")}<button type="button" data-glyph-axes-reset${off}>既定に戻す</button>${
+    supported ? "" : `<p class="ktav-glyph-axes-note">${axesUnsupported}</p>`}</div>`;
+}
+
+/** The sliders, the fields and the reset button; `show` writes the values that the screen holds. */
+function bindAxes(content: HTMLElement, axes: InspectAxis[], wanted: () => AxisValues, choose: (values: AxisValues) => void) {
+  const reset = content.querySelector<HTMLButtonElement>("[data-glyph-axes-reset]")!;
+  const fields = [...content.querySelectorAll<HTMLInputElement>("[data-glyph-axis-range], [data-glyph-axis-number]")];
+  const tagOf = (field: HTMLInputElement) => (field.dataset.glyphAxisRange ?? field.dataset.glyphAxisNumber)!;
+  const show = (except?: HTMLInputElement) => {
+    const values = wanted();
+    for (const field of fields) if (field !== except) field.value = formatAxisValue(values[tagOf(field)]!);
+    reset.disabled = axes.every(axis => values[axis.tag] === axis.default);
+  };
+  for (const field of fields) {
+    const slider = field.type === "range";
+    field.addEventListener(slider ? "input" : "change", () => {
+      choose(withAxis(axes, wanted(), tagOf(field), field.value));
+      // Writing to a slider under the pointer would move it.
+      show(slider ? field : undefined);
+    });
+  }
+  reset.addEventListener("click", () => { choose(defaultsOf(axes)); show(); });
+  return show;
+}
 
 type ApplyForFont = (id: string, batch: Batch, to: string) => Promise<BatchApplyResult>;
 
@@ -63,7 +139,7 @@ export function createFontBatchInspector(inspect: (id: string) => Promise<FontBa
   };
 }
 
-type Theme = {text: string; faint: string; border: string; accent: string; selection: string; background: string; font: string};
+type Theme = {text: string; faint: string; border: string; accent: string; selection: string; background: string; font: string; handle: string; guides: Record<GuideGroup, string>};
 
 function themeOf(canvas: HTMLCanvasElement): Theme {
   const style = getComputedStyle(canvas);
@@ -76,6 +152,11 @@ function themeOf(canvas: HTMLCanvasElement): Theme {
     selection: value("--sel", "rgba(0, 0, 0, 0.09)"),
     background: value("--bg", "#fff"),
     font: `12px ${value("--ui", "sans-serif")}`,
+    handle: value("--glyph-handle", "#1f6feb"),
+    guides: {
+      heights: value("--glyph-heights", "#8a5a00"), ascent: value("--text-2", "#5c5c5c"), body: value("--glyph-body", "#00756f"),
+      face: value("--glyph-face", "#a8326e"), vertical: value("--glyph-vertical", "#6b4fc0"),
+    },
   };
 }
 
@@ -105,6 +186,83 @@ function traceSegments(context: CanvasRenderingContext2D, state: BrowserState, s
   }
 }
 
+const DASHES: Record<GuideGroup, number[]> = {heights: [6, 3], ascent: [], body: [], face: [8, 3, 2, 3], vertical: [6, 3]};
+const ESTIMATED = [2, 4];
+
+/** ADR 0364: the baseline, the advance and the metrics of the font; estimates are dotted. */
+function paintGuides(context: CanvasRenderingContext2D, state: BrowserState, {outline}: BrowserLayout, theme: Theme) {
+  const glyph = state.view.glyphs[state.glyph]!;
+  const at = (p: Point) => toScreen(state.matrix, p);
+  const across = (y: number) => {
+    context.moveTo(outline.x, at([0, y])[1]);
+    context.lineTo(outline.x + outline.w, at([0, y])[1]);
+  };
+  const stroke = (color: string, dash: number[], trace: () => void) => {
+    context.strokeStyle = color;
+    context.lineWidth = 1;
+    context.setLineDash(dash);
+    context.beginPath();
+    trace();
+    context.stroke();
+  };
+  stroke(theme.guides.ascent, [4, 4], () => {
+    for (const x of [0, glyph.advance]) {
+      context.moveTo(at([x, 0])[0], outline.y);
+      context.lineTo(at([x, 0])[0], outline.y + outline.h);
+    }
+  });
+  stroke(theme.text, [], () => across(0));
+  for (const guide of shownGuides(state)) {
+    stroke(theme.guides[guide.group], guide.estimated ? ESTIMATED : DASHES[guide.group], () => {
+      if (guide.shape === "line") across(guide.y);
+      else if (guide.shape === "box") {
+        const [x, y] = at([guide.xMin, guide.yMax]);
+        context.rect(x, y, (guide.xMax - guide.xMin) * state.matrix.scale, (guide.yMax - guide.yMin) * state.matrix.scale);
+      } else {
+        const [x, y] = at([guide.x, guide.yMax]);
+        context.moveTo(x, y);
+        context.lineTo(x, at([0, guide.yMin])[1]);
+        for (const end of [guide.yMax, guide.yMin]) {
+          context.moveTo(at([0, 0])[0], at([0, end])[1]);
+          context.lineTo(at([glyph.advance, 0])[0], at([0, end])[1]);
+        }
+      }
+    });
+  }
+  context.setLineDash([]);
+}
+
+/** The names of the guides in the margins: lines at the left, frames at the right, the advance below. */
+function paintMargins(context: CanvasRenderingContext2D, state: BrowserState, {outline}: BrowserLayout, theme: Theme) {
+  const glyph = state.view.glyphs[state.glyph];
+  if (!glyph) return;
+  const names = marginLabels(shownGuides(state), y => toScreen(state.matrix, [0, y])[1], outline.y, outline.y + outline.h);
+  context.font = theme.font.replace("12px", "11px");
+  context.lineWidth = 1;
+  const draw = (labels: PlacedLabel[], edge: number, side: -1 | 1) => {
+    context.textAlign = side < 0 ? "right" : "left";
+    for (const {name, estimated, group, at, y, h} of labels) {
+      context.fillStyle = context.strokeStyle = theme.guides[group === "baseline" ? "ascent" : group];
+      context.beginPath();
+      context.moveTo(edge, at);
+      context.lineTo(edge + side * 6, y);
+      context.stroke();
+      const x = edge + side * 9;
+      context.fillText(name, x, estimated ? y - h / 4 + 4 : y + 4);
+      if (estimated) context.fillText("推定", x, y + h / 4 + 4);
+    }
+  };
+  draw(names.left, outline.x, -1);
+  draw(names.right, outline.x + outline.w, 1);
+  const advance = toScreen(state.matrix, [glyph.advance, 0])[0];
+  if (advance >= outline.x && advance <= outline.x + outline.w) {
+    context.textAlign = "center";
+    context.fillStyle = theme.guides.ascent;
+    context.fillText("送り", advance, outline.y + outline.h + MARGIN.bottom - 5);
+  }
+  context.textAlign = "left";
+}
+
 function paintOutline(context: CanvasRenderingContext2D, state: BrowserState, layout: BrowserLayout, theme: Theme) {
   const glyph = state.view.glyphs[state.glyph];
   const {outline} = layout;
@@ -112,25 +270,7 @@ function paintOutline(context: CanvasRenderingContext2D, state: BrowserState, la
     if (!glyph) return;
     const view = state.view;
     const at = (p: Point) => toScreen(state.matrix, p);
-    // Baseline and the advance, in font units with y upward.
-    context.strokeStyle = theme.faint;
-    context.lineWidth = 1;
-    context.setLineDash([4, 4]);
-    for (const x of [0, glyph.advance]) {
-      context.beginPath();
-      context.moveTo(at([x, 0])[0], outline.y);
-      context.lineTo(at([x, 0])[0], outline.y + outline.h);
-      context.stroke();
-    }
-    context.setLineDash([]);
-    context.beginPath();
-    context.moveTo(outline.x, at([0, 0])[1]);
-    context.lineTo(outline.x + outline.w, at([0, 0])[1]);
-    context.stroke();
-    context.fillStyle = theme.faint;
-    context.font = theme.font;
-    context.fillText("基線", outline.x + 4, at([0, 0])[1] - 4);
-    context.fillText(`送り ${glyph.advance}`, at([glyph.advance, 0])[0] + 4, at([0, 0])[1] + 14);
+    paintGuides(context, state, layout, theme);
 
     const {segments} = glyphSegments(view, glyph);
     if (segments.length) {
@@ -140,29 +280,27 @@ function paintOutline(context: CanvasRenderingContext2D, state: BrowserState, la
       context.fill("nonzero");
       context.strokeStyle = theme.text;
       context.stroke();
-    } else {
-      const p = glyphProperties(view, glyph);
-      context.fillStyle = theme.text;
-      context.fillText(p.outline === "unavailable" ? "この形式の輪郭を表示できません" : `輪郭なし · 送り ${p.advance} · 形式 ${p.format}`,
-        outline.x + 12, outline.y + 20);
     }
-    if (glyph.outline.kind === "composite") return;
-    context.strokeStyle = theme.faint;
-    context.beginPath();
-    for (const [from, to] of handlesOf(segments)) {
-      context.moveTo(...at(from));
-      context.lineTo(...at(to));
+    if (layerShown(state, "handles")) {
+      context.strokeStyle = theme.handle;
+      context.beginPath();
+      for (const [from, to] of handlesOf(segments)) {
+        context.moveTo(...at(from));
+        context.lineTo(...at(to));
+      }
+      context.stroke();
     }
-    context.stroke();
     glyphMarks(view, glyph).forEach((mark, index) => {
+      if (!(layerShown(state, mark.kind === "off" ? "handles" : "points"))) return;
       const [x, y] = at(mark.at);
+      const color = mark.kind === "off" ? theme.handle : theme.text;
       context.beginPath();
       if (mark.kind === "off") context.rect(x - 3, y - 3, 6, 6);
       else context.arc(x, y, 3.5, 0, Math.PI * 2);
       context.lineWidth = 1.5;
-      context.strokeStyle = theme.text;
-      // Stored points are filled; implied TrueType midpoints are hollow.
-      context.fillStyle = mark.kind === "implied" ? theme.background : theme.text;
+      context.strokeStyle = color;
+      // Points on the curve are filled; control points and implied TrueType midpoints are hollow.
+      context.fillStyle = mark.kind === "on" ? color : theme.background;
       context.fill();
       context.stroke();
       if (index === state.point) {
@@ -197,7 +335,7 @@ function paintList(context: CanvasRenderingContext2D, state: BrowserState, layou
 
 function paintPanel(context: CanvasRenderingContext2D, state: BrowserState, layout: BrowserLayout, theme: Theme) {
   clipped(context, layout.panel, () => {
-    layout.panelLines(state).forEach((line, index) => {
+    layout.panelLines(state).slice(state.panelTop).forEach((line, index) => {
       const y = layout.panel.y + 8 + index * LINE;
       if (line.pair !== undefined && line.pair === state.pair) {
         const rect = {x: layout.panel.x + 4, y, w: layout.panel.w - 8, h: LINE};
@@ -256,7 +394,9 @@ function paintChrome(context: CanvasRenderingContext2D, state: BrowserState, lay
     context.strokeStyle = theme.border;
     strokeRect(context, frame);
     context.fillStyle = theme.text;
-    for (const item of items) context.fillText(item.label, item.rect.x + 10, item.rect.y + 16);
+    for (const item of items) {
+      context.fillText(`${switchedOn(state, item.action) ? "✓" : "\u2003"} ${item.label}`, item.rect.x + 10, item.rect.y + 16);
+    }
   }
 }
 
@@ -268,6 +408,7 @@ export function paintBrowser(canvas: HTMLCanvasElement, state: BrowserState, rat
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, state.width, state.height);
   paintOutline(context, state, layout, theme);
+  paintMargins(context, state, layout, theme);
   paintList(context, state, layout, theme);
   paintPanel(context, state, layout, theme);
   paintChrome(context, state, layout, theme);
@@ -277,8 +418,8 @@ function defaultTrialText(view: FontBatchView, glyphIndex: number, pairIndex: nu
   const glyph = view.glyphs[glyphIndex];
   if (!glyph) return "";
   const charOf = (id: number) => {
-    const entry = Object.entries(view.characters).find(([, glyphId]) => glyphId === id);
-    return entry ? String.fromCodePoint(Number(entry[0])) : "";
+    const [code] = codepointsOf(view, id);
+    return code === undefined ? "" : String.fromCodePoint(code);
   };
   const pair = pairIndex === null ? undefined : pairsOf(view, glyph.id)[pairIndex];
   if (pair) return charOf(pair.left) + charOf(pair.right);
@@ -299,27 +440,62 @@ function showView(
   content: HTMLElement,
   view: FontBatchView,
   apply?: (batch: Batch, to: string) => Promise<BatchApplyResult>,
+  variable?: {axes: InspectAxis[]; values: AxisValues; read: ReadGlyphs; supported: boolean},
+  titled: (values: AxisValues) => void = () => {},
 ): () => void {
   if (!view.glyphs.length) { content.textContent = "このフェイスに字形がありません。"; return () => {}; }
   const document = content.ownerDocument;
   const window = document.defaultView!;
-  content.innerHTML = `<canvas class="ktav-glyph-canvas" aria-hidden="true"></canvas>
+  content.innerHTML = `${variable ? axesMarkup(variable.axes, variable.supported) : ""}<canvas class="ktav-glyph-canvas" aria-hidden="true"></canvas>
     <div class="ktav-glyph-offscreen">
       <input type="text" autocomplete="off" spellcheck="false" aria-label="文字を入力して字形を選ぶ" data-glyph-input
         aria-describedby="ktav-glyph-keys">
       <p id="ktav-glyph-keys">上下の矢印で字形、左右の矢印で点、Alt と上下の矢印でペアを選ぶ。Command と + か - で拡大と縮小、Command と 0 で全体を表示する。</p>
       <p role="status" aria-live="polite" data-glyph-status></p>
       <div role="toolbar" aria-label="字形の操作" data-glyph-actions></div>
-    </div>${apply ? editorMarkup() : ""}`;
+    </div>${variable ? '<p class="ktav-glyph-read" role="status" data-glyph-read></p>' : ""}${
+    apply ? editorMarkup() : ""}${variable ? '<p class="ktav-glyph-view-only" role="status" data-glyph-view-only hidden></p>' : ""}`;
   const canvas = content.querySelector("canvas")!;
   const input = content.querySelector<HTMLInputElement>("[data-glyph-input]")!;
   const status = content.querySelector<HTMLElement>("[data-glyph-status]")!;
   const actions = content.querySelector<HTMLElement>("[data-glyph-actions]")!;
   const size = () => ({width: Math.max(320, canvas.clientWidth || 720), height: Math.max(240, canvas.clientHeight || 480)});
-  let state = initialState(view, size().width, size().height);
+  const readStatus = content.querySelector<HTMLElement>("[data-glyph-read]");
+  // The words of a long read, which leave the picture in place (ADR 0354, ADR 0364).
+  const waits = createWaitPlace(waitClock, mark => { if (readStatus) readStatus.textContent = mark ? "字形を読み込んでいます…" : ""; });
+  let wait: ReturnType<typeof waits.begin> | undefined;
   let frame = 0;
   let disposed = false;
-  let onSelectionChange = () => {};
+  let failure = false;
+  const clearFailure = () => {
+    if (failure && readStatus) readStatus.textContent = "";
+    failure = false;
+  };
+  let syncEditor = () => {};
+  let edits = () => 0;
+  let showAxes = () => {};
+  let updateButtons = () => {};
+  const screen = createGlyphScreen(
+    initialState(view, size().width, size().height, glyphDisplay()),
+    variable?.supported ? variable.axes : [],
+    variable?.read ?? (async () => { throw new Error("no axis to read at"); }),
+    {
+      changed: update,
+      reading(reading) {
+        if (reading) wait = waits.begin("load", "older");
+        else wait?.end();
+      },
+      failed(values, error) {
+        wait?.end();
+        if (readStatus) readStatus.textContent = `${axisValuesText(variable!.axes, values)} の字形を読み込めませんでした。 ${
+          error instanceof Error ? error.message : String(error)}`;
+        failure = true;
+        showAxes();
+      },
+    },
+  );
+  let state = screen.state();
+  let described = describeState(state);
   function render() {
     frame = 0;
     const ratio = window.devicePixelRatio || 1;
@@ -327,19 +503,29 @@ function showView(
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     paintBrowser(canvas, state, ratio);
   }
-  function scheduleRender() {
+  /** Everything that follows the state changes with it: the picture, the title, the texts and the editor. */
+  function update() {
+    if (disposed) return;
+    clearFailure();
+    const previous = state;
+    state = screen.state();
+    const text = describeState(state);
+    if (text !== described) status.textContent = described = text;
+    setGlyphDisplay(state);
+    updateButtons();
+    titled(screen.values());
+    const atDefault = screen.atDefault();
+    const editor = content.querySelector<HTMLElement>(".ktav-glyph-editor");
+    const note = content.querySelector<HTMLElement>("[data-glyph-view-only]");
+    if (editor) editor.hidden = !atDefault;
+    if (note) {
+      note.hidden = atDefault || !apply;
+      note.textContent = atDefault ? "" : viewOnlyNote(edits());
+    }
+    if (atDefault && (state.view !== previous.view || state.glyph !== previous.glyph || state.pair !== previous.pair)) syncEditor();
     if (!frame) frame = window.requestAnimationFrame(render);
   }
-  function dispatch(action: BrowserAction) {
-    const previousGlyph = state.glyph;
-    const previousPair = state.pair;
-    const previous = describeState(state);
-    state = step(state, action);
-    const described = describeState(state);
-    if (described !== previous) status.textContent = described;
-    if (state.glyph !== previousGlyph || state.pair !== previousPair) onSelectionChange();
-    scheduleRender();
-  }
+  const dispatch = screen.dispatch;
 
   if (apply) {
     const advanceInput = content.querySelector<HTMLInputElement>("[data-glyph-advance-input]")!;
@@ -402,14 +588,8 @@ function showView(
       renderTrialText();
     };
     const applyPreview = (batch: Batch) => {
-      const previous = describeState(state);
-      const preview = previewBatchView(view, batch);
-      state = {...state, view: preview};
-      const described = describeState(state);
-      if (described !== previous) status.textContent = described;
-      syncEditorFields();
+      screen.edit(previewBatchView(view, batch));
       updateSessionControls();
-      scheduleRender();
     };
     const session = createFontBatchSession(
       {sha256: view.sha256, face: view.face},
@@ -424,12 +604,13 @@ function showView(
         updateSessionControls();
       },
     );
+    edits = () => session.editCount();
     const parseInteger = (raw: string): number | null => {
       const value = Number(raw.trim());
       return raw.trim() !== "" && Number.isInteger(value) ? value : null;
     };
 
-    onSelectionChange = syncEditorFields;
+    syncEditor = syncEditorFields;
     advanceApply.addEventListener("click", () => {
       const glyph = state.view.glyphs[state.glyph];
       const value = parseInteger(advanceInput.value);
@@ -483,13 +664,21 @@ function showView(
     const key = JSON.stringify(action);
     return !seen.has(key) && Boolean(seen.add(key));
   });
-  actions.replaceChildren(...commands.map(({label, action}) => {
+  const buttons = commands.map(({label, action}) => {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
     button.addEventListener("click", () => dispatch(action));
-    return button;
-  }));
+    return {button, action};
+  });
+  updateButtons = () => {
+    for (const {button, action} of buttons) {
+      const on = switchedOn(state, action);
+      if (on !== null) button.setAttribute("aria-pressed", String(on));
+    }
+  };
+  updateButtons();
+  actions.replaceChildren(...buttons.map(({button}) => button));
 
   input.addEventListener("keydown", event => {
     if (event.isComposing) return;
@@ -557,6 +746,7 @@ function showView(
     const layout = browserLayout(state.width, state.height);
     const hit = hitTarget(state, layout, at);
     if (hit?.kind === "outline") dispatch({type: "zoom", factor: Math.exp(-event.deltaY / 300), at});
+    else if (at[0] >= layout.panel.x && at[1] >= layout.panel.y) dispatch({type: "panelScroll", lines: Math.sign(event.deltaY) * 3});
     else if (at[0] < layout.list.x + layout.list.w) dispatch({type: "scroll", rows: Math.sign(event.deltaY) * 3});
   }, {passive: false});
   const observer = new ResizeObserver(() => {
@@ -564,15 +754,26 @@ function showView(
     if (width !== state.width || height !== state.height) dispatch({type: "resize", width, height});
   });
   observer.observe(canvas);
-  status.textContent = describeState(state);
+  status.textContent = described;
+  titled(screen.values());
   render();
+  if (variable?.supported) {
+    const {axes, values} = variable;
+    showAxes = bindAxes(content, axes, screen.wanted, next => {
+      clearFailure();
+      screen.choose(next);
+    });
+    screen.choose(Object.entries(values).reduce((chosen, [tag, value]) => withAxis(axes, chosen, tag, String(value)), defaultsOf(axes)));
+    showAxes();
+  }
   input.focus({preventScroll: true});
   return () => {
     disposed = true;
     observer.disconnect();
+    waits.close();
     if (frame) window.cancelAnimationFrame(frame);
     frame = 0;
-    state = step(state, {type: "cancel"});
+    screen.close();
   };
 }
 
@@ -591,6 +792,7 @@ export function mountFontBatchInspector(
   const heading = dialog.querySelector("h3")!;
   const content = dialog.querySelector<HTMLElement>("[data-font-batch-content]")!;
   let currentId = "";
+  let current: {face?: VariableFace; type?: FaceName} = {};
   let stop = () => {};
   const halt = () => { stop(); stop = () => {}; };
   const inspector = createFontBatchInspector(inspect, frame => {
@@ -598,7 +800,12 @@ export function mountFontBatchInspector(
     if (frame.kind === "ready") {
       const id = currentId;
       const apply = options?.apply ? (batch: Batch, to: string) => options.apply!(id, batch, to) : undefined;
-      stop = showView(content, frame.view, apply);
+      const {face, type} = current;
+      const axes = frame.view.axes ?? face?.axes ?? [];
+      // A ktav that takes axis values answers with those it read at (ktav ADR 0091).
+      const variable = face && axes.length ? {...face, axes, supported: frame.view.axis_values !== undefined} : undefined;
+      stop = showView(content, {...frame.view, axes}, apply, variable,
+        values => { if (type) heading.textContent = glyphTitle(type, axes, values); });
     } else {
       const message = root.ownerDocument.createElement("p");
       message.setAttribute("role", "status");
@@ -612,9 +819,10 @@ export function mountFontBatchInspector(
     halt();
   });
   return {
-    open(id: string, title: string) {
+    open(id: string, title: string | FaceName, face?: VariableFace) {
       currentId = id;
-      heading.textContent = title;
+      current = {face, type: typeof title === "string" ? undefined : title};
+      heading.textContent = typeof title === "string" ? title : glyphTitle(title, face?.axes ?? [], {});
       if (!dialog.open) dialog.showModal();
       void inspector.open(id);
     },

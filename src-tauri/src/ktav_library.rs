@@ -1247,6 +1247,10 @@ pub(crate) fn inspect(
 /// bundled 1.0.0-rc7 (ADR 0269).
 pub(crate) const BATCH_UNSUPPORTED: &str = "設定の ktav はフォントの一括編集（font batch）を持たないため、字形を開けず、別名でも保存できません。設定の「Golem・shem・ktav・Sofel」で、font batch を持つ ktav を選んでから、もう一度操作してください";
 
+/// The text for a configured ktav that has `font batch` but reads neither a few glyphs nor
+/// axis values (before ktav ADR 0091).
+pub(crate) const GLYPHS_UNSUPPORTED: &str = "設定の ktav は軸の値での字形の読み取り（--glyphs と --variations）を持たないため、字形を読めませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください";
+
 static BATCH_FILE: AtomicU64 = AtomicU64::new(0);
 
 /// The text of a failed `font batch` call. A ktav that does not know the subcommand
@@ -1266,6 +1270,13 @@ fn batch_failure(failure: Failure, edits: Option<&str>) -> String {
         .find(|line| line.contains("unrecognized subcommand 'batch'"))
     {
         return with_cause(BATCH_UNSUPPORTED, line.trim());
+    }
+    if let Some(line) = message.lines().find(|line| {
+        ["--glyphs", "--variations"]
+            .iter()
+            .any(|option| line.contains(&format!("unexpected argument '{option}'")))
+    }) {
+        return with_cause(GLYPHS_UNSUPPORTED, line.trim());
     }
     let path = path.filter(|path| Some(path.as_str()) != edits);
     let operation = message
@@ -1309,6 +1320,59 @@ pub(crate) fn inspect_batch(
         ],
     )
     .map_err(|failure| batch_failure(failure, None))
+}
+
+/// The glyph IDs and axis values of a read as ktav's `--glyphs` and `--variations` take them.
+/// No values means the defaults, and then `--variations` is left out.
+fn glyph_options(glyphs: &[u32], values: &BTreeMap<String, f64>) -> Result<Vec<String>> {
+    if glyphs.is_empty() || glyphs.iter().any(|glyph| *glyph > u32::from(u16::MAX)) {
+        return Err(internal("フォントに無いグリフ ID の字形を読もうとしました"));
+    }
+    // ktav splits the list at commas and spaces, and a tag from its value at `=`.
+    let tag = |tag: &str| {
+        tag.len() == 4
+            && tag
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() && !b",=\"'".contains(&byte))
+    };
+    if values
+        .iter()
+        .any(|(name, value)| !tag(name) || !value.is_finite())
+    {
+        return Err(internal(
+            "可変軸の値として読めない値で字形を読もうとしました",
+        ));
+    }
+    let list = |items: Vec<String>| items.join(",");
+    let mut options = vec![
+        "--glyphs".into(),
+        list(glyphs.iter().map(u32::to_string).collect()),
+    ];
+    if !values.is_empty() {
+        options.push("--variations".into());
+        options.push(list(
+            values
+                .iter()
+                .map(|(tag, value)| format!("{tag}={value}"))
+                .collect(),
+        ));
+    }
+    Ok(options)
+}
+
+/// Read a few glyphs, their components and the metrics at axis values (ADR 0364, ktav ADR 0091).
+pub(crate) fn inspect_glyphs(
+    shared: &Path,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    id: &str,
+    glyphs: &[u32],
+    values: &BTreeMap<String, f64>,
+) -> Result<Value> {
+    let mut args = vec!["font".into(), "batch".into(), "inspect".into()];
+    args.extend(glyph_options(glyphs, values)?);
+    args.extend(["--".into(), id.into()]);
+    run_state(shared, ktav, catalog, &args).map_err(|failure| batch_failure(failure, None))
 }
 
 /// Whether `batch` has the shape of a version-one (ktav ADR 0055) or version-two
@@ -2517,6 +2581,80 @@ esac
         );
         assert!(!shared.join("fonts").exists());
         assert_eq!(fs::read_dir(shared.join(".ktav")).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn adr0364_i8_glyphs_are_read_at_the_checked_axis_values_of_the_request() {
+        let sandbox = testdir::fresh("ktav-batch-glyphs");
+        let shared = sandbox.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let catalog = test_catalog(&sandbox);
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            r#"test "$1" = "--state-dir" && test "$2" -ef "$PWD/.ktav" && test "$3" = "--catalog-dir" && test "$5" = "--json" || exit 2
+shift 5
+printf '%s\n' "$*" >> "$PWD/../calls"
+case "$*" in
+    *" -- old") printf "error: unexpected argument '--glyphs' found\n\nUsage: ktav font batch inspect <FONT_ID>\n" >&2; exit 2 ;;
+    *" -- far") printf '%s\n' '{"code":"invalid_axes","message":"The axis value is out of range."}' >&2; exit 1 ;;
+    *) printf '{"axis_values":{"wght":700},"glyphs":[{"id":34}]}\n' ;;
+esac
+"#,
+        );
+        let calls = || fs::read_to_string(sandbox.join("calls")).unwrap_or_default();
+        let at = |items: &[(&str, f64)]| -> BTreeMap<String, f64> {
+            items
+                .iter()
+                .map(|(tag, value)| ((*tag).to_owned(), *value))
+                .collect()
+        };
+        let read = |id: &str, glyphs: &[u32], values: &BTreeMap<String, f64>| {
+            inspect_glyphs(&shared, &ktav, &catalog, id, glyphs, values)
+        };
+
+        let found = read(
+            "import-font:2",
+            &[34, 3977],
+            &at(&[("wght", 700.0), ("wdth", 87.5)]),
+        )
+        .unwrap();
+        assert_eq!(found["glyphs"][0]["id"], 34);
+        read("import-font:2", &[0], &at(&[("slnt", -12.0)])).unwrap();
+        read("import-font:2", &[65535], &at(&[])).unwrap();
+        assert_eq!(
+            calls(),
+            "font batch inspect --glyphs 34,3977 --variations wdth=87.5,wght=700 -- import-font:2\n\
+             font batch inspect --glyphs 0 --variations slnt=-12 -- import-font:2\n\
+             font batch inspect --glyphs 65535 -- import-font:2\n"
+        );
+
+        // What ktav could take for another list never reaches it.
+        let before = calls();
+        assert!(read("import-font:2", &[], &at(&[])).is_err());
+        assert!(read("import-font:2", &[65536], &at(&[])).is_err());
+        for tag in ["", "wgh", "wghtx", "wg,t", "wg=t", "wg t", "wg\"t", "太"] {
+            assert!(
+                read("import-font:2", &[1], &at(&[(tag, 1.0)])).is_err(),
+                "{tag}"
+            );
+        }
+        for value in [f64::NAN, f64::INFINITY] {
+            assert!(read("import-font:2", &[1], &at(&[("wght", value)])).is_err());
+        }
+        assert_eq!(calls(), before);
+
+        let old = read("old", &[1], &at(&[("wght", 700.0)])).unwrap_err();
+        assert!(old.starts_with(GLYPHS_UNSUPPORTED), "{old}");
+        assert!(
+            old.ends_with("（error: unexpected argument '--glyphs' found）"),
+            "{old}"
+        );
+        let refused = read("far", &[1], &at(&[("wght", 7000.0)])).unwrap_err();
+        assert!(
+            refused.contains("The axis value is out of range."),
+            "{refused}"
+        );
     }
 
     /// A ktav that follows ktav main's `font batch apply` (ktav ADR 0061): the font and

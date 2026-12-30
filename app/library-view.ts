@@ -9,7 +9,7 @@ import { chooseSharedLibrary } from "./library-first-open.ts";
 import { dropClientPoint, dropZoneContains } from "./dropin.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
-import type { FontBatchView } from "./font-batch-inspect.ts";
+import { glyphDisplay, setGlyphDisplay, type FontBatchView, type GlyphsAt } from "./font-batch-inspect.ts";
 import { createFontBatchApplier } from "./font-batch-session.ts";
 import { mountSofelSpecimen } from "./font-specimen-canvas.ts";
 import "./font-specimen-canvas.css";
@@ -99,6 +99,7 @@ export function mountLibraryView(
 ): { snapshot: () => LibraryViewState; restore: (state: LibraryViewState) => void; destroy: () => void } {
   const doc = root.ownerDocument;
   let state = structuredClone(options.initial ?? initialLibraryViewState());
+  if (state.glyphDisplay) setGlyphDisplay(state.glyphDisplay);
   let catalog: LibraryCatalog = { projects: [], shared: null, items: [], templates: [], errors: [], workspaces: [] };
   let pluginStatuses: LoadResult[] = [];
   let approvals: PluginApprovalDecision[] = [];
@@ -546,6 +547,7 @@ export function mountLibraryView(
       specimen: id => invoke<{path: string; face: number}>("library_ktav_specimen", {id}),
       inspect: (path, face) => invoke<unknown>("library_ktav_inspect", {path, face}),
       inspectBatch: id => invoke<FontBatchView>("library_ktav_batch_inspect", {id}),
+      readGlyphs: (id, values, glyphs) => invoke<GlyphsAt>("library_ktav_batch_glyphs", {id, values, glyphs}),
       applyBatch: (id, batch, to) => writeKtav(() => createFontBatchApplier(id, invoke)(batch, to)),
       familyName: (id, ppem) => invoke<string | null>("library_ktav_family_name", {id, ppem}),
       update: () => writeKtav(() => invoke<string>("library_ktav_catalog_update")),
@@ -1460,9 +1462,10 @@ export function mountLibraryView(
     if (await firstOpen() && mounted) await chooseLibrary(false);
   }, true);
   return {
-    snapshot: () => structuredClone(state),
+    snapshot: () => structuredClone({...state, glyphDisplay: glyphDisplay()}),
     restore: next => {
       state = structuredClone(next);
+      if (state.glyphDisplay) setGlyphDisplay(state.glyphDisplay);
       if (state.kind === "font") fontGroupExpanded = true;
       controls();
       drawRows();
