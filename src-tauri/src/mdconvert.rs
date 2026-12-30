@@ -229,13 +229,14 @@ fn planned_manifest(
     let chapter = destination
         .strip_prefix(project)
         .ok()
-        .and_then(|path| path.to_str())
+        // manifest.toml has `/` between names on Windows too
+        .and_then(record::slashed)
         .filter(|path| !path.is_empty())
         .ok_or_else(|| format!("プロジェクトの外です：{}", destination.display()))?;
     Ok(Manifest {
         path,
         text,
-        chapter: chapter.to_owned(),
+        chapter,
     })
 }
 

@@ -88,7 +88,8 @@ pub fn root_of(workspace: &Path, manuscript: &Path) -> PathBuf {
     project_of(workspace, manuscript).unwrap_or_else(|| workspace.to_owned())
 }
 
-fn slashed(path: &Path) -> Option<String> {
+/// The names of a relative path with `/` between them; none when one is not UTF-8.
+pub fn slashed(path: &Path) -> Option<String> {
     path.components()
         .map(|c| c.as_os_str().to_str())
         .collect::<Option<Vec<_>>>()
