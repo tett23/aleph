@@ -1,6 +1,6 @@
 # ADR 0361: ページのプレビューを、本の全体と開いているシートで切り替える
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

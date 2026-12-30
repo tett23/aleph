@@ -1,6 +1,6 @@
 # ADR 0056: 入力が 5 秒止まってから、ページを組み直す
 
-Status: superseded [{"part":"実装しないこと の、走っている組み直しを止めること","by":["docs/adr/0353-stop-a-build-that-a-newer-save-replaced.md"],"kind":"supplement"}]
+Status: superseded [{"part":"実装しないこと の、走っている組み直しを止めること","by":["docs/adr/0353-stop-a-build-that-a-newer-save-replaced.md"],"kind":"supplement"},{"part":"「シート」のあいだの組み始め","by":["docs/adr/0361-preview-only-the-open-sheet.md"],"kind":"supplement"}]
 
 ## 文脈
 
