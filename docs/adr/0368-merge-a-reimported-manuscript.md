@@ -1,6 +1,6 @@
 # ADR 0368: 取り込みなおすときに、編集者の直しを残す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
