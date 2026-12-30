@@ -130,6 +130,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0354](adr/0354-show-waits-longer-than-500-ms.md) | 組版と描画の待ちが 500 ミリ秒を超えたら、回る印、していること、経過の秒を出す（実装済み） |
 | [ADR 0355](adr/0355-preview-the-projects-inside-a-book.md) | 本の中に置いたカバーなどのプロジェクトも一つのプロジェクトとし、ページプレビューの「表示するもの」で選んで見る（実装済み） |
 | [ADR 0356](adr/0356-show-fold-positions-in-the-page-preview.md) | ページプレビューに、折りと仕上がりの線、面の幅と高さを重ねる（実装済み） |
+| [ADR 0361](adr/0361-preview-only-the-open-sheet.md) | ページのプレビューを、本の全体と、開いているシートだけとで切り替える（実装済み。速さと手の確かめが残る） |
 | [ADR 0363](adr/0363-keep-problems-while-the-preview-is-selected.md) | シートを持たないタブを選んでいるあいだも、下部パネルは映すタブのプロジェクトを出す（実装済み） |
 | [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み、手動受けいれ条件 A1 から A5 待ち） |
 
@@ -335,7 +336,7 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 - 外観を変えても、変わるのはアプリの色だけで、原稿の文字列、組版の色の指定、PDF などの書き出しの色は変えない。ウィンドウごとの外観、カスタムのテーマ、時刻による切り替えは持たない。
 
 アクセントの色は彩度を落とした黄土色とし、選択の背景は無彩色とする。
-サイドバーと右サイドバーの表示の状態（どのパネルか、畳んだか）、縦と横、プレビュー、開いたフォルダ、ワークスペースと、ページとガントの拡大率は、アプリの設定の `config.json` の `ui` に置き、次に起動したときに戻す（[ADR 0004](adr/0004-workspaces-and-projects.md)）。画面の状態の鍵は、`sidebarPanel`、`showSidebar`、`rightSidebarPanel`、`showRightSidebar`、`vertical`、`previewMode`、`expanded`、`workspace` である。書くのはメインのウィンドウで、変わってから 0.5 秒後に、変わったときだけ書く。プレビューとプロットのウィンドウは、自分の拡大率の変更をメインのウィンドウに送る。
+サイドバーと右サイドバーの表示の状態（どのパネルか、畳んだか）、縦と横、プレビュー、開いたフォルダ、ワークスペースと、ページとガントの拡大率は、アプリの設定の `config.json` の `ui` に置き、次に起動したときに戻す（[ADR 0004](adr/0004-workspaces-and-projects.md)）。画面の状態の鍵は、`sidebarPanel`、`showSidebar`、`rightSidebarPanel`、`showRightSidebar`、`vertical`、`previewMode`、`pageScopes`、`expanded`、`workspace` である。書くのはメインのウィンドウで、変わってから 0.5 秒後に、変わったときだけ書く。プレビューとプロットのウィンドウは、自分の拡大率の変更をメインのウィンドウに送る。
 
 [ADR 0082](adr/0082-ui-names-and-glossary.md) より前の版が書いた `config.json` は、読むときに古い名前を新しい名前に読みかえる。`ui` の鍵 `left`、`showLeft`、`right`、`showRight`、`side`、`showProblems`、`problemsHeight`、`problemsTab` は、順に `sidebarPanel`、`showSidebar`、`rightSidebarPanel`、`showRightSidebar`、`previewMode`、`showBottomPanel`、`bottomPanelHeight`、`bottomPanelTab` として読む。`bottomPanelTab` の値 `notes` と `build` は、`notifications` と `build-log` として読む。`keyBindings` と `ui` の `recentCommands` のコマンドの ID `view.toggleLeft`、`view.toggleRight`、`view.left.<パネル>`、`view.right.<パネル>`、`view.problems` は、順に `view.toggleSidebar`、`view.toggleRightSidebar`、`view.sidebar.<パネル>`、`view.rightSidebar.<パネル>`、`view.bottomPanel` として読む（`view.left.<パネル>` は [ADR 0083](adr/0083-rename-sidebar-panel-command-ids.md)）。読みかえて同じ ID が二つになる最近使ったコマンドは、最初の一つだけを残す。古い名前と新しい名前の両方があるときは、新しい名前の値を使う。書くときは新しい名前だけを書くので、古い名前は次に書くときに消える。読みかえの表は `app/legacy-names.ts` だけに置く。
 
@@ -1418,6 +1419,19 @@ CI は同じ四冊を Aleph が組み込む Megillah で開き、目次、章順
     - 許諾を確かめる ktav が動いているときは、golem をすぐに止める。その ktav は終わりまで待ち、次の ktav は起動しない。
     - 画面は、起動の前に `new_stop` で番号をもらい、`tool_stoppable` で起動し、`stop_tool` で止める。三つの命令はメインのウィンドウだけに許す。止めた起動は `null` を返す。WebView を読み直した後の最初の `new_stop` は、読み直す前の番号をすべて止める。
     - ページの画像のフォルダは、プロジェクト、本組かゲラか、PDF 出力の組ごとに二つ持ち、交互に描く。そのため、止めた描画は、ほかの種類や PDF 出力のページの画像を消さない。
+  - **全体とシート**：見出しの一段目に「全体」と「シート」の二択を置く（[ADR 0361](adr/0361-preview-only-the-open-sheet.md)）。「全体」は、この節のほかの項目のとおり本の全体を組む。「シート」は、開いているシートのページだけを、保存していない文も含めて Golem の言語サーバーに組ませる。
+    - 選択は、二択を押したときだけ、プロジェクトごとに `config.json` の `ui`（鍵は `pageScopes`）に記憶する。原稿と `manifest.toml` には書かない。記憶のないプロジェクトは「全体」で始める。
+    - 「シート」を組めないあいだは「シート」のボタンを無効にし、理由を title に出して、全体を出す。組めないのは、Golem が `golem/sheetPdf` に対応していないとき、名前付きの PDF 出力を選んでいるとき、「ゲラ」のとき、「表示するもの」で別のプロジェクトを選んでいるときである。代わりに全体を出しても、記憶した選択は変えない。
+    - シートは、原稿か開いている `.emet` の最後の入力から 300 ミリ秒後、`manifest.toml`、`style.toml` などの入力が保存されるか外で変わった 300 ミリ秒後、⌘S のとき、見出しのボタンを押したとき、別のシートに移ったときに求める。中身が前に求めたときと同じなら、⌘S でもシートの行き来でも求めない。「保存したらページを組みなおす」がオフなら、まだページの無いシートを出すときと、見出しのボタンを押したときだけ求める。
+    - 新しい要求を送ると、古い要求を取り消し、その結果を捨てる。応答に時間の上限は置かず、待ちの印を出し続ける。失敗したら、前のページを残してエラーを通知する。
+    - シートの PDF とその対応表は、アプリの一時のフォルダに、二つの場所を交互に使って置く。`build/` には書かず、`build/` の順番も待たない。`build/pdf/page-values.json` があれば、ページ番号と始まりの位置のもとになる記録として渡す。
+    - 埋め込むフォントは、[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md) の検査を全体の組版と同じに通す。Golem が許可を求めたフォントを Rust の側が確かめ、通ったものの SHA-256 とフェイスの番号を添えて求めなおす。許可はプロジェクトごとにメモリに持ち、版の選択、使用許諾の記録、フォントのファイル、根拠の文書のどれかが変わると捨てる。通らなければ組まずに理由を出す。
+    - 出しているページの番号が今のものでなければ、見出しに「ページ番号は前の全体の組版のものです」か「ページ番号はまだ決まっていません」と出す。始まりの位置が仮なら「ページの始まりの位置は仮です」とも出す。
+    - 「シート」のあいだは、保存しても全体を組まない。ページ番号が今のものでなく、開いているファイルがすべて保存済みで、最後の編集から 60 秒たつと、裏で一度だけ全体を組み、終わったらシートを求めなおす。その途中で編集すると、裏の組版を止める。「保存したらページを組みなおす」がオフなら、裏でも組まない。
+    - ページの別ウィンドウは、いつも全体を出す。別ウィンドウを開いているあいだは、「シート」でも、全体を保存のたびにこれまでの決まりで組む。
+    - 二択を切り替えても、画面の中央にあった文を残す。その文が切り替え先に無ければ、シートの始まりを出す。切り替え先に前のページがあれば、それを先に出す。「全体」に戻したとき、前の組版の後に保存した変更があれば組みなおす。
+    - シートでないファイルを開いたときは、最後に出したシートのページを残す。`manifest.toml` の並びにない `.gm` は組まず、理由を出す。見開きでは、シートの始まりが偶数ページなら、その側から並べる。
+    - 「シート」のあいだは、「製本 3D」、「インキ量」、「分版」、「ゲラ」（エディタのタブ列のものも）を無効にし、title に「「全体」に切り替えると使えます」と出す。「出力形式」、ビルド、入稿の検査は、「シート」のときも本の全体を使う。
   - `manifest.toml` に `[pdf-outputs.<name>]` がある場合、ビルド対象またはプレビューの出力切り替えで `pdf:<name>` を選んだページプレビューは、`golem build --target pdf:<name>` を実行し、`build/pdf-outputs/<name>/` の下の PDF と `layout-map.json` と `pages.json` を読む（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。該当ディレクトリに PDF がまだない場合は未生成である旨を表示し、`build/pdf/` の PDF を表示しない。
   - **表示するもの**：中にプロジェクトのある本では、見出しに「表示するもの」の選択を出す（[ADR 0355](adr/0355-preview-the-projects-inside-a-book.md)）。
     - 選択肢は、一番外側の本（「本」）と、その中のすべてのプロジェクトである。中のプロジェクトは、本からの相対パス（`cover/jacket` など）で、パスの順に並べる。中にプロジェクトの無い本では、選択を出さない。
@@ -2423,7 +2437,7 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 
 ### Golem と LSP
 
-対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`
+対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/preview/sheet-preview.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`
 
 この種類は、Golem LSP の起動と送受信、golem fmt、ビルドとプレビュー、ツリーの中での移動とほかのアプリでの移動に合わせた参照の更新、ワークスペースの根の Golem プロジェクトへの初期化を含む。
 移動と初期化の途中で止まった理由は、次の「理由」の表の文で、画面に届く文の括弧の中に入る。
@@ -2445,6 +2459,10 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 | `ビルドでエラーが <数> 件あります。「下部パネルを開く」で問題を確かめて直してください` | ビルドは終わったが、エラーの診断があるとき |
 | `「<パス>」（フェイス <番号>）に一致する版がありません。使う版を共有ライブラリに登録してください` | 出力フォントの確認で、出力に使うフォントに一致する版が ktav に一つも無いとき |
 | `プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします（<下層の文>）` | プレビューの組版か描画が失敗したとき |
+| `シートのページを組めませんでした。シートの問題を直すと、組みなおします（<下層の文>）` | 「シート」のページの組版か描画が失敗したとき |
+| `この原稿は本の並びにないので、シートを組めません` | 「シート」で開いている `.gm` が `manifest.toml` の並びにないとき |
+| `この Golem はシートだけの組版に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を新しくしてください` | シートを求めた言語サーバーに `golem/sheetPdf` が無いとき |
+| `許可したフォントの許可を、Golem がくりかえし求めました。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | 許可したフォントを添えても、Golem がシートのフォントの許可を三度続けて求めたとき |
 | `ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください（<下層の文>）` | ゲラ PDF の書き出しが失敗したとき（[ADR 0245](adr/0245-galley-mode.md)） |
 | `<名前> のプレビューのウィンドウを開けませんでした。もう一度開いてください（<下層の文>）` | 本文かページのプレビューのウィンドウを開けないとき |
 | `ほかのワークスペースへは移せません。同じワークスペースの中のフォルダに落としてください` | ツリーの中のドラッグで、ほかのワークスペースに落としたとき（警告、[ADR 0100](adr/0100-move-tree-files-and-folders.md)） |
@@ -3011,7 +3029,7 @@ Rust の側の文は、設定の「Aleph プラグイン」と、プラグイン
 
 ### フォント
 
-対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`
+対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_output/sheet.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`
 
 この種類は、ビルドの前にフォントの許諾と中身を確かめて成果物を build フォルダに置くこと、「出力フォントを確認…」での版の選択と個別許可、ライブラリでのフォントと ZIP の取り込みを含む（[ADR 0168](adr/0168-import-font-batches-and-zip.md)、[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)、[ADR 0179](adr/0179-confirm-output-permission-for-one-font-edition.md)）。
 ビルドのときの文は、ビルドの失敗の通知に「出力フォントを確認…」と「下部パネルを開く」のボタンとともに出る。「出力フォントを確認…」のときの文は、エラーの通知にそのまま出る。
@@ -3078,6 +3096,7 @@ Golem を起動できないときは、種類「道具の実行ファイル」�
 | `Golem のフォントの計画に <pdf:名前> がないため、この PDF のフォントを確かめられません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | 求めた名前付き PDF が Golem の計画に無いとき（[ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md)） |
 | `Golem が知らせたフォントの出力の形式が、計画の形式にありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | Golem の計画のフォントの形式が、計画の形式に無いとき |
 | `Golem のビルドに使えない引数です：「<引数>」。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、ビルドの設定に無い引数を渡したとき |
+| `フォントを確かめているあいだに、フォントか許諾のファイルが変更されました。もう一度組みなおしてください` | 「シート」のページに埋め込むフォントを確かめているあいだに、もとのファイルが変わったとき |
 | `Golem に許諾の結果を返す入力がもうありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 許諾の結果を、Golem に二度返そうとしたとき |
 | `Golem に許諾の結果を返せませんでした。もう一度操作してください（<下層の文>）` | Golem の入力に許諾の結果を書けないとき |
 | `Golem の診断を読む処理が止まりました。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | Golem の診断を読む処理が途中で止まったとき |
