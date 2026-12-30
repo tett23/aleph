@@ -13,7 +13,7 @@ import { esc } from "./esc.ts";
 import { overflowSummary, withFirstAt } from "./frame-overflow.ts";
 import { missingFontReruns } from "./libpanel.ts";
 import { fromGolem, type Problem } from "./problems.ts";
-import { allDocs, focused } from "./store.ts";
+import { allDocs, shownDoc } from "./store.ts";
 import { ask } from "./ui/dom.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectOption, type SelectTriggerElement } from "./ui/select-menu.ts";
 import {
@@ -262,7 +262,7 @@ const apply = async (ctx: Ctx, el: HTMLElement) => {
 
 /** The caret's styles in the focused .gm sheet; the scope follows them unless pinned. */
 const follow = (ctx: Ctx): boolean => {
-  const d = focused(ctx.store.get());
+  const d = shownDoc(ctx.store.get());
   const e = d && d.path.endsWith(".gm") ? ctx.editors.get(d.path) : undefined;
   if (!d || !e) return false;
   const at = { ...styleAt(e.text(), e.range().from), path: d.path };
@@ -278,7 +278,7 @@ const follow = (ctx: Ctx): boolean => {
 
 const render = async (el: HTMLElement, ctx: Ctx) => {
   lastHost = el;
-  const project = focused(ctx.store.get())?.project ?? null;
+  const project = shownDoc(ctx.store.get())?.project ?? null;
   if (project !== st.project) Object.assign(st, { project, base: null, ops: [], result: null, trialProblems: [], caret: null });
   const base = project ? await bufferOf(ctx, project) : null;
   // the buffer changed (typing, or the file outside): the same changes are tried on it again
