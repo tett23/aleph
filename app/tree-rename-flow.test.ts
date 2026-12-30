@@ -69,6 +69,7 @@ test("ADR 0071 I1, I3, A1, ADR 0265 I1, I2: renaming from the tree with Golem's 
     api.treeMoveInventory = async () => ({ projects: [book], entries: [{ path: index, name: "index.md", children: [], dir: false }] });
     api.readText = async (path: string) => disk.get(path) ?? "";
     api.treeMoveRead = async (_root: string, path: string) => disk.get(path) ?? null;
+    api.planImportRecordMoves = async () => [];
     api.exists = async (path: string) => disk.has(path);
     api.treeMoveApply = async (plan: TreeMoveDiskPlan) => { steps.push("apply"); plans.push(plan); return outcome; };
     globals.renameFlowClient = {

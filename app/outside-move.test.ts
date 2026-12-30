@@ -57,7 +57,7 @@ const world = (docs: Doc[], files: Record<string, string>, opts: { supported?: b
     writes.push(plan);
     order.push(`write:${plan.writes.map((w) => w.path).join(",")}`);
     if (opts.writeError && plan.writes.some((w) => !w.path.endsWith("notes.json"))) return { moved: false, error: opts.writeError, remainingWrites: [] };
-    for (const w of plan.writes) disk.set(w.path, w.after);
+    for (const w of plan.writes) disk.set(w.path, w.after!);
     return { moved: false, error: null, remainingWrites: [] };
   };
   const client = (): PlanClient => ({
@@ -196,7 +196,7 @@ test("ADR 0108 I8, I9: the link and metadata listeners leave the references and 
   assert.equal(w.ctx.moveMetadataHandled, false);
   const meta = w.writes.find((p) => p.writes.some((x) => x.path === "/w/p/.aleph/notes.json"));
   assert.ok(meta);
-  assert.deepEqual(JSON.parse(meta.writes[0].after), { "sub/ch.gm": { note: "メモ", goal: 10 } });
+  assert.deepEqual(JSON.parse(meta.writes[0].after!), { "sub/ch.gm": { note: "メモ", goal: 10 } });
 
   // a note already at the new path: none move, and the writer is told
   const clash = JSON.stringify({ "ch.gm": { note: "a" }, "sub/ch.gm": { note: "b" } });

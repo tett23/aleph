@@ -165,6 +165,7 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
         try {
           const notes = new Map(await Promise.all(roots.map(async (root) => [root, await api.treeMoveRead(workspace, root + "/.aleph/notes.json")] as const)));
           disk.writes.push(...planMoveMetadata(workspace, from, to, oldProjects, notes));
+          disk.writes.push(...await api.planImportRecordMoves(workspace, from, to, oldProjects));
 
           const projects = oldProjects.map((p) => movedPath(p, from, to));
           const movedProjects = oldProjects.filter((p) => withinMove(p, from));

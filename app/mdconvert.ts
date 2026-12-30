@@ -1,30 +1,21 @@
 // "原稿に変換" for Markdown (.md) and TeX (.tex) sheets via `golem import` (docs/adr/0061).
 import { addCommands } from "./commands.ts";
-import { api } from "./api.ts";
+import { api, type ImportDiagnostic, type ImportFormat, type ImportRoute } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { runDiag, showDiag } from "./diag/mount.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
+import { diagnosticsHtml, formatLabel, orphansHtml } from "./import-html.ts";
 import { withCause } from "./messages.ts";
 import { basename, rel } from "./path.ts";
 import { allDocs, focused } from "./store.ts";
 import { choiceDialog, onPress } from "./ui/dom.ts";
+import { notifyReimport } from "./reimport-notice.ts";
+import { settleReimport } from "./ui/reimportdialog.ts";
 import { reloadTree, treeMenus } from "./ui/tree.ts";
 import { projectOf } from "./workspace.ts";
 
-export type ImportFormat = "gfm" | "zenn" | "latex" | "tikz";
-
-export type ImportDiagnostic = {
-  line: number;
-  column: number;
-  severity: string;
-  code: string;
-  message: string;
-  snippet: string | null;
-  isPreamble: boolean;
-  isUnsupported: boolean;
-  outputLine: number | null;
-};
+export type { ImportDiagnostic, ImportFormat };
 
 export type ConversionPreview = {
   source: string;
@@ -38,6 +29,8 @@ export type ConversionPreview = {
   gm: string;
   diagnostics: ImportDiagnostic[];
   rawStderr: string;
+  /** The manuscripts whose Markdown is gone (docs/adr/0368). */
+  orphans?: string[];
 };
 
 export type PreviewChoice = {
@@ -70,15 +63,6 @@ export const formatOptionsFor = (path: string): { format: ImportFormat; label: s
     ];
   }
   return [];
-};
-
-const formatLabel = (format: ImportFormat): string => {
-  switch (format) {
-    case "gfm": return "GFM";
-    case "zenn": return "Zenn Markdown";
-    case "latex": return "LaTeX 本文";
-    case "tikz": return "TikZ";
-  }
 };
 
 export const computeLineDiff = (before: string, after: string): DiffLine[] => {
@@ -125,14 +109,6 @@ export const buildPreviewHtml = (preview: ConversionPreview): string => {
   const preambleNotice = hasPreamble
     ? `<p class="mdconv-preamble-note">プリアンブル（評価せず原文を保持）があります。変換結果を確認してから保存してください。</p>`
     : "";
-  const diagHtml = preview.diagnostics.length
-    ? `<ul class="mdconv-diags">${preview.diagnostics.map((d) => {
-      const tag = d.isPreamble ? " [プリアンブル]" : d.isUnsupported ? " [未対応]" : "";
-      const outPos = d.outputLine !== null ? ` → 出力 ${d.outputLine} 行目` : "";
-      const snip = d.snippet ? ` <code>${esc(d.snippet)}</code>` : "";
-      return `<li><strong>${esc(d.severity)}[${esc(d.code)}]</strong>${tag} 入力 ${d.line}:${d.column}${outPos}: ${esc(d.message)}${snip}</li>`;
-    }).join("")}</ul>`
-    : `<p class="mdconv-diags-empty">診断はありません。</p>`;
   const diffHtml = preview.overwrite && preview.existingGm !== null
     ? `<section class="mdconv-diff"><div class="mdconv-sub">上書き差分（${esc(basename(preview.destination))}）</div><pre>${
       computeLineDiff(preview.existingGm, preview.gm).map((l) => {
@@ -153,7 +129,8 @@ export const buildPreviewHtml = (preview: ConversionPreview): string => {
       <section><div class="mdconv-sub">変換前（${esc(basename(preview.source))}）</div><div class="mdconv-code">${renderMarkedLines(preview.sourceText, srcMarked)}</div></section>
       <section><div class="mdconv-sub">変換後（${esc(basename(preview.destination))}）</div><div class="mdconv-code">${renderMarkedLines(preview.gm, outMarked)}</div></section>
     </div>
-    ${diagHtml}
+    ${diagnosticsHtml(preview.diagnostics)}
+    ${orphansHtml(preview.orphans ?? [])}
     ${diffHtml}
     <div class="mdconv-opts">${projectOpts}</div>
     <div class="mbuttons"><span class="btn" data-x>やめる</span><span class="btn pri" data-ok>${esc(saveLabel)}</span></div>
@@ -184,47 +161,176 @@ const showPreviewDialog = (preview: ConversionPreview): Promise<PreviewChoice | 
 export type ConvertHooks = {
   pickFormat?: (source: string, options: { format: ImportFormat; label: string }[]) => Promise<ImportFormat | null>;
   confirmPreview?: (preview: ConversionPreview) => Promise<PreviewChoice | null>;
+  /** Asks a question with several answers; the index chosen, or null. */
+  ask?: (title: string, message: string, options: string[]) => Promise<number | null>;
+  settle?: typeof settleReimport;
+};
+
+type Asks = Required<ConvertHooks>;
+type Source = { path: string; project: string | null; text: () => string | null };
+
+const TITLE = "原稿に変換";
+const askChoice: Asks["ask"] = (title, message, options) => choiceDialog(title, message, options, { escape: true });
+
+/** Runs golem check after a save and shows what it found in the manuscript. */
+const checkAfter = async (ctx: Ctx, project: string, to: string) => {
+  const result = await runDiag(ctx, project, "check");
+  if (result && (result.raw !== null || result.items.some((x) => x.severity === "error" && x.span?.file === rel(project, to)))) showDiag(ctx, project, "check");
+};
+
+/** Converts into a new manuscript, or over the whole of one that is there. */
+const convertWhole = async (ctx: Ctx, asks: Asks, source: Source, destination?: string) => {
+  const format = await asks.pickFormat(source.path, formatOptionsFor(source.path));
+  if (!format) return;
+  const live = source.text();
+  const preview = await api.previewManuscriptConversion(source.path, source.project, format, live, destination);
+  const choice = await asks.confirmPreview(preview);
+  if (!choice) return;
+  const { destination: to, project, chapterRegistered } = await api.saveManuscriptConversion(
+    source.path,
+    source.project,
+    format,
+    preview.revision,
+    preview.overwrite,
+    choice.registerChapter,
+    live,
+    destination,
+  );
+  await reloadTree(ctx);
+  await ctx.open([to]);
+  ctx.toast(`${basename(to)} を保存しました${chapterRegistered ? "（manifest.toml の chapters に登録しました）" : ""}`);
+  if (choice.runCheck && project) await checkAfter(ctx, project, to);
+};
+
+/** A manuscript without a record that can be the base: nothing tells the editor's changes apart (docs/adr/0368). */
+const withoutBase = async (ctx: Ctx, asks: Asks, source: Source, destination: string, reason: string | null) => {
+  const [md, gm] = [basename(source.path), basename(destination)];
+  const way = await asks.ask(
+    `${gm} の元の Markdown が分かりません`,
+    [
+      ...(reason ? [reason] : []),
+      `${md} のどこが新しいのかを決められないので、${gm} に自動では合わせません。`,
+      "",
+      "取り込み済みとして記録すると、原稿は変わらず、次からは、この Markdown との違いだけを合わせます。",
+      "この Markdown の中身が、もう原稿に入っているときに選んでください。",
+    ].join("\n"),
+    ["この Markdown を取り込み済みとして記録する", "上書きする"],
+  );
+  if (way === null) return;
+  if (way === 1) return convertWhole(ctx, asks, source, destination);
+  const format = await asks.pickFormat(source.path, formatOptionsFor(source.path));
+  if (!format) return;
+  await api.recordImport(source.path, source.project, destination, format, source.text());
+  await reloadTree(ctx);
+  ctx.toast(`${md} を、${gm} に取り込み済みとして記録しました`);
+};
+
+/** Saves the unsaved changes of the manuscript, which the import goes into; false when they stay unsaved. */
+const saveManuscript = async (ctx: Ctx, path: string): Promise<boolean> => {
+  const doc = allDocs(ctx.store.get()).find((d) => d.path === path);
+  if (!doc) return true;
+  const editor = ctx.editors.get(path);
+  if (editor?.composing()) throw new Error("日本語の変換を確定してからやりなおしてください");
+  if ((editor?.text() ?? doc.text) === doc.saved) return true;
+  const written = await ctx.save([path], { explicit: true });
+  return written.has(path);
+};
+
+const importAgain = async (ctx: Ctx, asks: Asks, source: Source, destination: string, dialect: ImportFormat) => {
+  if (!(await saveManuscript(ctx, destination))) return;
+  const options = formatOptionsFor(source.path);
+  // the dialect of the last import comes first
+  const format = await asks.pickFormat(source.path, [
+    ...options.filter((o) => o.format === dialect).map((o) => ({ ...o, label: `${o.label}（前の取り込みと同じ）` })),
+    ...options.filter((o) => o.format !== dialect),
+  ]);
+  if (!format) return;
+  const preview = await api.previewReimport(source.path, source.project, destination, format, source.text());
+  if (preview.kind === "noBase") return withoutBase(ctx, asks, source, destination, preview.reason);
+  if (preview.unchanged) {
+    const orphans = preview.orphans.map(basename);
+    ctx.toast(`前の取り込みから変わった所はありません${orphans.length ? `。元の Markdown が無い原稿：${orphans.join("、")}` : ""}`);
+    return;
+  }
+  const choice = await asks.settle(preview, asks.ask);
+  if (!choice) return;
+  if (allDocs(ctx.store.get()).some((d) => d.path === destination && (ctx.editors.get(destination)?.text() ?? d.text) !== d.saved))
+    throw new Error(`選んでいるあいだに ${basename(destination)} が直されました。もう一度「原稿に変換」から確認してください`);
+  const outcome = await api.saveReimport(
+    source.path, source.project, destination, format, preview.revision, choice.picks, choice.registerChapter, source.text(),
+  );
+  await reloadTree(ctx);
+  await ctx.open([destination]);
+  notifyReimport(ctx, outcome);
+  if (choice.runCheck && outcome.project) await checkAfter(ctx, outcome.project, destination);
+};
+
+/** Follows the records to the manuscript, asking where they do not settle it (docs/adr/0368). */
+const follow = async (ctx: Ctx, asks: Asks, source: Source, route: ImportRoute, asked = false): Promise<void> => {
+  const md = basename(source.path);
+  const chosen = async (manuscript: string) =>
+    follow(ctx, asks, source, await api.locateImport(source.path, source.project, manuscript), true);
+  switch (route.kind) {
+    case "fresh":
+      return convertWhole(ctx, asks, source);
+    case "missing": {
+      const way = await asks.ask(
+        TITLE,
+        `前に取り込んだ ${basename(route.manuscript)} が見つかりません。名前を変えたか移したときは、元の名前と場所に戻すと、続きから取り込みなおせます。`,
+        ["新しく作る"],
+      );
+      return way === 0 ? convertWhole(ctx, asks, source) : undefined;
+    }
+    case "choose": {
+      const way = await asks.ask(TITLE, `${md} は、二つ以上の原稿に取り込まれています。どの原稿に取り込みなおしますか。`, route.manuscripts.map((p) => basename(p)));
+      return way === null ? undefined : chosen(route.manuscripts[way]);
+    }
+    case "renamed": {
+      const names = route.manuscripts.map((p, i) => [basename(p), basename(route.sources[i])]);
+      const way = await asks.ask(
+        TITLE,
+        names.map(([gm, from]) => `${gm} は ${from} から取り込みましたが、${from} が見つかりません。`).join("\n") + `\n${md} を、その新しい版として使いますか。`,
+        [...names.map(([gm]) => `${gm} の新しい版として使う`), "新しい原稿を作る"],
+      );
+      if (way === null) return;
+      return way === names.length ? convertWhole(ctx, asks, source) : chosen(route.manuscripts[way]);
+    }
+    case "noBase":
+      return withoutBase(ctx, asks, source, route.destination, route.reason);
+    case "again":
+      if (route.other && !asked) {
+        const way = await asks.ask(TITLE, `この原稿は ${basename(route.other)} から取り込みました。${md} を、その新しい版として使いますか。`, ["使う"]);
+        if (way !== 0) return;
+      }
+      return importAgain(ctx, asks, source, route.destination, route.dialect);
+  }
 };
 
 export const convertToGm = async (ctx: Ctx, sourcePath?: string, hooks: ConvertHooks = {}) => {
   try {
     const path = sourcePath ?? focused(ctx.store.get())?.path;
     if (!path || !isConvertiblePath(path)) return;
-    const options = formatOptionsFor(path);
-    if (!options.length) return;
-    const pickFormat = hooks.pickFormat ?? (async (src, opts) => {
-      const idx = await choiceDialog(
-        "原稿に変換",
-        `${basename(src)} の入力形式を選んでください。`,
-        opts.map((o) => o.label),
-        { escape: true },
-      );
-      return idx === null ? null : opts[idx]?.format ?? null;
-    });
-    const format = await pickFormat(path, options);
-    if (!format) return;
-    const d = allDocs(ctx.store.get()).find((doc) => doc.path === path);
-    const projectHint = d?.project ?? projectOf(path, ctx.projects);
-    const live = d ? ctx.editors.get(path)?.text() ?? d.text : null;
-    const preview = await api.previewManuscriptConversion(path, projectHint, format, live);
-    const confirmPreview = hooks.confirmPreview ?? showPreviewDialog;
-    const choice = await confirmPreview(preview);
-    if (!choice) return;
-    const { destination: to, project, chapterRegistered } = await api.saveManuscriptConversion(
+    const asks: Asks = {
+      pickFormat: async (src, opts) => {
+        const idx = await askChoice(TITLE, `${basename(src)} の入力形式を選んでください。`, opts.map((o) => o.label));
+        return idx === null ? null : opts[idx]?.format ?? null;
+      },
+      confirmPreview: showPreviewDialog,
+      ask: askChoice,
+      settle: settleReimport,
+      ...hooks,
+    };
+    const doc = () => allDocs(ctx.store.get()).find((d) => d.path === path);
+    const source: Source = {
       path,
-      projectHint,
-      format,
-      preview.revision,
-      preview.overwrite,
-      choice.registerChapter,
-      live,
-    );
-    await reloadTree(ctx);
-    await ctx.open([to]);
-    ctx.toast(`${basename(to)} を保存しました${chapterRegistered ? "（manifest.toml の chapters に登録しました）" : ""}`);
-    if (!choice.runCheck || !project) return;
-    const result = await runDiag(ctx, project, "check");
-    if (result && (result.raw !== null || result.items.some((x) => x.severity === "error" && x.span?.file === rel(project, to)))) showDiag(ctx, project, "check");
+      project: doc()?.project ?? projectOf(path, ctx.projects),
+      text: () => {
+        const d = doc();
+        return d ? ctx.editors.get(path)?.text() ?? d.text : null;
+      },
+    };
+    if (!path.toLowerCase().endsWith(".md")) return await convertWhole(ctx, asks, source);
+    await follow(ctx, asks, source, await api.locateImport(path, source.project));
   } catch (error) {
     ctx.notify({ message: withCause("原稿に変換できませんでした。括弧の中の理由を確かめてから、もう一度「原稿に変換」を選んでください", error), level: "error", sticky: true });
   }
