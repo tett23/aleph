@@ -68,7 +68,9 @@ try {
       check(within(part.getBoundingClientRect(), box), `${part.className} is not in the dialog`);
     }
     const heading = dialog.querySelector(".mtitle")!;
-    check(heading.getBoundingClientRect().height >= 2 * parseFloat(getComputedStyle(heading).lineHeight) - 1, "the two sentences are on their own lines");
+    // the WebKit of macOS 15 cuts the height of each line to whole pixels
+    const [height, line] = [heading.getBoundingClientRect().height, Math.floor(parseFloat(getComputedStyle(heading).lineHeight))];
+    check(height >= 2 * line, `the two sentences are on their own lines: ${height} for lines of ${line}`);
     press(dialog.querySelector(pressed)!);
     check((await answer) === wanted, `${pressed} answers ${wanted}`);
     check(!document.querySelector(".dialog.choice"), "the dialog is closed");
