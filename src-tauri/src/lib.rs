@@ -53,6 +53,7 @@ mod project_init;
 mod project_settings;
 mod proofread_numbers;
 mod publication_library;
+mod reimport;
 mod reload_menu;
 mod replace;
 mod resource_library;
