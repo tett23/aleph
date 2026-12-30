@@ -2,7 +2,7 @@
 // are inside the dialog, so that the result can be read and saved. Run with
 // scripts/check-diff-hover-webkit.sh app/fixtures/mdconvert-layout.html; the result goes to
 // the report handler and to #result.
-import { buildPreviewHtml, type ConversionPreview } from "../mdconvert.ts";
+import { buildPreviewHtml, showPreviewDialog, type ConversionPreview } from "../mdconvert.ts";
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -78,6 +78,17 @@ try {
     }
   }
   checks.push("ADR 0061 A1: the result of the conversion, the options and the save button are inside the dialog");
+  for (const marked of [true, false]) {
+    const choice = showPreviewDialog(latex);
+    const mark = document.querySelector<HTMLInputElement>("[data-style]")!;
+    const note = document.querySelector<HTMLElement>("[data-style-off]")!;
+    check(mark.checked && !note.checkVisibility(), "the mark is on at first, without the note");
+    if (!marked) mark.click();
+    check(note.checkVisibility() === !marked, `the note shows while the mark is off: ${marked}`);
+    document.querySelector<HTMLElement>("[data-ok]")!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+    check((await choice)?.appendStyle === marked, `the choice follows the mark: ${marked}`);
+  }
+  checks.push("ADR 0369 I4: the settings are added only while the mark is on, and a note tells what is missing without it");
   report({ ok: true, checks });
 } catch (error) {
   report({ ok: false, checks, error: String(error) });

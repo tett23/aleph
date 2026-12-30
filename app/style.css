@@ -1376,6 +1376,8 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .mdconv-style p { margin: 0; overflow-wrap: anywhere; }
 .mdconv-style > * { flex: none; }
 .mdconv-style > .mdconv-style-body { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.mdconv-style-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: flex-start; }
+.mdconv-style-row > details { flex: 1 1 260px; min-width: 0; }
 .mdconv-style table { border-collapse: collapse; margin: 4px 0; }
 .mdconv-style th, .mdconv-style td { text-align: left; padding: 1px 16px 1px 0; overflow-wrap: anywhere; }
 .mdconv-style th { font-weight: normal; color: var(--text-2); }

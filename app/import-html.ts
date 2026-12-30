@@ -31,8 +31,8 @@ export const styleAdditionHtml = (style: StyleAddition, unsaved: boolean): strin
   const rows = style.added.map((a) => `<tr>${[a.environment, a.example, numbering(a), a.style].map((x) => `<td>${esc(x)}</td>`).join("")}</tr>`).join("");
   return `<section class="mdconv-style"><div class="mdconv-style-body"><div class="mdconv-sub">定理などの設定（${style.added.length}）</div>
     <p>この原稿を組むには、次の設定が要ります。${append ? "<br>保存するときに、本の style.toml の末尾に足します。今ある設定は変えません。" : ""}</p>
-    <table><tr><th>原稿での名前</th><th>本での見え方</th><th>番号</th><th>スタイルの名前</th></tr>${rows}</table>
-    <details open><summary>足す内容</summary><pre>\n${esc(style.toml)}</pre></details></div>
+    <div class="mdconv-style-row"><table><tr><th>原稿での名前</th><th>本での見え方</th><th>番号</th><th>スタイルの名前</th></tr>${rows}</table>
+    <details open><summary>足す内容</summary><pre>\n${esc(style.toml)}</pre></details></div></div>
     ${append
     ? `${unsaved ? "<p>style.toml には、保存していない変更があります。その変更も一緒に保存します</p>" : ""}
     <label class="mdconv-opt"><input type="checkbox" data-style checked> 保存するときに style.toml に足す</label>
