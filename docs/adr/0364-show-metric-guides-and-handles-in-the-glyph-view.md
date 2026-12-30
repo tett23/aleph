@@ -1,6 +1,6 @@
 # ADR 0364: 字形の画面に基準の線と枠を描き、ハンドルを見分けられるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
