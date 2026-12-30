@@ -1,0 +1,50 @@
+== math/logic 05-relations.gm 00:25:01 { 132.40 189.85 208.67 }
+ready true sheetPdf true
+first font-approval 5 files 0 2.6s
+round 1: provisional/current golem 1.84s cpu 1.16s first4 0.17s all 0.08s pngs 12 load 129
+round 2: provisional/current golem 4.10s cpu 1.16s first4 0.09s all 0.06s pngs 12 load 129
+round 3: provisional/current golem 4.16s cpu 1.26s first4 0.07s all 0.06s pngs 12 load 128
+round 4: provisional/current golem 3.35s cpu 1.16s first4 0.06s all 0.06s pngs 12 load 128
+round 5: provisional/current golem 3.93s cpu 1.18s first4 0.06s all 0.06s pngs 12 load 127
+median golem 3.93 first4 0.07 all 0.06 | end of typing to first pages 4.30s
+machine: user 80% sys 20% idle 0% (4 samples)
+== lp chapters/07.gm 00:25:24 { 127.26 184.92 206.46 }
+ready true sheetPdf true
+first font-approval 5 files 0 4.8s
+round 1: provisional/current golem 6.76s cpu 1.66s first4 0.10s all 0.08s pngs 25 load 126
+round 2: provisional/current golem 7.89s cpu 1.69s first4 0.12s all 0.12s pngs 25 load 127
+round 3: provisional/current golem 6.75s cpu 1.68s first4 0.07s all 0.11s pngs 25 load 131
+round 4: provisional/current golem 7.09s cpu 1.72s first4 0.09s all 0.10s pngs 25 load 132
+round 5: provisional/current golem 7.59s cpu 1.72s first4 0.08s all 0.10s pngs 25 load 135
+median golem 7.09 first4 0.09 all 0.10 | end of typing to first pages 7.47s
+machine: user 83% sys 17% idle 0% (9 samples)
+== rx chapters/03-automata.gm 00:26:13 { 134.38 177.75 202.56 }
+ready true sheetPdf true
+first font-approval 6 files 0 7.8s
+round 1: provisional/current golem 5.46s cpu 1.37s first4 0.26s all 0.10s pngs 14 load 136
+round 2: provisional/current golem 4.70s cpu 1.32s first4 0.14s all 0.13s pngs 14 load 136
+round 3: provisional/current golem 6.05s cpu 1.31s first4 0.20s all 0.15s pngs 14 load 135
+round 4: provisional/current golem 6.91s cpu 1.43s first4 0.18s all 0.13s pngs 14 load 135
+round 5: provisional/current golem 6.31s cpu 1.37s first4 0.15s all 0.21s pngs 14 load 139
+median golem 6.05 first4 0.18 all 0.13 | end of typing to first pages 6.53s
+machine: user 81% sys 19% idle 0% (8 samples)
+== man chapters/02-basics.gm 00:26:57 { 143.26 173.68 199.77 }
+ready true sheetPdf true
+first font-approval 6 files 0 18.5s
+round 1: provisional/current golem 8.76s cpu 1.55s first4 0.09s all 0.08s pngs 11 load 147
+round 2: provisional/current golem 9.56s cpu 1.54s first4 0.13s all 0.08s pngs 11 load 145
+round 3: provisional/current golem 5.75s cpu 1.86s first4 0.10s all 0.06s pngs 11 load 141
+round 4: provisional/current golem 5.25s cpu 1.74s first4 0.11s all 0.07s pngs 11 load 139
+round 5: provisional/current golem 5.73s cpu 2.03s first4 0.09s all 0.07s pngs 11 load 137
+median golem 5.75 first4 0.10 all 0.07 | end of typing to first pages 6.14s
+machine: user 78% sys 22% idle 0% (12 samples)
+== chem chapters/05.gm 00:27:58 { 135.37 166.66 195.41 }
+ready true sheetPdf true
+first font-approval 5 files 0 177.3s
+round 1: provisional/current golem 3.11s cpu 1.62s first4 0.07s all 0.05s pngs 8 load 129
+round 2: provisional/current golem 3.43s cpu 1.59s first4 0.08s all 0.04s pngs 8 load 129
+round 3: provisional/current golem 3.41s cpu 1.48s first4 0.07s all 0.05s pngs 8 load 129
+round 4: provisional/current golem 3.66s cpu 1.61s first4 0.07s all 0.04s pngs 8 load 129
+round 5: provisional/current golem 3.53s cpu 1.50s first4 0.08s all 0.04s pngs 8 load 129
+median golem 3.43 first4 0.07 all 0.04 | end of typing to first pages 3.80s
+machine: user 78% sys 19% idle 3% (39 samples)
