@@ -4128,6 +4128,10 @@ async fn review_output_fonts(
             &args,
             include_editions,
             |request| output_font_ktav(&app, project, request),
+            || {
+                resolve_tool_path(&app, "ktav")
+                    .is_ok_and(|ktav| ktav_library::reads_terms(&ktav, project))
+            },
         )
     })
     .await
@@ -4165,17 +4169,22 @@ async fn add_output_font_permission(
     app: AppHandle,
     cwd: String,
     args: Vec<String>,
-    input: font_output::PermissionInput,
-) -> R<()> {
+    inputs: Vec<font_output::PermissionInput>,
+) -> R<font_output::AddOutcome> {
     blocking(move || {
         may(&app, &cwd, WR)?;
         let project = Path::new(&cwd);
-        font_output::add_permission(
+        let ktav = resolve_tool_path(&app, "ktav")?;
+        let config = kept_config(&app);
+        let catalog = ktav_library::resolve_catalog(&config)?;
+        let shared = shared_for_output(&config, &reach(&app)?)?;
+        font_output::add_permissions(
             &tool_path(&app, "golem")?,
             project,
+            &lock_cache(&app)?,
             &args,
-            input,
-            |request| output_font_ktav(&app, project, request),
+            inputs,
+            |request| ktav_library::run_for_permission(shared, &ktav, &catalog, project, request),
         )
     })
     .await
