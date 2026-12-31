@@ -1,6 +1,6 @@
 # ADR 0361: ページのプレビューを、本の全体と開いているシートで切り替える
 
-Status: superseded-pending [{"part":"「全体」と「シート」の二択の初期値","by":["docs/adr/0362-show-the-open-sheet-first.md"]}]
+Status: superseded-pending [{"part":"「全体」と「シート」の二択の初期値","by":["docs/adr/0362-show-the-open-sheet-first.md"]},{"part":"「2. 開いているシートを、保存を待たずに組む」の求める時機","by":["docs/adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md"]},{"part":"「4. 全体は、編集が止まっているときに裏で一度だけ組む」の、裏の組版を始める条件","by":["docs/adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md"]},{"part":"「5. 仮のページ番号を、仮だと示す」に、章や図などの番号の帯を足すこと","by":["docs/adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md"],"kind":"supplement"}]
 
 ## 文脈
 
