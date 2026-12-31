@@ -302,9 +302,11 @@ const withFrames = (body: FakeNode) => {
 };
 /** The scroll that shows a line 57 pt down on the page `n` a third of the way down the pane. */
 const scrollTo = (n: number) => topOf(n) + 57 * (WIDTH / 420) - 300 / 3;
-/** The sum of the frames before the page differs in its last bits by how it is added up. */
+/** The scroll that shows the page `n` where a page was shown from its top: its line is as far down the pane as it was. */
+const kept = (n: number) => topOf(n);
+/** A switch scrolls to a whole pixel, and the sum of the frames before the page differs in its last bits by how it is added up. */
 const near = (at: number | undefined, expected: number, message?: string) =>
-  assert.ok(at !== undefined && Math.abs(at - expected) < 1e-6, `${message ?? "the scroll"}: ${at}, not ${expected}`);
+  assert.ok(at !== undefined && Math.abs(at - expected) < 0.5 + 1e-6, `${message ?? "the scroll"}: ${at}, not ${expected}`);
 const lineAt = rectPt(40, 526, 380, 538);
 const three = (files: [string, number, number][]) => buildMap({ "a.gm": TEXT, "b.gm": TEXT }, files.map(([file, from, to]) => ({ runs: [{ file, from, to, rect: lineAt }] })));
 const FINAL = three([["b.gm", 0, 4], ["a.gm", 0, 2], ["a.gm", 2, 4]]);
@@ -384,7 +386,7 @@ for (const [when, first] of [["before", true], ["after", false]] as const) {
       await settled();
     }
     assert.notEqual(book.pages(), shown);
-    near(writes.at(-1), scrollTo(3), String(writes));
+    near(writes.at(-1), kept(3), String(writes));
   });
 }
 
@@ -441,16 +443,42 @@ for (const [way, to] of WAYS) {
     const o = await openSwitch();
     to(o, "galley");
     await o.settle();
-    near(o.pane.scrollTop, scrollTo(1), "not built yet");
+    near(o.pane.scrollTop, kept(1), "not built yet");
     to(o, "final");
     await o.settle();
-    near(o.pane.scrollTop, scrollTo(3), "back to pages that are kept");
+    near(o.pane.scrollTop, kept(3), "back to pages that are kept");
     to(o, "galley");
     await o.settle();
-    near(o.pane.scrollTop, scrollTo(1), "kept pages of the galley");
+    near(o.pane.scrollTop, kept(1), "kept pages of the galley");
     o.end();
   });
 }
+
+test("ADR 0361 A2: switching back and forth does not move the text in the pane", async () => {
+  const o = await openSwitch();
+  // the web view cuts a scroll to a whole pixel
+  const own = Object.getOwnPropertyDescriptor(o.pane, "scrollTop")!;
+  Object.defineProperty(o.pane, "scrollTop", { ...own, set: (to: number) => { own.set!.call(o.pane, Math.trunc(to)); } });
+  const apart = topOf(3) - topOf(1);
+  const line = topOf(1) + 57 * (WIDTH / 420);
+  for (const { from, there } of [
+    ...[40, 40.3, 40.6].map((at) => ({ from: Math.trunc(topOf(3) + at), there: Math.round(Math.trunc(topOf(3) + at) - apart) })),
+    // the closest line is above the pane: it is brought to the edge, and stays there
+    { from: topOf(3) + 400, there: Math.round(line) },
+  ]) {
+    const back = Math.round(there + apart);
+    o.pane.scrollTop = from;
+    for (let n = 0; n < 3; n++) {
+      o.switchTo("galley");
+      await o.settle();
+      assert.equal(o.pane.scrollTop, there, `galley ${n}`);
+      o.switchTo("final");
+      await o.settle();
+      assert.equal(o.pane.scrollTop, back, `final ${n}`);
+    }
+  }
+  o.end();
+});
 
 test("ADR 0245 A1: a switch taken back before the other pages come leaves the text in view", async () => {
   const o = await openSwitch();
@@ -460,12 +488,12 @@ test("ADR 0245 A1: a switch taken back before the other pages come leaves the te
   await o.settle();
   o.switchTo("final");
   await o.settle();
-  near(o.pane.scrollTop, scrollTo(3));
+  near(o.pane.scrollTop, kept(3));
   views.state.held = null;
   end();
   await o.settle();
   assert.match(o.book.pages()!.dataset.generation, /^final\//);
-  near(o.pane.scrollTop, scrollTo(3));
+  near(o.pane.scrollTop, kept(3));
   o.end();
 });
 
@@ -479,7 +507,7 @@ test("ADR 0245 A1: a scroll while the other mode is built is kept: its text is t
   views.state.held = null;
   end();
   await o.settle();
-  near(o.pane.scrollTop, scrollTo(2), "b.gm, on the second page of the galley");
+  near(o.pane.scrollTop, kept(2), "b.gm, on the second page of the galley");
   o.end();
 });
 
@@ -491,7 +519,7 @@ test("ADR 0245 A1, ADR 0097 I3: a scroll after the other pages are in place is n
   fonts.ready = new Promise((done) => { end = done; });
   o.switchTo("galley");
   await o.settle();
-  near(o.pane.scrollTop, scrollTo(1));
+  near(o.pane.scrollTop, kept(1));
   o.pane.scrollTop = 777;
   end();
   fonts.ready = ready;

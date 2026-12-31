@@ -122,15 +122,15 @@ export const createModePreviewCache = <T>() => {
 };
 
 /**
- * Finds, among the runs of `page`, the body source range closest to `center` (in CSS px relative to the page image) on `page` (docs/adr/0245).
+ * Finds, among the runs of `page`, the body run closest to `center` (in CSS px relative to the page image) on `page` (docs/adr/0245).
  */
-export const centerSourceRange = (
+export const centerRun = (
   runs: readonly Run[],
   page: number,
   geometry: PageGeometry,
   cssWidth: number,
   center: { x: number; y: number },
-): Source | null => {
+): Run | null => {
   if (geometry.page !== page || cssWidth <= 0) return null;
   const ratio = cssWidth / geometry.width;
   const pdfCenter = toPdf(geometry, center.x / ratio, center.y / ratio);
@@ -157,8 +157,11 @@ export const centerSourceRange = (
       bestDist = dist;
     }
   }
-  return best?.sources[0] ?? null;
+  return best;
 };
+
+/** The source range of that run. */
+export const centerSourceRange = (...at: Parameters<typeof centerRun>): Source | null => centerRun(...at)?.sources[0] ?? null;
 
 /**
  * Resolves the target run in a switched mode's layout map, whose runs that touch the anchor are `touching`:
