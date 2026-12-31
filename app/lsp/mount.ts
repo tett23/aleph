@@ -198,6 +198,12 @@ const paint = (path: string) => {
 
 // ---- servers ----
 
+// golem/sheetPdf (docs/adr/0361, docs/adr/0372): the requests under way of each project, and the projects that have had a server
+const sheetRequests = new Map<string, number>();
+const served = new Set<string>();
+const sheetListeners = new Set<(project: string) => void>();
+const sheetSettled = (project: string) => [...sheetListeners].forEach((listener) => listener(project));
+
 const clientFor = (ctx: Ctx, project: string): Client | null => {
   const c = clients.get(project);
   if (c && c.state() !== "failed" && c.state() !== "stopped") return c;
@@ -223,6 +229,9 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
     onInlayHintRefresh: () => {
       if (clients.get(project) === n) requestProjectInlays(ctx, n, project);
     },
+    onSheetRefresh: () => {
+      if (clients.get(project) === n) sheetSettled(project);
+    },
     onExit: (dead) => {
       if (clients.get(project) !== dead) return;
       clients.delete(project);
@@ -238,6 +247,9 @@ const clientFor = (ctx: Ctx, project: string): Client | null => {
     if (!ok) failedAt.set(project, Date.now());
     else failedAt.delete(project);
     if (ok) for (const [path, s] of synced) if (s.project === project) openOn(ctx, n, path, s);
+    // the notification that the server before it owed does not come; a request under way goes to this one anyway
+    if (ok && served.has(project) && !sheetRequests.has(project)) sheetSettled(project);
+    if (ok) served.add(project);
     // the head of the pages says whether this Golem builds one sheet (docs/adr/0361)
     ctx.refresh(["status", "previewTab"]);
   });
@@ -296,6 +308,27 @@ const flushLatest = (ctx: Ctx, path: string, current = ctx.editors.get(path)?.te
 
 const NO_SERVER = `Golem の言語サーバーが動いていません。設定の「${TOOL_SETTINGS_LABEL}」で、Golem の行の「再読み込み」を押してください`;
 
+/** Asks the project's server for one sheet, or the one that takes its place meanwhile (docs/adr/0361). */
+const requestSheetPdf: (ctx: Ctx, ...asked: Parameters<SheetServer["request"]>) => Promise<SheetPdfResult> = async (ctx, project, params, signal) => {
+  for (;;) {
+    const c = clientFor(ctx, project);
+    const started = await c?.ready;
+    signal.throwIfAborted();
+    // the server is started again when the sheets or their titles change: the new one is asked instead
+    const replaced = () => c !== null && clients.has(project) && clients.get(project) !== c;
+    if (replaced()) continue;
+    if (!c || !started || !clients.has(project)) throw new Error(NO_SERVER);
+    if (!c.supportsSheetPdf?.()) throw new Error("この Golem はシートだけの組版に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を新しくしてください");
+    // the text on the screen, saved or not
+    for (const [path, s] of synced) if (s.project === project) flushLatest(ctx, path);
+    try {
+      return await c.request<SheetPdfResult>("golem/sheetPdf", params, signal);
+    } catch (error) {
+      if (signal.aborted || !replaced()) throw error;
+    }
+  }
+};
+
 /** The project's server as the page preview asks it for one sheet (docs/adr/0361). */
 const sheetServer = (ctx: Ctx): SheetServer => ({
   supported: (project) => {
@@ -304,23 +337,18 @@ const sheetServer = (ctx: Ctx): SheetServer => ({
     // one that failed is tried again behind the whole, which stays until it is ready
     return failedAt.has(project) || c?.state() === "failed" ? "down" : null;
   },
+  onRefresh: (listener) => {
+    sheetListeners.add(listener);
+    return () => void sheetListeners.delete(listener);
+  },
   request: async (project, params, signal) => {
-    for (;;) {
-      const c = clientFor(ctx, project);
-      const started = await c?.ready;
-      signal.throwIfAborted();
-      // the server is started again when the sheets or their titles change: the new one is asked instead
-      const replaced = () => c !== null && clients.has(project) && clients.get(project) !== c;
-      if (replaced()) continue;
-      if (!c || !started || !clients.has(project)) throw new Error(NO_SERVER);
-      if (!c.supportsSheetPdf?.()) throw new Error("この Golem はシートだけの組版に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を新しくしてください");
-      // the text on the screen, saved or not
-      for (const [path, s] of synced) if (s.project === project) flushLatest(ctx, path);
-      try {
-        return await c.request<SheetPdfResult>("golem/sheetPdf", params, signal);
-      } catch (error) {
-        if (signal.aborted || !replaced()) throw error;
-      }
+    sheetRequests.set(project, (sheetRequests.get(project) ?? 0) + 1);
+    try {
+      return await requestSheetPdf(ctx, project, params, signal);
+    } finally {
+      const left = sheetRequests.get(project)! - 1;
+      if (left) sheetRequests.set(project, left);
+      else sheetRequests.delete(project);
     }
   },
 });

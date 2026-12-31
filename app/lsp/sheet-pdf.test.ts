@@ -12,9 +12,9 @@ type Sent = { method: string; params: unknown; signal?: AbortSignal };
 const project = "/w/book";
 const path = `${project}/a.gm`;
 
-test("ADR 0361 I4: the request for a sheet goes after the text on the screen, and only to a Golem that builds one", async (t) => {
+test("ADR 0361 I4, ADR 0372 I3: the request for a sheet goes after the text on the screen, only to a Golem that builds one, and one server at a time speaks for the project", async (t) => {
   const sent: Sent[] = [];
-  const golem = { sent, sheets: true, starts: true, held: false, exit: () => {}, end: () => {} };
+  const golem = { sent, sheets: true, starts: true, held: false, exit: () => {}, end: () => {}, settle: () => {} };
   Object.assign(globalThis, {
     __sheetPdfGolem: golem,
     window: { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms).unref(), addEventListener() {} },
@@ -46,6 +46,7 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
             stop: () => { state = "stopped"; end(); },
           };
           golem.end = () => end();
+          golem.settle = () => handlers.onSheetRefresh();
           golem.exit = () => { state = "failed"; handlers.onExit(client); };
           return client;
         };` : null),
@@ -71,10 +72,13 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
   const sheets = ctx.sheetServer!;
   const params = { textDocument: { uri: uriOf(path) }, outputDir: "/t/sheet", approvedFonts: [] };
   const { signal } = new AbortController();
+  const settled: string[] = [];
+  const quiet = sheets.onRefresh((of) => { settled.push(of); });
 
   assert.equal(sheets.supported(project), null, "not known until the server has started");
   await sheets.request(project, params, signal);
   assert.equal(sheets.supported(project), true);
+  assert.deepEqual(settled, [], "the first server takes nobody's place");
 
   text = "a not saved";
   store.dispatch({ type: "edit", path, text });
@@ -115,6 +119,26 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
   await asked;
   assert.deepEqual(sent.slice(once).map((one) => one.method).filter((method) => method === "textDocument/didOpen" || method === "golem/sheetPdf"), ["textDocument/didOpen", "golem/sheetPdf"]);
 
+  // ADR 0372: the server's notification is the project's, but not once another server took its place; a new server
+  // stands for the notification that the old one did not send, unless a request goes to it anyway
+  assert.deepEqual(settled, [], "the new server has the request that the old one left");
+  golem.settle();
+  assert.deepEqual(settled, [project]);
+  const old = golem.settle;
+  ctx.resetLspAfterMove!([project]);
+  old();
+  ctx.syncLsp!();
+  old();
+  assert.deepEqual(settled, [project], "the old server's word is dropped");
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(settled, [project, project], "the new one is ready");
+  old();
+  assert.deepEqual(settled, [project, project]);
+  const other0 = sheets.onRefresh(() => { throw new Error("it was taken back"); });
+  other0();
+  golem.settle();
+  assert.equal(settled.length, 3);
+
   // one that ended by itself leaves the error, is down, and the pages are drawn again to say so
   refreshed.length = 0;
   golem.held = true;
@@ -136,4 +160,5 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
   assert.equal(sheets.supported(other), "down");
   // and a sheet asked for then fails at once
   await assert.rejects(sheets.request(other, params, signal), /言語サーバー/);
+  quiet();
 });

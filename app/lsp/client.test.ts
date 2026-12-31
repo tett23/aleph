@@ -163,3 +163,26 @@ test("ADR 0361 I5: a server that does not announce golem/sheetPdf does not build
   assert.equal(client.supportsSheetPdf?.(), false);
   await client.stop();
 });
+
+test("ADR 0372 I3, I8: the client declares that it shows provisional numbers, and hands on the server's notification until it is stopped", async t => {
+  const declared: unknown[] = [];
+  const ipc = bridge(t, (params) => {
+    declared.push((params.capabilities as { experimental?: unknown }).experimental);
+    return { experimental: { golem: { sheetPdf: 1 } } };
+  });
+  let told = 0;
+  const client = startClient("/project", { ...handlers, onSheetRefresh: () => { told++; } });
+  assert.equal(await client.ready, true);
+  assert.deepEqual(declared, [{ golem: { provisionalNumbers: true } }]);
+  const say = ipc.late.get("lsp-" + ipc.calls.find((call) => call.command === "lsp_start")!.id)!;
+  const notification = { payload: JSON.stringify({ method: "golem/sheetPdfRefresh", params: { rootUri: "file:///project" } }) };
+  await setImmediate();
+  const before = ipc.sent.length;
+  say(notification);
+  assert.equal(told, 1);
+  await setImmediate();
+  assert.equal(ipc.sent.length, before, "a notification is not answered");
+  await client.stop();
+  say(notification);
+  assert.equal(told, 1);
+});

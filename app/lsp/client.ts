@@ -42,6 +42,8 @@ export type Handlers = {
   onExit: (c: Client) => void;
   /** The server's workspace/inlayHint/refresh: the hints of the open documents are asked for again (docs/adr/0277). */
   onInlayHintRefresh?: () => void;
+  /** golem/sheetPdfRefresh (Golem root ADR 0872): the numbers of the whole book are known (docs/adr/0372). */
+  onSheetRefresh?: () => void;
 };
 
 const TOKEN_TYPES = ["namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter", "variable", "property", "enumMember", "event", "function", "method", "macro", "keyword", "modifier", "comment", "string", "number", "regexp", "operator", "decorator"];
@@ -157,6 +159,7 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
           if (msg.error) p?.reject(msg.error);
           else p?.resolve(msg.result);
         } else if (msg.method === "textDocument/publishDiagnostics") h.onDiagnostics(msg.params.uri, msg.params.diagnostics ?? []);
+        else if (msg.method === "golem/sheetPdfRefresh") h.onSheetRefresh?.();
         else if (msg.id !== undefined && msg.method) {
           void send({ id: msg.id, result: null }).catch(() => {}); // server requests get an empty answer
           if (msg.method === "workspace/inlayHint/refresh") h.onInlayHintRefresh?.();
@@ -196,6 +199,8 @@ export const startClient = (root: string, h: Handlers, aleph?: { plotCsv: string
           // Emet's types between the characters (docs/adr/0277); no resolve, no edits, no label locations
           inlayHint: { dynamicRegistration: false },
         },
+        // the preview says when the numbers of a sheet are provisional, and asks again on golem/sheetPdfRefresh (docs/adr/0372)
+        experimental: { golem: { provisionalNumbers: true } },
       },
     });
     if (inactive()) return false;
