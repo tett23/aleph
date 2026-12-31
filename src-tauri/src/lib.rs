@@ -1232,6 +1232,62 @@ async fn library_apply(
     .await
 }
 
+/// The bundled colouring grammars, when the golem in use is the bundled one (docs/adr/0373 I3).
+fn grammar_bundle(app: &AppHandle) -> Option<PathBuf> {
+    let golem = tool_path(app, "golem").ok()?;
+    resource_library::grammars::bundle(&golem, roots(app).resources.as_deref())
+}
+
+/// The languages whose grammar can be added to a book; none with another golem.
+#[tauri::command]
+async fn colouring_grammars(app: AppHandle) -> R<Vec<String>> {
+    blocking(move || {
+        Ok(grammar_bundle(&app)
+            .map(|bundle| resource_library::grammars::names(&bundle))
+            .unwrap_or_default())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn colouring_grammar_plan(
+    app: AppHandle,
+    project: PathBuf,
+    name: String,
+) -> R<resource_library::grammars::Plan> {
+    blocking(move || {
+        reach(&app)?.check(&project, WR)?;
+        let bundle = grammar_bundle(&app);
+        let roots = library_roots(&app)?;
+        resource_library::grammars::plan(bundle.as_deref(), &roots, &project, &name)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn colouring_grammar_apply(
+    app: AppHandle,
+    project: PathBuf,
+    name: String,
+    revision: String,
+) -> R<()> {
+    blocking(move || {
+        let reach = reach(&app)?;
+        reach.check(&project, WR)?;
+        let bundle = grammar_bundle(&app);
+        let roots = library_roots(&app)?;
+        resource_library::grammars::apply(
+            bundle.as_deref(),
+            &roots,
+            &project,
+            &name,
+            &revision,
+            |path| reach.check(path, WR),
+        )
+    })
+    .await
+}
+
 /// A shared asset's move to the trash, checked before the confirmation (ADR 0173).
 #[tauri::command]
 async fn library_trash_plan(
@@ -5180,6 +5236,9 @@ pub fn run_app() {
             library_font_licenses,
             library_plan,
             library_apply,
+            colouring_grammars,
+            colouring_grammar_plan,
+            colouring_grammar_apply,
             library_trash_plan,
             library_trash,
             library_trash_restore,

@@ -200,7 +200,7 @@ fn adr0136_i6_multi_file_project_copy_rolls_back_its_previous_write() {
     };
     let source = shared.join("plugins/mark.wasm");
     let (_, edits) = prepare(&roots, &source, &destination).unwrap();
-    assert!(commit(edits, |path, bytes| {
+    assert!(commit(edits, changed_since, |path, bytes| {
         if path.ends_with("manifest.toml") {
             Err("write failed".to_owned())
         } else {

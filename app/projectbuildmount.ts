@@ -14,6 +14,7 @@ import { missingFontReruns } from "./libpanel.ts";
 import { basename } from "./path.ts";
 import { fromGolem, type Problem } from "./problems.ts";
 import type { Diagnostic } from "./diag/parse.ts";
+import { withLanguages } from "./colouring-grammars.ts";
 import { withFirstAt } from "./frame-overflow.ts";
 import {
   buildArgs,
@@ -209,7 +210,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
     const read = readBuildResult(o.code, o.stderr, o.stdout, project);
-    const r: BuildResult = { ...read, items: await locateOverflows(project, read.items), seconds: (performance.now() - started) / 1000 };
+    const r: BuildResult = { ...read, items: await withLanguages(api.readText, project, await locateOverflows(project, read.items)), seconds: (performance.now() - started) / 1000 };
     results.set(project, r);
     const buildTree = await api.listTree(`${project}/build`, { showHidden: false, showIgnored: true }).catch(() => []);
     const outputs: BuildOutputFile[] = [];

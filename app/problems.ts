@@ -19,6 +19,8 @@ export type Problem = {
   stale?: boolean;
   /** G07139's frames, for the row's frame buttons (docs/adr/0239). */
   overflow?: Overflow;
+  /** The language whose colouring grammar is wanted, for the row's button (docs/adr/0373). */
+  language?: string;
 };
 
 export type Group = { file: string | null; label: string; items: Problem[] };
@@ -40,7 +42,7 @@ export const isMissingFontProblem = (p: Problem): boolean =>
   MISSING_FONT_CODES.has(p.code) && GOLEM_PROBLEM_SOURCES.has(p.source);
 
 /** An editor diagnostic for a sheet, with its display source and optional code. */
-export type EditorDiagnostic = { line: number; col: number; severity: "error" | "warning" | "info" | "hint"; message: string; source?: string; code?: string };
+export type EditorDiagnostic = { line: number; col: number; severity: "error" | "warning" | "info" | "hint"; message: string; source?: string; code?: string; language?: string };
 
 /** A sheet's editor diagnostics as problems: hint and info become "info". */
 export const fromEditor = (file: string, items: readonly EditorDiagnostic[]): Problem[] =>
@@ -52,6 +54,7 @@ export const fromEditor = (file: string, items: readonly EditorDiagnostic[]): Pr
     message: x.message,
     source: x.source ?? "",
     code: x.code ?? "",
+    ...(x.language === undefined ? {} : { language: x.language }),
   }));
 
 /** golem's results for a project: notices and infos are "info". */
@@ -68,6 +71,7 @@ export const fromGolem = (project: string, source: string, items: Diagnostic[], 
       source,
       code: d.code,
       ...(d.overflow ? { overflow: d.overflow } : {}),
+      ...(d.language === undefined ? {} : { language: d.language }),
       ...(stale ? { stale } : {}),
     };
   });

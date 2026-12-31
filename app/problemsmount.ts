@@ -10,7 +10,7 @@ import { assistantTab, assistantView } from "./assistant/mount.ts";
 import { emetReplView } from "./emet-repl.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
-import { golemResults } from "./diag/mount.ts";
+import { diagHooks, golemResults } from "./diag/mount.ts";
 import { renderBuildLog } from "./buildlog.ts";
 import type { PublicationFormat } from "./preview/publication.ts";
 import { openFixedBuildPreview } from "./preview/publication-view.ts";
@@ -23,7 +23,8 @@ import { markdownHtml } from "./md.ts";
 import { explainer, keptOpen, problemKey, problemRows, toggleOpen, type ProblemRow } from "./problem-explain.ts";
 import { openProblem, problemClickDelay, problemLocation } from "./problem-navigation.ts";
 import { overflowSummary, problemActions, restLocation } from "./frame-overflow.ts";
-import { fontsFor } from "./libpanel.ts";
+import { fontsFor, missingFontReruns } from "./libpanel.ts";
+import { addGrammar, grammarButtonHtml } from "./colouring-grammars.ts";
 import { dispatchMissingFontRowClick, missingFontButtonHtml } from "./missing-fonts.ts";
 import { setFrameFocus } from "./preview/frame-marks.ts";
 import { icon } from "./icons.ts";
@@ -31,6 +32,8 @@ import { countProblems, DEFAULT_HEIGHT, emptyText, filterGroups, fromEditor, fro
 import { allDocs, shownDoc } from "./store.ts";
 import { uiState } from "./uistate.ts";
 import { copyText, notifications } from "./ui/notices.ts";
+import { choiceDialog } from "./ui/dom.ts";
+import { reloadTree } from "./ui/tree.ts";
 import { noteRowHtml } from "./notice-html.ts";
 import { extraPanelTabs } from "./ui/panel-tabs.ts";
 import { badgeText, type Note } from "./notify.ts";
@@ -103,13 +106,41 @@ const overflowHtml = (x: Problem) => {
   }`;
 };
 
-const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null, hasProject: boolean, libraryDir: string) => {
+/** The project of a row: its open sheet's own, or the focused project that golem's results are of. */
+const projectOf = (ctx: Ctx, problem: Problem): string | null => {
+  const s = ctx.store.get();
+  return allDocs(s).find((d) => d.path === problem.file)?.project ?? shownDoc(s)?.project ?? null;
+};
+
+/** "Add the grammar to the book": Rust plans and writes; then lint, and check for a row of check (docs/adr/0373). */
+const addGrammarOf = (ctx: Ctx, problem: Problem) => {
+  const target = projectOf(ctx, problem);
+  if (!target || problem.language === undefined) return;
+  void addGrammar({
+    plan: api.colouringGrammarPlan,
+    confirm: async (title, message) => (await choiceDialog(title, message, ["足す"], { escape: true })) === 0,
+    apply: api.colouringGrammarApply,
+    changed: (project) => diagHooks.changed([project]),
+    reload: async () => {
+      await reloadTree(ctx);
+      ctx.refresh(["sidebar", "rightSidebar"]);
+    },
+    recheck: async (project, source) => {
+      await diagHooks.recheck([project]);
+      await missingFontReruns.get(source)?.(ctx, project);
+    },
+    toast: (text) => ctx.toast(text),
+    failed: (message) => void ctx.notify({ message, level: "error", sticky: true }),
+  }, target, problem.language, problem.source);
+};
+
+const rowHtml = (r: ProblemRow, g: number, i: number, explanation: string | null, hasProject: boolean, libraryDir: string, grammarButton: string) => {
   const x = r.problem;
   const location = problemLocation(x);
   const open = location?.at ? "診断の位置へ移動" : "診断のファイルを開く";
   return `<div class="pr sev-${x.severity}" data-g="${g}" data-i="${i}" title="${problemSeverityLabel[x.severity]}">${toggleHtml(r)}${icon(SEV[x.severity], 13)}<span class="msg">${esc(x.message)}</span><small>${esc(
     [problemSourceText(x), x.code].filter(Boolean).join(" "),
-  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${overflowHtml(x)}${missingFontButtonHtml(hasProject, x, libraryDir)}${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
+  )}${x.line !== null ? ` [${x.line}, ${x.col ?? 1}]` : ""}</small>${overflowHtml(x)}${missingFontButtonHtml(hasProject, x, libraryDir)}${grammarButton}${location ? `<button type="button" class="iconbtn problem-open" data-problem-open aria-label="${open}" title="${open}">${icon("arrow-up-right", 13)}</button>` : ""}</div>${
     r.explain ? `<div class="pexp" data-explain>${explanation ?? `<div class="pexp-loading">${LOADING}</div>`}</div>` : ""
   }`;
 };
@@ -166,7 +197,20 @@ export const mountBottomPanel = (ctx: Ctx) => {
         if (shown()) ctx.refresh(["bottomPanel"]);
       });
   };
+  // the bundled grammars; another golem found by a reload or a new path has none (docs/adr/0373 I3)
+  let grammars: readonly string[] = [];
+  let loads = 0;
+  const loadGrammars = async () => {
+    const load = ++loads;
+    const found = await api.colouringGrammars().catch(() => []);
+    // a reload asked again meanwhile
+    if (load !== loads) return;
+    grammars = found;
+    if (shown()) ctx.refresh(["bottomPanel"]);
+  };
+  void loadGrammars();
   reloads.add(() => {
+    void loadGrammars();
     golem.clear();
     drawn.clear();
     if (shown()) ctx.refresh(["bottomPanel"]);
@@ -243,7 +287,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
             ? history.map(noteRow).join("")
             : `<div class="empty">通知はありません</div>`
           : shownGroups.length
-            ? shownGroups.map((g, gi) => `<div class="pg"><div class="pf">${esc(g.label)}<small>${g.items.length}</small></div>${problemRows(g.items, opened).map((r, i) => rowHtml(r, gi, i, explanation(r), !!project, ctx.config.libraryDir)).join("")}</div>`).join("")
+            ? shownGroups.map((g, gi) => `<div class="pg"><div class="pf">${esc(g.label)}<small>${g.items.length}</small></div>${problemRows(g.items, opened).map((r, i) => rowHtml(r, gi, i, explanation(r), !!project, ctx.config.libraryDir, grammarButtonHtml(projectOf(ctx, r.problem), r.problem, grammars))).join("")}</div>`).join("")
             : `<div class="empty">${emptyText(filter)}</div>`
       }</div>`;
     }
@@ -332,6 +376,11 @@ export const mountBottomPanel = (ctx: Ctx) => {
           copy: (p, rerunSource) => fontsFor(ctx, p, false, true, { recheck: true, rerunSource }),
         });
         return;
+      }
+      // the grammar button too (docs/adr/0373)
+      if (problem && t.closest("[data-add-grammar]")) {
+        cancelSingleClick?.();
+        return addGrammarOf(ctx, problem);
       }
       const location = problem && problemLocation(problem);
       if (!location) return;

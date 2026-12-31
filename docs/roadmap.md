@@ -61,6 +61,7 @@
 
 ## 手で確かめる項目
 
+- **色分けの文法を本に足す操作（[ADR 0373](adr/0373-add-colouring-grammars-from-the-problem-list.md) A1）**：同梱の Golem は、`[code.grammars]` にも文法の配布にも対応していない。`share/golem/grammars/` を配布物に含む Golem のリリースに `tools.versions` を上げた後、それを同梱した試験用のアプリで確かめる。`[code.colors]` に色を書いた本に、同梱の文法がある言語（nim など）のコードを書き、G04109 の行の「文法を本に足す」から足すと、警告が消え、ページのプレビューのコードに色が付くことを見る。
 - **加工のファイルの version 2（[ADR 0367](adr/0367-read-version-2-of-the-finishing-files.md) A1、A2）**：箔（材料つき）、デボス、切る線の版を持つ PDF を「分版」とページのプレビューの浮き札で開き、用途と材料を確かめる（A1）。角丸と窓のある表紙を開き、「仕上がり」に抜いた画像、「塗り足し」に抜く前の画像が出ることと、状態欄の型と背幅の内訳を確かめる（A2）。A1 は golem root ADR 0839 と 0843 を、A2 は golem root ADR 0842、0843 と [shem ADR 0146](https://github.com/tett23/shem/blob/main/docs/adr/0146-preview-die-cut-covers.md) を実装した出力で行う。同梱の shem は、これを含むリリースが出た後に `tools.versions` で上げる。
 - **規約を読んで許可する操作の ktav 待ち（[ADR 0365](adr/0365-permit-fonts-after-reading-their-terms.md)）**：同梱の ktav はこの操作に対応していない。この操作を含む Aleph の配布は、[tett23/ktav の `2027bc7`](https://github.com/tett23/ktav/commit/2027bc7cedebe266221d8a58db5e74b1babf07f0) を含む ktav のリリースに、`tools.versions` の同梱の行を上げた後にする。
 - **アシスタントの手の確かめ（[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md) A2、A4、A5）**：[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md) の、ネットワークを切った Mac でダウンロードなしに答えが返ること（A2、A4）と、ログアウトした Claude Code でローカルに頼み直すこと（A5）を、`scripts/bundle-tools.sh` で同梱したデバッグ版で確かめる。同じ ADR の A3 と A6、[ADR 0088](adr/0088-diff-tab-and-commit-before-applying.md) の A1〜A4 は、2026-11-18 にデバッグ版で確かめ、結果をこの項目を短くしたプルリクエストに書いた。

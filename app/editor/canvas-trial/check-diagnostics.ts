@@ -6,6 +6,7 @@ import type { Diagnostic } from "../../diag/parse.ts";
 import type { Diag, Severity } from "../../ed/diag.ts";
 import type { Text } from "../../ed/text.ts";
 import { esc } from "../../esc.ts";
+import { rowLanguage } from "../../colouring-grammars.ts";
 
 export type CanvasSeverity = Diagnostic["severity"] | "hint";
 /** The order of the hovers: error, warning, notice, info, hint. */
@@ -71,15 +72,22 @@ export const lineDiagnostics = (
   return new Map([...lines].map(([line, list]) => [line, [...list].sort(order)]));
 };
 
+/** The language whose grammar a diagnostic asks for (docs/adr/0373), read from the line it starts on. */
+const languageOf = (doc: Text, d: Diag): string | undefined => {
+  const start = doc.lineAt(Math.min(d.from, doc.length)).from;
+  return rowLanguage(d.code, doc.slice(start, d.to), d.from - start, d.to - start);
+};
+
 /** The checks' diagnostics for the bottom panel and the status bar, with 1-based lines and columns. */
 export const editorDiagnostics = (
   doc: Text,
   checks: CheckDiagnostics,
-): { line: number; col: number; severity: Severity; message: string; source?: string; code?: string }[] =>
+): { line: number; col: number; severity: Severity; message: string; source?: string; code?: string; language?: string }[] =>
   [...checks].flatMap(([bucket, list]) =>
     list.map((d) => {
       const at = placeOf(doc, d);
       const source = d.source ?? (bucket === "default" ? "" : bucket);
+      const language = d.code === undefined ? undefined : languageOf(doc, d);
       return {
         line: at.line,
         col: at.col,
@@ -87,6 +95,7 @@ export const editorDiagnostics = (
         message: d.message,
         ...(source ? { source } : {}),
         ...(d.code === undefined ? {} : { code: d.code }),
+        ...(language === undefined ? {} : { language }),
       };
     }),
   );

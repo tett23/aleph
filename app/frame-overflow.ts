@@ -101,7 +101,7 @@ export const frameMarks = (generation: GenerationOverflow[], focus: FrameFocus |
 const utf8Length = (codePoint: number) => (codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4);
 
 /** The UTF-16 offset of a UTF-8 byte offset, or null when it is past the end or inside a character. */
-const utf16At = (source: string, byte: number): number | null => {
+export const utf16At = (source: string, byte: number): number | null => {
   let bytes = 0;
   let units = 0;
   for (const char of source) {

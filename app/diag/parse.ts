@@ -15,6 +15,8 @@ export type Diagnostic = {
   facts?: Record<string, string>;
   /** G07139's frames, read from its facts apart from the strings above (docs/adr/0239). */
   overflow?: Overflow;
+  /** The language whose grammar the row can add, read from the source (docs/adr/0373). */
+  language?: string;
 };
 
 /** The items, or the output itself (raw) when it is not a JSON array. */

@@ -21,14 +21,19 @@ const releaseDocuments = (name: string) =>
 /**
  * A fake release of `name` with an archive holding an executable that prints
  * `out`. The row pins the archive's SHA-256, or `pin` when given (ADR 0206).
+ * `grammars` are the files of its share/golem/grammars/ (ADR 0373).
  */
-const release = (base: string, name: string, tag: string, out: string, tamper = false, pin?: string, documents = releaseDocuments(name)) => {
+const release = (base: string, name: string, tag: string, out: string, tamper = false, pin?: string, documents = releaseDocuments(name), grammars: Record<string, string> = {}) => {
   const top = `${name}-${tag}-test`;
   const build = mkdtempSync(join(tmpdir(), "aleph-rel-"));
   mkdirSync(join(build, top), { recursive: true });
   writeFileSync(join(build, top, name), `#!/bin/sh\necho ${out}\n`);
   chmodSync(join(build, top, name), 0o755);
   for (const file of documents) writeFileSync(join(build, top, file), `${file} of ${name}\n`);
+  for (const [file, text] of Object.entries(grammars)) {
+    mkdirSync(join(build, top, "share", "golem", "grammars"), { recursive: true });
+    writeFileSync(join(build, top, "share", "golem", "grammars", file), text);
+  }
   const dl = join(base, name, "releases", "download", tag);
   mkdirSync(dl, { recursive: true });
   execFileSync("tar", ["-czf", join(dl, `${top}.tar.gz`), "-C", build, top]);
@@ -113,6 +118,35 @@ test("a shem archive without one of its license documents stops the script and i
     assert.ok(r.stderr.includes(`no ${missing} in shem-v2-test.tar.gz`), r.stderr);
     assert.ok(!existsSync(join(r.res, "shem")));
   }
+});
+
+test("ADR 0373 I4: the grammars of golem's archive are bundled byte for byte, with their license", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const grammars = { "nim.hpeg": "# Nim\r\n%module Nim\nToks <- .*", "zig.hpeg": "%module Zig\n", LICENSE: "MIT golem\n" };
+  const r = run(release(base, "golem", "v1", "golem-1", false, undefined, undefined, grammars), base);
+  assert.equal(r.status, 0, r.stderr);
+  const dir = join(r.res, "golem-grammars");
+  assert.deepEqual(readdirSync(dir).sort(), Object.keys(grammars).sort());
+  for (const [file, text] of Object.entries(grammars)) assert.equal(readFileSync(join(dir, file), "utf8"), text);
+});
+
+test("ADR 0373 I3: a golem archive without grammars is bundled with none, and drops those of the golem before it", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const first = run(release(base, "golem", "v1", "golem-1", false, undefined, undefined, { "nim.hpeg": "%module Nim\n", LICENSE: "MIT golem\n" }), base);
+  assert.equal(first.status, 0, first.stderr);
+  assert.ok(existsSync(join(first.res, "golem-grammars", "nim.hpeg")));
+  const r = run(release(base, "golem", "v0", "golem-0"), base, { res: first.res });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(runExecutable(join(r.res, "golem")), "golem-0\n");
+  assert.deepEqual(readdirSync(join(r.res, "golem-grammars")), []);
+});
+
+test("ADR 0373 I4: grammars without a license stop the script and install nothing", () => {
+  const base = mkdtempSync(join(tmpdir(), "aleph-base-"));
+  const r = run(release(base, "golem", "v1", "golem-1", false, undefined, undefined, { "nim.hpeg": "%module Nim\n" }), base);
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes("no share/golem/grammars/LICENSE in golem-v1-test.tar.gz"), r.stderr);
+  assert.ok(!existsSync(join(r.res, "golem")));
 });
 
 test("ADR 0206 I2, I5: the flat ktav release uses its own checksum and includes the license", () => {
