@@ -1576,7 +1576,7 @@ CI は同じ四冊を Aleph が組み込む Megillah で開き、目次、章順
 分版と、その合成の確定の画素は、shem の WebAssembly のモジュール `shem.wasm` が作る（[tett23/shem ADR 0086](https://github.com/tett23/shem/blob/main/docs/adr/0086-webgl2-separation-preview-and-soft-proof.md)）。
 この機能には、[tett23/shem ADR 0086](https://github.com/tett23/shem/blob/main/docs/adr/0086-webgl2-separation-preview-and-soft-proof.md) の API を持つ shem.wasm が要る。
 その API を初めて含む shem のリリースは v0.1.0-rc13 で、そのリリースは shem.wasm を資産に持つ。
-Aleph が同梱する shem（`tools.versions`）は v0.1.0-rc13 で、`scripts/bundle-tools.sh` はリリースの shem.wasm を shem のバイナリと同じフォルダーに置く。
+Aleph が同梱する shem（`tools.versions`）は v0.1.0-rc14 で、`scripts/bundle-tools.sh` はリリースの shem.wasm を shem のバイナリと同じフォルダーに置く。
 そのため、同梱のままで「分版」を使える。
 使っている shem.wasm にその API が無いときは、「分版」を押すと、何が起きたかと次に何をすればよいかを示す文（[ADR 0189](adr/0189-say-what-to-do-next-in-error-messages.md)）と「通常表示に戻る」だけを出す。
 
