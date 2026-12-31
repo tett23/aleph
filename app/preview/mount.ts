@@ -38,7 +38,7 @@ import { uiState } from "../uistate.ts";
 import { askPages, createPageTools, drawBoxes, drops, newPageBuild, REPLACED, stopPages, type PageAsk, type PageBuild, type PageRun } from "./page-runs.ts";
 import { createPageSaves, pageSaveTiming } from "./page-saves.ts";
 import {
-  createBackground, createSheetWaiter, NEEDS_WHOLE, pageKind, pageScopeSwitchHtml, requestSheet, scopeSwitch, sheetNote,
+  createBackground, createNumbering, createSheetWaiter, NEEDS_WHOLE, numbersNote, pageKind, pageScopeSwitchHtml, requestSheet, scopeSwitch, sheetNote,
   type PageKind, type PageScope, type ScopeInput, type SheetNumbers,
 } from "./sheet-preview.ts";
 import { uriOf } from "../lsp/protocol.ts";
@@ -83,7 +83,7 @@ import { chapterBody } from "./xhtmldom.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
 import { createProjectInputWatch, previewInput, type InputChange, type InputContent } from "./project-inputs.ts";
 import { mountIsolatedError } from "./error-frame.ts";
-import { closeEveryTable, closeLayout, createSourceMapBuild, layoutOf, readLayout, setLayout, type PageLayout } from "./page-link.ts";
+import { closeEveryTable, closeLayout, createSourceMapBuild, keepLayout, keptMap, layoutOf, readLayout, setLayout, type PageLayout } from "./page-link.ts";
 import { bindPageClicks, dropPageJump, mountPageJumps, pageLocator, pagesPlaced, setShownPages } from "./page-jump-mount.ts";
 import { mountPageBreaks } from "../editor/page-breaks-mount.ts";
 import { withCause } from "../messages.ts";
@@ -99,8 +99,8 @@ import {
 } from "./galley-mode.ts";
 import { mapFileOf, type LayoutIndex, type Run, type Source } from "./layout-map.ts";
 import { geometryFor } from "./page-geometry.ts";
-import { pagePlace } from "./page-jump.ts";
-import { pagePosition, scrollPane } from "./render.ts";
+import { inTheMiddle, pagePlace } from "./page-jump.ts";
+import { pageKept, pagePosition, scrollPane } from "./render.ts";
 
 // ---- builds ----
 
@@ -122,8 +122,10 @@ export type Pages = Rasterized & {
   /** The boxes whose width the images have shown (docs/adr/0349). */
   measured: Box[];
   /** Of the pages of one sheet (docs/adr/0361): what golem said of them. */
-  sheet?: SheetNumbers & { evenStart: boolean };
+  sheet?: SheetNumbers & { evenStart: boolean } & SheetAsked;
 };
+/** `revision`: how often the sheet's inputs had changed when it was asked for; `renews`: the numbers alone are new (docs/adr/0372). */
+type SheetAsked = { path: string; revision: number; renews: boolean };
 export type PreviewNotice = { target: PreviewTarget; generation: number };
 export type PlainNotice = PreviewNotice & { sections?: ReturnType<typeof sectionsOf>; markdownHtml?: string; error?: string };
 export type PagesNotice = PreviewNotice & { pages?: Pages & PageSize; error?: string; pdfTarget?: PdfPreviewTarget; composeMode?: PageKind; /** the one window these images are drawn for (docs/adr/0349); absent for every view */ viewer?: string; /** the wait these images end (docs/adr/0354), by the generation of its `aleph:wait` */ wait?: number };
@@ -149,7 +151,7 @@ type PageRequest = { redraw: boolean; onlyChanged: boolean; generation: number; 
   /** the pages shown stay until the new ones come; without it the windows get the new target first */
   keepShown: boolean;
   /** the sheet that is built alone (docs/adr/0361) */
-  sheet: string | null;
+  sheet: SheetAsked | null;
 };
 const pageBuilds = new Map<string, PageBuild<PageRequest>>();
 const pagesSlots = createPagesSlots();
@@ -395,10 +397,25 @@ const sheetStale = (project: string, path: string): boolean => {
     || (asked.whole !== now.whole && lastSheetPages(project)?.pages.sheet?.pageNumbers !== "current");
 };
 const sheetWaiter = createSheetWaiter(pageClock);
-const buildSheet = (ctx: Ctx, project: string, doc: Doc) => {
+/** The numbers of the chapters and figures on each project's sheet (docs/adr/0372). */
+const numbering = createNumbering();
+const buildSheet = (ctx: Ctx, project: string, doc: Doc, renews = false) => {
   sheetWaiter.cancel(project);
-  sheetAsked.set(project, askedNow(project, doc.path));
-  buildPages(ctx, project, false, false, doc.workspace ?? "", undefined, "sheet", "pdf", { sheet: doc.path });
+  const asked = askedNow(project, doc.path);
+  sheetAsked.set(project, asked);
+  numbering.asked(project);
+  buildPages(ctx, project, false, false, doc.workspace ?? "", undefined, "sheet", "pdf", { sheet: { path: doc.path, revision: asked.revision, renews } });
+};
+/**
+ * Asks again for the sheet in the pane once its numbers are known (docs/adr/0372): not while a request runs or its pages are on their
+ * way into the pane, nor while the input goes on, whose request takes the mark.
+ */
+const renewSheet = (ctx: Ctx, project: string) => {
+  const tab = tabNow();
+  if (!numbering.owed(project) || tab?.pagesOf !== project || tab.load) return;
+  if (sheetWaiter.waiting(project) || pageBuilds.get(pagesCacheKey(project, "sheet"))?.running) return;
+  const doc = sheetShown(ctx);
+  if (doc?.project === project) buildSheet(ctx, project, doc, true);
 };
 /** Asks for the sheet shown, when it is the project's and its pages are not those of the text now. */
 const refreshSheet = (ctx: Ctx, project: string) => {
@@ -417,7 +434,7 @@ const sheetInputChanged = (ctx: Ctx, project: string, now = false) => {
 const wholeBehind = (ctx: Ctx) => createBackground(pageClock, {
   ready: (project) => {
     const numbers = lastSheetPages(project)?.pages.sheet?.pageNumbers;
-    return ctx.config.rebuildOnSave && sheetShown(ctx)?.project === project && !!numbers && numbers !== "current"
+    return ctx.config.rebuildOnSave && sheetShown(ctx)?.project === project && !!numbers && numbers !== "current" && numbering.current(project)
       && !sheetWaiter.waiting(project) && (["sheet", "final"] as const).every((kind) => !pageBuilds.get(pagesCacheKey(project, kind))?.running)
       && allDocs(ctx.store.get()).every((doc) => !doc.path.startsWith(project + "/") || doc.text === doc.saved);
   },
@@ -447,7 +464,10 @@ const composeSheet = async (ctx: Ctx, project: string, sheet: string, shownPdf: 
       signal.throwIfAborted();
       return api.approveSheetFonts(project, fonts);
     },
-    request: (approvedFonts) => ctx.sheetServer!.request(project, { textDocument: { uri: uriOf(sheet) }, outputDir, ...(known ? { pageValues } : {}), approvedFonts }, signal),
+    request: (approvedFonts) => {
+      numbering.asked(project);
+      return ctx.sheetServer!.request(project, { textDocument: { uri: uriOf(sheet) }, outputDir, ...(known ? { pageValues } : {}), approvedFonts }, signal);
+    },
   }));
 };
 
@@ -511,7 +531,7 @@ const buildPages = (
   view?: PagesView,
   composeMode: PageKind = ctx.store.get().composeMode,
   pdfTarget = activePdfTarget(project, composeMode),
-  { keepShown = false, sheet = null }: { keepShown?: boolean; sheet?: string | null } = {},
+  { keepShown = false, sheet = null }: { keepShown?: boolean; sheet?: SheetAsked | null } = {},
 ) => {
   if (!redraw && composeMode !== "sheet") waiter.cancel(project);
   // the build of another request takes the place of the one behind the sheet
@@ -540,6 +560,7 @@ const buildPages = (
     }
     pageWaits.delete(key);
     if (composeMode === "final") background?.ended(project);
+    if (composeMode === "sheet") numbering.idle(project);
     ctx.refresh(["previewTab"]);
     if (composeMode === "sheet") background?.check(project);
     // the view may have changed meanwhile, or the images may have shown another page width (docs/adr/0349)
@@ -605,7 +626,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
         const settings = await api.manifestSettings(manifest);
         projectPdfOutputs.set(project, settings.pdfOutputs ?? []);
         const metadata = pdfPreviewInput(project, settings.chapters, style);
-        target.paths = sheet ? [sheet] : metadata.paths;
+        target.paths = sheet ? [sheet.path] : metadata.paths;
         target.vertical = metadata.vertical;
         inches = metadata.inches;
         height = metadata.height;
@@ -613,12 +634,13 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
         trimSize = metadata.trim;
         typeset = generation;
         if (sheet) {
-          if (!metadata.paths.includes(sheet)) throw new Error("この原稿は本の並びにないので、シートを組めません");
+          if (!metadata.paths.includes(sheet.path)) throw new Error("この原稿は本の並びにないので、シートを組めません");
           // the manifest may give a PDF of its own that is chosen, which is built whole
           if (kindOf(ctx, project) !== "sheet") throw REPLACED;
-          const built = await composeSheet(ctx, project, sheet, prior?.pages.pdf, run.ask);
+          const built = await composeSheet(ctx, project, sheet.path, prior?.pages.pdf, run.ask);
+          numbering.answered(project, built.numbers);
           pdf = built.pdf;
-          ofSheet = { pageNumbers: built.pageNumbers, position: built.position, evenStart: built.firstPage.physical % 2 === 0 };
+          ofSheet = { ...sheet, numbers: built.numbers, pageNumbers: built.pageNumbers, position: built.position, evenStart: built.firstPage.physical % 2 === 0 };
           overflows = [];
         } else {
           if (!keepShown) notify({});
@@ -653,7 +675,8 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
       if (!current()) return;
       pagesSlots.keep(project, { ...place, slot });
       lastGoodPages.set(key, { pages: rendered, target: { ...target }, pdfTarget, composeMode });
-      if (layout) setLayout(project, layout, composeMode);
+      // the text in the middle of the pages in the pane is still looked for in their own table
+      if (layout) setLayout(project, layout, composeMode, sheet?.renews && prior && tabNow()?.frames?.data.typeset === prior.pages.typeset ? prior.pages.typeset : undefined);
       layout = undefined;
       if (snapshot) inputs.publish(snapshot);
       notify({ pages: rendered });
@@ -662,7 +685,10 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
   } catch (e) {
     // a sheet that cannot be built after all leaves its place to the whole, and is asked for again when it can
     if (sheet && kindOf(ctx, project) !== "sheet") sheetAsked.delete(project);
-    else if (e !== REPLACED) notify({ error: String(e) });
+    else if (e !== REPLACED) {
+      if (sheet && current()) numbering.failed(project);
+      notify({ error: String(e) });
+    }
   } finally {
     // a build that failed or was replaced leaves no table open (docs/adr/0352 I5)
     closeLayout(layout);
@@ -708,6 +734,11 @@ type TabPreview = {
   /** The mark over the pane, and the content on its way into it (docs/adr/0354). */
   wait: PreviewWait;
   load: Loading | null;
+  /** The band under the pane, and the sheet's pages in it, whose numbers the band is about (docs/adr/0372). */
+  band: HTMLElement;
+  numbered: { project: string; sheet: SheetNumbers | undefined } | null;
+  /** What the content on its way into the pane kept waiting. */
+  settled: () => void;
 };
 const reviewFontsActions = (ctx: Ctx, error: string): Action[] | undefined => {
   if (!error.includes("「出力フォントを確認…」")) return undefined;
@@ -735,6 +766,20 @@ const settleChoices = (ctx: Ctx, s: State) => {
   for (const tab of [...chosen]) setChoice(tab, keptChoice(tab.choice, shownDoc(s), ctx.projects ?? []));
 };
 
+/** Under the pane, not over the pages, so that they do not move when it comes and goes. */
+const numbersBand = (body: HTMLElement): HTMLElement => {
+  const band = document.createElement("div");
+  band.className = "numbers-note";
+  band.setAttribute("role", "status");
+  body.after(band);
+  return band;
+};
+/** The band is of the pages in the pane, not of those asked for; the same words are not written again. */
+const drawBand = ({ band, numbered }: TabPreview) => {
+  const says = numbered ? numbersNote(numbered.sheet, numbering.refreshFailed(numbered.project)) : "";
+  if (band.textContent !== says) band.textContent = says;
+};
+
 const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview => {
   const existing = tabs.get(body);
   if (existing) return existing;
@@ -743,7 +788,8 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
     previousComposeMode: "final", pendingAnchor: null, ink: null, folds: true, ofSheet: false, kind: "", failure: null,
     stopCopy: bindPreviewCopy(head, body),
     locate: null, stopClicks: bindPageClicks(ctx, body),
-    pagesOf: null, frames: null, wait: previewWait(body), load: null,
+    pagesOf: null, frames: null, band: numbersBand(body), wait: previewWait(body), load: null,
+    numbered: null, settled: () => { if (tab.pagesOf) renewSheet(ctx, tab.pagesOf); },
     watch: watchFit(body, () => [zoom, tab.pagesOf].join("/"),
       () => fitTab(ctx, body, tab),
       () => { if (tab.pagesOf) comparePages(ctx, tab.pagesOf); }),
@@ -775,6 +821,7 @@ const followWait = (body: HTMLElement, follow: (() => void) | null) => {
 const leavePages = (body: HTMLElement, tab: TabPreview) => {
   tab.pagesOf = null;
   tab.frames = null;
+  keepLayout(null);
   body.classList.remove("pages-pane");
 };
 
@@ -830,6 +877,13 @@ const plainTarget = (s: State, docs: Doc[], doc: Doc | null): PreviewTarget => (
 });
 
 const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
+  drawContent(head, body, ctx);
+  const tab = tabs.get(body);
+  if (!tab) return;
+  drawBand(tab);
+  tab.settled();
+};
+const drawContent = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   const s = ctx.store.get();
   const doc = followedDoc(ctx, s);
   if (doc?.project && getPublicationSession(doc.project).active) {
@@ -845,6 +899,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     tab.revision = "";
     tab.error = "";
     tab.updates.reset();
+    tab.numbered = null;
     // 出力形式 shows its own waits with the same mark
     tab.load = null;
     followWait(body, null);
@@ -883,6 +938,7 @@ const drawTab = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
     tab.revision = "";
     tab.error = "";
     tab.updates.reset();
+    tab.numbered = null;
     tab.load = null;
     followWait(body, null);
     tab.wait.show(null);
@@ -984,25 +1040,32 @@ const loadTab = (body: HTMLElement, tab: TabPreview, target: PreviewTarget, cont
     return {
       ...next,
       mount: () => {
+        tab.numbered = null;
         const ready = next.mount();
+        drawBand(tab);
         tab.wait.has(shows);
         ended();
         return ready;
       },
     };
-  }).then(ended);
+  }).then(() => {
+    ended();
+    if (!tab.load) tab.settled();
+  });
 };
 
 const sectionsOf = (docs: Doc[]) => docs.map((x) => ({ path: x.path, title: stem(x.path), html: html.get(x.path) ?? plainHtml(x.saved) }));
 
 /** `path`: the sheet shown at the switch; `top` and `left`: the scroll position that `source` was taken at. */
 type ModeSwitch = { mode: PageKind; path: string; file: string | null; source: Promise<Middle | null>; top: number; left: number };
-/** A source on the pages, and how far down the pane its first line is, in CSS pixels. */
-type Middle = { source: Source; down: number };
+/**
+ * A source on the pages, and how far down the pane its first line is, in CSS pixels: `top` as it is, `down` in the pane.
+ * `near`: it is in the middle, not only the closest to it.
+ */
+type Middle = { source: Source; down: number; top: number; near: boolean };
 
 /** The source in the middle of the pane: the place is taken now, and its runs are asked. */
-const captureCenterAnchor = async (body: HTMLElement, project: string, composeMode: PageKind, dpi: number, trimmed: boolean): Promise<Middle | null> => {
-  const map = layoutOf(project, composeMode)?.map;
+const captureCenterAnchor = async (body: HTMLElement, map: LayoutIndex | null | undefined, dpi: number, trimmed: boolean): Promise<Middle | null> => {
   if (!map) return null;
   const view = body.getBoundingClientRect();
   const cx = view.left + view.width / 2;
@@ -1021,12 +1084,14 @@ const captureCenterAnchor = async (body: HTMLElement, project: string, composeMo
   const geom = geometryFor({ pdfSha256: map.pdfSha256, page: best.page, box: trimmed ? pageEntry.trimBox : pageEntry.mediaBox, dpi });
   const { page, img } = best;
   const runs = await api.layoutMapPage(map.id, page).catch(() => null);
-  const run = runs && centerRun(runs, page, geom, img.width, { x: cx - img.left, y: cy - img.top });
+  const middle = { x: cx - img.left, y: cy - img.top };
+  const run = runs && centerRun(runs, page, geom, img.width, middle);
   if (!run) return null;
   const at = pagePlace(run, geom, { width: img.width });
   // the closest text can be out of view beside a blank: it is brought to the edge
-  const down = Math.max(0, Math.min(img.top - view.top + at.top, view.height - (at.bottom - at.top)));
-  return { source: run.sources[0], down };
+  const top = img.top - view.top + at.top;
+  const down = Math.max(0, Math.min(top, view.height - (at.bottom - at.top)));
+  return { source: run.sources[0], down, top, near: inTheMiddle(at, middle, pageEntry.writingMode === "vertical") };
 };
 
 /** Where the pages of the mode switched to are shown from: the anchor's run in their table, or the file's or the book's start. */
@@ -1040,6 +1105,22 @@ const landingOf = async (map: LayoutIndex | null | undefined, anchor: ModeSwitch
   return run && { map, run, ...(middle && touching?.includes(run) ? { down: middle.down } : {}) };
 };
 
+/**
+ * Where the text in the middle of the pane is on the pages that only have new numbers (docs/adr/0372 I7), when the pane does not scroll
+ * any more; null when there is none, or it is on neither.
+ */
+const renewedPlace = async (body: HTMLElement, old: LayoutIndex, { dpi, trimmed }: { dpi: number; trimmed: boolean }, map: LayoutIndex): Promise<{ run: Run; top: number } | null> => {
+  for (;;) {
+    const { scrollTop, scrollLeft } = body;
+    const middle = await captureCenterAnchor(body, old, dpi, trimmed);
+    const { file, start, end } = middle?.source ?? {};
+    const touching = middle?.near && file && await api.layoutMapTouching(map.id, file, start!.byte, end!.byte).catch(() => null);
+    if (body.scrollTop !== scrollTop || body.scrollLeft !== scrollLeft) continue;
+    const run = touching && resolveTargetPlace(map, touching, middle!.source, null);
+    return run && touching.includes(run) ? { run, top: middle!.top } : null;
+  }
+};
+
 /** The switch to `mode` from the pages in the pane, whichever mode these are of; null when it shows none of the tab's project. */
 const switchFrom = (body: HTMLElement, tab: TabPreview, doc: Doc | null, mode: PageKind): ModeSwitch | null => {
   const root = body.querySelector<HTMLElement>(":scope > .pages");
@@ -1047,7 +1128,7 @@ const switchFrom = (body: HTMLElement, tab: TabPreview, doc: Doc | null, mode: P
   if (!doc?.project || !project || !root || tab.frames?.project !== project) return null;
   return {
     mode, path: doc.path, file: project === doc.project ? mapFileOf(project, doc.path) : null, top: body.scrollTop, left: body.scrollLeft,
-    source: captureCenterAnchor(body, project, tab.frames.kind, tab.frames.drawn.dpi, root.dataset.trimmed === "true"),
+    source: captureCenterAnchor(body, layoutOf(project, tab.frames.kind)?.map, tab.frames.drawn.dpi, root.dataset.trimmed === "true"),
   };
 };
 
@@ -1348,11 +1429,20 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       from = switchFrom(body, tab, doc, composeMode);
       if (from) landed = await landingFrom(from);
     }
+    // the same sheet with its numbers known: nothing was pressed, so the text in the middle stays (docs/adr/0372)
+    const before = tab.frames;
+    const table = layoutOf(project, composeMode)?.map;
+    const old = !anchor && data!.sheet?.renews && before?.data.sheet?.path === data!.sheet.path ? keptMap(before.data.typeset) : null;
+    const unwritten = () => before?.data.sheet?.revision === (revisions.get(project) ?? 0);
+    const renewed = old && table && unwritten()
+      ? await renewedPlace(body, old, { dpi: before!.drawn.dpi, trimmed: body.querySelector<HTMLElement>(":scope > .pages")?.dataset.trimmed === "true" }, table) : null;
     return {
       ...prepared,
       mount: () => {
         const mounted = prepared.mount();
         tab.frames = { project, kind: composeMode, data: data!, drawn };
+        tab.numbered = { project, sheet: data!.sheet };
+        keepLayout(null);
         const said = head.querySelector<HTMLElement>("[data-sheet-status]");
         if (said) said.textContent = sheetNote(data!.sheet);
         tab.failure?.dismiss();
@@ -1366,6 +1456,12 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
         return mounted;
       },
       place: () => {
+        if (renewed && table && unwritten()) {
+          const { run, top } = renewed;
+          const { trimBox, mediaBox } = table.pages[run.page - 1];
+          const geom = geometryFor({ pdfSha256: table.pdfSha256, page: run.page, box: isTrimmed ? trimBox : mediaBox, dpi: data!.dpi });
+          return pageKept(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, top);
+        }
         if (!anchor) return null;
         // nothing to tell the text by: the start of the book
         if (!landed) return { x: 0, y: 0 };
@@ -1516,6 +1612,8 @@ export const mountPreview = (ctx: Ctx) => {
     tab?.updates.close();
     followWait(body, null);
     tab?.wait.close();
+    tab?.band.remove();
+    keepLayout(null);
     tab?.watch.close();
     tab?.controls?.();
     tab?.ink?.close();
@@ -1536,6 +1634,10 @@ export const mountPreview = (ctx: Ctx) => {
       if (tab) setChoice(tab, null);
       ctx.refresh(["previewTab"]);
     },
+  });
+  ctx.sheetServer?.onRefresh((project) => {
+    // the drawing asks, once the pages that came before are in the pane
+    if (numbering.settled(project) && tabNow()?.pagesOf === project && sheetShown(ctx)?.project === project) ctx.refresh(["previewTab"]);
   });
   ctx.view.previewedProject = () => previewedProject(ctx.store.get());
   ctx.view.galleyRefused = () => (sheetShown(ctx) ? NEEDS_WHOLE : null);

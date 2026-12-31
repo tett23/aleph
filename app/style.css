@@ -1012,6 +1012,9 @@ table.grid tr.dragged td { opacity: 0.45; }
 .wait-over .wait-mark { background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 5px 14px; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.18); }
 .wait-over.empty { align-items: center; }
 .wait-over.empty .wait-mark { background: var(--bg-2); border-color: transparent; box-shadow: none; font-size: 13.5px; }
+/* the numbers of the sheet's pages are provisional (docs/adr/0372): under the pages, of no height while it says nothing */
+.numbers-note { flex: none; color: var(--text); background: var(--bg-2); font: 12px/1.5 var(--ui); overflow-wrap: anywhere; }
+.numbers-note:not(:empty) { padding: 6px 12px; border-top: 1px solid var(--border); }
 /* below the controls at the top of a PDF file */
 .file-preview + .wait-over { padding-top: 48px; }
 .plotwin .pbody { overflow: hidden; }

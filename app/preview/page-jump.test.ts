@@ -3,7 +3,7 @@ import test from "node:test";
 import { buildMap, indexOf, pageRuns, positionAt, rectPt, sp, touchingRuns } from "./layout-map-fixture.ts";
 import { mapFileOf, sha256Hex } from "./layout-map.ts";
 import { geometryFor, toImage, toPdf } from "./page-geometry.ts";
-import { byteAt, clickSources, createJumpLink, firstRunOf, offsetOf, pagePlace, runAtCaret, type Target } from "./page-jump.ts";
+import { byteAt, clickSources, createJumpLink, firstRunOf, inTheMiddle, offsetOf, pagePlace, runAtCaret, scrollKeeping, type Target } from "./page-jump.ts";
 
 const sha = "b".repeat(64);
 
@@ -135,4 +135,34 @@ test("UTF-8 bytes and UTF-16 offsets agree only where the table's line and colum
   assert.equal(offsetOf(text, { byte: 5, line: 1, column: 1 }), null);
   assert.equal(offsetOf(text, { byte: 99, line: 1, column: 3 }), null);
   assert.equal(sp(1), 65536);
+});
+
+test("ADR 0372 I7: the scroll leaves a line at the height it had, on whichever page it is now", () => {
+  const view = { x: 0, y: 1_500, width: 960 };
+  const line = (top: number) => ({ left: 100, top, right: 800, bottom: top + 26 });
+  // 440 px down the page that begins at 1360, and seen 300 px down the pane
+  assert.deepEqual(scrollKeeping({ left: 18, top: 1_360 }, line(440), view, 300), { x: 0, y: 1_500 });
+  // the next page, which begins at 2700
+  assert.deepEqual(scrollKeeping({ left: 18, top: 2_700 }, line(88), view, 300), { x: 0, y: 2_488 });
+  // the height is within half a pixel of what it was, for the web view cuts a scroll to a whole one
+  assert.deepEqual(scrollKeeping({ left: 18, top: 2_700.4 }, line(88), view, 300), { x: 0, y: 2_488 });
+  // a column that begins above the pane
+  assert.deepEqual(scrollKeeping({ left: 18, top: 2_700 }, line(88), view, -200), { x: 0, y: 2_988 });
+  // the start of the book
+  assert.deepEqual(scrollKeeping({ left: 18, top: 18 }, line(40), view, 300), { x: 0, y: 0 });
+  // across, the pane moves only to a line that is out of it: the page beside it, when both are zoomed
+  assert.deepEqual(scrollKeeping({ left: 18, top: 1_360 }, { ...line(440), right: 1_900 }, { ...view, x: 400 }, 300), { x: 400, y: 1_500 });
+  assert.deepEqual(scrollKeeping({ left: 1_200, top: 1_360 }, line(440), view, 300), { x: 980, y: 1_500 });
+});
+
+test("ADR 0372 I7: the text is in the middle within twice the size of its letters, by its distance across the line", () => {
+  const line = { left: 100, top: 200, right: 300, bottom: 220 };
+  assert.equal(inTheMiddle(line, { x: 200, y: 210 }, false), true);
+  assert.equal(inTheMiddle(line, { x: 700, y: 210 }, false), true, "beside a short line");
+  assert.equal(inTheMiddle(line, { x: 200, y: 260 }, false), true);
+  assert.equal(inTheMiddle(line, { x: 200, y: 260.5 }, false), false);
+  assert.equal(inTheMiddle(line, { x: 200, y: 159.5 }, false), false);
+  const column = { left: 100, top: 200, right: 120, bottom: 700 };
+  assert.equal(inTheMiddle(column, { x: 160, y: 900 }, true), true);
+  assert.equal(inTheMiddle(column, { x: 161, y: 400 }, true), false);
 });

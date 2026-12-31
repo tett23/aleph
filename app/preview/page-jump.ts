@@ -74,6 +74,25 @@ export const pagePlace = (run: Run, g: PageGeometry, css: Css) => {
   return { page: run.page, left: at.left * ratio, top: at.top * ratio, right: at.right * ratio, bottom: at.bottom * ratio };
 };
 
+type Place = { left: number; top: number; right: number; bottom: number };
+
+/** Whether a line is at the middle: across it, no further than twice the size of its letters, or there is a figure or a blank (docs/adr/0372 I7). */
+export const inTheMiddle = (line: Place, middle: { x: number; y: number }, vertical: boolean): boolean => {
+  const [from, to, at] = vertical ? [line.left, line.right, middle.x] : [line.top, line.bottom, middle.y];
+  return Math.max(from - at, at - to) <= 2 * (to - from);
+};
+
+/**
+ * The scroll that leaves a place `down` pixels below the top of the pane, from its page's corner in the content (docs/adr/0372
+ * I7). Across, the pane moves only when the place is out of it.
+ */
+export const scrollKeeping = (page: { left: number; top: number }, place: Place, view: { x: number; width: number }, down: number): { x: number; y: number } => {
+  const left = page.left + place.left;
+  const seen = page.left + place.right > view.x && left < view.x + view.width;
+  // the web view cuts a scroll to a whole pixel
+  return { x: seen ? view.x : Math.max(0, left - view.width / 3), y: Math.max(0, Math.round(page.top + place.top - down)) };
+};
+
 /**
  * The sources under a click on a page frame, among the runs of the page (from the image's corner, in CSS pixels): the smallest run
  * whose rectangle has the place, left and bottom in and right and top out, then the lowest id. Several
