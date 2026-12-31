@@ -9,6 +9,8 @@
 #       (<archive>.sha256 for ktav); installs <name>, and the LICENSE*, NOTICE*
 #       and THIRD_PARTY_* of the archive into licenses/<name>/. An archive
 #       without a document its tool needs stops the script.
+#       The share/golem/grammars/ of golem's archive goes into golem-grammars/,
+#       empty when the archive has none (docs/adr/0373).
 #       Unless every such row has a lowercase 64-digit <sha256>, nothing is
 #       fetched and the script stops with 64.
 #   <name> <tag> <archive> <repo> <sha256> <file>...
@@ -148,6 +150,17 @@ released() { # name tag pattern [sha256]
   for document in "$top"/LICENSE* "$top"/NOTICE* "$top"/THIRD_PARTY_*; do
     if [ -e "$document" ]; then cp -R "$document" "$stage/licenses/$name/"; fi
   done
+  if [ "$name" = golem ]; then
+    # the colouring grammars of the same archive (docs/adr/0373); an empty
+    # directory for a golem without them replaces those of the golem before
+    mkdir -p "$stage/golem-grammars"
+    if [ -d "$top/share/golem/grammars" ]; then
+      [ -s "$top/share/golem/grammars/LICENSE" ] || fail "no share/golem/grammars/LICENSE in $archive"
+      for grammar in "$top"/share/golem/grammars/*.hpeg "$top/share/golem/grammars/LICENSE"; do
+        if [ -f "$grammar" ]; then cp "$grammar" "$stage/golem-grammars/"; fi
+      done
+    fi
+  fi
   if [ -n "$pin" ]; then echo "checked $name $tag against tools.versions"
   else echo "checked $name $tag"; fi
 }
