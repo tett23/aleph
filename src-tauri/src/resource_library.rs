@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::messages::{internal, with_cause};
 
+pub mod grammars;
+#[cfg(test)]
+mod grammars_tests;
 pub mod templates;
 #[cfg(test)]
 mod tests;
@@ -837,7 +840,13 @@ fn replace(path: &Path, bytes: Option<&[u8]>) -> Result<()> {
     result.map_err(unwritten)
 }
 
-fn commit(edits: Vec<Edit>, mutate: impl Fn(&Path, Option<&[u8]>) -> Result<()>) -> Result<()> {
+/// Writes the edits in order, or puts back what was written; `changed` is the text of a file
+/// that is no longer what its edit was made from.
+fn commit(
+    edits: Vec<Edit>,
+    changed: impl Fn(&Path) -> String,
+    mutate: impl Fn(&Path, Option<&[u8]>) -> Result<()>,
+) -> Result<()> {
     let mut applied: Vec<Edit> = Vec::new();
     for edit in edits {
         if edit.state() == "same" {
@@ -845,10 +854,7 @@ fn commit(edits: Vec<Edit>, mutate: impl Fn(&Path, Option<&[u8]>) -> Result<()>)
         }
         let result = read_existing(&edit.path).and_then(|before| {
             if before != edit.before {
-                return Err(format!(
-                    "{} が確認の後に変わったため、コピーをやめました。もう一度「コピー内容を確認…」を押してください",
-                    edit.path.display()
-                ));
+                return Err(changed(&edit.path));
             }
             mutate(&edit.path, Some(&edit.after))
         });
@@ -890,8 +896,16 @@ pub fn apply(
     for edit in &edits {
         authorize(&edit.path)?;
     }
-    commit(edits, |path, bytes| {
+    commit(edits, changed_since, |path, bytes| {
         authorize(path)?;
         replace(path, bytes)
     })
+}
+
+/// The text of a library copy whose target changed after its confirmation.
+fn changed_since(path: &Path) -> String {
+    format!(
+        "{} が確認の後に変わったため、コピーをやめました。もう一度「コピー内容を確認…」を押してください",
+        path.display()
+    )
 }

@@ -7,6 +7,7 @@ import { esc } from "../esc.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
 import { icon } from "../icons.ts";
 import { missingFontReruns } from "../libpanel.ts";
+import { withLanguages } from "../colouring-grammars.ts";
 import { basename } from "../path.ts";
 import { allDocs, focused, shownDoc } from "../store.ts";
 import { golem } from "../tools.ts";
@@ -61,7 +62,9 @@ export const runDiag = async (ctx: Ctx, project: string, kind: Kind) => {
     ? ["preflight", "--format", "json", ...(target ? ["--target", target] : [])]
     : [kind, "--format", "json", "-v"];
   const out = await golem(ctx, project, args).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
-  const r = parseDiagnostics(out.stderr, project);
+  const parsed = parseDiagnostics(out.stderr, project);
+  // the rows about a colouring grammar know their language (docs/adr/0373)
+  const r = { ...parsed, items: await withLanguages(api.readText, project, parsed.items) };
   const done: Kept = { change, result: r.raw === "" && out.code !== 0 ? { items: [], raw: out.stdout.trim() || `終了コード ${out.code}` } : r, at: new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) };
   results.set(k, done);
   running.delete(k);

@@ -1,6 +1,7 @@
 // Thin wrappers over the Rust commands (docs/adr/0003).
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { ApprovedFont, PlannedFont } from "./preview/sheet-preview.ts";
+import type { GrammarPlan } from "./colouring-grammars.ts";
 import type { Outcome } from "./dropin.ts";
 import type { AssistantModelsSnapshot } from "./assistant/models.ts";
 import type { Block, Inline } from "./md.ts";
@@ -397,6 +398,10 @@ export const api = {
     invoke<OutputFontAdded>("add_output_font_permission", { cwd, args, inputs }),
   revokeOutputFontPermission: (cwd: string, id: string) =>
     invoke<void>("revoke_output_font_permission", { cwd, id }),
+  /** The languages whose colouring grammar can be added to a book; none with a golem that is not the bundled one (docs/adr/0373). */
+  colouringGrammars: () => invoke<string[]>("colouring_grammars"),
+  colouringGrammarPlan: (project: string, name: string) => invoke<GrammarPlan>("colouring_grammar_plan", { project, name }),
+  colouringGrammarApply: (project: string, name: string, revision: string) => invoke<void>("colouring_grammar_apply", { project, name, revision }),
   toolInfo: (name: ConfigurableTool) => invoke<ToolInfo>("tool_info", { name }),
   /** Watches the workspaces and the shared library with FSEvents again (docs/adr/0063); false when it could not. */
   watchRoots: () => invoke<boolean>("watch_roots"),

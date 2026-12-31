@@ -136,6 +136,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み） |
 | [ADR 0371](adr/0371-keep-the-preview-head-when-only-the-pane-changes.md) | ペインを選んだだけではプレビューを描きなおさず、見出しのボタンを一度で効かせる（実装済み） |
 | [ADR 0372](adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md) | 「シート」の章や図などの番号が仮だと紙面の下の帯で示し、番号が決まったら一度だけ組みなおす（実装済み。画面での確かめが残る） |
+| [ADR 0373](adr/0373-add-colouring-grammars-from-the-problem-list.md) | 色分けの無い言語の文法を、下部パネルの「問題」タブから本に足す（実装済み。対応した Golem の同梱と、画面での確かめが残る） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -598,6 +599,10 @@ golem、shem、ktav、Sofel の行は、名前、タグ、配布物の名前、�
 両方と一致した行は `checked <名前> <タグ> against tools.versions` を出し、バイナリとライセンスを `src-tauri/resources/` に入れる（[ADR 0206](adr/0206-pin-bundled-tools-by-sha256.md)）。
 ライセンスは、配布物の一番上にある名前が `LICENSE`、`NOTICE`、`THIRD_PARTY_` で始まるファイルとフォルダーを、`src-tauri/resources/licenses/<名前>/` に写す。
 どの道具でも `LICENSE` が、shem では Adobe の文書（`LICENSE-Adobe-AGL.md` と `LICENSE-Adobe-CMaps.md`）も、Sofel では `THIRD_PARTY_NOTICES.md` も要り、配布物に無いか空なら、何も入れずに止まる。
+Golem の配布物に `share/golem/grammars/` があれば、中の色分けの文法（`.hpeg`）と `LICENSE` を `src-tauri/resources/golem-grammars/` に写す（[ADR 0373](adr/0373-add-colouring-grammars-from-the-problem-list.md)）。
+文法は実行ファイルと同じ配布物から来るので、SHA-256 の検査は配布物のもので足りる。
+`share/golem/grammars/` の無い Golem では、このフォルダを空にし、前の版の文法を残さない。
+文法の `LICENSE` が無ければ、何も入れずに止まる。
 道具の版を上げるときは、タグと SHA-256 を同じ変更で書き換え、SHA-256 は取った配布物から計算した値を書く。
 
 Apple Silicon 向け macOS のパッケージを作る前に、Tauri が `scripts/bundle-tools.sh --macos` を実行する。スクリプトは `tools.versions` に固定した ktav と Sofel のアーカイブを取得し、`tools.versions` の SHA-256 と配布元のチェックサムの両方と照合する。取得と照合に成功すると、実行ファイルとライセンス文書を同梱する。どちらかが失敗すると、パッケージの作成を止める（[ADR 0157](adr/0157-bundle-ktav-for-macos.md)、[ADR 0160](adr/0160-manage-and-bundle-sofel.md)、[ADR 0206](adr/0206-pin-bundled-tools-by-sha256.md)）。
@@ -2214,6 +2219,18 @@ check、lint、preflight の診断と検索は [ADR 0015](adr/0015-diagnostics-a
   - どの行を開いているかは、ファイル、行、列、出どころ、コードの組でメモリに持つ。原稿を書き直して下部パネルを描きなおしても、組の合う診断が残っていれば開いたままとし、消えたらその状態を捨てる。
 - 不足するフォント、フォントの整合性、フレームのあふれは、通常の診断として表示し、ファイルが分かるときは同じ移動操作を提供する。診断別の操作は、操作に要る項目が診断にすべてそろうときだけ出し、一つでも欠けたり食い違ったりすれば出さない。どちらの場合も、行からの移動先は変わらない。[ADR 0262](adr/0262-stage-problem-row-navigation-and-tool-diagnostics.md)
   - 不足するフォント（G03010、G08002）には、[ADR 0239](adr/0239-open-editor-locations-from-problem-rows.md) のフェイスや固定版やハッシュを使う「フォントを探す」はまだ出さない（Golem はリリースされた版でも main でも、これらを診断に入れないため）。一方、Golem 由来の 6 経路（`check`、`lint`、`preflight`、`build`、`migrate`、`試し組み`）でフォーカス中のプロジェクトがある行には、既存の共有ライブラリからの非上書きコピーを呼ぶ「共有ライブラリからコピー」ボタンを付ける（[ADR 0315](adr/0315-copy-missing-fonts-from-diagnostics.md)）。共有ライブラリが未設定のときはボタンを無効にし、設定の「共有ライブラリ」でフォルダを指定する旨のツールチップとアクセシブルなラベルを添え、設定を保存した直後に下部パネルも更新して有効化する。ボタンは行の移動先（`problemLocation`）と `problemActions` を変えず、押しても行の移動は起こさない。コピーが 1 件以上成功したときはツリーとサイドバーを更新し、`lint` の再検査と、呼び出し元の経路に登録された再実行フック（`check`、`build`、`migrate`、`試し組み`。フックが無いときは再実行を促すトーストを添える）を実行する。`preflight` は、結果に不足フォントの診断があるときだけ走らせる（[ADR 0350](adr/0350-run-preflight-only-when-asked.md)）。コピー後も共有ライブラリに無いフォントが残るときの通知には「ライブラリで開く」ボタンを付け、押すとフォント一覧を開く。フォントの整合性（G09112、G09113、G09114、[Golem root ADR 0676](https://github.com/tett23/golem/blob/main/docs/adr/0676-font-integrity-preflight.md)）は、Golem の main に実装がないので、操作を出さない。
+  - 色分けの無い言語（G04109）と、`style.toml` の `[code.grammars]` が指す文法のファイルが無いこと（G03448）の行には、「文法を本に足す」のボタンを付ける（[ADR 0373](adr/0373-add-colouring-grammars-from-the-problem-list.md)）。
+    - ボタンは、言語の名前を小文字にしたものが同梱した文法のファイルの名前（拡張子を除く）と一致し、使っている Golem が同梱したものであるときだけ出す。言語の名前は、G04109 では診断の位置の文字列、G03448 では診断の位置の値を持つ `style.toml` のキーである。関数やフィルタが作ったコードブロックでは、診断がそのブロックを指すので、ボタンを出さない。
+    - 押すと、写すファイルと `style.toml` に足す行をダイアログに示し、「足す」で適用する。押しても行の移動は起こさない。
+    - 適用では、プロジェクトに `grammars/<名前>.hpeg` と `grammars/LICENSE-golem` を写し、`style.toml` の `[code.grammars]` に `<名前> = "grammars/<名前>.hpeg"` を足す。表が無ければファイルの終わりに表ごと足し、同じ値のキーがあれば足さない。ほかのファイルは変えない。
+    - 画面が Rust に渡すのは、プロジェクトと言語の名前だけである。Rust は、写す元を同梱した文法の一覧から自分で決め、一覧に無い名前を拒む。
+    - 次のときは、何も書かずに理由を示す。途中で書けなくなったときは、書いたファイルを元に戻す。
+      - 足した後の `style.toml` を TOML として読み直した結果が、元の内容に一つのキーを足したものと等しくない（`code = { … }` と一行で書いた場合など）。足す行を示し、手で書くよう案内する。
+      - 同じ名前で中身の違う `grammars/<名前>.hpeg` か `grammars/LICENSE-golem` がある。
+      - 同じ言語のキーが、`grammars/<名前>.hpeg` でないファイルを指している。
+      - 確認の間に、書くファイルのどれかが変わった。
+    - 適用の後は、ツリーを更新し、`lint` と、呼び出し元の経路に登録された再実行フックを実行する。すべてが本にそろっているときは、何も書かずに検査だけをやりなおす。`preflight` は走らせず、結果を古いものとして扱う（[ADR 0350](adr/0350-run-preflight-only-when-asked.md)）。
+    - 本に写した文法は、Aleph を更新しても替えない。新しい Golem で読めなくなった文法は、利用者がそのファイルを消してから、G03448 の行のボタンで写し直す。
   - フレームのあふれ（G07139）は、重大度が警告でもエラーでも、facts に `origin`、`frames`、`pages`、`rects`、`remaining` がそろい、`frames` と `pages` の数が等しく、`rects` の数がその 4 倍のときに、起点から最後の枠までの順、各枠のページ、残りの書記素数を行に出す（[ADR 0239](adr/0239-open-editor-locations-from-problem-rows.md)）。`first` の原稿範囲があれば、ビルドの後に読んだ原稿での最初の未配置の文字の行と字も出す。facts は [Golem root ADR 0674](https://github.com/tett23/golem/blob/main/docs/adr/0674-frame-overflow-severity.md) の形とし、`rects` は枠ごとに仕上がりの紙面の左下からの左、下、右、上を sp で並べ、`first` と `last` は UTF-8 のバイトの範囲とする。この facts は Golem の main にだけあり、Golem のリリースされた版（v0.1.0-rc4 まで）は G07139 に facts を付けないので、行は通常の診断として出る。
   - G07139 の行の「続きの枠を確認」は、その枠の列をページのプレビューに出す。プレビューは、ページの PDF を作る `golem build --target pdf --format json` の診断から、同じファイルと同じ起点の G07139 を探し、各枠の外接矩形に順番と枠の名前を付けて重ね、最後の枠にだけあふれの印を付ける。印は、そのページ画像を作った組版の診断からだけ作るので、古い PDF には重ねない。組みなおした結果にその G07139 が無ければ、印を消す。PDF を作れなかったときは、ページも印も出さず、診断だけが残る。
   - G07139 の行の「残りを開く」は、`first` があるときだけ出す。原稿をディスクから読み、`first` の始まりの書記素一つを選んで表示範囲に入れる。その位置が今の原稿に無いときは、開かずに組みなおしを促す。
@@ -2905,9 +2922,10 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 
 ### ライブラリ
 
-対象のファイル：`src-tauri/src/ktav_library.rs`、`src-tauri/src/resource_library.rs`、`src-tauri/src/resource_library/templates.rs`、`src-tauri/src/resource_library/trash.rs`、`app/library-view.ts`、`app/library-view-model.ts`、`app/library-window.ts`、`app/library-ktav-compose.ts`、`app/library-ktav-type-controls.ts`、`app/font-glyph-axes.ts`、`app/ui/tree-library-copy.ts`、`app/libpanel.ts`
+対象のファイル：`src-tauri/src/ktav_library.rs`、`src-tauri/src/resource_library.rs`、`src-tauri/src/resource_library/grammars.rs`、`src-tauri/src/resource_library/templates.rs`、`src-tauri/src/resource_library/trash.rs`、`app/library-view.ts`、`app/library-view-model.ts`、`app/library-window.ts`、`app/library-ktav-compose.ts`、`app/library-ktav-type-controls.ts`、`app/font-glyph-axes.ts`、`app/ui/tree-library-copy.ts`、`app/libpanel.ts`
 
 この種類は、ライブラリの一覧、共有ライブラリへのコピーと Golem 用 Wasm の追加、ktav によるカタログの版の追加と見本と見本のキャッシュ、カタログフォルダの検証と版差の失敗、合成フォントの入力、プロジェクトテンプレート、共有アセットのゴミ箱、ファイルツリーからの「共有ライブラリにコピー」の文を含む（[ADR 0136](adr/0136-manage-resources-across-workspaces.md)、[ADR 0138](adr/0138-add-golem-wasm-from-the-library.md)、[ADR 0150](adr/0150-manage-project-template-assets.md)、[ADR 0154](adr/0154-manage-shared-fonts-with-ktav.md)、[ADR 0163](adr/0163-copy-tree-assets-to-the-shared-library.md)、[ADR 0171](adr/0171-manage-the-font-specimen-cache.md)、[ADR 0172](adr/0172-report-library-import-failures-in-a-toast.md)、[ADR 0173](adr/0173-trash-shared-assets-from-the-library.md)、[ADR 0317](adr/0317-share-default-ktav-catalog-state.md)）。
+色分けの文法を本に足すときの文も、同じ仕組みで写すので、この種類に含める（[ADR 0373](adr/0373-add-colouring-grammars-from-the-problem-list.md)）。
 ktav が失敗して理由を返したときは、ktav の文を下層の文として扱い、「ktav が操作を終えられませんでした。…」の後に全角の括弧で添える。
 ktav の文を Aleph の文の前に置くことも、ktav の文だけを出すこともしない。
 フォントの取り込みでは、ktav の文を含むファイルごとの文に `<ファイル名>：` を前に付け、「取り込めなかったファイルがあります。…」の通知に一行ずつ出す。
@@ -3097,6 +3115,18 @@ ktav の文を Aleph の文の前に置くことも、ktav の文だけを出す
 | `フォント ID が空のため、メモを保存できません` | フォント ID が空のままメモを保存しようとしたとき |
 | `フォントメモを JSON にできませんでした: <下層の文>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | フォントメモを JSON に変換できないとき |
 | `フォントメモ <パス> を保存できませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください（<下層の文>）` | フォントメモを書けないとき |
+| `style.toml の書式が正しくないため、文法を足せません。style.toml を直してから、もう一度「文法を本に足す」を押してください（<下層の文>）` | `style.toml` を TOML として読めないとき |
+| `style.toml の [code.grammars] の <キー> が、<パス> でない場所 <値> を指しているため、文法を足せません。そこに文法のファイルを置くか、<キー> の行を消してから、もう一度「文法を本に足す」を押してください` | 同じ言語のキーが、写す先と違うファイルを指しているとき |
+| `style.toml の今の書き方には行を足せないため、何も書きませんでした。style.toml の [code.grammars] に次の行にあたる指定を手で書いてから、もう一度「文法を本に足す」を押してください\n<足す行>` | 足した後の `style.toml` が、元の内容に一つのキーを足したものと等しくないとき。足す行は、改行の後に出す |
+| `同梱した文法のファイル <パス> がありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 同梱した文法か、その `LICENSE` が無いとき |
+| `<パス> に中身の違うファイルがあるため、上書きせずにやめました。そのファイルを移すか消してから、もう一度「文法を本に足す」を押してください` | 写す先に、同じ名前で中身の違うファイルがあるとき |
+| `<パス> は登録したワークスペースのプロジェクトの中にないため、文法を足せません。プロジェクトのあるフォルダをワークスペースに足してから、もう一度「文法を本に足す」を押してください` | 書く先が、登録したワークスペースのプロジェクトの外にあるとき |
+| `<パス> がありません。プロジェクトに style.toml を置いてから、もう一度「文法を本に足す」を押してください` | プロジェクトに `style.toml` が無いとき |
+| `style.toml が UTF-8 でないため、文法を足せません。UTF-8 で保存してから、もう一度「文法を本に足す」を押してください（<下層の文>）` | `style.toml` が UTF-8 でないとき |
+| `同梱の Golem を使っていないため、文法を足せません。設定の「Golem のバイナリ」をデフォルトに戻してから、もう一度「文法を本に足す」を押してください` | ボタンを出した後に、使う Golem が同梱したものでなくなったとき |
+| `言語 <名前> の文法は同梱していません。自分で書いた文法は、プロジェクトに置いて style.toml の [code.grammars] に書いてください` | 同梱した文法の一覧に無い名前を渡されたとき |
+| `確認の後にプロジェクトのファイルが変わったため、何も書きませんでした。もう一度「文法を本に足す」を押してください` | 適用のときに、計画が確認のときと違うとき |
+| `<パス> が確認の後に変わったため、文法を足すのをやめました。もう一度「文法を本に足す」を押してください` | 書いている間に、書く先のファイルが変わったとき。先に書いたファイルを戻せないときは、戻せない文を一行ずつ添える |
 
 ### プラグイン
 
