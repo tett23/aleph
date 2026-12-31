@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { basename } from "../path.ts";
 import type { Binding } from "./book.ts";
 import { openBookPreviewPdf } from "./book-pdf.ts";
+import { outputPdfs } from "./output-pdfs.ts";
 import { mountBookPreview, type CoverCandidate } from "./book-view.ts";
 import { instantiateBookPdf, type BookPdfExports } from "./proof/wasm.ts";
 
@@ -17,9 +18,9 @@ export type Book3dRequest = Readonly<{
 
 async function findCoverCandidates(project: string, bodyPdfPath: string): Promise<CoverCandidate[]> {
   if (!project) return [];
-  const entries = await api.listDir(`${project}/build/pdf`).catch(() => []);
-  return entries
-    .filter((p) => p.endsWith(".pdf") && p !== bodyPdfPath)
+  const { book, others } = await outputPdfs(api, `${project}/build/pdf`);
+  return [...(book ? [book] : []), ...others]
+    .filter((p) => p !== bodyPdfPath)
     .map((p) => ({ label: basename(p), path: p }));
 }
 

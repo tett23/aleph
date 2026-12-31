@@ -31,6 +31,7 @@ import {
   autoDpi, createPagesSlots, detailDpi, drawnInches, pageHeightInches, pageInches, pagesFolder, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, widestOf,
   type DpiInput, type PagesPlace, type PdfPreviewTarget,
 } from "./pages.ts";
+import { outputPdfs } from "./output-pdfs.ts";
 import { pageFit, watchFit } from "./page-fit.ts";
 import { readBuildOptions } from "../projectbuild.ts";
 import { uiState } from "../uistate.ts";
@@ -631,7 +632,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
           const [afterManifest, afterStyle] = await readSettings();
           if (afterManifest !== manifest || afterStyle !== style) throw new Error("組版中にマニフェストかスタイルが変わりました");
           const outDir = pdfOutputDir(project, pdfTarget, composeMode);
-          pdf = (await api.listDir(outDir).catch(() => [] as string[])).find((p) => p.endsWith(".pdf"));
+          pdf = (await outputPdfs(api, outDir)).book;
           if (!pdf) {
             if (composeMode === "galley") throw new Error("build/galley に PDF がありません");
             if (pdfTarget === "pdf") throw new Error("build/pdf に PDF がありません");
