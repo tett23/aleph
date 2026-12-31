@@ -1,6 +1,6 @@
 # ADR 0373: 色分けの無い言語の文法を、問題の一覧から本に足す
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
