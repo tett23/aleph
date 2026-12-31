@@ -14,7 +14,7 @@ const path = `${project}/a.gm`;
 
 test("ADR 0361 I4: the request for a sheet goes after the text on the screen, and only to a Golem that builds one", async (t) => {
   const sent: Sent[] = [];
-  const golem = { sent, sheets: true, starts: true, exit: () => {} };
+  const golem = { sent, sheets: true, starts: true, held: false, exit: () => {}, end: () => {} };
   Object.assign(globalThis, {
     __sheetPdfGolem: golem,
     window: { setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms).unref(), addEventListener() {} },
@@ -29,6 +29,7 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
         const golem = globalThis.__sheetPdfGolem;
         export const startClient = (_root, handlers) => {
           let state = "starting";
+          let end = () => {};
           const client = {
             ready: Promise.resolve().then(() => { state = golem.starts ? "ready" : "failed"; return golem.starts; }),
             state: () => state,
@@ -37,8 +38,14 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
             supportsSheetPdf: () => golem.sheets,
             symbolCapabilities: () => ({ definition: false, references: false, rename: false, hover: false, typeDefinition: false, prepareRename: false }),
             notify: (method, params) => { golem.sent.push({ method, params }); },
-            request: async (method, params, signal) => { golem.sent.push({ method, params, signal }); return null; },
+            notifyAndWait: async (method, params) => { golem.sent.push({ method, params }); },
+            request: (method, params, signal) => {
+              golem.sent.push({ method, params, signal });
+              return golem.held ? new Promise((_, reject) => { end = () => reject(new Error("LSP ended")); }) : Promise.resolve(null);
+            },
+            stop: () => { state = "stopped"; end(); },
           };
+          golem.end = () => end();
           golem.exit = () => { state = "failed"; handlers.onExit(client); };
           return client;
         };` : null),
@@ -51,6 +58,7 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
   const ctx = {
     store, editors: new Map<string, Editor>(), config: {}, editorPlugins: [] as ((doc: Doc, ctx: unknown) => EditorPlugin | null)[],
     refresh: (what: string[]) => { refreshed.push(...what); }, onRename: [], status: [], settings: [], titles: new Map(), sheetServer: undefined as SheetServer | undefined,
+    resetLspAfterMove: undefined as ((projects: string[]) => void) | undefined, syncLsp: undefined as (() => void) | undefined,
     lspFilesChanged: undefined as ((project: string, files: { path: string; change: string }[]) => void) | undefined,
   };
   mountLsp(ctx);
@@ -95,9 +103,27 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
   ctx.lspFilesChanged!("/w/other", [{ path: "/w/other/style.toml", change: "changed" }]);
   assert.equal(sent.length, told);
 
-  // a server that ended is down, and the pages are drawn again to say so
+  // a server started again while it builds the sheet leaves the request to the new one
+  golem.held = true;
+  const asked = sheets.request(project, params, signal);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(sent.at(-1)!.method, "golem/sheetPdf");
+  golem.held = false;
+  const once = sent.length;
+  ctx.resetLspAfterMove!([project]);
+  ctx.syncLsp!();
+  await asked;
+  assert.deepEqual(sent.slice(once).map((one) => one.method).filter((method) => method === "textDocument/didOpen" || method === "golem/sheetPdf"), ["textDocument/didOpen", "golem/sheetPdf"]);
+
+  // one that ended by itself leaves the error, is down, and the pages are drawn again to say so
   refreshed.length = 0;
+  golem.held = true;
+  const lost = sheets.request(project, params, signal);
+  await new Promise((done) => setImmediate(done));
   golem.exit();
+  golem.end();
+  await assert.rejects(lost, /LSP ended/);
+  golem.held = false;
   assert.equal(sheets.supported(project), "down");
   assert.ok(refreshed.includes("previewTab"));
 
@@ -108,4 +134,6 @@ test("ADR 0361 I4: the request for a sheet goes after the text on the screen, an
   assert.equal(sheets.supported(other), null, "it is waited for while it starts");
   await new Promise((done) => setImmediate(done));
   assert.equal(sheets.supported(other), "down");
+  // and a sheet asked for then fails at once
+  await assert.rejects(sheets.request(other, params, signal), /言語サーバー/);
 });

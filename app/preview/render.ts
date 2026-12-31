@@ -475,11 +475,11 @@ export const preparePages = async (pane: HTMLElement, { paths, sizes, dpi }: Pag
 export type PageLocation = { page: number; place: (width: number) => { left: number; top: number; right: number; bottom: number } };
 
 /**
- * The scroll that brings a place on the pages into view (docs/adr/0238): its top a third of the way
- * down the pane, and across only when it is out of view; null when the pane shows no such page. The page
+ * The scroll that brings a place on the pages into view (docs/adr/0238): its top `down` the pane, a third
+ * of the way unless told, and across only when it is out of view; null when the pane shows no such page. The page
  * need not have a frame (docs/adr/0351).
  */
-export const pagePosition = (pane: HTMLElement, found: PageLocation, at: { x: number; y: number }) => {
+export const pagePosition = (pane: HTMLElement, found: PageLocation, at: { x: number; y: number }, down = pane.clientHeight / 3) => {
   const frame = boxesOf(pane).box(found.page - 1);
   if (!frame?.width) return null;
   const place = found.place(frame.width);
@@ -489,7 +489,7 @@ export const pagePosition = (pane: HTMLElement, found: PageLocation, at: { x: nu
   const inside = left >= 0 && right <= pane.clientWidth;
   return {
     x: inside ? at.x : Math.max(0, at.x + left - pane.clientWidth / 3),
-    y: Math.max(0, at.y + top - pane.clientHeight / 3),
+    y: Math.max(0, at.y + top - down),
   };
 };
 

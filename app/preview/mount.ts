@@ -91,7 +91,7 @@ import { frameMarks, type GenerationOverflow } from "../frame-overflow.ts";
 import { hasFolds, type FoldsShown } from "./folds.ts";
 import { applyFrameMarks, frameFocus, readPagesBuild } from "./frame-marks.ts";
 import {
-  centerSourceRange,
+  centerRun,
   composeModeSwitchHtml,
   galleyPdfRequest,
   resolveTargetPlace,
@@ -996,10 +996,12 @@ const loadTab = (body: HTMLElement, tab: TabPreview, target: PreviewTarget, cont
 const sectionsOf = (docs: Doc[]) => docs.map((x) => ({ path: x.path, title: stem(x.path), html: html.get(x.path) ?? plainHtml(x.saved) }));
 
 /** `path`: the sheet shown at the switch; `top` and `left`: the scroll position that `source` was taken at. */
-type ModeSwitch = { mode: PageKind; path: string; file: string | null; source: Promise<Source | null>; top: number; left: number };
+type ModeSwitch = { mode: PageKind; path: string; file: string | null; source: Promise<Middle | null>; top: number; left: number };
+/** A source on the pages, and how far down the pane its first line is, in CSS pixels. */
+type Middle = { source: Source; down: number };
 
 /** The source in the middle of the pane: the place is taken now, and its runs are asked. */
-const captureCenterAnchor = async (body: HTMLElement, project: string, composeMode: PageKind, dpi: number, trimmed: boolean): Promise<Source | null> => {
+const captureCenterAnchor = async (body: HTMLElement, project: string, composeMode: PageKind, dpi: number, trimmed: boolean): Promise<Middle | null> => {
   const map = layoutOf(project, composeMode)?.map;
   if (!map) return null;
   const view = body.getBoundingClientRect();
@@ -1019,16 +1021,23 @@ const captureCenterAnchor = async (body: HTMLElement, project: string, composeMo
   const geom = geometryFor({ pdfSha256: map.pdfSha256, page: best.page, box: trimmed ? pageEntry.trimBox : pageEntry.mediaBox, dpi });
   const { page, img } = best;
   const runs = await api.layoutMapPage(map.id, page).catch(() => null);
-  return runs && centerSourceRange(runs, page, geom, img.width, { x: cx - img.left, y: cy - img.top });
+  const run = runs && centerRun(runs, page, geom, img.width, { x: cx - img.left, y: cy - img.top });
+  if (!run) return null;
+  const at = pagePlace(run, geom, { width: img.width });
+  // the closest text can be out of view beside a blank: it is brought to the edge
+  const down = Math.max(0, Math.min(img.top - view.top + at.top, view.height - (at.bottom - at.top)));
+  return { source: run.sources[0], down };
 };
 
 /** Where the pages of the mode switched to are shown from: the anchor's run in their table, or the file's or the book's start. */
-const landingOf = async (map: LayoutIndex | null | undefined, anchor: ModeSwitch): Promise<{ map: LayoutIndex; run: Run } | null> => {
+const landingOf = async (map: LayoutIndex | null | undefined, anchor: ModeSwitch): Promise<{ map: LayoutIndex; run: Run; down?: number } | null> => {
   if (!map) return null;
-  const source = await anchor.source;
+  const middle = await anchor.source;
+  const source = middle?.source ?? null;
   const touching = source && await api.layoutMapTouching(map.id, source.file, source.start.byte, source.end.byte).catch(() => null);
   const run = resolveTargetPlace(map, touching ?? [], source, anchor.file);
-  return run && { map, run };
+  // the same text stays where it was in the pane, so that switching back and forth does not move the pages (docs/adr/0361)
+  return run && { map, run, ...(middle && touching?.includes(run) ? { down: middle.down } : {}) };
 };
 
 /** The switch to `mode` from the pages in the pane, whichever mode these are of; null when it shows none of the tab's project. */
@@ -1360,10 +1369,12 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
         if (!anchor) return null;
         // nothing to tell the text by: the start of the book
         if (!landed) return { x: 0, y: 0 };
-        const { map, run } = landed;
+        const { map, run, down } = landed;
         const pageBox = isTrimmed ? map.pages[run.page - 1].trimBox : map.pages[run.page - 1].mediaBox;
         const geom = geometryFor({ pdfSha256: map.pdfSha256, page: run.page, box: pageBox, dpi: data!.dpi });
-        return pagePosition(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, { x: body.scrollLeft, y: body.scrollTop });
+        const to = pagePosition(body, { page: run.page, place: (width) => pagePlace(run, geom, { width }) }, { x: body.scrollLeft, y: body.scrollTop }, down);
+        // the web view cuts a scroll to a whole pixel: rounded, the switches there and back undo each other
+        return to && { ...to, y: Math.round(to.y) };
       },
     };
   } : undefined, head, pageWaits.get(cacheKey));
