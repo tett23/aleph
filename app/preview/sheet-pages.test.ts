@@ -41,6 +41,7 @@ type Options = { supported?: SheetSupport; scope?: "all" | "sheet" | null; held?
 const open = async ({ supported = true, scope = "sheet", held = false, first = "a.gm", more = {}, config = {} }: Options = {}) => {
   const asks: Ask[] = [];
   const told: { message: string }[] = [];
+  const listeners = new Set<(project: string) => void>();
   const server = { supported, held, more };
   /** What the server is sent, in order. */
   const sent: string[] = [];
@@ -56,6 +57,10 @@ const open = async ({ supported = true, scope = "sheet", held = false, first = "
         sent.push("golem/sheetPdf");
         if (!server.held) answer(built(params, server.more));
       }),
+      onRefresh: (listener: (project: string) => void) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      },
     },
   };
   const book = await views.openBook(960, { ctx, first, kept: scope ? { pageScopes: new Proxy({}, { get: () => scope, ownKeys: () => [] }) } : {} });
@@ -82,6 +87,10 @@ const open = async ({ supported = true, scope = "sheet", held = false, first = "
       Object.assign(now.open[0], { path: `${book.project}/${name}` });
       book.tell({ type: "saved", path: `${book.project}/${name}`, text, pageSave: "explicit" }, now);
     },
+    /** The server has evaluated the whole book, or another one took its place (docs/adr/0372). */
+    settle: (project = book.project) => listeners.forEach((listener) => listener(project)),
+    /** The band under the pages. */
+    band: () => (book.body as FakeNode).next.find((one) => one.className === "numbers-note")!.textContent,
     says: () => (book.head.querySelector("[data-sheet-status]") as FakeNode).textContent,
     sheetPages: () => (book.pages() as FakeNode | null)?.dataset.generation?.startsWith("sheet/") ?? false,
   };
@@ -462,4 +471,250 @@ test("ADR 0361 I6: the check before submission takes the whole book while 「シ
   assert.ok(book.sheetPages());
   assert.deepEqual(runs, [{ cwd: book.project, args: ["preflight", "--format", "json"] }]);
   assert.equal(book.asks.length, 1);
+});
+
+// ---- the numbers of chapters and figures (docs/adr/0372) ----
+
+const WAITS = "番号が決まると、自動で組みなおします。";
+const PROVISIONAL = `章や図などの番号は仮です。前に組んだときの番号を使い、まだ決まらない番号は「?」にしています。${WAITS}`;
+const NONE = `章や図などの番号は仮です。まだ決まらない番号は「?」にしています。${WAITS}`;
+
+test("ADR 0372 I1, I2: the band and the note of the head each say their own numbers", async () => {
+  const book = await open({ more: { numbers: "none", pageNumbers: "none" } });
+  assert.equal(book.band(), NONE);
+  assert.equal(book.says(), "ページ番号はまだ決まっていません");
+  for (const [more, band, says] of [
+    [{ numbers: "provisional" }, PROVISIONAL, ""],
+    [{ numbers: "current", pageNumbers: "provisional" }, "", "ページ番号は前の全体の組版のものです"],
+  ] as const) {
+    book.server.more = more;
+    book.click("act", "build");
+    await settled();
+    assert.equal(book.band(), band);
+    assert.equal(book.says(), says);
+  }
+});
+
+test("ADR 0372 I1: the band goes when the whole is in the pane, and not when it is asked for", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  let end = () => {};
+  views.state.held = new Promise((done) => { end = done; });
+  book.click("page-scope", "all");
+  await settled();
+  assert.ok(book.sheetPages());
+  assert.equal(book.band(), PROVISIONAL);
+  views.state.held = null;
+  end();
+  await settled();
+  assert.equal(book.sheetPages(), false);
+  assert.equal(book.band(), "");
+  book.click("page-scope", "sheet");
+  await settled();
+  assert.equal(book.band(), PROVISIONAL);
+  views.commands.build_output_preview = () => new Promise(() => {});
+  book.click("preview-output", "");
+  assert.equal(book.band(), "", "出力形式 takes the pages out of the pane");
+});
+
+test("ADR 0372 I1, I3, I5: the notification asks once, and the band goes with the pages it was about", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  const shown = book.pages();
+  book.server.held = true;
+  book.settle();
+  await settled();
+  assert.equal(book.asks.length, 2);
+  assert.equal(book.band(), PROVISIONAL);
+  assert.equal(book.pages(), shown);
+  book.asks[1].answer(built(book.asks[1].params, { numbers: "current" }));
+  await settled();
+  assert.notEqual(book.pages(), shown);
+  assert.equal(book.band(), "");
+  book.settle();
+  await settled();
+  assert.equal(book.asks.length, 2, "nothing is provisional");
+});
+
+test("ADR 0372 I3, I4: a notification while the pages are drawn leaves them to be shown, and then asks once", async () => {
+  const book = await open({ held: true });
+  let end = () => {};
+  views.state.held = new Promise((done) => { end = done; });
+  book.asks[0].answer(built(book.asks[0].params, { numbers: "none" }));
+  await wait(50);
+  book.settle();
+  await wait(50);
+  assert.equal(book.asks.length, 1);
+  assert.equal(book.asks[0].signal.aborted, false);
+  let read = () => {};
+  views.state.images = new Promise((done) => { read = done; });
+  views.state.held = null;
+  end();
+  await wait(100);
+  assert.equal(book.asks.length, 1, "the pages are on their way into the pane");
+  read();
+  await settled();
+  assert.ok(book.sheetPages());
+  assert.equal(book.band(), NONE);
+  assert.equal(book.asks.length, 2);
+  book.asks[1].answer(built(book.asks[1].params));
+  await settled();
+  assert.equal(book.asks.length, 2);
+  assert.equal(book.band(), "");
+});
+
+test("ADR 0372 I3, I4, I5: a notification during a request whose answer is current asks for nothing", async () => {
+  const book = await open({ held: true });
+  book.settle();
+  await wait(50);
+  assert.equal(book.asks.length, 1);
+  assert.equal(book.asks[0].signal.aborted, false);
+  book.asks[0].answer(built(book.asks[0].params, { numbers: "current" }));
+  await settled();
+  assert.equal(book.asks.length, 1);
+  book.ctx.refresh();
+  await settled();
+  assert.equal(book.asks.length, 1);
+});
+
+test("ADR 0372 I3: a font that is asked for on the way does not make a second request of the notification", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  book.server.held = true;
+  views.commands.approve_sheet_fonts = () => [{ sha256: "f".repeat(64), face: 0 }];
+  book.settle();
+  await wait(50);
+  book.asks[1].answer({ kind: "font-approval", fonts: [{ sha256: "f".repeat(64), face: 0 }] });
+  await wait(50);
+  assert.equal(book.asks.length, 3);
+  book.asks[2].answer(built(book.asks[2].params, { numbers: "provisional" }));
+  await settled();
+  assert.equal(book.asks.length, 3);
+});
+
+test("ADR 0372 I3, I5: a notification while the input goes on is left to the request that follows it", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  book.type("1");
+  await wait(200);
+  book.settle();
+  assert.equal(book.asks.length, 1);
+  await wait(50);
+  assert.equal(book.asks.length, 1, "300 ms have not passed");
+  await settled();
+  await settled();
+  assert.equal(book.asks.length, 2);
+});
+
+test("ADR 0372 I5, I6: a notification while the whole, another project or no pages are shown asks when the sheet comes back", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  book.click("page-scope", "all");
+  await settled();
+  book.settle("/another");
+  book.settle();
+  await settled();
+  assert.equal(book.asks.length, 1);
+  book.server.more = {};
+  book.click("page-scope", "sheet");
+  await settled();
+  await settled();
+  assert.equal(book.asks.length, 2);
+  assert.equal(book.band(), "");
+
+  const hidden = await open({ more: { numbers: "provisional" } });
+  const view = hidden.ctx.view as { pausePreviewTab: (body: unknown) => void };
+  view.pausePreviewTab(hidden.body);
+  hidden.settle();
+  await settled();
+  assert.equal(hidden.asks.length, 1);
+  hidden.ctx.refresh();
+  await settled();
+  assert.equal(hidden.asks.length, 2);
+});
+
+test("ADR 0372 I3, I5: with 「保存したらページを組みなおす」 off, the notification asks once, and an edit after it does not", async () => {
+  const book = await open({ config: { rebuildOnSave: false }, more: { numbers: "provisional" } });
+  book.type("1");
+  await settled();
+  assert.equal(book.asks.length, 1);
+  book.server.more = {};
+  book.settle();
+  await settled();
+  assert.equal(book.asks.length, 2);
+  assert.equal(book.band(), "");
+  book.type("12");
+  book.save("12");
+  await wait(600);
+  assert.equal(book.asks.length, 2);
+});
+
+test("ADR 0372 I1, I3: a request of the notification that fails keeps the pages, says so in the band, and is not repeated", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  const shown = book.pages();
+  book.server.held = true;
+  book.settle();
+  await wait(50);
+  book.asks[1].fail(new Error("G0001 壊れた式"));
+  await settled();
+  assert.equal(book.pages(), shown);
+  assert.equal(book.band(), PROVISIONAL.replace(WAITS, "組みなおせなかったので、仮のままです。"));
+  assert.match(book.told.at(-1)?.message ?? "", /シートのページを組めませんでした.*G0001 壊れた式/s);
+  book.ctx.refresh();
+  await settled();
+  assert.equal(book.asks.length, 2);
+  book.click("act", "build");
+  await wait(50);
+  assert.equal(book.band(), PROVISIONAL, "it is composed again");
+  book.asks[2].answer(built(book.asks[2].params));
+  await settled();
+  assert.equal(book.band(), "");
+});
+
+test("ADR 0372 I1, I3: an answer that is provisional again keeps the band, and waits for the next notification", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  book.settle();
+  await settled();
+  await settled();
+  assert.equal(book.asks.length, 2);
+  assert.equal(book.band(), PROVISIONAL);
+  book.server.more = {};
+  book.settle();
+  await settled();
+  assert.equal(book.asks.length, 3);
+  assert.equal(book.band(), "");
+});
+
+test("ADR 0372 I3, I5: the server that takes the place of one that ended is asked once", async () => {
+  const book = await open({ more: { numbers: "provisional" } });
+  book.server.supported = "down";
+  book.ctx.refresh();
+  await settled();
+  assert.equal(book.sheetPages(), false);
+  assert.equal(book.band(), "");
+  book.server.supported = true;
+  book.settle();
+  book.ctx.refresh();
+  await settled();
+  await settled();
+  assert.equal(book.asks.length, 2);
+  assert.ok(book.sheetPages());
+  assert.equal(book.band(), PROVISIONAL);
+});
+
+test("ADR 0372 I8: a Golem that says nothing of `numbers` has no band, and a new server changes nothing", async () => {
+  const book = await open({ more: { pageNumbers: "provisional" } });
+  assert.equal(book.band(), "");
+  book.settle();
+  await wait(100);
+  assert.equal(book.asks.length, 1);
+  await wait(500);
+  assert.equal(whole, 1, "the whole is built behind it, as before");
+});
+
+test("ADR 0372 I9: the whole is not built behind a sheet of provisional numbers, but once they are current", async () => {
+  const book = await open({ more: { numbers: "provisional", pageNumbers: "none" } });
+  await wait(900);
+  assert.equal(whole, 0);
+  book.server.more = { numbers: "current", pageNumbers: "none" };
+  book.settle();
+  await settled();
+  // the time already passed counts for little here, where 60 s pass in 600 ms
+  await wait(500);
+  assert.equal(whole, 1);
 });

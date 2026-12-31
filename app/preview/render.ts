@@ -16,6 +16,7 @@ import { foldGuides, foldsHtml, type FoldsShown } from "./folds.ts";
 import { markPage } from "./frame-marks.ts";
 import { applyFit, frameStyle, hasFit, type PageFit } from "./page-fit.ts";
 import type { PixelSize } from "./pages.ts";
+import { scrollKeeping } from "./page-jump.ts";
 import { createPreviewUpdates, limitPosition, positionOf, type PreviewTarget } from "./update.ts";
 
 export { plainHtml } from "./plain.ts";
@@ -491,6 +492,12 @@ export const pagePosition = (pane: HTMLElement, found: PageLocation, at: { x: nu
     x: inside ? at.x : Math.max(0, at.x + left - pane.clientWidth / 3),
     y: Math.max(0, at.y + top - down),
   };
+};
+
+/** The scroll that leaves a place on the pages `down` the pane (docs/adr/0372 I7); null when the pane shows no such page. */
+export const pageKept = (pane: HTMLElement, found: PageLocation, down: number) => {
+  const frame = boxesOf(pane).box(found.page - 1);
+  return frame?.width ? scrollKeeping(frame, found.place(frame.width), { x: pane.scrollLeft, width: pane.clientWidth }, down) : null;
 };
 
 /** Tracks the scroll frame independently of the content being loaded for it; `locate` places a sheet on the pages. */

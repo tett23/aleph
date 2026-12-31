@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  createBackground, createSheetWaiter, pageKind, pageScopeSwitchHtml, requestSheet, scopeSwitch, sheetNote,
-  type ApprovedFont, type ScopeInput, type SheetPdfResult,
+  createBackground, createNumbering, createSheetWaiter, numbersNote, pageKind, pageScopeSwitchHtml, requestSheet, scopeSwitch, sheetNote,
+  type ApprovedFont, type ScopeInput, type SheetNumbers, type SheetPdfResult,
 } from "./sheet-preview.ts";
 
 const clockAt = (start = 1_000) => {
@@ -125,6 +125,72 @@ test("ADR 0361 I3: the note says what of the pages is provisional", () => {
   assert.equal(sheetNote({ pageNumbers: "provisional", position: "current" }), "ページ番号は前の全体の組版のものです");
   assert.equal(sheetNote({ pageNumbers: "current", position: "provisional" }), "ページの始まりの位置は仮です");
   assert.equal(sheetNote({ pageNumbers: "none", position: "provisional" }), "ページ番号はまだ決まっていません。ページの始まりの位置は仮です");
+});
+
+test("ADR 0372 I1, I2, I8: the band is by `numbers` and the failure alone, and the note of the head by the other two alone", () => {
+  const FIRST = {
+    provisional: "章や図などの番号は仮です。前に組んだときの番号を使い、まだ決まらない番号は「?」にしています。",
+    none: "章や図などの番号は仮です。まだ決まらない番号は「?」にしています。",
+  };
+  const PAGES = { current: "", provisional: "ページ番号は前の全体の組版のものです", none: "ページ番号はまだ決まっていません" };
+  for (const refreshFailed of [false, true]) {
+    const second = refreshFailed ? "組みなおせなかったので、仮のままです。" : "番号が決まると、自動で組みなおします。";
+    for (const numbers of [undefined, "current", "provisional", "none"] as const) {
+      for (const pageNumbers of ["current", "provisional", "none"] as const) {
+        for (const position of ["current", "provisional"] as const) {
+          const shown: SheetNumbers = { ...(numbers ? { numbers } : {}), pageNumbers, position };
+          assert.equal(numbersNote(shown, refreshFailed), !numbers || numbers === "current" ? "" : FIRST[numbers] + second);
+          assert.equal(sheetNote(shown), [PAGES[pageNumbers], position === "provisional" ? "ページの始まりの位置は仮です" : ""].filter(Boolean).join("。"));
+        }
+      }
+    }
+    assert.equal(numbersNote(null, refreshFailed), "");
+    assert.equal(numbersNote(undefined, refreshFailed), "");
+  }
+});
+
+test("ADR 0372 I3, I5: a mark is made while the sheet is asked for or its numbers are provisional, and the next request takes it", () => {
+  const marks = createNumbering();
+  assert.equal(marks.settled("/p"), false, "no sheet was asked for");
+  marks.asked("/p");
+  assert.equal(marks.settled("/p"), true);
+  assert.equal(marks.owed("/p"), true);
+  assert.equal(marks.owed("/q"), false);
+  marks.answered("/p", "provisional");
+  assert.equal(marks.owed("/p"), true, "the answer came from before the numbers were known");
+  marks.asked("/p");
+  assert.equal(marks.owed("/p"), false);
+  marks.answered("/p", "current");
+  assert.equal(marks.settled("/p"), false);
+  assert.equal(marks.owed("/p"), false);
+  marks.asked("/p");
+  marks.settled("/p");
+  marks.answered("/p", undefined);
+  assert.equal(marks.owed("/p"), false, "an answer without `numbers` is current");
+});
+
+test("ADR 0372 I1: a failure keeps the numbers provisional for good only when no notification is waited for", () => {
+  const marks = createNumbering();
+  marks.asked("/p");
+  marks.answered("/p", "none");
+  assert.equal(marks.current("/p"), false);
+  marks.asked("/p");
+  marks.failed("/p");
+  assert.equal(marks.refreshFailed("/p"), false, "the numbers are still waited for");
+  marks.settled("/p");
+  marks.asked("/p");
+  assert.equal(marks.refreshFailed("/p"), false);
+  marks.failed("/p");
+  assert.equal(marks.refreshFailed("/p"), true);
+  assert.equal(marks.owed("/p"), false);
+  marks.asked("/p");
+  assert.equal(marks.refreshFailed("/p"), false, "it is composed again");
+  marks.failed("/p");
+  assert.equal(marks.refreshFailed("/p"), true);
+  marks.asked("/p");
+  marks.answered("/p", "current");
+  assert.equal(marks.current("/p"), true);
+  assert.equal(marks.refreshFailed("/p"), false);
 });
 
 const input = (over: Partial<ScopeInput> = {}): ScopeInput =>

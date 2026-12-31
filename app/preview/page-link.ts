@@ -63,15 +63,26 @@ export const closeLayout = (layout: PageLayout | undefined): void => {
   if (layout?.map) void api.layoutMapClose(layout.map.id).catch(() => {});
 };
 
+/** The table of the pages in the pane after the next ones took its place: one at a time, until those are in the pane (docs/adr/0372). */
+let kept: { typeset: number; layout: PageLayout } | null = null;
+export const keepLayout = (next: typeof kept): void => {
+  if (kept?.layout !== next?.layout) closeLayout(kept?.layout);
+  kept = next;
+};
+/** The kept table of a typesetting. */
+export const keptMap = (typeset: number | undefined): LayoutIndex | null => (kept?.typeset === typeset ? kept?.layout.map ?? null : null);
+
 /** The layout of each project's pages shown (per compose mode), and those that wait for it. */
 const layouts = new Map<string, PageLayout>();
 const listeners = new Set<(project: string, mode: PageKind) => void>();
 const layoutKey = (project: string, mode: PageKind) => `${project}\0${mode}`;
 export const layoutOf = (project: string, mode: PageKind = "final") => layouts.get(layoutKey(project, mode));
-export const setLayout = (project: string, layout: PageLayout | undefined, mode: PageKind = "final") => {
+/** `typeset`: that of the pages before, when their table is still asked. */
+export const setLayout = (project: string, layout: PageLayout | undefined, mode: PageKind = "final", typeset?: number) => {
   const key = layoutKey(project, mode);
   const before = layouts.get(key);
-  if (before !== layout) closeLayout(before);
+  if (before && before !== layout && typeset !== undefined) keepLayout({ typeset, layout: before });
+  else if (before !== layout) closeLayout(before);
   if (layout) layouts.set(key, layout);
   else layouts.delete(key);
   listeners.forEach((f) => f(project, mode));

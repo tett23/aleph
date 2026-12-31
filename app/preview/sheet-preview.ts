@@ -1,5 +1,5 @@
 // The page preview of the open sheet alone (docs/adr/0361): when it is asked for, when the whole book is built
-// behind it, and what its head says. Pure: the clock, the server and the font check are given.
+// behind it, and what its head and the band under it (docs/adr/0372) say. Pure: the clock, the server and the font check are given.
 import { esc } from "../esc.ts";
 import type { ComposeMode } from "./galley-mode.ts";
 import type { PdfPreviewTarget } from "./pages.ts";
@@ -21,7 +21,11 @@ export type ApprovedFont = { sha256: string; face: number };
 /** A font of Golem's plan (Golem root ADR 0591), which only Rust reads. */
 export type PlannedFont = ApprovedFont & Record<string, unknown>;
 export type SheetPdfParams = { textDocument: { uri: string }; outputDir: string; pageValues?: string; approvedFonts: ApprovedFont[] };
-export type SheetNumbers = { pageNumbers: "current" | "provisional" | "none"; position: "current" | "provisional" };
+export type SheetNumbers = {
+  /** Of chapters, figures and references (Golem root ADR 0872); a Golem without it answers with the current ones. */
+  numbers?: "current" | "provisional" | "none";
+  pageNumbers: "current" | "provisional" | "none"; position: "current" | "provisional";
+};
 export type SheetPdfBuilt = SheetNumbers & { kind: "built"; pdf: string; layoutMap: string; firstPage: { physical: number; shown: string } };
 export type SheetPdfResult = SheetPdfBuilt | { kind: "font-approval"; fonts: PlannedFont[] };
 
@@ -33,6 +37,8 @@ export type SheetServer = {
   supported: (project: string) => SheetSupport;
   /** Sends what the editor has, then the request; `signal` gives the answer up. */
   request: (project: string, params: SheetPdfParams, signal: AbortSignal) => Promise<SheetPdfResult>;
+  /** Calls `listener` when the server knows the numbers, and when one that took another's place is ready (docs/adr/0372). Returns what stops it. */
+  onRefresh: (listener: (project: string) => void) => () => void;
 };
 
 /** Requests in a row for one build: the second has the fonts approved, the third those of a file that changed meanwhile. */
@@ -77,11 +83,58 @@ export const createSheetWaiter = (clock: Clock) => {
   };
 };
 
+type Numbering = {
+  asking: boolean;
+  /** `numbers` of the last answer; undefined before the first. */
+  last: SheetNumbers["numbers"];
+  /** The numbers are known, and the sheet has not been asked for since. */
+  owed: boolean;
+  /** The server will still tell that the numbers are known. */
+  awaited: boolean;
+  failed: boolean;
+};
+
+/** What is known of the numbers of each project's sheet, and whether it is to be asked for again (docs/adr/0372). */
+export const createNumbering = () => {
+  const projects = new Map<string, Numbering>();
+  const of = (project: string): Numbering => {
+    const own = projects.get(project) ?? { asking: false, last: undefined, owed: false, awaited: false, failed: false };
+    projects.set(project, own);
+    return own;
+  };
+  return {
+    /** A request begins, or is sent to the server: it takes the mark. */
+    asked: (project: string) => void Object.assign(of(project), { asking: true, owed: false, failed: false }),
+    answered: (project: string, numbers: SheetNumbers["numbers"] = "current") => {
+      const own = of(project);
+      const owed = own.owed && numbers !== "current";
+      Object.assign(own, { asking: false, last: numbers, owed, awaited: numbers !== "current" && !owed });
+    },
+    failed: (project: string) => {
+      const own = of(project);
+      Object.assign(own, { asking: false, failed: !own.awaited });
+    },
+    /** No request runs or waits any more. */
+    idle: (project: string) => { of(project).asking = false; },
+    /** The numbers are known, or another server is ready: marks the project, unless no provisional number can be shown. */
+    settled: (project: string): boolean => {
+      const own = of(project);
+      if (!own.asking && (own.last ?? "current") === "current") return false;
+      Object.assign(own, { owed: true, awaited: false });
+      return true;
+    },
+    owed: (project: string) => of(project).owed,
+    current: (project: string) => of(project).last === "current",
+    /** Composing again after the numbers were known has failed. */
+    refreshFailed: (project: string) => of(project).failed,
+  };
+};
+
 type Behind = { lastEdit: number; timer: number | null; running: boolean; /** built, or failed, since the last change */ spent: boolean };
 
 /** The whole book built behind the sheet: once after each pause of 60 s, and stopped by the next edit (I1, I2). */
 export const createBackground = (clock: Clock, port: {
-  /** Whether the sheet is shown, everything is saved, and its page numbers are not current. */
+  /** Whether the sheet is shown, everything is saved, and its page numbers are not current while its other numbers are (docs/adr/0372). */
   ready: (project: string) => boolean;
   start: (project: string) => void;
   stop: (project: string) => void;
@@ -141,6 +194,18 @@ const NUMBERS = { current: "", provisional: "ページ番号は前の全体の�
 /** What of the pages in the pane is provisional (I3); null while they are not a sheet's. */
 export const sheetNote = (shown: SheetNumbers | null | undefined): string =>
   shown ? [NUMBERS[shown.pageNumbers], shown.position === "provisional" ? "ページの始まりの位置は仮です" : ""].filter(Boolean).join("。") : "";
+
+const PROVISIONAL = {
+  provisional: "章や図などの番号は仮です。前に組んだときの番号を使い、まだ決まらない番号は「?」にしています。",
+  none: "章や図などの番号は仮です。まだ決まらない番号は「?」にしています。",
+};
+
+/** The band under the pages in the pane (docs/adr/0372 I1); empty when it is not shown. */
+export const numbersNote = (shown: SheetNumbers | null | undefined, refreshFailed: boolean): string => {
+  const numbers = shown?.numbers ?? "current";
+  if (numbers === "current") return "";
+  return PROVISIONAL[numbers] + (refreshFailed ? "組みなおせなかったので、仮のままです。" : "番号が決まると、自動で組みなおします。");
+};
 
 export type ScopeInput = {
   composeMode: ComposeMode;

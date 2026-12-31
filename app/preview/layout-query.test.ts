@@ -573,3 +573,119 @@ test("ADR 0238 I1, ADR 0245 A1: a sheet chosen while the other mode is built is 
   o.end();
   views.commands.manifest_settings = chapters;
 });
+
+// ---- the pages asked for again once the numbers are known (docs/adr/0372) ----
+
+/** A sheet of provisional numbers in the pane, 丙丁 of its third page at the top, and what its server gives next. */
+const openProvisional = async (before: LayoutMap, next: LayoutMap) => {
+  const asked: { answer: (more?: object) => void }[] = [];
+  const pdfs: string[] = [];
+  const rust = startRust((pdf) => (pdf === pdfs[0] ? before : next));
+  let refresh = (_: string) => {};
+  views.commands.approved_sheet_fonts = () => [];
+  const paper = Array.from({ length: PAGES }, () => ({ media: A5, trim: A5 }));
+  const sheetServer = {
+    supported: () => true,
+    request: (_: string, params: { outputDir: string }) => new Promise((done) => {
+      const pdf = `${params.outputDir}/sheet.pdf`;
+      pdfs.push(pdf);
+      views.papers.set(pdf, paper);
+      const answer = (more: object = {}) => done({ kind: "built", pdf, layoutMap: "", firstPage: { physical: 1, shown: "1" }, numbers: "current", pageNumbers: "current", position: "current", ...more });
+      asked.push({ answer });
+      if (asked.length === 1) answer({ numbers: "provisional" });
+    }),
+    onRefresh: (listener: typeof refresh) => { refresh = listener; return () => {}; },
+  };
+  const ctx = { sheetServer, config: { dpi: 72, golemPath: "", rebuildOnSave: false } };
+  const book = await views.openBook(960, { ctx, kept: { pageScopes: new Proxy({}, { get: () => "sheet", ownKeys: () => [] }) } });
+  const writes = withFrames(book.body);
+  const path = `${book.project}/a.gm`;
+  return {
+    rust, book, asked, writes, pane: book.body as unknown as { scrollTop: number },
+    edit: (text: string) => {
+      const s = (book.ctx.store as { get: () => { open: object[]; panes: { tabs: { open: object[] }[] }[] } }).get();
+      const doc = { ...s.open[0], text };
+      const panes = structuredClone(s.panes);
+      panes[0].tabs[0].open = [doc];
+      book.tell({ type: "edit", path, text }, { open: [doc], panes });
+    },
+    settle: async () => { refresh(book.project); await wait(50); },
+  };
+};
+/** A line at the height `y` of an A5 page, in points from its top. */
+const lineOf = (y: number) => rectPt(40, 583 - y, 380, 595 - y);
+/** 丙丁 80 pt down the second page, and on the third once the numbers are longer. */
+const SHORT = buildMap({ "a.gm": TEXT }, [{ runs: [{ file: "a.gm", from: 0, to: 2, rect: lineOf(57) }] }, { runs: [{ file: "a.gm", from: 2, to: 4, rect: lineOf(200) }] }, { runs: [] }]);
+const LONG = buildMap({ "a.gm": TEXT }, [{ runs: [{ file: "a.gm", from: 0, to: 2, rect: lineOf(57) }] }, { runs: [] }, { runs: [{ file: "a.gm", from: 2, to: 4, rect: lineOf(40) }] }]);
+const RATIO = WIDTH / 420;
+/** The scroll that has a line of `y` pt of the page `n` 140 px down the pane. */
+const middleAt = (n: number, y: number) => topOf(n) + y * RATIO - 140;
+
+test("ADR 0372 I7: the text in the middle stays at its height when the numbers move it to the next page", async () => {
+  const o = await openProvisional(SHORT, LONG);
+  assert.deepEqual(o.rust.log.slice(-1), ["open"]);
+  o.pane.scrollTop = middleAt(2, 200);
+  const shown = o.book.pages();
+  await o.settle();
+  assert.equal(o.asked.length, 2);
+  o.asked[1].answer();
+  await settled();
+  assert.notEqual(o.book.pages(), shown);
+  assert.ok(Math.abs(o.pane.scrollTop - middleAt(3, 40)) <= 1, `${o.pane.scrollTop}, not ${middleAt(3, 40)}`);
+  assert.equal(o.rust.open.size, 1, "the table of the pages that went is closed");
+});
+
+test("ADR 0372 I7: a scroll while the pages are drawn is kept: the text in the middle at the swap is the one that stays", async () => {
+  const o = await openProvisional(SHORT, LONG);
+  o.pane.scrollTop = 0;
+  await o.settle();
+  let end = () => {};
+  views.state.images = new Promise((done) => { end = done; });
+  o.asked[1].answer();
+  await settled();
+  o.pane.scrollTop = middleAt(2, 200);
+  views.state.images = null;
+  end();
+  await settled();
+  assert.ok(Math.abs(o.pane.scrollTop - middleAt(3, 40)) <= 1, `${o.pane.scrollTop}, not ${middleAt(3, 40)}`);
+});
+
+test("ADR 0372 I7: with only a figure in the middle, or the text gone or changed, the page at the top stays", async () => {
+  // the middle of the pane is far below the line
+  const figure = await openProvisional(SHORT, LONG);
+  const at = Math.round(topOf(2) + 420 * RATIO);
+  figure.pane.scrollTop = at;
+  await figure.settle();
+  figure.asked[1].answer();
+  await settled();
+  assert.equal(figure.pane.scrollTop, at);
+  assert.equal(figure.rust.open.size, 1);
+
+  const gone = await openProvisional(SHORT, buildMap({ "a.gm": TEXT }, [{ runs: [{ file: "a.gm", from: 0, to: 2, rect: lineOf(57) }] }, { runs: [] }, { runs: [] }]));
+  gone.pane.scrollTop = middleAt(2, 200);
+  const before = gone.pane.scrollTop;
+  await gone.settle();
+  gone.asked[1].answer();
+  await settled();
+  assert.equal(gone.pane.scrollTop, before);
+
+  const written = await openProvisional(SHORT, LONG);
+  written.pane.scrollTop = middleAt(2, 200);
+  written.edit(`甲${TEXT}`);
+  await written.settle();
+  written.asked[1].answer();
+  await settled();
+  assert.equal(written.pane.scrollTop, before);
+  assert.equal(written.rust.open.size, 1);
+});
+
+test("ADR 0372 I7: the pages asked for by the button keep the place as before", async () => {
+  const o = await openProvisional(SHORT, LONG);
+  const at = middleAt(2, 200);
+  o.pane.scrollTop = at;
+  o.book.click("act", "build");
+  await wait(50);
+  o.asked[1].answer();
+  await settled();
+  assert.equal(o.pane.scrollTop, at);
+});
