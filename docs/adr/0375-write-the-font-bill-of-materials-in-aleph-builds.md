@@ -1,6 +1,6 @@
 # ADR 0375: Aleph のビルドでも、フォントの一覧を成果物の隣に書く
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
