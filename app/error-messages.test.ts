@@ -224,8 +224,8 @@ test("ADR 0189 I1: settings that cannot be saved say where to make room", () => 
   assert.match(saved[0], /~\/Library\/Application Support/);
 });
 
-const CODED = ["Golem と LSP"];
-const NUMBERS: Record<string, string> = { "Golem と LSP": "03" };
+const CODED = ["Golem と LSP", "PDF と EPUB の表示"];
+const NUMBERS: Record<string, string> = { "Golem と LSP": "03", "PDF と EPUB の表示": "11" };
 /** A specification with one kind, 「試験」, of one file `x.ts`. */
 const sample = (rows: string[], codes?: string) => parseKinds(["", "## エラーと警告の文", "", "### 試験", "", "対象のファイル：`x.ts`", "", ...(codes ? [codes, ""] : []), "| コード | 文 | 出すとき |", "| --- | --- | --- |", ...rows, ""].join("\n"))[0];
 const problems = (kind: ReturnType<typeof sample>, source: string) => listProblems(kind, screenTexts("x.ts", source));

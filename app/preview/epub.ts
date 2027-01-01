@@ -17,7 +17,7 @@ export const epubLinkAction = (trusted: boolean, href: string | null): EpubActio
 
 const chapterFrame = (html: string, elementId: string | null, follow: (action: EpubAction) => void) => {
   const frame = document.createElement("iframe");
-  if (!frame.sandbox?.supports("allow-same-origin")) throw new Error(internalError("EPUB の本文を隔離する iframe を作れません"));
+  if (!frame.sandbox?.supports("allow-same-origin")) throw new Error(internalError("error[A11008]: EPUB の本文を隔離する iframe を作れません"));
   // Same origin lets the parent handle links. The child cannot run JavaScript.
   frame.setAttribute("sandbox", "allow-same-origin");
   frame.title = "EPUB の本文";
@@ -191,7 +191,7 @@ export const mountEpubReader = (
       onShown(file, loaded.sha256);
     } catch (error) {
       if (loaded) close(loaded.session);
-      if (version === generation) message.textContent = withCause("EPUB を開けませんでした。括弧の中の理由を確かめてから、ファイルツリーでもう一度開いてください", error);
+      if (version === generation) message.textContent = withCause("error[A11006]: EPUB を開けませんでした。括弧の中の理由を確かめてから、ファイルツリーでもう一度開いてください", error);
     } finally {
       if (version === generation) controls();
     }
@@ -211,7 +211,7 @@ export const mountEpubReader = (
       if (version === generation) {
         fontSize.value = String(current!.fontSize);
         vertical.checked = current!.vertical;
-        message.textContent = withCause("EPUB の表示を変えられませんでした。括弧の中の理由を確かめてから、もう一度操作してください", error);
+        message.textContent = withCause("error[A11007]: EPUB の表示を変えられませんでした。括弧の中の理由を確かめてから、もう一度操作してください", error);
       }
     } finally {
       if (version === generation) {

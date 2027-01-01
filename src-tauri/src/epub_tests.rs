@@ -130,7 +130,7 @@ fn adr0189_i1_i2_an_unreadable_epub_says_what_to_do_and_puts_the_os_text_after_i
     let path = dir.path().join("missing.epub");
     let error = load(&path, |_| Ok(())).err().unwrap();
     let head = format!(
-        "{} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、ファイルツリーでもう一度開いてください（",
+        "error[A11010]: {} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、ファイルツリーでもう一度開いてください（",
         path.display()
     );
     assert!(error.starts_with(&head) && error.ends_with('）'), "{error}");
@@ -143,7 +143,7 @@ fn adr0189_i1_i2_a_broken_epub_says_to_make_it_again_and_puts_megillahs_text_aft
     fs::write(&path, b"not a zip").unwrap();
     let error = load(&path, |_| Ok(())).err().unwrap();
     let head = format!(
-        "{} を EPUB として読めませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください（",
+        "error[A11013]: {} を EPUB として読めませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください（",
         path.display()
     );
     assert!(error.starts_with(&head) && error.ends_with('）'), "{error}");
@@ -163,7 +163,7 @@ fn adr0189_i1_a_closed_tab_says_to_open_the_epub_again() {
         .unwrap();
     assert_eq!(
         error,
-        "この EPUB のタブは閉じています。ファイルツリーで EPUB をもう一度開いてください"
+        "error[A11020]: この EPUB のタブは閉じています。ファイルツリーで EPUB をもう一度開いてください"
     );
 }
 

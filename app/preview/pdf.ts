@@ -21,6 +21,7 @@ import { autoDpi, drawnInches, pagesFolder, renderArgs, type DpiInput, type Page
 import type { PageRun } from "./page-runs.ts";
 import { previewWait, subject } from "./preview-wait.ts";
 import { waitClock, type WaitStage } from "../waiting.ts";
+import { withCause } from "../messages.ts";
 import { emptyPane, fitPages, layoutBookPages, pageAnchor, preparePages, renderHint, renderPageImages, scrollToPage, shownRange, type PageImage } from "./render.ts";
 
 /** The pages of a PDF as PNG files drawn by shem. */
@@ -41,6 +42,9 @@ const readSizes = async (pngs: string[]): Promise<PixelSize[] | null> => {
   return known.length === pngs.length ? known : null;
 };
 
+/** What the pane says for a PDF that shem cannot draw. */
+const NOT_DRAWABLE = "error[A11029]: shem で描けない PDF です。「既定の PDF アプリで開く」を押してください";
+
 /**
  * shem draws a PDF at `dpi` into a temporary folder: one for the PDF and dpi, the project's place for the pages, or
  * the PDF's own ("tab"), which a drawing at another dpi replaces. `run` runs shem: the pages' can be stopped (docs/adr/0353).
@@ -54,7 +58,7 @@ export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, place?
   const o = await run("shem", cwd, renderArgs(pdf, dir, dpi, box, stage.firstPages));
   const pngs = o.code === 0 ? (await api.listDir(dir)).filter((p) => p.endsWith(".png")).sort() : [];
   const sizes = pngs.length ? await readSizes(pngs) : null;
-  return { pdf, pngs, dpi, sizes, dir, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "shem render に失敗しました" };
+  return { pdf, pngs, dpi, sizes, dir, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "error[A11025]: shem が理由を出さずに終わったため、PDF を描けませんでした。設定の「Golem・shem・ktav・Sofel」で、shem の行の「再読み込み」を押してください" };
 };
 
 const viewers = new WeakMap<
@@ -198,7 +202,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       } else {
         const message = document.createElement("p");
         const detail = result?.reason === "empty" ? "テキストがありません" : result?.reason === "limit" ? "出力の上限を超えました" : "抽出に失敗しました";
-        message.textContent = `このページの本文を読み取れません。${detail}`;
+        message.textContent = withCause("error[A11028]: このページの本文を読み取れません。ほかのページを選ぶか、「既定の PDF アプリで開く」を押してください", detail);
         liveStatus.textContent = message.textContent;
         const button = document.createElement("button");
         button.type = "button";
@@ -259,7 +263,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     const wantedBox = (): Box => (bookView(settings, null).trim ? "trim" : "media");
     const fallback = () => {
       if (painted) return;
-      hint("shem で描けない PDF です。");
+      hint(NOT_DRAWABLE);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "btn";
@@ -390,7 +394,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
           if (textMode) { textNeedsRead = false; readText(); }
         }
         if (box === "media") {
-          if (painted) { issue = "PDF の描画に失敗しました"; heading(); }
+          if (painted) { issue = "error[A11026]: PDF を描きなおせなかったため、前に描いたページを出しています。ファイルツリーでもう一度開くか、「既定の PDF アプリで開く」を押してください"; heading(); }
           else fallback();
         }
         else {
@@ -521,7 +525,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
             return;
           }
           if (!img) {
-            coverIssue = "shem cover-preview の出力画像を読み取れませんでした";
+            coverIssue = "error[A11027]: 表紙とカバーの仕上がりの画像を読めませんでした。PDF を開きなおしてください";
             paintedKey = undefined;
             head.innerHTML = coverControls(coverSettings, finishing, coverIssue, false);
             hint(coverIssue, true);

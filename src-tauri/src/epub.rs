@@ -20,7 +20,7 @@ pub fn load(path: &Path, authorize: impl Fn(&Path) -> Result<()>) -> Result<Book
         .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
     {
         return Err(internal(&format!(
-            "拡張子が epub でないファイルを EPUB として開こうとしました：{}",
+            "error[A11009]: 拡張子が epub でないファイルを EPUB として開こうとしました：{}",
             path.display()
         )));
     }
@@ -31,14 +31,14 @@ pub fn load(path: &Path, authorize: impl Fn(&Path) -> Result<()>) -> Result<Book
     let metadata = file.metadata().map_err(|e| file_error(path, e))?;
     if !metadata.is_file() {
         return Err(format!(
-            "{} は通常のファイルではないため、EPUB として開けません。ファイルツリーで EPUB のファイルを選んでください",
+            "error[A11011]: {} は通常のファイルではないため、EPUB として開けません。ファイルツリーで EPUB のファイルを選んでください",
             path.display()
         ));
     }
     let limits = Limits::default();
     if metadata.len() > limits.input_bytes as u64 {
         return Err(format!(
-            "{} は {} バイトより大きいため、開けません。画像を減らすなどして EPUB を小さくしてから、もう一度開いてください",
+            "error[A11012]: {} は {} バイトより大きいため、開けません。画像を減らすなどして EPUB を小さくしてから、もう一度開いてください",
             path.display(),
             limits.input_bytes
         ));
@@ -50,7 +50,7 @@ pub fn load(path: &Path, authorize: impl Fn(&Path) -> Result<()>) -> Result<Book
     megillah::open(&bytes, limits).map_err(|e| {
         with_cause(
             &format!(
-                "{} を EPUB として読めませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください",
+                "error[A11013]: {} を EPUB として読めませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください",
                 path.display()
             ),
             e,
@@ -64,20 +64,20 @@ pub fn check_window(label: &str) -> Result<()> {
         Ok(())
     } else {
         Err(internal(&format!(
-            "メインのウィンドウでないウィンドウ {label} から EPUB を開こうとしました"
+            "error[A11023]: メインのウィンドウでないウィンドウ {label} から EPUB を開こうとしました"
         )))
     }
 }
 
 /// The window of the tab closed while the book was being opened.
 pub fn window_closed() -> String {
-    "EPUB を開いているあいだにウィンドウが閉じられました。ウィンドウを開きなおしてから、もう一度 EPUB を開いてください".into()
+    "error[A11024]: EPUB を開いているあいだにウィンドウが閉じられました。ウィンドウを開きなおしてから、もう一度 EPUB を開いてください".into()
 }
 
 fn file_error(path: &Path, error: std::io::Error) -> String {
     with_cause(
         &format!(
-            "{} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、ファイルツリーでもう一度開いてください",
+            "error[A11010]: {} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、ファイルツリーでもう一度開いてください",
             path.display()
         ),
         error,
@@ -86,7 +86,7 @@ fn file_error(path: &Path, error: std::io::Error) -> String {
 
 fn unshown(error: megillah::Error) -> String {
     with_cause(
-        "EPUB の章を表示できませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください",
+        "error[A11014]: EPUB の章を表示できませんでした。EPUB の形が壊れていないかを確かめ、作りなおしてから、もう一度開いてください",
         error,
     )
 }
@@ -203,18 +203,18 @@ impl OpenBook {
             Action::Follow { href } => self.reader.follow(&href).map_err(|e| {
                 with_cause(
                     &format!(
-                        "リンク先 {href} を開けませんでした。EPUB の中のリンク先を確かめるか、目次から章を選んでください"
+                        "error[A11015]: リンク先 {href} を開けませんでした。EPUB の中のリンク先を確かめるか、目次から章を選んでください"
                     ),
                     e,
                 )
             }),
             Action::Contents { index } => {
                 let target = self.targets.get(index).ok_or_else(|| {
-                    internal(&format!("目次の {index} 番目の項目がありません"))
+                    internal(&format!("error[A11018]: 目次の {index} 番目の項目がありません"))
                 })?;
                 self.reader.open_target(target.clone()).map_err(|e| {
                     with_cause(
-                        "目次の項目の先を開けませんでした。EPUB の目次のリンク先を確かめるか、ほかの項目を選んでください",
+                        "error[A11016]: 目次の項目の先を開けませんでした。EPUB の目次のリンク先を確かめるか、ほかの項目を選んでください",
                         e,
                     )
                 })
@@ -222,9 +222,9 @@ impl OpenBook {
             Action::Step { direction } if matches!(direction, -1 | 1) => self
                 .reader
                 .step(direction.into())
-                .map_err(|e| with_cause("隣の章を開けませんでした。目次から章を選んでください", e)),
+                .map_err(|e| with_cause("error[A11017]: 隣の章を開けませんでした。目次から章を選んでください", e)),
             Action::Step { direction } => Err(internal(&format!(
-                "章の移動方向 {direction} が -1 でも 1 でもありません"
+                "error[A11019]: 章の移動方向 {direction} が -1 でも 1 でもありません"
             ))),
             Action::Back => {
                 self.reader.back();
@@ -264,11 +264,12 @@ struct State {
 pub struct Readers(Mutex<State>);
 
 fn closed() -> String {
-    "この EPUB のタブは閉じています。ファイルツリーで EPUB をもう一度開いてください".to_owned()
+    "error[A11020]: この EPUB のタブは閉じています。ファイルツリーで EPUB をもう一度開いてください"
+        .to_owned()
 }
 
 fn locked() -> String {
-    internal("EPUB の表示の状態をロックできません")
+    internal("error[A11021]: EPUB の表示の状態をロックできません")
 }
 
 impl Readers {
@@ -279,7 +280,7 @@ impl Readers {
             state.next_id = state
                 .next_id
                 .checked_add(1)
-                .ok_or_else(|| internal("EPUB の表示の番号が上限に達しました"))?;
+                .ok_or_else(|| internal("error[A11022]: EPUB の表示の番号が上限に達しました"))?;
             state.next_id.to_string()
         };
         let view = book.snapshot(id.clone())?;
