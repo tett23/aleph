@@ -641,7 +641,7 @@ pub fn remove_chapters(src: &str, rels: &[String]) -> Removal {
         .into_iter()
         .enumerate()
         .filter(|(_, b)| b.file.as_ref().is_some_and(|f| rels.contains(f)))
-        .last()
+        .next_back()
     {
         removed.push(RemovedChapter {
             index: vec![k],
