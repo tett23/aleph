@@ -3994,7 +3994,8 @@ async fn tool(
     .await
 }
 
-/// A number for one run of `tool_stoppable`; `page` names this load of the webview (docs/adr/0353).
+/// A number for one run of `tool_stoppable` or of an import (docs/adr/0374); `page` names this load of the
+/// webview (docs/adr/0353).
 #[tauri::command]
 fn new_stop(stops: tauri::State<stops::Stops>, page: String) -> u64 {
     stops.new_stop(page)
@@ -4019,7 +4020,7 @@ async fn tool_stoppable(
     .await
 }
 
-/// Stops a run of `tool_stoppable` with what it started, or keeps it from starting (docs/adr/0353).
+/// Stops the run of a number with what it started, or keeps it from starting (docs/adr/0353).
 #[tauri::command]
 fn stop_tool(stops: tauri::State<stops::Stops>, stop: u64) {
     stops.stop(stop);
@@ -5432,6 +5433,9 @@ pub fn run_app() {
                 }
             }
             if let tauri::RunEvent::Exit = ev {
+                // golem and shem of the previews and of an import (docs/adr/0374)
+                app.state::<stops::Stops>()
+                    .stop_all(std::time::Duration::from_secs(1));
                 app.state::<lsp::Servers>().stop_all();
                 app.state::<llama::Local>().stop();
             }

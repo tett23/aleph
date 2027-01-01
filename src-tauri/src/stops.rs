@@ -1,9 +1,10 @@
-//! Runs that the page preview can stop (docs/adr/0353). A number names one run before it starts, so
-//! a stop that comes first keeps the program from starting.
+//! Runs that the page preview (docs/adr/0353) and an import (docs/adr/0374) can stop. A number names one
+//! run before it starts, so a stop that comes first keeps the program from starting.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// Whether a run was asked to stop.
 #[derive(Clone, Debug)]
@@ -35,18 +36,34 @@ impl Stop {
 
 /// The runs that can be stopped, by the number that `new_stop` gave.
 #[derive(Default)]
-pub struct Stops(Mutex<Kept>);
+pub struct Stops {
+    kept: Mutex<Kept>,
+    /// Told when a run ends.
+    ended: Condvar,
+}
 
 #[derive(Default)]
 struct Kept {
     page: String,
     next: u64,
     runs: HashMap<u64, Arc<AtomicBool>>,
+    /// The works that have begun and not ended, also those asked to stop.
+    working: usize,
+    /// Aleph quits: nothing begins.
+    closing: bool,
+}
+
+impl Kept {
+    fn stop_runs(&mut self) {
+        for (_, asked) in self.runs.drain() {
+            asked.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 impl Stops {
     fn kept(&self) -> MutexGuard<'_, Kept> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A number for one run. `page` names one load of the webview; a new name stops the runs of the
@@ -55,9 +72,7 @@ impl Stops {
         let mut kept = self.kept();
         if kept.page != page {
             kept.page = page;
-            for (_, asked) in kept.runs.drain() {
-                asked.store(true, Ordering::SeqCst);
-            }
+            kept.stop_runs();
         }
         let number = kept.next;
         kept.next += 1;
@@ -72,6 +87,17 @@ impl Stops {
         }
     }
 
+    /// Stops every run, lets no other begin, and waits for their ends no longer than `limit`
+    /// (docs/adr/0374).
+    pub fn stop_all(&self, limit: Duration) {
+        let mut kept = self.kept();
+        kept.closing = true;
+        kept.stop_runs();
+        let _ = self
+            .ended
+            .wait_timeout_while(kept, limit, |kept| kept.working > 0);
+    }
+
     /// Does the work of the number with its stop, and forgets the number. None, without the work,
     /// when the number is not kept: it was stopped, or has ended.
     pub fn run<T>(
@@ -79,9 +105,13 @@ impl Stops {
         number: u64,
         work: impl FnOnce(&Stop) -> Result<Option<T>, String>,
     ) -> Result<Option<T>, String> {
-        let asked = self.kept().runs.get(&number).cloned();
-        let Some(asked) = asked else {
-            return Ok(None);
+        let asked = {
+            let mut kept = self.kept();
+            let Some(asked) = kept.runs.get(&number).filter(|_| !kept.closing).cloned() else {
+                return Ok(None);
+            };
+            kept.working += 1;
+            asked
         };
         let _forgets = Forgets(self, number);
         work(&Stop(Some(asked)))
@@ -93,7 +123,10 @@ struct Forgets<'a>(&'a Stops, u64);
 
 impl Drop for Forgets<'_> {
     fn drop(&mut self) {
-        self.0.kept().runs.remove(&self.1);
+        let mut kept = self.0.kept();
+        kept.runs.remove(&self.1);
+        kept.working -= 1;
+        self.0.ended.notify_all();
     }
 }
 
@@ -102,7 +135,7 @@ mod tests {
     use super::*;
     use crate::fsops::testdir;
     use crate::platform::testkit;
-    use crate::process::{run, run_stoppable, Out};
+    use crate::process::{run, run_input_stoppable, run_stoppable, Out};
     use std::path::{Path, PathBuf};
     use std::sync::mpsc::{self, Receiver};
     use std::time::{Duration, Instant};
@@ -240,5 +273,98 @@ mod tests {
             .run(number, |stop| run_stoppable(&d.join("none"), &d, &[], stop))
             .is_err());
         assert!(numbers(&stops).is_empty());
+    }
+
+    #[test]
+    fn adr0374_i3_a_program_that_does_not_read_its_input_is_stopped_with_what_it_started() {
+        // more than a pipe's buffer
+        let input = "x".repeat(1 << 20);
+        for (name, script) in [("waits", WAITS), ("leaves", LEAVES)] {
+            let d = testdir::fresh(&format!("stops-input-{name}"));
+            let started = d.join("started");
+            let stops = Stops::default();
+            let number = stops.new_stop("page".into());
+            let program = testkit::fake_tool(&d, name, script);
+            let args = [started.display().to_string()];
+            let answer = std::thread::scope(|scope| {
+                let run = scope.spawn(|| {
+                    stops.run(number, |stop| {
+                        run_input_stoppable(&program, &d, &args, &input, stop)
+                    })
+                });
+                wait_for(&started);
+                stops.stop(number);
+                run.join().unwrap()
+            });
+            assert_eq!(answer, Ok(None), "{name}");
+        }
+    }
+
+    // ADR 0374
+    #[test]
+    fn a_stoppable_program_reads_its_whole_input() {
+        let d = testdir::fresh("stops-input-read");
+        let input = "a long line of input\n".repeat(50_000);
+        let stops = Stops::default();
+        let number = stops.new_stop("page".into());
+        let out = stops
+            .run(number, |stop| {
+                run_input_stoppable(&testkit::cat(), &d, &[], &input, stop)
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!((out.code, out.stdout == input), (0, true));
+    }
+
+    #[test]
+    fn adr0374_i8_quitting_ends_every_program_before_it_goes_on_and_starts_no_other() {
+        let d = testdir::fresh("stops-quit");
+        let stops = Arc::new(Stops::default());
+        let program = testkit::fake_tool(&d, "waits", WAITS);
+        let answers = ["a", "b"].map(|name| {
+            let started = d.join(name);
+            let number = stops.new_stop("page".into());
+            let answer = start(&stops, number, program.clone(), &d, &started);
+            wait_for(&started);
+            answer
+        });
+        let unused = stops.new_stop("page".into());
+        stops.stop_all(LONG);
+        assert_eq!(stops.kept().working, 0);
+        for answer in answers {
+            assert_eq!(answer.recv_timeout(LONG), Ok(Ok(None)));
+        }
+        let late = d.join("late");
+        for number in [unused, stops.new_stop("page".into())] {
+            let answer = start(&stops, number, program.clone(), &d, &late);
+            assert_eq!(answer.recv_timeout(LONG), Ok(Ok(None)));
+        }
+        assert!(!late.exists());
+    }
+
+    #[test]
+    fn adr0374_i8_quitting_waits_no_longer_than_its_limit() {
+        let stops = Stops::default();
+        stops.stop_all(LONG);
+        let stops = Stops::default();
+        let number = stops.new_stop("page".into());
+        let (begun, begins) = mpsc::channel();
+        let (end, ends) = mpsc::channel::<()>();
+        let limit = Duration::from_millis(50);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                // a work that looks at no stop, as the writes of a save
+                stops.run(number, move |_| {
+                    begun.send(()).unwrap();
+                    let _ = ends.recv();
+                    Ok(Some(()))
+                })
+            });
+            begins.recv().unwrap();
+            let start = Instant::now();
+            stops.stop_all(limit);
+            assert!((limit..LONG).contains(&start.elapsed()));
+            drop(end);
+        });
     }
 }

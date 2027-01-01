@@ -1,5 +1,6 @@
 // Importing Markdown again (docs/adr/0368). The converter is one that gives the Markdown back.
 use super::*;
+use crate::mdconvert::tests::{apply_with_golem, preview_with_golem};
 use std::fs;
 
 const FAKE: &str = "input=$(cat; printf x)\ncase \"$input\" in *変換できない*) echo '読めません' >&2; exit 1;; esac\nprintf '%s' \"${input%x}\"\n";
