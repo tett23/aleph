@@ -294,7 +294,7 @@ test("ADR 0376 I4: a notification's severity is that of its text", () => {
 });
 
 test("ADR 0376 A3: every file of app/preview with an error text is in a kind", () => {
-  const files = readdirSync(`${root}app/preview`, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => `app/preview/${f}`);
+  const files = readdirSync(`${root}app/preview`, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => `app/preview/${f.replaceAll("\\", "/")}`);
   assert.ok(files.length > 50);
   const owned = new Set(kinds.flatMap((k) => k.files));
   assert.deepEqual(files.filter((f) => screenTexts(f, read(f)).length > 0 && !owned.has(f)), []);

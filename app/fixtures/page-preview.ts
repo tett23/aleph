@@ -4,7 +4,7 @@
 // a frame, with every place as if all had one (ADR 0351 I1 to I6).
 import { api } from "../api.ts";
 import type { Mark } from "../frame-overflow.ts";
-import { bookView, newBookSettings, pagePlacement, type Binding, type BookSettings } from "../preview/book.ts";
+import { bookView, newBookSettings, pagePlacement, TRIM_FAILED, type Binding, type BookSettings } from "../preview/book.ts";
 import { applyFrameMarks } from "../preview/frame-marks.ts";
 import { applyFit, frameStyle, type PageFit } from "../preview/page-fit.ts";
 import type { PixelSize } from "../preview/pages.ts";
@@ -416,7 +416,7 @@ try {
     "ADR 0271 I3: fast switches did not serialize the renders for the same PDF");
   click('[data-book-mode="facing"]');
   await settle();
-  expect(!pane.querySelector(".pages-facing") && pane.querySelector(".book-status")?.textContent?.includes("仕上がり表示を取得できませんでした") === true,
+  expect(!pane.querySelector(".pages-facing") && pane.querySelector(".book-status")?.textContent?.includes(TRIM_FAILED) === true,
     "ADR 0271 I3: unsupported trim did not retain the single pages and report the fallback");
   supportsTrim = true;
   click('[data-book-mode="single"]');
