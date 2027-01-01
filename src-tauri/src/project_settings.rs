@@ -640,8 +640,7 @@ pub fn remove_chapters(src: &str, rels: &[String]) -> Removal {
     while let Some((k, block)) = tables::blocks(&src)
         .into_iter()
         .enumerate()
-        .filter(|(_, b)| b.file.as_ref().is_some_and(|f| rels.contains(f)))
-        .next_back()
+        .rfind(|(_, b)| b.file.as_ref().is_some_and(|f| rels.contains(f)))
     {
         removed.push(RemovedChapter {
             index: vec![k],
