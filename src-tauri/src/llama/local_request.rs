@@ -47,7 +47,7 @@ fn warm(socket: &Path, fixed: &str) -> Result<(), String> {
     let b = template_tokens(socket, &warmup_messages(fixed, "日本語"))?;
     let prefix = common_prefix(&a, &b);
     if prefix.is_empty() {
-        return Err("マニュアルを先読みする共通のトークン列がありません".into());
+        return Err("error[A06056]: マニュアルを先読みする共通のトークン列がありません".into());
     }
     let body = json!({"prompt": prefix, "n_predict": 0, "cache_prompt": true, "id_slot": 0});
     let response = ok_body(call(
@@ -62,7 +62,7 @@ fn warm(socket: &Path, fixed: &str) -> Result<(), String> {
         return Err(error);
     }
     if response["truncated"].as_bool() == Some(true) {
-        return Err("先読みする資料がコンテキスト上限を超えました".into());
+        return Err("error[A06057]: 先読みする資料がコンテキスト上限を超えました".into());
     }
     Ok(())
 }
@@ -122,7 +122,7 @@ fn fit_after(
     }
     let mut fitted = with_material(messages, required.iter());
     if count(&fitted)? > budget {
-        return Err("コンテキスト上限を超えました".into());
+        return Err("error[A06053]: コンテキスト上限を超えました".into());
     }
     let mut chosen = required.iter().collect::<Vec<_>>();
     for section in candidates {
@@ -286,12 +286,14 @@ fn read_project_material(
                     continue;
                 }
                 match project.read(&read.path, read.start_line, read.line_count) {
-                    Ok(text) if text.is_empty() => "指定された行範囲に本文がありません".into(),
+                    Ok(text) if text.is_empty() => {
+                        "error[A06027]: 指定された行範囲に本文がありません".into()
+                    }
                     Ok(text) => {
                         if add(read.start_line, text) {
                             continue;
                         }
-                        "参照資料がコンテキストに収まりません".into()
+                        "error[A06028]: 参照資料がコンテキストに収まりません".into()
                     }
                     Err(error) => error,
                 }
@@ -438,7 +440,7 @@ impl Local {
         self.record_limit(cap, trained);
         let cap = cap.min(trained);
         let bare_context = select_reusable_context(bare_tokens, cap, running).ok_or_else(|| {
-            format!("コンテキスト上限を超えました（入力 {bare_tokens}、上限 {cap} トークン）")
+            format!("error[A06054]: コンテキスト上限を超えました（入力 {bare_tokens}、上限 {cap} トークン）")
         })?;
         let full_context = full_tokens
             .as_ref()

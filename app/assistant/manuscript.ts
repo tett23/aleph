@@ -19,7 +19,7 @@ export const parseManuscriptAnswer = (raw: string): ManuscriptAnswer => {
   const value = JSON.parse(raw);
   if (!value || typeof value.explanation !== "string" || !Array.isArray(value.edits)
     || value.edits.some((edit: ChapterEdit | null) => !edit || typeof edit.file !== "string" || typeof edit.find !== "string" || typeof edit.replace !== "string")) {
-    throw new Error("章を指定した編集案の形が正しくありません");
+    throw new Error("error[A06018]: 章を指定した編集案の形が正しくありません");
   }
   return value;
 };

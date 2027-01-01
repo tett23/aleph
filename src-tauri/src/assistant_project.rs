@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Component, Path, PathBuf};
 
 /// The reason given when the sheet asked about is in no Golem project.
-pub const NO_PROJECT: &str = "対象シートに Golem プロジェクトがありません";
+pub const NO_PROJECT: &str = "error[A06120]: 対象シートに Golem プロジェクトがありません";
 
 type Result<T> = std::result::Result<T, String>;
 const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
@@ -19,7 +19,7 @@ const MAX_LINES: usize = 200;
 const MAX_LIST_BYTES: usize = 256 * 1024;
 const MAX_LIST_ENTRIES: usize = 16_384;
 const MAX_LINKS: usize = 32;
-const REJECTED: &str = "プロジェクト内の通常ファイルを指定してください";
+const REJECTED: &str = "error[A06021]: プロジェクト内の通常ファイルを指定してください";
 
 #[derive(Deserialize)]
 pub struct Snapshot {
@@ -239,7 +239,7 @@ impl Project {
     pub fn read(&self, path: &str, start_line: usize, line_count: usize) -> Result<String> {
         if start_line == 0 || !(1..=MAX_LINES).contains(&line_count) {
             return Err(format!(
-                "開始行は1以上、行数は1〜{MAX_LINES}を指定してください"
+                "error[A06022]: 開始行は1以上、行数は1〜{MAX_LINES}を指定してください"
             ));
         }
         let path = Path::new(path);
@@ -255,7 +255,7 @@ impl Project {
         let file = self.open_file(path)?;
         if let Some(text) = self.snapshot(path) {
             if text.len() > MAX_FILE_BYTES {
-                return Err("参照できるファイルの大きさを超えました".into());
+                return Err("error[A06023]: 参照できるファイルの大きさを超えました".into());
             }
             ensure_text(text.as_bytes())?;
             return Ok(text.to_owned());
@@ -265,7 +265,7 @@ impl Project {
             .read_to_end(&mut bytes)
             .map_err(description)?;
         if bytes.len() > MAX_FILE_BYTES {
-            return Err("参照できるファイルの大きさを超えました".into());
+            return Err("error[A06023]: 参照できるファイルの大きさを超えました".into());
         }
         utf8(bytes)
     }
@@ -289,19 +289,19 @@ impl Project {
 }
 
 fn description(error: impl std::fmt::Display) -> String {
-    format!("プロジェクトのファイルを読めません。{error}")
+    format!("error[A06024]: プロジェクトのファイルを読めません。{error}")
 }
 
 fn ensure_text(bytes: &[u8]) -> Result<()> {
     if bytes.contains(&0) {
-        return Err("UTF-8 テキストとして参照できません".into());
+        return Err("error[A06025]: UTF-8 テキストとして参照できません".into());
     }
     Ok(())
 }
 
 fn utf8(bytes: Vec<u8>) -> Result<String> {
     ensure_text(&bytes)?;
-    String::from_utf8(bytes).map_err(|_| "UTF-8 テキストとして参照できません".into())
+    String::from_utf8(bytes).map_err(|_| "error[A06025]: UTF-8 テキストとして参照できません".into())
 }
 
 fn excerpt(input: impl Read, start: usize, lines: usize) -> Result<String> {
@@ -318,7 +318,7 @@ fn excerpt(input: impl Read, start: usize, lines: usize) -> Result<String> {
                 .map_err(description)?
         };
         if input.limit() == 0 || bytes.len() > MAX_EXCERPT_BYTES {
-            return Err("指定範囲が大きすぎます。行数を減らしてください".into());
+            return Err("error[A06026]: 指定範囲が大きすぎます。行数を減らしてください".into());
         }
         if count == 0 {
             break;

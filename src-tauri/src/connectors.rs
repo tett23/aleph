@@ -290,13 +290,13 @@ fn validate_exact_https_endpoint(
     {
         return Err(fail(
             FailKind::Start,
-            format!("{label} のエンドポイント URL に使えない文字が含まれています"),
+            format!("error[A06079]: {label} のエンドポイント URL に使えない文字が含まれています"),
         ));
     }
     let Some(rest) = raw.strip_prefix("https://") else {
         return Err(fail(
             FailKind::Start,
-            format!("{label} のエンドポイントは HTTPS URL のみです"),
+            format!("error[A06082]: {label} のエンドポイントは HTTPS URL のみです"),
         ));
     };
     let authority = match rest.find('/') {
@@ -306,19 +306,21 @@ fn validate_exact_https_endpoint(
     if authority.contains('@') || authority.contains(':') {
         return Err(fail(
             FailKind::Start,
-            format!("{label} のエンドポイントにユーザー情報やポート番号は指定できません"),
+            format!(
+                "error[A06085]: {label} のエンドポイントにユーザー情報やポート番号は指定できません"
+            ),
         ));
     }
     if authority != expected_host {
         return Err(fail(
             FailKind::Start,
-            format!("許可されていない {label} のエンドポイントです：{authority}"),
+            format!("error[A06088]: 許可されていない {label} のエンドポイントです：{authority}"),
         ));
     }
     if raw != expected_url {
         return Err(fail(
             FailKind::Start,
-            format!("{label} のエンドポイントのパスが正しくありません"),
+            format!("error[A06091]: {label} のエンドポイントのパスが正しくありません"),
         ));
     }
     Ok(())
@@ -330,7 +332,7 @@ pub fn claude_api_url(cfg: &ApiConnectorConfig) -> Result<String, Failure> {
         return Err(fail(
             FailKind::Start,
             format!(
-                "{} のモデル名が正しくありません：{}",
+                "error[A06076]: {} のモデル名が正しくありません：{}",
                 Connector::Claude.name(),
                 cfg.model
             ),
@@ -353,7 +355,7 @@ pub fn codex_api_url(cfg: &ApiConnectorConfig) -> Result<String, Failure> {
         return Err(fail(
             FailKind::Start,
             format!(
-                "{} のモデル名が正しくありません：{}",
+                "error[A06076]: {} のモデル名が正しくありません：{}",
                 Connector::Codex.name(),
                 cfg.model
             ),
@@ -426,7 +428,7 @@ pub fn valid_grok_api_key(key: &str) -> bool {
 
 /// The error returned when `XAI_API_KEY` is missing or malformed (docs/adr/0311, I3).
 pub fn grok_api_key_error() -> &'static str {
-    "XAI_API_KEY が設定されていないか、形式が正しくありません"
+    "error[A06093]: XAI_API_KEY が設定されていないか、形式が正しくありません"
 }
 
 /// Validates a `grokEndpoint` URL and converts it to `GrokEndpoint` (docs/adr/0311, I4).
@@ -438,13 +440,13 @@ pub fn validate_grok_endpoint_url(raw: &str) -> Result<GrokEndpoint, Failure> {
     {
         return Err(fail(
             FailKind::Start,
-            "Grok のエンドポイント URL に使えない文字が含まれています",
+            "error[A06078]: Grok のエンドポイント URL に使えない文字が含まれています",
         ));
     }
     let Some(rest) = raw.strip_prefix("https://") else {
         return Err(fail(
             FailKind::Start,
-            "Grok のエンドポイントは HTTPS URL のみです",
+            "error[A06081]: Grok のエンドポイントは HTTPS URL のみです",
         ));
     };
     let authority = match rest.find('/') {
@@ -454,13 +456,13 @@ pub fn validate_grok_endpoint_url(raw: &str) -> Result<GrokEndpoint, Failure> {
     if authority.contains('@') || authority.contains(':') {
         return Err(fail(
             FailKind::Start,
-            "Grok のエンドポイントにユーザー情報やポート番号は指定できません",
+            "error[A06084]: Grok のエンドポイントにユーザー情報やポート番号は指定できません",
         ));
     }
     if authority != "api.x.ai" {
         return Err(fail(
             FailKind::Start,
-            format!("許可されていない Grok のエンドポイントです：{authority}"),
+            format!("error[A06087]: 許可されていない Grok のエンドポイントです：{authority}"),
         ));
     }
     match raw {
@@ -468,7 +470,7 @@ pub fn validate_grok_endpoint_url(raw: &str) -> Result<GrokEndpoint, Failure> {
         GROK_CHAT_COMPLETIONS_URL => Ok(GrokEndpoint::ChatCompletions),
         _ => Err(fail(
             FailKind::Start,
-            "Grok のエンドポイントのパスが正しくありません",
+            "error[A06090]: Grok のエンドポイントのパスが正しくありません",
         )),
     }
 }
@@ -483,7 +485,7 @@ pub fn grok_config_from_value(config: &serde_json::Value) -> Result<GrokConfig, 
     if !valid_grok_model(&model) {
         return Err(fail(
             FailKind::Start,
-            format!("Grok のモデル名が正しくありません：{model}"),
+            format!("error[A06075]: Grok のモデル名が正しくありません：{model}"),
         ));
     }
     let endpoint = match config.get("grokEndpoint") {
@@ -492,7 +494,7 @@ pub fn grok_config_from_value(config: &serde_json::Value) -> Result<GrokConfig, 
         Some(_) => {
             return Err(fail(
                 FailKind::Start,
-                "Grok のエンドポイントは HTTPS URL のみです",
+                "error[A06081]: Grok のエンドポイントは HTTPS URL のみです",
             ));
         }
     };
@@ -504,7 +506,10 @@ pub fn grok_api_url(cfg: &GrokConfig) -> Result<String, Failure> {
     if !valid_grok_model(&cfg.model) {
         return Err(fail(
             FailKind::Start,
-            format!("Grok のモデル名が正しくありません：{}", cfg.model),
+            format!(
+                "error[A06075]: Grok のモデル名が正しくありません：{}",
+                cfg.model
+            ),
         ));
     }
     Ok(cfg.endpoint.url().to_string())
@@ -530,7 +535,10 @@ pub fn gemini_api_url(cfg: &GeminiConfig) -> Result<String, Failure> {
     if !valid_gemini_model(&cfg.model) {
         return Err(fail(
             FailKind::Start,
-            format!("Gemini のモデル名が正しくありません：{}", cfg.model),
+            format!(
+                "error[A06074]: Gemini のモデル名が正しくありません：{}",
+                cfg.model
+            ),
         ));
     }
     let Some(raw) = cfg.endpoint.as_deref() else {
@@ -546,13 +554,13 @@ pub fn gemini_api_url(cfg: &GeminiConfig) -> Result<String, Failure> {
     {
         return Err(fail(
             FailKind::Start,
-            "Gemini のエンドポイント URL に使えない文字が含まれています",
+            "error[A06077]: Gemini のエンドポイント URL に使えない文字が含まれています",
         ));
     }
     let Some(rest) = raw.strip_prefix("https://") else {
         return Err(fail(
             FailKind::Start,
-            "Gemini のエンドポイントは HTTPS URL のみです",
+            "error[A06080]: Gemini のエンドポイントは HTTPS URL のみです",
         ));
     };
     let (authority, path) = match rest.find('/') {
@@ -562,19 +570,19 @@ pub fn gemini_api_url(cfg: &GeminiConfig) -> Result<String, Failure> {
     if authority.contains('@') || authority.contains(':') {
         return Err(fail(
             FailKind::Start,
-            "Gemini のエンドポイントにユーザー情報やポート番号は指定できません",
+            "error[A06083]: Gemini のエンドポイントにユーザー情報やポート番号は指定できません",
         ));
     }
     if authority != "generativelanguage.googleapis.com" && !valid_vertex_host(authority) {
         return Err(fail(
             FailKind::Start,
-            format!("許可されていない Gemini のエンドポイントです：{authority}"),
+            format!("error[A06086]: 許可されていない Gemini のエンドポイントです：{authority}"),
         ));
     }
     if path.split('/').any(|seg| seg == "..") {
         return Err(fail(
             FailKind::Start,
-            "Gemini のエンドポイントのパスが正しくありません",
+            "error[A06089]: Gemini のエンドポイントのパスが正しくありません",
         ));
     }
     if path.is_empty() || path == "/" {
@@ -593,7 +601,7 @@ pub fn gemini_api_url(cfg: &GeminiConfig) -> Result<String, Failure> {
     } else {
         Err(fail(
             FailKind::Start,
-            "Gemini のエンドポイントのパスが正しくありません",
+            "error[A06089]: Gemini のエンドポイントのパスが正しくありません",
         ))
     }
 }
@@ -622,7 +630,7 @@ fn schema_line() -> String {
 
 /// The reason given when the program of a connector is not found.
 pub fn not_found(c: Connector) -> String {
-    format!("{} が見つかりません", c.name())
+    format!("error[A06105]: {} が見つかりません", c.name())
 }
 
 /// The arguments of `claude` (docs/adr/0081): no tools, the answer bound to
@@ -756,12 +764,15 @@ fn claude_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<St
     let v = parse_http_json(Connector::Claude, ran, secret)?;
     match v.get("stop_reason").and_then(|r| r.as_str()) {
         Some("refusal") => {
-            return Err(fail(FailKind::Exit, "Claude Code が応答を拒否しました"));
+            return Err(fail(
+                FailKind::Exit,
+                "error[A06072]: Claude Code が応答を拒否しました",
+            ));
         }
         Some("max_tokens") => {
             return Err(fail(
                 FailKind::Exit,
-                "Claude Code の応答が上限トークンで切れました",
+                "error[A06073]: Claude Code の応答が上限トークンで切れました",
             ));
         }
         _ => {}
@@ -780,7 +791,10 @@ fn claude_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<St
     if text.is_empty() {
         return Err(fail(
             FailKind::Schema,
-            format!("{} の応答に本文がありません", Connector::Claude.name()),
+            format!(
+                "error[A06071]: {} の応答に本文がありません",
+                Connector::Claude.name()
+            ),
         ));
     }
     parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
@@ -855,7 +869,10 @@ fn codex_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<Str
     if text.is_empty() {
         return Err(fail(
             FailKind::Schema,
-            format!("{} の応答に本文がありません", Connector::Codex.name()),
+            format!(
+                "error[A06071]: {} の応答に本文がありません",
+                Connector::Codex.name()
+            ),
         ));
     }
     parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
@@ -923,13 +940,13 @@ fn parse_http_json(c: Connector, ran: &Ran, secret: &str) -> Result<serde_json::
     let (body, status_str) = trimmed.rsplit_once('\n').ok_or_else(|| {
         fail(
             FailKind::Schema,
-            format!("{name} の応答形式が正しくありません"),
+            format!("error[A06065]: {name} の応答形式が正しくありません"),
         )
     })?;
     let status: u16 = status_str.trim().parse().map_err(|_| {
         fail(
             FailKind::Schema,
-            format!("{name} の HTTP ステータスを読めません"),
+            format!("error[A06066]: {name} の HTTP ステータスを読めません"),
         )
     })?;
     if !(200..300).contains(&status) {
@@ -938,17 +955,17 @@ fn parse_http_json(c: Connector, ran: &Ran, secret: &str) -> Result<serde_json::
             .unwrap_or_else(|| tail(body));
         return Err(fail(
             FailKind::Exit,
-            format!("{name} が HTTP {status} を返しました：{detail}"),
+            format!("error[A06067]: {name} が HTTP {status} を返しました：{detail}"),
         ));
     }
     let v: serde_json::Value = serde_json::from_str(body.trim()).map_err(|e| {
         fail(
             FailKind::Schema,
-            format!("{name} の出力が JSON ではありません：{e}"),
+            format!("error[A06064]: {name} の出力が JSON ではありません：{e}"),
         )
     })?;
     if v.get("error").is_some_and(|e| !e.is_null()) {
-        let msg = json_error_message(body).unwrap_or_else(|| "API エラー".into());
+        let msg = json_error_message(body).unwrap_or_else(|| "error[A06068]: API エラー".into());
         return Err(fail(FailKind::Exit, format!("{name}：{msg}")));
     }
     Ok(v)
@@ -973,7 +990,10 @@ fn gemini_api_answer_for(ran: &Ran, manuscript: bool, secret: &str) -> Result<St
         })
         .unwrap_or_default();
     if text.is_empty() {
-        return Err(fail(FailKind::Schema, "Gemini の応答に本文がありません"));
+        return Err(fail(
+            FailKind::Schema,
+            "error[A06069]: Gemini の応答に本文がありません",
+        ));
     }
     parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
 }
@@ -1035,7 +1055,10 @@ fn grok_api_answer_for(
             .to_string(),
     };
     if text.is_empty() {
-        return Err(fail(FailKind::Schema, "Grok の応答に本文がありません"));
+        return Err(fail(
+            FailKind::Schema,
+            "error[A06070]: Grok の応答に本文がありません",
+        ));
     }
     parse_answer_for(&text, manuscript).map_err(|e| fail(FailKind::Schema, e))
 }
@@ -1045,17 +1068,19 @@ fn gemini_cli_answer_for(stdout: &str, manuscript: bool) -> Result<String, Failu
     let v: serde_json::Value = serde_json::from_str(stdout.trim()).map_err(|e| {
         fail(
             FailKind::Schema,
-            format!("gemini の出力が JSON ではありません：{e}"),
+            format!("error[A06062]: gemini の出力が JSON ではありません：{e}"),
         )
     })?;
     if v.get("error").is_some_and(|e| !e.is_null()) {
-        let msg = json_error_message(stdout).unwrap_or_else(|| "API エラー".into());
+        let msg = json_error_message(stdout).unwrap_or_else(|| "error[A06068]: API エラー".into());
         return Err(fail(FailKind::Exit, format!("Gemini：{msg}")));
     }
-    let response = v
-        .get("response")
-        .and_then(|r| r.as_str())
-        .ok_or_else(|| fail(FailKind::Schema, "gemini の出力に response がありません"))?;
+    let response = v.get("response").and_then(|r| r.as_str()).ok_or_else(|| {
+        fail(
+            FailKind::Schema,
+            "error[A06063]: gemini の出力に response がありません",
+        )
+    })?;
     parse_answer_for(response, manuscript).map_err(|e| fail(FailKind::Schema, e))
 }
 
@@ -1094,13 +1119,13 @@ struct Answer {
 }
 
 fn checked(v: serde_json::Value, manuscript: bool) -> Result<String, String> {
-    let a: Answer =
-        serde_json::from_value(v).map_err(|e| format!("答えが JSON の形に合いません：{e}"))?;
+    let a: Answer = serde_json::from_value(v)
+        .map_err(|e| format!("error[A06058]: 答えが JSON の形に合いません：{e}"))?;
     if a.edits.iter().any(|e| {
         e.file.as_ref().is_some_and(|file| !file.is_empty()) != manuscript
             || (!manuscript && e.file.is_some())
     }) {
-        return Err("編集案の file が対象に合いません".into());
+        return Err("error[A06059]: 編集案の file が対象に合いません".into());
     }
     serde_json::to_string(&a).map_err(|e| e.to_string())
 }
@@ -1113,7 +1138,7 @@ fn parse_answer(text: &str) -> Result<String, String> {
 
 fn parse_answer_for(text: &str, manuscript: bool) -> Result<String, String> {
     let v: serde_json::Value = serde_json::from_str(text.trim())
-        .map_err(|e| format!("答えが JSON ではありません：{e}"))?;
+        .map_err(|e| format!("error[A06060]: 答えが JSON ではありません：{e}"))?;
     checked(v, manuscript)
 }
 
@@ -1126,7 +1151,7 @@ fn claude_answer(stdout: &str) -> Result<String, String> {
 
 fn claude_answer_for(stdout: &str, manuscript: bool) -> Result<String, String> {
     let v: serde_json::Value = serde_json::from_str(stdout.trim())
-        .map_err(|e| format!("claude の出力が JSON ではありません：{e}"))?;
+        .map_err(|e| format!("error[A06061]: claude の出力が JSON ではありません：{e}"))?;
     let result = v.get("result").and_then(|r| r.as_str()).unwrap_or("");
     if v.get("is_error").and_then(|e| e.as_bool()) == Some(true) {
         return Err(format!("claude：{result}"));
@@ -1230,7 +1255,7 @@ pub(crate) fn run_timed(
 ) -> Result<Ran, Failure> {
     run_timed_with(program, args, cwd, input, path_env, &[], timeout, None).map_err(|e| match e {
         RunErr::Failed(f) => f,
-        RunErr::Cancelled => fail(FailKind::Exit, "中止しました"),
+        RunErr::Cancelled => fail(FailKind::Exit, "error[A06094]: 中止しました"),
     })
 }
 
@@ -1286,7 +1311,7 @@ fn run_timed_with(
                 return Err(RunErr::Failed(fail(
                     FailKind::Timeout,
                     format!(
-                        "{} が {} 秒で答えませんでした",
+                        "error[A06098]: {} が {} 秒で答えませんでした",
                         program.display(),
                         timeout.as_secs_f32()
                     ),
@@ -1333,8 +1358,12 @@ fn scratch(tmp: &Path, c: Connector) -> Result<PathBuf, Failure> {
     ));
     let made =
         std::fs::create_dir_all(dir.join("work")).and_then(|_| platform::keep_to_owner(&dir));
-    made.map(|_| dir)
-        .map_err(|e| fail(FailKind::Start, format!("一時のフォルダを作れません：{e}")))
+    made.map(|_| dir).map_err(|e| {
+        fail(
+            FailKind::Start,
+            format!("error[A06099]: 一時のフォルダを作れません：{e}"),
+        )
+    })
 }
 
 fn exited(c: Connector, r: &Ran) -> Result<(), Failure> {
@@ -1348,7 +1377,11 @@ fn exited(c: Connector, r: &Ran) -> Result<(), Failure> {
         .join("\n");
     Err(fail(
         FailKind::Exit,
-        format!("{} が終了コード {} で終わりました：{why}", c.name(), r.code),
+        format!(
+            "error[A06100]: {} が終了コード {} で終わりました：{why}",
+            c.name(),
+            r.code
+        ),
     ))
 }
 
@@ -1369,7 +1402,7 @@ fn run_gemini_api(
         .ok_or_else(|| {
             RunErr::Failed(fail(
                 FailKind::Start,
-                "GEMINI_API_KEY が設定されていないか、形式が正しくありません",
+                "error[A06092]: GEMINI_API_KEY が設定されていないか、形式が正しくありません",
             ))
         })?;
     let url = gemini_api_url(opts.config).map_err(RunErr::Failed)?;
@@ -1560,7 +1593,7 @@ fn run_in(
     };
     run_in_with(c, Some(bin), messages, dir, timeout, manuscript, extra).map_err(|e| match e {
         RunErr::Failed(f) => f,
-        RunErr::Cancelled => fail(FailKind::Exit, "中止しました"),
+        RunErr::Cancelled => fail(FailKind::Exit, "error[A06094]: 中止しました"),
     })
 }
 
@@ -1582,7 +1615,10 @@ fn run_in_with(
                 _ => {
                     return Err(RunErr::Failed(fail(
                         FailKind::Start,
-                        crate::messages::internal(&format!("{} の実行設定がありません", c.name())),
+                        crate::messages::internal(&format!(
+                            "error[A06097]: {} の実行設定がありません",
+                            c.name()
+                        )),
                     )))
                 }
             };
@@ -1623,7 +1659,10 @@ fn run_in_with(
                 _ => {
                     return Err(RunErr::Failed(fail(
                         FailKind::Start,
-                        crate::messages::internal(&format!("{} の実行設定がありません", c.name())),
+                        crate::messages::internal(&format!(
+                            "error[A06097]: {} の実行設定がありません",
+                            c.name()
+                        )),
                     )))
                 }
             };
@@ -1659,7 +1698,7 @@ fn run_in_with(
                     let text = std::fs::read_to_string(&answer).map_err(|e| {
                         RunErr::Failed(fail(
                             FailKind::Schema,
-                            format!("Codex の答えのファイルを読めません：{e}"),
+                            format!("error[A06101]: Codex の答えのファイルを読めません：{e}"),
                         ))
                     })?;
                     let text = redact(&text, opts.api_key);
@@ -1675,7 +1714,7 @@ fn run_in_with(
                 _ => {
                     return Err(RunErr::Failed(fail(
                         FailKind::Start,
-                        crate::messages::internal("Gemini の実行設定がありません"),
+                        crate::messages::internal("error[A06095]: Gemini の実行設定がありません"),
                     )))
                 }
             };
@@ -1715,7 +1754,7 @@ fn run_in_with(
                 _ => {
                     return Err(RunErr::Failed(fail(
                         FailKind::Start,
-                        crate::messages::internal("Grok の実行設定がありません"),
+                        crate::messages::internal("error[A06096]: Grok の実行設定がありません"),
                     )))
                 }
             };
@@ -1723,7 +1762,9 @@ fn run_in_with(
         }
         Connector::Local => Err(RunErr::Failed(fail(
             FailKind::Start,
-            crate::messages::internal("ローカルのコネクタを CLI として動かそうとしました"),
+            crate::messages::internal(
+                "error[A06011]: ローカルのコネクタを CLI として動かそうとしました",
+            ),
         ))),
     }
 }
@@ -1756,7 +1797,7 @@ fn run(
     };
     run_for_with(c, Some(bin), messages, tmp, timeout, false, extra).map_err(|e| match e {
         RunErr::Failed(f) => f,
-        RunErr::Cancelled => fail(FailKind::Exit, "中止しました"),
+        RunErr::Cancelled => fail(FailKind::Exit, "error[A06094]: 中止しました"),
     })
 }
 
@@ -1971,10 +2012,9 @@ fn ask_with_options(
         let lead = fallback_reason
             .as_ref()
             .map(|f| {
-                format!(
-                    "{}\nローカルで頼み直しても答えが出ませんでした：",
-                    f.message
-                )
+                // the first line is the connector's own text, with its own code
+                format!("{}\n", f.message)
+                    + "error[A06102]: ローカルで頼み直しても答えが出ませんでした："
             })
             .unwrap_or_default();
         local(messages)
@@ -1997,11 +2037,14 @@ fn ask_with_options(
         );
         if is_cli {
             return Err(format!(
-                "{} の CLI モードの利用は承認されていません",
+                "error[A06104]: {} の CLI モードの利用は承認されていません",
                 c.name()
             ));
         }
-        return Err(format!("{} の利用は承認されていません", c.name()));
+        return Err(format!(
+            "error[A06103]: {} の利用は承認されていません",
+            c.name()
+        ));
     }
     // before a key or the writer's text reaches a file, and without asking the local connector instead
     platform::assistant_supported().map_err(|e| e.to_string())?;
@@ -2053,7 +2096,7 @@ fn ask_with_options(
     };
     let mut answer = run_for_with(c, bin, &external, tmp, timeout, manuscript, extra);
     if cancelled() {
-        return Err("中止しました".into());
+        return Err("error[A06094]: 中止しました".into());
     }
     if manuscript
         && matches!(&answer, Err(RunErr::Failed(f)) if overflows(f))
@@ -2061,7 +2104,7 @@ fn ask_with_options(
     {
         answer = run_for_with(c, bin, messages, tmp, timeout, manuscript, extra);
         if cancelled() {
-            return Err("中止しました".into());
+            return Err("error[A06094]: 中止しました".into());
         }
     }
     match answer {
@@ -2072,10 +2115,11 @@ fn ask_with_options(
             ms: ms(),
             fallback_reason: None,
         }),
-        Err(RunErr::Cancelled) => Err("中止しました".into()),
-        Err(RunErr::Failed(f)) if manuscript && overflows(&f) => {
-            Err(format!("コンテキスト上限を超えました：{}", f.message))
-        }
+        Err(RunErr::Cancelled) => Err("error[A06094]: 中止しました".into()),
+        Err(RunErr::Failed(f)) if manuscript && overflows(&f) => Err(format!(
+            "error[A06055]: コンテキスト上限を超えました：{}",
+            f.message
+        )),
         Err(RunErr::Failed(f)) => local_answer(Some(Fallback {
             from: c,
             kind: f.kind,

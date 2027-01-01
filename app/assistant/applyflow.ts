@@ -26,7 +26,7 @@ export type ApplyResult = { kind: "applied" } | { kind: "cancelled" } | { kind: 
 
 export const applyAnswer = async (d: ApplyDeps, scope: Scope, edits: readonly Edit[]): Promise<ApplyResult> => {
   const check = (text: string) => d.matchesVersion && !d.matchesVersion(text)
-    ? { ok: false as const, reason: "頼んだ時点からシートが変わっています。" }
+    ? { ok: false as const, reason: "error[A06019]: 頼んだ時点からシートが変わっています。" }
     : applyToSheet(text, scope, edits);
   const first = check(d.text());
   // an edit that does not fit shows its reason, with no dialog (docs/adr/0088)

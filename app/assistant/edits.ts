@@ -30,13 +30,13 @@ const place = (text: string, e: Edit): Placed | string => {
 
 export const applyEdits = (text: string, edits: readonly Edit[]): Applied => {
   const bad = edits.findIndex((e) => !wellFormed(e));
-  if (bad >= 0) return { ok: false, reason: `${bad + 1} 番目の案の形が正しくありません` };
+  if (bad >= 0) return { ok: false, reason: `error[A06016]: ${bad + 1} 番目の案の形が正しくありません` };
   const placed = edits.map((e) => place(text, e));
   const missing = placed.find((p): p is string => typeof p === "string");
   if (missing !== undefined) return { ok: false, reason: missing };
   const sorted = (placed as Placed[]).slice().sort((a, b) => a.start - b.start);
   const overlap = sorted.findIndex((p, i) => i > 0 && p.start < sorted[i - 1].end);
-  if (overlap > 0) return { ok: false, reason: "二つの find の範囲が重なっています" };
+  if (overlap > 0) return { ok: false, reason: "error[A06017]: 二つの find の範囲が重なっています" };
   const out = sorted.reduce(
     (acc, p) => ({ text: acc.text + text.slice(acc.at, p.start) + p.replace, at: p.end }),
     { text: "", at: 0 },
