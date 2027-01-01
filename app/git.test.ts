@@ -30,18 +30,18 @@ test("ADR 0185 I3: no nested repository skipped, no warning", () => {
 
 test("ADR 0185 I3: one nested repository skipped by hand, one timed warning naming it", () => {
   assert.deepEqual(nestedRepositoryNotice(["v-is-for-virtual/"], false), {
-    level: "warning", silent: false, message: `v-is-for-virtual ${nestedTail}`,
+    level: "warning", silent: false, message: `warning[A02063]: v-is-for-virtual ${nestedTail}`,
   });
 });
 
 test("ADR 0185 I3: two nested repositories skipped, one warning with the first path and the count", () => {
   assert.deepEqual(nestedRepositoryNotice(["a/", "b/"], false), {
-    level: "warning", silent: false, message: `a など 2 件のフォルダ${nestedTail}`,
+    level: "warning", silent: false, message: `warning[A02063]: a など 2 件のフォルダ${nestedTail}`,
   });
 });
 
 test("ADR 0185 I4: an automatic commit records the same text silently", () => {
   assert.deepEqual(nestedRepositoryNotice(["v-is-for-virtual/"], true), {
-    level: "warning", silent: true, message: `v-is-for-virtual ${nestedTail}`,
+    level: "warning", silent: true, message: `warning[A02063]: v-is-for-virtual ${nestedTail}`,
   });
 });

@@ -94,7 +94,7 @@ pub fn signature<'a>(repo: &Repository, config: &Config) -> Result<Signature<'a>
         _ => {
             let mut error = Error::new(
                 ErrorKind::IdentityRequired,
-                "Git の名前とメールアドレスが無いため、コミットできません。設定の「Git」か、Git のパネルの「Git 設定を開く」で設定してください",
+                "error[A02027]: Git の名前とメールアドレスが無いため、コミットできません。設定の「Git」か、Git のパネルの「Git 設定を開く」で設定してください",
             );
             error.repository = repo.workdir().and_then(web_path).map(Into::into);
             error.identity_target = repo
@@ -119,7 +119,7 @@ fn global_target() -> Result<PathBuf> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .map(|path| path.join(".gitconfig"))
-        .ok_or_else(|| Error::invalid("グローバルの Git 設定の場所が分からないため、読み書きできません。環境変数 HOME が絶対パスになっているか確かめてください"))
+        .ok_or_else(|| Error::invalid("error[A02028]: グローバルの Git 設定の場所が分からないため、読み書きできません。環境変数 HOME が絶対パスになっているか確かめてください"))
 }
 
 pub fn global() -> Result<Identity> {
@@ -158,7 +158,7 @@ fn save(
     if web_path(target) != web_path(&info.target) {
         return Err(Error::new(
             ErrorKind::TargetChanged,
-            "開いた後に Git 設定の保存先が変わったため、保存できません。Git 設定を開き直してから保存してください",
+            "error[A02029]: 開いた後に Git 設定の保存先が変わったため、保存できません。Git 設定を開き直してから保存してください",
         ));
     }
     let level = if !global {
@@ -175,16 +175,16 @@ fn save(
     for (index, field) in FIELDS.into_iter().enumerate() {
         let input = entered[index];
         if input.contains(['\r', '\n', '\0']) {
-            return Err(Error::invalid("名前かメールアドレスに改行か NUL が含まれているため、保存できません。その文字を消してから保存してください"));
+            return Err(Error::invalid("error[A02030]: 名前かメールアドレスに改行か NUL が含まれているため、保存できません。その文字を消してから保存してください"));
         }
         if !input.trim().is_empty() {
             let value = clean(input, field).ok_or_else(|| {
-                Error::invalid("名前かメールアドレスに Git の署名に使えない山かっこが含まれているため、保存できません。その文字を消してから保存してください")
+                Error::invalid("error[A02031]: 名前かメールアドレスに Git の署名に使えない山かっこが含まれているため、保存できません。その文字を消してから保存してください")
             })?;
             if let Some(inherited) = &inherited[index] {
                 if inherited.level > level && clean(&inherited.value, field) != Some(value) {
                     return Err(Error::invalid(format!(
-                        "{} の優先度が高いため、入力した Git 設定が有効になりません。そのファイルの user.name か user.email を直すか、消してください",
+                        "error[A02032]: {} の優先度が高いため、入力した Git 設定が有効になりません。そのファイルの user.name か user.email を直すか、消してください",
                         inherited.source.display()
                     )));
                 }
@@ -199,7 +199,7 @@ fn save(
     }
     if expected.iter().any(Option::is_none) {
         return Err(Error::invalid(
-            "名前かメールアドレスが空のため、保存できません。両方を入力してから保存してください",
+            "error[A02033]: 名前かメールアドレスが空のため、保存できません。両方を入力してから保存してください",
         ));
     }
 
@@ -207,7 +207,7 @@ fn save(
         target.canonicalize()?
     } else {
         if target.is_symlink() {
-            return Err(Error::invalid("リポジトリの Git 設定のファイルがシンボリックリンクのため、保存できません。.git/config を通常のファイルに置き換えてから保存してください"));
+            return Err(Error::invalid("error[A02034]: リポジトリの Git 設定のファイルがシンボリックリンクのため、保存できません。.git/config を通常のファイルに置き換えてから保存してください"));
         }
         target.to_path_buf()
     };
@@ -276,7 +276,7 @@ fn save(
         })
     {
         return Err(Error::invalid(
-            "保存した Git 設定が、ほかの設定に上書きされて有効値に反映されません。Git 設定に出る取得元のファイルを直してください",
+            "error[A02035]: 保存した Git 設定が、ほかの設定に上書きされて有効値に反映されません。Git 設定に出る取得元のファイルを直してください",
         ));
     }
     Ok(updated)
@@ -312,8 +312,9 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 fn cpath(path: &Path) -> Result<CString> {
-    CString::new(platform::path_bytes(path)?)
-        .map_err(|_| Error::internal("Git の設定ファイルのパスに NUL が含まれています"))
+    CString::new(platform::path_bytes(path)?).map_err(|_| {
+        Error::internal("error[A02009]: Git の設定ファイルのパスに NUL が含まれています")
+    })
 }
 
 impl ConfigReader {

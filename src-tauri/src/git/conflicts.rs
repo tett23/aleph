@@ -54,7 +54,7 @@ pub(super) fn unsettled(
 ) -> Result<Vec<Unsettled>> {
     let root = repo
         .workdir()
-        .ok_or_else(|| Error::internal("Git のリポジトリに作業ツリーがありません"))?
+        .ok_or_else(|| Error::internal("error[A02006]: Git のリポジトリに作業ツリーがありません"))?
         .canonicalize()?;
     let prefix = folder
         .strip_prefix(&root)

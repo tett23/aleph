@@ -14,7 +14,7 @@ test("ADR 0189 I2: the lower layer's text follows Aleph's text in parentheses", 
 test("ADR 0189 I2: a Git failure that carries only the lower layer's text gets Aleph's text first", () => {
   const fail = gitFailure("IPC timed out");
   assert.equal(fail.kind, "read");
-  assert.match(fail.message, /^Git の操作に失敗しました。.+してください（IPC timed out）$/);
+  assert.match(fail.message, /^error\[A02001\]: Git の操作に失敗しました。.+してください（IPC timed out）$/);
   // a typed failure from Rust keeps its own text
   assert.equal(gitFailure({ kind: "invalid", message: "X" }).message, "X");
 });

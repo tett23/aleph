@@ -1150,7 +1150,7 @@ fn adr0328_i6_a_staged_change_outside_the_range_refuses_the_commit() {
     let book = at.root.join("book");
     let name = at.root.file_name().unwrap().to_str().unwrap().to_owned();
     let refusal = |workspace: &str, path: &str| {
-        format!("{workspace} を自動ではコミットしませんでした。自動コミットの範囲の外の変更（{path} など）がステージにあります。その変更をコミットするか、ステージから外してください")
+        format!("error[A02025]: {workspace} を自動ではコミットしませんでした。自動コミットの範囲の外の変更（{path} など）がステージにあります。その変更をコミットするか、ステージから外してください")
     };
     adr0328_write(&at.root, "outside.gm", "ステージ\n");
     adr0328_stage(&at.repo, "outside.gm");
@@ -1202,7 +1202,7 @@ fn adr0328_i5_an_excluded_folder_that_cannot_be_checked_refuses_the_commit() {
             at.commit(&at.root, &exclude).unwrap_err(),
         ] {
             assert_eq!(error.kind, ErrorKind::ExcludeUnresolved);
-            assert_eq!(error.message, format!("自動コミットから除くフォルダ {} を確かめられないため、自動ではコミットしませんでした。フォルダの権限を確かめてください", path.display()));
+            assert_eq!(error.message, format!("error[A02026]: 自動コミットから除くフォルダ {} を確かめられないため、自動ではコミットしませんでした。フォルダの権限を確かめてください", path.display()));
         }
     };
     refused(Path::new("relative/book"));
@@ -1700,7 +1700,7 @@ fn adr0366_i1_i7_a_conflict_outside_a_merge_stops_both_commits() {
     // `git stash pop` leaves conflicts in the index without a merge under way
     at.repo.cleanup_state().unwrap();
     assert_eq!(at.repo.state(), RepositoryState::Clean);
-    let left = "Git の競合が残っているため、自動ではコミットしませんでした。競合を解消してから、Git のパネルの「コミット」でコミットしてください";
+    let left = "error[A02024]: Git の競合が残っているため、自動ではコミットしませんでした。競合を解消してから、Git のパネルの「コミット」でコミットしてください";
     assert_eq!(automatic(), left);
     at.assert_stopped(&[], serde_json::json!([adr0366_marks("a.gm", &[(1, 5)])]));
     // the marks are gone, but the writer has not settled the conflict
