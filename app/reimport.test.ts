@@ -4,6 +4,7 @@ import test, { after, before } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
 import type { ImportRoute, Reimport, ReimportPick, ReimportPreview, Settled } from "./api.ts";
 import type { NotifyOpts } from "./notify.ts";
+import { handClock } from "./waiting-fixture.ts";
 
 let server: ViteDevServer;
 let api: typeof import("./api.ts").api;
@@ -105,10 +106,11 @@ const run = async (o: {
       undo: [{ path: "/w/p/01.gm", before: "新", after: "旧" }],
     }),
     recordImport: async () => void did.push("record"),
-    previewManuscriptConversion: async (source: string, _p: string, _f: string, _t: string, to?: string) => (did.push(`whole ${to ?? ""}`.trim()), {
+    previewManuscriptConversion: async (source: string, _p: string, _f: string, _t: string, to?: string) => (did.push(`whole ${to ?? ""}`.trim()), { kind: "done", value: {
       source, destination: to ?? "/w/p/01.gm", project: "/w/p", format: "gfm", overwrite: true, revision: "r", sourceText: "", existingGm: "", gm: "", diagnostics: [], rawStderr: "",
-    }),
-    saveManuscriptConversion: async () => (did.push("save whole"), { destination: "/w/p/01.gm", project: "/w/p", chapterRegistered: false }),
+    } }),
+    saveManuscriptConversion: async () => (did.push("save whole"), { kind: "done", value: { destination: "/w/p/01.gm", project: "/w/p", chapterRegistered: false } }),
+    newStop: async () => 1,
     listTree: async () => [],
     treeMoveWrite: async (plan: { writes: unknown[] }) => (disk = o.undoError ? disk : "旧", did.push(`undo ${JSON.stringify(plan.writes)}`), { moved: false, error: o.undoError ?? null, remainingWrites: [] }),
   };
@@ -133,6 +135,7 @@ const run = async (o: {
     pickFormat: async (_s, options) => (offered.push(options.map((x) => x.format)), options[0].format),
     confirmPreview: async () => ({ registerChapter: false, runCheck: false }),
     ask: async (title, message, options) => (asked.push({ title, message, options }), answers.shift() ?? null),
+    clock: handClock().clock,
     settle: o.settle ?? (async () => ({ picks: ["author", "current"], registerChapter: false, runCheck: false })),
   });
   const type = (text: string) => void (docs = docs.map((d) => ({ ...d, text })));

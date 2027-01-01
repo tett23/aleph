@@ -11,7 +11,7 @@ import { createWaitPlace, waitClock, writeSeconds, type WaitMark, type WaitPlace
 import { swallowLatePress } from "./press.ts";
 import { copyDisplayedText } from "./copy-displayed-text.ts";
 import { createFolds, foldKey } from "../notice-fold.ts";
-import { createNotifications, type Clock, type Handle, type Note, type NotificationEvent, type Notifications, type NotifyOpts } from "../notify.ts";
+import { createNotifications, type Action, type Clock, type Handle, type Note, type NotificationEvent, type Notifications, type NotifyOpts } from "../notify.ts";
 
 export { LEVEL_ICON } from "../notice-html.ts";
 
@@ -61,14 +61,26 @@ export const notifyError = (message: string, actions?: NotifyOpts["actions"]) =>
 
 /**
  * A wait shown among the notifications (docs/adr/0354): a notification with the same key takes its place, and one
- * closed by the user does not come again. `also` gets the mark too.
+ * closed by the user does not come again, unless `again` is called. `also` gets the mark too.
  */
-export const waitNotice = (key: string, clock: Clock = waitClock, also?: (mark: WaitMark | null) => void): WaitPlace =>
-  createWaitPlace(clock, (mark) => {
-    if (mark) notify({ key, message: mark.text, wait: mark });
+export const waitNotice = (
+  key: string, clock: Clock = waitClock, also?: (mark: WaitMark | null) => void, actions?: Action[],
+): WaitPlace & { /** Shows a mark that the user closed, as it is now (docs/adr/0374). */ again: () => void } => {
+  let now: WaitMark | null = null;
+  const show = (mark: WaitMark) => notify({ key, message: mark.text, wait: mark, actions });
+  const place = createWaitPlace(clock, (mark) => {
+    now = mark;
+    if (mark) show(mark);
     else notifications().endWait(key);
     also?.(mark);
   });
+  const again = () => {
+    if (!now || notifications().showing(key)) return;
+    notifications().endWait(key);
+    show(now);
+  };
+  return { ...place, again };
+};
 
 /** Only the seconds of a wait are written when only they change (docs/adr/0354 I7). */
 const writeWait = (n: Note) => {

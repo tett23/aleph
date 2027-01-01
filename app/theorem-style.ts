@@ -1,6 +1,6 @@
 // The theorem settings of a LaTeX import in the open sheet of style.toml (docs/adr/0369): what is sent with
 // the conversion, and the sheet kept in step with the disk when the settings were written after its text.
-import type { ImportSheets } from "./api.ts";
+import type { Conversion, ImportSheets } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { dirname } from "./path.ts";
 import { allDocs, type Doc } from "./store.ts";
@@ -59,9 +59,9 @@ const takeIn = async (ctx: Ctx, path: string, given: string, toml: string): Prom
 
 /**
  * Runs a save that puts `toml` after the text of style.toml, with the saves of its sheet and the changes
- * outside held back. The sheet changes only after all the files are written.
+ * outside held back. The sheet changes only after all the files are written, and not when the save was stopped (docs/adr/0374).
  */
-export const savingStyle = async <T>(ctx: Ctx, path: string, toml: string, save: () => Promise<T>): Promise<T> => {
+export const savingStyle = async <T>(ctx: Ctx, path: string, toml: string, save: () => Promise<Conversion<T>>): Promise<Conversion<T>> => {
   if (ctx.editors.get(path)?.composing())
     throw new Error("error[A14042]: style.toml のシートで日本語の変換を確定してから、もう一度「原稿に変換」を選んでください");
   const was = ctx.moveLocked;
@@ -71,7 +71,7 @@ export const savingStyle = async <T>(ctx: Ctx, path: string, toml: string, save:
     const given = sheet ? textOf(ctx, sheet) : null;
     const done = await save();
     // the files are written: what cannot be put in the sheet is left to `followChange`
-    if (given !== null) await takeIn(ctx, path, given, toml).catch(() => {});
+    if (done.kind === "done" && given !== null) await takeIn(ctx, path, given, toml).catch(() => {});
     return done;
   } finally {
     ctx.moveLocked = was;
