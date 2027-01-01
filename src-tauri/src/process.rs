@@ -258,7 +258,7 @@ fn kill_group(group: &mut Group) {
 pub fn not_started(program: &Path, cause: impl std::fmt::Display) -> String {
     messages::with_cause(
         &format!(
-            "{} を動かせませんでした。設定の「Golem・shem・ktav・Sofel」で、この道具の場所を確かめてください",
+            "error[A04001]: {} を動かせませんでした。設定の「Golem・shem・ktav・Sofel」で、この道具の場所を確かめてください",
             program.display()
         ),
         cause,
@@ -278,10 +278,10 @@ fn output(command: &mut Command, program: &Path) -> Result<Out, String> {
 pub fn not_found(name: &str, configured: Option<&str>, searched: &[String]) -> String {
     match configured {
         Some(path) => format!(
-            "{name} が設定の場所 {path} に見つかりません。設定の「Golem・shem・ktav・Sofel」で、「選択」から選びなおすか「デフォルトに戻す」を押してください"
+            "error[A04002]: {name} が設定の場所 {path} に見つかりません。設定の「Golem・shem・ktav・Sofel」で、「選択」から選びなおすか「デフォルトに戻す」を押してください"
         ),
         None => format!(
-            "{name} が見つかりません。設定の「Golem・shem・ktav・Sofel」の「選択」で、{name} の場所を選んでください（探した場所：{}）",
+            "error[A04003]: {name} が見つかりません。設定の「Golem・shem・ktav・Sofel」の「選択」で、{name} の場所を選んでください（探した場所：{}）",
             searched.join("、")
         ),
     }
@@ -289,14 +289,14 @@ pub fn not_found(name: &str, configured: Option<&str>, searched: &[String]) -> S
 
 /// A tool or program name the screen gives that Aleph does not have.
 pub fn unknown(name: &str) -> String {
-    messages::internal(&format!("Aleph の知らない道具です：{name}"))
+    messages::internal(&format!("error[A04004]: Aleph の知らない道具です：{name}"))
 }
 
 /// A tool found whose own check failed: Sofel without its renderer, ktav without its version.
 pub fn unchecked(name: &str, path: &Path, code: i32) -> String {
     messages::with_cause(
-        &format!("{name} が使える版かを確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、{name} を新しい版にしてください"),
-        format!("{}、終了コード {code}", path.display()),
+        &format!("error[A04005]: {name} が使える版かを確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、{name} を新しい版にしてください"),
+        format!("error[A04006]: {}、終了コード {code}", path.display()),
     )
 }
 
@@ -785,7 +785,7 @@ mod tests {
     fn adr0189_i2_a_program_that_cannot_start_follows_alephs_text() {
         let e = run(Path::new("/nonexistent/golem"), Path::new("/"), &[]).unwrap_err();
         assert!(
-            e.starts_with("/nonexistent/golem を動かせませんでした。"),
+            e.starts_with("error[A04001]: /nonexistent/golem を動かせませんでした。"),
             "{e}"
         );
         assert!(e.ends_with('）'), "{e}");
@@ -795,14 +795,14 @@ mod tests {
     fn adr0189_i1_a_missing_tool_says_where_to_choose_it() {
         let searched = not_found("golem", None, &["/a/golem".into(), "/b/golem".into()]);
         assert!(
-            searched.starts_with("golem が見つかりません。"),
+            searched.starts_with("error[A04003]: golem が見つかりません。"),
             "{searched}"
         );
         assert!(searched.contains("「選択」"));
         assert!(searched.ends_with("（探した場所：/a/golem、/b/golem）"));
         let set = not_found("golem", Some("/x/golem"), &[]);
         assert!(
-            set.starts_with("golem が設定の場所 /x/golem に見つかりません。"),
+            set.starts_with("error[A04002]: golem が設定の場所 /x/golem に見つかりません。"),
             "{set}"
         );
     }
