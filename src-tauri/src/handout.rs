@@ -64,8 +64,9 @@ mod mac {
 
     /// The general pasteboard's changeCount and the paths of its file URLs (docs/adr/0109).
     pub fn pasteboard() -> Result<(isize, Vec<PathBuf>), String> {
-        MainThreadMarker::new()
-            .ok_or_else(|| internal("メインスレッドの外からはクリップボードを読めません"))?;
+        MainThreadMarker::new().ok_or_else(|| {
+            internal("error[A01027]: メインスレッドの外からはクリップボードを読めません")
+        })?;
         let board = NSPasteboard::generalPasteboard();
         let count = board.changeCount();
         // SAFETY: a constant AppKit exports
@@ -89,20 +90,25 @@ mod mac {
     }
 
     pub fn copy(paths: &[PathBuf]) -> Result<(), String> {
-        MainThreadMarker::new()
-            .ok_or_else(|| internal("メインスレッドの外からはクリップボードに書けません"))?;
+        MainThreadMarker::new().ok_or_else(|| {
+            internal("error[A01028]: メインスレッドの外からはクリップボードに書けません")
+        })?;
         let board = NSPasteboard::generalPasteboard();
         board.clearContents();
         if board.writeObjects(&NSArray::from_retained_slice(&writers(paths))) {
             Ok(())
         } else {
-            Err("クリップボードに書けませんでした。もう一度コピーしてください".into())
+            Err(
+                "error[A01029]: クリップボードに書けませんでした。もう一度コピーしてください"
+                    .into(),
+            )
         }
     }
 
     pub fn paste_text() -> Result<Option<String>, String> {
-        MainThreadMarker::new()
-            .ok_or_else(|| internal("メインスレッドの外からはクリップボードを読めません"))?;
+        MainThreadMarker::new().ok_or_else(|| {
+            internal("error[A01027]: メインスレッドの外からはクリップボードを読めません")
+        })?;
         let kind = unsafe { NSPasteboardTypeString };
         Ok(NSPasteboard::generalPasteboard()
             .stringForType(kind)
@@ -110,8 +116,9 @@ mod mac {
     }
 
     pub fn copy_text(text: &str) -> Result<(), String> {
-        MainThreadMarker::new()
-            .ok_or_else(|| internal("メインスレッドの外からはクリップボードに書けません"))?;
+        MainThreadMarker::new().ok_or_else(|| {
+            internal("error[A01028]: メインスレッドの外からはクリップボードに書けません")
+        })?;
         let board = NSPasteboard::generalPasteboard();
         copy_text_to(&board, text)
     }
@@ -122,7 +129,10 @@ mod mac {
         if board.setString_forType(&NSString::from_str(text), kind) {
             Ok(())
         } else {
-            Err("クリップボードに書けませんでした。もう一度コピーしてください".into())
+            Err(
+                "error[A01029]: クリップボードに書けませんでした。もう一度コピーしてください"
+                    .into(),
+            )
         }
     }
 
@@ -139,16 +149,19 @@ mod mac {
     /// Starts a drag of `paths` from the window at the pointer, as drag-rs does
     /// (crabnebula-dev/drag-rs, MIT or Apache-2.0).
     pub fn drag(ns_window: *mut std::ffi::c_void, paths: &[PathBuf]) -> Result<(), String> {
-        let mtm = MainThreadMarker::new()
-            .ok_or_else(|| internal("メインスレッドの外からはドラッグを始められません"))?;
+        let mtm = MainThreadMarker::new().ok_or_else(|| {
+            internal("error[A01030]: メインスレッドの外からはドラッグを始められません")
+        })?;
         if ns_window.is_null() {
-            return Err(internal("ドラッグを始めるウィンドウがありません"));
+            return Err(internal(
+                "error[A01031]: ドラッグを始めるウィンドウがありません",
+            ));
         }
         // SAFETY: Tauri's ns_window is the window's NSWindow, alive while the window is
         let window: &NSWindow = unsafe { &*(ns_window as *const NSWindow) };
-        let view = window
-            .contentView()
-            .ok_or_else(|| internal("ドラッグを始めるウィンドウに中身がありません"))?;
+        let view = window.contentView().ok_or_else(|| {
+            internal("error[A01032]: ドラッグを始めるウィンドウに中身がありません")
+        })?;
         let at = window.mouseLocationOutsideOfEventStream();
         let workspace = NSWorkspace::sharedWorkspace();
         let items: Vec<Retained<NSDraggingItem>> = paths
@@ -182,7 +195,7 @@ mod mac {
             1,
             1.0,
         )
-        .ok_or_else(|| internal("ドラッグの操作を作れませんでした"))?;
+        .ok_or_else(|| internal("error[A01033]: ドラッグの操作を作れませんでした"))?;
         let source = DragSource::new(mtm);
         view.beginDraggingSessionWithItems_event_source(
             &NSArray::from_retained_slice(&items),
@@ -220,7 +233,10 @@ pub fn pasteboard() -> Result<(isize, Vec<PathBuf>), String> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn pasteboard() -> Result<(isize, Vec<PathBuf>), String> {
-    Err("貼り付けは macOS だけで使えます。macOS の Aleph で貼り付けてください".into())
+    Err(
+        "error[A01034]: 貼り付けは macOS だけで使えます。macOS の Aleph で貼り付けてください"
+            .into(),
+    )
 }
 
 /// Writes the file URLs of `paths` to the general pasteboard (main thread only).
@@ -234,7 +250,7 @@ pub use mac::paste_text;
 
 #[cfg(not(target_os = "macos"))]
 pub fn paste_text() -> Result<Option<String>, String> {
-    Err("テキストの貼り付けは macOS だけで使えます。macOS の Aleph で貼り付けてください".into())
+    Err("error[A01035]: テキストの貼り付けは macOS だけで使えます。macOS の Aleph で貼り付けてください".into())
 }
 
 /// Writes plain text to the general pasteboard (main thread only).
@@ -245,7 +261,7 @@ pub fn copy_text(text: &str) -> Result<(), String> {
 
 #[cfg(not(target_os = "macos"))]
 pub fn copy_text(_text: &str) -> Result<(), String> {
-    Err("テキストのコピーは macOS だけで使えます。macOS の Aleph でコピーしてください".into())
+    Err("error[A01036]: テキストのコピーは macOS だけで使えます。macOS の Aleph でコピーしてください".into())
 }
 
 /// Starts dragging `paths` out of the window `ns_window` (main thread only).
@@ -256,12 +272,12 @@ pub fn drag(ns_window: *mut std::ffi::c_void, paths: &[PathBuf]) -> Result<(), S
 
 #[cfg(not(target_os = "macos"))]
 pub fn copy(_paths: &[PathBuf]) -> Result<(), String> {
-    Err("ファイルのコピーは macOS だけで使えます。macOS の Aleph でコピーしてください".into())
+    Err("error[A01037]: ファイルのコピーは macOS だけで使えます。macOS の Aleph でコピーしてください".into())
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn drag(_ns_window: *mut std::ffi::c_void, _paths: &[PathBuf]) -> Result<(), String> {
-    Err("外へのドラッグは macOS だけで使えます。macOS の Aleph でドラッグしてください".into())
+    Err("error[A01038]: 外へのドラッグは macOS だけで使えます。macOS の Aleph でドラッグしてください".into())
 }
 
 #[cfg(test)]

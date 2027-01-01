@@ -102,7 +102,7 @@ export const mountDragOut = (ctx: Ctx) => {
         end();
         suppressClick = true;
         void api.dragOut(handedOverFrom(ctx, pressed)).catch((error) => {
-          ctx.notify({ message: withCause("ほかのアプリへのドラッグを始められませんでした。もう一度ドラッグしてください", error), level: "error", sticky: true });
+          ctx.notify({ message: withCause("error[A01058]: ほかのアプリへのドラッグを始められませんでした。もう一度ドラッグしてください", error), level: "error", sticky: true });
         });
         return;
       }
@@ -118,14 +118,14 @@ export const mountDragOut = (ctx: Ctx) => {
       const destination = targetAt({ x: e.clientX, y: e.clientY });
       if (destination.tree) {
         const { dir, result, collision } = destination.tree;
-        if (collision) ctx.notify({ message: "移す先に同じ名前の項目があるため、移せません。どちらかの名前を変えてから移してください", level: "warning" });
+        if (collision) ctx.notify({ message: "warning[A01059]: 移す先に同じ名前の項目があるため、移せません。どちらかの名前を変えてから移してください", level: "warning" });
         else if (result.kind === "invalid") ctx.notify({ message: result.reason, level: "warning" });
         else if (result.kind === "move") void moveTreeItem(ctx, pressed, dir, reloadTree);
       } else if (destination.image) {
         const target = destination.image;
         if ("refuse" in target) ctx.toast(target.refuse);
         else void insertTreeImage(ctx, pressed, target.path, target.line).catch((error) => {
-          ctx.notify({ message: withCause("図版を差し込めませんでした。シートを保存してから、もう一度ドラッグしてください", error), level: "error", sticky: true });
+          ctx.notify({ message: withCause("error[A01060]: 図版を差し込めませんでした。シートを保存してから、もう一度ドラッグしてください", error), level: "error", sticky: true });
         });
       }
     };

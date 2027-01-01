@@ -49,7 +49,7 @@ const teller = () => {
   const notes: { message: string; level?: string; sticky?: boolean }[] = [];
   return { toasts, notes, tell: { toast: (m: string) => void toasts.push(m), notify: (o: { message: string; level?: string; sticky?: boolean }) => void notes.push(o) } };
 };
-const NOT_INSERTED = "貼り付けた画像を保存しましたが、シートに参照を差し込めませんでした。シートを開き、次の画像への参照を書いてください：";
+const NOT_INSERTED = "error[A01069]: 貼り付けた画像を保存しましたが、シートに参照を差し込めませんでした。シートを開き、次の画像への参照を書いてください：";
 
 test("ADR 0233 I1: one image written but not inserted is told once, sticky, with its reference, and no toast", async () => {
   const t = teller();

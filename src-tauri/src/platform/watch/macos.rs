@@ -211,7 +211,9 @@ pub fn watch(
     on: impl Fn(Vec<Event>) + Send + Sync + 'static,
 ) -> io::Result<Watcher> {
     if roots.is_empty() {
-        return Err(io::Error::other("見張るフォルダがありません"));
+        return Err(io::Error::other(
+            "error[A01077]: 見張るフォルダがありません",
+        ));
     }
     let cs: Vec<CString> = roots
         .iter()
@@ -230,7 +232,9 @@ pub fn watch(
                 .filter(|s| !s.is_null())
                 .for_each(|s| CFRelease(*s));
             drop(Box::from_raw(handler));
-            return Err(io::Error::other("フォルダの名前を読めません"));
+            return Err(io::Error::other(
+                "error[A01078]: フォルダの名前を読めません",
+            ));
         }
         let array = CFArrayRef::from(CFArrayCreate(
             std::ptr::null(),
@@ -258,7 +262,9 @@ pub fn watch(
         CFRelease(array);
         if stream.is_null() {
             drop(Box::from_raw(handler));
-            return Err(io::Error::other("FSEvents の見張りを作れません"));
+            return Err(io::Error::other(
+                "error[A01079]: FSEvents の見張りを作れません",
+            ));
         }
         let queue = dispatch_queue_create(c"dev.tett23.aleph.fsevents".as_ptr(), std::ptr::null());
         FSEventStreamSetDispatchQueue(stream, queue);
@@ -267,7 +273,9 @@ pub fn watch(
             FSEventStreamRelease(stream);
             dispatch_release(queue);
             drop(Box::from_raw(handler));
-            return Err(io::Error::other("FSEvents の見張りを始められません"));
+            return Err(io::Error::other(
+                "error[A01080]: FSEvents の見張りを始められません",
+            ));
         }
         Ok(Watcher {
             stream,

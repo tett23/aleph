@@ -94,7 +94,11 @@ fn make_free<T>(
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
             r => Some(r.map(|t| (p, t))),
         })
-        .unwrap_or_else(|| Err(std::io::Error::other("空いている名前がありません")))
+        .unwrap_or_else(|| {
+            Err(std::io::Error::other(
+                "error[A01063]: 空いている名前がありません",
+            ))
+        })
 }
 
 fn create_new(p: &Path) -> std::io::Result<std::fs::File> {
@@ -135,14 +139,16 @@ fn plan(
     check(from, Access::Read)?;
     let m = std::fs::symlink_metadata(from).map_err(|e| e.to_string())?;
     if m.file_type().is_symlink() {
-        Err("シンボリックリンクはコピーしません".to_string())
+        Err("error[A01064]: シンボリックリンクはコピーしません".to_string())
     } else if m.is_dir() {
         let inside = std::fs::canonicalize(from)
             .ok()
             .zip(target)
             .is_some_and(|(f, t)| t.starts_with(f));
         if inside {
-            return Err("フォルダを、そのフォルダ自身かその中には落とせません".to_string());
+            return Err(
+                "error[A01065]: フォルダを、そのフォルダ自身かその中には落とせません".to_string(),
+            );
         }
         let (dirs, files) = list(from, Path::new("")).map_err(|e| e.to_string())?;
         Ok(Plan::Dir {
@@ -151,14 +157,14 @@ fn plan(
             files,
         })
     } else if m.is_file() && from.file_name().is_some_and(|n| n == DS_STORE) {
-        Err(".DS_Store はコピーしません".to_string())
+        Err("error[A01066]: .DS_Store はコピーしません".to_string())
     } else if m.is_file() {
         Ok(Plan::File {
             from: from.to_path_buf(),
             size: m.len(),
         })
     } else {
-        Err("ファイルでもフォルダでもありません".to_string())
+        Err("error[A01067]: ファイルでもフォルダでもありません".to_string())
     }
 }
 

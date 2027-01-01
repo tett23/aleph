@@ -63,7 +63,7 @@ export const dropResult = (target: string, outcomes: Outcome[]): { message: stri
   if (!failed.length) return { message: done.trim() || `${target} にコピーするものはありませんでした`, level: "info", sticky: false };
   const why = failed.map((o) => `\n・${o.name}（${o.error}）`).join("");
   const level: Level = copied.length ? "warning" : "error";
-  return { message: `${done}${target} にコピーできなかったものがあります。理由を確かめてから、もう一度コピーしてください${why}`, level, sticky: true };
+  return { message: `${level}[A01061]: ${done}${target} にコピーできなかったものがあります。理由を確かめてから、もう一度コピーしてください${why}`, level, sticky: true };
 };
 
 /**
@@ -101,7 +101,7 @@ export const copyWithProgress = async (o: {
     return outcomes;
   } catch (e) {
     end();
-    o.notify({ key: o.key, level: "error", sticky: true, message: withCause(`${o.target} にコピーできませんでした。書く権限と空き容量を確かめてから、もう一度コピーしてください`, e) });
+    o.notify({ key: o.key, level: "error", sticky: true, message: withCause(`error[A01062]: ${o.target} にコピーできませんでした。書く権限と空き容量を確かめてから、もう一度コピーしてください`, e) });
     throw e;
   }
 };

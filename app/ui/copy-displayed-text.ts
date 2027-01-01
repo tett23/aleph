@@ -13,7 +13,7 @@ export const copyDisplayedText = async (
   try {
     await write(text);
   } catch (error) {
-    report({ level: "error", message: withCause("クリップボードにコピーできませんでした。もう一度コピーしてください", error) });
+    report({ level: "error", message: withCause("error[A01076]: クリップボードにコピーできませんでした。もう一度コピーしてください", error) });
     return;
   }
   report({ level: "info", message: "コピーしました" });
