@@ -2827,34 +2827,36 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 
 対象のファイル：`src-tauri/src/guard.rs`、`src-tauri/src/web_path.rs`
 
-| 文 | 出すとき |
-| --- | --- |
-| `Aleph の扱う範囲の外です：<パス>。設定の「ワークスペース」で、このパスを含むフォルダを足してください` | 画面が、ワークスペース、共有ライブラリ、設定のフォルダなどの外のパスを読み書きしようとしたとき |
-| `Git の管理ディレクトリ (.git) の中には書けません：<パス>` | 画面が、範囲の中の `.git` の下か、`.git` を指すシンボリックリンクの下に書こうとしたとき（[ADR 0204](adr/0204-keep-git-metadata-and-global-identity-out-of-webview-writes.md)） |
-| `<プログラム> の <サブコマンド> は Aleph から使えません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem の許していないサブコマンドを動かそうとしたとき |
-| `<プログラム> のサブコマンドがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem をサブコマンド無しで動かそうとしたとき |
-| `<コマンド> の引数 <引数> は Aleph から使えません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem に、許していないオプションか `-` で始まる位置引数を渡そうとしたとき。`<コマンド>` は `golem build` のようなプログラムとサブコマンドである（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
-| `<コマンド> の引数 <オプション> が二度あります。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、同じオプションを二度渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
-| `<コマンド> の <オプション> に <値> は渡せません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、オプションに許していない値を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
-| `<コマンド> の <オプション> に値がありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、値を取るオプションを値無しで渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
-| `<コマンド> に渡せる位置引数は <数> 個です（渡されたのは <数> 個）。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、サブコマンドの決まりと違う数の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
-| `<コマンド> に空の引数があります。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、空の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
-| `プロジェクトの名前 <名前> は使えません。「/」を含まない一つのフォルダ名にしてください` | `golem new` に渡す名前が、`/` を含むか、空か、`.` か `..` のとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
-| `プロジェクトの名前 <名前> は使えません。「/」「\\」「:」を含まず、「.」か空白で終わらない一つのフォルダ名にしてください` | Windows で、`golem new` に渡す名前が上の条件に当たるか、`\` か `:` を含むか、`.` か空白で終わるとき（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)） |
-| `診断のコード <コード> は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください` | `golem explain` の引数が、Golem のコード、プラグインのコード、Emet のコードのいずれにも合わないとき |
-| `golem explain に診断のコードがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` を診断のコード無しで動かそうとしたとき |
-| `golem explain に渡せる診断のコードは一つだけです。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` に引数を二つ以上渡そうとしたとき |
-| `承認を取り消せないコネクタです：<コネクタ>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | Claude Code、Codex、Gemini、Grok のほかのコネクタの承認を取り消そうとしたとき |
-| `プラグインの名前として使えません：<名前>。プラグインのファイルの名前を、.js で終わり、. で始まらず、フォルダの区切りと .. を含まないものにしてください` | プラグインのファイルの名前が決まりに合わないとき |
-| `プラグインをプラグインのフォルダにコピーできませんでした。フォルダの権限と空き容量を確かめてから、もう一度追加してください（<下層の文>）` | プラグインの追加で、フォルダを作れないかコピーできないとき |
-| `プラグインをプラグインのフォルダから外せませんでした。「フォルダを開く」でフォルダを開き、ファイルの権限を確かめてください（<下層の文>）` | プラグインの「外す」で、ファイルを消せないとき |
-| `<パス> は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください` | ツリーの中での移動か「Golem プロジェクトに初期化」で、設定に登録していないワークスペースを渡されたとき |
-| `<コマンド> の --list は単独で指定してください。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem migrate --list` に他の引数やオプションを合わせて渡そうとしたとき |
-| `標準入力を渡す golem build に <オプション> がありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、標準入力を渡す `golem build` を `--snapshot-stdin` か `--no-output` 無しで動かそうとしたとき（[ADR 0333](adr/0333-run-the-style-panel-trial-without-writing-output.md)） |
-| `golem cover に --plan と --output は同時に渡せません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem cover` に `--plan` と `--output` の両方を渡そうとしたとき |
-| `golem cover には --plan か --output のどちらかが必要です。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem cover` に `--plan` も `--output` も渡さずに動かそうとしたとき |
-| `<パス> は、Aleph で扱えない形のパスです。末尾が「.」か空白の名前と、CON などの Windows が予約した名前を変えるか、別の場所を選んでから、もう一度操作してください` | Windows で、画面へ返すパスを、同じファイルを指す `/` の形にできないとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
-| `<パス> はドライブの直下のため、ワークスペースと共有ライブラリにできません。ドライブの中のフォルダを選んでください` | Windows で、ワークスペースか共有ライブラリにドライブの直下を選んだとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
+コードの種類：05。次の番号：27。廃止したコード：なし
+
+| コード | 文 | 出すとき |
+| --- | --- | --- |
+| A05001 | `Aleph の扱う範囲の外です：<パス>。設定の「ワークスペース」で、このパスを含むフォルダを足してください` | 画面が、ワークスペース、共有ライブラリ、設定のフォルダなどの外のパスを読み書きしようとしたとき |
+| A05002 | `Git の管理ディレクトリ (.git) の中には書けません：<パス>` | 画面が、範囲の中の `.git` の下か、`.git` を指すシンボリックリンクの下に書こうとしたとき（[ADR 0204](adr/0204-keep-git-metadata-and-global-identity-out-of-webview-writes.md)） |
+| A05003 | `<プログラム> の <サブコマンド> は Aleph から使えません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem の許していないサブコマンドを動かそうとしたとき |
+| A05004 | `<プログラム> のサブコマンドがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem をサブコマンド無しで動かそうとしたとき |
+| A05005 | `<コマンド> の引数 <引数> は Aleph から使えません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、golem か shem に、許していないオプションか `-` で始まる位置引数を渡そうとしたとき。`<コマンド>` は `golem build` のようなプログラムとサブコマンドである（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| A05006 | `<コマンド> の引数 <オプション> が二度あります。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、同じオプションを二度渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| A05007 | `<コマンド> の <オプション> に <値> は渡せません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、オプションに許していない値を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| A05008 | `<コマンド> の <オプション> に値がありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、値を取るオプションを値無しで渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| A05009 | `<コマンド> に渡せる位置引数は <数> 個です（渡されたのは <数> 個）。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、サブコマンドの決まりと違う数の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| A05010 | `<コマンド> に空の引数があります。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、空の位置引数を渡そうとしたとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| A05011 | `プロジェクトの名前 <名前> は使えません。「/」を含まない一つのフォルダ名にしてください` | `golem new` に渡す名前が、`/` を含むか、空か、`.` か `..` のとき（[ADR 0203](adr/0203-check-every-argument-of-golem-and-shem.md)） |
+| A05012 | `プロジェクトの名前 <名前> は使えません。「/」「\\」「:」を含まず、「.」か空白で終わらない一つのフォルダ名にしてください` | Windows で、`golem new` に渡す名前が上の条件に当たるか、`\` か `:` を含むか、`.` か空白で終わるとき（[ADR 0336](adr/0336-confine-os-differences-and-refuse-what-windows-cannot-keep.md)） |
+| A05013 | `診断のコード <コード> は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください` | `golem explain` の引数が、Golem のコード、プラグインのコード、Emet のコードのいずれにも合わないとき |
+| A05014 | `golem explain に診断のコードがありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` を診断のコード無しで動かそうとしたとき |
+| A05015 | `golem explain に渡せる診断のコードは一つだけです。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem explain` に引数を二つ以上渡そうとしたとき |
+| A05016 | `承認を取り消せないコネクタです：<コネクタ>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | Claude Code、Codex、Gemini、Grok のほかのコネクタの承認を取り消そうとしたとき |
+| A05017 | `プラグインの名前として使えません：<名前>。プラグインのファイルの名前を、.js で終わり、. で始まらず、フォルダの区切りと .. を含まないものにしてください` | プラグインのファイルの名前が決まりに合わないとき |
+| A05018 | `プラグインをプラグインのフォルダにコピーできませんでした。フォルダの権限と空き容量を確かめてから、もう一度追加してください（<下層の文>）` | プラグインの追加で、フォルダを作れないかコピーできないとき |
+| A05019 | `プラグインをプラグインのフォルダから外せませんでした。「フォルダを開く」でフォルダを開き、ファイルの権限を確かめてください（<下層の文>）` | プラグインの「外す」で、ファイルを消せないとき |
+| A05020 | `<パス> は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください` | ツリーの中での移動か「Golem プロジェクトに初期化」で、設定に登録していないワークスペースを渡されたとき |
+| A05021 | `<コマンド> の --list は単独で指定してください。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem migrate --list` に他の引数やオプションを合わせて渡そうとしたとき |
+| A05022 | `標準入力を渡す golem build に <オプション> がありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、標準入力を渡す `golem build` を `--snapshot-stdin` か `--no-output` 無しで動かそうとしたとき（[ADR 0333](adr/0333-run-the-style-panel-trial-without-writing-output.md)） |
+| A05023 | `golem cover に --plan と --output は同時に渡せません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem cover` に `--plan` と `--output` の両方を渡そうとしたとき |
+| A05024 | `golem cover には --plan か --output のどちらかが必要です。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem cover` に `--plan` も `--output` も渡さずに動かそうとしたとき |
+| A05025 | `<パス> は、Aleph で扱えない形のパスです。末尾が「.」か空白の名前と、CON などの Windows が予約した名前を変えるか、別の場所を選んでから、もう一度操作してください` | Windows で、画面へ返すパスを、同じファイルを指す `/` の形にできないとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
+| A05026 | `<パス> はドライブの直下のため、ワークスペースと共有ライブラリにできません。ドライブの中のフォルダを選んでください` | Windows で、ワークスペースか共有ライブラリにドライブの直下を選んだとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
 
 ### アシスタント
 
