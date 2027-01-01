@@ -41,6 +41,7 @@ impl Reply {
     }
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn valid_page(page: u32, max_page: u32) -> Result<(), String> {
     if page == 0 || max_page == 0 || page > max_page {
         Err("本文を読むページ番号が、表示できるページの範囲外です".into())
@@ -69,6 +70,7 @@ fn read_bounded(mut pipe: impl Read, limit: usize) -> PipeResult {
 }
 
 /// Fixed shem arguments; no caller-supplied tool option or output location.
+// ADR 0189: no error texts of the screen in this item
 pub fn extract(
     program: &Path,
     pdf: &Path,

@@ -101,9 +101,9 @@ export const regionsOf = (map: LayoutIndex, columns: readonly ColumnFirst[], fil
     return { page: n + 1, column: c + 1, rect, start };
   }));
   const used = cells.filter((cell) => cell.start !== null);
-  if (!used.length) return { reason: "対応表にこのファイルの本文がありません" };
-  if (used.some((cell) => cell.start === -1 || !clusters.has(cell.start!))) return { reason: "区画の先頭が原稿の文字の位置と合いません" };
-  if (used.some((cell, i) => i > 0 && cell.start! <= used[i - 1].start!)) return { reason: "組版の順と原稿の順が合いません" };
+  if (!used.length) return { reason: "error[A03236]: 組版の対応表にこのファイルの本文がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます" };
+  if (used.some((cell) => cell.start === -1 || !clusters.has(cell.start!))) return { reason: "error[A03237]: 組版の対応表の位置が原稿の字の境と合わないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます" };
+  if (used.some((cell, i) => i > 0 && cell.start! <= used[i - 1].start!)) return { reason: "error[A03238]: 段の並びが原稿の順と合わないため、ページ・段組で編集できません。段の並びを変える要素がある原稿は、「ページ・段組で編集」を使わずに直してください" };
   const from = used[0].page;
   const to = used[used.length - 1].page;
   const regions = cells.filter((cell) => cell.page >= from && cell.page <= to).map((cell): Region => {

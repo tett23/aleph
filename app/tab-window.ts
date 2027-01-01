@@ -116,7 +116,7 @@ export const mountTabWindows = (ctx: Ctx) => {
       void child?.destroy().catch(() => {});
       void main.setFocus().catch(() => {});
     };
-    timer = window.setTimeout(() => void abort("ウィンドウからの応答がありません。"), 6000);
+    timer = window.setTimeout(() => void abort("error[A16010]: ウィンドウからの応答がありません。"), 6000);
     try {
       off = await main.listen<ToMain>(eventName(token, "main"), ({ payload: m }) => {
         if (typeof m !== "object" || !m) return;
@@ -138,7 +138,7 @@ export const mountTabWindows = (ctx: Ctx) => {
       void child.once("tauri://error", ({ payload }) => void abort(payload));
       void child.once("tauri://destroyed", () => {
         if (moves.isMounted(token)) back(last);
-        else void abort("ウィンドウが閉じられました。");
+        else void abort("error[A16011]: ウィンドウが閉じられました。");
       });
     } catch (error) {
       await abort(error);

@@ -375,7 +375,7 @@ test("ADR 0324 I3: without a list no format says that this Golem cannot make it"
     assert.doesNotMatch(support.reason ?? "", new RegExp(NOT_BY_GOLEM));
   }
   assert.equal(formatSupport("PdfX4", null).reason, null);
-  assert.equal(formatSupport("Epub201", null).reason, "この Aleph では表示できません");
+  assert.equal(formatSupport("Epub201", null).reason, "error[A03224]: この Aleph では表示できません");
 });
 
 test("ADR 0324 I1, I3: a golem whose list command fails shows its version and the reason, and its help is never asked for", async () => {

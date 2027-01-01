@@ -36,16 +36,16 @@ export type BatchInvoker = (command: string, args: Record<string, unknown>) => P
 type Origin = {sha256: string; face: number};
 type Apply = (batch: Batch, to: string) => Promise<BatchApplyResult>;
 
-const untried = "まだ試し組みをしていないため、別名で保存しませんでした。試し組みで結果を確かめてから、もう一度保存してください";
-const changed = "試し組みのあとに変更があるため、別名で保存しませんでした。もう一度試し組みで結果を確かめてから、保存してください";
+const untried = "error[A09105]: まだ試し組みをしていないため、別名で保存しませんでした。試し組みで結果を確かめてから、もう一度保存してください";
+const changed = "error[A09106]: 試し組みのあとに変更があるため、別名で保存しませんでした。もう一度試し組みで結果を確かめてから、保存してください";
 
 const same = (a: Batch, b: Batch) => JSON.stringify(a) === JSON.stringify(b);
 
 export function validateSaveDestination(to: string): string | null {
   const trimmed = to.trim();
-  if (!trimmed) return "保存先フォルダの絶対パスを入力してください。";
+  if (!trimmed) return "error[A09107]: 保存先のフォルダが空のため、別名で保存しませんでした。保存先フォルダの絶対パスを入力してください。";
   if (!trimmed.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(trimmed)) {
-    return "保存先フォルダは絶対パスで指定してください（既存のフォルダは上書きしません）。";
+    return "error[A09108]: 保存先のフォルダが絶対パスでないため、別名で保存しませんでした。保存先フォルダは絶対パスで指定してください（既存のフォルダは上書きしません）。";
   }
   return null;
 }

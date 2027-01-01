@@ -175,5 +175,5 @@ test("ADR 0367 I6: --plan takes a production spine, and an unknown one generates
   const taken = await generate(production);
   assert.deepEqual([taken.ok, taken.calls, taken.errors], [true, 2, []]);
   assert.match(taken.summaries[0], /背幅: 5\.2 mm（製本の指示）/);
-  assert.deepEqual(await generate({ ...production, mode: "unknown" }), { ok: false, calls: 1, errors: ["golem cover --plan: spine が不正です"], summaries: [] });
+  assert.deepEqual(await generate({ ...production, mode: "unknown" }), { ok: false, calls: 1, errors: ["error[A03203]: 表紙の生成計画を作れませんでした。表紙設定の JSON を直してから、もう一度「表紙を生成…」を選んでください（error[A03209]: golem cover --plan: spine が不正です）"], summaries: [] });
 });

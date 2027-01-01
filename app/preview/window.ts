@@ -50,7 +50,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
     status.classList.toggle("ng", !!error);
     status.title = error;
-    status.textContent = error ? "更新できませんでした" : "";
+    status.textContent = error ? "更新できませんでした" : ""; // ADR 0189: not an error text
   };
   // The waits of this window (docs/adr/0354): those the main window tells, the content on its way into the pane, and
   // the time since something was asked of the main window until it says what is being done.

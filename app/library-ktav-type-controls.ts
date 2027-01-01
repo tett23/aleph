@@ -1,5 +1,6 @@
 // ADR 0198: the features and axes of a specimen face, read with `ktav font inspect`,
 // and the Sofel request they make.
+import { withCause } from "./messages.ts";
 import { esc } from "./esc.ts";
 import { selectMenuHtml } from "./ui/select-menu.ts";
 
@@ -240,7 +241,7 @@ export function typeControlsMarkup(specimenReady: boolean, controls: TypeControl
   const state = controls.state();
   if (!specimenReady || state.kind === "idle") return "<p>見本を取得すると、機能と可変軸を指定できます</p>";
   if (state.kind === "busy") return '<p role="status">機能と可変軸を読んでいます…</p>';
-  if (state.kind === "failed") return `<p>このフェイスの機能と可変軸を読めませんでした。 ${esc(state.message)}</p>`;
+  if (state.kind === "failed") return `<p>${esc(withCause("error[A07193]: このフェイスの機能と可変軸を読めませんでした。フォントを選びなおしてください", state.message))}</p>`;
   if (state.kind !== "ready") return "<p>見本を取得すると、機能と可変軸を指定できます</p>";
   const reasons = state.reasons.map(reason => `<p>${esc(reason)}</p>`).join("");
   const features = state.features.length ? `<fieldset class="ktav-features"><legend>機能</legend>${state.features.map(tag => {

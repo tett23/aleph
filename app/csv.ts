@@ -1,4 +1,5 @@
 // Shared synchronous adapter for the Rust CSV and TSV codec (docs/adr/0264).
+import { internalError } from "./messages.ts";
 import { loadCore } from "./editor/canvas-trial/core.ts";
 
 type Separator = "," | "\t";
@@ -7,7 +8,7 @@ let codec: Core | undefined;
 let initializing: Promise<void> | undefined;
 const onReady: Array<() => void> = [];
 
-export const DELIMITED_UNAVAILABLE = "CSV・TSV の変換を読み込めませんでした";
+export const DELIMITED_UNAVAILABLE = internalError("error[A18005]: CSV・TSV の変換を読み込めませんでした");
 
 /** Start an independent codec instance before opening a table in this window. */
 export const initializeDelimitedCodec = (bytes: () => Promise<ArrayBuffer>): Promise<void> =>

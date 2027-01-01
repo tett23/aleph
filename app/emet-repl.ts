@@ -118,7 +118,7 @@ export const createEmetReplController = (
       status = "unavailable";
       golemVersion = res.golem_version;
       preludeVersion = res.prelude_version;
-      unavailableReason = res.error ?? "Emet REPL を開始できませんでした";
+      unavailableReason = res.error ?? "error[A19046]: Emet REPL を始められませんでした。「再試行」を押してください";
     }
     notify();
   };
@@ -898,7 +898,7 @@ export const emetReplView = (_ctx: Ctx): HTMLElement => {
         : "Emet REPL を利用できません";
       retryBtn.hidden = false;
       unavailableEl.hidden = false;
-      unavailableEl.textContent = s.unavailableReason ?? "評価器を利用できません";
+      unavailableEl.textContent = s.unavailableReason ?? "error[A19046]: Emet REPL を始められませんでした。「再試行」を押してください";
       inputEl.disabled = true;
       closePopup();
       closeHover();

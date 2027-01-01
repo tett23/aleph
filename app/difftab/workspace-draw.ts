@@ -45,11 +45,11 @@ export const drawWorkspaceDiff = async (head: HTMLElement, body: HTMLElement, ws
     if (e.button === 0 && (e.target as HTMLElement).closest("[data-diff-reload]")) void drawWorkspaceDiff(head, body, ws, actions);
   };
   if (!ws) return void ((head.innerHTML = ""), line("ワークスペースがありません。"));
-  const result = await actions.read(ws, stale).catch(() => ({ issue: "差分を読み込めません" }));
+  const result = await actions.read(ws, stale).catch(() => ({ issue: "error[A02065]: 差分を読み込めませんでした。「再読み込み」を押してください" }));
   if (!result || stale()) return;
   if ("issue" in result) {
     head.innerHTML = headHtml(ws, null, false);
-    return line(result.issue || "差分を読み込めません");
+    return line(result.issue || "error[A02065]: 差分を読み込めませんでした。「再読み込み」を押してください");
   }
   head.innerHTML = headHtml(ws, result.count, result.noHead);
   if (!result.files.length) return line("HEAD との差分はありません");

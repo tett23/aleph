@@ -149,7 +149,7 @@ test("ADR 0326 I2: a failed trial shows each failed stage, the next step and the
   const unrun = { status: "unrun", message: null } as const;
 
   const onlyBuild = trialHtml([build], unrun);
-  assert.match(onlyBuild, /組版に失敗しました。[^（]*「再検査」を押してください。（style\.toml:1:1: error\[G08007\]: &lt;本文&gt; のフォントがありません）/);
+  assert.match(onlyBuild, /組版に失敗しました。[^（]*「再検査」を押してください（style\.toml:1:1: error\[G08007\]: &lt;本文&gt; のフォントがありません）/);
   assert.doesNotMatch(onlyBuild, /panini 校正に失敗しました/);
 
   const onlyPanini = trialHtml([panini], { status: "passed", pdf_x_checked: true });

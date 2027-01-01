@@ -4,6 +4,7 @@ import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
 import { gitOperation, type GitRedlineHistory } from "./git-ipc.ts";
+import { withCause } from "./messages.ts";
 import { basename, rel } from "./path.ts";
 import { byteToLineCol, createAnchor, utf16ToUtf8Range, utf8ToUtf16Range } from "./redlines/anchor.ts";
 import { parseTicketJson, createTicket } from "./redlines/events.ts";
@@ -331,7 +332,7 @@ const renderPanel = async (el: HTMLElement, ctx: Ctx) => {
               index.upsert(res.ticket, false);
               ctx.editors.get(gmPath)?.fromOutside?.(res.gmText);
             } else {
-              ctx.notify({ message: `反映を止めました（${res.reason}）`, level: "error" });
+              ctx.notify({ message: withCause("error[A01081]: 赤字の案を原稿に反映できませんでした。原稿の今の文と赤字の状態を確かめてから、もう一度「反映」を押してください", res.reason), level: "error" });
             }
           });
         } else if (act === "resolve") {

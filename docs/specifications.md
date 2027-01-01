@@ -352,7 +352,7 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 
 設定に描画方式の項目は無い。`config.json` の `editorRenderer` は、どの値でも読むときに捨て、書くときには書かない。
 本番版も開発版も Canvas のエンジンの Wasm を同梱し、`npm run dev` と `npm run build` は先に `scripts/build-canvas.sh` で Wasm を作る（[ADR 0139](adr/0139-offer-canvas-editor-in-production.md)、[ADR 0236](adr/0236-make-the-canvas-editor-the-only-editor.md)）。
-エンジンがビルドに入っていないときは、エディタの場所に「Canvas エディタのエンジンがビルドに入っていません」と出す。
+エンジンがビルドに入っていないときは、エディタの場所に「Canvas エディタのエンジンがビルドに入っていません」で始まる、Aleph の不具合の文を出す。
 
 設定のセレクトと数値入力は、枠の高さを 24 CSS px にそろえる。
 セレクトの最小幅は 120 CSS px とする（[ADR 0141](adr/0141-size-settings-selects.md)）。
@@ -1857,7 +1857,7 @@ HTTPS では接続先の証明書を検証し、認証が求められたとき�
 
 - CSV は RFC 4180 の引用の規則で読み書きする。1 行が 1 シーンで、空の行は読み飛ばす。
 - 決まった列は `scene`（シーン）、`file`（ファイル）、`subplots`（サブプロット）、`pov`（視点人物）、`characters`（登場人物）、`place`（場所）、`must`（書かなくてはいけないこと）、`flavor`（フレーバー）、`target`（予定字数）、`memo`（メモ）、`fragments`（本文の断片）、`start`（開始）、`end`（終了）とする。見出しは英語で書き、画面には日本語の名前を出す。そのほかの見出しは足した列として、決まった列の後ろに見出しの順で並べる。書き出すときは、決まった列、足した列の順にする。
-- 名前の並びの列（サブプロット、視点人物、登場人物、場所）は `;`、`；`、`、`、`,` と改行で、文の並びの列（書かなくてはいけないこと、フレーバー、本文の断片）は `;`、`；` と改行で区切る。前後の空白は ECMAScript の `String.prototype.trim` と同じ文字を除き、空の要素は捨てる。固定の列のキーの並び、CSV の解釈と書き出し、セルの分割は WebView 内の Rust の WebAssembly 実装で行い、読み込み前に呼ばれたときは `CSV・TSV の変換を読み込めませんでした` の例外を投げる（[ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md)）。
+- 名前の並びの列（サブプロット、視点人物、登場人物、場所）は `;`、`；`、`、`、`,` と改行で、文の並びの列（書かなくてはいけないこと、フレーバー、本文の断片）は `;`、`；` と改行で区切る。前後の空白は ECMAScript の `String.prototype.trim` と同じ文字を除き、空の要素は捨てる。固定の列のキーの並び、CSV の解釈と書き出し、セルの分割は WebView 内の Rust の WebAssembly 実装で行い、読み込み前に呼ばれたときは「CSV・TSV の変換を読み込めませんでした」で始まる、Aleph の不具合の例外を投げる（[ADR 0280](adr/0280-run-plot-data-rules-in-the-webview-rust-core.md)）。
 - 表のセルはその場で書き換え、0.4 秒後に保存する。列の幅は列ごとに決め、書き込む欄はセルいっぱいに広げる。メモと本文の断片の列をいちばん広くし、メモ、本文の断片、書かなくてはいけないこと、フレーバーの欄は、書いているあいだ 9 行ぶんの高さに広げる。「＋列」で列を足し（決まった列の英語と日本語の名前、足した列と重なる名前は使えない）、見出しの × で確かめてから消す。シーンは表の下の「シーンを足す」か、行の境目に近づくと出る「＋」で足し、左端のつまみのドラッグで並べ替える。行の × で確かめてから消す。表に出す行が無いときは、表の下に、シーンが一つも無ければ「シーンはまだありません。下の「シーンを足す」で足します」と、サブプロットで絞り込んで残らなければ「サブプロット「（名前）」のシーンはありません。「すべて」で絞り込みを外します」と出す（[ADR 0279](adr/0279-show-empty-states-in-history-plot-table-and-search-results.md)）。サブプロットで絞り込み、絞り込んだまま足したシーンにはそのサブプロットを入れる。`file` のセルの矢印で開く（プロジェクトの外を指す `file` は開かない、[ADR 0048](adr/0048-paths-in-arguments-and-data-files.md)）。
 - **暦**：`start` と `end` は任意の文字列とする。ガントの横軸の並びは `plot-calendar.txt` に早い順に 1 行に 1 つ書き、ガントの「暦」から編集する。暦のファイルがなければ、すべての時が日付（`YYYY`、`YYYY-MM`、`YYYY-MM-DD`）のときは日付の順に、すべてが数のときは値の順に並べる（4 桁の数は年として日付に数える）。それ以外（数と日付が混ざっているときや、どちらでもない文字列があるとき）は、表に出てくる順に並べる。暦のファイルにない時は、末尾に表に出てくる順で足す。
 - **ガントチャート**：サブプロットごとの帯に、シーンを `start` から `end`（`end` を含む。なければ `start` の 1 つ分）までの棒で描く。同じ帯で時期の重なる棒は、始まりの早いものから順に、空いている最初の段に置く。収まらない名前は「…」で切り、マウスを乗せると名前と時期を出す。棒を押すとそのシーンのファイルを開く。右上のボタン、ピンチ、⌘ を押しながらのスクロールで、40% から 400% まで拡大縮小する。
@@ -1919,7 +1919,7 @@ HTTPS では接続先の証明書を検証し、認証が求められたとき�
 
 「検索」の待ちには上限があり、値は [予算の一覧](budgets.md)の「フォントの検索の待ち」の 10 秒である（[ADR 0327](adr/0327-never-leave-the-font-search-waiting-without-end.md)）。
 検索のあいだは「検索しています…」を出す。ktav を動かすほかの操作が共有ライブラリの状態のロックを持っているときは、代わりに「ほかのフォントの操作が終わるのを待っています…」を出し、ロックを取れたら「検索しています…」に戻す。
-上限を過ぎると、「検索が 10 秒で終わりませんでした。」と「もう一度検索」のボタンを出す。ロックを待っていたときは、文の後に「ほかのフォントの操作が終わるのを待っていました。」を添える。検索がエラーで終わったときは、「フォントを検索できませんでした。」と理由と、同じボタンを出す。
+上限を過ぎると、「検索が 10 秒で終わりませんでした。「もう一度検索」を押してください」と、「もう一度検索」のボタンを出す。ロックを待っていたときは、一文目の後に「ほかのフォントの操作が終わるのを待っていました。」を添える。検索がエラーで終わったときは、「フォントを検索できませんでした。「もう一度検索」を押してください」と括弧に入れた理由と、同じボタンを出す。
 上限の後に届いた答えと、次の検索を始めた後に届いた前の検索の答えは捨てる。
 Rust の側も同じ上限を持つ。上限はロックの待ちと ktav の実行を合わせた全体にかかり、過ぎると ktav をその子プロセスごと止めてエラーを返す。「合成フォント」で書体を探すときの ktav の検索にも、同じ上限がかかる。見つかった絵文字の書体を一つずつ検査する ktav の実行には、上限が無い。
 検索ごとに番号を付け、始まり、ロックの待ちと取得、ktav の起動と終了、検索の終わりの時刻を、`aleph: font search <番号>: <段階> at <UNIX 時刻> (UNIX time)` の形で標準エラー出力に書く。検索の語は書かない。
@@ -2379,7 +2379,7 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 情報の通知（`level` が `info`）と確認のダイアログには付けない。
 
 - コードの形は、`A`、種類の番号の 2 桁、種類の中の番号の 3 桁とする（`A03017` など）。先頭の字で、Golem の `G` とも Emet の `emet/E` とも見分けられる。
-- 種類の番号は、01 ファイル、02 Git、03 Golem と LSP、04 道具の実行ファイル、05 範囲の制限、06 アシスタント、07 ライブラリ、08 プラグイン、09 フォント、10 書き出し、11 PDF と EPUB の表示、12 合成フォントと見本、13 辞書、14 Markdown から gm への変換、15 見た目の回帰、16 ウィンドウ、17 設定、18 Aleph の不具合とする。種類を足すときは 19 から続ける。
+- 種類の番号は、01 ファイル、02 Git、03 Golem と LSP、04 道具の実行ファイル、05 範囲の制限、06 アシスタント、07 ライブラリ、08 プラグイン、09 フォント、10 書き出し、11 PDF と EPUB の表示、12 合成フォントと見本、13 辞書、14 Markdown から gm への変換、15 見た目の回帰、16 ウィンドウ、17 設定、18 Aleph の不具合、19 Emet、20 出力のプレビュー、21 見本の本とする。種類を足すときは 22 から続ける。
 - コードの正は次の一覧の「コード」の列とする。どの種類でも、表の前に、種類の番号、次の番号、廃止したコードを書く。初めて付けるときは、表の順に 001 から割り当てる。
 - 後から足す文には「次の番号」を使い、表の中の位置は問わない。同じ文が別の種類にもあるときは、種類ごとに別のコードを付ける。
 - 出すときの条件が同じなら、文を直してもコードは変えない。条件が別のものになるときは、新しいコードを付ける。
@@ -2390,10 +2390,11 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 - コードは、`src-tauri/src` と `app` の文の文字列の先頭に直接書く。一覧の「文」の列と、この仕様書のほかの節で引く文は、この頭を省いて書く。
 
 見直しは、種類ごと（ファイル、Git、Golem と LSP、道具の実行ファイル、範囲の制限、アシスタント）に進める。
-今までに見直した種類は、ファイル、Git、Golem と LSP、道具の実行ファイル、範囲の制限、アシスタント、ライブラリ、プラグイン、フォント、書き出し、PDF と EPUB の表示、合成フォントと見本、辞書、Markdown から gm への変換、見た目の回帰、ウィンドウ、設定、Aleph の不具合である。
-ライブラリ、プラグイン、フォント、書き出し、PDF と EPUB の表示、合成フォントと見本、辞書、Markdown から gm への変換、見た目の回帰、ウィンドウ、設定、Aleph の不具合は、ADR が挙げた六つの種類のどれの対象のファイルにも含めていなかった文を、種類を足して見直したものである。
+今までに見直した種類は、ファイル、Git、Golem と LSP、道具の実行ファイル、範囲の制限、アシスタント、ライブラリ、プラグイン、フォント、書き出し、PDF と EPUB の表示、合成フォントと見本、辞書、Markdown から gm への変換、見た目の回帰、ウィンドウ、設定、Aleph の不具合、Emet、出力のプレビュー、見本の本である。
+ライブラリ、プラグイン、フォント、書き出し、PDF と EPUB の表示、合成フォントと見本、辞書、Markdown から gm への変換、見た目の回帰、ウィンドウ、設定、Aleph の不具合、Emet、出力のプレビュー、見本の本は、ADR が挙げた六つの種類のどれの対象のファイルにも含めていなかった文を、種類を足して見直したものである。
 `src-tauri/src/lib.rs` の Tauri のコマンドの文は、それぞれの種類の対象のファイルの関数で作り、`lib.rs` に残る文は種類「ウィンドウ」で見直した。
-まだ見直していない文が、`emet_wasm.rs`、`publication_library.rs`、`pptx.rs`、`emet_repl.rs` などの Rust のモジュールと、`app/cover.ts` などの画面の側のファイルに残っている。この文にはコードが無い。
+まだ見直していない文は、プラグインの枠の中で動く `app/plugins/frame.js` が投げる文だけである。この文にはコードが無い。
+本文の検査の指摘（行き先の無いリンクなど）、時間で消える情報の通知（`ctx.toast`）、空の一覧や使えない操作の説明などの状態の表示は、エラーの文として数えない。
 `app/fixtures/` の検証用の画面と、テストの中の文は、書き手が使う画面に届かないので、見直す範囲に含めない。
 次の一覧は、見直した種類の、画面に届く文である。
 実行のときに埋める部分は `<パス>` のように `<名前>` で書く。
@@ -2401,19 +2402,21 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 文とコードの組が一致すること、コードが重ならないこと、番号に抜けが無いこと、頭の `error` と `warning` が通知の `level` と等しいことも確かめる。
 比べるコードの文は、Rust の側ではテストの外の日本語の文字列のすべてである。
 ただし、行の末尾か直前の行に `// ADR 0189: not an error text` の印を付けた文字列（プロンプト、見出し、答えに添える注記など、エラーとして返さない文）は除く。
+関数や定数の直前の行に `// ADR 0189: no error texts of the screen in this item` の印を付けたものは、その中の文字列をすべて除く。エラーの文でない文字列ばかりを持つもの（見本の本の中身など）と、文が画面に届かないもの（画面から呼ばれない処理、ログにだけ出す失敗など）に付ける。
 画面の側では、`notifyError` と、`info` を渡さない文の `notify` と、`new Error` に渡す文字列、`withCause` と `internalError` に渡す文字列、移せない理由の `reason:` の文字列、および `level` が `info` でない通知か `kind` を持つエラーのオブジェクトの `message:` の文字列である。
-`app/preview/` のファイルでは、これに加えて、`||` と `??` の後の文字列、`error:` と `log:` の文字列、`fail` と `failed` に渡す文字列、`RangeError` に渡す文字列、表示の操作の横に出す `issue` の文字列、大文字の名前の定数の文字列を比べる。`app/preview/proof/messages.ts` は、日本語の文字列のすべてを比べる。
+これに加えて、次の所にある文字列のうち、失敗を言う語（「〜ません」「〜でした」「失敗」など）を含むものも比べる：`||` と `??` の後、`error:` と `log:`、`fail`、`failed`、`say`、`show`、`push`、`RangeError` に渡す所、`issue` と `textContent` に入れる所、定数、関数が返す所、これらの値を選ぶ条件の枝。
+`error[<コード>]: ` か `warning[<コード>]: ` の頭を持つ文字列は、どこにあっても比べる。`app/preview/proof/messages.ts` は、日本語の文字列のすべてを比べる。
 画面の側でも、状態の説明など、エラーとして出さない文字列には同じ印を付けて除く。
 
 ### ファイル
 
-対象のファイル：`src-tauri/src/fsops.rs`、`src-tauri/src/dropcopy.rs`、`src-tauri/src/zipout.rs`、`src-tauri/src/handout.rs`、`app/ui/tree.ts`、`app/tree-clip.ts`、`app/tree-paste.ts`、`app/dragout.ts`、`app/dropin.ts`、`app/pasteimage.ts`、`app/pasteimagemount.ts`、`app/trashpanel.ts`、`app/watchmount.ts`、`src-tauri/src/platform/watch/macos.rs`、`app/bookmarkpanel.ts`、`app/ui/copy-displayed-text.ts`
+対象のファイル：`src-tauri/src/fsops.rs`、`src-tauri/src/dropcopy.rs`、`src-tauri/src/zipout.rs`、`src-tauri/src/handout.rs`、`app/ui/tree.ts`、`app/tree-clip.ts`、`app/tree-paste.ts`、`app/dragout.ts`、`app/dropin.ts`、`app/pasteimage.ts`、`app/pasteimagemount.ts`、`app/trashpanel.ts`、`app/watchmount.ts`、`src-tauri/src/platform/watch/macos.rs`、`app/bookmarkpanel.ts`、`app/ui/copy-displayed-text.ts`、`app/redlinepanel.ts`、`app/searchpanel.ts`
 
 ファイルを読み書きする Tauri のコマンド（`read_text`、`write_text`、`rename_path`、`move_path`、`copy_file` など）は `src-tauri/src/lib.rs` にあり、文は `src-tauri/src/fsops.rs` の関数で作る。
 `fsops.rs` は、Aleph が自分で止めた理由（シンボリックリンク、同じ名前など）の文はそのまま出し、OS のエラーは操作ごとの文の後に括弧で添える。
 ツリーの中での移動（`tree_move.rs`、`app/tree-move.ts` など）の文は、参照の書き換えと合わせて、種類「Golem と LSP」で見直した。
 
-コードの種類：01。次の番号：81。廃止したコード：なし
+コードの種類：01。次の番号：83。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2497,14 +2500,16 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 | A01078 | `フォルダの名前を読めません` | 画面には出さない、見張るフォルダの名前を FSEvents に渡せない理由 |
 | A01079 | `FSEvents の見張りを作れません` | 画面には出さない、FSEvents が見張りを作らなかった理由 |
 | A01080 | `FSEvents の見張りを始められません` | 画面には出さない、FSEvents が見張りを始めなかった理由 |
+| A01081 | `赤字の案を原稿に反映できませんでした。原稿の今の文と赤字の状態を確かめてから、もう一度「反映」を押してください（<理由>）` | 赤字の案の「反映」を止めたとき。括弧には、`locked`（ほかで反映中）、`not_open`（未対応でない）、`unconfirmed`（位置が定まらない）、`text_mismatch`（原稿の文が案の前の文と違う）のどれかが入る |
+| A01082 | `検索できませんでした。正規表現の書き方を確かめてください（<理由>）` | 検索のパネルで、検索する文字を正規表現として読めないとき |
 
 「理由の行」の文は、ドロップと貼り付けの結果の文の中で、項目の名前の後の括弧に入る。
 
 ### Git
 
-対象のファイル：`src-tauri/src/git.rs`、`src-tauri/src/git/conflicts.rs`、`src-tauri/src/git/identity.rs`、`src-tauri/src/git/remote.rs`、`app/gitpanel.ts`、`app/auto-commit.ts`、`app/git-workflow.ts`、`app/git-ipc.ts`、`app/git-conflicts.ts`、`app/git.ts`、`app/difftab/frame.ts`
+対象のファイル：`src-tauri/src/git.rs`、`src-tauri/src/git/conflicts.rs`、`src-tauri/src/git/identity.rs`、`src-tauri/src/git/remote.rs`、`app/gitpanel.ts`、`app/auto-commit.ts`、`app/git-workflow.ts`、`app/git-ipc.ts`、`app/git-conflicts.ts`、`app/git.ts`、`app/difftab/frame.ts`、`app/tab-window-state.ts`、`app/difftab/snapshot-view.ts`、`app/difftab/workspace-draw.ts`
 
-コードの種類：02。次の番号：65。廃止したコード：なし
+コードの種類：02。次の番号：68。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2572,15 +2577,18 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 | A02062 | `pull で Git の競合が起きました。競合を解消してから、Git のパネルの「コミット」でコミットしてください` | pull のマージで競合が起きたとき |
 | A02063 | `<パス>は中に別の Git のリポジトリがあるので、コミットに含めませんでした。含めるには、そのフォルダの .git を外すか、サブモジュールとして登録してください。` | コミットするフォルダの中に、別の Git のリポジトリがあるとき（警告） |
 | A02064 | `差分のタブを隔離する iframe を作れません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 差分のタブの本文を表示する iframe が sandbox に対応していないとき |
+| A02065 | `差分を読み込めませんでした。「再読み込み」を押してください` | 差分のタブで、Git の差分を読めないとき |
+| A02066 | `対象のシートが開いていないため、差分を再読み込みできません。シートを開いてから、もう一度「再読み込み」を押してください` | 差分のタブか別ウィンドウの差分で、元のシートを閉じた後に「再読み込み」を押したとき |
+| A02067 | `比較元を Git から読めないため、差分を再読み込みできませんでした。もう一度「再読み込み」を押してください` | 差分の「再読み込み」で、コミット済みの文を Git から読めないとき |
 
 ### Golem と LSP
 
-対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/project_settings.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/preview/sheet-preview.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`、`app/preview/window.ts`、`app/preview/finishing.ts`、`app/preview/book-pdf.ts`、`app/preview/book3d-host.ts`、`app/preview/publication.ts`、`app/preview/publication-view.ts`、`app/preview/proof/height3d.ts`、`app/preview/proof/proof-worker.ts`、`app/preview/book.ts`、`app/preview/book-view.ts`、`app/preview/render.ts`、`app/preview/frame-marks.ts`、`app/preview/book-layout.ts`、`app/preview/proof/messages.ts`、`app/preview/proof/view.ts`、`app/preview/proof/plates.ts`、`app/preview/proof/readout.ts`、`app/preview/proof/ink.ts`、`app/preview/proof/paper.ts`
+対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/project_settings.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/preview/sheet-preview.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`、`app/preview/window.ts`、`app/preview/finishing.ts`、`app/preview/book-pdf.ts`、`app/preview/book3d-host.ts`、`app/preview/publication.ts`、`app/preview/publication-view.ts`、`app/preview/proof/height3d.ts`、`app/preview/proof/proof-worker.ts`、`app/preview/book.ts`、`app/preview/book-view.ts`、`app/preview/render.ts`、`app/preview/frame-marks.ts`、`app/preview/book-layout.ts`、`app/preview/proof/messages.ts`、`app/preview/proof/view.ts`、`app/preview/proof/plates.ts`、`app/preview/proof/readout.ts`、`app/preview/proof/ink.ts`、`app/preview/proof/paper.ts`、`src-tauri/src/platform/renames.rs`、`app/cover.ts`、`app/migratemount.ts`、`app/migrate.ts`、`app/projectbuild.ts`、`app/composition.ts`、`app/regex/inspector-model.ts`、`app/editor/paged-view.ts`、`app/editor/page-breaks.ts`、`app/editor/page-breaks-mount.ts`、`app/style-panel-model.ts`、`app/stylepanel.ts`、`app/problem-explain.ts`
 
 この種類は、Golem LSP の起動と送受信、golem fmt、ビルドとプレビュー（製本 3D、分版、出力形式、表紙とカバーの仕上がりを含む）、ツリーの中での移動とほかのアプリでの移動に合わせた参照の更新、ワークスペースの根の Golem プロジェクトへの初期化を含む。
 移動と初期化の途中で止まった理由と、プレビューを組めなかった理由は、次の「理由」の表の文で、画面に届く文の括弧の中に入る。
 
-コードの種類：03。次の番号：203。廃止したコード：なし
+コードの種類：03。次の番号：249。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2792,15 +2800,63 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | A03198 | `Golem が理由を出さずに終わったため、ページを組めませんでした。シートを保存して、組みなおしてください` | ページのプレビューの `golem build` が、何も出力せずに失敗したとき |
 | A03199 | `分版の処理を読み込めませんでした` | 「分版」の処理を行う Worker を読み込めなかったとき。「分版の処理が途中で止まったため…」の括弧に入る |
 | A03200 | `分版の処理の答えを読み取れませんでした` | 「分版」の処理を行う Worker の答えを読み取れなかったとき。同じ括弧に入る |
+| — | `<下層の文>\n<パス> が残っています` | Windows でファイルを入れ替える途中で止まり、よけたファイルを元に戻せないとき。ほかの文の括弧に入る下層の文の後に続ける |
+| A03203 | `表紙の生成計画を作れませんでした。表紙設定の JSON を直してから、もう一度「表紙を生成…」を選んでください（<理由>）` | 「表紙を生成…」で、`golem cover --plan` が失敗したか、その答えを読めないとき |
+| A03204 | `表紙を生成できませんでした。表紙設定の JSON と出力先を確かめてから、もう一度「表紙を生成…」を選んでください（<理由>）` | 「表紙を生成…」で、`golem cover --output` が失敗したとき |
+| A03205 | `golem cover --plan の JSON を読み取れません` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えが JSON でないとき |
+| A03206 | `golem cover --plan の出力がオブジェクトではありません` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えが JSON のオブジェクトでないとき |
+| A03207 | `golem cover --plan: kind は cover または jacket である必要があります` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えの `kind` が違うとき |
+| A03208 | `golem cover --plan: binding は left または right である必要があります` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えの `binding` が違うとき |
+| A03209 | `golem cover --plan: spine が不正です` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えの `spine` の形が違うとき |
+| A03210 | `golem cover --plan: trim / bleed / media が不正です` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えの寸法の形が違うとき |
+| A03211 | `golem cover --plan: finish が不正です` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えの `finish` が違うとき |
+| A03212 | `golem cover --plan: template が真偽値ではありません` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。答えの `template` が違うとき |
+| A03213 | `golem cover --plan に失敗しました` | 「表紙の生成計画を作れませんでした」の文の括弧に入る理由。Golem が何も言わずに失敗したとき |
+| A03214 | `golem cover --output に失敗しました` | 「表紙を生成できませんでした」の文の括弧に入る理由。Golem が何も言わずに失敗したとき |
+| A03215 | `移行できない旧記法または構文エラーがあります。下部パネルの「問題」タブを確認してください。` | 「旧記法を移行…」の検査で、`golem migrate --check` が診断を出したとき |
+| A03216 | `移行の規則の一覧を Golem から得られませんでした。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、もう一度「旧記法を移行…」を選んでください（<理由>）` | 「旧記法を移行…」で、移行の規則の一覧を得られないとき |
+| A03217 | `Golem が理由を出さずに終わったため、旧記法を検査できませんでした。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、もう一度「旧記法を移行…」を選んでください` | `golem migrate --check` が何も言わずに失敗したとき。「問題」に出す |
+| A03218 | `Golem が理由を出さずに終わったため、ビルドできませんでした（終了コード <コード>）。もう一度「ビルド」を選んでください` | `golem build` が何も言わずに失敗したとき。「問題」に出す |
+| A03219 | `Golem LSP の移動計画を取得できませんでした` | 移動を止めた文の括弧に入る理由。Golem の答えに文が無いとき |
+| A03220 | `golem kinsoku が終了コード <コード> で終わりました` | 「禁則とぶら下げの設定を読めませんでした」の文の括弧に入る理由。Golem が何も言わずに終わったとき |
+| A03221 | `golem kinsoku の出力を読めませんでした` | 「禁則とぶら下げの設定を読めませんでした」の文の括弧に入る理由。Golem の答えの形が違うとき |
+| A03222 | `PPTX を表示できませんでした。「更新」でもう一度作ってください（<理由>）` | 出力した PPTX を読めないとき。括弧には、種類「出力のプレビュー」の理由が入る |
+| A03223 | `この Golem では出力できません` | 選んだ形式を、選んだ Golem が出力できないとき。後に「利用可能な形式へ切り替えて確認できます。」を出す |
+| A03224 | `この Aleph では表示できません` | 選んだ形式を、この Aleph が表示できないとき。前の文の後に「 / 」で続けることがある |
+| A03225 | `plates.json の用途「<用途>」を、この Aleph は知りません。Aleph を新しくしてください` | 分版で、`plates.json` に知らない用途の版があるとき。用途ごとに一行を出し、警告にする（[ADR 0367](adr/0367-read-version-2-of-the-finishing-files.md)） |
+| A03226 | `この Golem は golem aleph regex-matches に対応していないため、正規表現の一致を調べられません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0736 を含む Golem を選んでください` | 正規表現のパネルで、選んだ Golem が古いとき |
+| A03227 | `Golem が理由を出さずに終わったため、正規表現の一致を調べられませんでした（golem aleph regex-matches、終了コード <コード>）。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてください` | 正規表現のパネルで、Golem が何も言わずに失敗したとき |
+| A03228 | `Golem の答え（regex-matches-v1）の形が違うため、正規表現の一致を調べられませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください` | 正規表現のパネルで、Golem の答えの形が違うとき |
+| A03229 | `Golem の答え（regex-matches-v1）を JSON として読めないため、正規表現の一致を調べられませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください` | 正規表現のパネルで、Golem の答えが JSON でないとき |
+| A03230 | `原稿の中の @style-def regex は「適用」で保存できません。「定義へ移動」を押して、原稿を直してください` | 正規表現のパネルで、原稿の中で定義した規則を適用しようとしたとき |
+| A03231 | `style.toml に規則（<段落スタイル>[<番号>]）が見つからないため、適用できませんでした。「破棄」を押してから、規則を選びなおしてください` | 正規表現のパネルで、「適用」の前に、`style.toml` から規則が消えていたとき |
+| A03232 | `組版の対応表がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます` | 「ページ・段組で編集」で、組版の結果か、原稿との対応表が無いとき |
+| A03233 | `pages.json だけでは段数が分からないため、ページ・段組で編集できません。設定の「Golem・shem・ktav・Sofel」で、対応表を出す版の Golem を選んでください` | 「ページ・段組で編集」で、Golem が対応表を出さず、`pages.json` だけがあるとき |
+| A03234 | `選んでいる表示の組版の結果がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます` | 「ページ・段組で編集」で、組版の結果が、選んだ表示（ゲラか仕上がり）のものでないとき |
+| A03235 | `組版の結果が今の原稿と合わないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます` | 「ページ・段組で編集」で、原稿を変えた後、まだ組みなおしていないとき |
+| A03236 | `組版の対応表にこのファイルの本文がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます` | 「ページ・段組で編集」で、対応表に、開いた原稿の本文が無いとき |
+| A03237 | `組版の対応表の位置が原稿の字の境と合わないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます` | 「ページ・段組で編集」で、対応表の位置が、原稿の字の境でないとき |
+| A03238 | `段の並びが原稿の順と合わないため、ページ・段組で編集できません。段の並びを変える要素がある原稿は、「ページ・段組で編集」を使わずに直してください` | 「ページ・段組で編集」で、段の並びが、原稿の並びと逆になるとき |
+| A03239 | `プロジェクトの外のファイルは、ページ・段組で編集できません。プロジェクトの中の原稿を開いてください` | 「ページ・段組で編集」で、開いたファイルがプロジェクトの外にあるとき |
+| A03240 | `この Golem の golem kinsoku は --schema 2 と --snapshot-stdin に対応しないので、禁則の集合を試せません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください` | スタイルのパネルで、選んだ Golem が、禁則の集合の試しに対応しないとき |
+| A03241 | `この Golem の golem build は、--snapshot-stdin と --no-output を使う試し組みに対応しないので、保存前の設定で試し組みできません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0674、0675、0776 を含む Golem を選んでください` | スタイルのパネルで、選んだ Golem が、試し組みに対応しないとき |
+| A03242 | `この Golem の golem kinsoku は --schema 2 に対応しないので、集合ごとの追加と解除を編集できません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください` | スタイルのパネルで、選んだ Golem が、集合ごとの追加と解除を返さないとき |
+| A03243 | `Golem が理由を出さずに終わったため、禁則の集合を試せませんでした（golem kinsoku、終了コード <コード>）。設定を変えると、もう一度試します` | スタイルのパネルで、`golem kinsoku` が何も言わずに失敗したとき |
+| A03244 | `golem kinsoku の答えの形が違うため、禁則の集合を試せませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください` | スタイルのパネルで、`golem kinsoku` の答えの形が違うとき |
+| A03245 | `Golem が理由を出さずに終わったため、試し組みできませんでした（golem build、終了コード <コード>）。設定を変えると、もう一度試します` | スタイルのパネルで、試し組みの `golem build` が何も言わずに終わったとき |
+| A03246 | `style.toml のこの表はインラインの表かドットのキーで書いてあるか、TOML として読めないので、パネルからは変えられません。「定義に移動」で直接直してください` | スタイルのパネルで、`style.toml` の書き方のせいで、パネルの変更を入れられないとき |
+| A03247 | `Golem が理由を出さずに終わったため、診断の説明を得られませんでした（golem explain、終了コード <コード>）。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください` | 「問題」の「説明を開く」で、`golem explain` が何も言わずに失敗したとき。標準エラー出力があれば、その文をそのまま出す |
+| A03248 | `Golem の言語サーバーが動いていません。設定の「<道具の設定の見出し>」で、Golem の行の「再読み込み」を押してください` | シートだけのプレビューを頼む言語サーバーが動いていないとき |
+| — | `<件数> 件の許可を保存しました。<残りの用途>の許可は保存していません。` | 複数の許可の保存が途中で止まったとき。後に、止まった理由の文が続く |
 
 ### 道具の実行ファイル
 
-対象のファイル：`src-tauri/src/process.rs`、`app/golem-reload.ts`、`app/panini.ts`、`src-tauri/src/panini.rs`
+対象のファイル：`src-tauri/src/process.rs`、`app/golem-reload.ts`、`app/panini.ts`、`src-tauri/src/panini.rs`、`app/panini-deps.ts`
 
 この種類は、golem、shem、ktav、Sofel の実行ファイルを探して動かすことと、設定の「Golem・shem・ktav・Sofel」での読み込みなおしと、設定の「panini」での panini の再読み込みを含む（[ADR 0008](adr/0008-golem-and-shem-binaries.md)、[ADR 0112](adr/0112-reload-golem-and-shem-binaries.md)、[ADR 0227](adr/0227-run-panini-in-the-canvas-editor-and-reload-it.md)）。
 `src-tauri/src/lib.rs` の道具のコマンドは、文を `process.rs` の関数で作る。
 
-コードの種類：04。次の番号：19。廃止したコード：なし
+コードの種類：04。次の番号：22。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2822,6 +2878,9 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | A04016 | `panini に渡す一時ファイルを書けませんでした（<下層の文>）` | 括弧に入る、検査するシートを一時のファイルに書けないこと |
 | A04017 | `panini の係り受けの位置が本文と合いません` | 括弧に入る、panini の係り受けの位置がシートの本文の外を指すこと |
 | A04018 | `panini の係り受けの出力を読めませんでした（<下層の文>）` | 括弧に入る、panini の係り受けの出力を JSON として読めないこと |
+| A04019 | `係り受けを読めませんでした。設定の「実験的な機能」の「panini」で、panini の場所と版を確かめてください（<理由>）` | 診断のホバーか係り受けのパネルで、panini が係り受けを返さないとき |
+| A04020 | `この診断の位置に、係り受けの語が見つかりません。次の検査の後に開きなおしてください` | 診断の位置が、panini の返した語と合わないとき |
+| A04021 | `このウィンドウでは係り受けを読めません。メインウィンドウでシートを開いてください` | 係り受けを読む経路の無いウィンドウで、診断のホバーを開いたとき |
 
 ### 範囲の制限
 
@@ -2860,7 +2919,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 
 ### アシスタント
 
-対象のファイル：`app/assistant/mount.ts`、`app/assistant/models.ts`、`app/assistant/tab.ts`、`app/assistant/edits.ts`、`app/assistant/manuscript.ts`、`app/assistant/applyflow.ts`、`src-tauri/src/assistant.rs`、`src-tauri/src/assistant_project.rs`、`src-tauri/src/assistant_manual.rs`、`src-tauri/src/models.rs`、`src-tauri/src/connectors.rs`、`src-tauri/src/llama.rs`、`src-tauri/src/llama/local_request.rs`
+対象のファイル：`app/assistant/mount.ts`、`app/assistant/models.ts`、`app/assistant/tab.ts`、`app/assistant/edits.ts`、`app/assistant/manuscript.ts`、`app/assistant/applyflow.ts`、`src-tauri/src/assistant.rs`、`src-tauri/src/assistant_project.rs`、`src-tauri/src/assistant_manual.rs`、`src-tauri/src/models.rs`、`src-tauri/src/connectors.rs`、`src-tauri/src/llama.rs`、`src-tauri/src/llama/local_request.rs`、`app/assistant/request.ts`、`app/assistant/view.ts`
 
 この種類は、アシスタントのパネルで頼む、答えを当てることと、設定の「アシスタント」でモデルとコネクタを扱うことを含む（[ADR 0081](adr/0081-assistant-with-local-llm-and-connectors.md)、[ADR 0089](adr/0089-revoke-connector-approval.md)）。
 パネルと設定は、失敗を操作ごとの文で出し、Rust の側や答えの検査が返した理由を、その文の後に括弧で添える。
@@ -2868,7 +2927,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 理由は、答えに添える注記（参照できなかったファイル、Golem の資料の先読みに失敗したことなど）にも入る。
 プロンプト、Golem マニュアルの見出しと検索の語、コネクタの名前、承認のダイアログの文は、画面に届く文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：06。次の番号：121。廃止したコード：なし
+コードの種類：06。次の番号：134。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3001,10 +3060,23 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | A06118 | `マニュアルの章ではありません：<章>` | 同梱の Golem マニュアルに無い章を読もうとしたとき |
 | A06119 | `アプリのリソースのフォルダがありません` | 同梱のモデル、llama-server、Golem マニュアルを置くフォルダが見つからないとき |
 | A06120 | `対象シートに Golem プロジェクトがありません` | 頼んだシートが Golem プロジェクトの中に無いのに、プロジェクトの資料を読もうとしたとき |
+| A06121 | `書き換えの案が、今のテキストに当てられません` | 「この案は、今のシートに当てられません」の文の括弧に入る理由。適用の用意の間に、シートが変わったとき |
+| A06122 | `頼んだときの選択の範囲が、今のシートにありません` | 「この案は、今のシートに当てられません」の文の括弧に入る理由。選んでいた文が書き換わったとき |
+| A06123 | `頼んだときの選択の範囲が、今のシートの何か所にもあります` | 「この案は、今のシートに当てられません」の文の括弧に入る理由。選んでいた文と同じ文が、ほかにもあるとき |
+| A06124 | `find が空です` | 「この案は、今のシートに当てられません」の文の括弧に入る理由。案の置き換える前の文が空のとき |
+| A06125 | `<文> が見つかりません` | 「この案は、今のシートに当てられません」の文の括弧に入る理由。案の置き換える前の文が、今のシートに無いとき |
+| A06126 | `<文> が <数> か所にあります` | 「この案は、今のシートに当てられません」の文の括弧に入る理由。案の置き換える前の文が、いくつもあるとき |
+| A06127 | `golem check を実行できないため、書き換えた後のエラーの数を確かめられませんでした。適用した後に、下部パネルの「問題」で確かめてください` | 書き換えの案の前後の診断を比べる `golem check` を実行できないとき |
+| A06128 | `<ファイル> の案が、読んだ範囲の文に当てられないため、除きました。要るときは、もう一度「送る」を押してください` | 原稿全体への頼みで、案の前の文が、読んだ範囲に無いとき。答えの後に並べる |
+| A06129 | `<ファイル> の照合から出た案が、読んだ範囲の文に当てられないため、除きました。要るときは、もう一度「送る」を押してください` | 原稿全体への頼みで、照合の案の前の文が、読んだ範囲に無いとき |
+| A06130 | `章ごとの結果を照合できませんでした。要るときは、もう一度「送る」を押してください（<理由>）` | 原稿全体への頼みで、章ごとの答えを照合する頼みが失敗したとき |
+| A06131 | `<ファイル> の案を合わせて当てられないため、すべて除きました。要るときは、もう一度「送る」を押してください（<理由>）` | 原稿全体への頼みで、一つの章の案が重なるなどのとき |
+| A06132 | `<ファイル> を読めないため、頼みに入れませんでした。ファイルを確かめてから、もう一度「送る」を押してください（<理由>）` | 原稿全体への頼みで、章のファイルを読めないとき。答えの後に並べる |
+| A06133 | `この案は、今のシートに当てられません。範囲を選びなおすか頼みを変えてから、もう一度「送る」を押してください（<理由>）` | アシスタントの案の、置き換える前の文が今のシートと合わないとき |
 
 ### ライブラリ
 
-対象のファイル：`src-tauri/src/ktav_library.rs`、`src-tauri/src/resource_library.rs`、`src-tauri/src/resource_library/templates.rs`、`src-tauri/src/resource_library/trash.rs`、`app/library-view.ts`、`app/library-view-model.ts`、`app/library-window.ts`、`app/library-ktav-compose.ts`、`app/library-ktav-type-controls.ts`、`app/font-glyph-axes.ts`、`app/ui/tree-library-copy.ts`、`app/libpanel.ts`
+対象のファイル：`src-tauri/src/ktav_library.rs`、`src-tauri/src/resource_library.rs`、`src-tauri/src/resource_library/templates.rs`、`src-tauri/src/resource_library/trash.rs`、`app/library-view.ts`、`app/library-view-model.ts`、`app/library-window.ts`、`app/library-ktav-compose.ts`、`app/library-ktav-type-controls.ts`、`app/font-glyph-axes.ts`、`app/ui/tree-library-copy.ts`、`app/libpanel.ts`、`app/library-ktav.ts`
 
 この種類は、ライブラリの一覧、共有ライブラリへのコピーと Golem 用 Wasm の追加、ktav によるカタログの版の追加と見本と見本のキャッシュ、カタログフォルダの検証と版差の失敗、合成フォントの入力、プロジェクトテンプレート、共有アセットのゴミ箱、ファイルツリーからの「共有ライブラリにコピー」の文を含む（[ADR 0136](adr/0136-manage-resources-across-workspaces.md)、[ADR 0138](adr/0138-add-golem-wasm-from-the-library.md)、[ADR 0150](adr/0150-manage-project-template-assets.md)、[ADR 0154](adr/0154-manage-shared-fonts-with-ktav.md)、[ADR 0163](adr/0163-copy-tree-assets-to-the-shared-library.md)、[ADR 0171](adr/0171-manage-the-font-specimen-cache.md)、[ADR 0172](adr/0172-report-library-import-failures-in-a-toast.md)、[ADR 0173](adr/0173-trash-shared-assets-from-the-library.md)、[ADR 0317](adr/0317-share-default-ktav-catalog-state.md)）。
 ktav が失敗して理由を返したときは、ktav の文を下層の文として扱い、「ktav が操作を終えられませんでした。…」の後に全角の括弧で添える。
@@ -3014,7 +3086,7 @@ ktav の文を Aleph の文の前に置くことも、ktav の文だけを出す
 画面の側の通知は、Rust の側の文をそのまま出す。
 ただし、ファイルツリーの「共有ライブラリにコピー」が失敗したときは、Rust の側の文を、「<ファイル名> を共有ライブラリにコピーできませんでした。…」の後に括弧で添える。
 
-コードの種類：07。次の番号：181。廃止したコード：なし
+コードの種類：07。次の番号：194。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3198,10 +3270,23 @@ ktav の文を Aleph の文の前に置くことも、ktav の文だけを出す
 | A07178 | `フォント ID が空のため、メモを保存できません` | フォント ID が空のままメモを保存しようとしたとき |
 | A07179 | `フォントメモを JSON にできませんでした: <下層の文>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | フォントメモを JSON に変換できないとき |
 | A07180 | `フォントメモ <パス> を保存できませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください（<下層の文>）` | フォントメモを書けないとき |
+| A07181 | `ライブラリを別ウィンドウで開けませんでした。もう一度「別ウィンドウで開く」を押してください（<理由>）` | ライブラリの「別ウィンドウで開く」で、ウィンドウを作れないか、答えが無いとき |
+| A07182 | `ウィンドウからの応答がありません。` | 前の文の括弧に入る理由。新しいウィンドウが 6 秒のうちに答えないとき |
+| A07183 | `ウィンドウが閉じられました。` | 前の文の括弧に入る理由。新しいウィンドウが、ライブラリを受け取る前に閉じたとき |
+| A07184 | `共有ライブラリが設定されていません。左下の「管理」から「フォルダを選ぶ…」または「フォルダを作る…」で共有ライブラリを設定してから、もう一度操作してください。` | 共有ライブラリのフォルダを決めないまま、共有ライブラリへの操作を選んだとき |
+| A07185 | `画像を表示できませんでした。ファイルが壊れていないかを確かめてください` | ライブラリの画像のデータを、画像として表示できないとき |
+| A07186 | `画像を読み込めませんでした。項目を選びなおしてください` | ライブラリの画像のファイルを読めないとき |
+| A07187 | `ライセンスを読み込めませんでした。項目を選びなおしてください` | ライブラリのフォントの、ライセンスのファイルを探せないとき |
+| A07188 | `フォントを検索できませんでした。「もう一度検索」を押してください（<理由>）` | ライブラリのフォントの検索が失敗したとき |
+| A07189 | `検索が <秒数> 秒で終わりませんでした。<ほかの操作を待っていたときの文>「もう一度検索」を押してください` | ライブラリのフォントの検索が時間の上限（[ADR 0327](adr/0327-never-leave-the-font-search-waiting-without-end.md)）に達したとき |
+| A07190 | `見本のキャッシュの容量を読めませんでした。ライブラリを開きなおしてください（<理由>）` | ライブラリの見本のキャッシュの容量を得られないか、消せないとき |
+| A07191 | `メモを保存できませんでした。メモを書き足すと、もう一度保存します（<理由>）` | ライブラリのフォントのメモを保存できないとき |
+| A07192 | `メモを読み込めませんでした。フォントを選びなおしてください（<理由>）` | ライブラリのフォントのメモを読めないとき |
+| A07193 | `このフェイスの機能と可変軸を読めませんでした。フォントを選びなおしてください（<理由>）` | ライブラリのフォントの「機能と可変軸」を、ktav から得られないとき |
 
 ### プラグイン
 
-対象のファイル：`src-tauri/src/plugin_approval.rs`、`app/plugins/host.ts`、`app/plugins/sandbox.ts`
+対象のファイル：`src-tauri/src/plugin_approval.rs`、`app/plugins/host.ts`、`app/plugins/sandbox.ts`、`app/plugins/contributions.ts`、`app/plugins/mount.ts`
 
 この種類は、Aleph プラグインを読み込んで動かすことと、プラグインの承認と、選んだファイルを別のアプリで開くことを含む（[ADR 0017](adr/0017-aleph-plugins.md)、[ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md)、[ADR 0119](adr/0119-declarative-extension-points.md)、[ADR 0120](adr/0120-confirm-plugin-permissions.md)、[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。
 プラグインのコマンド、項目、下部パネルが失敗したときは、操作ごとの文の後に、プラグインが投げた誤りの文か、項目の登録が形に合わない理由を括弧で添える。
@@ -3209,7 +3294,7 @@ Rust の側の文は、設定の「Aleph プラグイン」と、プラグイン
 プラグインのファイルの名前の文、プラグインの追加と「外す」の文は、種類「範囲の制限」で見直した。
 承認のダイアログの文、ファイルを選ぶダイアログの題と絞り込みの名前は、画面に届く文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：08。次の番号：31。廃止したコード：なし
+コードの種類：08。次の番号：43。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3243,10 +3328,22 @@ Rust の側の文は、設定の「Aleph プラグイン」と、プラグイン
 | A08028 | `<パス> はアプリケーションではありません。「アプリを選ぶ…」で、名前が .app で終わるアプリケーションを選んでください` | 「アプリを選ぶ…」で、アプリケーションでないものを選んだとき。選んだもののパスを解決できないときは、後に下層の文を括弧で添える |
 | A08029 | `<名前> は入っていないプラグインです。ライブラリを開きなおして、プラグインの一覧を確かめてください` | ライブラリで、プラグインのフォルダに無いプラグインを有効か無効にしようとしたとき |
 | A08030 | `プラグインのフォルダを作れませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度操作してください（<下層の文>）` | 設定のフォルダの中に、プラグインのフォルダを作れないとき |
+| A08031 | `拡張子は「.」と英数字、ハイフン、アンダースコアで一つ以上書いてください` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。項目の `extensions` の形が違うとき |
+| A08032 | `項目の登録が不正です` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。項目がオブジェクトでないとき |
+| A08033 | `項目 ID が空です` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。項目に `id` が無いとき |
+| A08034 | `見出しが空です` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。項目に `label` が無いとき |
+| A08035 | `権限 ID の配列がありません` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。項目に `permissions` が無いとき |
+| A08036 | `知らない権限 ID です：「<権限の ID>」` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。`permissions` に知らない名前があるとき |
+| A08037 | `ステータスの文字がありません` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。`status` の項目に `text` が無いとき |
+| A08038 | `button は真偽値で書いてください` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。`status` の項目の `button` が真偽値でないとき |
+| A08039 | `出す場所は tree、editor、tabs から一つ以上選んでください` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。`context-menu` の項目の `places` の形が違うとき |
+| A08040 | `拡張点の種類が不正です` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。項目の `kind` が知らない名前のとき |
+| A08041 | `項目 ID「<項目の ID>」は別の拡張点で登録済みです` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。同じ ID の項目が、別の種類で登録してあるとき |
+| A08042 | `下部パネルを起動できませんでした。「読みなおす」を押しても直らなければ、プラグインの作者に知らせてください（<理由>）` | 設定の「Aleph プラグイン」の行に、下部パネルを起動できないプラグインがあるとき |
 
 ### フォント
 
-対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_output/sheet.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`
+対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_output/sheet.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`、`app/font-batch-inspect.ts`、`app/font-batch-session.ts`、`app/fontpanel.ts`
 
 この種類は、ビルドの前にフォントの許諾と中身を確かめて成果物を build フォルダに置くこと、「出力フォントを確認…」での版の選択と個別許可、ライブラリでのフォントと ZIP の取り込みを含む（[ADR 0168](adr/0168-import-font-batches-and-zip.md)、[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)、[ADR 0179](adr/0179-confirm-output-permission-for-one-font-edition.md)）。
 ビルドのときの文は、ビルドの失敗の通知に「出力フォントを確認…」と「下部パネルを開く」のボタンとともに出る。「出力フォントを確認…」のときの文は、エラーの通知にそのまま出る。
@@ -3257,7 +3354,7 @@ ktav が使用を認めないときの文は、理由と次の一手を「<理�
 Golem を起動できないときは、種類「道具の実行ファイル」の「<プログラム> を動かせませんでした。…」の文を出す。
 ビルドのログに書く個別許可の行は、エラーの文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：09。次の番号：104。廃止したコード：なし
+コードの種類：09。次の番号：110。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3375,6 +3472,12 @@ Golem を起動できないときは、種類「道具の実行ファイル」�
 | A09101 | `フォントに cmap がありません` | 前の文の括弧に入る、フォントに cmap の表が無いこと |
 | A09102 | `フォントの cmap に Unicode の表がありません` | 前の文の括弧に入る、cmap に Unicode の部分表が無いこと |
 | A09103 | `<パス> のフォントの見本の一覧を読めませんでした。プロジェクトの manifest.toml があるかを確かめてから、フォントのパネルを開きなおしてください（<下層の文>）` | フォントのパネルで、プロジェクトのフォントの見本の一覧を読めないとき |
+| A09104 | `<軸の値> の字形を読み込めませんでした。軸の値を選びなおしてください（<理由>）` | 字形の画面で、選んだ軸の値の字形を ktav から得られないとき |
+| A09105 | `まだ試し組みをしていないため、別名で保存しませんでした。試し組みで結果を確かめてから、もう一度保存してください` | 字形の画面の「別名で保存」で、試し組みをしていないとき |
+| A09106 | `試し組みのあとに変更があるため、別名で保存しませんでした。もう一度試し組みで結果を確かめてから、保存してください` | 字形の画面の「別名で保存」で、試し組みの後に編集したとき |
+| A09107 | `保存先のフォルダが空のため、別名で保存しませんでした。保存先フォルダの絶対パスを入力してください。` | 字形の画面の「別名で保存」で、保存先が空のとき |
+| A09108 | `保存先のフォルダが絶対パスでないため、別名で保存しませんでした。保存先フォルダは絶対パスで指定してください（既存のフォルダは上書きしません）。` | 字形の画面の「別名で保存」で、保存先が絶対パスでないとき |
+| A09109 | `プロジェクトのフォント一覧を読み込めませんでした。この画面を開きなおしてください` | フォントのパネルか「全フォント」の見本で、プロジェクトのフォントを探せないとき |
 
 ### 書き出し
 
@@ -3414,7 +3517,7 @@ EPUB の文は、EPUB のタブの上の行に出る。Rust の側が返す EPUB
 プロジェクトのページのプレビューで shem が描けなかったときの文は、種類「Golem と LSP」で見直した。
 PDF の画面で shem が描けなかったときは、エラーの文を出さずに「既定の PDF アプリで開く」ボタンを出す。
 
-コードの種類：11。次の番号：30。廃止したコード：なし
+コードの種類：11。次の番号：33。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3447,6 +3550,9 @@ PDF の画面で shem が描けなかったときは、エラーの文を出さ�
 | A11027 | `表紙とカバーの仕上がりの画像を読めませんでした。PDF を開きなおしてください` | 表紙とカバーの仕上がりの画像を読めないとき |
 | A11028 | `このページの本文を読み取れません。ほかのページを選ぶか、「既定の PDF アプリで開く」を押してください（<理由>）` | PDF の画面の本文の表示で、ページの本文を取り出せないとき |
 | A11029 | `shem で描けない PDF です。「既定の PDF アプリで開く」を押してください` | PDF の画面で、shem が PDF を描けず、前に描いたページも無いとき |
+| A11030 | `抽出に失敗しました` | 「このページの本文を読み取れません」の文の括弧に入る理由。shem が失敗したとき |
+| A11031 | `テキストがありません` | 「このページの本文を読み取れません」の文の括弧に入る理由。ページに文字が無いとき |
+| A11032 | `出力の上限を超えました` | 「このページの本文を読み取れません」の文の括弧に入る理由。ページの文が長すぎるとき |
 
 ### 合成フォントと見本
 
@@ -3631,14 +3737,14 @@ Rust の側の文は短い理由で、「原稿に変換できませんでした
 
 ### 見た目の回帰
 
-対象のファイル：`src-tauri/src/visual_regression.rs`、`app/visual-regression-mount.ts`
+対象のファイル：`src-tauri/src/visual_regression.rs`、`app/visual-regression-mount.ts`、`app/visual-regression-view.ts`
 
 この種類は、コマンドパレットの「見た目の回帰」で、visual-diff のフォルダを開くか二つの PDF を shem で比べることを含む（[ADR 0253](adr/0253-visual-regression-viewer.md)）。
 Rust の側の文は、「見た目を比べられませんでした。…」の括弧に入り、見た目の回帰の画面の上の行に出る。
 Rust の側の文のうち、書き手が次にできることを含むものは、括弧の中にそのまま残す。
 ファイルとフォルダを選ぶダイアログの題、比べる二つの名前（基準、比較先）、shem の報告を読むときの見出しは、画面に届く文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：15。次の番号：15。廃止したコード：なし
+コードの種類：15。次の番号：16。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3656,6 +3762,7 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 | A15012 | `shem で画像を比較できませんでした。PDF と shem の版を確かめてください（<下層の文>）` | 括弧に入る、shem が画像の比較に失敗したこと |
 | A15013 | `比較中に shem が変わりました。同じ版でもう一度描画してください` | 括弧に入る、比べている間に shem の実行ファイルが変わったこと |
 | A15014 | `shem の差分結果と描画したページが一致しません。PDF を再描画してください` | 括弧に入る、shem の報告したページが描いたページの外を指すこと |
+| A15015 | `画像を読み込めませんでした。タブを開きなおしてください` | 見た目の回帰の画面で、ページの画像を読めないとき。画像の代わりの文にする |
 
 ### ウィンドウ
 
@@ -3665,7 +3772,7 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 `src-tauri/src/lib.rs` からは、`lib.rs` に残る文だけをこの表に挙げる。
 メニューの項目の名前、ファイルを選ぶダイアログの題と絞り込みの名前、確認のダイアログの文、道具の版の表示は、画面に届く文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：16。次の番号：10。廃止したコード：なし
+コードの種類：16。次の番号：13。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3678,6 +3785,9 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 | A16007 | `プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（<下層の文>）` | 設定の「Aleph プラグイン」の「フォルダを開く」で、OS がフォルダを開けなかったとき（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
 | A16008 | `絶対パスでない項目を Finder で表示しようとしました：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 「Finder で表示」に渡したパスが絶対パスでないとき |
 | A16009 | `<パス> を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（<下層の文>）` | どの画面の「Finder で表示」でも、OS が項目を表示できなかったとき。項目が消えていたときも含む（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
+| A16010 | `ウィンドウからの応答がありません。` | 「タブを別ウィンドウで開けませんでした」の文の括弧に入る理由。新しいウィンドウが 6 秒のうちに答えないとき |
+| A16011 | `ウィンドウが閉じられました。` | 「タブを別ウィンドウで開けませんでした」の文の括弧に入る理由。新しいウィンドウが、タブを受け取る前に閉じたとき |
+| A16012 | `<ファイル名> を保存できませんでした。メインウィンドウの知らせを見てください` | シートのウィンドウで、保存が失敗したとき。理由はメインウィンドウの通知に出す |
 
 ### 設定
 
@@ -3686,7 +3796,7 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 この種類は、Aleph の設定を読み書きすることと、設定とキャッシュのフォルダを用意することを含む（[ADR 0042](adr/0042-ipc-trust-boundary.md)、[ADR 0050](adr/0050-paths-the-writer-chooses.md)、[ADR 0099](adr/0099-explicit-light-and-dark-appearance.md)）。
 設定とキャッシュのフォルダを用意できないときの文は、そのフォルダを使う操作の失敗として出る。
 
-コードの種類：17。次の番号：7。廃止したコード：なし
+コードの種類：17。次の番号：8。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3696,15 +3806,16 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 | A17004 | `設定を JSON にできませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | Aleph が持つ設定を JSON に書き出せないとき |
 | A17005 | `画面から届いた設定を JSON として読めませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | 画面が保存を頼んだ設定を JSON として読めないとき |
 | A17006 | `外観を保存できませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度外観を選んでください（<下層の文>）` | 設定の「外観」で選んだ外観を保存できないとき。括弧には、ふつう「設定を保存できませんでした。…」が入る |
+| A17007 | `<パス> の比較元を Git から読めないため、変わった行を示せません。Git パネルでリポジトリの状態を確かめてください（<理由>）` | エディタの行の変更の印に使う、コミット済みの文を Git から読めないとき。警告にする |
 
 ### Aleph の不具合
 
-対象のファイル：`src-tauri/src/messages.rs`
+対象のファイル：`src-tauri/src/messages.rs`、`app/csv.ts`、`app/editor/canvas-trial/host.ts`
 
 この種類は、どの操作でも起こりうる Aleph の内部の不整合の文と、内部の不整合の文の後の文を含む。
 ほかの種類の一覧の、内部の不整合の文は、後の文を含めて書く。
 
-コードの種類：18。次の番号：5。廃止したコード：なし
+コードの種類：18。次の番号：8。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3713,6 +3824,138 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 | A18002 | `Aleph の裏の処理が、答えを返す前に止まりました。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | 裏で動かした処理が、答えを返す前に止まったとき |
 | A18003 | `メインスレッドに処理を渡せませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | クリップボード、ウィンドウ、外部の辞書の操作を、メインスレッドに渡せないとき |
 | A18004 | `ファイルを選ぶダイアログが、パスでない項目を返しました。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | ファイルを選ぶダイアログが、パスにできない項目を返したとき |
+| A18005 | `CSV・TSV の変換を読み込めませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | アプリの中の、CSV と TSV を読む WebAssembly を動かせないとき。表とプロットの画面にも出す |
+| A18006 | `Canvas エディタのエンジンがビルドに入っていません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | アプリの中に、エディタのエンジンの WebAssembly が無いとき。エディタの代わりに出す |
+| A18007 | `Canvas エディタを起動できませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | エディタのエンジンを動かせないとき。エディタの代わりに出し、後の括弧に下層の文を入れる |
+
+### Emet
+
+対象のファイル：`src-tauri/src/emet_wasm.rs`、`src-tauri/src/emet_repl.rs`、`app/emet-wasm.ts`、`app/emet-repl.ts`
+
+この種類は、`.emet` ファイルの Wasm への変換（[ADR 0252](adr/0252-build-emet-wasm.md)）と Emet REPL（[ADR 0068](adr/0068-emet-repl-panel.md)）の文を含む。
+変換の失敗の理由は、画面の側で「Emet を Wasm に変換できませんでした」の文の後の括弧に入れる。
+履歴の読み書きと補完の準備の失敗は画面に出さないので、一覧に含めない。
+
+コードの種類：19。次の番号：47。廃止したコード：なし
+
+| コード | 文 | 出すとき |
+| --- | --- | --- |
+| A19001 | `同じ出力先への変換を実行中です：<パス>` | 同じ出力先への変換が、ほかのウィンドウなどで続いているとき |
+| A19002 | `suite.lock.toml を読めません：<下層の文>` | 同梱の `suite.lock.toml` が TOML として読めないとき |
+| A19003 | `suite.lock.toml に <対象> 向けの emet の SHA-256 がありません` | 同梱の `suite.lock.toml` に、この Mac 向けの emet の記載が無いとき |
+| A19004 | `suite.lock.toml の emet の SHA-256 が 64 桁の小文字 16 進数ではありません：<値>` | 同梱の `suite.lock.toml` の emet の SHA-256 の形が違うとき |
+| A19005 | `同梱のリソースフォルダが見つからないため、Emet の Wasm 変換は無効です` | アプリの中の `resources` が見つからないとき |
+| A19006 | `suite.lock.toml が見つからないため、Emet の Wasm 変換は無効です（PATH 上の emet は使いません）：<パス>` | 同梱の `suite.lock.toml` を読めないとき |
+| A19007 | `同梱の emet が見つからないため、変換は無効です（PATH 上の別の版は使いません）：<パス>` | 同梱の emet が無いか、実行できないとき |
+| A19008 | `同梱の emet の期待 SHA-256 が固定されていないため、変換は無効です` | emet の SHA-256 の記載を得られないとき |
+| A19009 | `同梱の emet のハッシュを計算できません（<パス>）：<下層の文>` | 同梱の emet を読めないとき |
+| A19010 | `同梱の emet の SHA-256 が一致しないため、変換は無効です（期待: <期待した値>, 実際: <実際の値>）` | 同梱の emet が `suite.lock.toml` の記載と違うとき |
+| A19011 | `不正なファイルのパスです：<パス>` | 変換するファイルのパスに `..` があるとき |
+| A19012 | `ファイルのパスを確かめられません：<パス>` | 変換するファイルのパスをたどれないとき |
+| A19013 | `.emet ファイルではありません：<パス>` | 変換するファイルの拡張子が `.emet` でないとき |
+| A19014 | `対象のファイルが見つかりません：<パス>` | 変換するファイルが無いとき |
+| A19015 | `対象のファイルが通常のファイルではありません：<パス>` | 変換する項目が、フォルダなどのとき |
+| A19016 | `不正な保存先のパスです：<パス>` | 選んだ保存先のパスに `..` があるとき |
+| A19017 | `登録済みのワークスペースの外です：<パス>` | 変換するファイルが、どのワークスペースにも無いとき |
+| A19018 | `対象のファイルを読めません（<パス>）：<下層の文>` | 変換するファイルを読めないとき |
+| A19019 | `プロジェクト内の相対パスを計算できません` | 変換するファイルの、プロジェクトからのパスを作れないとき |
+| A19020 | `生成された一時ファイルを開けません：<下層の文>` | emet が作ったファイルを開けないとき |
+| A19021 | `生成された Wasm ファイルが空または壊れています` | emet が作ったファイルが 8 バイトに足りないとき |
+| A19022 | `生成されたファイルが有効な Wasm モジュールではありません` | emet が作ったファイルの先頭が Wasm の形でないとき |
+| A19023 | `生成された Wasm の SHA-256 を計算できません：<下層の文>` | emet が作ったファイルを読みきれないとき |
+| A19024 | `出力先の親ディレクトリがありません` | 出力先に親のフォルダが無いとき |
+| A19025 | `出力先のディレクトリを作れません（<パス>）：<下層の文>` | 出力先のフォルダを作れないとき |
+| A19026 | `出力先に一時ファイルを作れません：<下層の文>` | 出力先のフォルダに書けないとき |
+| A19027 | `一時ファイルを開けません：<下層の文>` | emet が作った一時ファイルを開けないとき |
+| A19028 | `出力ファイルへ書き込めません：<下層の文>` | 出力先に写せないとき |
+| A19029 | `出力ファイルの同期に失敗しました：<下層の文>` | 出力先のファイルをディスクに書ききれないとき |
+| A19030 | `出力ファイルを配置できません（<パス>）：<下層の文>` | 出力先のファイルを置きかえられないとき |
+| A19031 | `変換の実行前に対象のファイルが変更、移動、または削除されました。やり直してください` | 変換の確認の後に、対象のファイルが変わったとき |
+| A19032 | `出力先が指定されていません` | 出力先が決まらないまま変換を頼んだとき |
+| A19033 | `出力先に同名のファイルがすでにあります：<パス>` | 上書きを認めていない出力先に、ファイルがあるとき |
+| A19034 | `作業ディレクトリを決められません` | 変換するファイルに親のフォルダが無いとき |
+| A19035 | `一時出力ファイルを作れません：<下層の文>` | 一時フォルダにファイルを作れないとき |
+| A19036 | `同梱の emet を起動できませんでした（<パス>）：<下層の文>` | 同梱の emet を起動できないとき |
+| A19037 | `Golem の版を確かめられないため、Emet REPL を始められませんでした（golem --version、終了コード <コード>）。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、「再試行」を押してください` | `golem --version` が何も言わずに失敗したとき |
+| A19038 | `golem --version が失敗したため、Emet REPL を始められませんでした。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、「再試行」を押してください（<理由>）` | `golem --version` が理由を出して失敗したとき |
+| A19039 | `GolemPrelude を読み込めないため、Emet REPL を始められませんでした（終了コード <コード>）。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてから、「再試行」を押してください` | `golem repl emet` が何も言わずに失敗したとき |
+| A19040 | `GolemPrelude を読み込めないため、Emet REPL を始められませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてから、「再試行」を押してください（<理由>）` | `golem repl emet` が理由を出して失敗したとき |
+| A19041 | `Golem が理由を出さずに終わったため、評価できませんでした（終了コード <コード>）。入力を確かめて、もう一度入力してください` | Golem が診断を出さずに評価に失敗したとき |
+| A19042 | `<ファイル名> への変換がまだ続いているため、始めませんでした。終わってから、もう一度「Wasm に変換」を選んでください` | 同じ出力先への変換が終わる前に、もう一度「Wasm に変換」を選んだとき。警告にする |
+| A19043 | `emet が理由を出さずに終わったため、Wasm に変換できませんでした。ファイルを確かめてから、もう一度「Wasm に変換」を選んでください` | emet が何も言わずに失敗したとき。「問題」に出す |
+| A19044 | `<ファイル名> を Wasm に変換できませんでした。「問題」タブで診断を確かめてください` | emet が診断を出して失敗したとき |
+| A19045 | `Emet を Wasm に変換できませんでした。括弧の中の理由を確かめてから、もう一度「Wasm に変換」を選んでください（<理由>）` | 変換を始められないか、できたファイルを置けないとき |
+| A19046 | `Emet REPL を始められませんでした。「再試行」を押してください` | Rust の側が、理由を付けずに Emet REPL を始められなかったとき |
+
+### 出力のプレビュー
+
+対象のファイル：`src-tauri/src/pptx.rs`、`src-tauri/src/soft_proof.rs`
+
+この種類は、PPTX の表示と、分版の表示に使う `shem.wasm`、印刷条件の ICC プロファイル、保存する画像（[ADR 0243](adr/0243-soft-proof-controls.md)）の文を含む。
+PPTX を開けない理由は、画面の側で「PPTX を表示できませんでした」の文の後の括弧に入れる。
+
+コードの種類：20。次の番号：31。廃止したコード：なし
+
+| コード | 文 | 出すとき |
+| --- | --- | --- |
+| A20001 | `不正なアーカイブパスを拒否しました: <項目の名前>` | PPTX の中の項目の名前が絶対パスなどのとき |
+| A20002 | `不正なアーカイブパスを拒否しました: <下層の文>` | PPTX の中の項目の名前を読めないとき |
+| A20003 | `出力の範囲外を指す参照を拒否しました: <参照>` | PPTX の中の項目の名前か参照が `..` で外に出るとき |
+| A20004 | `空のアーカイブパスを拒否しました: <項目の名前>` | PPTX の中の項目の名前が空のとき |
+| A20005 | `外部資源への参照を拒否しました: <参照>` | PPTX の中の参照が URL を指すとき |
+| A20006 | `PPTX が上限（1 GiB）を超えています` | PPTX のファイルが大きすぎるとき |
+| A20007 | `PPTX アーカイブを開けませんでした: <下層の文>` | PPTX が ZIP として読めないとき |
+| A20008 | `PPTX の項目数が上限（16,384）を超えています` | PPTX の中の項目が多すぎるとき |
+| A20009 | `PPTX 項目の読み取りに失敗しました: <下層の文>` | PPTX の中の項目を読めないとき |
+| A20010 | `正規化後に重複する項目があります: <項目の名前>` | PPTX の中に同じ名前の項目が二つあるとき |
+| A20011 | `項目が上限（256 MiB）を超えています: <項目の名前>` | PPTX の中の項目の記載の大きさが上限を超えるとき |
+| A20012 | `項目の展開に失敗しました (<項目の名前>): <下層の文>` | PPTX の中の項目を展開できないとき |
+| A20013 | `展開後の項目が上限（256 MiB）を超えています: <項目の名前>` | PPTX の中の項目を展開すると上限を超えるとき |
+| A20014 | `展開合計が上限（2 GiB）を超えています` | PPTX を展開した大きさの合計が上限を超えるとき |
+| A20015 | `ppt/presentation.xml が見つかりません` | PPTX に `ppt/presentation.xml` が無いとき |
+| A20016 | `ppt/presentation.xml が UTF-8 ではありません` | `ppt/presentation.xml` が UTF-8 でないとき |
+| A20017 | `スライドの関連付け <参照の ID> が見つかりません` | スライドの参照の先が書かれていないとき |
+| A20018 | `外部スライド参照を拒否しました: <参照>` | スライドの参照が PPTX の外を指すとき |
+| A20019 | `スライドが見つかりません: <項目の名前>` | スライドの項目が PPTX に無いとき |
+| A20020 | `スライドが UTF-8 ではありません: <項目の名前>` | スライドの項目が UTF-8 でないとき |
+| A20021 | `PPTX を開けませんでした (<パス>): <下層の文>` | PPTX のファイルを読めないとき |
+| A20022 | `分版を表示できません。shem.wasm が見つかりません（探した場所：<パスの一覧>）。shem ADR 0086 を含む shem の shem.wasm を、shem のバイナリと同じフォルダーに置いてから、もう一度「分版」を押してください` | `shem.wasm` がどこにも無いとき |
+| A20023 | `分版を表示できません。<パス> を読めませんでした（<下層の文>）。ファイルの権限を確かめてから、もう一度「分版」を押してください` | `shem.wasm` を読めないとき |
+| A20024 | `分版を表示できません。<パス> は WebAssembly ではありません。shem の shem.wasm を置きなおしてから、もう一度「分版」を押してください` | `shem.wasm` の先頭が Wasm の形でないとき |
+| A20025 | `ICC プロファイルではありません` | 次の文の括弧に入る理由。選んだファイルに ICC プロファイルの見出しが無いとき |
+| A20026 | `ファイルの長さがプロファイルの見出しと合いません` | 次の文の括弧に入る理由。プロファイルが途中で切れているなどのとき |
+| A20027 | `CMYK の出力用プロファイルではありません` | 次の文の括弧に入る理由。プロファイルの種類か色の空間が違うとき |
+| A20028 | `選んだファイルを印刷条件に使えません（<理由>）。CMYK の出力用 ICC プロファイル（.icc、.icm）を選びなおしてください` | 「印刷条件を選ぶ」で選んだファイルを使えないとき |
+| A20029 | `<パス> を読めませんでした（<下層の文>）。ファイルの権限を確かめてから、もう一度選んでください` | 「印刷条件を選ぶ」で選んだファイルを読めないとき |
+| A20030 | `確定した画像が PNG ではないため保存しませんでした。分版をもう一度表示してから保存してください` | 「PNG を保存」で、画面から届いた画像が PNG でないとき |
+
+### 見本の本
+
+対象のファイル：`src-tauri/src/publication_library.rs`、`app/publication-library.ts`
+
+この種類は、ライブラリの「用途」の見本の本を開く、組んで試す、CI に書き出す操作（[ADR 0247](adr/0247-publication-library.md)）の文を含む。
+
+コードの種類：21。次の番号：18。廃止したコード：なし
+
+| コード | 文 | 出すとき |
+| --- | --- | --- |
+| A21001 | `見本「<ID>」が、同梱の見本にありません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が頼んだ見本が、同じ Aleph の一覧に無いとき |
+| A21002 | `見本の本に使う同梱のフォントを読めませんでした。Aleph を入れ直してください（<理由>）` | 同梱のフォントを読めないか、SHA-256 が合わないとき |
+| A21003 | `<パス> の SHA-256 が一致しません` | 前の文の括弧に入る理由。同梱のフォントが壊れているとき |
+| A21004 | `見本の中のパスが正しくありません：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 見本のファイルのパスが空か、絶対パスのとき |
+| A21005 | `見本の中のパスが、見本のフォルダの外を指しています：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 見本のファイルのパスに `..` などがあるとき |
+| A21006 | `見本の ID が正しくありません：<ID>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 見本の ID に `/` があるとき |
+| A21007 | `見本の本のファイルを書けませんでした。保存先に書けるかと空き容量を確かめてから、もう一度操作してください（<理由>）` | 見本の本のフォルダかファイルを作れないとき |
+| A21008 | `配布目録（公式 Docker イメージ）が未設定のため CI への書き出しを止めました。組版と校正はそのまま続けられます。` | 「CI に書き出す」で使う Docker イメージが決まっていないとき |
+| A21009 | `試行フォルダのルートが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。` | 「再検査」で、試した見本を置く一時フォルダが消えていたとき |
+| A21010 | `試行フォルダが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。` | 「再検査」で、試した見本のフォルダが消えていたとき |
+| A21011 | `試行フォルダの外にあるため、検査できません。もう一度「組版と panini 校正を試す」を実行してください。` | 「再検査」で、フォルダが一時フォルダの外を指すとき |
+| A21012 | `golem build が終了コード <コード> で失敗しました。` | 「組版に失敗しました」の文の括弧に入る理由。Golem が何も言わずに失敗したとき |
+| A21013 | `golem build に失敗しました: <下層の文>` | 「組版に失敗しました」の文の括弧に入る理由。Golem が理由を出したとき |
+| A21014 | `golem preflight が終了コード <コード> で終わりました` | 入稿条件の文の括弧に入る理由。Golem が何も言わずに終わったとき |
+| A21015 | `<段>に失敗しました。文を読み、見本のファイルか設定を直してから「再検査」を押してください（<理由>）` | 試した見本の、組版か panini 校正が失敗したとき |
+| A21016 | `入稿条件を満たしていません。文を読み、見本のファイルか設定を直してから「再検査」を押してください（<理由>）` | 試した見本が、`golem preflight` でエラーになったとき（[ADR 0326](adr/0326-give-sample-books-a-body-font-and-show-trial-errors.md)） |
+| A21017 | `入稿条件を検査できませんでした。文を読み、見本のファイルか設定を直してから「再検査」を押してください（<理由>）` | 試した見本の `golem preflight` が、答えを出さずに終わったとき |
 
 ## 破棄した ADR
 

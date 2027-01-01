@@ -242,5 +242,9 @@ export const libraryDropOverlayInfo = (kind: LibraryViewState["kind"]): { destin
         extensions: ".emet / .wasm / .ttf / .otf / .ttc / .png / .jpg / .svg / .pdf",
       };
 
+/** The same guidance in place of the fonts, which are not asked for before there is a library: a state, not a failure. */
+export const LIBRARY_NOT_SET =
+  "共有ライブラリが設定されていません。左下の「管理」から「フォルダを選ぶ…」または「フォルダを作る…」で共有ライブラリを設定してください。"; // ADR 0189: not an error text
+
 export const libraryMissingSharedGuidance = (): string =>
-  "共有ライブラリが設定されていません。左下の「管理」から「フォルダを選ぶ…」または「フォルダを作る…」で共有ライブラリを設定してから、もう一度操作してください。";
+  "error[A07184]: 共有ライブラリが設定されていません。左下の「管理」から「フォルダを選ぶ…」または「フォルダを作る…」で共有ライブラリを設定してから、もう一度操作してください。";

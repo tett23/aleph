@@ -2,6 +2,7 @@
 // start, their commands in the toolbar's menu, their text in the status bar,
 // called after saves; turned on and off in the settings.
 import { emitTo, listen } from "@tauri-apps/api/event";
+import { withCause } from "../messages.ts";
 import { addCommands } from "../commands.ts";
 import { api, type PluginOpenApp } from "../api.ts";
 import type { Command, Ctx } from "../ctx.ts";
@@ -167,7 +168,7 @@ export const mountPlugins = async (ctx: Ctx) => {
     const listed = mine.map((item) =>
       `<br>${esc(KIND_NAMES[item.kind])}「${esc(item.label)}」${"extensions" in item ? `（${esc(item.extensions.join(" "))}）` : ""} · 権限 ${item.permissions.length ? item.permissions.map((p) => `<code>${esc(p)}</code>`).join(" ") : "なし"}`).join("");
     const panelError = host.panelError(name);
-    return listed + (panelError ? `<br><span class="ng">下部パネルを起動できません：${esc(panelError)}</span>` : "") + appsOf(name, mine);
+    return listed + (panelError ? `<br><span class="ng">${esc(withCause("error[A08042]: 下部パネルを起動できませんでした。「読みなおす」を押しても直らなければ、プラグインの作者に知らせてください", panelError))}</span>` : "") + appsOf(name, mine);
   };
   // the app each extension of a file.open-external item opens with, chosen in a native dialog (docs/adr/0119)
   const appsOf = (name: string, mine: Contribution[]) => [...new Set(mine.flatMap((item) =>

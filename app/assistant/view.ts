@@ -1,6 +1,7 @@
 // The history of the assistant's tab (docs/adr/0081, 下部パネルのタブ): the HTML of a request and its
 // answer (the explanation, the changed lines, 「適用」 and 「捨てる」, and the connector, the model and the
 // time it took), and the clicks on its buttons. No Tauri here, so that a WebKit fixture can draw it.
+import { withCause } from "../messages.ts";
 import type { Answered, ConnectorId } from "../api.ts";
 import { addedErrorHtml } from "../diag/item.ts";
 import { esc } from "../esc.ts";
@@ -54,7 +55,7 @@ const answerHtml = (e: Entry, connectorName: ConnectorName) => {
   const a = o.answered;
   const fallback = a.fallbackReason ? `<div class="as-note muted" data-response-text>${esc(connectorName(a.fallbackReason.from))} で答えられなかったので、ローカルで頼み直しました（${esc(a.fallbackReason.message)}）。</div>` : "";
   const explanation = o.answer?.explanation.trim() ? `<div class="as-expl" data-response-text>${esc(o.answer.explanation)}</div>` : "";
-  const reason = o.reason ? `<div class="as-note as-warn" data-response-text>${icon("triangle-alert", 12)}この案は当てられません：${esc(o.reason)}</div>` : "";
+  const reason = o.reason ? `<div class="as-note as-warn" data-response-text>${icon("triangle-alert", 12)}${esc(withCause("error[A06133]: この案は、今のシートに当てられません。範囲を選びなおすか頼みを変えてから、もう一度「送る」を押してください", o.reason))}</div>` : "";
   const diff = o.after !== null && e.state !== "discarded" ? diffHtml(lineDiff(e.sheet, o.after)) : "";
   const buttons =
     o.after !== null && (e.state === "answered" || e.state === "applying")

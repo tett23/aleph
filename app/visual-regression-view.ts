@@ -84,7 +84,7 @@ export const mountVisualComparison = (element: HTMLElement, result: Comparison, 
     }
     void cached.then(url => {
       if (url && target.isConnected) target.src = url;
-    }).catch(() => { if (target.isConnected) target.alt = "画像を読み込めません"; });
+    }).catch(() => { if (target.isConnected) target.alt = "error[A15015]: 画像を読み込めませんでした。タブを開きなおしてください"; });
   };
   const observer = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {

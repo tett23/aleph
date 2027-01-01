@@ -107,7 +107,7 @@ export const statusOf = (r: Result | null): { cls: "" | "ok" | "ng" | "warn" | "
 export const preflightStatus = (r: Result | null, stale: boolean, running: boolean): { text: string; cls: string } => {
   if (running) return { text: "● preflight…", cls: "running" };
   if (!r) return { text: "○ preflight 未実行", cls: "" };
-  if (r.raw !== null) return { text: "● preflight 実行できません", cls: "ng" };
+  if (r.raw !== null) return { text: "● preflight 実行できません", cls: "ng" }; // ADR 0189: not an error text
   const { cls, count } = statusOf(r);
   const text = `● preflight${count ? ` ${count}` : ""}`;
   return stale ? { text: `${text}（古い）`, cls: "" } : { text, cls };

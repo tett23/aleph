@@ -96,7 +96,7 @@ export const mountSheetWindows = (ctx: Ctx) => {
         width: 760,
         height: 900,
       });
-      const timer = window.setTimeout(() => void fail("ウィンドウからの応答がありません。"), 6000);
+      const timer = window.setTimeout(() => void fail("error[A16010]: ウィンドウからの応答がありません。"), 6000);
       void child.once("tauri://error", ({ payload }) => void fail(payload));
       void child.once("tauri://destroyed", () => {
         clearTimeout(timer);
@@ -295,7 +295,7 @@ export const startSheetWindow = async (token: string) => {
       }
       shown = shown.filter((y) => y !== x);
     },
-    saved: (path, ok) => say(ok ? `${basename(path)} を保存しました` : `${basename(path)} を保存できませんでした。メインウィンドウの知らせを見てください`),
+    saved: (path, ok) => say(ok ? `${basename(path)} を保存しました` : `error[A16012]: ${basename(path)} を保存できませんでした。メインウィンドウの知らせを見てください`),
     frozen: (on) => {
       body.inert = on;
       say(on ? "メインウィンドウが閉じるのを待っています" : "");

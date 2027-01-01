@@ -13,8 +13,8 @@ export const PROVIDERS: readonly { provider: Provider; label: string }[] = [
 ];
 
 export const NO_WORD = "語を選んでください";
-export const MANY_RANGES = "複数の範囲を選んでいるので引けません";
-export const MANY_LINES = "改行を含む選択は引けません";
+export const MANY_RANGES = "複数の範囲を選んでいるので引けません"; // ADR 0189: not an error text
+export const MANY_LINES = "改行を含む選択は引けません"; // ADR 0189: not an error text
 export const CANCELLED = "メニューを開いた後に原稿か選択が変わったので、辞書を引くのをやめました";
 
 /** The word a selection looks up: the one range without the white space around it (I1). */
@@ -38,7 +38,7 @@ export const dictionaryEntries = (selected: string, status: Status, ranges = 1):
     if ("reason" in word) return { provider, label, disabled: true, hint: word.reason };
     const state = provider === "builtIn" ? undefined : status[provider];
     return state && !state.available
-      ? { provider, label, disabled: true, hint: state.reason ?? "使えません" }
+      ? { provider, label, disabled: true, hint: state.reason ?? "使えません" } // ADR 0189: not an error text
       : { provider, label, disabled: false };
   });
 };

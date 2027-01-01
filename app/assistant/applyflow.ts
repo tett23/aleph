@@ -36,7 +36,7 @@ export const applyAnswer = async (d: ApplyDeps, scope: Scope, edits: readonly Ed
   // counted again on the text as it is now: a commit saves the sheets, and the writer may have typed
   const before = d.text();
   const now = check(before);
-  if (p === "unapplicable" || !now.ok) return { kind: "unapplicable", reason: now.ok ? "書き換えの案が、今のテキストに当てられません" : now.reason };
+  if (p === "unapplicable" || !now.ok) return { kind: "unapplicable", reason: now.ok ? "error[A06121]: 書き換えの案が、今のテキストに当てられません" : now.reason };
   d.change(before, now.text);
   if ((await d.save()) && (await d.diffAvailable())) d.showDiff();
   return { kind: "applied" };

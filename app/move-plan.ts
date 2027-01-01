@@ -51,7 +51,7 @@ export const describe = (error: unknown): string => {
   if (error instanceof AggregateError) return [error.message, ...error.errors.map(describe)].join("\n");
   if (error instanceof Error || typeof error !== "object" || error === null) return String(error);
   const rpc = error as { message?: string; data?: { issues?: { uri: string; range?: { start: { line: number; character: number } }; targetUri: string | null; reason: string }[] } };
-  return [rpc.message ?? "Golem LSP の移動計画を取得できませんでした", ...(rpc.data?.issues ?? []).map((i) => {
+  return [rpc.message ?? "error[A03219]: Golem LSP の移動計画を取得できませんでした", ...(rpc.data?.issues ?? []).map((i) => {
     const where = i.range ? `:${i.range.start.line + 1}:${i.range.start.character + 1}` : "";
     return `${i.uri}${where}${i.targetUri ? ` → ${i.targetUri}` : ""}：${i.reason}`;
   })].join("\n");

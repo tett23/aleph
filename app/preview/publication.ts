@@ -253,8 +253,8 @@ export const formatSupport = (
     rendererSupported = megillahEditions.has(format);
   }
   const reasons: string[] = [];
-  if (generatorSupported === false) reasons.push("この Golem では出力できません");
-  if (!rendererSupported) reasons.push("この Aleph では表示できません");
+  if (generatorSupported === false) reasons.push("error[A03223]: この Golem では出力できません");
+  if (!rendererSupported) reasons.push("error[A03224]: この Aleph では表示できません");
   return {
     available: generatorSupported === true && rendererSupported,
     generatorSupported,

@@ -70,8 +70,8 @@ const itemEnd = (code: string, from: number) => {
     } else if (c === "'" && /^'(?:\\.|[^\\'])'/.test(code.slice(i, i + 4))) {
       i = code.indexOf("'", i + 2);
     } else if (c === ";" && depth === 0) return i + 1;
-    else if (c === "{") depth++;
-    else if (c === "}" && --depth === 0) return i + 1;
+    else if ("{[(".includes(c)) depth++;
+    else if ("}])".includes(c) && --depth === 0 && c === "}") return i + 1;
   }
   return code.length;
 };
@@ -84,6 +84,15 @@ const withoutTests = (source: string): string => {
 
 /** The comment that marks a literal as not an error text (a prompt, a heading, a note, a state). */
 export const NOT_AN_ERROR = "// ADR 0189: not an error text";
+
+/** The comment before a Rust item (a function, a constant) whose Japanese literals are not error texts or never reach the screen. */
+export const NO_ERRORS = "// ADR 0189: no error texts of the screen in this item";
+
+/** A Rust file without the items under `NO_ERRORS`. */
+const withoutNoErrors = (source: string): string => {
+  const at = source.indexOf(NO_ERRORS);
+  return at < 0 ? source : source.slice(0, at) + withoutNoErrors(source.slice(itemEnd(source, at + NO_ERRORS.length)));
+};
 
 /** The comment that marks a literal as a text of the list with `NO_CODE`. */
 export const WITHOUT_CODE = "// ADR 0376: no code";
@@ -103,58 +112,14 @@ const shown = (before: string, text: string) =>
   /(?:with_cause|withCause)\(\s*(?:&?format!\(\s*)?$/.test(before) ? `${text}（${SLOT}）` :
   text;
 
+const HEAD = /^(error|warning|<>)\[(A\d{5})\]: /;
+
 /** A shown text, apart from the head that gives its severity and its code (ADR 0376); `without` is whether it is marked with `WITHOUT_CODE`. */
 const coded = (text: string, without = false): Coded => {
-  const head = /^(error|warning|<>)\[(A\d{5})\]: /.exec(text);
+  const head = HEAD.exec(text);
   return head
     ? { severity: head[1] as Coded["severity"], code: head[2], text: text.slice(head[0].length) }
     : { severity: null, code: without ? NO_CODE : null, text };
-};
-
-/** The text of the object literal whose `message:` spans `at` to `end`: from its `{` to the next `}` after the text. */
-const objectAround = (source: string, at: number, end: number) => {
-  const open = source.lastIndexOf("{", at);
-  const close = source.indexOf("}", end);
-  return source.slice(open < 0 ? 0 : open, close < 0 ? source.length : close);
-};
-
-/**
- * Whether the object's message reaches the screen as an error or a warning: its `level` is one of
- * them or is worked out when it runs, or it is an error thrown as `{ kind, message }`.
- */
-const notInfo = (object: string) => /\blevel\b(?!\s*:\s*["'`]info)/.test(object) || /\bkind\b/.test(object);
-
-/** What stands before a literal that reaches the screen as an error or a warning. */
-const SAYS = String.raw`message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*`;
-/** More of it in app/preview (ADR 0376): a text used when there is no other, a result's `error:` and `log:`, a failure, an issue of the head, a constant. */
-const PREVIEW_SAYS = String.raw`(?:\|\||\?\?)\s*|\b(?:error|log):\s*|\bnew RangeError\(\s*|\b(?:fail|failed)\(\s*|OnFailure\([^"()]*|\b(?:issue|\w+Issue)\s*=\s*|\bconst [A-Z][A-Z0-9_]*\s*=\s*`;
-/** A file whose literals are all texts of errors, save the marked ones. */
-const TEXT_FILES = ["app/preview/proof/messages.ts"];
-
-const before = (path: string) =>
-  TEXT_FILES.includes(path) ? "" : path.startsWith("app/preview/") ? `${SAYS}|${PREVIEW_SAYS}` : SAYS;
-
-/**
- * The texts of a file that reach the screen, normalized.
- * Rust: every Japanese string literal outside the tests that is not marked with `NOT_AN_ERROR`. TypeScript: the Japanese literals
- * given to `notifyError`, to a `notify` of a text that is not given the level info, to `new Error`, to the helpers of app/messages.ts,
- * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification, and in app/preview those of
- * `PREVIEW_SAYS` and `TEXT_FILES`; one marked with `NOT_AN_ERROR` is left out.
- */
-export const screenTexts = (path: string, source: string): Coded[] => {
-  if (path.endsWith(".rs")) {
-    const code = withoutTests(source);
-    return [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
-      .filter((m) => JAPANESE.test(m[1]) && !marked(code, m.index))
-      .map((m) => coded(shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")), marked(code, m.index, WITHOUT_CODE)));
-  }
-  return [...source.matchAll(new RegExp(String.raw`(${before(path)})(?:"((?:[^"\\]|\\.)*)"|\`((?:[^\`\\]|\\.)*)\`)`, "g"))]
-    .map((m) => ({ before: m[1], text: m[2] ?? m[3], at: m.index, end: m.index + m[0].length }))
-    .filter(({ before, at }) => !marked(source, at + before.length))
-    .filter(({ before, end }) => !/notify\($/.test(before.trimEnd()) || !/^\s*,\s*["']info["']/.test(source.slice(end)))
-    .filter(({ text }) => JAPANESE.test(text))
-    .filter(({ before, at, end }) => !before.startsWith("message:") || notInfo(objectAround(source, at, end)))
-    .map(({ before, text }) => coded(shown(before, normalizeCode(text, "ts"))));
 };
 
 /** Where the braces around `at` open (`step` -1) or close (`step` 1); those of the text between are in pairs. */
@@ -168,16 +133,72 @@ const brace = (source: string, at: number, step: 1 | -1) => {
   return step < 0 ? 0 : source.length;
 };
 
+/** The own properties of the object whose `message:` spans `at` to `end`, without that text and the objects and insertions in them. */
+const ownProperties = (source: string, at: number, end: number) => {
+  let own = source.slice(brace(source, at, -1) + 1, at) + source.slice(end, brace(source, end, 1));
+  while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, "");
+  return own;
+};
+
+/**
+ * Whether the object's message reaches the screen as an error or a warning: its `level` is one of
+ * them or is worked out when it runs, or it is an error thrown as `{ kind, message }`.
+ */
+const notInfo = (object: string) => /\blevel\b(?!\s*:\s*["'`]info)/.test(object) || /\bkind\b/.test(object);
+
+/** What stands before a literal that reaches the screen as an error or a warning (ADR 0189). */
+const GIVEN = String.raw`message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*`;
+/**
+ * More of it (ADR 0376), for a literal that says a failure: a text used when there is no other, a result's `error:` and `log:`, a failure,
+ * an issue of the head, a constant, what a function gives or a panel shows, and the branches of a condition that gives one of them.
+ */
+const ALSO = String.raw`(?:\|\||\?\?)\s*|\b(?:error|log):\s*|\bnew RangeError\(\s*|\b(?:fail|failed|say|show|push)\(\s*|OnFailure\([^"()]*|\b(?:issue|\w+Issue|textContent)\s*=\s*|\bconst \w+\s*=\s*|\breturn\s+|=>\s*|(?<=(?:\b(?:reason|error|message|textContent)\s*[:=]|\breturn\b)[^;\n]*[?:]\s*)(?=["\x60])`;
+/** The words of a failure; 「〜はありません」 and 「〜がありません」 are mostly a list with nothing in it. */
+const FAILS = /(?<!(?<!で)はあり|(?:が|まだ|>)あり)ません|でした|失敗|不正|できない|壊れ|誤りが/;
+/** A literal with a head is one wherever it stands, as in what a panel shows. */
+const HEADED = String.raw`(?=["\x60](?:error|warning|\$\{\w+\})\[A\d{5}\]: )`;
+/** A file whose literals are all texts of errors, save the marked ones. */
+const TEXT_FILES = ["app/preview/proof/messages.ts"];
+
+const before = (path: string) =>
+  TEXT_FILES.includes(path) ? "" : `${GIVEN}|${ALSO}|${HEADED}`;
+
+/**
+ * The texts of a file that reach the screen, normalized.
+ * Rust: every Japanese string literal outside the tests that is not marked with `NOT_AN_ERROR`. TypeScript: the Japanese literals
+ * given to `notifyError`, to a `notify` of a text that is not given the level info, to `new Error`, to the helpers of app/messages.ts,
+ * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification, those of `ALSO` and `TEXT_FILES`,
+ * and every one with a head; one marked with `NOT_AN_ERROR` is left out.
+ */
+export const screenTexts = (path: string, source: string): Coded[] => {
+  if (path.endsWith(".rs")) {
+    const code = withoutNoErrors(withoutTests(source));
+    return [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
+      .filter((m) => JAPANESE.test(m[1]) && !marked(code, m.index))
+      .map((m) => coded(shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")), marked(code, m.index, WITHOUT_CODE)));
+  }
+  const texts = (within: string, literal: string, from: number) =>
+    [...within.matchAll(new RegExp(String.raw`(${before(path)})(?:${literal})`, "g"))]
+      .map((m) => ({ before: m[1], text: m[2] ?? m[3], template: m[3] !== undefined, at: from + m.index, end: from + m.index + m[0].length }));
+  const quoted = String.raw`"((?:[^"\\]|\\.)*)"`;
+  return texts(source, `${quoted}|${String.raw`\`((?:[^\`\\]|\\.)*)\``}`, 0)
+    // a text handed to a helper in an insertion, as `<p>${esc(withCause("…", error))}</p>`, stands inside the template
+    .flatMap((m) => m.template ? [m, ...texts(m.text, quoted, m.at + m.before.length + 1)] : [m])
+    .filter(({ before, at }) => !marked(source, at + before.length))
+    .filter(({ before, end }) => !/notify\($/.test(before.trimEnd()) || !/^\s*,\s*["']info["']/.test(source.slice(end)))
+    .map((m) => ({ ...m, shown: normalizeCode(m.text, "ts") }))
+    .filter(({ shown }) => JAPANESE.test(shown))
+    .filter(({ before, shown }) => TEXT_FILES.includes(path) || new RegExp(`^(?:${GIVEN})$`).test(before) || HEAD.test(shown) || FAILS.test(shown))
+    .filter(({ before, shown, at, end }) => HEAD.test(shown) || !before.startsWith("message:") || notInfo(ownProperties(source, at, end)))
+    .map((m) => coded(shown(m.before, m.shown), marked(source, m.at + m.before.length, WITHOUT_CODE)));
+};
+
 /** Objects of a TypeScript file whose `message:` has a code of another severity than their literal `level:` (ADR 0376 I4). */
 export const wrongLevels = (source: string): string[] =>
   [...source.matchAll(/\bmessage:\s*(?:(?:withCause|internalError)\(\s*)?(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)].flatMap((m) => {
     const { severity, text } = coded(normalizeCode(m[1] ?? m[2], "ts"));
     if (severity === null) return [];
-    const end = m.index + m[0].length;
-    // the object's own properties, without the texts and the objects in them
-    let own = source.slice(brace(source, m.index, -1) + 1, m.index) + source.slice(end, brace(source, end, 1));
-    while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, "");
-    const level = /\blevel:\s*["'`](\w+)["'`]/.exec(own)?.[1];
+    const level = /\blevel:\s*["'`](\w+)["'`]/.exec(ownProperties(source, m.index, m.index + m[0].length))?.[1];
     return level === undefined || level === severity ? [] : [`level ${level}, severity ${severity}: ${text}`];
   });
 

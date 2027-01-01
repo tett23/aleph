@@ -1,4 +1,5 @@
 // Cover and jacket generation via `golem cover` (docs/adr/0288).
+import { withCause } from "./messages.ts";
 import { argPath, fromTool, isAbsolute } from "./path.ts";
 
 export type CoverPlanRect = {
@@ -76,24 +77,24 @@ export const parseCoverPlan = (
   try {
     data = JSON.parse(raw);
   } catch {
-    return { ok: false, error: "golem cover --plan の JSON を読み取れません" };
+    return { ok: false, error: "error[A03205]: golem cover --plan の JSON を読み取れません" };
   }
-  if (!isRecord(data)) return { ok: false, error: "golem cover --plan の出力がオブジェクトではありません" };
+  if (!isRecord(data)) return { ok: false, error: "error[A03206]: golem cover --plan の出力がオブジェクトではありません" };
   if (data.kind !== "cover" && data.kind !== "jacket") {
-    return { ok: false, error: "golem cover --plan: kind は cover または jacket である必要があります" };
+    return { ok: false, error: "error[A03207]: golem cover --plan: kind は cover または jacket である必要があります" };
   }
   if (data.binding !== "left" && data.binding !== "right") {
-    return { ok: false, error: "golem cover --plan: binding は left または right である必要があります" };
+    return { ok: false, error: "error[A03208]: golem cover --plan: binding は left または right である必要があります" };
   }
-  if (!isSpine(data.spine)) return { ok: false, error: "golem cover --plan: spine が不正です" };
+  if (!isSpine(data.spine)) return { ok: false, error: "error[A03209]: golem cover --plan: spine が不正です" };
   if (!isRect(data.trim) || !isRect(data.bleed) || !isRect(data.media)) {
-    return { ok: false, error: "golem cover --plan: trim / bleed / media が不正です" };
+    return { ok: false, error: "error[A03210]: golem cover --plan: trim / bleed / media が不正です" };
   }
   if (data.finish !== "none" && data.finish !== "pp-gloss" && data.finish !== "pp-matte") {
-    return { ok: false, error: "golem cover --plan: finish が不正です" };
+    return { ok: false, error: "error[A03211]: golem cover --plan: finish が不正です" };
   }
   if (typeof data.template !== "boolean") {
-    return { ok: false, error: "golem cover --plan: template が真偽値ではありません" };
+    return { ok: false, error: "error[A03212]: golem cover --plan: template が真偽値ではありません" };
   }
   return { ok: true, value: data as CoverPlan };
 };
@@ -141,7 +142,7 @@ export const runCoverPlan = async (
   const out = await runTool("golem", input.cwd, coverPlanArgs(input.configPath));
   if (out.code !== 0) {
     const log = (out.stderr || out.stdout).trim();
-    return { ok: false, error: log || "golem cover --plan に失敗しました" };
+    return { ok: false, error: log || "error[A03213]: golem cover --plan に失敗しました" };
   }
   const parsed = parseCoverPlan(out.stdout);
   if (!parsed.ok) return { ok: false, error: parsed.error };
@@ -155,7 +156,7 @@ export const runCoverOutput = async (
   const out = await runTool("golem", input.cwd, coverOutputArgs(input.configPath, input.outputDir));
   if (out.code !== 0) {
     const log = (out.stderr || out.stdout).trim();
-    return { ok: false, error: log || "golem cover --output に失敗しました" };
+    return { ok: false, error: log || "error[A03214]: golem cover --output に失敗しました" };
   }
   return { ok: true, pdfPath: coverOutputPdfPath(input.outputDir, input.kind) };
 };
@@ -181,7 +182,7 @@ export const generateCoverWorkflow = async (
 ): Promise<boolean> => {
   const planRes = await runCoverPlan({ cwd: input.cwd, configPath: input.configPath }, deps.runTool);
   if (!planRes.ok) {
-    deps.notifyError(planRes.error);
+    deps.notifyError(withCause("error[A03203]: 表紙の生成計画を作れませんでした。表紙設定の JSON を直してから、もう一度「表紙を生成…」を選んでください", planRes.error));
     return false;
   }
   const summary = formatCoverPlanSummary(planRes.plan);
@@ -194,7 +195,7 @@ export const generateCoverWorkflow = async (
     deps.runTool,
   );
   if (!outRes.ok) {
-    deps.notifyError(outRes.error);
+    deps.notifyError(withCause("error[A03204]: 表紙を生成できませんでした。表紙設定の JSON と出力先を確かめてから、もう一度「表紙を生成…」を選んでください", outRes.error));
     return false;
   }
   await deps.reloadTree();

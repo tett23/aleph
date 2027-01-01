@@ -113,7 +113,7 @@ export const createHost = (
       fail(withCause(`error[A08003]: プラグイン ${plugin.name} の項目を登録できませんでした。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, reason));
     if ("error" in parsed) return refuse(parsed.error);
     const at = plugin.items.findIndex((item) => item.id === parsed.item.id);
-    if (at >= 0 && plugin.items[at].kind !== parsed.item.kind) return refuse(`項目 ID「${parsed.item.id}」は別の拡張点で登録済みです`);
+    if (at >= 0 && plugin.items[at].kind !== parsed.item.kind) return refuse(`error[A08041]: 項目 ID「${parsed.item.id}」は別の拡張点で登録済みです`);
     plugin.items = at >= 0 ? plugin.items.map((item, i) => (i === at ? parsed.item : item)) : [...plugin.items, parsed.item];
     plugin.itemStatusKey = null;
     if (plugin.ready) changed();

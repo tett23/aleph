@@ -21,10 +21,10 @@ const wellFormed = (e: unknown): e is Edit =>
 type Placed = { start: number; end: number; replace: string };
 
 const place = (text: string, e: Edit): Placed | string => {
-  if (e.find === "") return "find が空です";
+  if (e.find === "") return "error[A06124]: find が空です";
   const at = occurrences(text, e.find);
-  if (at.length === 0) return `${shown(e.find)} が見つかりません`;
-  if (at.length > 1) return `${shown(e.find)} が ${at.length} か所にあります`;
+  if (at.length === 0) return `error[A06125]: ${shown(e.find)} が見つかりません`;
+  if (at.length > 1) return `error[A06126]: ${shown(e.find)} が ${at.length} か所にあります`;
   return { start: at[0], end: at[0] + e.find.length, replace: e.replace };
 };
 
@@ -51,7 +51,7 @@ export const applyToSheet = (sheet: string, scope: Scope, edits: readonly Edit[]
   if (scope.kind === "sheet") return applyEdits(sheet, edits);
   const at = occurrences(sheet, scope.text);
   if (at.length !== 1)
-    return { ok: false, reason: at.length === 0 ? "頼んだときの選択の範囲が、今のシートにありません" : "頼んだときの選択の範囲が、今のシートの何か所にもあります" };
+    return { ok: false, reason: at.length === 0 ? "error[A06122]: 頼んだときの選択の範囲が、今のシートにありません" : "error[A06123]: 頼んだときの選択の範囲が、今のシートの何か所にもあります" };
   const inner = applyEdits(scope.text, edits);
   if (!inner.ok) return inner;
   return { ok: true, text: sheet.slice(0, at[0]) + inner.text + sheet.slice(at[0] + scope.text.length) };

@@ -813,7 +813,7 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
       else ctx.notify({ message: say(tab.error), level: "error", actions });
       const status = head.querySelector<HTMLElement>("[data-preview-status]");
       if (status) {
-        status.textContent = "更新できませんでした";
+        status.textContent = "更新できませんでした"; // ADR 0189: not an error text
         status.classList.add("ng");
       }
     }, (path) => tab.locate?.(path) ?? null),
@@ -958,7 +958,7 @@ const drawContent = (head: HTMLElement, body: HTMLElement, ctx: Ctx) => {
   if (what === "pages") return drawPages(head, body, ctx, d, s, tab);
   const project = d.project ?? "";
   const hb = htmlBuilds.get(project);
-  const status = tab.error && !(d.kind === "gm" && hb?.busy) ? "更新できませんでした" : "";
+  const status = tab.error && !(d.kind === "gm" && hb?.busy) ? "更新できませんでした" : ""; // ADR 0189: not an error text
   const left = previewsFor(d.kind).length > 1 ? headModeSeg(s, d) : headLeft(s, ctx, d);
   head.classList.add("phead-stacked");
   head.innerHTML = `<div class="phead-row phead-primary">${left}<small class="${tab.error ? "ng" : ""}" data-preview-status>${status}</small><span class="sp"></span>${
@@ -1294,7 +1294,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       + `<button type="button" class="btn small" data-act="ink" aria-pressed="${!!tab.ink}" title="${inkTitle}"${alone || view.book3d ? " disabled" : ""}>インキ量</button>`
       + `<button type="button" class="btn small" data-act="proof" title="${alone ? `${NEEDS_WHOLE}" disabled` : '版と印刷条件を選んで確かめる（docs/adr/0243）"'}>分版</button>`
     : `<button type="button" class="btn small" data-act="galley-pdf" title="ゲラ PDF を書き出す">ゲラ PDF</button>`;
-  const note = busy ? "" : !alone && waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : "";
+  const note = busy ? "" : !alone && waiter.waiting(project) ? "入力が止まったら組みなおします" : tab.error ? "更新できませんでした" : ""; // ADR 0189: not an error text
   head.classList.add("phead-stacked");
   head.innerHTML = `<div class="phead-row phead-primary">${headModeSeg(s, doc)}${composeModeSwitchHtml(s.composeMode, alone ? NEEDS_WHOLE : null)}${pageScopeSwitchHtml(scope)}<small class="${tab.error ? "ng" : ""}" data-preview-status>${note}</small><small role="status" data-sheet-status>${sheetNote(tab.frames?.data.sheet)}</small>${revertBtn}<span class="sp"></span><span class="iconbtn" data-act="build" title="組みなおす">${icon(
     "refresh-cw",
