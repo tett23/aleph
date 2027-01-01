@@ -61,8 +61,8 @@ const slot = createProofSlot({
   spawn: (events) => {
     const worker = new Worker(new URL("./proof-worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (e: MessageEvent<FromWorker>) => events.message(e.data);
-    worker.onerror = (e) => events.fail(e.message || "Worker を読み込めませんでした");
-    worker.onmessageerror = () => events.fail("Worker の答えを読み取れませんでした");
+    worker.onerror = (e) => events.fail(e.message || "error[A03199]: 分版の処理を読み込めませんでした");
+    worker.onmessageerror = () => events.fail("error[A03200]: 分版の処理の答えを読み取れませんでした");
     return { post: (msg) => worker.postMessage(msg, transferOf(msg)), terminate: () => worker.terminate() };
   },
 });
@@ -202,7 +202,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     const proof = s.proof;
     const status = s.pixels.kind === "confirmed" ? "確定" : s.pixels.kind === "failed" ? `描けませんでした（${s.pixels.message}）。設定を変えるか「通常表示に戻る」を押してください` : "概算";
     const intent = !profile;
-    const name = intent ? "PDF の出力インテント（名前は shem から受け取りません）" : profileName(profile!) ?? "（名前のないプロファイル）";
+    const name = intent ? "PDF の出力インテント（名前は shem から受け取りません）" : profileName(profile!) ?? "（名前のないプロファイル）"; // ADR 0189: not an error text
     const supportsPaper = separated?.supportsPaperColor ?? false;
     const mediaWhite = separated?.hasMediaWhite ?? true;
     const colorState = paperColorStatus(proof.paper, proof.paperColorXyzD50, mediaWhite);

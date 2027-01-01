@@ -4,10 +4,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { withLock } from "../buildlock.ts";
 import { api } from "../api.ts";
 import { mountSelectMenus } from "../ui/select-menu.ts";
-import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "./book.ts";
+import { bookChange, bookClick, bookControls, bookView, newBookSettings, TRIM_FAILED } from "./book.ts";
 import {
   coverClick,
   coverControls,
+  finishingFailed,
   finishingJsonPath,
   isDiePdf,
   newCoverPreviewSettings,
@@ -394,7 +395,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
         }
         else {
           const status = bookView(settings, null).status;
-          issue = "仕上がり表示を取得できませんでした" + (status ? "。 " + status : "");
+          issue = TRIM_FAILED + (status ? "。 " + status : "");
           heading();
           if (!painted) waitStage("draw");
           if (!painted && !(await paint("media", autoDpi(inputFor("media")), valid)) && valid()) fallback();
@@ -448,7 +449,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     const parsed = parseFinishing(rawFin);
     if (!parsed.ok) {
       head.innerHTML = "";
-      hint(parsed.error, true);
+      hint(finishingFailed(parsed.error), true);
       return;
     }
     const finishing = parsed.value;

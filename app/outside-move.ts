@@ -171,7 +171,7 @@ const plan = async (ctx: Ctx, client: PlanClient, workspace: string, moves: Move
     inventoryComplete: true,
   });
   const edits = allowedEdits(workspace, response);
-  if (!sameInventory(inventory, response.snapshot)) throw new Error("error[A03065]: Golem LSP の検査対象が一致しません");
+  if (!sameInventory(inventory, response.snapshot)) throw new Error("error[A03097]: Golem LSP の検査対象が一致しません");
   return { inventory, live, response, edits };
 };
 
@@ -193,7 +193,7 @@ const current = async (ctx: Ctx, workspace: string, p: Planned) => {
 const apply = async (ctx: Ctx, workspace: string, p: Planned): Promise<"done" | "stale"> => {
   const open = p.edits.filter((e) => p.live.has(e.path));
   const closed = p.edits.filter((e) => !p.live.has(e.path));
-  if (open.some((e) => ctx.editors.get(e.path)?.composing())) throw new Error("error[A03070]: 日本語の変換を確定してから更新してください");
+  if (open.some((e) => ctx.editors.get(e.path)?.composing())) throw new Error("error[A03102]: 日本語の変換を確定してから更新してください");
   const documents = p.response.snapshot.documents
     .map(({ uri, text }) => ({ path: movePathOf(workspace, uri), text }))
     .filter((d) => !p.live.has(d.path));
@@ -205,7 +205,7 @@ const apply = async (ctx: Ctx, workspace: string, p: Planned): Promise<"done" | 
       read: async (path) => ctx.editors.get(path)?.text() ?? "",
       write: async (path, text, edit) => {
         const editor = ctx.editors.get(path);
-        if (!editor || editor.composing()) throw new Error(`error[A03067]: 開いている参照元を編集できません：${path}`);
+        if (!editor || editor.composing()) throw new Error(`error[A03099]: 開いている参照元を編集できません：${path}`);
         if (text === edit.after) editor.apply(edit.changes, "move-links");
         else editor.apply([{ from: 0, to: edit.after.length, insert: text }], "move-links");
       },
@@ -243,7 +243,7 @@ const update = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Mov
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0 || !(await current(ctx, workspace, p))) {
         client ??= deps.client(workspace);
-        if (!(await client.ready) || !client.supportsMovedReferences()) throw new Error("error[A03071]: Golem LSP が移動後の参照の更新に対応していません");
+        if (!(await client.ready) || !client.supportsMovedReferences()) throw new Error("error[A03103]: Golem LSP が移動後の参照の更新に対応していません");
         p = await plan(ctx, client, workspace, moves);
         if (!(await current(ctx, workspace, p))) continue;
       }

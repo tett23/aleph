@@ -316,7 +316,7 @@ export const drawPublicationOutput = async (
     wait.has(null);
     wait.show(null);
     body.innerHTML = `<div class="pub-unsupported">
-      <p class="ng">${esc(support.reason ?? "出力できる形式が分からないため、表示できません")}</p>
+      <p class="ng">${esc(support.reason ?? "error[A03055]: 出力できる形式が分からないため、表示できません。「出力情報」で理由を確かめてください")}</p>
       ${targets ? "<p>利用可能な形式へ切り替えて確認できます。</p>" : ""}
       ${renderInfoPanel()}
     </div>`;
@@ -393,7 +393,7 @@ export const drawPublicationOutput = async (
     }
 
     if (!targetPath) {
-      s.state = buildPublicationStateOnFailure(s.state, s.format, "出力ファイルが見つかりませんでした");
+      s.state = buildPublicationStateOnFailure(s.state, s.format, "error[A03056]: 出力のファイルが見つからないため、表示できません。「更新」でもう一度作ってください");
       showStatus();
       wait.has(null);
       body.innerHTML = `<div class="pub-error"><p class="ng">${esc(s.state.error ?? "")}</p>${renderInfoPanel()}</div>`;
@@ -513,7 +513,7 @@ export const drawPublicationOutput = async (
       const rendered = document.createElement("div");
       rendered.className = "pub-md-rendered";
       const prepared = await prepareMarkdownHtml(rendered, async () => sanitizeOutputMarkdownHtml(await markdownHtml(raw, { output: true }), place), false, file)
-        .catch((error) => void renderHint(rendered, withCause("error[A03050]: 「表示」を描けませんでした。「更新」でもう一度作ってください", error), true));
+        .catch((error) => void renderHint(rendered, withCause("error[A03048]: 「表示」を描けませんでした。「更新」でもう一度作ってください", error), true));
       if (!current()) {
         prepared?.dispose();
         return;

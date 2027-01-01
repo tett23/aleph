@@ -12,9 +12,9 @@ export type { Key } from "./readout-worker.ts";
 /** The plates kept for the pages already separated: 128 MiB of samples in all. */
 export const CACHE_LIMIT = 134_217_728;
 
-export const SEPARATING = "分版しています…";
-export const TRIM_UNMAPPED = "仕上がり表示の位置を版に合わせられません。通常の表示に切り替えてください";
-export const SIZE_UNMAPPED = "ページの画像と版の画素の数が合いません。組みなおしてから、もう一度ページを指してください";
+export const SEPARATING = "分版しています…"; // ADR 0189: not an error text
+export const TRIM_UNMAPPED = "error[A03072]: 仕上がり表示の位置を版に合わせられません。通常の表示に切り替えてください";
+export const SIZE_UNMAPPED = "error[A03073]: ページの画像と版の画素の数が合いません。組みなおしてから、もう一度ページを指してください";
 
 export type Separated =
   | { kind: "ready"; key: Key; width: number; height: number; labels: string[]; roles: (ShownRole | null)[]; note: string; planes: Uint16Array[] }

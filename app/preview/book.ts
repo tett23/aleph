@@ -35,6 +35,9 @@ export const gutterBand = (index: number, binding: Binding, width: number | null
     percent: Math.min(100, width / trimWidth * 100),
   } : null;
 
+/** The pages in their trim could not be drawn, which the spread and the gutter need. */
+export const TRIM_FAILED = "error[A03052]: 仕上がりの紙面を描けなかったため、見開きとノドの警告を出せません。「単ページ」に切り替えるか、PDF を作りなおしてから、もう一度選んでください";
+
 export const bookView = (settings: BookSettings, projectBinding: Binding | null) => {
   const binding = settings.binding ?? projectBinding;
   const book3d = settings.mode === "book3d";

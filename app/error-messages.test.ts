@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { codeProblems, listProblems, normalizeCode, normalizeListed, numberProblems, parseKinds, screenTexts, wrongLevels } from "./error-messages-check.ts";
+import { codeProblems, listProblems, NOT_AN_ERROR, normalizeCode, normalizeListed, numberProblems, parseKinds, screenTexts, wrongLevels } from "./error-messages-check.ts";
 import { INTERNAL_REPORT } from "./messages.ts";
 import { runProvider } from "./dictionary.ts";
 
@@ -298,6 +298,20 @@ test("ADR 0376 A3: every file of app/preview with an error text is in a kind", (
   assert.ok(files.length > 50);
   const owned = new Set(kinds.flatMap((k) => k.files));
   assert.deepEqual(files.filter((f) => screenTexts(f, read(f)).length > 0 && !owned.has(f)), []);
+});
+
+test("ADR 0376 A3: in app/preview, a text used when there is no other, a result's, a failure's, an issue's and a constant count", () => {
+  const found = (source: string, path = "app/preview/x.ts") => texts(path, source);
+  for (const source of ['new Error(log || "読めません")', 'f(problem ?? "読めません")', 'return { ok: false, error: "読めません" };', 'ok: false, log: "読めません",', 'events.fail("読めません")',
+    'return failed("読めません");', 'new RangeError("読めません")', 'buildPublicationStateOnFailure(s.state, s.format, "読めません")', 'coverIssue = "読めません";', 'export const PAGE_FAILED = "読めません";', 'const UNSUPPORTED =\n  "読めません";']) {
+    assert.deepEqual(found(source), ["読めません"], source);
+  }
+  assert.deepEqual(found(`const label = name ?? "名前なし"; ${NOT_AN_ERROR}`), []);
+  assert.deepEqual(found("export const proofStopped = (reason: string) =>\n  `止まりました（${reason}）`;", "app/preview/proof/messages.ts"), ["止まりました（<>）"]);
+});
+
+test("ADR 0376 I1: no text has two heads", () => {
+  for (const { text } of kinds.flatMap((k) => k.files).flatMap((f) => screenTexts(f, read(f)))) assert.doesNotMatch(text, /^(?:error|warning|<>)\[/);
 });
 
 test("ADR 0376 A4: no text of a kind without codes has a code", () => {

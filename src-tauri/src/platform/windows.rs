@@ -113,7 +113,7 @@ pub(super) fn not_reparse_point(file: File) -> Result<File> {
     if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "error[A03135]: リンクなどの再解析ポイントは開けません",
+            "error[A03167]: リンクなどの再解析ポイントは開けません",
         ));
     }
     Ok(file)
@@ -467,7 +467,7 @@ pub fn path_bytes(path: &Path) -> Result<Vec<u8>> {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!(
-                    "error[A03138]: パスを UTF-8 にできません：{}",
+                    "error[A03170]: パスを UTF-8 にできません：{}",
                     path.display()
                 ),
             )

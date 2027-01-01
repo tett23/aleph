@@ -102,7 +102,7 @@ impl Journal {
         fs::create_dir_all(records).map_err(|e| at(records, e))?;
         let path = file(records, &record.workspace);
         if fs::symlink_metadata(&path).is_ok() {
-            return Err(at(&path, "error[A03089]: 未完の復旧記録があります"));
+            return Err(at(&path, "error[A03121]: 未完の復旧記録があります"));
         }
         let bytes = serde_json::to_vec(record).map_err(|e| at(&path, e))?;
         let partial = path.with_extension("partial");
@@ -247,7 +247,7 @@ fn put_back(path: &Path, set_aside: SetAside) -> Result<()> {
             .collect::<Vec<_>>()
             .join("、");
         return Err(format!(
-            "error[A03090]: 中断した移動か改名を元に戻せないため、復旧を保留しました。中断した後に変わった項目：{list}。復旧の記録：{}",
+            "error[A03122]: 中断した移動か改名を元に戻せないため、復旧を保留しました。中断した後に変わった項目：{list}。復旧の記録：{}",
             path.display()
         ));
     }

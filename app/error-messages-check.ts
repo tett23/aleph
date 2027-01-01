@@ -79,7 +79,7 @@ const withoutTests = (source: string): string => {
   return at < 0 ? source : source.slice(0, at) + withoutTests(source.slice(itemEnd(source, at + "#[cfg(test)]".length)));
 };
 
-/** The comment that marks a Rust literal as not an error text (a prompt, a heading, a note). */
+/** The comment that marks a literal as not an error text (a prompt, a heading, a note, a state). */
 export const NOT_AN_ERROR = "// ADR 0189: not an error text";
 
 /** Whether the literal at `at` is marked: its line has the mark, or the line before it is the mark alone. */
@@ -118,11 +118,22 @@ const objectAround = (source: string, at: number, end: number) => {
  */
 const notInfo = (object: string) => /\blevel\b(?!\s*:\s*["'`]info)/.test(object) || /\bkind\b/.test(object);
 
+/** What stands before a literal that reaches the screen as an error or a warning. */
+const SAYS = String.raw`message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*`;
+/** More of it in app/preview (ADR 0376): a text used when there is no other, a result's `error:` and `log:`, a failure, an issue of the head, a constant. */
+const PREVIEW_SAYS = String.raw`(?:\|\||\?\?)\s*|\b(?:error|log):\s*|\bnew RangeError\(\s*|\b(?:fail|failed)\(\s*|OnFailure\([^"()]*|\b(?:issue|\w+Issue)\s*=\s*|\bconst [A-Z][A-Z0-9_]*\s*=\s*`;
+/** A file whose literals are all texts of errors, save the marked ones. */
+const TEXT_FILES = ["app/preview/proof/messages.ts"];
+
+const before = (path: string) =>
+  TEXT_FILES.includes(path) ? "" : path.startsWith("app/preview/") ? `${SAYS}|${PREVIEW_SAYS}` : SAYS;
+
 /**
  * The texts of a file that reach the screen, normalized.
  * Rust: every Japanese string literal outside the tests that is not marked with `NOT_AN_ERROR`. TypeScript: the Japanese literals
  * given to `notifyError`, to a `notify` of a text that is not given the level info, to `new Error`, to the helpers of app/messages.ts,
- * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification.
+ * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification, and in app/preview those of
+ * `PREVIEW_SAYS` and `TEXT_FILES`; one marked with `NOT_AN_ERROR` is left out.
  */
 export const screenTexts = (path: string, source: string): Coded[] => {
   if (path.endsWith(".rs")) {
@@ -132,8 +143,9 @@ export const screenTexts = (path: string, source: string): Coded[] => {
       .map((m) => shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")))
       .map(coded);
   }
-  return [...source.matchAll(/(message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*)(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)]
+  return [...source.matchAll(new RegExp(String.raw`(${before(path)})(?:"((?:[^"\\]|\\.)*)"|\`((?:[^\`\\]|\\.)*)\`)`, "g"))]
     .map((m) => ({ before: m[1], text: m[2] ?? m[3], at: m.index, end: m.index + m[0].length }))
+    .filter(({ before, at }) => !marked(source, at + before.length))
     .filter(({ before, end }) => !/notify\($/.test(before.trimEnd()) || !/^\s*,\s*["']info["']/.test(source.slice(end)))
     .filter(({ text }) => JAPANESE.test(text))
     .filter(({ before, at, end }) => !before.startsWith("message:") || notInfo(objectAround(source, at, end)))

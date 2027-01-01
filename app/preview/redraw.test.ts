@@ -291,7 +291,7 @@ const openFinished = async (path: string) => {
 test("ADR 0367 A3: an old shem's cover tab tells which shem it needs and turns to the usual view", async () => {
   views.state.cover = { code: 1, stdout: "", stderr: "shem: finishing.json: version: expected integer 1" };
   const { pane, head, close } = await openFinished("/dies/cover.pdf");
-  assert.match(head.innerHTML, /version 2 に対応していません。shem ADR 0146 に対応した shem が必要です。/);
+  assert.match(head.innerHTML, /version 2 に対応していないため、.+shem ADR 0146 に対応した版/);
   assert.match(head.innerHTML, /data-cover-fallback/);
   assert.equal(pane.querySelector(":scope > .pages"), null);
   forget();

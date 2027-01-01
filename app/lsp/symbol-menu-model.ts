@@ -8,7 +8,7 @@ export type SymbolLocation = { path: string; position: Position };
 const projectTextPath = (root: string, uri: string) => {
   const path = pathOfFileUri(uri);
   if (!path.startsWith(root + "/") || path.slice(root.length + 1).split("/").some(part => !part || part === "." || part === "..")
-    || path.includes("\0") || !TEXT_KINDS.includes(kindOf(path))) throw new Error(`error[A03142]: プロジェクト外またはテキスト以外のファイル: ${path}`);
+    || path.includes("\0") || !TEXT_KINDS.includes(kindOf(path))) throw new Error(`error[A03174]: プロジェクト外またはテキスト以外のファイル: ${path}`);
   return path;
 };
 
@@ -54,18 +54,18 @@ export const preparedRenameName = (text: string, response: unknown): string | un
 
 export const renameEdits = (root: string, response: unknown): TextDocumentEdit[] => {
   if (response == null) return [];
-  if (typeof response !== "object") throw new Error("error[A03143]: Golem LSP からの改名応答を読み取れません");
+  if (typeof response !== "object") throw new Error("error[A03175]: Golem LSP からの改名応答を読み取れません");
   const { changes, documentChanges } = response as { changes?: Record<string, unknown>; documentChanges?: unknown };
-  if (changes && documentChanges) throw new Error("error[A03144]: Golem LSP から二種類の編集が返りました");
+  if (changes && documentChanges) throw new Error("error[A03176]: Golem LSP から二種類の編集が返りました");
   const edits = changes && typeof changes === "object" && !Array.isArray(changes)
     ? Object.entries(changes).map(([uri, edits]) => ({ textDocument: { uri, version: null }, edits }))
     : documentChanges;
-  if (!Array.isArray(edits)) throw new Error("error[A03145]: Golem LSP からテキスト編集が返りませんでした");
+  if (!Array.isArray(edits)) throw new Error("error[A03177]: Golem LSP からテキスト編集が返りませんでした");
   for (const item of edits) {
     const document = item?.textDocument;
     if (item?.kind !== undefined || typeof document?.uri !== "string" || !Array.isArray(item.edits)
       || !item.edits.every((edit: TextDocumentEdit["edits"][number]) => typeof edit?.newText === "string" && edit.range?.start && edit.range.end))
-      throw new Error("error[A03146]: Golem LSP からのテキスト編集を読み取れません");
+      throw new Error("error[A03178]: Golem LSP からのテキスト編集を読み取れません");
     projectTextPath(root, document.uri);
   }
   return edits;

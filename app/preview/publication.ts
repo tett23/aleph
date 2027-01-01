@@ -169,11 +169,11 @@ export const LIST_TARGETS_ARGS = ["build", "--list-targets", "--format", "json"]
 /** The targets Golem listed, or why there is no list and what to do next. */
 export type TargetList = { targets: ReadonlySet<string>; failure: null } | { targets: null; failure: string };
 
-const GOLEM_SETTING = "設定の「Golem・shem・ktav・Sofel」で、Golem を";
+const GOLEM_SETTING = "設定の「Golem・shem・ktav・Sofel」で、Golem を"; // ADR 0189: not an error text
 
 const noList = (cause: unknown, next = `${GOLEM_SETTING}新しい版にしてください`): TargetList => ({
   targets: null,
-  failure: withCause(`error[A03049]: Golem から、出力できる形式の一覧を得られませんでした。${next}`, cause),
+  failure: withCause(`error[A03047]: Golem から、出力できる形式の一覧を得られませんでした。${next}`, cause),
 });
 
 const parseJson = (text: string): { value: unknown } | null => {
@@ -230,7 +230,7 @@ export const targetDiscovery = (run: {
 
 /** The lines of 出力情報 about Golem: its version, and why its targets are unknown (docs/adr/0324 I3). */
 export const golemInfoLines = (found: GolemDiscovery): string[] => [
-  `Golem: ${found.version ?? "版を得られません"}`,
+  `Golem: ${found.version ?? "版を得られません"}`, // ADR 0189: not an error text
   ...(found.failure === null ? [] : [found.failure]),
 ];
 
@@ -348,7 +348,7 @@ const buildFailure = (out: Out): string =>
     .filter((d) => d.severity === "error")
     .map((d) => `${d.span ? `${d.span.file}:${d.span.line}:${d.span.column}: ` : ""}error[${d.code}]: ${d.message}`)
     .join("\n")
-  || out.stderr.trim() || out.stdout.trim() || `golem build が終了コード ${out.code} で終わりました`;
+  || out.stderr.trim() || out.stdout.trim() || `error[A03057]: Golem が理由を出さずに終わったため、出力を作れませんでした（終了コード ${out.code}）。「更新」でもう一度作ってください`;
 
 /** What a preview build answered, or the error of the command: a refusal of the font check is one. */
 export type PreviewAnswer = { build: OutputPreviewBuild } | { error: unknown };
@@ -372,7 +372,7 @@ export const previewOutcome = (
   const { build } = answer;
   if (build.code !== 0) return failed(buildFailure(build));
   const file = previewFile(format, build.files);
-  return file === null ? failed("出力ファイルが見つかりませんでした") : { failed: false, file: `${build.dir}/${file}` };
+  return file === null ? failed("error[A03056]: 出力のファイルが見つからないため、表示できません。「更新」でもう一度作ってください") : { failed: false, file: `${build.dir}/${file}` };
 };
 
 export const buildPublicationStateOnSave = (
@@ -555,28 +555,28 @@ export const validateArchiveManifest = (
   entries: readonly { path: string; bytes: number }[],
 ): { ok: boolean; reason?: string } => {
   if (inputBytes > ARCHIVE_LIMITS.maxInputBytes) {
-    return { ok: false, reason: "error[A03150]: 出力のファイルが上限（1 GiB）を超えているため、開けません。画像を小さくしてから、「更新」でもう一度作ってください" };
+    return { ok: false, reason: "error[A03182]: 出力のファイルが上限（1 GiB）を超えているため、開けません。画像を小さくしてから、「更新」でもう一度作ってください" };
   }
   if (entries.length > ARCHIVE_LIMITS.maxEntries) {
-    return { ok: false, reason: "error[A03151]: 出力のファイルの中の項目の数が上限（16,384）を超えているため、開けません。画像を減らしてから、「更新」でもう一度作ってください" };
+    return { ok: false, reason: "error[A03183]: 出力のファイルの中の項目の数が上限（16,384）を超えているため、開けません。画像を減らしてから、「更新」でもう一度作ってください" };
   }
   const seen = new Set<string>();
   let total = 0;
   for (const entry of entries) {
     const norm = normalizeArchivePath(entry.path);
     if (!norm) {
-      return { ok: false, reason: `error[A03152]: 出力のファイルの中の ${entry.path} が出力の範囲の外を指すため、開けません。「更新」でもう一度作ってください` };
+      return { ok: false, reason: `error[A03184]: 出力のファイルの中の ${entry.path} が出力の範囲の外を指すため、開けません。「更新」でもう一度作ってください` };
     }
     if (seen.has(norm)) {
-      return { ok: false, reason: `error[A03153]: 出力のファイルの中に ${norm} が二つあるため、開けません。「更新」でもう一度作ってください` };
+      return { ok: false, reason: `error[A03185]: 出力のファイルの中に ${norm} が二つあるため、開けません。「更新」でもう一度作ってください` };
     }
     seen.add(norm);
     if (entry.bytes > ARCHIVE_LIMITS.maxEntryBytes) {
-      return { ok: false, reason: `error[A03154]: 出力のファイルの中の ${norm} が上限（256 MiB）を超えているため、開けません。画像を小さくしてから、「更新」でもう一度作ってください` };
+      return { ok: false, reason: `error[A03186]: 出力のファイルの中の ${norm} が上限（256 MiB）を超えているため、開けません。画像を小さくしてから、「更新」でもう一度作ってください` };
     }
     total += entry.bytes;
     if (total > ARCHIVE_LIMITS.maxTotalUncompressedBytes) {
-      return { ok: false, reason: "error[A03155]: 出力のファイルを展開した大きさが上限（2 GiB）を超えるため、開けません。画像を小さくしてから、「更新」でもう一度作ってください" };
+      return { ok: false, reason: "error[A03187]: 出力のファイルを展開した大きさが上限（2 GiB）を超えるため、開けません。画像を小さくしてから、「更新」でもう一度作ってください" };
     }
   }
   return { ok: true };

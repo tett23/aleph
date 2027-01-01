@@ -239,7 +239,7 @@ export const pageKind = (input: ScopeInput): PageKind =>
   input.composeMode === "final" && scopeSwitch(input).shown === "sheet" ? "sheet" : input.composeMode;
 
 /** The title of what needs the whole book, while the sheet is shown. */
-export const NEEDS_WHOLE = "「全体」に切り替えると使えます";
+export const NEEDS_WHOLE = "「全体」に切り替えると使えます"; // ADR 0189: not an error text
 
 export const pageScopeSwitchHtml = ({ shown, refused }: ScopeSwitch): string => {
   const button = (scope: PageScope, label: string, more = "") =>

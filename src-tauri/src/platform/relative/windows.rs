@@ -48,7 +48,7 @@ fn unusable(name: &OsStr) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
         format!(
-            "error[A03136]: {} は Windows で使えない名前です",
+            "error[A03168]: {} は Windows で使えない名前です",
             name.display()
         ),
     )
@@ -219,7 +219,7 @@ pub fn read_link(dir: &File, entry: &OsStr) -> Result<OsString> {
     let not_a_link = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "error[A03137]: リンクではありません",
+            "error[A03169]: リンクではありません",
         )
     };
     let file = open(dir, &component(entry)?, FILE_READ_ATTRIBUTES, FILE_OPEN, 0)?;

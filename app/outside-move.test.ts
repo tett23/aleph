@@ -242,7 +242,7 @@ test("ADR 0108 I5: a plan that keeps going stale is given up after three tries, 
   const w = world([], { "/w/p/sub/a.png": "png", "/w/p/ch.gm": "![](img/a.png)" }, { changeDiskOnPlan: true });
   await (await followBatch(w.ctx, w.deps, [{ from: "/w/p/img/a.png", to: "/w/p/sub/a.png" }])).offers;
   // the disk is checked by the write; make it refuse as stale every time
-  api.treeMoveWrite = async () => { throw new Error("/w/p/ch.gm: error[A03095]: 計画取得後に本文が変わりました"); };
+  api.treeMoveWrite = async () => { throw new Error("/w/p/ch.gm: error[A03127]: 計画取得後に本文が変わりました"); };
   await press(w, "更新する");
   assert.ok(w.notices.some((n) => n.message.startsWith("warning[A03036]: 参照の更新の対象が変わり続けたため、更新できませんでした。")));
 });

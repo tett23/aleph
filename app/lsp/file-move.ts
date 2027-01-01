@@ -22,7 +22,7 @@ export const movePathOf = (workspace: string, uri: string) => {
   const path = pathOfFileUri(uri);
   const parts = path.split("/");
   if ((path !== workspace && !path.startsWith(workspace + "/")) || parts.slice(1).some((p) => !p || p === "." || p === ".." || p.includes("\0")))
-    throw new Error(`error[A03053]: ワークスペース外または不正な URI：${uri}`);
+    throw new Error(`error[A03085]: ワークスペース外または不正な URI：${uri}`);
   return path;
 };
 
@@ -32,12 +32,12 @@ export const planMoveEdits = (workspace: string, response: MoveResponse) => {
   for (const { uri, text, version } of response.snapshot.documents) {
     const path = movePathOf(workspace, uri);
     if (snapshots.has(path) || typeof text !== "string" || (version !== null && !Number.isInteger(version)))
-      throw new Error(`error[A03054]: 不正なスナップショット：${path}`);
+      throw new Error(`error[A03086]: 不正なスナップショット：${path}`);
     snapshots.set(path, { text, version });
   }
   const projects = new Set(response.snapshot.projects.map(({ uri }) => uri));
   const edits = response.groups.flatMap(({ projectUri, edits }) => {
-    if (projectUri !== null && !projects.has(projectUri)) throw new Error(`error[A03055]: 検査外のプロジェクト：${projectUri}`);
+    if (projectUri !== null && !projects.has(projectUri)) throw new Error(`error[A03087]: 検査外のプロジェクト：${projectUri}`);
     for (const edit of edits) movePathOf(workspace, edit.textDocument.uri);
     return edits;
   });

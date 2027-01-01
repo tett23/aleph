@@ -632,7 +632,7 @@ const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: o
       const path = pathOfFileUri(item.textDocument.uri);
       const before = opened.get(path);
       if (before && (before.text !== await read(path) || before.version !== (synced.get(path)?.version ?? null)))
-        throw new Error(`error[A03051]: 改名の応答を待つ間にファイルが変わりました: ${rel(project, path)}`);
+        throw new Error(`error[A03083]: 改名の応答を待つ間にファイルが変わりました: ${rel(project, path)}`);
       const snapshot = before ?? { text: await read(path), version: null };
       snapshots.set(path, snapshot);
       item.textDocument = { ...item.textDocument, version: item.textDocument.version ?? snapshot.version };
@@ -645,11 +645,11 @@ const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: o
         const editor = ctx.editors.get(path);
         if (!editor) {
           if (allDocs(ctx.store.get()).some(doc => doc.path === path))
-            throw new Error(`error[A03052]: 開いているファイルを編集できません: ${rel(project, path)}`);
+            throw new Error(`error[A03084]: 開いているファイルを編集できません: ${rel(project, path)}`);
           return api.writeText(path, text);
         }
         const changes = text === plan.after ? plan.changes : [{ from: 0, to: plan.after.length, insert: plan.before }];
-        if (editor.composing()) throw new Error(`error[A03052]: 開いているファイルを編集できません: ${rel(project, path)}`);
+        if (editor.composing()) throw new Error(`error[A03084]: 開いているファイルを編集できません: ${rel(project, path)}`);
         editor.apply(changes, "input.renameSymbol");
       },
     });

@@ -3,17 +3,17 @@
 // Never modifies submission data, total ink warnings, or proof images.
 
 export const DEFAULT_EXAGGERATION = 1;
-export const HEIGHT_3D_DISCLAIMER = "3D 表示は加工の概算です（入稿データ、総インキ量、校正画像には反映されません）。";
+export const HEIGHT_3D_DISCLAIMER = "3D 表示は加工の概算です（入稿データ、総インキ量、校正画像には反映されません）。"; // ADR 0189: not an error text
 
 export const canEnableHeight3d = (
   samples: Uint16Array | null | undefined,
   maxUm: number | null | undefined,
 ): { enabled: boolean; reason: string | null } => {
   if (!samples || samples.length === 0) {
-    return { enabled: false, reason: "error[A03047]: 高さ版がないため、「高さを 3D で見る」を使えません。style.toml の [[plate]] に role が height の版を足すと、使えます" };
+    return { enabled: false, reason: "高さ版がないため、「高さを 3D で見る」を使えません。style.toml の [[plate]] に role が height の版を足すと、使えます" }; // ADR 0189: not an error text
   }
   if (typeof maxUm !== "number" || !Number.isFinite(maxUm) || maxUm <= 0) {
-    return { enabled: false, reason: "error[A03048]: 高さ版に最大の高さがないため、「高さを 3D で見る」を使えません。style.toml の [[plate]] で、高さ版の maxUm に最大の高さを書いてください" };
+    return { enabled: false, reason: "高さ版に最大の高さがないため、「高さを 3D で見る」を使えません。style.toml の [[plate]] で、高さ版の maxUm に最大の高さを書いてください" }; // ADR 0189: not an error text
   }
   return { enabled: true, reason: null };
 };

@@ -309,7 +309,7 @@ test("ADR 0367 I6: a finishing.json that cannot be read gives a reason and never
   })) {
     const { calls, parsed } = await preview(finishing);
     assert.ok(!parsed.ok, name);
-    assert.match(parsed.error, /^finishing\.json: /, name);
+    assert.match(parsed.error, /^error\[A03\d{3}\]: finishing\.json: /, name);
     assert.equal(calls.length, 0, name);
   }
 });
@@ -331,7 +331,7 @@ test("ADR 0367 A3: a shem that reads only version 1 is told apart from its other
   const old = { code: 1, stdout: "", stderr: "shem: finishing.json: version: expected integer 1\n" };
   const v2 = (await preview(sampleV2(), old)).result;
   assert.equal(v2?.kind, "unsupported");
-  assert.match(v2?.kind === "unsupported" ? v2.message : "", /^この shem は finishing\.json の version 2 に対応していません。shem ADR 0146 に対応した shem が必要です。$/);
+  assert.match(v2?.kind === "unsupported" ? v2.message : "", /^error\[A03051\]: この shem は finishing\.json の version 2 に対応していないため、.+shem ADR 0146 に対応した版.+ください$/);
   const html = coverControls(newCoverPreviewSettings(), sampleV2() as FinishingV2, v2?.kind === "unsupported" ? v2.message : "", true);
   assert.match(html, /shem ADR 0146/);
   assert.match(html, /data-cover-fallback/);

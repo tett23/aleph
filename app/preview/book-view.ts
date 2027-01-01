@@ -78,7 +78,7 @@ function optionalPositive(value: string, label: string): number | undefined {
   if (!trimmed) return undefined;
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new RangeError(`${label} は 0 より大きい有限の数値で指定してください。`);
+    throw new RangeError(`error[A03076]: ${label}が正の数ではありません。0 より大きい有限の数を入力してください`);
   }
   return parsed;
 }
@@ -88,7 +88,7 @@ function optionalNonNegative(value: string, label: string): number | undefined {
   if (!trimmed) return undefined;
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new RangeError(`${label} は 0 以上の有限の数値で指定してください。`);
+    throw new RangeError(`error[A03077]: ${label}が 0 以上の数ではありません。0 以上の有限の数を入力してください`);
   }
   return parsed;
 }
@@ -259,7 +259,7 @@ function createPaperInputs(title: string, initial?: PaperStock): PaperInputs {
       const y = optionalPositive(yIn.value, `${title}の紙白 Y`);
       const z = optionalPositive(zIn.value, `${title}の紙白 Z`);
       if (x === undefined || y === undefined || z === undefined) {
-        throw new RangeError(`${title}の紙白 XYZ をすべて入力してください。`);
+        throw new RangeError(`error[A03078]: ${title}の紙白 XYZ に空の欄があります。X、Y、Z をすべて入力してください`);
       }
       colorXyzD50 = [x, y, z];
     }

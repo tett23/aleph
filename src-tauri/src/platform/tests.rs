@@ -590,7 +590,7 @@ fn a_refusal_names_the_feature() {
     assert_eq!(error.kind(), io::ErrorKind::Unsupported);
     assert_eq!(
         error.to_string(),
-        "error[A03134]: Windows の Aleph では、まだアシスタントを使えません。macOS の Aleph で行ってください"
+        "error[A03166]: Windows の Aleph では、まだアシスタントを使えません。macOS の Aleph で行ってください"
     );
 }
 
@@ -1303,7 +1303,7 @@ fn adr0341_i5_only_windows_refuses_to_open_with_another_app() {
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
         assert_eq!(
             error.to_string(),
-            "error[A03134]: Windows の Aleph では、まだプラグインから別のアプリで開く操作を使えません。macOS の Aleph で行ってください"
+            "error[A03166]: Windows の Aleph では、まだプラグインから別のアプリで開く操作を使えません。macOS の Aleph で行ってください"
         );
     } else {
         assert!(answer.is_ok());
