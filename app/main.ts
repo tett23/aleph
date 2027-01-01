@@ -205,7 +205,7 @@ const start = async () => {
         look.receive({ theme });
         await emit(THEME_EVENT, { theme });
       });
-      if (!r.ok) notifyError(withCause("外観を保存できませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度外観を選んでください", r.error));
+      if (!r.ok) notifyError(withCause("error[A17006]: 外観を保存できませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度外観を選んでください", r.error));
       return true;
     },
   });
