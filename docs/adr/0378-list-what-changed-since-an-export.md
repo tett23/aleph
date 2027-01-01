@@ -1,6 +1,6 @@
 # ADR 0378: 書き出しの後に変わったファイルを、成果物の隣に示す
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
