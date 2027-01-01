@@ -1,6 +1,6 @@
 # ADR 0372: 「シート」の紙面の番号が仮だと示し、決まったら組みなおす
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
