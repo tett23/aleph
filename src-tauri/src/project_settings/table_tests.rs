@@ -162,3 +162,12 @@ fn the_only_chapter_table_comes_back_to_the_end() {
     assert_eq!(r.src, "[metadata]\ntitle = \"x\"\n\n");
     assert_eq!(restore_chapters(&r.src, &r.removed, None), only);
 }
+
+#[test]
+fn a_chapter_table_is_matched_by_its_decoded_file() {
+    let src = "[[chapters]]\nfile = \"\\u0061.gm\"\n\n[[chapters]]\nfile = \"b.gm\"\n";
+    assert_eq!(chapters(src), owned(&["a.gm", "b.gm"]));
+    let r = remove_chapters(src, &owned(&["a.gm"]));
+    assert_eq!(chapters(&r.src), owned(&["b.gm"]));
+    assert_eq!(restore_chapters(&r.src, &r.removed, None), src);
+}

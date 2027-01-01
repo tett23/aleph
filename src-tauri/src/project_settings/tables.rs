@@ -94,6 +94,12 @@ fn string_of(tokens: &[Tok], key: &str) -> Option<String> {
     None
 }
 
+/// The `file` of a block that is valid TOML by itself.
+fn decoded_file(block: &str) -> Option<String> {
+    let first = super::values_of(block).into_iter().next()?;
+    first.get("file")?.as_str().map(str::to_owned)
+}
+
 /// The `[[chapters]]` blocks in order.
 pub(crate) fn blocks(src: &str) -> Vec<Block> {
     let tokens = lex(src, 0);
@@ -117,7 +123,8 @@ pub(crate) fn blocks(src: &str) -> Vec<Block> {
             Block {
                 start: h.start,
                 end,
-                file: string_of(own, "file"),
+                // as TOML reads it, escapes included; a broken block is searched for the text
+                file: decoded_file(&src[h.start..own_end]).or_else(|| string_of(own, "file")),
             }
         })
         .collect()
