@@ -2,6 +2,7 @@
 // elements, the observers and the windows' events, and a shem that notes each drawing and whose images have
 // the size the paper has at the dpi.
 import { createServer, type ViteDevServer } from "vite";
+import type { PagePreviewOutput } from "../api.ts";
 import { markRegion, quietWindow } from "../waiting-fixture.ts";
 
 type Style = Record<string, string> & { setProperty: (name: string, value: string) => void };
@@ -14,6 +15,12 @@ export type FakeNode = {
   querySelectorAll: (selector: string) => FakeNode[];
   /** The siblings put after it. */
   next: FakeNode[];
+};
+
+/** The folder where the stand-in for Rust places a preview (docs/adr/0377). */
+export const previewDir = (project: string, output: PagePreviewOutput): string => {
+  const folder = output.kind === "named-pdf" ? `pdf-outputs/${output.name}` : output.kind;
+  return `/cache/page-preview${project}/${folder}/build/${folder}`;
 };
 
 /** What is read of the mark over a region (docs/adr/0354): its words and seconds, and where it is; null when there is none. */
@@ -111,7 +118,7 @@ export const clickOn = (name: string, value: string) => {
 };
 
 export type Drawn = { dpi: number; box: "media" | "trim"; pdf: string; dir: string; firstPages?: number };
-type Args = { name: string; args: string[]; path: string; paths: string[]; event: string; handler: number; payload: unknown };
+type Args = { project: string; output: PagePreviewOutput; name: string; args: string[]; path: string; paths: string[]; event: string; handler: number; payload: unknown };
 type Paper = { media: [number, number]; trim: [number, number] };
 
 const A5: [number, number] = [148 / 25.4, 210 / 25.4];
@@ -158,6 +165,11 @@ export const startViews = async () => {
       directories.set(at.dir, at);
       return { code: 0, stdout: "", stderr: "" };
     },
+    build_page_preview: async ({ project, output }) => {
+      const out = state.golem ? await state.golem() : { code: 0, stdout: "", stderr: "[]" };
+      return out && { ...(out as object), dir: previewDir(project, output), files: [] };
+    },
+    page_preview_dir: ({ project, output }) => previewDir(project, output),
     tool_info: () => ({ version: "golem test" }),
     read_text: ({ path }) => { if (path === state.finishing?.path) return state.finishing.text; if (path.endsWith("finishing.json") || path.endsWith("map.json") || path.endsWith("pages.json")) throw new Error("not found"); return ""; },
     manifest_settings: () => ({ chapters: ["a.gm"], pdfOutputs: [] }),
@@ -169,7 +181,7 @@ export const startViews = async () => {
     tool_stoppable: (a) => commands.tool(a),
     stop_tool: () => {},
     temp_dir: (a) => { tempDirs.push(a.name); directories.delete("/t/" + a.name); return "/t/" + a.name; },
-    list_dir: ({ path }) => (directories.has(path) ? sizesOf(path).slice(0, directories.get(path)?.firstPages).map((_, i) => `${path}/page-${i + 1}.png`) : [`${path.split("/build")[0]}/book.pdf`]),
+    list_dir: ({ path }) => (directories.has(path) ? sizesOf(path).slice(0, directories.get(path)?.firstPages).map((_, i) => `${path}/page-${i + 1}.png`) : [`${path}/book.pdf`]),
     png_sizes: ({ paths }) => { if (!state.sizes) return paths.map(() => null); return paths.map(sizeOf); },
     read_bytes: async ({ path }) => {
       state.reads.push(path);
@@ -246,7 +258,7 @@ export const startViews = async () => {
     /** The page preview tab of a new A5 book, `width` wide, once it is drawn. */
     openBook: async (width: number, options: { dpi?: number; paper?: Paper[]; style?: string; /** put over what the preview is given */ ctx?: object; /** the file opened, a.gm when absent */ first?: string; /** what is remembered of the window */ kept?: Record<string, unknown> } = {}) => {
       const project = `/book${++books}`;
-      if (options.paper) papers.set(`${project}/book.pdf`, options.paper);
+      if (options.paper) papers.set(`${previewDir(project, { kind: "pdf", sourceMap: true })}/book.pdf`, options.paper);
       const body = Object.assign(fakeNode(), { clientWidth: width });
       const head = fakeNode();
       (globalThis as unknown as { document: { querySelector: (s: string) => unknown } }).document.querySelector =

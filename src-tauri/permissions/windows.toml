@@ -167,6 +167,8 @@ permissions = [
   "allow-stop-tool",
   "allow-tool-input",
   "allow-build-output-preview",
+  "allow-build-page-preview",
+  "allow-page-preview-dir",
   "allow-review-output-fonts",
   "allow-approved-sheet-fonts",
   "allow-approve-sheet-fonts",
@@ -242,6 +244,7 @@ permissions = [
   "allow-copy-text",
   "allow-config-load",
   "allow-read-bytes",
+  "allow-page-preview-dir",
 ]
 
 [[set]]
@@ -267,6 +270,7 @@ permissions = [
   "allow-copy-text",
   "allow-config-load",
   "allow-read-bytes",
+  "allow-page-preview-dir",
   "allow-png-sizes",
   "allow-temp-dir",
   "allow-tool",

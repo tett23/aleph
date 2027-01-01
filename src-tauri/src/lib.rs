@@ -3975,9 +3975,18 @@ fn resolve_tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
 }
 
 /// Runs golem or shem with its arguments, in `cwd` (a project's root); off the main thread (docs/adr/0062).
+/// `export` marks the build that the writer asks for; without it only a galley and the list of the
+/// targets are built (docs/adr/0377).
 #[tauri::command]
-async fn tool(app: AppHandle, name: String, cwd: String, args: Vec<String>) -> R<process::Out> {
+async fn tool(
+    app: AppHandle,
+    name: String,
+    cwd: String,
+    args: Vec<String>,
+    export: Option<bool>,
+) -> R<process::Out> {
     blocking(move || {
+        guard::allowed_tool(&name, &args, export.unwrap_or(false))?;
         let out = tool_now(&app, name, cwd, args, &stops::Stop::NEVER)?;
         Ok(out.expect("nothing can stop this run"))
     })
@@ -3990,8 +3999,8 @@ fn new_stop(stops: tauri::State<stops::Stops>, page: String) -> u64 {
     stops.new_stop(page)
 }
 
-/// `tool` for the page preview: None when `stop_tool` got the number first, or during the run
-/// (docs/adr/0353).
+/// `tool` for the page preview, but for its builds (docs/adr/0377): None when `stop_tool` got the
+/// number first, or during the run (docs/adr/0353).
 #[tauri::command]
 async fn tool_stoppable(
     app: AppHandle,
@@ -4001,8 +4010,10 @@ async fn tool_stoppable(
     args: Vec<String>,
 ) -> R<Option<process::Out>> {
     blocking(move || {
-        app.state::<stops::Stops>()
-            .run(stop, |stop| tool_now(&app, name, cwd, args, stop))
+        app.state::<stops::Stops>().run(stop, |stop| {
+            guard::allowed_stoppable(&name, &args)?;
+            tool_now(&app, name, cwd, args, stop)
+        })
     })
     .await
 }
@@ -4084,6 +4095,52 @@ async fn build_output_preview(
             &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
             &mut |id| missing_output_font(&app, project, id),
         )
+    })
+    .await
+}
+
+/// Builds a preview of the pages or of the text, in a folder Rust chooses in the app's cache
+/// (docs/adr/0377). `stop` is a number of `new_stop`; None when it was stopped (docs/adr/0353).
+#[tauri::command]
+async fn build_page_preview(
+    app: AppHandle,
+    project: String,
+    output: font_output::PagePreview,
+    stop: Option<u64>,
+) -> R<Option<font_output::PreviewBuild>> {
+    blocking(move || {
+        let build = |stop: &stops::Stop| {
+            may(&app, &project, WR)?;
+            let project = Path::new(&project);
+            font_output::page_preview(
+                &tool_path(&app, "golem")?,
+                project,
+                &cache_dir(&app)?,
+                &output,
+                stop,
+                &mut |ktav_args| output_font_ktav(&app, project, ktav_args),
+                &mut |id| missing_output_font(&app, project, id),
+            )
+        };
+        match stop {
+            Some(number) => app.state::<stops::Stops>().run(number, build),
+            None => build(&stops::Stop::NEVER),
+        }
+    })
+    .await
+}
+
+/// The folder of the files of `build_page_preview`, whether or not they were built yet.
+#[tauri::command]
+async fn page_preview_dir(
+    app: AppHandle,
+    project: String,
+    output: font_output::PagePreview,
+) -> R<String> {
+    blocking(move || {
+        may(&app, &project, RD)?;
+        let dir = font_output::page_preview_dir(&cache_dir(&app)?, Path::new(&project), &output)?;
+        web_path::shown(&dir)
     })
     .await
 }
@@ -5267,6 +5324,8 @@ pub fn run_app() {
             stop_tool,
             tool_input,
             build_output_preview,
+            build_page_preview,
+            page_preview_dir,
             review_output_fonts,
             approved_sheet_fonts,
             approve_sheet_fonts,

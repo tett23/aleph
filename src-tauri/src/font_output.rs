@@ -1,4 +1,5 @@
 //! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
+mod page_preview;
 mod publish;
 mod reasons;
 mod sheet;
@@ -20,6 +21,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{ChildStdout, Command, Stdio};
 use std::thread::{self, JoinHandle};
 
+pub(crate) use page_preview::{page_preview, page_preview_dir, PagePreview};
 pub(crate) use sheet::{ApprovedFont, SheetFonts};
 
 type Result<T> = std::result::Result<T, String>;
@@ -1215,6 +1217,7 @@ fn checked_build<T>(
 
 /// `cache` is the cache of the app, where Windows keeps the lock of the project (docs/adr/0336).
 /// None when the stop was asked before the outputs were being put in place (docs/adr/0353).
+/// For the writer's own build and a galley; no preview comes here (docs/adr/0377).
 pub(crate) fn build(
     golem: &Path,
     project: &Path,
@@ -1308,51 +1311,36 @@ pub(crate) struct PreviewBuild {
     files: Vec<PathBuf>,
 }
 
-/// The folder in the app's cache that keeps the last preview of a project's target.
-fn preview_place(cache: &Path, project: &Path, target: PreviewTarget) -> Result<PathBuf> {
-    let project = project
-        .canonicalize()
-        .map_err(|error| unreadable(project, error))?;
-    Ok(cache
-        .join("publication-preview")
-        .join(sha256::hex(project.as_os_str().as_encoded_bytes()))
-        .join(target.word()))
+/// The folder in the app's cache, under `kind`, that keeps the last previews of a project.
+fn preview_root(cache: &Path, kind: &str, project: &Path) -> Result<PathBuf> {
+    let canonical = |path: &Path| path.canonicalize().map_err(|error| unreadable(path, error));
+    Ok(canonical(cache)?.join(kind).join(sha256::hex(
+        canonical(project)?.as_os_str().as_encoded_bytes(),
+    )))
 }
 
-/// Builds one target for the output preview, checked like an ordinary build, and puts it
-/// in the app's cache instead of the project's `build/` (docs/adr/0330).
-pub(crate) fn preview(
+/// Builds one output for a preview, checked like an ordinary build, and puts it in `place`, in the
+/// app's cache, instead of the project's `build/` (docs/adr/0330, docs/adr/0377). `output` is its
+/// folder from there. None when the stop was asked before it was being put in place.
+fn build_in_cache(
     golem: &Path,
     project: &Path,
     cache: &Path,
-    (target, profile): (PreviewTarget, PreviewProfile),
+    (place, output, args): (&Path, &Path, BuildArgs),
+    stop: &Stop,
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
-) -> Result<PreviewBuild> {
-    let cache = cache
-        .canonicalize()
-        .map_err(|error| unreadable(cache, error))?;
-    let place = preview_place(&cache, project, target)?;
-    let output = Path::new("build").join(target.word());
-    let args = [
-        "build",
-        "--no-notices",
-        "--profile",
-        profile.word(),
-        "--target",
-        target.word(),
-    ]
-    .map(str::to_owned);
-    let (out, placed) = checked_build(
+) -> Result<Option<PreviewBuild>> {
+    let built = checked_build(
         golem,
         project,
-        build_args(&args)?,
+        args,
         license,
         missing,
-        &Stop::NEVER,
+        stop,
         |staged, check| {
-            let root = std::fs::create_dir_all(&place)
-                .and_then(|()| relative::directory(&place))
+            let root = std::fs::create_dir_all(place)
+                .and_then(|()| relative::directory(place))
                 .map_err(|error| {
                     messages::with_cause(
                         &format!(
@@ -1363,9 +1351,9 @@ pub(crate) fn preview(
                     )
                 })?;
             publish::outputs(
-                &place,
+                place,
                 &root,
-                &cache,
+                cache,
                 staged.stage,
                 &staged.dirs,
                 &staged.files,
@@ -1374,18 +1362,58 @@ pub(crate) fn preview(
             Ok(staged
                 .files
                 .iter()
-                .filter_map(|file| file.strip_prefix(&output).ok())
+                .filter_map(|file| file.strip_prefix(output).ok())
                 .map(Path::to_path_buf)
                 .collect())
         },
-    )?;
-    Ok(PreviewBuild {
+    );
+    let preview = |(out, files): (Out, Option<Vec<PathBuf>>)| PreviewBuild {
         code: out.code,
         stdout: out.stdout,
         stderr: out.stderr,
-        dir: place.join(&output),
-        files: placed.unwrap_or_default(),
-    })
+        dir: place.join(output),
+        files: files.unwrap_or_default(),
+    };
+    match built {
+        Ok(placed @ (_, Some(_))) => Ok(Some(preview(placed))),
+        _ if stop.asked() => Ok(None),
+        built => built.map(|failed| Some(preview(failed))),
+    }
+}
+
+/// Builds one target for the output preview (docs/adr/0330).
+pub(crate) fn preview(
+    golem: &Path,
+    project: &Path,
+    cache: &Path,
+    (target, profile): (PreviewTarget, PreviewProfile),
+    license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
+    missing: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<PreviewBuild> {
+    let place = preview_root(cache, "publication-preview", project)?.join(target.word());
+    let args = [
+        "build",
+        "--no-notices",
+        "--profile",
+        profile.word(),
+        "--target",
+        target.word(),
+    ]
+    .map(str::to_owned);
+    build_in_cache(
+        golem,
+        project,
+        cache,
+        (
+            &place,
+            &Path::new("build").join(target.word()),
+            build_args(&args)?,
+        ),
+        &Stop::NEVER,
+        license,
+        missing,
+    )
+    .map(|built| built.expect("nothing stops this build"))
 }
 
 fn plan_for_review(golem: &Path, project: &Path, args: &[String]) -> Result<Plan> {

@@ -1,5 +1,6 @@
 // The page preview's resolution: the page's width from style.toml, and the dpi whose
 // image fits the pane on this screen at this zoom, pixel for pixel (docs/adr/0349).
+import type { PagePreviewOutput } from "../api.ts";
 import { argPath } from "../path.ts";
 import { readGrid } from "../workspace.ts";
 import type { Binding } from "./book.ts";
@@ -153,11 +154,11 @@ export const drawnInches = (assumed: number, sizes: PixelSize[] | null, dpi: num
 
 export type PdfPreviewTarget = "pdf" | `pdf:${string}`;
 
-/** Where Golem writes the PDF, layout-map.json and pages.json for `target` and `mode` (docs/adr/0287, docs/adr/0245). */
-export const pdfOutputDir = (project: string, target: PdfPreviewTarget = "pdf", mode: PageKind = "final"): string =>
-  mode === "galley"
-    ? `${project}/build/galley`
-    : target === "pdf" ? `${project}/build/pdf` : `${project}/build/pdf-outputs/${target.slice(4)}`;
+/** The preview that the pages of `target` and `mode` are of (docs/adr/0287, docs/adr/0245, docs/adr/0377). */
+export const pagesPreview = (target: PdfPreviewTarget, mode: PageKind): PagePreviewOutput =>
+  mode === "galley" ? { kind: "galley" }
+    : target === "pdf" ? { kind: "pdf", sourceMap: true }
+    : { kind: "named-pdf", name: target.slice(4), sourceMap: true };
 
 /** Whose page images a folder holds: `slot`, 0 or 1, takes turns so that the images shown stay (docs/adr/0353). */
 export type PagesPlace = { mode: PageKind; target: PdfPreviewTarget; slot: number };
@@ -177,12 +178,6 @@ export const createPagesSlots = () => {
     keep: (project: string, { mode, target, slot }: PagesPlace) => void last.set(key(project, mode, target), slot),
   };
 };
-
-/** `golem build` arguments for the pages preview's PDF target (docs/adr/0287, docs/adr/0245). */
-export const pdfBuildArgs = (target: PdfPreviewTarget = "pdf", mode: PageKind = "final"): string[] =>
-  mode === "galley"
-    ? ["build", "--galley", "--format", "json"]
-    : ["build", "--target", target, "--format", "json"];
 
 /** `shem render`'s arguments: Rust takes only a whole dpi (docs/adr/0203), and paths never read as options (docs/adr/0048). */
 export const renderArgs = (pdf: string, dir: string, dpi: number, box: "media" | "trim" = "media", firstPages?: number): string[] =>

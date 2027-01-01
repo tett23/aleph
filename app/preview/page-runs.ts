@@ -1,6 +1,6 @@
 // The order of the page preview's requests for one project and kind, and the golem and shem they run
 // (docs/adr/0353): one request runs, the latest waits, and a request that comes stops the one that runs.
-import type { api, Out } from "../api.ts";
+import type { api, Out, OutputPreviewBuild, PagePreviewOutput } from "../api.ts";
 
 export type PageBuild<R> = {
   running: boolean; queued: R | null; generation: number; published: number;
@@ -52,15 +52,38 @@ export const askPages = <R extends { generation: number }, T>(b: PageBuild<R>, r
 /** What a request that another one replaced ends with; it is never shown. */
 export const REPLACED = new Error("replaced");
 
-export type StoppableTools = Pick<typeof api, "newStop" | "toolStoppable" | "stopTool">;
+export type StoppableTools = Pick<typeof api, "newStop" | "toolStoppable" | "buildPagePreview" | "stopTool">;
 /** One request's golem and shem: each is started only while the request is the latest, and throws REPLACED when it is not. */
-export type PageRun = { current: () => boolean; tool: (name: "golem" | "shem", cwd: string, args: string[]) => Promise<Out> };
+export type PageRun = {
+  current: () => boolean;
+  tool: (name: "golem" | "shem", cwd: string, args: string[]) => Promise<Out>;
+  build: (project: string, output: PagePreviewOutput) => Promise<OutputPreviewBuild>;
+};
 /** An answer that a program which runs on gives: the signal gives it up when the request was replaced (docs/adr/0361). */
 export type PageAsk = <T>(answer: (signal: AbortSignal) => Promise<T>) => Promise<T>;
 
 /** `page` names this load of the webview: Rust stops the runs of the load before (docs/adr/0353). */
 export const createPageTools = (tools: StoppableTools, page: string) => (b: PageBuild<unknown>, generation: number): PageRun & { ask: PageAsk } => {
   const current = () => b.generation === generation;
+  /** What the run of a new number gives; `start` gives null for a stopped one. */
+  const stoppable = async <T>(start: (number: number) => Promise<T | null>): Promise<T> => {
+    if (!current()) throw REPLACED;
+    const number = await tools.newStop(page);
+    // a stop that cannot be sent leaves the run to its end, whose result is not used
+    const stop = () => void tools.stopTool(number).catch(() => {});
+    if (!current()) {
+      stop();
+      throw REPLACED;
+    }
+    b.stop = stop;
+    try {
+      const out = await start(number);
+      if (!out || !current()) throw REPLACED;
+      return out;
+    } finally {
+      if (b.stop === stop) b.stop = null;
+    }
+  };
   return {
     current,
     ask: async (answer) => {
@@ -76,24 +99,8 @@ export const createPageTools = (tools: StoppableTools, page: string) => (b: Page
         if (b.stop === stop) b.stop = null;
       }
     },
-    tool: async (name, cwd, args) => {
-      if (!current()) throw REPLACED;
-      const number = await tools.newStop(page);
-      // a stop that cannot be sent leaves the run to its end, whose result is not used
-      const stop = () => void tools.stopTool(number).catch(() => {});
-      if (!current()) {
-        stop();
-        throw REPLACED;
-      }
-      b.stop = stop;
-      try {
-        const out = await tools.toolStoppable(number, name, cwd, args);
-        if (!out || !current()) throw REPLACED;
-        return out;
-      } finally {
-        if (b.stop === stop) b.stop = null;
-      }
-    },
+    tool: (name, cwd, args) => stoppable((number) => tools.toolStoppable(number, name, cwd, args)),
+    build: (project, output) => stoppable((number) => tools.buildPagePreview(project, output, number)),
   };
 };
 

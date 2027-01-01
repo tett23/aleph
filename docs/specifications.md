@@ -136,6 +136,7 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み） |
 | [ADR 0371](adr/0371-keep-the-preview-head-when-only-the-pane-changes.md) | ペインを選んだだけではプレビューを描きなおさず、見出しのボタンを一度で効かせる（実装済み） |
 | [ADR 0372](adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md) | 「シート」の章や図などの番号が仮だと紙面の下の帯で示し、番号が決まったら一度だけ組みなおす（実装済み） |
+| [ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md) | ページと本文のプレビューをアプリのキャッシュに組み、`build/` に書き出した成果物を残す（実装済み。画面での確かめ（A1、A2）が残る） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
@@ -168,8 +169,8 @@ Aleph は Tauri 2 のアプリで、画面を TypeScript（`app/`）、ファイ
     - ファイルの改名での置き換えと削除は、ほかのプロセスが削除の共有を許して開いているファイルにも行える。読み取り専用のファイルは、消せるが、改名で置き換えられない。
     - ファイルとフォルダは、渡したパーミッションのビットを使わず、親の ACL を継いで作る。
     - 書いたファイルが後で変わったかを比べる時刻は、書いたハンドルを閉じてから読む。Windows は、書いたハンドルを閉じるまで最後に書いた時刻を確定しないためである。
-  - フォルダの排他ロックは、`build/` に成果物を置くとき、出力形式のプレビューの結果を置くとき、選んだフォントの版を記録するときに取る。macOS では、フォルダそのものをロックする。Windows では、アプリのキャッシュの `locks/` に、フォルダのボリュームの通し番号とファイルの識別子を名前にしたファイルを置いてロックする。このファイルは、ロックを離しても消さない。
-  - `build/` は、macOS では新しいものと一度に入れ替える。Windows では、排他ロックの下で次の順に差し替える。出力形式のプレビューの置き場も同じである。
+  - フォルダの排他ロックは、`build/` に成果物を置くとき、プレビュー（ページ、本文、出力形式）の結果を置くとき、選んだフォントの版を記録するときに取る。macOS では、フォルダそのものをロックする。Windows では、アプリのキャッシュの `locks/` に、フォルダのボリュームの通し番号とファイルの識別子を名前にしたファイルを置いてロックする。このファイルは、ロックを離しても消さない。
+  - `build/` は、macOS では新しいものと一度に入れ替える。Windows では、排他ロックの下で次の順に差し替える。プレビューの置き場も同じである。
     1. 前の `build/` を、同じフォルダの `.aleph-previous-build` に改名する。
     2. 新しいフォルダを `build/` に改名する。失敗したら、前のものを `build/` に戻して誤りにする。
     3. `.aleph-previous-build` を `.aleph-discarded-build` に改名してから消す。消せなくても、差し替えは成功とする。残ったものは、次の差し替えの前に消す。
@@ -223,7 +224,7 @@ Rust の側は、画面（webview）からの呼び出しを信じきらない�
 - 設定のうち、`workspaces`、`libraryDir`、`golemPath`、`shemPath`、`ktavPath`、`ktavCatalogDir`（[ADR 0317](adr/0317-share-default-ktav-catalog-state.md)）、`sofelPath`、`paniniPath`（[ADR 0223](adr/0223-proofread-with-panini-as-an-experiment.md)）は Rust の側だけが足し、変える。画面からの保存では、ワークスペースを外すことと、パスを空にすることだけを受け付ける。ワークスペースを足す、共有ライブラリを選ぶか作る、ktav のカタログフォルダを選ぶ、バイナリを選ぶときは、Rust の側がネイティブのダイアログを開く。バイナリのパスを欄に打ったときは、Rust の側がネイティブの確認のダイアログを出し、はいのときだけ使う。`ktavCatalogDir` は、WebView から読み書きできる範囲には含めない（[ADR 0317](adr/0317-share-default-ktav-catalog-state.md)）。
 - 権限は、Aleph が開くウィンドウ（`main`、`plain-*`、`pages-*`、`plot-*`、`tab-*`、`sheet-*`、`imelog-*`）に限って与える。`pages-*` は [ADR 0051](adr/0051-git-init-and-the-pages-window.md) で、タブを移した独立ウィンドウの `tab-*` は [ADR 0175](adr/0175-open-any-tab-in-a-separate-window.md) で、シートのタブを移したウィンドウの `sheet-*` は [ADR 0196](adr/0196-move-sheet-tabs-to-a-separate-window.md) で決めた。`sheet-*` と `tab-*` は同じ基本の権限を共有する（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。
 - ファイルツリーの取得（`list_tree`）やディレクトリ一覧の取得（`list_dir`）などのファイルシステム走査コマンドは、macOS TCC 確認待ちや低速なストレージによる UI メインスレッドの停止を防ぐため、Tokio のブロッキングスレッドプール（`blocking`）上で非同期に実行する（[ADR 0299](adr/0299-run-blocking-fs-commands-off-main-thread.md)）。
-- アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`png_sizes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`webview_heartbeat`（[ADR 0226](adr/0226-recover-webviews-stuck-on-a-lost-gpu-process.md)）、`paste_text`、`copy_text` を許す。メインのウィンドウは、`assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この三つは登録したまま、どのウィンドウにも許さない（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
+- アプリのコマンドも Tauri のアクセスの制御を通り、ウィンドウは、その種類に許したコマンドだけを呼べる（[ADR 0205](adr/0205-limit-app-commands-per-window.md)）。許さないコマンドを呼ぶと、Tauri はコマンドを動かさずに誤りを返す。`src-tauri/build.rs` の `COMMANDS` は `invoke_handler` に登録したすべてのコマンドを並べ、`src-tauri/permissions/windows.toml` はウィンドウの種類ごとの組（`window-main`、`window-plot`、`window-preview`、`window-imelog`、`window-tab`、`window-library`）を定める。`sheet-*` と `tab-*` は一つの capability に並べ、組 `window-tab` を共有する。`window-tab` は、シートとタブのウィンドウが使うコマンド（`config_load`、`read_bytes`、`page_preview_dir`、`png_sizes`、`temp_dir`、`tool`、`list_dir`、`open_pdf`、`project_font_specimens`、`render_font_specimen`、`read_text`、`write_text`）を許す（[ADR 0214](adr/0214-share-app-commands-between-sheet-and-tab-windows.md)）。`src-tauri/capabilities/` は、種類ごとの capability に、core の権限とその種類の組を一つ与える。どの組も、どのウィンドウでも呼ぶ `open_url`、`webview_crashed`、`webview_heartbeat`（[ADR 0226](adr/0226-recover-webviews-stuck-on-a-lost-gpu-process.md)）、`paste_text`、`copy_text` を許す。メインのウィンドウは、`assistant_local_ask`、`assistant_local_count`、`assistant_local_template_count` のほかのすべてを呼べる。この三つは登録したまま、どのウィンドウにも許さない（[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。ほかの種類のウィンドウが呼べるのは、表示に要るコマンドだけである（たとえばプレビューの別ウィンドウは `config_load` と `read_bytes`）。Rust の側のウィンドウの名前の確かめ（プラグインの承認、ライブラリのウィンドウ）は、二つめの段として残す。
 - 暦とガントチャートの計算を行う `plot_timeline` は、メインの `main`、プロット専用の `plot-*`、プロットのタブを移した `tab-plot-*` から呼べる。`tab-plot-*` では共有の `window-tab` に加えて、このコマンドだけを専用の capability で許す。[ADR 0266](adr/0266-limit-plot-timeline-calculations-to-plot-windows.md)
 - ウィンドウのナビゲーションをアプリのページ（開発のときは開発のサーバー）に制限する。隔離フレームの `about:srcdoc` も許す（[ADR 0044](adr/0044-navigation-from-the-preview.md)）。`blob:` の URL へは移らない（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。プレビューのリンクを押しても、ウィンドウは移らない。SVG の `<a>` が `xlink:href` だけを持つときも、同じリンクとして扱う（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。`#…` はプレビューの中のその要素へ送り、`http` と `https` は URL を示して確かめてから既定のブラウザで開く（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)）。ウィキリンクと埋め込みの見出しは Aleph の中で開き、ほかのリンク（`file:`、相対のパスなど）は何もしない。`target="_blank"` と `window.open` も新しいウィンドウを開かない。
 
@@ -1418,13 +1419,19 @@ CI は同じ四冊を Aleph が組み込む Megillah で開き、目次、章順
 
 描く処理は、スクロールする枠を保ち、その中の要素を置き換える。
 
-- **本文**：`.gm` を開いたときと保存したときに `golem build --target html` を実行し、Golem が出力した章の HTML または XHTML の `body` の中身を出す。本文は、Golem が書く要素（見出し、段落、ルビ、強調、リスト、引用、表、図、`details` と `summary` の折りたたみなど）と属性（`class`、`id`、`lang`、`title`、`alt` など）だけで組み立て直し、ほかの要素は中の文字だけを、`script` や `iframe` などは中身ごと捨てる（[ADR 0043](adr/0043-golem-html-sanitizer.md)）。リンクは `#`、相対のパス、`http`、`https` だけを残す。画像は `build/html` の下を指すものだけを読み、外を指すものは代替テキストを出す。組んでいるあいだは表示中の内容を保つ。プロジェクトに属さないシートや、章に登録されておらず XHTML が生成されないシートでは、記号を取り除いた本文を出す。縦と横の切り替えに従い、まとめて開いた章は並べて出す。
+- **プレビューの置き場**：ページ（ゲラを含む）と本文のプレビューは、Rust のコマンド `build_page_preview` がアプリのキャッシュに組む。プロジェクトの `build/` は、成功、失敗、中止のどれでも変えない。[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)
+  - 置き場は `page-preview/<プロジェクトの正規のパスの SHA-256>/<出力>/` で、`<出力>` は `pdf`、`pdf-outputs/<名前>`、`galley`、`html` である。その下の構成は Golem の出力と同じ `build/…` とし、出力ごとに前の結果と入れ替える。失敗したときと止めたときは、前の結果を残す。
+  - 画面が渡すのは、プロジェクト、出力の種類（`html`、`galley`、`pdf`、`named-pdf` と名前）、対応表（`--source-map`）を求めるか、止めるための番号だけである。名前は `--target pdf:<名前>` と同じ検査を通す。プロジェクトは、画面から書ける範囲になければならない。このコマンドはメインのウィンドウだけに許す。
+  - フォントの検査、公開前の確かめなおし、完了の知らせとファイルの照合、置き換えは、出力形式のプレビューと同じである。
+  - `page_preview_dir` は、置き場の出力フォルダのパスだけを返す。まだ組んでいなくても返す。
+  - ほかの経路のプレビューが `build/` に書かないように、`tool_stoppable` は `golem build` を拒む。`tool` は、画面の「ビルド」が頼んだ印（引数 `export`）の無い `golem build` を、`--galley`（「ゲラ PDF を書き出す」）と `--list-targets` のほかは拒む。
+- **本文**：`.gm` を開いたときと保存したときに `golem build --target html` を、上の「プレビューの置き場」のとおりに実行し、Golem が出力した章の HTML または XHTML の `body` の中身を出す。本文は、Golem が書く要素（見出し、段落、ルビ、強調、リスト、引用、表、図、`details` と `summary` の折りたたみなど）と属性（`class`、`id`、`lang`、`title`、`alt` など）だけで組み立て直し、ほかの要素は中の文字だけを、`script` や `iframe` などは中身ごと捨てる（[ADR 0043](adr/0043-golem-html-sanitizer.md)）。リンクは `#`、相対のパス、`http`、`https` だけを残す。画像は、置き場の `build/html` の下を指すものだけを読み、外を指すものは代替テキストを出す。組んでいるあいだは表示中の内容を保つ。プロジェクトに属さないシートや、章に登録されておらず XHTML が生成されないシートでは、記号を取り除いた本文を出す。縦と横の切り替えに従い、まとめて開いた章は並べて出す。
 - **ページ**：`golem build --target pdf --source-map` のあと `shem render --dpi N` で各ページを PNG にする。`--source-map` を「未知のオプション」として拒む Golem には、最初の一度だけ渡して断られたあと、付けずに組む（[ADR 0238](adr/0238-scroll-preview-to-the-selected-source-file.md)）。既定の単ページ表示では縦に並べる。「ページ」を選んでいて組んだ結果がなければ、すぐ組む。`.gm` を保存したあとは、設定の「保存したらページを組みなおす」（既定はオン）がオンで、そのプロジェクトに前のページの結果があるか、プレビューのタブがあってモードがページのときに組み直す。⌘S で保存内容が変わったら、保存時の整形を終えてからすぐにページを組む（[ADR 0072](adr/0072-refresh-pages-on-explicit-save.md)）。保存内容が同じなら、組版も既存の待ち時間の変更もしない。待機満了時や組版完了後に最新の保存内容がすでに表示に反映されていれば、追加の組版と描画を省く。自動保存では、そのプロジェクトのシートの最後の編集から 5 秒たつまで待ち、待っているあいだに編集があれば数え直し、重なった保存は一回の組み直しにまとめる（[ADR 0056](adr/0056-wait-before-building-pages.md)）。待っているあいだは、見出しに「入力が止まったら組みなおします」と出す。見出しのボタンと、組んだ結果がないときの最初の組み立て、解像度の変更による描き直しは待たない。見出しのボタンで組み直せる。
   - 組版か描画の途中に、同じプロジェクトと同じ種類（本組かゲラ）の新しい要求が来ると、走っている golem か shem を、起こしたプロセスも含めて止める（[ADR 0353](adr/0353-stop-a-build-that-a-newer-save-replaced.md)）。新しい要求は、止めたプロセスが終わってから、始まる時点の保存済みの中身で一度だけ組む。
     - 止めた要求は、ページも誤りも通知も出さず、続きの golem と shem も起動しない。前の PDF は `build/` に残る。Aleph が `build/` の入れ替えを始めた後は止めず、入れ替えを終える。
     - 描き直しだけの要求、保存した中身が変わらない要求、組みなおしの要求がすでに待っているときの保存では、止めない。手動のビルド、本文の組版、「出力形式」のプレビュー、別ウィンドウの大きさに合わせた描画も止めない。
     - 許諾を確かめる ktav が動いているときは、golem をすぐに止める。その ktav は終わりまで待ち、次の ktav は起動しない。
-    - 画面は、起動の前に `new_stop` で番号をもらい、`tool_stoppable` で起動し、`stop_tool` で止める。三つの命令はメインのウィンドウだけに許す。止めた起動は `null` を返す。WebView を読み直した後の最初の `new_stop` は、読み直す前の番号をすべて止める。
+    - 画面は、起動の前に `new_stop` で番号をもらい、Golem のビルドは `build_page_preview`、shem は `tool_stoppable` で起動し、`stop_tool` で止める。四つの命令はメインのウィンドウだけに許す。止めた起動は `null` を返す。WebView を読み直した後の最初の `new_stop` は、読み直す前の番号をすべて止める。
     - ページの画像のフォルダは、プロジェクト、本組かゲラか、PDF 出力の組ごとに二つ持ち、交互に描く。そのため、止めた描画は、ほかの種類や PDF 出力のページの画像を消さない。
   - **全体とシート**：見出しの一段目に「全体」と「シート」の二択を置く（[ADR 0361](adr/0361-preview-only-the-open-sheet.md)）。「全体」は、この節のほかの項目のとおり本の全体を組む。「シート」は、開いているシートのページだけを、保存していない文も含めて Golem の言語サーバーに組ませる。
     - 選択は、二択を押したときだけ、プロジェクトごとに `config.json` の `ui`（鍵は `pageScopes`）に記憶する。原稿と `manifest.toml` には書かない。記憶のないプロジェクトは「シート」で始める（[ADR 0362](adr/0362-show-the-open-sheet-first.md)）。
@@ -1433,7 +1440,7 @@ CI は同じ四冊を Aleph が組み込む Megillah で開き、目次、章順
     - シートは、原稿か開いている `.emet` の最後の入力から 300 ミリ秒後、`manifest.toml`、`style.toml` などの入力が保存されるか外で変わった 300 ミリ秒後、⌘S のとき、見出しのボタンを押したとき、別のシートに移ったときに求める。中身が前に求めたときと同じなら、⌘S でもシートの行き来でも求めない。「保存したらページを組みなおす」がオフなら、まだページの無いシートを出すとき、見出しのボタンを押したとき、仮だった章や図などの番号が決まったときだけ求める。
     - ディスク上のファイルの変更は、`workspace/didChangeWatchedFiles` で言語サーバーに伝える。`manifest.toml`、`style.toml`、`.emet` は、Aleph で保存したときと、ディスクの監視で中身の変化を見つけたときに伝え、その後にシートを求める。ほかのファイルは、監視が見つけたものを、`build/` の下を除いて伝えるだけで、シートは求めない。
     - 新しい要求を送ると、古い要求を取り消し、その結果を捨てる。応答に時間の上限は置かず、待ちの印を出し続ける。失敗したら、前のページを残してエラーを通知する。
-    - シートの PDF とその対応表は、アプリの一時のフォルダに、二つの場所を交互に使って置く。`build/` には書かず、`build/` の順番も待たない。`build/pdf/page-values.json` があれば、ページ番号と始まりの位置のもとになる記録として渡す。
+    - シートの PDF とその対応表は、アプリの一時のフォルダに、二つの場所を交互に使って置く。`build/` には書かず、`build/` の順番も待たない。標準の PDF のページのプレビューの置き場に `page-values.json` があれば、ページ番号と始まりの位置のもとになる記録として渡す。書き出しはこの記録を変えない（[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)）。
     - 埋め込むフォントは、[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md) の検査を全体の組版と同じに通す。Golem が許可を求めたフォントを Rust の側が確かめ、通ったものの SHA-256 とフェイスの番号を添えて求めなおす。許可はプロジェクトごとにメモリに持ち、版の選択、使用許諾の記録、フォントのファイル、根拠の文書のどれかが変わると捨てる。通らなければ組まずに理由を出す。
     - 出しているページの番号が今のものでなければ、見出しに「ページ番号は前の全体の組版のものです」か「ページ番号はまだ決まっていません」と出す。始まりの位置が仮なら「ページの始まりの位置は仮です」とも出す。
     - Golem は、本の全体の評価が終わる前に、仮の番号でシートを組んで返すことがある（[ADR 0372](adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md)、Golem の [root ADR 0872](https://github.com/tett23/golem/blob/main/docs/adr/0872-set-the-open-sheet-before-the-whole-book-is-evaluated.md)）。Aleph は、仮だと示せることを `initialize` の `capabilities.experimental.golem.provisionalNumbers` で宣言する。応答の `numbers` が `provisional` か `none` の紙面を出しているあいだだけ、紙面の下に帯を出す。帯は紙面に重ねず、狭いペインでは文を折り返す。`numbers` がない応答は `current` とみなす。
@@ -1445,8 +1452,8 @@ CI は同じ四冊を Aleph が組み込む Megillah で開き、目次、章順
     - 二択を切り替えても、画面の中央にあった文を、ペインの同じ高さに残す。何度切り替えても紙面はずれない。ゲラと本組の切り替えも同じである。その文が切り替え先に無ければ、シートの始まりを出す。切り替え先に前のページがあれば、それを先に出す。「全体」に戻したとき、前の組版の後に保存した変更があれば組みなおす。
     - シートでないファイルを開いたときは、最後に出したシートのページを残す。`manifest.toml` の並びにない `.gm` は組まず、理由を出す。見開きでは、シートの始まりが偶数ページなら、その側から並べる。
     - 「シート」のあいだは、「製本 3D」、「インキ量」、「分版」、「ゲラ」（エディタのタブ列のものも）を無効にし、title に「「全体」に切り替えると使えます」と出す。「出力形式」、ビルド、入稿の検査は、「シート」のときも本の全体を使う。
-  - `manifest.toml` に `[pdf-outputs.<name>]` がある場合、ビルド対象またはプレビューの出力切り替えで `pdf:<name>` を選んだページプレビューは、`golem build --target pdf:<name>` を実行し、`build/pdf-outputs/<name>/` の下の PDF と `layout-map.json` と `pages.json` を読む（[ADR 0287](adr/0287-support-named-pdf-outputs.md)）。該当ディレクトリに PDF がまだない場合は未生成である旨を表示し、`build/pdf/` の PDF を表示しない。
-  - 出力のフォルダに PDF がいくつもあるときは、Golem が本の隣に書く部品の PDF を除いた、名前の順で最初のものを本の PDF とする。部品の PDF は、`finishing-plates.json` の `plates` の `file`（分けた加工版）と、`production.json` の `die` と `inserts` の `pdf`（型の線と別紙の写し）が名前を挙げるものである。どちらかのファイルが無いか、形が違えば、そのファイルでは除かない。3D 製本プレビューの表紙の候補も、同じように部品の PDF を除く。
+  - `manifest.toml` に `[pdf-outputs.<name>]` がある場合、ビルド対象またはプレビューの出力切り替えで `pdf:<name>` を選んだページプレビューは、`golem build --target pdf:<name>` を実行し、その名前の置き場の PDF と `layout-map.json` と `pages.json` を読む（[ADR 0287](adr/0287-support-named-pdf-outputs.md)、[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)）。組んだ後に PDF が無ければ理由を表示し、標準の PDF を表示しない。
+  - 出力のフォルダに PDF がいくつもあるときは、Golem が本の隣に書く部品の PDF を除いた、名前の順で最初のものを本の PDF とする。部品の PDF は、`finishing-plates.json` の `plates` の `file`（分けた加工版）と、`production.json` の `die` と `inserts` の `pdf`（型の線と別紙の写し）が名前を挙げるものである。どちらかのファイルが無いか、形が違えば、そのファイルでは除かない。3D 製本プレビューの表紙の候補は、標準の PDF のページのプレビューの置き場から探し、同じように部品の PDF を除く。
   - **表示するもの**：中にプロジェクトのある本では、見出しに「表示するもの」の選択を出す（[ADR 0355](adr/0355-preview-the-projects-inside-a-book.md)）。
     - 選択肢は、一番外側の本（「本」）と、その中のすべてのプロジェクトである。中のプロジェクトは、本からの相対パス（`cover/jacket` など）で、パスの順に並べる。中にプロジェクトの無い本では、選択を出さない。
     - 選ぶと、開いているシートを変えずに、ページだけを切り替える。PDF 出力の選択、インキ量、分版、保存での組みなおしは、表示しているプロジェクトに働く。拡大率はすべてのプロジェクトに共通で、見開きとノドの設定はプロジェクトが替わると初めの値に戻る。⇧⌘B とビルドの設定は、開いているシートのプロジェクトをビルドする。
@@ -1550,7 +1557,7 @@ CI は同じ四冊を Aleph が組み込む Megillah で開き、目次、章順
   「本文を読む」は、現在の 1 ページから shem で抽出した本文に切り替える。可視の本文は選択でき、前後のページへ移動できる。画像に戻ると同じページ付近を表示する。抽出したテキストの表示には、読み順と図の説明を保証しないことを示す。本文が空、抽出が失敗、または出力が上限を超えたときは、理由と「既定の PDF アプリで開く」ボタンを出す。
   先頭の 4 ページだけが描けているあいだは、その範囲で本文のページを移動できる。全ページ数が判明したら上限を更新する。本文の要求は 1 ページずつ実行し、前のページの要求を止めてから次を読む。古い要求の結果は捨てる。両テーマのページ番号は背景と 4.5:1 以上のコントラストを保つ。表示操作や画像の差し替えのあとも、操作中のフォーカスは同じ操作に保つ。[ADR 0358](adr/0358-make-direct-pdf-preview-readable-and-keep-focus.md)
 - **本文のコピー**。プレビューのタブと別ウィンドウで、本文の文字を範囲選択して ⌘C でコピーできる。見出しの「本文をコピー」は、表示中の章や Markdown の本文を、画面外の段落も含めて順にコピーする。章の間に空行を入れ、閉じた折りたたみは見出しだけを含める。更新中や失敗後に前の本文が残っている場合は、その本文を使う。本文が空ならボタンは無効になる。 [ADR 0114](adr/0114-copy-problems-previews-and-assistant-responses.md)
-- **別ウィンドウ**：本文とページの見出しのボタンで、別のウィンドウに出す。ページのウィンドウは、出したときに「表示するもの」で表示していたプロジェクトを出し続ける（[ADR 0355](adr/0355-preview-the-projects-inside-a-book.md)）。メインのウィンドウが組んだ結果をイベントで送る。ページのウィンドウは、自分の幅、拡大率、見開きかどうかに合う dpi が、受けた画像の dpi と違えば、描き直しを頼む。メインのウィンドウは、その画像をウィンドウごとのフォルダに描き、頼んだウィンドウだけに送る。同じ組版のあいだは、タブと別ウィンドウの一方の幅が変わっても、もう一方の画像は替わらない（[ADR 0349](adr/0349-show-page-images-pixel-for-pixel.md)）。本文のウィンドウは、受けた HTML を入れる前に検査し直す（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。残すのは、Golem の HTML の検査が残す要素と属性だけである。`src` 属性はどの要素からも除き、画像は、そのウィンドウのワークスペースの下を指す `data-src` だけを読む。ほかの画像は代替テキストにする。
+- **別ウィンドウ**：本文とページの見出しのボタンで、別のウィンドウに出す。ページのウィンドウは、出したときに「表示するもの」で表示していたプロジェクトを出し続ける（[ADR 0355](adr/0355-preview-the-projects-inside-a-book.md)）。メインのウィンドウが組んだ結果をイベントで送る。ページのウィンドウは、自分の幅、拡大率、見開きかどうかに合う dpi が、受けた画像の dpi と違えば、描き直しを頼む。メインのウィンドウは、その画像をウィンドウごとのフォルダに描き、頼んだウィンドウだけに送る。同じ組版のあいだは、タブと別ウィンドウの一方の幅が変わっても、もう一方の画像は替わらない（[ADR 0349](adr/0349-show-page-images-pixel-for-pixel.md)）。本文のウィンドウは、受けた HTML を入れる前に検査し直す（[ADR 0208](adr/0208-close-html-injection-gaps-from-the-2026-12-07-audit.md)）。残すのは、Golem の HTML の検査が残す要素と属性だけである。`src` 属性はどの要素からも除き、画像は、そのウィンドウのワークスペースの下か、本文のプレビューの置き場の下を指す `data-src` だけを読む。置き場は、HTML を送ったウィンドウからではなく、Rust の `page_preview_dir` から受け取る（[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)）。ほかの画像は代替テキストにする。
 
 ### 出力形式のプレビュー
 
@@ -2112,11 +2119,11 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 
 映すタブのシートの Golem のプロジェクトを、Aleph から `golem build` でビルドする（[ADR 0058](adr/0058-build-from-aleph.md)）。
 
-- ツールバーのビルドのボタン（金槌）か `project.buildOptions`（「ビルドの設定」）で、ポップアップを開く。ターゲット（すべて、pdf、html、epub、text、および `manifest.toml` の `[pdf-outputs.<name>]` が定める `pdf:<name>`、既定はすべて）、プロファイル（dev、prod、既定は dev）、トンボ（なし、日本式、西洋式、既定はなし。ターゲットがすべてか pdf か `pdf:<name>` のときだけ出す）を選び、「ビルド」で走らせる。「build/ を Finder で表示」で出力のフォルダを開く。Esc、フォーカス喪失、ポップアップの外の主ボタン押下、またはビルドのボタンの再押下で閉じ、閉じた時点で直ちに監視を解除する（[ADR 0287](adr/0287-support-named-pdf-outputs.md)、[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）。
+- ツールバーのビルドのボタン（金槌）か `project.buildOptions`（「ビルドの設定」）で、ポップアップを開く。ターゲット（すべて、pdf、html、epub、text、および `manifest.toml` の `[pdf-outputs.<name>]` が定める `pdf:<name>`、既定はすべて）、プロファイル（dev、prod、既定は dev）、トンボ（なし、日本式、西洋式、既定はなし。ターゲットがすべてか pdf か `pdf:<name>` のときだけ出す）を選び、「ビルド」で走らせる。「build/ を Finder で表示」で出力のフォルダを開く。`build/` が無ければ、「まだ書き出していません。「ビルド」を押してください」と知らせる（[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)）。Esc、フォーカス喪失、ポップアップの外の主ボタン押下、またはビルドのボタンの再押下で閉じ、閉じた時点で直ちに監視を解除する（[ADR 0287](adr/0287-support-named-pdf-outputs.md)、[ADR 0314](adr/0314-dismiss-popovers-on-outside-press-and-blur.md)）。
 - 選んだものは `ui` の `buildOptions` に残し、形の違う値と `manifest.toml` から消えた `pdf:<name>` は既定の `all` に戻す。`project.build`（「ビルド」、⇧⌘B）は、ポップアップを開かずに残した選択でビルドする。
 - `project.build`、`project.reviewOutputFonts`（「出力フォントを確認…」）、`project.buildOptions` は、映すタブのシートのプロジェクトを対象にする。プレビューのタブやプロットのタブを選んでいるあいだも使え、映すタブのシートがプロジェクトに入っていないときと、映すタブが無いときは使えない（[ADR 0344](adr/0344-enable-build-commands-for-the-followed-sheet.md)）。
 - 引数は `golem build --format json --no-notices --profile <p>` に、すべて以外なら `--target <t>`、トンボがなし以外でターゲットがすべてか pdf か `pdf:<name>` なら `--marks <m>` を足す。
-- 同じプロジェクトのビルドは一つずつ走らせ、走っているあいだの頼みは、終わったあとの一回にまとめる。プレビューの `golem build`（本文とページ）を含め、プロジェクトの `build/` に書く golem は一つずつ走らせる。
+- 同じプロジェクトのビルドは一つずつ走らせ、走っているあいだの頼みは、終わったあとの一回にまとめる。`build/` には書かないプレビューの `golem build`（本文とページ）も、同じ順番に入れて一つずつ走らせる。
 - PDF、HTML、EPUB のビルドでは、Golem が提示したフォントの実体、フェイス、用途について、Rust が ktav の判定とファイルの SHA-256 を照合する。ビルド設定の「出力フォントを確認…」では、使用する版を確定してプロジェクトに記録する。明示的に確定した版が変わった場合は、再び確定するまで停止する。[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)
 - ただし、ktav がプロジェクトのフォントの隣のライセンス文書で使用を認めたフォントは、版を確定しなくても出力に使う。条件は、ktav の判定の `selection_basis` が `project_document`、ID が `project:` で始まり、ktav が確かめたパスが出力に使うフォントのパスと同じで、根拠の文書が一つ以上あり、どれも SHA-256 が空でなくプロジェクトの中の相対パスであることである。この ID は `ktav search` の結果に出ないため、「出力フォントを確認…」の候補には出さない。個別許可のある判定と、`project:` でない ID の判定は、この例外に当たらない。根拠の文書の SHA-256 は、Golem のビルドを認める前と成果物を公開する前に確かめ、違えば「<パス> の SHA-256 が、ktav で確かめたときと違います。元のファイルに戻してから、もう一度ビルドしてください」で止め、以前の成果物を残す。[ADR 0320](adr/0320-accept-fonts-verified-by-project-license-documents.md)
 - 出力フォントの照合では、設定した共有ライブラリのフォルダが使えれば、その `.ktav` の状態で ktav を動かす。設定先が存在しないか、フォルダ以外を指すときは、共有ライブラリを未設定のときと同じく、共有ライブラリの状態を渡さずに ktav を動かす。そのため、プロジェクトのフォントだけを使う原稿は、設定先が使えなくても組める。承認済みの版が共有ライブラリのフォント（ID が `import-` か `local-` で始まる）で、ktav がその版を見つけられず、出力も認めないときは、ライブラリの「管理」でフォルダを選びなおすよう求める文で新規出力を止める。ビルドやプレビューの途中では、フォルダ選択ダイアログを開かない。[ADR 0329](adr/0329-build-with-project-fonts-when-the-shared-library-is-missing.md)
@@ -2588,7 +2595,7 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 この種類は、Golem LSP の起動と送受信、golem fmt、ビルドとプレビュー（製本 3D、分版、出力形式、表紙とカバーの仕上がりを含む）、ツリーの中での移動とほかのアプリでの移動に合わせた参照の更新、ワークスペースの根の Golem プロジェクトへの初期化を含む。
 移動と初期化の途中で止まった理由と、プレビューを組めなかった理由は、次の「理由」の表の文で、画面に届く文の括弧の中に入る。
 
-コードの種類：03。次の番号：249。廃止したコード：なし
+コードの種類：03。次の番号：250。廃止したコード：A03089、A03090、A03091
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2688,9 +2695,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | A03086 | `不正なスナップショット：<パス>` | Golem LSP の移動の計画の検査対象が、送ったものと合わないとき |
 | A03087 | `検査外のプロジェクト：<URI>` | Golem LSP の移動の計画が、検査対象の外のプロジェクトを指すとき |
 | A03088 | `組版中にマニフェストかスタイルが変わりました` | ページのプレビューの組版の間に、manifest.toml か style.toml が変わったとき |
-| A03089 | `build/pdf に PDF がありません` | ページのプレビューの組版の後に、PDF が無いとき |
-| A03090 | `build/galley に PDF がありません` | ゲラのページのプレビューの組版の後に、PDF が無いとき |
-| A03091 | `build/pdf-outputs/<名前> に PDF がまだ生成されていません` | 名前付き PDF 出力のプレビューの組版の後に、PDF が無いとき |
+| A03249 | `Golem が本の PDF を作りませんでした。「問題」の一覧を確かめてから、組みなおしてください` | ページのプレビュー（ゲラと名前付き PDF を含む）の組版の後に、PDF が無いとき |
 | A03092 | `同じ名前の項目があります：<パス>` | 移動の先に、同じ名前の項目があるとき |
 | A03093 | `日本語の変換を確定してから移動してください` | 移動する項目のシートで、日本語の変換が確定していないとき |
 | A03094 | `Golem LSP が移動計画の契約版 1 に対応していません` | Golem LSP が移動の計画に対応していないとき |
@@ -2886,7 +2891,7 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 
 対象のファイル：`src-tauri/src/guard.rs`、`src-tauri/src/web_path.rs`
 
-コードの種類：05。次の番号：27。廃止したコード：なし
+コードの種類：05。次の番号：29。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2916,6 +2921,8 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | A05024 | `golem cover には --plan か --output のどちらかが必要です。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、`golem cover` に `--plan` も `--output` も渡さずに動かそうとしたとき |
 | A05025 | `<パス> は、Aleph で扱えない形のパスです。末尾が「.」か空白の名前と、CON などの Windows が予約した名前を変えるか、別の場所を選んでから、もう一度操作してください` | Windows で、画面へ返すパスを、同じファイルを指す `/` の形にできないとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
 | A05026 | `<パス> はドライブの直下のため、ワークスペースと共有ライブラリにできません。ドライブの中のフォルダを選んでください` | Windows で、ワークスペースか共有ライブラリにドライブの直下を選んだとき（[ADR 0334](adr/0334-normalize-windows-paths-for-the-screen.md)） |
+| A05027 | `書き出しの印のない golem build は build フォルダに書けません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、「ビルド」の印の無い `golem build` を `tool` に渡したとき（[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)） |
+| A05028 | `golem build は、途中で止める命令では動かせません。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が `golem build` を `tool_stoppable` に渡したとき（[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)） |
 
 ### アシスタント
 
@@ -3343,7 +3350,7 @@ Rust の側の文は、設定の「Aleph プラグイン」と、プラグイン
 
 ### フォント
 
-対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_output/sheet.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`、`app/font-batch-inspect.ts`、`app/font-batch-session.ts`、`app/fontpanel.ts`
+対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/page_preview.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_output/sheet.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`、`app/font-batch-inspect.ts`、`app/font-batch-session.ts`、`app/fontpanel.ts`
 
 この種類は、ビルドの前にフォントの許諾と中身を確かめて成果物を build フォルダに置くこと、「出力フォントを確認…」での版の選択と個別許可、ライブラリでのフォントと ZIP の取り込みを含む（[ADR 0168](adr/0168-import-font-batches-and-zip.md)、[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)、[ADR 0179](adr/0179-confirm-output-permission-for-one-font-edition.md)）。
 ビルドのときの文は、ビルドの失敗の通知に「出力フォントを確認…」と「下部パネルを開く」のボタンとともに出る。「出力フォントを確認…」のときの文は、エラーの通知にそのまま出る。
@@ -3354,7 +3361,7 @@ ktav が使用を認めないときの文は、理由と次の一手を「<理�
 Golem を起動できないときは、種類「道具の実行ファイル」の「<プログラム> を動かせませんでした。…」の文を出す。
 ビルドのログに書く個別許可の行は、エラーの文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：09。次の番号：110。廃止したコード：なし
+コードの種類：09。次の番号：111。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3365,7 +3372,8 @@ Golem を起動できないときは、種類「道具の実行ファイル」�
 | A09004 | `通常のファイルではありません` | 前の文か、成果物を置けない文の括弧に入る、ファイルでないこと |
 | A09005 | `プロジェクト <パス> を開けませんでした。フォルダがあり、読む権限があるかを確かめてから、もう一度操作してください（<下層の文>）` | ビルド、「出力フォントを確認…」、個別許可の追加で、プロジェクトのフォルダを開けないとき |
 | A09006 | `一時フォルダを作れませんでした。ディスクの空き容量を確かめてから、もう一度操作してください（<下層の文>）` | Golem の成果物を受ける一時フォルダを作れないとき |
-| A09007 | `プレビューの出力を置くフォルダ <パス> を作れませんでした。書く権限と空き容量を確かめてから、もう一度更新してください（<下層の文>）` | 出力形式のプレビューの置き場を作れないとき（[ADR 0330](adr/0330-build-output-previews-in-a-folder-rust-chooses.md)） |
+| A09007 | `プレビューの出力を置くフォルダ <パス> を作れませんでした。書く権限と空き容量を確かめてから、もう一度更新してください（<下層の文>）` | ページ、本文、出力形式のプレビューの置き場を作れないとき（[ADR 0330](adr/0330-build-output-previews-in-a-folder-rust-chooses.md)、[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)） |
+| A09110 | `名前付き PDF の名前に使えません：「<名前>」。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 画面が、名前付き PDF の名前でないものをプレビューの名前に渡したとき（[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)） |
 | A09008 | `Golem の出力を読めませんでした。もう一度操作してください（<下層の文>）` | 動いている Golem の出力か終了を読めないとき |
 | A09009 | `出力フォントの選択の記録 <パス> を読めませんでした。このファイルを消してから、「出力フォントを確認…」で版を選びなおしてください（<下層の文>）` | `.aleph/font-approvals.json` を読めないか、形が壊れているとき |
 | A09010 | `同じファイルとフェイスの選択が二つ以上あります` | 前の文の括弧に入る、記録に同じフォントが重なっていること |

@@ -1,6 +1,6 @@
-// Runs that must not overlap go one after another by key (docs/adr/0062): the writers
-// of a project's build/ (golem build for the previews and for the writer, and golem
-// fmt, docs/adr/0058), and git's writes in a workspace. Since the programs run off
+// Runs that must not overlap go one after another by key (docs/adr/0062): a project's
+// golem build, for the writer and for the previews outside build/ (docs/adr/0377), and
+// golem fmt (docs/adr/0058), and git's writes in a workspace. Since the programs run off
 // the main thread, nothing else keeps them apart.
 const chains = new Map<string, Promise<unknown>>();
 

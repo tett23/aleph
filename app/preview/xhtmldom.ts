@@ -17,5 +17,5 @@ export const chapterBody = (xhtml: string, place: Place): ChapterBody => {
 };
 
 /** HTML another window sent, read the same way and checked again (docs/adr/0208). */
-export const recheckedHtml = (html: string, workspace: string): string =>
-  resanitize([...new DOMParser().parseFromString(html, "text/html").body.childNodes].flatMap(tree), workspace);
+export const recheckedHtml = (html: string, ...roots: string[]): string =>
+  resanitize([...new DOMParser().parseFromString(html, "text/html").body.childNodes].flatMap(tree), ...roots);

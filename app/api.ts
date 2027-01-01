@@ -131,6 +131,12 @@ export type SearchArgs = { roots: string[]; pattern: string; regex: boolean; cas
 
 /** An output preview's build (docs/adr/0330): `files` are from `dir`, and empty when `code` is not 0. */
 export type OutputPreviewBuild = Out & { dir: string; files: string[] };
+/** What a preview of the pages or of the text builds (docs/adr/0377). */
+export type PagePreviewOutput =
+  | { kind: "html" }
+  | { kind: "galley" }
+  | { kind: "pdf"; sourceMap: boolean }
+  | { kind: "named-pdf"; name: string; sourceMap: boolean };
 export type OutputFontChoice = { path: string; face: number; sha256: string; id: string };
 export type OutputFontCandidate = {
   id: string; family: string; style: string; source: string | null; version: string | null;
@@ -378,10 +384,17 @@ export const api = {
   webviewHeartbeat: () => invoke<void>("webview_heartbeat"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
+  /** The golem build that the writer asks for, into build/; `tool` builds only a galley and the list of the targets (docs/adr/0377). */
+  exportBuild: (cwd: string, args: string[]) => invoke<Out>("tool", { name: "golem", cwd, args, export: true }),
   /** A number for one run that can be stopped; `page` names this load of the webview (docs/adr/0353). */
   newStop: (page: string) => invoke<number>("new_stop", { page }),
-  /** `tool`, but null when `stopTool` got the number first or during the run. */
+  /** `tool`, but for golem build, and null when `stopTool` got the number first or during the run. */
   toolStoppable: (stop: number, name: Tool, cwd: string, args: string[]) => invoke<Out | null>("tool_stoppable", { stop, name, cwd, args }),
+  /** Builds a preview into the folder that `pagePreviewDir` gives; null when `stopTool` got the number of `stop` (docs/adr/0377). */
+  buildPagePreview: (project: string, output: PagePreviewOutput, stop: number | null) =>
+    invoke<OutputPreviewBuild | null>("build_page_preview", { project, output, stop }),
+  /** The folder in the app's cache with the last preview; there may be none yet. */
+  pagePreviewDir: (project: string, output: PagePreviewOutput) => invoke<string>("page_preview_dir", { project, output }),
   stopTool: (stop: number) => invoke<void>("stop_tool", { stop }),
   /** golem with a text on its standard input: the style panel's unsaved files (docs/adr/0254). */
   toolInput: (cwd: string, args: string[], input: string) => invoke<Out>("tool_input", { cwd, args, input }),

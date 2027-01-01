@@ -125,7 +125,7 @@ fn copy_entry_with(
 
 /// The folder of a target's output, from `build/`: "pdf:bunko" is written to
 /// "pdf-outputs/bunko", "html" to "html" (docs/adr/0332).
-fn output_dir(target: &str) -> PathBuf {
+pub(super) fn output_dir(target: &str) -> PathBuf {
     match target.strip_prefix("pdf:") {
         Some(name) => Path::new("pdf-outputs").join(name),
         None => PathBuf::from(target),

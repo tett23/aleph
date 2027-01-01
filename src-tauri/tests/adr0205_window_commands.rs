@@ -189,7 +189,7 @@ fn table() -> Vec<(&'static str, BTreeSet<String>)> {
         .into_iter()
         .filter(|c| !NEVER.contains(&c.as_str()))
         .collect();
-    let preview = with_common(&["config_load", "read_bytes"]);
+    let preview = with_common(&["config_load", "read_bytes", "page_preview_dir"]);
     vec![
         ("main", main),
         (
@@ -205,11 +205,13 @@ fn table() -> Vec<(&'static str, BTreeSet<String>)> {
 
 /// The sheet-* and tab-* windows share one set (docs/adr/0214): the union of
 /// the sheet-* and tab-* rows of the table of docs/adr/0205 and the common four.
-/// The set also includes the direct PDF text commands from docs/adr/0358.
+/// The set also includes the direct PDF text commands from docs/adr/0358, and the folder of the
+/// previews from docs/adr/0377.
 fn sheet_and_tab_expected() -> BTreeSet<String> {
     with_common(&[
         "config_load",
         "read_bytes",
+        "page_preview_dir",
         "png_sizes",
         "temp_dir",
         "tool",
@@ -270,7 +272,7 @@ fn adr0205_i2_each_window_is_allowed_its_row_of_the_table() {
 #[test]
 fn adr0214_i2_sheet_and_tab_windows_are_allowed_the_union_of_their_rows() {
     let expected = sheet_and_tab_expected();
-    assert_eq!(expected.len(), 19);
+    assert_eq!(expected.len(), 20);
     for label in ["sheet-1", "tab-diff-1", "tab-font-1"] {
         assert_allowed(label, &expected);
     }

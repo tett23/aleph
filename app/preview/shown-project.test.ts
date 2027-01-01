@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { buildMap, indexOf, pageRuns, rectPt, touchingRuns } from "./layout-map-fixture.ts";
 import { chooseProject, keptChoice, projectOptions, projectShown, type ProjectChoice } from "./shown-project.ts";
-import { settled, startViews, wait, type FakeNode, type Views } from "./view-fixture.ts";
+import { previewDir, settled, startViews, wait, type FakeNode, type Views } from "./view-fixture.ts";
+
+/** Where the pages of the project are placed. */
+const pagesDir = (project: string) => previewDir(project, { kind: "pdf", sourceMap: true });
 
 const BOOK = "/w/book";
 const JACKET = `${BOOK}/cover/jacket`;
@@ -104,7 +107,7 @@ test("ADR 0355 I1, I4: choosing the jacket draws its pages, and the sheet and wh
   const before = b.store.get();
   const sheets = JSON.stringify(before.open);
   await b.choose(b.jacket);
-  assert.equal(b.drawnFor(), b.jacket);
+  assert.equal(b.drawnFor(), pagesDir(b.jacket));
   assert.equal(b.place(), "cover/jacket");
   assert.equal(JSON.stringify(b.store.get().open), sheets);
   assert.equal((b.ctx.view as { previewedProject: () => string }).previewedProject(), b.jacket);
@@ -117,7 +120,7 @@ test("ADR 0355 I1, I4: choosing the jacket draws its pages, and the sheet and wh
   // a sheet of the case shows the case
   await b.open(`${b.cover}/case.gm`, b.cover);
   assert.equal(b.place(), "cover/case");
-  assert.equal(b.drawnFor(), b.cover);
+  assert.equal(b.drawnFor(), pagesDir(b.cover));
   // and the choice does not come back with the chapter
   await b.open(`${b.book}/a.gm`, b.book);
   assert.equal(b.place(), "本");
@@ -194,24 +197,28 @@ test("ADR 0355 I4: a window opened while the jacket is shown keeps the jacket", 
   await b.open(`${b.cover}/case.gm`, b.cover);
   assert.equal(b.place(), "cover/case");
   assert.ok(window.pages());
-  assert.ok(views.drawn.some(({ pdf }) => pdf.startsWith(`${b.jacket}/`)));
+  assert.ok(views.drawn.some(({ pdf }) => pdf.startsWith(pagesDir(b.jacket))));
 });
 
 /** The projects that golem builds a PDF of, in order, while `run` goes on. */
 const builds = async (run: () => unknown) => {
-  const { tool } = views.commands;
+  const { tool, build_page_preview: build } = views.commands;
   const of: string[] = [];
   views.commands.tool = (a) => {
     const { name, args, cwd } = a as unknown as { name: string; args: string[]; cwd: string };
     if (name === "golem" && args[args.indexOf("--target") + 1] === "pdf") of.push(cwd);
     return tool(a);
   };
+  views.commands.build_page_preview = (a) => {
+    if (a.output.kind === "pdf") of.push(a.project);
+    return build(a);
+  };
   try {
     await run();
     await settled();
     await settled();
   } finally {
-    views.commands.tool = tool;
+    Object.assign(views.commands, { tool, build_page_preview: build });
   }
   return of;
 };

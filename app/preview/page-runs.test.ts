@@ -29,6 +29,11 @@ const fakeTools = () => {
       const run: Run = { stop, name, args, ended: false, end: (out) => { run.ended = true; kept.delete(stop); done(out); } };
       runs.push(run);
     }),
+    buildPagePreview: (_project, output, stop) => new Promise((done) => {
+      if (stop === null || !kept.has(stop)) return done(null);
+      const run: Run = { stop, name: "golem", args: ["build", ...("name" in output ? [output.name] : []), ...("sourceMap" in output && output.sourceMap ? ["--source-map"] : [])], ended: false, end: (out) => { run.ended = true; kept.delete(stop); done(out && { ...out, dir: "/cache", files: [] }); } };
+      runs.push(run);
+    }),
     stopTool: async (stop) => {
       stopped.push(stop);
       kept.delete(stop);
@@ -167,7 +172,7 @@ test("ADR 0353 I2: a request replaced while it waits for its number starts nothi
 
 test("ADR 0353 I2: a request replaced as --source-map is refused does not build again", async () => {
   const build = createSourceMapBuild();
-  const p = preview(fakeTools(), (run, text) => build("golem", ["build", text], (args) => run.tool("golem", "/p", args)));
+  const p = preview(fakeTools(), (run, text) => build("golem", { kind: "named-pdf", name: text, sourceMap: true }, (output) => run.build("/p", output)));
   p.save("a");
   await settle();
   p.fake.runs[0].end({ code: 1, stdout: "", stderr: "unknown option: --source-map" });
@@ -180,7 +185,7 @@ test("ADR 0353 I2: a request replaced as --source-map is refused does not build 
 
 test("ADR 0353 I5: a golem stopped with --source-map is not taken for one that refuses it", async () => {
   const build = createSourceMapBuild();
-  const p = preview(fakeTools(), (run, text) => build("golem", ["build", text], (args) => run.tool("golem", "/p", args)));
+  const p = preview(fakeTools(), (run, text) => build("golem", { kind: "named-pdf", name: text, sourceMap: true }, (output) => run.build("/p", output)));
   p.save("a");
   await settle();
   p.save("b");
@@ -259,4 +264,24 @@ test("ADR 0361 I4: an answer that a new request replaces is given up at once, an
   late("old");
   await assert.rejects(ask(async () => "never asked"), (error) => error === REPLACED);
   assert.equal(build.stop, null);
+});
+
+test("ADR 0377 I5: a preview's build is stopped by a newer request, and gives nothing to the one it replaced", async () => {
+  const fake = fakeTools();
+  const build = newPageBuild<{ generation: number }>();
+  const pageTools = createPageTools(fake.tools, "load-1");
+  const ends: string[] = [];
+  const pages = async ({ generation }: { generation: number }) => {
+    await pageTools(build, generation).build("/p", { kind: "pdf", sourceMap: true }).then(({ dir }) => ends.push(dir), (error) => ends.push(error === REPLACED ? "replaced" : String(error)));
+  };
+  askPages(build, { generation: 1 }, pages, () => {});
+  await settle();
+  askPages(build, { generation: 2 }, pages, () => {});
+  await settle();
+  assert.deepEqual(fake.stopped, [1]);
+  assert.deepEqual(ends, ["replaced"]);
+  assert.deepEqual(fake.runs.at(-1)!.args, ["build", "--source-map"]);
+  fake.runs.at(-1)!.end(ok);
+  await settle();
+  assert.deepEqual(ends, ["replaced", "/cache"]);
 });

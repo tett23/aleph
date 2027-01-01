@@ -4,7 +4,7 @@ import test, { after, before } from "node:test";
 import type { Ctx } from "../ctx.ts";
 import { buildMap, columnFirsts, indexOf, pageRuns, rectPt, touchingRuns, type LayoutMap } from "./layout-map-fixture.ts";
 import type { LayoutIndex } from "./layout-map.ts";
-import { settled, startViews, wait, type FakeNode, type Views } from "./view-fixture.ts";
+import { previewDir, settled, startViews, wait, type FakeNode, type Views } from "./view-fixture.ts";
 
 let views: Views;
 before(async () => { views = await startViews(); });
@@ -314,10 +314,9 @@ const GALLEY = three([["a.gm", 0, 2], ["b.gm", 0, 4], ["a.gm", 2, 4]]);
 
 const openTables = async (galley: LayoutMap | null = GALLEY) => {
   const rust = startRust((pdf) => (pdf.includes("/galley") ? galley : FINAL));
-  views.commands.list_dir = ((list) => (a: Parameters<typeof list>[0]) => (a.path.endsWith("/build/galley") ? [`${a.path}/book.pdf`] : list(a)))(views.commands.list_dir);
   const paper = Array.from({ length: PAGES }, () => ({ media: A5, trim: A5 }));
   const book = await views.openBook(960, { dpi: 72, paper });
-  views.papers.set(`${book.project}/build/galley/book.pdf`, paper);
+  views.papers.set(`${previewDir(book.project, { kind: "galley" })}/book.pdf`, paper);
   const { store } = book.ctx as unknown as { store: { get: () => Record<string, unknown>; dispatch: (a: { type: string; mode: string }) => void } };
   return { rust, book, state: store.get(), switchTo: (mode: string) => store.dispatch({ type: "composeMode", mode }) };
 };
@@ -412,10 +411,10 @@ const openSwitch = async (galley: LayoutMap | null = APART) => {
   const pane = opened.book.body as unknown as { scrollTop: number };
   pane.scrollTop = topOf(3);
   const golem: string[] = [];
-  const { tool } = views.commands;
-  views.commands.tool = (a) => { if (a.name === "golem") golem.push(a.args.includes("--galley") ? "galley" : "final"); return tool(a); };
+  const { build_page_preview: build } = views.commands;
+  views.commands.build_page_preview = (a) => { golem.push(a.output.kind === "galley" ? "galley" : "final"); return build(a); };
   const settle = async () => { await settled(); await settled(); };
-  return { ...opened, writes, pane, golem, settle, end: () => { views.commands.tool = tool; } };
+  return { ...opened, writes, pane, golem, settle, end: () => { views.commands.build_page_preview = build; } };
 };
 /** The button in the preview's head, and what the button over the editor does. */
 const WAYS = [

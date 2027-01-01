@@ -37,6 +37,13 @@ export const createBuildLogs = () => {
   };
 };
 
+/** Shows a project's build/, or says that nothing was exported yet: a preview makes no build/ (docs/adr/0377). */
+export const revealBuild = async (path: string, to: { exists: (path: string) => Promise<boolean>; reveal: (path: string) => void; tell: (message: string) => void }) => {
+  // a folder that cannot be looked for is tried, and the reason is shown
+  if (await to.exists(path).catch(() => true)) to.reveal(path);
+  else to.tell("まだ書き出していません。「ビルド」を押してください");
+};
+
 export const revealBuildAction = (project: string, reveal: (path: string) => void) => ({
   label: "Finder で表示",
   run: () => reveal(`${project}/build`),

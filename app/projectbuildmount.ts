@@ -1,7 +1,7 @@
 // Building a project from Aleph (docs/adr/0058): the toolbar's button and its
 // popup, the commands, the status item, and the diagnostics for the bottom panel.
 import { api, type OutputFontChoice, type OutputFontReview } from "./api.ts";
-import { createBuildLogs, revealBuildAction, type BuildOutputFile } from "./buildlog.ts";
+import { createBuildLogs, revealBuild, revealBuildAction, type BuildOutputFile } from "./buildlog.ts";
 import type { PublicationFormat } from "./preview/publication.ts";
 import { withBuildDir } from "./buildlock.ts";
 import { addCommands } from "./commands.ts";
@@ -31,7 +31,6 @@ import {
   type BuildResult,
 } from "./projectbuild.ts";
 import { shownDoc } from "./store.ts";
-import { golem } from "./tools.ts";
 import { uiState } from "./uistate.ts";
 import { choiceDialog } from "./ui/dom.ts";
 import { dismissOnOutside } from "./ui/dismiss.ts";
@@ -204,7 +203,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
     const args = buildArgs(options);
     const pending = buildLogs.run(project, args, () => withBuildDir(project, () => {
       wait.stage("build");
-      return golem(ctx, project, args);
+      return api.exportBuild(project, args);
     }));
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
@@ -245,7 +244,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
     else if (errors) ctx.notify({ message: `error[A03013]: ビルドでエラーが ${errors} 件あります。「下部パネルを開く」で問題を確かめて直してください`, level: "error", sticky: true, actions: open, key: `build:${project}` });
     else {
       // in place of the wait, or of the last build's failure, which no longer holds
-      ctx.notify({ message: `ビルドしました（${r.seconds.toFixed(1)} 秒）`, actions: [revealBuildAction(project, reveal)], key: `build:${project}` });
+      ctx.notify({ message: `ビルドしました（${r.seconds.toFixed(1)} 秒）`, actions: [revealBuildAction(project, revealBuilt)], key: `build:${project}` });
     }
     // the target and the names of the build's start: the settings may have changed since (docs/adr/0348)
     if (o.code === 0 && (options.target === "pdf" || isNamedPdfTarget(options.target))) ctx.pdfBuilt?.(project, options.target, named);
@@ -258,6 +257,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
     void run(p);
   };
   const reveal = (path: string) => void api.revealPath(path).catch((error) => ctx.notify({ message: String(error), level: "error", sticky: true }));
+  const revealBuilt = (path: string) => void revealBuild(path, { exists: api.exists, reveal, tell: (message) => ctx.toast(message) });
 
   // the popup under the toolbar's button
   let popup: HTMLElement | null = null;
@@ -308,7 +308,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
         return draw(readBuildOptions(next, named));
       }
       const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
-      if (act === "reveal") return reveal(`${project}/build`);
+      if (act === "reveal") return revealBuilt(`${project}/build`);
       if (act === "fonts") {
         closePopup();
         void reviewFonts(project);

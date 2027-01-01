@@ -1,43 +1,46 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { PagePreviewOutput } from "../api.ts";
 import { buildMap, indexOf, rectPt } from "./layout-map-fixture.ts";
 import { createSourceMapBuild, readLayout } from "./page-link.ts";
 
 // ADR 0238: Golem 0.1.0-rc4 answers code 2 and "未知のオプションです: --source-map"
 test("a Golem that refuses --source-map is asked once, and builds without it from then on", async () => {
   const build = createSourceMapBuild();
-  const calls: string[][] = [];
-  const rc4 = async (args: string[]) => {
-    calls.push(args);
-    return args.includes("--source-map")
+  const mapped = { kind: "named-pdf", name: "bunko", sourceMap: true } as PagePreviewOutput;
+  const plain = { kind: "named-pdf", name: "bunko", sourceMap: false } as PagePreviewOutput;
+  const calls: PagePreviewOutput[] = [];
+  const rc4 = async (output: PagePreviewOutput) => {
+    calls.push(output);
+    return "sourceMap" in output && output.sourceMap
       ? { code: 2, stdout: "", stderr: "未知のオプションです: --source-map\n" }
       : { code: 0, stdout: "", stderr: "" };
   };
-  assert.equal((await build("/rc4/golem", ["build", "--target", "pdf"], rc4)).code, 0);
-  assert.equal((await build("/rc4/golem", ["build", "--target", "pdf"], rc4)).code, 0);
-  assert.deepEqual(calls, [["build", "--target", "pdf", "--source-map"], ["build", "--target", "pdf"], ["build", "--target", "pdf"]]);
+  assert.equal((await build("/rc4/golem", mapped, rc4)).code, 0);
+  assert.equal((await build("/rc4/golem", mapped, rc4)).code, 0);
+  assert.deepEqual(calls, [mapped, plain, plain]);
   // a failure of the manuscript is not taken for a refusal
-  const main = async (args: string[]) => { calls.push(args); return { code: 1, stdout: "", stderr: "a.gm:1:1: エラー" }; };
+  const main = async (output: PagePreviewOutput) => { calls.push(output); return { code: 1, stdout: "", stderr: "a.gm:1:1: エラー" }; };
   calls.length = 0;
-  assert.equal((await build("/main/golem", ["build"], main)).code, 1);
-  assert.deepEqual(calls, [["build", "--source-map"]]);
+  assert.equal((await build("/main/golem", mapped, main)).code, 1);
+  assert.deepEqual(calls, [mapped]);
   // the font check reports the refusal as an error; another error is passed on
-  const checked = async (args: string[]) => {
-    calls.push(args);
-    if (args.includes("--source-map")) throw new Error("Golem のフォントの計画を読み取れませんでした（未知のオプションです: --source-map）");
+  const checked = async (output: PagePreviewOutput) => {
+    calls.push(output);
+    if ("sourceMap" in output && output.sourceMap) throw new Error("Golem のフォントの計画を読み取れませんでした（未知のオプションです: --source-map）");
     throw new Error("この Golem はフォントの検査に対応していません");
   };
   calls.length = 0;
-  await assert.rejects(build("/checked/golem", ["build"], checked), /フォントの検査に対応していません/);
-  await assert.rejects(build("/checked/golem", ["build"], checked), /フォントの検査に対応していません/);
-  assert.deepEqual(calls, [["build", "--source-map"], ["build"], ["build"]]);
+  await assert.rejects(build("/checked/golem", mapped, checked), /フォントの検査に対応していません/);
+  await assert.rejects(build("/checked/golem", mapped, checked), /フォントの検査に対応していません/);
+  assert.deepEqual(calls, [mapped, plain, plain]);
   // --galley always writes layout-map.json and rejects --source-map
   calls.length = 0;
-  assert.equal((await build("/head/golem", ["build", "--galley", "--format", "json"], async (args) => {
-    calls.push(args);
+  assert.equal((await build("/head/golem", { kind: "galley" }, async (output) => {
+    calls.push(output);
     return { code: 0, stdout: "", stderr: "" };
   })).code, 0);
-  assert.deepEqual(calls, [["build", "--galley", "--format", "json"]]);
+  assert.deepEqual(calls, [{ kind: "galley" }]);
 });
 
 // ADR 0238, ADR 0352

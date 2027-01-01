@@ -165,6 +165,8 @@ const COMMANDS: &[&str] = &[
     "stop_tool",
     "tool_input",
     "build_output_preview",
+    "build_page_preview",
+    "page_preview_dir",
     "review_output_fonts",
     "approved_sheet_fonts",
     "approve_sheet_fonts",

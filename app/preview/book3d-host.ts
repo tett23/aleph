@@ -16,9 +16,10 @@ export type Book3dRequest = Readonly<{
   gutterWidth: number | null;
 }>;
 
-async function findCoverCandidates(project: string, bodyPdfPath: string): Promise<CoverCandidate[]> {
+/** The PDFs of the last build of the book's pages other than the one shown (docs/adr/0377). */
+export async function findCoverCandidates(project: string, bodyPdfPath: string): Promise<CoverCandidate[]> {
   if (!project) return [];
-  const { book, others } = await outputPdfs(api, `${project}/build/pdf`);
+  const { book, others } = await outputPdfs(api, await api.pagePreviewDir(project, { kind: "pdf", sourceMap: true }));
   return [...(book ? [book] : []), ...others]
     .filter((p) => p !== bodyPdfPath)
     .map((p) => ({ label: basename(p), path: p }));

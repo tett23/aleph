@@ -5,8 +5,8 @@ import { elementsOf, parseTags as parse } from "./test-tags.ts";
 import { plainHtml } from "./plain.ts";
 
 test("ADR 0113 A1: the chapter path follows the HTML build's output extension", () => {
-  assert.equal(xhtmlPath("/w/p", "/w/p/chapters/01.gm", "html"), "/w/p/build/html/chapters/01.html");
-  assert.equal(xhtmlPath("/w/p", "/w/p/chapters/01.gm", "xhtml"), "/w/p/build/html/chapters/01.xhtml");
+  assert.equal(xhtmlPath("/c/html/build/html", "/w/p", "/w/p/chapters/01.gm", "html"), "/c/html/build/html/chapters/01.html");
+  assert.equal(xhtmlPath("/c/html/build/html", "/w/p", "/w/p/chapters/01.gm", "xhtml"), "/c/html/build/html/chapters/01.xhtml");
 });
 
 const place = { dir: "/w/p/build/html/chapters", root: "/w/p/build/html" };
@@ -93,7 +93,7 @@ test("no body, nothing", () => {
 });
 
 test("where golem build puts a chapter's XHTML", () => {
-  assert.equal(xhtmlPath("/w/p", "/w/p/chapters/01.gm"), "/w/p/build/html/chapters/01.xhtml");
+  assert.equal(xhtmlPath("/c/html/build/html", "/w/p", "/w/p/chapters/01.gm"), "/c/html/build/html/chapters/01.xhtml");
 });
 
 // The separate preview window checks the HTML it receives again (docs/adr/0208).
@@ -176,4 +176,17 @@ test("ADR 0208 I5: what plainHtml gives comes back the same", () => {
 test("ADR 0208 I8: hrefOk takes #, relative and http(s) only", () => {
   assert.ok(hrefOk("#a") && hrefOk("a/b.html") && hrefOk("https://e/") && hrefOk("http://e/"));
   for (const v of ["java\tscript:alert(1)", "\x01javascript:1", "mailto:a@e", "//e/", "/etc/passwd", "data:text/html,x", "vbscript:x"]) assert.equal(hrefOk(v), false, v);
+});
+
+test("ADR 0377 I8: another window keeps the images of its workspace and of the previews, and no others", () => {
+  const previews = "/cache/page-preview/0a/html/build/html";
+  const img = (path: string) => `<img alt="図" data-src="${path}">`;
+  const kept = (path: string, ...roots: string[]) => resanitize(parse(img(path)), "/w", ...roots) === img(path);
+  assert.equal(kept(`${previews}/images/a.png`, previews), true);
+  assert.equal(kept("/w/p/images/a.png", previews), true);
+  for (const path of [
+    "/cache/page-preview/0a/html/build/a.png", "/cache/page-preview/0b/html/build/html/a.png", `${previews}-x/a.png`,
+    `${previews}/../a.png`, previews, "/etc/a.png", "images/a.png",
+  ]) assert.equal(kept(path, previews), false, path);
+  assert.equal(kept(`${previews}/images/a.png`), false, "the folder is not known");
 });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  autoDpi, createPagesSlots, detailDpi, drawnInches, lengthInches, pageHeightInches, pageInches, pageRoom, pagesFolder, pdfBuildArgs, pdfOutputDir, pixelExact, renderArgs,
+  autoDpi, createPagesSlots, detailDpi, drawnInches, lengthInches, pageHeightInches, pageInches, pageRoom, pagesFolder, pagesPreview, pixelExact, renderArgs,
   type DpiInput, type PagesPlace,
 } from "./pages.ts";
 
@@ -146,13 +146,11 @@ test("ADR 0203 I1: shem render gets a whole dpi and paths that never read as opt
   assert.deepEqual(renderArgs("a.pdf", "out", 72, "media", 4), ["render", "--dpi", "72", "--pages", "1-4", "./a.pdf", "./out"]);
 });
 
-test("ADR 0287 I2: pdfOutputDir and pdfBuildArgs isolate pdf:<name> under build/pdf-outputs/<name>", () => {
-  assert.equal(pdfOutputDir("/p", "pdf"), "/p/build/pdf");
-  assert.equal(pdfOutputDir("/p", "pdf:bunko"), "/p/build/pdf-outputs/bunko");
-  assert.equal(pdfOutputDir("/p", "pdf", "galley"), "/p/build/galley");
-  assert.deepEqual(pdfBuildArgs("pdf"), ["build", "--target", "pdf", "--format", "json"]);
-  assert.deepEqual(pdfBuildArgs("pdf:bunko"), ["build", "--target", "pdf:bunko", "--format", "json"]);
-  assert.deepEqual(pdfBuildArgs("pdf", "galley"), ["build", "--galley", "--format", "json"]);
+test("ADR 0287 I2, ADR 0377 I1: each PDF and the galley are previews of their own", () => {
+  assert.deepEqual(pagesPreview("pdf", "final"), { kind: "pdf", sourceMap: true });
+  assert.deepEqual(pagesPreview("pdf:bunko", "final"), { kind: "named-pdf", name: "bunko", sourceMap: true });
+  assert.deepEqual(pagesPreview("pdf", "galley"), { kind: "galley" });
+  assert.deepEqual(pagesPreview("pdf:bunko", "galley"), { kind: "galley" });
 });
 
 test("ADR 0353 I7: each kind, PDF output and number draws into a folder of its own", () => {

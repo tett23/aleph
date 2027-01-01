@@ -10,11 +10,12 @@ export type ChapterBody = { html: string; images: string[] };
 /** An element or a text, as read from the XHTML. */
 export type XNode = { kind: "text"; text: string } | { kind: "el"; tag: string; attrs: [string, string][]; children: XNode[] };
 
-/** Where the XHTML is (its directory) and the build/html its images must stay under. */
+/** Where the XHTML is (its directory) and the output folder its images must stay under. */
 export type Place = { dir: string; root: string };
 
-export const xhtmlPath = (project: string, path: string, extension: "html" | "xhtml" = "xhtml") =>
-  `${project}/build/html/${path.slice(project.length + 1).replace(/\.gm$/, "." + extension)}`;
+/** The chapter of the manuscript `path` in `root`, the folder of golem's HTML. */
+export const xhtmlPath = (root: string, project: string, path: string, extension: "html" | "xhtml" = "xhtml") =>
+  `${root}/${path.slice(project.length + 1).replace(/\.gm$/, "." + extension)}`;
 
 export const readChapterXhtml = (chapters: ReadonlySet<string>, path: string, read: () => Promise<string>) =>
   chapters.has(path) ? read() : Promise.resolve(null);
@@ -41,7 +42,7 @@ export const hrefOk = (v: string) => {
   return squeeze(v).startsWith("#") || relative(v) || s === "http" || s === "https";
 };
 
-/** The absolute path of an image, when it stays under build/html. */
+/** The absolute path of an image, when it stays under the output folder. */
 const imagePath = (src: string, place: Place) => (relative(src) ? within(place.root, place.dir, src.trim()) : null);
 
 export const sanitize = (nodes: XNode[], place: Place): ChapterBody => {
@@ -91,9 +92,10 @@ const under = (root: string, p: string): string | null => {
 
 /**
  * The HTML another window sent, checked again before it is drawn (docs/adr/0208): only the
- * shape `sanitize` gives, with images read from `data-src` under the window's workspace.
+ * shape `sanitize` gives, with images read from `data-src` under one of `roots`: the window's workspace, and the
+ * folder of the text's preview that Rust gave (docs/adr/0377).
  */
-export const resanitize = (nodes: XNode[], workspace: string): string => {
+export const resanitize = (nodes: XNode[], ...roots: string[]): string => {
   const walk = (n: XNode): string => {
     if (n.kind === "text") return esc(n.text);
     const tag = n.tag.toLowerCase();
@@ -110,7 +112,8 @@ export const resanitize = (nodes: XNode[], workspace: string): string => {
       else if (name === "open" && tag === "details") attrs.push(`open=""`);
     }
     if (tag === "img") {
-      const p = under(workspace, get("data-src") ?? "");
+      const src = get("data-src") ?? "";
+      const p = roots.map((root) => under(root, src)).find((path) => path !== null);
       if (!p) return `<span class="img-alt">${esc(get("alt") ?? "")}</span>`;
       attrs.push(`data-src="${esc(p)}"`);
     }

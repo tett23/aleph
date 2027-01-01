@@ -28,7 +28,7 @@ import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS, projectsAround } from "../workspace.ts";
 import { chooseProject, keptChoice, projectOptions, projectShown, type ProjectChoice } from "./shown-project.ts";
 import {
-  autoDpi, createPagesSlots, detailDpi, drawnInches, pageHeightInches, pageInches, pagesFolder, pdfBuildArgs, pdfOutputDir, pdfPreviewInput, widestOf,
+  autoDpi, createPagesSlots, detailDpi, drawnInches, pageHeightInches, pageInches, pagesFolder, pagesPreview, pdfPreviewInput, widestOf,
   type DpiInput, type PagesPlace, type PdfPreviewTarget,
 } from "./pages.ts";
 import { outputPdfs } from "./output-pdfs.ts";
@@ -240,16 +240,17 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[], queued = fa
       await projectInputs.start(project);
       if (!current()) return [];
       const manifest = await api.readText(`${project}/manifest.toml`);
-      const o = await golem(ctx, project, ["build", "--target", "html"]);
+      const o = await api.buildPagePreview(project, { kind: "html" }, null);
+      if (!o) return [];
       if (o.code !== 0 && out(o)) throw new Error(out(o));
       if (o.code !== 0) throw new Error("error[A03179]: Golem が理由を出さずに終わったため、本文を組めませんでした。シートを保存して、組みなおしてください");
       const chapters = new Set((await api.manifestSettings(manifest)).chapters.map((path) => `${project}/${path}`));
       // Golem builds the index and the chapters into the same freshly generated site.
-      const extension = await api.exists(`${project}/build/html/index.html`) ? "html" : "xhtml";
+      const extension = await api.exists(`${o.dir}/index.html`) ? "html" : "xhtml";
       return Promise.all(paths.map(async (p) => {
-        const x = xhtmlPath(project, p, extension);
+        const x = xhtmlPath(o.dir, project, p, extension);
         const source = await readChapterXhtml(chapters, p, () => api.readText(x));
-        const body = source === null ? null : chapterBody(source, { dir: dirname(x), root: `${project}/build/html` });
+        const body = source === null ? null : chapterBody(source, { dir: dirname(x), root: o.dir });
         return [p, body?.html ?? null] as const;
       }));
     });
@@ -308,7 +309,7 @@ const measure = <T extends Sized & PageSize & { measured: Box[] }>(ctx: Ctx, dat
  * them or an earlier drawing had them. `keep`, images of this PDF, spares the media when their dpi is still wanted.
  * A drawing for the request `run` stops with it (docs/adr/0353).
  */
-const drawFor = async (ctx: Ctx, project: string, view: PagesView, data: Omit<Pages & PageSize, keyof Rasterized> & { pdf: string }, place: PagesPlace, { keep, viewer = "", run = { current: () => true, tool: api.tool } }: { keep?: { images: Rasterized; slot: number }; viewer?: string; run?: PageRun }) => {
+const drawFor = async (ctx: Ctx, project: string, view: PagesView, data: Omit<Pages & PageSize, keyof Rasterized> & { pdf: string }, place: PagesPlace, { keep, viewer = "", run = { current: () => true, tool: api.tool } }: { keep?: { images: Rasterized; slot: number }; viewer?: string; run?: Pick<PageRun, "current" | "tool"> }) => {
   const dpi = autoDpi(dpiInput(ctx, view, data));
   const kept = keep?.images.ok && keep.images.dpi === dpi && !data.trimmed ? keep : undefined;
   const slot = kept?.slot ?? place.slot;
@@ -458,8 +459,9 @@ const withPagesWindow = (ctx: Ctx, project: string, then: () => void) =>
 const composeSheet = async (ctx: Ctx, project: string, sheet: string, shownPdf: string | undefined, ask: PageAsk) => {
   const folder = (slot: number) => `${pagesFolder(project, { mode: "sheet", target: "pdf", slot })}-pdf`;
   const outputDir = await api.tempDir(folder(shownPdf?.includes(`/${folder(0)}/`) ? 1 : 0));
-  const pageValues = `${project}/build/pdf/page-values.json`;
-  const known = await api.exists(pageValues).catch(() => false);
+  // the numbers of the last whole that was shown; an export has none (docs/adr/0377)
+  const pageValues = await api.pagePreviewDir(project, pagesPreview("pdf", "final")).then((dir) => `${dir}/page-values.json`, () => null);
+  const known = pageValues !== null && await api.exists(pageValues).catch(() => false);
   return ask((signal) => requestSheet({
     approved: () => api.approvedSheetFonts(project),
     approve: (fonts) => {
@@ -651,20 +653,15 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
           if (!keepShown) notify({});
           snapshot = inputs.snapshot();
           // the diagnostics come with the PDF, so its overflowing frames are of this very typesetting (docs/adr/0239)
-          const o = await sourceMapBuild(ctx.config.golemPath || "golem", pdfBuildArgs(pdfTarget, composeMode), (args) => run.tool("golem", project, args));
+          const o = await sourceMapBuild(ctx.config.golemPath || "golem", pagesPreview(pdfTarget, composeMode), (output) => run.build(project, output));
           const built = readPagesBuild(o.code, o.stderr, o.stdout, project);
           if (built.error !== null) throw new Error(built.error);
           overflows = built.overflows;
           if (!current()) return;
           const [afterManifest, afterStyle] = await readSettings();
           if (afterManifest !== manifest || afterStyle !== style) throw new Error("error[A03088]: 組版中にマニフェストかスタイルが変わりました");
-          const outDir = pdfOutputDir(project, pdfTarget, composeMode);
-          pdf = (await outputPdfs(api, outDir)).book;
-          if (!pdf) {
-            if (composeMode === "galley") throw new Error("error[A03090]: build/galley に PDF がありません");
-            if (pdfTarget === "pdf") throw new Error("error[A03089]: build/pdf に PDF がありません");
-            throw new Error(`error[A03091]: build/pdf-outputs/${pdfTarget.slice(4)} に PDF がまだ生成されていません`);
-          }
+          pdf = (await outputPdfs(api, o.dir)).book;
+          if (!pdf) throw new Error("error[A03249]: Golem が本の PDF を作りませんでした。「問題」の一覧を確かめてから、組みなおしてください");
         }
         // the layout map of the same build, when this Golem writes one (docs/adr/0238, docs/adr/0242)
         layout = await readLayout(pdf).catch((): PageLayout => ({ map: null, pagesJson: [] }));

@@ -1,4 +1,9 @@
-use super::{preview, PreviewBuild, PreviewProfile, PreviewTarget, Step};
+mod page_previews;
+
+use super::{
+    page_preview, page_preview_dir, preview, PagePreview, PreviewBuild, PreviewProfile,
+    PreviewTarget, Step,
+};
 use crate::platform::testkit;
 use crate::process::Out;
 use crate::stops::{Stop, Stops};
@@ -9,6 +14,7 @@ use std::{fs, path::Path, path::PathBuf};
 const FONT: &str = "fonts/Body.ttf";
 const FONT_ID: &str = "catalog:body";
 const LICENSE: &str = "fonts/OFL.txt";
+const PDF: PagePreview = PagePreview::Pdf { source_map: true };
 
 /// A build that nothing can stop.
 fn build(
@@ -96,6 +102,17 @@ impl Fixture {
 
     /// A Golem that writes and reports every one of `outputs`.
     fn set_golem_files(&self, plan: &serde_json::Value, outputs: &[&str], mutate: &str) {
+        self.set_golem_writing(plan, outputs, "new output", mutate);
+    }
+
+    /// A Golem whose every output has the text `text`.
+    fn set_golem_writing(
+        &self,
+        plan: &serde_json::Value,
+        outputs: &[&str],
+        text: &str,
+        mutate: &str,
+    ) {
         let done = json!({
             "type": "build-complete", "version": 1, "planId": "plan-1",
             "files": outputs,
@@ -105,7 +122,7 @@ impl Fixture {
                 .iter()
                 .map(|output| {
                     format!(
-                        "mkdir -p \"$(dirname \"{stage}{output}\")\"\nprintf 'new output' > \"{stage}{output}\"\n"
+                        "mkdir -p \"$(dirname \"{stage}{output}\")\"\nprintf '{text}' > \"{stage}{output}\"\n"
                     )
                 })
                 .collect::<String>()
@@ -217,6 +234,35 @@ printf '%s\n' '{done}'
             &mut license,
             &mut |_| None,
         )
+    }
+
+    /// Builds a preview of the pages or of the text.
+    fn page_preview(
+        &self,
+        output: &PagePreview,
+        stop: &Stop,
+        mut license: impl FnMut(&[String]) -> Result<serde_json::Value, String>,
+    ) -> Result<Option<PreviewBuild>, String> {
+        page_preview(
+            &self.golem,
+            &self.root,
+            &self.cache(),
+            output,
+            stop,
+            &mut license,
+            &mut |_| None,
+        )
+    }
+
+    fn page_place(&self, output: &PagePreview) -> PathBuf {
+        page_preview_dir(&self.cache(), &self.root, output).unwrap()
+    }
+
+    /// The files of the project and of the previews of its pages and text.
+    fn placed(&self) -> BTreeMap<PathBuf, String> {
+        let mut files = snapshot(&self.root);
+        files.extend(snapshot(&self.cache().join("page-preview")));
+        files
     }
 
     fn enabled_pdf(&self) -> serde_json::Value {
@@ -2221,40 +2267,35 @@ fn adr0333_i2_an_ordinary_build_never_takes_the_options_of_the_trial() {
 
 const ADR0353_PDF: &str = "build/pdf/book.pdf";
 
-/// A project with an earlier PDF and another output, and Golem's plan of one PDF.
+/// A project with an earlier page preview and other outputs, and Golem's plan of one PDF.
 fn adr0353_fixture() -> (Fixture, serde_json::Value, BTreeMap<PathBuf, String>) {
     let f = Fixture::new();
-    f.write(ADR0353_PDF, "previous output");
+    f.write(ADR0353_PDF, "exported output");
     f.write("build/text/old.txt", "keep");
     let plan = f.plan(&[("pdf", "pdf-subset")], false);
     f.set_golem(&plan, ADR0353_PDF, "");
-    let before = snapshot(&f.root.join("build"));
+    f.page_preview(&PDF, &Stop::NEVER, |_| Ok(f.enabled_pdf()))
+        .unwrap();
+    fs::write(f.page_place(&PDF).join("book.pdf"), "previous output").unwrap();
+    fs::remove_file(f.dir.path().join("approved")).unwrap();
+    let before = f.placed();
     (f, plan, before)
 }
 
-/// Builds the PDF as `tool_stoppable` does. `license` and `beside`, which runs on another thread,
-/// get what stops the build.
+/// Builds the page preview. `license` and `beside`, which runs on another thread, get what stops
+/// the build.
 fn adr0353_build(
     f: &Fixture,
     mut license: impl FnMut(&dyn Fn()) -> Result<serde_json::Value, String>,
     beside: impl FnOnce(&dyn Fn()) + Send,
-) -> Result<Option<Out>, String> {
+) -> Result<Option<PreviewBuild>, String> {
     let stops = Stops::default();
     let number = stops.new_stop("page".into());
-    let args = ["build", "--target", "pdf"].map(str::to_owned);
     std::thread::scope(|scope| {
         let stop = || stops.stop(number);
         scope.spawn(move || beside(&stop));
         stops.run(number, |asked| {
-            super::build(
-                &f.golem,
-                &f.root,
-                &f.locks(),
-                &args,
-                asked,
-                &mut |_| license(&stop),
-                &mut |_| panic!("no other ktav starts"),
-            )
+            f.page_preview(&PDF, asked, |_| license(&stop))
         })
     })
 }
@@ -2271,9 +2312,10 @@ fn adr0353_wait_for(path: &Path) {
     }
 }
 
-/// The build folder is as before, and neither golem's folder nor the one next to `build` is left.
+/// The project and the previews are as before, and neither golem's folder nor the one next to
+/// `build` is left.
 fn adr0353_nothing_placed(f: &Fixture, before: &BTreeMap<PathBuf, String>) {
-    assert_eq!(&snapshot(&f.root.join("build")), before);
+    assert_eq!(&f.placed(), before);
     adr0353_no_folder_left(f);
 }
 
@@ -2281,8 +2323,11 @@ fn adr0353_no_folder_left(f: &Fixture) {
     let arguments = fs::read_to_string(f.dir.path().join("arguments")).unwrap();
     let stage = arguments.split("--staging-dir ").nth(1).unwrap().trim();
     assert!(!Path::new(stage).exists(), "{stage} is left");
-    let left: Vec<_> = fs::read_dir(&f.root)
-        .unwrap()
+    let place = f.page_place(&PDF).ancestors().nth(2).unwrap().to_owned();
+    let left: Vec<_> = [&f.root, &place]
+        .into_iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flatten()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.starts_with(".aleph-output-"))
         .collect();
@@ -2310,7 +2355,7 @@ fn adr0353_i1_i4_a_golem_stopped_before_its_plan_places_nothing() {
             stop();
         },
     );
-    assert_eq!(out, Ok(None));
+    assert!(matches!(out, Ok(None)));
     adr0353_nothing_placed(&f, &before);
 }
 
@@ -2350,7 +2395,7 @@ fn adr0353_i1_i2_i4_a_stop_while_ktav_runs_ends_golem_at_once_and_starts_no_othe
         },
         |_| (),
     );
-    assert_eq!(out, Ok(None));
+    assert!(matches!(out, Ok(None)));
     assert_eq!(asked, 1);
     assert!(!f.approved());
     adr0353_nothing_placed(&f, &before);
@@ -2373,7 +2418,7 @@ fn adr0353_i4_i5_the_previous_pdf_stays_after_a_stopped_golem_and_a_failed_one()
             stop();
         },
     );
-    assert_eq!(out, Ok(None));
+    assert!(matches!(out, Ok(None)));
     assert!(f.approved());
     adr0353_nothing_placed(&f, &before);
 
@@ -2388,7 +2433,7 @@ fn adr0353_i4_a_stop_at_any_step_before_the_first_rename_places_nothing() {
     for step in [Step::Locked, Step::Combined, Step::Ready] {
         let (f, _, before) = adr0353_fixture();
         let out = adr0353_stopped_at(&f, Some(step));
-        assert_eq!(out, Ok(None), "{step:?}");
+        assert!(matches!(out, Ok(None)), "{step:?}");
         adr0353_nothing_placed(&f, &before);
     }
 }
@@ -2398,17 +2443,17 @@ fn adr0353_i4_a_stop_after_the_first_rename_leaves_the_new_outputs_and_succeeds(
     let (f, _, _) = adr0353_fixture();
     let out = adr0353_stopped_at(&f, None).unwrap().unwrap();
     assert_eq!(out.code, 0);
-    let read = |path| fs::read_to_string(f.root.join(path)).unwrap();
-    assert_eq!(read(ADR0353_PDF), "new output");
-    assert_eq!(read("build/text/old.txt"), "keep");
+    let read = |path: PathBuf| fs::read_to_string(path).unwrap();
+    assert_eq!(read(out.dir.join("book.pdf")), "new output");
+    assert_eq!(read(f.root.join(ADR0353_PDF)), "exported output");
+    assert_eq!(read(f.root.join("build/text/old.txt")), "keep");
     adr0353_no_folder_left(&f);
 }
 
-/// Builds the PDF and stops the build as it reaches the step, or once its outputs are in place.
-fn adr0353_stopped_at(f: &Fixture, step: Option<Step>) -> Result<Option<Out>, String> {
+/// Builds the page preview and stops it as it reaches the step, or once its outputs are in place.
+fn adr0353_stopped_at(f: &Fixture, step: Option<Step>) -> Result<Option<PreviewBuild>, String> {
     let stops = std::rc::Rc::new(Stops::default());
     let number = stops.new_stop("page".into());
-    let args = ["build", "--target", "pdf"].map(str::to_owned);
     let stopper = stops.clone();
     AT_STEP.set(Some(Box::new(move |at| {
         if at == step {
@@ -2416,15 +2461,7 @@ fn adr0353_stopped_at(f: &Fixture, step: Option<Step>) -> Result<Option<Out>, St
         }
     })));
     let out = stops.run(number, |stop| {
-        super::build(
-            &f.golem,
-            &f.root,
-            &f.locks(),
-            &args,
-            stop,
-            &mut |_| Ok(f.enabled_pdf()),
-            &mut |_| None,
-        )
+        f.page_preview(&PDF, stop, |_| Ok(f.enabled_pdf()))
     });
     AT_STEP.set(None);
     out
