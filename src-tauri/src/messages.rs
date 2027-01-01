@@ -3,7 +3,7 @@
 
 /// The next step of a text about Aleph's own inconsistency (ADR 0189 I3).
 pub const INTERNAL_REPORT: &str =
-    "Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。";
+    "Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。"; // ADR 0376: no code
 
 /// A text about Aleph's own inconsistency: what happened, then where to report it.
 pub fn internal(what: &str) -> String {
@@ -27,23 +27,29 @@ pub fn internal_with_cause(what: &str, cause: impl std::fmt::Display) -> String 
 
 /// A lock another thread left poisoned when it panicked.
 pub fn locked(cause: impl std::fmt::Display) -> String {
-    internal_with_cause("Aleph の内部の状態を読めませんでした", cause)
+    internal_with_cause("error[A18001]: Aleph の内部の状態を読めませんでした", cause)
 }
 
 /// Work on another thread that stopped before it answered.
 pub fn stopped(cause: impl std::fmt::Display) -> String {
-    internal_with_cause("Aleph の裏の処理が、答えを返す前に止まりました", cause)
+    internal_with_cause(
+        "error[A18002]: Aleph の裏の処理が、答えを返す前に止まりました",
+        cause,
+    )
 }
 
 /// Work that could not be handed to the main thread, which AppKit needs.
 pub fn main_thread(cause: impl std::fmt::Display) -> String {
-    internal_with_cause("メインスレッドに処理を渡せませんでした", cause)
+    internal_with_cause(
+        "error[A18003]: メインスレッドに処理を渡せませんでした",
+        cause,
+    )
 }
 
 /// A file dialog that answered with an item that is not a path.
 pub fn not_a_path(cause: impl std::fmt::Display) -> String {
     internal_with_cause(
-        "ファイルを選ぶダイアログが、パスでない項目を返しました",
+        "error[A18004]: ファイルを選ぶダイアログが、パスでない項目を返しました",
         cause,
     )
 }
