@@ -48,6 +48,10 @@ const settle = async () => {
   for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
   await new Promise((resolve) => setTimeout(resolve, 20));
 };
+/** Waits for what a slow machine draws later than `settle` ends; the check after it tells when it never came. */
+const until = async (ready: () => boolean) => {
+  for (let i = 0; i < 200 && !ready(); i++) await settle();
+};
 const figures = () => [...pane.querySelectorAll<HTMLElement>("figure.page")];
 const pageOf = (figure: HTMLElement) => Number(figure.dataset.page);
 const framed = () => figures().map(pageOf);
@@ -411,17 +415,18 @@ try {
   change("[data-book-binding]", "left");
   click('[data-book-mode="single"]');
   finishFirst();
+  await until(() => rendered.length === 3 && renderInFlight === 0 && figures().length === 2);
   await settle();
   expect(maxInFlight === 1 && rendered.join(",") === "media,media,media" && figures().length === 2,
     "ADR 0271 I3: fast switches did not serialize the renders for the same PDF");
   click('[data-book-mode="facing"]');
-  await settle();
+  await until(() => pane.querySelector(".book-status")?.textContent?.includes(TRIM_FAILED) === true);
   expect(!pane.querySelector(".pages-facing") && pane.querySelector(".book-status")?.textContent?.includes(TRIM_FAILED) === true,
     "ADR 0271 I3: unsupported trim did not retain the single pages and report the fallback");
   supportsTrim = true;
   click('[data-book-mode="single"]');
   click('[data-book-mode="facing"]');
-  await settle();
+  await until(() => !!pane.querySelector(".pages-facing") && directories.some((dir) => dir.includes("-trim-stage-")));
   click("[data-book-gutter]");
   change("[data-book-width]", "10");
   expect(!!pane.querySelector(".pages-facing") && directories.some((dir) => dir.includes("-trim-stage-"))
