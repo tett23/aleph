@@ -1,6 +1,6 @@
 # ADR 0374: LaTeX の取り込みが上限で止まったときに、続ける道を見せ、待つ間に中止できるようにする
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0203: golem と shem に渡す引数を、Aleph が使う形だけに限る
 
-Status: superseded-pending [{"part":"shem render の引数","by":["docs/adr/0274-draw-direct-pdfs-first-pages-first-and-read-them-in-view.md"],"kind":"supplement"},{"part":"golem import latex の引数","by":["docs/adr/0369-add-theorem-styles-when-importing-latex.md"],"kind":"supplement"}]
+Status: superseded-pending [{"part":"shem render の引数","by":["docs/adr/0274-draw-direct-pdfs-first-pages-first-and-read-them-in-view.md"],"kind":"supplement"},{"part":"golem import latex の引数","by":["docs/adr/0369-add-theorem-styles-when-importing-latex.md"],"kind":"supplement"},{"part":"上限を外す golem import latex の引数","by":["docs/adr/0374-go-on-when-a-latex-import-stops.md"],"kind":"supplement"}]
 
 ## 文脈
 
