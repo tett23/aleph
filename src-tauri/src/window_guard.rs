@@ -10,7 +10,7 @@ const LIBRARY: &str = "library";
 /// A command asked for by a window it is not for: the windows' command sets keep the screen from it.
 fn refused(window: &str) -> String {
     internal(&format!(
-        "このウィンドウからは使えないコマンドを頼まれました。ウィンドウ：{window}"
+        "error[A16001]: このウィンドウからは使えないコマンドを頼まれました。ウィンドウ：{window}"
     ))
 }
 
@@ -89,8 +89,12 @@ pub(crate) fn ask(referenced: bool, webview: &Webview) -> R<()> {
 /// 128 random bits as lowercase hexadecimal.
 pub(crate) fn id() -> R<String> {
     let mut random = [0u8; 16];
-    crate::platform::random_bytes(&mut random)
-        .map_err(|e| internal_with_cause("プラグインの通信路の識別子を作れませんでした", e))?;
+    crate::platform::random_bytes(&mut random).map_err(|e| {
+        internal_with_cause(
+            "error[A16002]: プラグインの通信路の識別子を作れませんでした",
+            e,
+        )
+    })?;
     Ok(random.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
@@ -102,7 +106,8 @@ mod tests {
     fn adr0189_i3_a_command_from_a_window_it_is_not_for_carries_the_url_to_report() {
         let error = admit(Callers::Main, "tab-1", "tab-1").unwrap_err();
         assert!(
-            error.starts_with("このウィンドウからは使えないコマンドを頼まれました。"),
+            error
+                .starts_with("error[A16001]: このウィンドウからは使えないコマンドを頼まれました。"),
             "{error}"
         );
         assert!(error.contains(crate::messages::INTERNAL_REPORT), "{error}");

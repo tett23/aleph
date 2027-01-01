@@ -3665,17 +3665,19 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 `src-tauri/src/lib.rs` からは、`lib.rs` に残る文だけをこの表に挙げる。
 メニューの項目の名前、ファイルを選ぶダイアログの題と絞り込みの名前、確認のダイアログの文、道具の版の表示は、画面に届く文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-| 文 | 出すとき |
-| --- | --- |
-| `このウィンドウからは使えないコマンドを頼まれました。ウィンドウ：<ウィンドウ>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | ウィンドウごとに許したコマンドの中から、そのウィンドウに使わせないコマンドが呼ばれたとき（[ADR 0205](adr/0205-limit-app-commands-per-window.md)） |
-| `プラグインの通信路の識別子を作れませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | OS の乱数（unix では `/dev/urandom`、Windows では `BCryptGenRandom`）を読めず、プラグインの通信路、承認の待ち、許可、ファイルの参照の識別子を作れないとき |
-| `ウィンドウの NSWindow を得られませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | ファイルをウィンドウの外へ引き出すときに、ウィンドウを得られないとき |
-| `タブを別ウィンドウで開けませんでした。タブはそのまま残しています。もう一度「別ウィンドウで開く」を選んでください（<下層の文>）` | タブを別のウィンドウに移せないとき |
-| `http と https のほかのリンクはブラウザで開けません：<URL>。リンクの先を http か https で始まる URL にしてください` | プレビューで、http と https のほかのリンクをブラウザで開こうとしたとき |
-| `ブラウザで <URL> を開けませんでした。もう一度リンクを押してください（<下層の文>）` | OS がブラウザで開けなかったとき（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
-| `プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（<下層の文>）` | 設定の「Aleph プラグイン」の「フォルダを開く」で、OS がフォルダを開けなかったとき（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
-| `絶対パスでない項目を Finder で表示しようとしました：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 「Finder で表示」に渡したパスが絶対パスでないとき |
-| `<パス> を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（<下層の文>）` | どの画面の「Finder で表示」でも、OS が項目を表示できなかったとき。項目が消えていたときも含む（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
+コードの種類：16。次の番号：10。廃止したコード：なし
+
+| コード | 文 | 出すとき |
+| --- | --- | --- |
+| A16001 | `このウィンドウからは使えないコマンドを頼まれました。ウィンドウ：<ウィンドウ>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | ウィンドウごとに許したコマンドの中から、そのウィンドウに使わせないコマンドが呼ばれたとき（[ADR 0205](adr/0205-limit-app-commands-per-window.md)） |
+| A16002 | `プラグインの通信路の識別子を作れませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | OS の乱数（unix では `/dev/urandom`、Windows では `BCryptGenRandom`）を読めず、プラグインの通信路、承認の待ち、許可、ファイルの参照の識別子を作れないとき |
+| A16003 | `ウィンドウの NSWindow を得られませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | ファイルをウィンドウの外へ引き出すときに、ウィンドウを得られないとき |
+| A16004 | `タブを別ウィンドウで開けませんでした。タブはそのまま残しています。もう一度「別ウィンドウで開く」を選んでください（<下層の文>）` | タブを別のウィンドウに移せないとき |
+| A16005 | `http と https のほかのリンクはブラウザで開けません：<URL>。リンクの先を http か https で始まる URL にしてください` | プレビューで、http と https のほかのリンクをブラウザで開こうとしたとき |
+| A16006 | `ブラウザで <URL> を開けませんでした。もう一度リンクを押してください（<下層の文>）` | OS がブラウザで開けなかったとき（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
+| A16007 | `プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（<下層の文>）` | 設定の「Aleph プラグイン」の「フォルダを開く」で、OS がフォルダを開けなかったとき（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
+| A16008 | `絶対パスでない項目を Finder で表示しようとしました：<パス>。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。` | 「Finder で表示」に渡したパスが絶対パスでないとき |
+| A16009 | `<パス> を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（<下層の文>）` | どの画面の「Finder で表示」でも、OS が項目を表示できなかったとき。項目が消えていたときも含む（[ADR 0341](adr/0341-open-links-and-files-through-the-windows-shell-api.md)） |
 
 ### 設定
 
