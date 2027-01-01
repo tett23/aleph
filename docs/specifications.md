@@ -136,8 +136,8 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み） |
 | [ADR 0371](adr/0371-keep-the-preview-head-when-only-the-pane-changes.md) | ペインを選んだだけではプレビューを描きなおさず、見出しのボタンを一度で効かせる（実装済み） |
 | [ADR 0372](adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md) | 「シート」の章や図などの番号が仮だと紙面の下の帯で示し、番号が決まったら一度だけ組みなおす（実装済み） |
-| [ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md) | ページと本文のプレビューをアプリのキャッシュに組み、`build/` に書き出した成果物を残す（実装済み。画面での確かめ（A1、A2）が残る） |
-| [ADR 0378](adr/0378-list-what-changed-since-an-export.md) | 書き出しの後に変わったファイルを、ビルドのポップアップとビルドログに示す（実装済み。画面での確かめ（A1）が残る） |
+| [ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md) | ページと本文のプレビューをアプリのキャッシュに組み、`build/` に書き出した成果物を残す（実装済み。A1 のうち、フォントの一覧が残ることの確かめが残る） |
+| [ADR 0378](adr/0378-list-what-changed-since-an-export.md) | 書き出しの後に変わったファイルを、ビルドのポップアップとビルドログに示す（実装済み） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
 
