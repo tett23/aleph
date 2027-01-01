@@ -4,6 +4,7 @@
 import engine from "../editor/canvas-trial/engine.wasm?url&inline";
 import { canvasEditorMarkup, loadCore, mountCanvasEditor } from "../editor/canvas-trial/view.ts";
 import "../editor/canvas-trial/trial.css";
+import { checkLostLayer } from "./canvas-lost-layer.ts";
 
 type Bridge = { report: { postMessage: (message: string) => void } };
 const bridge = (window as typeof window & { webkit?: { messageHandlers: Bridge } }).webkit?.messageHandlers;
@@ -131,6 +132,7 @@ try {
 
   // docs/adr/0216: the rows of the row's pixels stay put when composition starts and ends.
   await checkCompositionRow(core, family);
+  await checkLostLayer(core, family, check);
   result.textContent = JSON.stringify({ ok: true, cases, changes });
 } catch (error) {
   result.textContent = JSON.stringify({ ok: false, error: String(error), cases });
