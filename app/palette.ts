@@ -260,7 +260,7 @@ export const mountCommands = (ctx: Ctx) => {
       if (!gate) return;
       const p = await gate.confirm();
       if (p) c.store.dispatch({ type: "plot", project: p });
-      else c.notify({ message: withCause("warning[A01083]: プロットを開けませんでした。プロジェクトのシートを開き、plot.csv があるかを確かめてから、もう一度「プロット」を選んでください", plotReason(gate.availability(c.store.get()))), level: "warning" });
+      else c.notify({ message: withCause("error[A01083]: プロットを開けませんでした。プロジェクトのシートを開き、plot.csv があるかを確かめてから、もう一度「プロット」を選んでください", plotReason(gate.availability(c.store.get()))), level: "error", sticky: true });
     },
   });
   const prose = (s: ReturnType<typeof ctx.store.get>) => s.open.length > 0 && s.open.every((d) => canVertical(d.kind));

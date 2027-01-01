@@ -90,7 +90,7 @@ export const findVariants = async (ctx: Ctx) => {
   openPanel(start.one, found, candidate => {
     // only the selected character changes (I1), while the text and the selection stay as they were
     if (!selection.replace(candidateText(start.one, candidate))) {
-      void notify({ message: "warning[A12069]: 本文が変わったので、異体字を差し込めませんでした。字を選びなおしてから、もう一度「異体字を探す」を選んでください", level: "warning" });
+      void notify({ message: "error[A12069]: 本文が変わったので、異体字を差し込めませんでした。字を選びなおしてから、もう一度「異体字を探す」を選んでください", level: "error", sticky: true });
     }
   });
 };
