@@ -1,6 +1,6 @@
 # ADR 0377: ページと本文のプレビューを `build/` の外に組む
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 

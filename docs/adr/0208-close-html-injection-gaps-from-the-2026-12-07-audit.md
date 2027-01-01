@@ -1,6 +1,6 @@
 # ADR 0208: 2026-12-07 の監査が見つけた HTML の差し込みの穴をふさぐ
 
-Status: accepted
+Status: superseded [{"part":"I4 と I5 の、画像を許す範囲","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]}]
 
 ## 文脈
 
