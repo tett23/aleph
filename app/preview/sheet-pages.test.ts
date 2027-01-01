@@ -189,6 +189,7 @@ test("ADR 0361 I4: the pages stay when the sheet cannot be built, and the reason
   await settled();
   assert.equal(book.pages(), shown);
   assert.match(book.told.at(-1)?.message ?? "", /シートのページを組めませんでした.*G0001 壊れた式/s);
+  assert.doesNotMatch(book.told.at(-1)!.message, /Error:/);
   assert.equal(book.asks.length, 2, "it is not asked for again by itself");
 });
 
@@ -325,6 +326,7 @@ test("ADR 0361 I4: a manuscript out of the book's order is not asked for, and th
   }
   assert.equal(book.asks.length, 1);
   assert.match(book.told.at(-1)?.message ?? "", /この原稿は本の並びにないので、シートを組めません/);
+  assert.doesNotMatch(book.told.at(-1)!.message, /Error:/);
 });
 
 // a manifest whose chapters cannot be read is not taken for one without the sheet
@@ -671,6 +673,7 @@ test("ADR 0372 I1, I3: a request of the notification that fails keeps the pages,
   assert.equal(book.pages(), shown);
   assert.equal(book.band(), PROVISIONAL.replace(WAITS, "組みなおせなかったので、仮のままです。"));
   assert.match(book.told.at(-1)?.message ?? "", /シートのページを組めませんでした.*G0001 壊れた式/s);
+  assert.doesNotMatch(book.told.at(-1)!.message, /Error:/);
   book.ctx.refresh();
   await settled();
   assert.equal(book.asks.length, 2);

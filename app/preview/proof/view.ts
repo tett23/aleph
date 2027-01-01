@@ -3,6 +3,7 @@
 // the finish surface. Without a shem.wasm that has the API, it says so and what to do.
 // shem.wasm runs in a Worker (docs/adr/0325), so a separation of minutes does not stop this thread.
 import { api } from "../../api.ts";
+import { reasonOf } from "../../messages.ts";
 import { esc } from "../../esc.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../../ui/select-menu.ts";
 import { createProofController, type ProofController } from "./controller.ts";
@@ -374,7 +375,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
       const wasm = new Uint8Array(await api.proofWasm());
       files = { wasm, pdf: new Uint8Array(await api.readBytes(target.pdf)) };
     } catch (e) {
-      return fail(String(e));
+      return fail(reasonOf(e));
     }
     const key = await filesKey(files);
     if (closed) return;
@@ -431,7 +432,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
         profile = new Uint8Array(b);
         if (!controller) return start();
         await separate();
-      }, (err) => { profileError = String(err); render(); });
+      }, (err) => { profileError = reasonOf(err); render(); });
       return;
     }
     if (act === "intent") {
@@ -477,7 +478,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
       const png = controller?.save();
       if (!png) { notice = SAVE_UNCONFIRMED; return render(); }
       const name = `${target.pdf.replace(/^.*\//, "").replace(/\.pdf$/i, "")}-p${page + 1}-proof.png`;
-      void api.proofSavePng(png, name).then((path) => { notice = path ? `${path} に保存しました` : ""; render(); }, (err) => { notice = String(err); render(); });
+      void api.proofSavePng(png, name).then((path) => { notice = path ? `${path} に保存しました` : ""; render(); }, (err) => { notice = reasonOf(err); render(); });
     }
   });
 
@@ -533,6 +534,6 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     if (out) out.textContent = readout();
   });
 
-  void start().catch((e) => fail(String(e)));
+  void start().catch((e) => fail(reasonOf(e)));
   return close;
 };

@@ -16,7 +16,7 @@ export const readPagesBuild = (code: number, stderr: string, stdout: string, roo
   const overflows = r.items.flatMap((d) => (d.overflow && d.span ? [{ file: d.span.file, overflow: d.overflow }] : []));
   if (code === 0) return { overflows, error: null };
   const errors = r.items.filter((d) => d.severity === "error")
-    .map((d) => (d.span ? `${d.span.file}:${d.span.line}:${d.span.column}: ` : "") + d.message);
+    .map((d) => (d.span ? `${d.span.file}:${d.span.line}:${d.span.column}: ` : "") + (d.code && d.code !== "undefined" ? `error[${d.code}]: ` : "") + d.message);
   return { overflows: [], error: errors.join("\n") || (r.raw ?? "") || stdout.trim() || "golem build に失敗しました" };
 };
 

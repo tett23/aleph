@@ -3,6 +3,7 @@
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { api } from "../api.ts";
 import { normalize } from "../config.ts";
+import { reasonOf, withCause } from "../messages.ts";
 import { applyTheme, mountAppearance } from "../theme.ts";
 import { setUiState, windowUiState } from "../uistate.ts";
 import { mountSelectMenus } from "../ui/select-menu.ts";
@@ -11,7 +12,7 @@ import { prepareBook3d } from "./book3d-host.ts";
 import { autoDpi, detailDpi, type DpiInput } from "./pages.ts";
 import { pageFit, watchFit } from "./page-fit.ts";
 import { bindPreviewCopy, previewCopyButton } from "./copy.ts";
-import { fitPages, layoutBookPages, loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderHint, saveZoom, zoomByClick, zoomControls } from "./render.ts";
+import { fitPages, layoutBookPages, loadZoom, onWheelZoom, prepareMarkdownHtml, preparePages, preparePlain, previewPane, renderFailure, saveZoom, zoomByClick, zoomControls } from "./render.ts";
 import { createPreviewFeed, followedPath, previewKey, type PreviewTarget } from "./update.ts";
 import { recheckedHtml } from "./xhtmldom.ts";
 import { joinTabWindow } from "../tab-window.ts";
@@ -99,10 +100,10 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     }).then(ended);
   };
   const updates = previewPane(body, (failure, empty) => {
-    error = String(failure);
+    error = reasonOf(failure);
     busy = false;
     if (empty) {
-      renderHint(body, error, true);
+      renderFailure(body, withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", ""), error);
       wait.has(null);
     }
     drawHead();

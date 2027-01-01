@@ -2371,6 +2371,7 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 - 後の文で、書き手が次にできることを一文か二文で書く。操作の名前は、画面に出ている名前（[ADR 0082](adr/0082-ui-names-and-glossary.md)）で書く。
 - 書き手にできることが無いもの（Aleph の内部の不整合）は、後の文を「Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。」とする。
 - 下層のエラーの文（libgit2、OS、golem の出力）は、後の文の後に全角の括弧で添え、下層の文だけを出さない。Rust の側は `src-tauri/src/messages.rs` の `with_cause` と `internal`、画面の側は `app/messages.ts` の `withCause` と `internalError` で文を作る。
+- プレビューに映すものが無いまま失敗したときは、プレビューの中にも、何が起きたかと次にできることを出し、その下に下層の文を出す。下層の文が Golem の診断のときは、場所と `error[<コード>]` を添える。
 
 見直しは、種類ごと（ファイル、Git、Golem と LSP、道具の実行ファイル、範囲の制限、アシスタント）に進める。
 今までに見直した種類は、ファイル、Git、Golem と LSP、道具の実行ファイル、範囲の制限、アシスタント、ライブラリ、プラグイン、フォント、書き出し、PDF と EPUB の表示、合成フォントと見本、辞書、Markdown から gm への変換、見た目の回帰、ウィンドウ、設定、Aleph の不具合である。
@@ -2551,7 +2552,7 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 
 ### Golem と LSP
 
-対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/preview/sheet-preview.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`
+対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/project_settings.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/preview/sheet-preview.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`
 
 この種類は、Golem LSP の起動と送受信、golem fmt、ビルドとプレビュー、ツリーの中での移動とほかのアプリでの移動に合わせた参照の更新、ワークスペースの根の Golem プロジェクトへの初期化を含む。
 移動と初期化の途中で止まった理由は、次の「理由」の表の文で、画面に届く文の括弧の中に入る。
@@ -2574,11 +2575,11 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 | `「<パス>」（フェイス <番号>）に一致する版がありません。使う版を共有ライブラリに登録してください` | 出力フォントの確認で、出力に使うフォントに一致する版が ktav に一つも無いとき |
 | `プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします（<下層の文>）` | プレビューの組版か描画が失敗したとき |
 | `シートのページを組めませんでした。シートの問題を直すと、組みなおします（<下層の文>）` | 「シート」のページの組版か描画が失敗したとき |
-| `この原稿は本の並びにないので、シートを組めません` | 「シート」で開いている `.gm` が `manifest.toml` の並びにないとき |
-| `manifest.toml を TOML として読めないので、章の並びが分かりません` | 「シート」で開いている `.gm` が見つからず、`manifest.toml` が TOML として読めないとき |
-| `manifest.toml に chapters がないので、章の並びが分かりません` | 「シート」を組むときに `manifest.toml` に `chapters` がないとき |
-| `manifest.toml の chapters が配列でないので、章の並びが分かりません` | 「シート」を組むときに `chapters` が配列でも `[[chapters]]` でもないとき |
-| `manifest.toml の chapters に、読めない項目があります` | 「シート」で開いている `.gm` が見つからず、`chapters` にパスも `file` もない項目があるとき |
+| `この原稿は本の並びにないので、シートを組めません。ツリーでこの原稿を右クリックして「chapters に追加」を選ぶか、プレビューの「全体」に切り替えてください` | 「シート」で開いている `.gm` が `manifest.toml` の並びにないとき |
+| `manifest.toml を TOML として読めないので、章の並びが分かりません。manifest.toml を開いて直してください` | 「シート」で開いている `.gm` が見つからず、`manifest.toml` が TOML として読めないとき |
+| `manifest.toml に chapters がないので、章の並びが分かりません。manifest.toml を開いて直してください` | 「シート」を組むときに `manifest.toml` に `chapters` がないとき |
+| `manifest.toml の chapters が配列でないので、章の並びが分かりません。manifest.toml を開いて直してください` | 「シート」を組むときに `chapters` が配列でも `[[chapters]]` でもないとき |
+| `manifest.toml の chapters に、読めない項目があります。manifest.toml を開いて直してください` | 「シート」で開いている `.gm` が見つからず、`chapters` にパスも `file` もない項目があるとき |
 | `この Golem はシートだけの組版に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を新しくしてください` | シートを求めた言語サーバーに `golem/sheetPdf` が無いとき |
 | `許可したフォントの許可を、Golem がくりかえし求めました。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | 許可したフォントを添えても、Golem がシートのフォントの許可を三度続けて求めたとき |
 | `ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください（<下層の文>）` | ゲラ PDF の書き出しが失敗したとき（[ADR 0245](adr/0245-galley-mode.md)） |

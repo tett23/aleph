@@ -7,8 +7,14 @@ export const INTERNAL_REPORT = "Aleph の不具合です。この文を添えて
 /** A text about Aleph's own inconsistency: what happened, then where to report it. */
 export const internalError = (what: string) => `${what}。${INTERNAL_REPORT}`;
 
+/** What a failure says: the message of an error or of an LSP answer, without the `Error: ` that `String` puts before it. */
+export const reasonOf = (cause: unknown): string => {
+  const message = typeof cause === "object" && cause !== null && "message" in cause ? cause.message : undefined;
+  return (typeof message === "string" && message ? message : String(cause)).trim();
+};
+
 /** Aleph's text with the lower layer's text after it in parentheses, never the lower text alone (ADR 0189 I2). */
 export const withCause = (message: string, cause: unknown) => {
-  const text = (cause instanceof Error ? cause.message : String(cause)).trim();
+  const text = reasonOf(cause);
   return text ? `${message}（${text}）` : message;
 };
