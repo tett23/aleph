@@ -16,7 +16,7 @@ pub struct Part {
 /// Refuses an export of no sheet, before the save panel opens.
 pub fn check_parts<T>(parts: &[T]) -> Result<(), String> {
     if parts.is_empty() {
-        Err("書き出す原稿が選ばれていません。ツリーで gm の原稿を選んでから、「選択した原稿を書き出す」を選んでください".into())
+        Err("error[A10001]: 書き出す原稿が選ばれていません。ツリーで gm の原稿を選んでから、「選択した原稿を書き出す」を選んでください".into())
     } else {
         Ok(())
     }
@@ -25,7 +25,7 @@ pub fn check_parts<T>(parts: &[T]) -> Result<(), String> {
 fn unreadable(path: &Path, error: std::io::Error) -> String {
     with_cause(
         &format!(
-            "{} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度「選択した原稿を書き出す」を選んでください",
+            "error[A10008]: {} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度「選択した原稿を書き出す」を選んでください",
             path.display()
         ),
         error,
@@ -35,7 +35,7 @@ fn unreadable(path: &Path, error: std::io::Error) -> String {
 fn unwritable(path: &Path, error: std::io::Error) -> String {
     with_cause(
         &format!(
-            "{} に書けませんでした。保存先の書く権限と空き容量を確かめてから、もう一度「選択した原稿を書き出す」を選んでください",
+            "error[A10010]: {} に書けませんでした。保存先の書く権限と空き容量を確かめてから、もう一度「選択した原稿を書き出す」を選んでください",
             path.display()
         ),
         error,
@@ -50,20 +50,20 @@ pub fn write_selection(destination: Option<&Path>, parts: &[Part]) -> Result<(),
     check_parts(parts)?;
     if destination.extension().is_none_or(|ext| ext != "gm") {
         return Err(format!(
-            "保存先 {} の名前が .gm で終わっていないため、書き出せません。名前の末尾に .gm を付けて、もう一度「選択した原稿を書き出す」を選んでください",
+            "error[A10002]: 保存先 {} の名前が .gm で終わっていないため、書き出せません。名前の末尾に .gm を付けて、もう一度「選択した原稿を書き出す」を選んでください",
             destination.display()
         ));
     }
     let parent = destination.parent().ok_or_else(|| {
         internal(&format!(
-            "書き出しの保存先にフォルダがありません：{}",
+            "error[A10003]: 書き出しの保存先にフォルダがありません：{}",
             destination.display()
         ))
     })?;
     let folder = parent.canonicalize().map_err(|e| {
         with_cause(
             &format!(
-                "保存先のフォルダ {} を開けませんでした。フォルダがあるかを確かめてから、もう一度「選択した原稿を書き出す」を選んでください",
+                "error[A10004]: 保存先のフォルダ {} を開けませんでした。フォルダがあるかを確かめてから、もう一度「選択した原稿を書き出す」を選んでください",
                 parent.display()
             ),
             e,
@@ -71,13 +71,13 @@ pub fn write_selection(destination: Option<&Path>, parts: &[Part]) -> Result<(),
     })?;
     let destination = folder.join(destination.file_name().ok_or_else(|| {
         internal(&format!(
-            "書き出しの保存先にファイルの名前がありません：{}",
+            "error[A10005]: 書き出しの保存先にファイルの名前がありません：{}",
             destination.display()
         ))
     })?);
     if fs::symlink_metadata(&destination).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err(format!(
-            "保存先 {} はシンボリックリンクのため、書き出せません。ほかの名前を付けて、もう一度「選択した原稿を書き出す」を選んでください",
+            "error[A10006]: 保存先 {} はシンボリックリンクのため、書き出せません。ほかの名前を付けて、もう一度「選択した原稿を書き出す」を選んでください",
             destination.display()
         ));
     }
@@ -86,7 +86,7 @@ pub fn write_selection(destination: Option<&Path>, parts: &[Part]) -> Result<(),
     for part in parts {
         if part.path.extension().is_none_or(|ext| ext != "gm") {
             return Err(format!(
-                "{} は gm の原稿ではないため、書き出せません。gm の原稿だけを選んでから、もう一度「選択した原稿を書き出す」を選んでください",
+                "error[A10007]: {} は gm の原稿ではないため、書き出せません。gm の原稿だけを選んでから、もう一度「選択した原稿を書き出す」を選んでください",
                 part.path.display()
             ));
         }
@@ -96,7 +96,7 @@ pub fn write_selection(destination: Option<&Path>, parts: &[Part]) -> Result<(),
             .map_err(|e| unreadable(&part.path, e))?;
         if input == destination || existing.as_deref() == Some(input.as_path()) {
             return Err(format!(
-                "保存先 {} は書き出す原稿の一つのため、上書きできません。ほかの名前を付けて、もう一度「選択した原稿を書き出す」を選んでください",
+                "error[A10009]: 保存先 {} は書き出す原稿の一つのため、上書きできません。ほかの名前を付けて、もう一度「選択した原稿を書き出す」を選んでください",
                 destination.display()
             ));
         }
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn adr0189_i1_no_chosen_sheet_says_to_choose_gm_sheets_in_the_tree() {
         let d = fresh();
-        let expected = "書き出す原稿が選ばれていません。ツリーで gm の原稿を選んでから、「選択した原稿を書き出す」を選んでください";
+        let expected = "error[A10001]: 書き出す原稿が選ばれていません。ツリーで gm の原稿を選んでから、「選択した原稿を書き出す」を選んでください";
         assert_eq!(check_parts::<Part>(&[]).unwrap_err(), expected);
         assert_eq!(
             write_selection(Some(&d.join("out.gm")), &[]).unwrap_err(),
@@ -219,7 +219,7 @@ mod tests {
         assert_eq!(
             write_selection(Some(&out), &[part(d.join("a.gm"))]).unwrap_err(),
             format!(
-                "保存先 {} の名前が .gm で終わっていないため、書き出せません。名前の末尾に .gm を付けて、{AGAIN}",
+                "error[A10002]: 保存先 {} の名前が .gm で終わっていないため、書き出せません。名前の末尾に .gm を付けて、{AGAIN}",
                 out.display()
             )
         );
@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(
             write_selection(Some(&d.join("out.gm")), &[part(d.join("a.gm"))]).unwrap_err(),
             format!(
-                "保存先 {} はシンボリックリンクのため、書き出せません。ほかの名前を付けて、{AGAIN}",
+                "error[A10006]: 保存先 {} はシンボリックリンクのため、書き出せません。ほかの名前を付けて、{AGAIN}",
                 out.display()
             )
         );
@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(
             write_selection(Some(&d.join("out.gm")), &[part(d.join("a.md"))]).unwrap_err(),
             format!(
-                "{} は gm の原稿ではないため、書き出せません。gm の原稿だけを選んでから、{AGAIN}",
+                "error[A10007]: {} は gm の原稿ではないため、書き出せません。gm の原稿だけを選んでから、{AGAIN}",
                 d.join("a.md").display()
             )
         );
@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(
             write_selection(Some(&d.join("a.gm")), &[part(d.join("a.gm"))]).unwrap_err(),
             format!(
-                "保存先 {} は書き出す原稿の一つのため、上書きできません。ほかの名前を付けて、{AGAIN}",
+                "error[A10009]: 保存先 {} は書き出す原稿の一つのため、上書きできません。ほかの名前を付けて、{AGAIN}",
                 out.display()
             )
         );
@@ -277,7 +277,7 @@ mod tests {
         let missing = d.join("missing.gm");
         let error = write_selection(Some(&d.join("out.gm")), &[part(missing.clone())]).unwrap_err();
         let head = format!(
-            "{} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、{AGAIN}（",
+            "error[A10008]: {} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、{AGAIN}（",
             missing.display()
         );
         assert!(
@@ -295,7 +295,7 @@ mod tests {
         let error =
             write_selection(Some(&folder.join("out.gm")), &[part(d.join("a.gm"))]).unwrap_err();
         let head = format!(
-            "保存先のフォルダ {} を開けませんでした。フォルダがあるかを確かめてから、{AGAIN}（",
+            "error[A10004]: 保存先のフォルダ {} を開けませんでした。フォルダがあるかを確かめてから、{AGAIN}（",
             folder.display()
         );
         assert!(error.starts_with(&head) && error.ends_with('）'), "{error}");
@@ -317,7 +317,7 @@ mod tests {
         set_mode(&locked, 0o755);
         let out = locked.canonicalize().unwrap().join("out.gm");
         let head = format!(
-            "{} に書けませんでした。保存先の書く権限と空き容量を確かめてから、{AGAIN}（",
+            "error[A10010]: {} に書けませんでした。保存先の書く権限と空き容量を確かめてから、{AGAIN}（",
             out.display()
         );
         assert!(error.starts_with(&head) && error.ends_with('）'), "{error}");
