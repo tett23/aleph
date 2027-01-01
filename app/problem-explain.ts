@@ -60,7 +60,7 @@ export const explainer = (d: ExplainDeps) => {
       const hit = cache.get(key);
       if (hit !== undefined) return { ok: true, text: hit };
       const out = await d.run(code);
-      if (out.code !== 0) return { ok: false, text: out.stderr.trim() || `golem explain が終了コード ${out.code} で終わりました` };
+      if (out.code !== 0) return { ok: false, text: out.stderr.trim() || `error[A03247]: Golem が理由を出さずに終わったため、診断の説明を得られませんでした（golem explain、終了コード ${out.code}）。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください` };
       cache.set(key, out.stdout);
       return { ok: true, text: out.stdout };
     } catch (e) {

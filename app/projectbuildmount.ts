@@ -144,7 +144,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
         ctx.toast("許可を保存しました");
         return "";
       }
-      const left = `${added.saved} 件の許可を保存しました。${leftOver(row, inputs, added.saved)}の許可は保存していません。`;
+      const left = `${added.saved} 件の許可を保存しました。${leftOver(row, inputs, added.saved)}の許可は保存していません。`; // ADR 0376: no code
       if (added.reason.kind === "refused") return `${left}${added.reason.text}`;
       notice = `規約が、表示した後に変わりました。もう一度読んでください。${added.saved ? left : ""}`;
       const again = (await refresh()).find((next) => canPermit(next) && next.name === row.name && next.folder === row.folder);

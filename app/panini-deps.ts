@@ -1,13 +1,14 @@
 // The 係り受け section of panini's P02005 in the hovers (docs/adr/0235): a slot
 // after each P02005 row, filled from Rust's panini_deps when the hover opens.
 // The HTML and the fill are apart from the DOM so that they are tested with node --test.
+import { withCause } from "./messages.ts";
 import { esc } from "./esc.ts";
 
 /** The rule whose hover gets the section. */
 export const DEPS_RULE = "P02005";
 export const DEPS_LOADING = "係り受けを読んでいます…";
-export const DEPS_NOT_FOUND = "この診断の位置に、係り受けの語が見つかりません。次の検査の後に開きなおしてください";
-export const DEPS_UNAVAILABLE = "このウィンドウでは係り受けを読めません";
+export const DEPS_NOT_FOUND = "error[A04020]: この診断の位置に、係り受けの語が見つかりません。次の検査の後に開きなおしてください";
+export const DEPS_UNAVAILABLE = "error[A04021]: このウィンドウでは係り受けを読めません。メインウィンドウでシートを開いてください";
 
 /** A node of the tree at UTF-16 positions of the sheet. */
 export type DepsNode = { from: number; to: number; surface: string; pos: string; relation: string | null; distance: number; children: DepsNode[] };
@@ -118,7 +119,7 @@ export const fillDeps = (list: readonly DepsTarget[], env: FillEnv): Promise<voi
       const found = await env.call(text, d.from, d.to);
       write(k, found ? depsHtml(found, d.message) : noteHtml(DEPS_NOT_FOUND));
     } catch (error) {
-      write(k, noteHtml(`係り受けを読めませんでした：${String(error)}`));
+      write(k, noteHtml(withCause("error[A04019]: 係り受けを読めませんでした。設定の「実験的な機能」の「panini」で、panini の場所と版を確かめてください", error)));
     }
   })).then(() => {});
 };
@@ -167,7 +168,7 @@ export const requestLineDeps = (sheet: string, request: LineRequest) => {
             `<div class="deps-sentence">${esc(tree.sentence.text)}</div>${renderTree(tree)}`,
           ).join("") : noteHtml("この行に係り受けを表示できる文がありません");
         } catch (error) {
-          html = noteHtml(`係り受けを読めませんでした：${String(error)}`);
+          html = noteHtml(withCause("error[A04019]: 係り受けを読めませんでした。設定の「実験的な機能」の「panini」で、panini の場所と版を確かめてください", error));
         }
         if (next.alive()) next.show(html);
       }

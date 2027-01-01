@@ -199,7 +199,7 @@ const statusHtml = (): string => {
   const r = st.result;
   const reasons = r ? blockReasons(r) : [];
   const failed = st.base === null ? [] : replay(st.base, st.ops).failed;
-  if (failed.length) reasons.push("style.toml のこの表はインラインの表かドットのキーで書いてあるか、TOML として読めないので、パネルからは変えられません。「定義に移動」で直接直してください");
+  if (failed.length) reasons.push("error[A03246]: style.toml のこの表はインラインの表かドットのキーで書いてあるか、TOML として読めないので、パネルからは変えられません。「定義に移動」で直接直してください");
   const ready = !!r && settles(r, st.revision) && !st.running && !failed.length;
   return `${reasons.map((m) => `<div class="ng">${esc(m)}</div>`).join("")}
   <div class="sec style-actions"><span class="muted">${st.running ? "試し組み中…" : r ? `版 ${r.revision}` : ""}${st.ops.length ? `・変更 ${st.ops.length} 件` : ""}</span>

@@ -678,7 +678,7 @@ export function describeState(state: BrowserState): string {
     ...(p.verticalAdvance !== undefined ? [`垂直送り ${p.verticalAdvance}`, `上側サイドベアリング ${p.topSideBearing}`] : []),
   ];
   if (p.outline === "empty") parts.push("輪郭なし", `形式 ${p.format}`);
-  if (p.outline === "unavailable") parts.push("この形式の輪郭を表示できません");
+  if (p.outline === "unavailable") parts.push("この形式の輪郭を表示できません"); // ADR 0189: not an error text
   if (p.components.length) parts.push(`部品 ${p.components.join(" / ")}`);
   const mark = state.point === null ? undefined : glyphMarks(state.view, glyph)[state.point];
   if (mark) parts.push(`点 ${state.point! + 1} (${mark.at.join(", ")}) ${markLabel[mark.kind]}`);

@@ -23,7 +23,7 @@ const allFontsView = (root: HTMLElement, project: string, samples: Samples) => {
   const list = root.querySelector<HTMLElement>("[data-font-rows]")!;
   const messages = {
     loading: "フォントを探しています…",
-    failed: "プロジェクトのフォント一覧を読み込めませんでした。",
+    failed: "error[A09109]: プロジェクトのフォント一覧を読み込めませんでした。この画面を開きなおしてください",
     empty: "このプロジェクトに対応するフォントがありません。",
   };
   const view = mountAllFontSpecimens(project, () => api.projectFontSpecimens(project), samples, frame => {
@@ -181,7 +181,7 @@ export const mountFontPanel = (ctx: Ctx) => {
             list.append(button);
           }
         } catch {
-          if (!signal.aborted) body.textContent = "プロジェクトのフォント一覧を読み込めませんでした。";
+          if (!signal.aborted) body.textContent = "error[A09109]: プロジェクトのフォント一覧を読み込めませんでした。この画面を開きなおしてください";
         }
       };
       select.value = project ?? "";

@@ -1,3 +1,4 @@
+import { withCause } from "./messages.ts";
 import { esc } from "./esc.ts";
 import {
   axisValuesText, createGlyphScreen, defaultsOf, glyphTitle, viewOnlyNote, withAxis,
@@ -487,8 +488,7 @@ function showView(
       },
       failed(values, error) {
         wait?.end();
-        if (readStatus) readStatus.textContent = `${axisValuesText(variable!.axes, values)} の字形を読み込めませんでした。 ${
-          error instanceof Error ? error.message : String(error)}`;
+        if (readStatus) readStatus.textContent = withCause(`error[A09104]: ${axisValuesText(variable!.axes, values)} の字形を読み込めませんでした。軸の値を選びなおしてください`, error);
         failure = true;
         showAxes();
       },

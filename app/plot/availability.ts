@@ -40,7 +40,7 @@ export const plotReason = (a: PlotAvailability): string | null => {
     case "missing":
       return "このプロジェクトには plot.csv がありません";
     case "unreadable":
-      return "plot.csv を読み取れません";
+      return "plot.csv を読み取れません"; // ADR 0189: not an error text
     case "present":
       return null;
   }

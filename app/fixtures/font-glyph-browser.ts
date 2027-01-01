@@ -221,7 +221,7 @@ try {
   await frames(6);
   check("ADR 0364 I8: a failed read is told and the slider goes back to the drawn value",
     range().value === "700" && number().value === "700" && title() === "Fixture（太さ 700）の字形" &&
-    part("[data-glyph-read]").textContent === "太さ 900 の字形を読み込めませんでした。 ktav: broken", {value: range().value, read: part("[data-glyph-read]").textContent});
+    part("[data-glyph-read]").textContent === "error[A09104]: 太さ 900 の字形を読み込めませんでした。軸の値を選びなおしてください（ktav: broken）", {value: range().value, read: part("[data-glyph-read]").textContent});
   part<HTMLButtonElement>("[data-glyph-axes-reset]").click();
   await frames(6);
   check("ADR 0364 I12: 既定に戻す brings the editor and the default glyph back",

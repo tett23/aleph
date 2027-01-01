@@ -63,7 +63,7 @@ export type HighlightRange = {
 };
 
 export const REGEX_MATCHES_UNSUPPORTED =
-  "この Golem は golem aleph regex-matches に対応していません。Golem root ADR 0736 を含む Golem を選んでください";
+  "error[A03226]: この Golem は golem aleph regex-matches に対応していないため、正規表現の一致を調べられません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0736 を含む Golem を選んでください";
 
 export const REGEX_MATCHES_ARGS = (project: string): string[] => ["aleph", "regex-matches", project, "--snapshot-stdin"];
 
@@ -322,12 +322,12 @@ export const parseRegexMatchesJson = (stdout: string, stderr: string, code: numb
     if (parsedErr.raw === null && parsedErr.items.length > 0) {
       return { kind: "ok", inputSha256: "", diagnostics: parsedErr.items, candidates: [] };
     }
-    return { kind: "failed", message: stderr.trim() || `golem aleph regex-matches が終了コード ${code} で終わりました` };
+    return { kind: "failed", message: stderr.trim() || `error[A03227]: Golem が理由を出さずに終わったため、正規表現の一致を調べられませんでした（golem aleph regex-matches、終了コード ${code}）。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてください` };
   }
   try {
     const j: unknown = JSON.parse(stdout);
     if (!isObject(j) || j.version !== 1 || typeof j.input_sha256 !== "string") {
-      return { kind: "failed", message: "regex-matches-v1 の JSON 形式が不正です" };
+      return { kind: "failed", message: "error[A03228]: Golem の答え（regex-matches-v1）の形が違うため、正規表現の一致を調べられませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください" };
     }
     const rawDiags = Array.isArray(j.diagnostics) ? j.diagnostics : [];
     const diagParsed = parseDiagnostics(JSON.stringify(rawDiags), root);
@@ -359,7 +359,7 @@ export const parseRegexMatchesJson = (stdout: string, stderr: string, code: numb
       candidates,
     };
   } catch {
-    return { kind: "failed", message: "regex-matches-v1 の出力を JSON として読めませんでした" };
+    return { kind: "failed", message: "error[A03229]: Golem の答え（regex-matches-v1）を JSON として読めないため、正規表現の一致を調べられませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください" };
   }
 };
 
@@ -464,7 +464,7 @@ export const buildApplyPatch = (
   draft: RegexDraft,
 ): ApplyPatchResult => {
   if (rule.source.kind !== "style.toml") {
-    return { kind: "error", message: "原稿内の @style-def regex は「適用」で保存できません。原稿を直接編集してください" };
+    return { kind: "error", message: "error[A03230]: 原稿の中の @style-def regex は「適用」で保存できません。「定義へ移動」を押して、原稿を直してください" };
   }
   const externalChanged = baseStyleToml !== latestStyleToml;
   const targetPara = rule.source.paragraphStyle;
@@ -518,7 +518,7 @@ export const buildApplyPatch = (
   }
 
   if (replaced === null) {
-    return { kind: "error", message: `style.toml に対象の規則 (${targetPara}[${targetIdx}]) が見つかりませんでした` };
+    return { kind: "error", message: `error[A03231]: style.toml に規則（${targetPara}[${targetIdx}]）が見つからないため、適用できませんでした。「破棄」を押してから、規則を選びなおしてください` };
   }
 
   const diffText = simpleLineDiff(latestStyleToml, replaced);

@@ -49,9 +49,9 @@ const TAG: Record<FontRow["state"], { text: string; tone: string }> = {
 
 const rowText = (row: FontRow): string => {
   switch (row.state) {
-    case "terms-changed": return "規約が変わりました。読み直すまで出力に使えません。";
+    case "terms-changed": return "規約が変わりました。読み直すまで出力に使えません。"; // ADR 0189: not an error text
     case "eligible": return `${row.why}。規約を読めば許可できます。`;
-    case "edition-missing": return "出力に使う版が決まっていません。「版を選ぶ…」で選んでください。";
+    case "edition-missing": return "出力に使う版が決まっていません。「版を選ぶ…」で選んでください。"; // ADR 0189: not an error text
     case "usable": {
       if (!row.permitted) return "ライセンスを確かめました。";
       const days = [...new Set(keptPermissions(row).flatMap(({ day }) => day ?? []))].sort();

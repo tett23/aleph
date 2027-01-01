@@ -125,7 +125,7 @@ const openMigrateDialog = (
         if (closed) return;
         if (res.kind === "clean") {
           setProblems(ctx, project, []);
-          statusEl.textContent = "選択した規則では、書き換え対象の旧記法はありませんでした。";
+          statusEl.textContent = "選択した規則では、書き換え対象の旧記法はありませんでした。"; // ADR 0189: not an error text
         } else if (res.kind === "error") {
           setProblems(ctx, project, res.diagnostics);
           ctx.statusActions.problems?.(ctx);

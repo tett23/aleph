@@ -1,3 +1,4 @@
+import { withCause } from "../messages.ts";
 import { applyEdits, type Edit } from "./edits.ts";
 
 export type ManuscriptChapter = { file: string; text: string };
@@ -71,7 +72,7 @@ export const runManuscript = async (
         const range = ranges.find((range) => range.file === edit.file);
         const applied = range && applyEdits(range.text, [edit]);
         if (applied?.ok) return true;
-        rejected.push(`${edit.file} の案を確認できませんでした。`);
+        rejected.push(`error[A06128]: ${edit.file} の案が、読んだ範囲の文に当てられないため、除きました。要るときは、もう一度「送る」を押してください`);
         return false;
       });
       findings.push({ ranges, explanation: answer.explanation, edits });
@@ -97,11 +98,11 @@ export const runManuscript = async (
       reconciliation = result.explanation;
       combined = result.edits.filter((edit) => {
         const available = findings.some((finding) => finding.ranges.some((range) => range.file === edit.file && applyEdits(range.text, [edit]).ok));
-        if (!available) rejected.push(`${edit.file} の照合から出た案を確認できませんでした。`);
+        if (!available) rejected.push(`error[A06129]: ${edit.file} の照合から出た案が、読んだ範囲の文に当てられないため、除きました。要るときは、もう一度「送る」を押してください`);
         return available;
       });
     } catch (error) {
-      reconciliation = `結果を照合できませんでした。 ${String(error)}`;
+      reconciliation = withCause("error[A06130]: 章ごとの結果を照合できませんでした。要るときは、もう一度「送る」を押してください", error);
     }
   }
   const edits = [...findings.flatMap((finding) => finding.edits), ...combined];
@@ -112,7 +113,7 @@ export const runManuscript = async (
       const unique = [...new Map(choices.map((edit) => [JSON.stringify([edit.find, edit.replace]), edit])).values()];
       const checked = applyEdits(chapter.text, unique);
       if (!checked.ok) {
-        rejected.push(`${chapter.file} の案を適用できません。 ${checked.reason}`);
+        rejected.push(withCause(`error[A06131]: ${chapter.file} の案を合わせて当てられないため、すべて除きました。要るときは、もう一度「送る」を押してください`, checked.reason));
         return { ...chapter, edits: [] };
       }
       return { ...chapter, edits: unique };

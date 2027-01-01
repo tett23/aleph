@@ -4,8 +4,8 @@
 // makes and what the panel lists.
 
 export const NOT_ONE = "一字を選んでください";
-export const NONE_FOUND = "この字の異体字は見つかりませんでした";
-export const CANNOT_SET = "この書体では組めません";
+export const NONE_FOUND = "この字の異体字は見つかりませんでした"; // ADR 0189: not an error text
+export const CANNOT_SET = "この書体では組めません"; // ADR 0189: not an error text
 
 /** A candidate as find_variants returns it; `renderable` is null without a specimen font. */
 export type Candidate =

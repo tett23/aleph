@@ -295,7 +295,7 @@ export const startSheetWindow = async (token: string) => {
       }
       shown = shown.filter((y) => y !== x);
     },
-    saved: (path, ok) => say(ok ? `${basename(path)} を保存しました` : `${basename(path)} を保存できませんでした。メインウィンドウの知らせを見てください`),
+    saved: (path, ok) => say(ok ? `${basename(path)} を保存しました` : `error[A16012]: ${basename(path)} を保存できませんでした。メインウィンドウの知らせを見てください`),
     frozen: (on) => {
       body.inert = on;
       say(on ? "メインウィンドウが閉じるのを待っています" : "");

@@ -187,7 +187,7 @@ const checkDiffTab = async (editor: Editor, clicked: GutterSnapshot) => {
   check("ADR 0104 I1: the heading indicates when the refreshed snapshot was taken", head.textContent!.includes("再読み込み時点"));
   ctx.editors.delete(path);
   reload();
-  check("ADR 0104 I3: reloading after closing the editor displays the reason", head.textContent!.includes("閉じている"));
+  check("ADR 0104 I3: reloading after closing the editor displays the reason", head.textContent!.includes("error[A02066]: 対象のシートが開いていない"));
   head.querySelector<HTMLButtonElement>("[data-snapshot-workspace]")!.click();
   check("ADR 0104 A3: the return control selects workspace scope in the same tab", !activeSnapshot(store.get()) && !!store.get().panes[0].tabs.find((tab) => tab.diff));
   editor.setText(after);

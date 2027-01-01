@@ -191,8 +191,8 @@ test("ADR 0269 I1, I3: createFontBatchApplier invokes library_ktav_batch_apply a
   });
   const batch: Batch = {version: 1, sha256: origin.sha256, face: origin.face, edits: [advance, pair]};
 
-  assert.equal(validateSaveDestination(""), "保存先フォルダの絶対パスを入力してください。");
-  assert.equal(validateSaveDestination("relative/out"), "保存先フォルダは絶対パスで指定してください（既存のフォルダは上書きしません）。");
+  assert.equal(validateSaveDestination(""), "error[A09107]: 保存先のフォルダが空のため、別名で保存しませんでした。保存先フォルダの絶対パスを入力してください。");
+  assert.equal(validateSaveDestination("relative/out"), "error[A09108]: 保存先のフォルダが絶対パスでないため、別名で保存しませんでした。保存先フォルダは絶対パスで指定してください（既存のフォルダは上書きしません）。");
   assert.equal(validateSaveDestination("/out/Saved"), null);
 
   const saved = await applier(batch, "/out/Saved");

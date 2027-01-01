@@ -47,7 +47,7 @@ const colorOf = (names: string[], s: string) => PALETTE[Math.max(0, names.indexO
 
 const ellipsis = (s: string, fit: number) => ([...s].length > fit ? [...s].slice(0, Math.max(1, fit - 1)).join("") + "…" : s);
 
-const GANTT_HINT = `<div class="hint">「開始」と「終了」に物語の中の時を書くと、ガントチャートになります。「帝国暦 302 年の春」のような任意の文字列でかまいません。並びは「暦」で決めます。</div>`;
+const GANTT_HINT = `<div class="hint">「開始」と「終了」に物語の中の時を書くと、ガントチャートになります。「帝国暦 302 年の春」のような任意の文字列でかまいません。並びは「暦」で決めます。</div>`; // ADR 0189: not an error text
 const ganttSvg = (rows: PlotRow[], timeline: PlotTimeline, zoom: number) => {
   const { calendar, lanes, hasBars } = timeline;
   if (!hasBars) return GANTT_HINT;

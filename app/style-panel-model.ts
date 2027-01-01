@@ -35,11 +35,11 @@ export type Result = { revision: number; kinsoku: KinsokuAnswer; trial: TrialAns
 // a Golem before root ADR 0674, root ADR 0675 and root ADR 0776 refuses the options (docs/adr/0189)
 const UNKNOWN_OPTION = /(未知のオプションです|Invalid option)[^\n]*--(schema|snapshot-stdin|no-output)/;
 export const KINSOKU_UNSUPPORTED =
-  "この Golem の golem kinsoku は --schema 2 と --snapshot-stdin に対応しないので、禁則の集合を試せません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください";
+  "error[A03240]: この Golem の golem kinsoku は --schema 2 と --snapshot-stdin に対応しないので、禁則の集合を試せません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください";
 export const TRIAL_UNSUPPORTED =
-  "この Golem の golem build は、--snapshot-stdin と --no-output を使う試し組みに対応しないので、保存前の設定で試し組みできません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0674、0675、0776 を含む Golem を選んでください";
+  "error[A03241]: この Golem の golem build は、--snapshot-stdin と --no-output を使う試し組みに対応しないので、保存前の設定で試し組みできません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0674、0675、0776 を含む Golem を選んでください";
 const SCHEMA1_SETS =
-  "この Golem の golem kinsoku は --schema 2 に対応しないので、集合ごとの追加と解除を編集できません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください";
+  "error[A03242]: この Golem の golem kinsoku は --schema 2 に対応しないので、集合ごとの追加と解除を編集できません。設定の「Golem・shem・ktav・Sofel」で、Golem root ADR 0675 を含む Golem を選んでください";
 
 export const KINSOKU_ARGS = (project: string): string[] => ["kinsoku", "--schema", "2", "--snapshot-stdin", project];
 export const TRIAL_ARGS: string[] = ["build", "--target", "pdf", "--profile", "dev", "--format", "json", "--snapshot-stdin", "--no-output"];
@@ -63,11 +63,11 @@ const styleDiags = (stderr: string): StyleDiag[] =>
 export const readKinsoku = (out: Out): KinsokuAnswer => {
   if (out.code === 2 && UNKNOWN_OPTION.test(out.stderr)) return { kind: "unsupported", reason: KINSOKU_UNSUPPORTED };
   const failed = (message: string): KinsokuAnswer => ({ kind: "error", diagnostics: styleDiags(out.stderr), message });
-  if (out.code !== 0) return failed(out.stderr.trim() || `golem kinsoku が終了コード ${out.code} で終わりました`);
+  if (out.code !== 0) return failed(out.stderr.trim() || `error[A03243]: Golem が理由を出さずに終わったため、禁則の集合を試せませんでした（golem kinsoku、終了コード ${out.code}）。設定を変えると、もう一度試します`);
   try {
     const j: unknown = JSON.parse(out.stdout);
     const c = isObject(j) && isObject(j.composition) ? j.composition : null;
-    if (!isObject(j) || !c || (c.kinsoku !== "strict" && c.kinsoku !== "loose")) return failed("golem kinsoku の出力を読めませんでした");
+    if (!isObject(j) || !c || (c.kinsoku !== "strict" && c.kinsoku !== "loose")) return failed("error[A03244]: golem kinsoku の答えの形が違うため、禁則の集合を試せませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください");
     const base: Composition = { strength: c.kinsoku, hanging: c.hangingPunctuation === true };
     if (j.schema !== 2) return { kind: "ok", value: { ...base, schema: 1 } };
     const paragraphs = isObject(j.paragraphs) ? j.paragraphs : {};
@@ -84,7 +84,7 @@ export const readKinsoku = (out: Out): KinsokuAnswer => {
       },
     };
   } catch {
-    return failed("golem kinsoku の出力を読めませんでした");
+    return failed("error[A03244]: golem kinsoku の答えの形が違うため、禁則の集合を試せませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください");
   }
 };
 
@@ -103,7 +103,7 @@ const factRevision = (stderr: string): number | null => {
 export const readTrial = (out: Out, root = ""): TrialAnswer => {
   if (out.code === 2 && UNKNOWN_OPTION.test(out.stderr)) return { kind: "unsupported", reason: TRIAL_UNSUPPORTED };
   const r = parseDiagnostics(out.stderr, root);
-  if (r.raw !== null) return { kind: "failed", message: r.raw || `golem build が終了コード ${out.code} で終わりました` };
+  if (r.raw !== null) return { kind: "failed", message: r.raw || `error[A03245]: Golem が理由を出さずに終わったため、試し組みできませんでした（golem build、終了コード ${out.code}）。設定を変えると、もう一度試します` };
   return {
     kind: "ok",
     code: out.code,

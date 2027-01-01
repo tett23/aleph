@@ -134,9 +134,9 @@ const unesc = (s: string) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string)
 /** An image the preview reads from the workspace, or a note in its place; remote images are never loaded. */
 const imageHtml = (src: string, alt: string, base: ImageBase | undefined) => {
   const s = src.trim();
-  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return `<span class="img-note">${esc(alt)}（外部の画像は読み込みません：${esc(s)}）</span>`;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith("//")) return `<span class="img-note">${esc(alt)}（外部の画像は読み込みません：${esc(s)}）</span>`; // ADR 0189: not an error text
   const p = base ? within(base.root, base.dir, s) : null;
-  return p ? `<img data-src="${esc(p)}" alt="${esc(alt)}">` : `<span class="img-note">${esc(alt)}（ワークスペースの外の画像は読み込みません）</span>`;
+  return p ? `<img data-src="${esc(p)}" alt="${esc(alt)}">` : `<span class="img-note">${esc(alt)}（ワークスペースの外の画像は読み込みません）</span>`; // ADR 0189: not an error text
 };
 
 /** Renders the AST supplied by Rust's Markdown parser. */

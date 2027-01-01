@@ -193,7 +193,7 @@ export const assistantBannerHtml = (s: AssistantBannerState): string => {
     return `<div class="as-banner"><span class="as-banner-msg ng">${esc(s.error.message)}</span><div class="as-banner-actions">${retry}<span class="btn" data-open-assistant-settings>設定を開く</span></div></div>`;
   }
   if (s.missingModel) {
-    return `<div class="as-banner"><span class="as-banner-msg">${esc(s.missingModel.name)} が入っていません。使うにはダウンロードしてください。</span><div class="as-banner-actions"><span class="btn pri" data-retry-download="${esc(s.missingModel.id)}">ダウンロード</span><span class="btn" data-open-assistant-settings>設定を開く</span></div></div>`;
+    return `<div class="as-banner"><span class="as-banner-msg">${esc(s.missingModel.name)} が入っていません。使うにはダウンロードしてください。</span><div class="as-banner-actions"><span class="btn pri" data-retry-download="${esc(s.missingModel.id)}">ダウンロード</span><span class="btn" data-open-assistant-settings>設定を開く</span></div></div>`; // ADR 0189: not an error text
   }
   return "";
 };

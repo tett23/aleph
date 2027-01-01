@@ -59,19 +59,19 @@ export const buildPagedRegions = (
   textSha256: string,
   expectedMode?: "galley" | "final",
 ): { ok: true; regions: PagedRegion[]; boundaries: Boundary[] } | { ok: false; reason: string } => {
-  if (!layout) return { ok: false, reason: "対応表がないため、ページ・段組で編集できません" };
+  if (!layout) return { ok: false, reason: "error[A03232]: 組版の対応表がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます" };
   if (!layout.map) {
     return layout.pagesJson.length > 0
-      ? { ok: false, reason: "pages.json だけでは段数を断定できないため、ページ・段組で編集できません" }
-      : { ok: false, reason: "対応表がないため、ページ・段組で編集できません" };
+      ? { ok: false, reason: "error[A03233]: pages.json だけでは段数が分からないため、ページ・段組で編集できません。設定の「Golem・shem・ktav・Sofel」で、対応表を出す版の Golem を選んでください" }
+      : { ok: false, reason: "error[A03232]: 組版の対応表がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます" };
   }
   if (expectedMode && layout.map.mode !== expectedMode) {
-    return { ok: false, reason: "選択中のモードに対応する組版結果がありません" };
+    return { ok: false, reason: "error[A03234]: 選んでいる表示の組版の結果がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます" };
   }
   if (manuscriptSha256(layout.map, file) !== textSha256) {
-    return { ok: false, reason: "組版結果が現在の原稿と一致しません（再組版待ち）" };
+    return { ok: false, reason: "error[A03235]: 組版の結果が今の原稿と合わないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます" };
   }
-  if (!columns) return { ok: false, reason: "対応表がないため、ページ・段組で編集できません" };
+  if (!columns) return { ok: false, reason: "error[A03232]: 組版の対応表がないため、ページ・段組で編集できません。シートを保存してページを組みなおすと、編集できます" };
   const res = regionsOf(layout.map, columns, file, text);
   if ("reason" in res) return { ok: false, reason: res.reason };
   const regions: PagedRegion[] = res.regions.map((r) => {

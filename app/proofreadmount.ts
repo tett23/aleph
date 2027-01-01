@@ -83,7 +83,7 @@ export const mountProofread = (ctx: Ctx) => {
     if (!d) return "";
     // the shown sheet's text now, whichever editor shows it (docs/adr/0228 I3)
     const text = ctx.editors.get(d.path)?.text() ?? d.text;
-    return showsTooLong(text, ctx.config.proofread.enabled) ? `<span class="muted">長いため文章の検査をしていません</span>` : "";
+    return showsTooLong(text, ctx.config.proofread.enabled) ? `<span class="muted">長いため文章の検査をしていません</span>` : ""; // ADR 0189: not an error text
   });
 
   ctx.settings.push({

@@ -60,7 +60,7 @@ export const dropResult = (target: string, outcomes: Outcome[]): { message: stri
   const copied = outcomes.filter((o) => !o.error);
   const failed = outcomes.filter((o) => o.error);
   const done = copied.length ? `${target} にコピーしました：${copied.map((o) => o.name).join("、")}\n` : "";
-  if (!failed.length) return { message: done.trim() || `${target} にコピーするものはありませんでした`, level: "info", sticky: false };
+  if (!failed.length) return { message: done.trim() || `${target} にコピーするものはありませんでした`, level: "info", sticky: false }; // ADR 0189: not an error text
   const why = failed.map((o) => `\n・${o.name}（${o.error}）`).join("");
   const level: Level = copied.length ? "warning" : "error";
   return { message: `${level}[A01061]: ${done}${target} にコピーできなかったものがあります。理由を確かめてから、もう一度コピーしてください${why}`, level, sticky: true };

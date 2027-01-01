@@ -26,7 +26,7 @@ const pool = async <T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promi
 export const readWorkspaceDiff = async (ws: string, stale: () => boolean = () => false): Promise<WorkspaceDiffRead> => {
   try {
     const repo = await gitOperation(ws, "repository", {});
-    if (!repo) return { issue: `${basename(ws)} は Git のリポジトリではありません。` };
+    if (!repo) return { issue: `${basename(ws)} は Git のリポジトリではありません。` }; // ADR 0189: not an error text
     const entries = await gitOperation(ws, "status", {});
     const diffs = new Map<string, GitDiff>();
     await pool(entries.slice(0, MAX_FILES), PARALLEL, async (entry) => {

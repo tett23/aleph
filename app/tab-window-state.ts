@@ -89,7 +89,7 @@ export type TabHostDeps = {
   diff: (workspace: string) => Promise<WorkspaceDiffRead>;
 };
 
-const NO_WORKSPACE = "ワークスペースがありません。";
+const NO_WORKSPACE = "ワークスペースがありません。"; // ADR 0189: not an error text
 
 /** The main window's side of a diff or font specimen window. */
 export const createTabHost = (d: TabHostDeps) => {
@@ -112,7 +112,7 @@ export const createTabHost = (d: TabHostDeps) => {
           // only the moved tab's own workspace is read, whatever the request carries (docs/adr/0276 I2)
           if (d.state.kind !== "diff" || !Number.isSafeInteger(m.seq)) return;
           const ws = d.state.workspace;
-          const read = ws === null ? { issue: NO_WORKSPACE } : await d.diff(ws).catch((): WorkspaceDiffRead => ({ issue: "差分を読み込めません" }));
+          const read = ws === null ? { issue: NO_WORKSPACE } : await d.diff(ws).catch((): WorkspaceDiffRead => ({ issue: "error[A02065]: 差分を読み込めませんでした。「再読み込み」を押してください" }));
           return d.send({ kind: "diff", seq: m.seq, read });
         }
       }
@@ -132,8 +132,8 @@ export type TabGuestView = {
   note: (message: string) => void;
 };
 
-export const SOURCE_CLOSED = "対象のシートが開いていないため、差分を再読み込みできません。";
-export const SOURCE_NO_BASE = "比較元を取得できません。";
+export const SOURCE_CLOSED = "error[A02066]: 対象のシートが開いていないため、差分を再読み込みできません。シートを開いてから、もう一度「再読み込み」を押してください";
+export const SOURCE_NO_BASE = "error[A02067]: 比較元を Git から読めないため、差分を再読み込みできませんでした。もう一度「再読み込み」を押してください";
 
 /** The window's side of a diff or font specimen tab: its state, replaced in the window, and given back. */
 export const createTabGuest = (send: (m: TabToMain) => void, view: TabGuestView) => {

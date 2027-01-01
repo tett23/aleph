@@ -288,7 +288,7 @@ const follow = async (ctx: Ctx, asks: Asks, source: Source, route: ImportRoute, 
       const names = route.manuscripts.map((p, i) => [basename(p), basename(route.sources[i])]);
       const way = await asks.ask(
         TITLE,
-        names.map(([gm, from]) => `${gm} は ${from} から取り込みましたが、${from} が見つかりません。`).join("\n") + `\n${md} を、その新しい版として使いますか。`,
+        names.map(([gm, from]) => `${gm} は ${from} から取り込みましたが、${from} が見つかりません。`).join("\n") + `\n${md} を、その新しい版として使いますか。`, // ADR 0189: not an error text
         [...names.map(([gm]) => `${gm} の新しい版として使う`), "新しい原稿を作る"],
       );
       if (way === null) return;

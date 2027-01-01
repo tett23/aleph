@@ -1,3 +1,4 @@
+import { withCause, internalError } from "../../messages.ts";
 import type { At, Ctx } from "../../ctx.ts";
 import { golemResults, runDiag, subscribeGolemResults } from "../../diag/mount.ts";
 import type { Diagnostic } from "../../diag/parse.ts";
@@ -65,7 +66,7 @@ const COMPLETION_COMMANDS = ["editor.complete", "editor.dismissCompletion"];
 let codeBlockFontLoad: Promise<boolean> | null = null;
 
 /** The note in place of a text sheet when the build has no Canvas engine (docs/adr/0236). */
-export const ENGINE_MISSING = "Canvas エディタのエンジンがビルドに入っていません";
+export const ENGINE_MISSING = internalError("error[A18006]: Canvas エディタのエンジンがビルドに入っていません");
 
 const rubyExamples = new Map([
   ["雨", "[ruby あめ: 雨]"],
@@ -956,7 +957,7 @@ export function createCanvasTrial(parent: HTMLElement, doc: Doc, ctx: Ctx, initi
     updateSemantic();
     if (doc.kind === "emet" && !sheet) updateInlayHints();
   }).catch(error => {
-    if (!signal.aborted) root.textContent = "Canvas エディタの起動に失敗しました。 " + String(error);
+    if (!signal.aborted) root.textContent = withCause(internalError("error[A18007]: Canvas エディタを起動できませんでした"), error);
   });
 
   return editor;

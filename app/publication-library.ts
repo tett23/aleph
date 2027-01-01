@@ -1,6 +1,7 @@
 // Publication library UI helpers and state (docs/adr/0247).
 // Pure functions for purpose catalog, Emet recipe status, one-click trial state,
 // publication profile diffing, panini lint profile selection, and CI handoff.
+import { withCause } from "./messages.ts";
 import { esc } from "./esc.ts";
 
 export type PurposeName = "縦組み文芸" | "技術書" | "新書" | "学術書" | "論文" | "図録";
@@ -240,11 +241,10 @@ export function renderCiExportPlan(
 }
 
 /** What happened and what to do next, with the tool's text after them (docs/adr/0189, docs/adr/0326). */
-const trialWarning = (happened: string, text: string): string =>
-  `<p class="pub-warning pub-trial-error">${esc(`${happened}。文を読み、見本のファイルか設定を直してから「再検査」を押してください。（${text}）`)}</p>`;
+const trialWarning = (message: string): string => `<p class="pub-warning pub-trial-error">${esc(message)}</p>`;
 
 const renderTrialFailures = (failures: readonly TrialFailure[]): string =>
-  failures.map((f) => trialWarning(`${TRIAL_STAGE_LABELS[f.stage]}に失敗しました`, f.message)).join("");
+  failures.map((f) => trialWarning(withCause(`error[A21015]: ${TRIAL_STAGE_LABELS[f.stage]}に失敗しました。文を読み、見本のファイルか設定を直してから「再検査」を押してください`, f.message))).join("");
 
 /** A pass that left PDF/X-4 out, and what to do for a book that needs it (docs/adr/0335). */
 const PDF_X_UNCHECKED =
@@ -254,8 +254,8 @@ const PDF_X_UNCHECKED =
 const renderPreflight = (preflight: Preflight): string => {
   if (preflight.status === "passed" && !preflight.pdf_x_checked) return PDF_X_UNCHECKED;
   const label = `<p>入稿条件 (preflight): ${PREFLIGHT_LABELS[preflight.status]}</p>`;
-  if (preflight.status === "failed") return label + trialWarning("入稿条件を満たしていません", preflight.message);
-  if (preflight.status === "unrun" && preflight.message) return label + trialWarning("入稿条件を検査できませんでした", preflight.message);
+  if (preflight.status === "failed") return label + trialWarning(withCause("error[A21016]: 入稿条件を満たしていません。文を読み、見本のファイルか設定を直してから「再検査」を押してください", preflight.message));
+  if (preflight.status === "unrun" && preflight.message) return label + trialWarning(withCause("error[A21017]: 入稿条件を検査できませんでした。文を読み、見本のファイルか設定を直してから「再検査」を押してください", preflight.message));
   return label;
 };
 

@@ -312,11 +312,6 @@ test("ADR 0376 I4: a notification's severity is that of its text", () => {
 const filesIn = (folder: string, keep: RegExp, drop: RegExp) =>
   readdirSync(`${root}${folder}`, { recursive: true, encoding: "utf8" }).map((f) => `${folder}/${f.replaceAll("\\", "/")}`).filter((f) => keep.test(f) && !drop.test(f));
 
-/** The files whose texts have no codes yet. */
-const LATER: string[] = [
-  "app/editor/page-breaks-mount.ts", "app/editor/page-breaks.ts", "app/editor/paged-view.ts", "app/regex/inspector-model.ts",
-];
-
 test("ADR 0376 A3: every file with an error text is in a kind", () => {
   const files = [
     // the pages of app/fixtures are not shown to the writer
@@ -325,7 +320,7 @@ test("ADR 0376 A3: every file with an error text is in a kind", () => {
   ];
   assert.ok(files.length > 400);
   const owned = new Set(kinds.flatMap((k) => k.files));
-  assert.deepEqual(files.filter((f) => screenTexts(f, read(f)).length > 0 && !owned.has(f)).sort(), LATER);
+  assert.deepEqual(files.filter((f) => screenTexts(f, read(f)).length > 0 && !owned.has(f)), []);
 });
 
 test("ADR 0376 A3: a Rust item without error texts is left out, and a headed text counts wherever it stands", () => {
@@ -333,11 +328,13 @@ test("ADR 0376 A3: a Rust item without error texts is left out, and a headed tex
   assert.deepEqual(texts("src-tauri/src/x.rs", rust), ["読めません", "開けません"]);
   assert.deepEqual(screenTexts("app/x.ts", 'label("error[A01001]: 読めません");'), [{ severity: "error", code: "A01001", text: "読めません" }]);
   assert.deepEqual(screenTexts("app/x.ts", `throw new Error("も残っています"); ${WITHOUT_CODE}`), [{ severity: null, code: NO_CODE, text: "も残っています" }]);
+  // a text handed to a helper in an insertion of a template
+  assert.deepEqual(texts("app/x.ts", 'html = `<p class="w">${esc(withCause("読めません", error))}</p>`'), ["読めません（<>）"]);
   // the brace of an insertion is not the object's
   assert.deepEqual(texts("app/x.ts", "notify({ level: \"warning\", key: `k:${d.path}`, message: `${path} を読めません` })"), ["<> を読めません"]);
 });
 
-test("ADR 0376 A3: in app/preview, a text used when there is no other, a result's, a failure's, an issue's and a constant count", () => {
+test("ADR 0376 A3: a text used when there is no other, a result's, a failure's, an issue's and a constant count when they say a failure", () => {
   const found = (source: string, path = "app/preview/x.ts") => texts(path, source);
   for (const source of ['new Error(log || "読めません")', 'f(problem ?? "読めません")', 'return { ok: false, error: "読めません" };', 'ok: false, log: "読めません",', 'events.fail("読めません")',
     'return failed("読めません");', 'new RangeError("読めません")', 'buildPublicationStateOnFailure(s.state, s.format, "読めません")', 'coverIssue = "読めません";', 'export const PAGE_FAILED = "読めません";', 'const UNSUPPORTED =\n  "読めません";']) {

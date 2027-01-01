@@ -51,7 +51,7 @@ export const identityForm = (el: HTMLElement, state: GitIdentity, save: (values:
       const next = await save(useInherited ? { target: state.target, name: "", email: "" } : values());
       if (!el.isConnected) return;
       if (!next) {
-        note.textContent = "保存しませんでした";
+        note.textContent = "保存しませんでした"; // ADR 0189: not an error text
         return;
       }
       identityForm(el, next, save, local);
@@ -78,7 +78,7 @@ const loadIdentity = async (el: HTMLElement, read: () => Promise<GitIdentity | n
       fill(state);
       el.querySelector<HTMLElement>(nameField)?.focus();
     } else {
-      el.textContent = "この場所は Git のリポジトリではありません。Git パネルから初期化できます。";
+      el.textContent = "この場所は Git のリポジトリではありません。Git パネルから初期化できます。"; // ADR 0189: not an error text
     }
   } catch (failure) {
     el.textContent = gitFailure(failure).message;

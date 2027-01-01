@@ -512,7 +512,7 @@ test("ADR 0327 I1: a search that never answers stops at the limit, says so and o
   assert.equal(view.shown.length, 1);
   t.mock.timers.tick(1);
   assert.equal(await view.found, undefined);
-  assert.deepEqual(view.shown.at(-1), {text: "検索が 1 秒で終わりませんでした。", retry: true});
+  assert.deepEqual(view.shown.at(-1), {text: "error[A07189]: 検索が 1 秒で終わりませんでした。「もう一度検索」を押してください", retry: true});
 });
 
 test("ADR 0327 I1: an answer at once and an answer just before the limit are both listed", async t => {
@@ -538,7 +538,7 @@ test("ADR 0327 I1: waiting for another font operation is shown, and named when t
   t.mock.timers.tick(1000);
   await view.found;
   assert.deepEqual(view.shown.at(-1), {
-    text: "検索が 1 秒で終わりませんでした。ほかのフォントの操作が終わるのを待っていました。", retry: true,
+    text: "error[A07189]: 検索が 1 秒で終わりませんでした。ほかのフォントの操作が終わるのを待っていました。「もう一度検索」を押してください", retry: true,
   });
 });
 
@@ -576,7 +576,7 @@ test("ADR 0327 I1: an error is shown with its reason and a retry", async t => {
   const view = searching();
   view.fail(new Error("理由"));
   assert.equal(await view.found, undefined);
-  assert.deepEqual(view.shown.at(-1), {text: "フォントを検索できませんでした。 Error: 理由", retry: true});
+  assert.deepEqual(view.shown.at(-1), {text: "error[A07188]: フォントを検索できませんでした。「もう一度検索」を押してください（理由）", retry: true});
 });
 
 test("ADR 0327 I1: the limit of the page, of the Rust side and of the budgets is one value", () => {

@@ -220,7 +220,7 @@ const answerForManuscript = async (ctx: Ctx, entry: Entry, doc: Doc) => {
   }));
   const chapters = candidates.flatMap((chapter) => {
     if (chapter.text !== undefined) return [{ file: chapter.file, text: chapter.text }];
-    unavailable.push(`${chapter.file} を読めません。 ${chapter.error}`);
+    unavailable.push(withCause(`error[A06132]: ${chapter.file} を読めないため、頼みに入れませんでした。ファイルを確かめてから、もう一度「送る」を押してください`, chapter.error));
     return [];
   });
   if (!chapters.length) throw new Error(unavailable.join("\n"));

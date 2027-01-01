@@ -119,7 +119,7 @@ export const askChecked = async <T extends { answer: string }>(o: {
   if (o.file === null || first.after === null) return first;
   const file = o.file;
   const [before, after] = await o.check([o.sheet, first.after]);
-  if (!before || !after) return { ...first, check: { failed: "golem check を走らせられませんでした" } };
+  if (!before || !after) return { ...first, check: { failed: "error[A06127]: golem check を実行できないため、書き換えた後のエラーの数を確かめられませんでした。適用した後に、下部パネルの「問題」で確かめてください" } };
   const nb = errorsIn(before, file).length;
   const na = errorsIn(after, file).length;
   if (na <= nb) return { ...first, check: { before: nb, after: na, added: [], retried: false } };
@@ -129,7 +129,7 @@ export const askChecked = async <T extends { answer: string }>(o: {
   const second = again && evaluate(again, o.sheet, o.target);
   if (!second || second.after === null) return keep;
   const [after2] = await o.check([second.after]);
-  if (!after2) return { ...second, check: { failed: "golem check を走らせられませんでした" } };
+  if (!after2) return { ...second, check: { failed: "error[A06127]: golem check を実行できないため、書き換えた後のエラーの数を確かめられませんでした。適用した後に、下部パネルの「問題」で確かめてください" } };
   const n2 = errorsIn(after2, file).length;
   return { ...second, check: { before: nb, after: n2, added: n2 <= nb ? [] : addedErrors(before, after2, file), retried: true } };
 };

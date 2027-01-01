@@ -82,10 +82,10 @@ export const autoCommitRow = (
   config: Switches, ws: string, read: { failure: string } | { repository: GitRepository | null },
 ): { text: string; on: boolean | null } => {
   if ("failure" in read) return { text: read.failure, on: null };
-  if (!read.repository) return { text: "Git のリポジトリではないため、自動コミットはしません", on: null };
+  if (!read.repository) return { text: "Git のリポジトリではないため、自動コミットはしません", on: null }; // ADR 0189: not an error text
   const on = autoCommitChoice(config, ws);
-  if (!config.autoCommit) return { text: "「保存と Git」で自動コミットを切っているため、コミットしません", on };
+  if (!config.autoCommit) return { text: "「保存と Git」で自動コミットを切っているため、コミットしません", on }; // ADR 0189: not an error text
   if (!on) return { text: "自動コミットを切っています", on };
   const last = Object.hasOwn(config.lastAutoCommit, ws) ? config.lastAutoCommit[ws] : null;
-  return { text: last ? `最後の自動コミット：${last}` : "まだ自動でコミットしていません", on };
+  return { text: last ? `最後の自動コミット：${last}` : "まだ自動でコミットしていません", on }; // ADR 0189: not an error text
 };

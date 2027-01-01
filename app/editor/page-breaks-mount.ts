@@ -61,7 +61,7 @@ export const mountPageBreaks = (ctx: Ctx) => {
     const digest = await sha256Hex(new TextEncoder().encode(text)).catch(() => "");
     if (!editors.has(editor) || editor.revision() !== revision || !paged) return;
     if (file === null) {
-      surface.update({ regions: [], state: "failed", reason: "プロジェクト外のファイルはページ・段組で編集できません" });
+      surface.update({ regions: [], state: "failed", reason: "error[A03239]: プロジェクトの外のファイルは、ページ・段組で編集できません。プロジェクトの中の原稿を開いてください" });
       return;
     }
     const map = layout?.map;

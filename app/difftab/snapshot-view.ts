@@ -9,8 +9,8 @@ import { mountDiffFrame } from "./frame.ts";
 
 export const activeSnapshot = (s: State) => s.panes.flatMap((p) => p.tabs).find((t) => t.diff)?.snapshot;
 
-export const SNAPSHOT_CLOSED = "対象のエディタが閉じているため、差分を再読み込みできません。";
-export const SNAPSHOT_NO_BASE = "比較元を取得できません。";
+export const SNAPSHOT_CLOSED = "error[A02066]: 対象のシートが開いていないため、差分を再読み込みできません。シートを開いてから、もう一度「再読み込み」を押してください";
+export const SNAPSHOT_NO_BASE = "error[A02067]: 比較元を Git から読めないため、差分を再読み込みできませんでした。もう一度「再読み込み」を押してください";
 
 /** What the snapshot's head does, given by the window that draws it (the main window, or a tab window of docs/adr/0196). */
 export type SnapshotActions = {

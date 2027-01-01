@@ -17,7 +17,7 @@ import { defaultSample, specimenLanguage, specimenLanguages, type SpecimenLangua
 import { libSubdir, freeName, imagePreviewMime } from "./library.ts";
 import {
   canAcceptLibraryDrop, initialLibraryViewState, latestOnly, libraryDropOverlayInfo, libraryEntryKey,
-  libraryImportFeedback, libraryMissingSharedGuidance, libraryToolbarConfig, matchesLibraryEntry,
+  libraryImportFeedback, libraryMissingSharedGuidance, LIBRARY_NOT_SET, libraryToolbarConfig, matchesLibraryEntry,
   requiresSharedLibrary, sampleFor, withSample, withScope,
   type LibraryCatalog, type LibraryEntry, type LibraryViewState,
 } from "./library-view-model.ts";
@@ -516,7 +516,7 @@ export function mountLibraryView(
     if (mode === "assets") return;
     const shared = catalog.shared;
     if (!shared) {
-      ktavRoot.innerHTML = `<p class="ktav-setup">${esc(libraryMissingSharedGuidance())}</p>`;
+      ktavRoot.innerHTML = `<p class="ktav-setup">${esc(LIBRARY_NOT_SET)}</p>`;
       ktavPane = {mode, shared, destroy: () => ktavRoot.replaceChildren()};
       return;
     }
@@ -578,7 +578,7 @@ export function mountLibraryView(
   function assetStatus(item: LibraryEntry) {
     if (item.kind === "aleph") {
       const host = pluginStatuses.find(status => status.name === item.name);
-      return item.disabled ? "無効" : host?.state === "failed" ? "読めません" : host?.state === "ok" ? "読み込み済み" : "有効";
+      return item.disabled ? "無効" : host?.state === "failed" ? "読めません" : host?.state === "ok" ? "読み込み済み" : "有効"; // ADR 0189: not an error text
     }
     if (item.kind === "golem") {
       const declaration = item.declaration;
@@ -796,11 +796,11 @@ export function mountLibraryView(
           };
           image.onerror = () => {
             if (!detailRequests.current(epoch) || !mounted) return;
-            status.textContent = "画像を表示できませんでした。";
+            status.textContent = "error[A07185]: 画像を表示できませんでした。ファイルが壊れていないかを確かめてください";
             image.hidden = true;
           };
           image.src = imageUrl;
-        }).catch(() => { if (detailRequests.current(epoch) && mounted) status.textContent = "画像を読み込めませんでした。"; });
+        }).catch(() => { if (detailRequests.current(epoch) && mounted) status.textContent = "error[A07186]: 画像を読み込めませんでした。項目を選びなおしてください"; });
       }
     }
     if (item.copyable) void inspect(item, detailRequests.latest());
@@ -842,7 +842,7 @@ export function mountLibraryView(
         section.append(button);
       }
     } catch {
-      if (detailRequests.current(epoch)) section.lastElementChild!.textContent = "ライセンスを読み込めませんでした。";
+      if (detailRequests.current(epoch)) section.lastElementChild!.textContent = "error[A07187]: ライセンスを読み込めませんでした。項目を選びなおしてください";
     }
   }
 

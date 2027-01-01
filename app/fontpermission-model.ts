@@ -104,7 +104,7 @@ const EMBEDDED: Record<number, { rank: number; heading: string }> = {
   0: { rank: 3, heading: "著作権表示" },
 };
 const lines = (text: string) => text.replace(/\r\n?/g, "\n");
-const UNCONFIRMED = "このフォントの文書か確かめられていません。";
+const UNCONFIRMED = "このフォントの文書か確かめられていません。"; // ADR 0189: not an error text
 const SHIFT_JIS = "Shift_JIS で読みました。文字化けしていれば Finder で開いてください。";
 
 type Ranked = TermsText & { rank: number };

@@ -306,7 +306,7 @@ const flushLatest = (ctx: Ctx, path: string, current = ctx.editors.get(path)?.te
   } else flush(ctx, path);
 };
 
-const NO_SERVER = `Golem の言語サーバーが動いていません。設定の「${TOOL_SETTINGS_LABEL}」で、Golem の行の「再読み込み」を押してください`;
+const NO_SERVER = `error[A03248]: Golem の言語サーバーが動いていません。設定の「${TOOL_SETTINGS_LABEL}」で、Golem の行の「再読み込み」を押してください`;
 
 /** Asks the project's server for one sheet, or the one that takes its place meanwhile (docs/adr/0361). */
 const requestSheetPdf: (ctx: Ctx, ...asked: Parameters<SheetServer["request"]>) => Promise<SheetPdfResult> = async (ctx, project, params, signal) => {

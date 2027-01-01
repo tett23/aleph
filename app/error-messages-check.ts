@@ -153,15 +153,15 @@ const GIVEN = String.raw`message:\s*|reason:\s*|(?:internalError|withCause|notif
  * an issue of the head, a constant, what a function gives or a panel shows, and the branches of a condition that gives one of them.
  */
 const ALSO = String.raw`(?:\|\||\?\?)\s*|\b(?:error|log):\s*|\bnew RangeError\(\s*|\b(?:fail|failed|say|show|push)\(\s*|OnFailure\([^"()]*|\b(?:issue|\w+Issue|textContent)\s*=\s*|\bconst \w+\s*=\s*|\breturn\s+|=>\s*|(?<=(?:\b(?:reason|error|message|textContent)\s*[:=]|\breturn\b)[^;\n]*[?:]\s*)(?=["\x60])`;
-/** The words of a failure; 「〜はありません」 alone is mostly a list with nothing in it. */
-const FAILS = /(?<!(?:は|が)あり)ません|でした|失敗|不正|できない|壊れ|誤りが/;
+/** The words of a failure; 「〜はありません」 and 「〜がありません」 are mostly a list with nothing in it. */
+const FAILS = /(?<!(?<!で)はあり|(?:が|まだ|>)あり)ません|でした|失敗|不正|できない|壊れ|誤りが/;
 /** A literal with a head is one wherever it stands, as in what a panel shows. */
 const HEADED = String.raw`(?=["\x60](?:error|warning|\$\{\w+\})\[A\d{5}\]: )`;
 /** A file whose literals are all texts of errors, save the marked ones. */
 const TEXT_FILES = ["app/preview/proof/messages.ts"];
 
 const before = (path: string) =>
-  TEXT_FILES.includes(path) ? "" : path.startsWith("app/preview/") ? `${GIVEN}|${ALSO}|${HEADED}` : `${GIVEN}|${HEADED}`;
+  TEXT_FILES.includes(path) ? "" : `${GIVEN}|${ALSO}|${HEADED}`;
 
 /**
  * The texts of a file that reach the screen, normalized.
@@ -177,8 +177,13 @@ export const screenTexts = (path: string, source: string): Coded[] => {
       .filter((m) => JAPANESE.test(m[1]) && !marked(code, m.index))
       .map((m) => coded(shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")), marked(code, m.index, WITHOUT_CODE)));
   }
-  return [...source.matchAll(new RegExp(String.raw`(${before(path)})(?:"((?:[^"\\]|\\.)*)"|\`((?:[^\`\\]|\\.)*)\`)`, "g"))]
-    .map((m) => ({ before: m[1], text: m[2] ?? m[3], at: m.index, end: m.index + m[0].length }))
+  const texts = (within: string, literal: string, from: number) =>
+    [...within.matchAll(new RegExp(String.raw`(${before(path)})(?:${literal})`, "g"))]
+      .map((m) => ({ before: m[1], text: m[2] ?? m[3], template: m[3] !== undefined, at: from + m.index, end: from + m.index + m[0].length }));
+  const quoted = String.raw`"((?:[^"\\]|\\.)*)"`;
+  return texts(source, `${quoted}|${String.raw`\`((?:[^\`\\]|\\.)*)\``}`, 0)
+    // a text handed to a helper in an insertion, as `<p>${esc(withCause("…", error))}</p>`, stands inside the template
+    .flatMap((m) => m.template ? [m, ...texts(m.text, quoted, m.at + m.before.length + 1)] : [m])
     .filter(({ before, at }) => !marked(source, at + before.length))
     .filter(({ before, end }) => !/notify\($/.test(before.trimEnd()) || !/^\s*,\s*["']info["']/.test(source.slice(end)))
     .map((m) => ({ ...m, shown: normalizeCode(m.text, "ts") }))

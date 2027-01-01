@@ -1,3 +1,4 @@
+import { withCause } from "./messages.ts";
 import { esc } from "./esc.ts";
 import { mountFontBatchInspector, type AxisValues, type FontBatchView, type GlyphsAt } from "./font-batch-inspect.ts";
 import type { Batch, BatchApplyResult } from "./font-batch-session.ts";
@@ -87,7 +88,7 @@ export const ktavSearch = (
  * src-tauri/src/ktav_library.rs has the same limit. */
 export const ktavSearchLimitSeconds = 10;
 
-const searchFailed = (error: unknown) => "フォントを検索できませんでした。 " + String(error);
+const searchFailed = (error: unknown) => withCause("error[A07188]: フォントを検索できませんでした。「もう一度検索」を押してください", error);
 
 /** Runs one search and shows its state until it answers, fails or reaches the limit (ADR 0327).
  * Gives the answer, or undefined when there is none to list; what comes after the limit, or after
@@ -114,7 +115,7 @@ export async function searchWithin(
     })]);
     if (!live()) return undefined;
     if (result !== "late") return result;
-    show(`検索が ${limitMs / 1000} 秒で終わりませんでした。${waited ? "ほかのフォントの操作が終わるのを待っていました。" : ""}`, true);
+    show(`error[A07189]: 検索が ${limitMs / 1000} 秒で終わりませんでした。${waited ? "ほかのフォントの操作が終わるのを待っていました。" : ""}「もう一度検索」を押してください`, true);
   } catch (error) {
     if (live()) show(searchFailed(error), true);
   } finally {
@@ -271,7 +272,7 @@ export function createSpecimenCacheControl(
     if (request === sequence) view.text(`見本のキャッシュ ${formatCacheSize(bytes)}`);
   };
   const fail = (request: number, error: unknown) => {
-    if (request === sequence) view.text(`見本のキャッシュの容量を読めません。 ${String(error)}`);
+    if (request === sequence) view.text(withCause("error[A07190]: 見本のキャッシュの容量を読めませんでした。ライブラリを開きなおしてください", error));
   };
   return {
     async refresh() {
@@ -461,7 +462,7 @@ export function createFontMemoController(options: {
       await options.save(id, text);
     } catch (err) {
       if (currentId === id && draft === text) dirty = true;
-      const message = `メモを保存できませんでした。 ${String(err)}`;
+      const message = withCause("error[A07191]: メモを保存できませんでした。メモを書き足すと、もう一度保存します", err);
       if (currentId === id) {
         errorText = message;
         renderStatus();
@@ -517,7 +518,7 @@ export function createFontMemoController(options: {
         if (textarea) textarea.value = loaded;
       } catch (err) {
         if (!active || request !== sequence) return;
-        const message = `メモを読み込めませんでした。 ${String(err)}`;
+        const message = withCause("error[A07192]: メモを読み込めませんでした。フォントを選びなおしてください", err);
         errorText = message;
         renderStatus();
         options.onError?.(message);

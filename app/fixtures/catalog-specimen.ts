@@ -282,7 +282,7 @@ async function searchLimit(font: KtavFontEntry) {
   const status = () => find<HTMLElement>("[data-ktav-status]")?.textContent ?? "";
   await until(() => find("[data-ktav-retry]"));
   check("ADR 0327 I1: a search without an answer stops at the limit and offers a retry",
-    status().startsWith("検索が 0.2 秒で終わりませんでした。") && !status().includes("検索しています"), status());
+    status().startsWith("error[A07189]: 検索が 0.2 秒で終わりませんでした。") && !status().includes("検索しています"), status());
   click("[data-ktav-retry]");
   check("ADR 0327 I1: the retry searches again and removes its button",
     answers.length === 2 && status() === "検索しています…" && !find("[data-ktav-retry]"), status());
