@@ -66,7 +66,7 @@ const fromOuter = async (ctx: Ctx, root: string, files: string[], own: Meta): Pr
 export const moveToTrash = async (ctx: Ctx, path: string): Promise<boolean> => {
   const s = ctx.store.get();
   const ws = workspaceOf(path, editingWorkspaces(s));
-  if (!ws || editingWorkspaces(s).includes(path) || path.endsWith("/plot.csv")) return ctx.toast("ワークスペースとプロットはゴミ箱に移せません"), false;
+  if (!ws || editingWorkspaces(s).includes(path) || path.endsWith("/plot.csv")) return ctx.notify({ message: "warning[A01084]: ワークスペースとプロットはゴミ箱に移せません。Finder で移すときは、ツリーの右クリックの「Finder で表示」を選んでください", level: "warning" }), false;
   const isDir = !!(await entryForTrash(path))?.dir;
   const files = isDir ? await filesUnder(path) : [path];
   const isProject = isDir && ctx.projects.includes(path);

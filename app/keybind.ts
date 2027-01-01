@@ -12,6 +12,7 @@ import {
   unusableFirst, writtenBinding, type Binding, type BindingContext, type Bound, type KeyContext,
   type Pending, type Stroke,
 } from "./keymap.ts";
+import type { NotifyOpts } from "./notify.ts";
 import { runCommand } from "./palette.ts";
 import { focused } from "./store.ts";
 import { choiceDialog, confirmDialog } from "./ui/dom.ts";
@@ -164,9 +165,9 @@ const record = (ctx: Ctx, show: (text: string) => void): Promise<Stroke[] | null
 /** A recorded sequence as written in config.json: the leader key as Leader. */
 const nameOf = (ctx: Ctx, id: string) => ctx.commands.find((c) => c.id === id)?.label ?? id;
 
-/** Why a recorded sequence cannot be used, or null. */
-const refusal = (strokes: Stroke[]) =>
-  strokes.some(reservedKey) ? "このキーは使えません（アプリのメニューのキーです）" : unusableFirst(strokes[0]) ? "初めのキーには ⌘、⌃、⌥ のどれかを含めるか、ファンクションキーを使ってください" : null;
+/** Why a recorded sequence cannot be used, or null: a key of the menu is refused, and a first key without a modifier is explained. */
+const refusal = (strokes: Stroke[]): NotifyOpts | null =>
+  strokes.some(reservedKey) ? { message: "warning[A17008]: このキーは使えません（アプリのメニューのキーです）。もう一度「＋」を押して、ほかのキーにしてください", level: "warning" } : unusableFirst(strokes[0]) ? { message: "初めのキーには ⌘、⌃、⌥ のどれかを含めるか、ファンクションキーを使ってください" } : null;
 
 const saveBindings = async (ctx: Ctx, user: Record<string, Binding[]>) => {
   ctx.config.keyBindings = user;
@@ -325,7 +326,7 @@ export const mountKeybind = (ctx: Ctx) => {
         const strokes = await record(c, (s) => (t.textContent = s));
         if (!strokes) return true;
         const no = refusal(strokes);
-        if (no) { c.toast(no); return true; }
+        if (no) { c.notify(no); return true; }
         const scopes = allowedContexts(target);
         const selected = await choiceDialog("ショートカットの有効範囲", keyLabel(strokes.join(" ")), scopes.map((scope) => contextLabels[scope]));
         if (selected !== null) await assign(c, target, writtenBinding(strokes, c.config.leaderKey), scopes[selected]);

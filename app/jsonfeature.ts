@@ -5,7 +5,7 @@ import type { Ctx } from "./ctx.ts";
 import type { Editor, EditorPlugin } from "./editor/types.ts";
 import type { SheetCheck } from "./sheet-checks.ts";
 import { diffText } from "./ed/ime.ts";
-import { checkJson, formatJson, formatThenSave, isJsonKind, type Flavor } from "./ed/json.ts";
+import { checkJson, formatJson, formatNotice, formatThenSave, isJsonKind, type Flavor } from "./ed/json.ts";
 import type { Doc } from "./store.ts";
 
 const CHECK_DELAY = 300;
@@ -20,8 +20,6 @@ const formatIn = (t: Editor, flavor: Flavor): "changed" | "same" | "error" => {
   t.apply([d], "format");
   return "changed";
 };
-
-const notice = (r: "changed" | "same" | "error") => (r === "error" ? "JSON に誤りがあるため整形しません" : r === "changed" ? "整形しました" : "変更はありません");
 
 const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
   if (!isJsonKind(doc.kind)) return null;
@@ -38,11 +36,11 @@ const pluginFor = (doc: Doc, ctx: Ctx): EditorPlugin | null => {
         run: () => {
           if (!t) return false;
           const te = t;
-          void formatThenSave({ formatOnSave: ctx.config.formatOnSave, format: () => formatIn(te, flavor), save: () => ctx.save([doc.path], { explicit: true }), notify: ctx.toast });
+          void formatThenSave({ formatOnSave: ctx.config.formatOnSave, format: () => formatIn(te, flavor), save: () => ctx.save([doc.path], { explicit: true }), notify: ctx.notify });
           return true;
         },
       },
-      { id: "editor.format", key: "Shift-Alt-f", run: () => (t ? (ctx.toast(notice(formatIn(t, flavor))), true) : false) },
+      { id: "editor.format", key: "Shift-Alt-f", run: () => (t ? (ctx.notify(formatNotice(formatIn(t, flavor))), true) : false) },
     ],
   };
 };

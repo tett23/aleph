@@ -60,7 +60,7 @@ const page = (from: number) => ({ runs: [{ file: "a.gm", from, to: from + 1, rec
 const FIRST = { x: 46, y: 49 };
 const SECOND = { x: 66, y: 49 };
 const MARGIN = { x: 5, y: 5 };
-const NO_MAP = /原稿との対応表がありません/;
+const NO_MAP = /^warning: warning\[A03252\]: このページには原稿との対応表がない/;
 
 const startJumps = async () => {
   const sha = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(TEXT));
@@ -88,7 +88,7 @@ const startJumps = async () => {
   const editor = { text: () => TEXT, range: () => range, select: (from: number, to: number) => { range = { from, to }; selected.push([from, to]); } };
   const ctx = {
     commands: [] as { id: string; run: (c: unknown) => void }[], store: { get: () => state }, editors: new Map([[doc.path, editor]]),
-    open: async () => {}, toast: (text: string) => { toasts.push(text); }, canvasCaret: undefined,
+    open: async () => {}, toast: (text: string) => { toasts.push(text); }, notify: ({ message, level }: { message: string; level?: string }) => { toasts.push(`${level}: ${message}`); }, canvasCaret: undefined,
   };
   mountPageJumps(ctx as unknown as Ctx);
   bindPageClicks(ctx, pane);

@@ -80,7 +80,9 @@ test("ADR 0093 I1, I2, I3, I4, ADR 0278 I4, I6: new-file resolves a name before 
     };
     api.listTree = async () => [];
     const state = { workspace: root, workspaces: [root], focus: 0, panes: [], open: [] as { path: string; project: string }[] };
+    const notices: string[] = [];
     const ctx = {
+      notify: ({ message, level }: { message: string; level?: string }) => void notices.push(`${level}: ${message}`),
       store: { get: () => state }, config: {}, titles: new Map(), projects: [],
       refresh() {}, open: (paths: string[]) => opens.push(...paths),
     };
@@ -114,6 +116,7 @@ test("ADR 0093 I1, I2, I3, I4, ADR 0278 I4, I6: new-file resolves a name before 
     await created("保留.unknown", "", "/w/保留.unknown");
     for (const input of ["", ".", "..", "...", "nested/.", "nested/.."]) await unchanged(input);
     await unchanged("メモ", "Markdown (.md)");
+    assert.deepEqual(notices, ["warning: warning[A01086]: メモ.md がもうあるため、作りませんでした。もう一度「新しいシート」を選んで、ほかの名前にしてください"]);
     await unchanged("取消", "やめる");
     await unchanged("取消", "Esc");
     {

@@ -8,6 +8,7 @@ import type { Ctx } from "../ctx.ts";
 import type { Editor, FormatTarget } from "./types.ts";
 import { esc } from "../esc.ts";
 import { addCharacterStyle, alignEdit, alignLabels, characterStyles, rubyEdit, unalignEdit, wrapInline, type Align, type FormatEdit } from "../format.ts";
+import { withCause } from "../messages.ts";
 import type { State, Tab } from "../store.ts";
 import { ask, choiceDialog, menu, type MenuItem } from "../ui/dom.ts";
 
@@ -115,7 +116,7 @@ const styleItems = async (ctx: Ctx): Promise<MenuItem[]> => {
           confirm: async (added) => (await choiceDialog("style.toml に文字スタイルを足します", added, ["足す"])) === 0,
         },
         line,
-      ).catch((err) => (ctx.toast(String(err)), null));
+      ).catch((err) => (ctx.notify({ message: withCause(`error[A03254]: style.toml に文字スタイルを足せませんでした。style.toml を読み書きできるかを確かめてから、もう一度「${label}」を選んでください`, err), level: "error", sticky: true }), null));
       if (name) applyStyle(t, text, sel, name);
       else t.focus();
     },

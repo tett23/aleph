@@ -10,7 +10,8 @@ import { esc } from "../esc.ts";
 import { h, icon } from "../icons.ts";
 import { basename, underRoot } from "../path.ts";
 import { uiState } from "../uistate.ts";
-import { confirmDialog, ask, toast } from "../ui/dom.ts";
+import { confirmDialog, ask } from "../ui/dom.ts";
+import { notify } from "../ui/notices.ts";
 import {
   PLOT_COLUMNS,
   columnWidths,
@@ -297,7 +298,7 @@ export const mountPlot = (parent: HTMLElement, initialProject: string, opts: { o
     } else if (d.act === "addcol") {
       const name = (await ask("足す列の名前"))?.replace(/[,\n"]/g, " ").trim();
       if (!name) return;
-      if (!freeColumnName(name, extras)) return toast(`「${name}」という列はもうあります`);
+      if (!freeColumnName(name, extras)) return void notify({ message: `warning[A01088]: 「${name}」という列がもうあるため、足しませんでした。もう一度「列」を押して、ほかの名前にしてください`, level: "warning" });
       extras = [...extras, name];
       rows.forEach((r) => (r[name] = ""));
       save();

@@ -89,7 +89,7 @@ const showFrames = (ctx: Ctx, problem: Problem) => {
 const openRest = async (ctx: Ctx, problem: Problem) => {
   if (!problem.file || !problem.overflow) return;
   const at = restLocation(await api.readText(problem.file).catch(() => ""), problem.overflow);
-  if (!at) return ctx.toast("残りの文字が今の原稿にありません。組みなおしてください");
+  if (!at) return void ctx.notify({ message: "warning[A03251]: 残りの文字が今の原稿にないため、開けません。組みなおしてから、もう一度「残りを開く」を押してください", level: "warning" });
   await openProblem(ctx, { file: problem.file, at });
 };
 

@@ -70,8 +70,9 @@ export const pageLocator = (project: string, dpi: number, trimmed: boolean, comp
   return map && run ? locationOf(map, run, dpi, trimmed) : null;
 };
 
-const NO_MAP = "このページには原稿との対応表がありません。対応表を出せる Golem で組みなおしてください"; // ADR 0189: not an error text
-const CHANGED = "原稿が組んだときから変わっています。組みなおしてから移動してください"; // ADR 0189: not an error text
+const NO_MAP = "warning[A03252]: このページには原稿との対応表がないため、移れません。対応表を出せる Golem で組みなおしてください";
+const CHANGED = "warning[A03253]: 原稿が組んだときから変わっているため、移れません。組みなおしてから、もう一度移ってください";
+const refuse = (ctx: Ctx, message: string) => void ctx.notify({ message, level: "warning" });
 
 const sameText = async (map: LayoutIndex, file: string, text: string) =>
   manuscriptSha256(map, file) === await sha256Hex(new TextEncoder().encode(text));
@@ -101,14 +102,14 @@ const toPage = async (ctx: Ctx, path: string, from: number, to: number, explicit
   const map = layoutOf(pages.project, pages.composeMode ?? "final")?.map;
   const file = mapFileOf(pages.project, path);
   const editor = ctx.editors.get(path);
-  if (!map || file === null || !editor) return explicit && ctx.toast(NO_MAP);
+  if (!map || file === null || !editor) return explicit && refuse(ctx, NO_MAP);
   if (!inPlace(pages)) return;
   const turn = ++asked;
   const text = editor.text();
-  if (!await sameText(map, file, text)) return explicit && ctx.toast(CHANGED);
+  if (!await sameText(map, file, text)) return explicit && refuse(ctx, CHANGED);
   const byte = byteAt(text, from);
   const runs = await api.layoutMapTouching(map.id, file, byte, byte).catch(() => null);
-  if (!runs) return explicit && turn === asked && ctx.toast(NO_MAP);
+  if (!runs) return explicit && turn === asked && refuse(ctx, NO_MAP);
   const now = stillShown(turn, pages);
   if (!now) return;
   const run = runAtCaret(runs, file, byte, { shownPage: pageInView(now.pane), fileEnd: from === text.length });
@@ -127,12 +128,12 @@ const toSource = async (ctx: Ctx, click: NonNullable<typeof lastClick>, explicit
   const pages = shown;
   const mode = pages?.composeMode ?? "final";
   const map = layoutOf(click.project, mode)?.map;
-  if (!pages || pages.generation !== click.generation || !map) return explicit && ctx.toast(NO_MAP);
+  if (!pages || pages.generation !== click.generation || !map) return explicit && refuse(ctx, NO_MAP);
   if (!inPlace(pages)) return;
   const turn = ++asked;
   const g = geometryOf(map, click.page, pages.dpi, pages.trimmed);
   const runs = await api.layoutMapPage(map.id, click.page).catch(() => null);
-  if (!runs) return explicit && turn === asked && ctx.toast(NO_MAP);
+  if (!runs) return explicit && turn === asked && refuse(ctx, NO_MAP);
   if (!stillShown(turn, pages)) return;
   const sources = clickSources(runs, g, { width: click.width }, click.page, click);
   if (!sources.length) return explicit && ctx.toast("この位置には原稿の文字がありません");
@@ -151,7 +152,7 @@ const open = async (ctx: Ctx, project: string, source: { file: string; start: Pa
   const editor = ctx.editors.get(path);
   if (!editor) return;
   const text = editor.text();
-  if (!await sameText(map, source.file, text)) return ctx.toast(CHANGED);
+  if (!await sameText(map, source.file, text)) return refuse(ctx, CHANGED);
   const from = offsetOf(text, source.start);
   const to = offsetOf(text, source.end);
   if (from === null || to === null) return;

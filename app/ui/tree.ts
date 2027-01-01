@@ -412,7 +412,7 @@ const newProjectIn = async (ctx: Ctx, dir: string) => {
     return toast("プロジェクトのフォルダ名を一つ指定してください");
   }
   // a name like an option is not passed to golem (docs/adr/0048)
-  if (name.startsWith("-")) return toast("「-」で始まる名前のプロジェクトは作れません");
+  if (name.startsWith("-")) return void ctx.notify({ message: "warning[A01085]: 「-」で始まる名前のプロジェクトは作れません。もう一度「新しいプロジェクト」を選んで、ほかの名前にしてください", level: "warning" });
   const failed = (cause: unknown) => void ctx.notify({
     message: withCause(`error[A01049]: golem new でプロジェクト ${name} を作れませんでした。golem の出力を確かめてから、もう一度作ってください`, cause),
     level: "error",
@@ -505,7 +505,7 @@ export const runTreeAct = async (ctx: Ctx, act: string) => {
       const name = await newSheetName(proposed);
       if (name === null) return;
       const path = `${dir}/${name}`;
-      if (await api.exists(path)) return toast(`${name} はもうあります`);
+      if (await api.exists(path)) return void ctx.notify({ message: `warning[A01086]: ${name} がもうあるため、作りませんでした。もう一度「新しいシート」を選んで、ほかの名前にしてください`, level: "warning" });
       await api.writeText(path, project ? "# \n" : "", true);
       if (project && ext(name) === "gm") {
         await updateChapter(ctx, path, project, "add");
