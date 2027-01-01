@@ -1,5 +1,6 @@
 // Cover and jacket finishing preview via `shem cover-preview` (docs/adr/0286), and version 2 of
 // finishing.json: the spine of the production instructions and the die (docs/adr/0367).
+import { withCause } from "../messages.ts";
 import { argPath } from "../path.ts";
 
 export type PdfRect = [number, number, number, number];
@@ -129,33 +130,33 @@ export const parseFinishing = (
   try {
     data = JSON.parse(raw);
   } catch {
-    return { ok: false, error: "finishing.json: JSON を読み取れません" };
+    return { ok: false, error: "error[A03188]: finishing.json: JSON を読み取れません" };
   }
-  if (!isRecord(data)) return { ok: false, error: "finishing.json: オブジェクトではありません" };
+  if (!isRecord(data)) return { ok: false, error: "error[A03189]: finishing.json: オブジェクトではありません" };
   if (data.version !== 1 && data.version !== 2) {
-    return { ok: false, error: "finishing.json: version は 1 または 2 である必要があります" };
+    return { ok: false, error: "error[A03190]: finishing.json: version は 1 または 2 である必要があります" };
   }
   if (data.kind !== "cover" && data.kind !== "jacket") {
-    return { ok: false, error: "finishing.json: kind は cover または jacket である必要があります" };
+    return { ok: false, error: "error[A03191]: finishing.json: kind は cover または jacket である必要があります" };
   }
   if (!isRecord(data.paper) || !isPaper(data.paper.body) || !isPaper(data.paper.output)) {
-    return { ok: false, error: "finishing.json: paper.body と paper.output が必要です" };
+    return { ok: false, error: "error[A03192]: finishing.json: paper.body と paper.output が必要です" };
   }
   if (!isSpine(data.spine) && !(data.version === 2 && isProductionSpine(data.spine))) {
-    return { ok: false, error: "finishing.json: spine が不正です" };
+    return { ok: false, error: "error[A03193]: finishing.json: spine が不正です" };
   }
   if (data.finish !== "none" && data.finish !== "pp-gloss" && data.finish !== "pp-matte") {
-    return { ok: false, error: "finishing.json: finish が不正です" };
+    return { ok: false, error: "error[A03194]: finishing.json: finish が不正です" };
   }
   if (typeof data.template !== "boolean") {
-    return { ok: false, error: "finishing.json: template が真偽値ではありません" };
+    return { ok: false, error: "error[A03195]: finishing.json: template が真偽値ではありません" };
   }
   if (data.version === 1) return { ok: true, value: data as FinishingV1 };
   if (data.binding !== "left" && data.binding !== "right") {
-    return { ok: false, error: "finishing.json: binding は left または right である必要があります" };
+    return { ok: false, error: "error[A03196]: finishing.json: binding は left または right である必要があります" };
   }
   if (data.die !== null && !isDie(data.die)) {
-    return { ok: false, error: "finishing.json: die が不正です" };
+    return { ok: false, error: "error[A03197]: finishing.json: die が不正です" };
   }
   return { ok: true, value: data as FinishingV2 };
 };
@@ -190,9 +191,14 @@ export const isUnsupportedCoverPreview = (log: string): boolean =>
 /** A shem from before shem ADR 0146 refuses version 2 with this diagnostic. */
 const isUnsupportedVersion2 = (log: string): boolean => log.trimEnd().endsWith("version: expected integer 1");
 
-const UNSUPPORTED_COVER_PREVIEW = "この shem は cover-preview に対応していません。shem ADR 0112 に対応した shem が必要です。";
+const UNSUPPORTED_COVER_PREVIEW =
+  "error[A03050]: この shem は表紙とカバーの仕上がりを描けません。設定の「Golem・shem・ktav・Sofel」で、shem を shem ADR 0112 に対応した版にするか、「通常の表示に切り替え」を押してください";
 const UNSUPPORTED_VERSION_2 =
-  "この shem は finishing.json の version 2 に対応していません。shem ADR 0146 に対応した shem が必要です。";
+  "error[A03051]: この shem は finishing.json の version 2 に対応していないため、表紙とカバーの仕上がりを描けません。設定の「Golem・shem・ktav・Sofel」で、shem を shem ADR 0146 に対応した版にするか、「通常の表示に切り替え」を押してください";
+
+/** What the PDF says when its finishing.json cannot be read, with the reason. */
+export const finishingFailed = (reason: string) =>
+  withCause("error[A03049]: finishing.json を読めないため、表紙とカバーの仕上がりを描けません。PDF と同じフォルダの finishing.json を直してから、PDF を開きなおしてください", reason);
 
 const FINISH_LABEL: Record<Finishing["finish"], string> = {
   none: "PP なし",
@@ -214,7 +220,7 @@ const dieSummary = (die: FinishingDie): string => {
     ...(die.corners ? [`角丸 ${die.corners.radiusMm} mm（${die.corners.at.length} か所）`] : []),
     ...(die.windows.length > 0 ? [`窓 ${die.windows.length}`] : []),
   ];
-  return `型：${parts.join("、") || "輪郭なし"}`;
+  return `型：${parts.join("、") || "輪郭なし"}`; // ADR 0189: not an error text
 };
 
 export const finishingStatusSummary = (f: Finishing): string => {
@@ -308,6 +314,6 @@ export const renderCoverPreview = async (
   }
   return {
     kind: "error",
-    message: log || "shem cover-preview に失敗しました",
+    message: withCause("error[A03044]: 表紙とカバーの仕上がりを描けませんでした。PDF と同じフォルダの finishing.json を確かめてから、PDF を開きなおしてください", log),
   };
 };

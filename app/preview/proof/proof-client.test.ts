@@ -286,7 +286,7 @@ test("ADR 0325 I6: a Worker that stops ends the wait with the reason and the nex
     else f.workers[0].events.fail("unreachable");
     assert.equal(await got, null);
     assert.equal(c.status().kind, "idle");
-    assert.deepEqual(ends, ["分版の処理が途中で止まったため、分版を表示できません。「通常表示に戻る」を押してから、もう一度「分版」を押してください（unreachable）"]);
+    assert.deepEqual(ends, ["error[A03063]: 分版の処理が途中で止まったため、分版を表示できません。「通常表示に戻る」を押してから、もう一度「分版」を押してください（unreachable）"]);
     c.close();
     assert.equal(f.workers[0].terminated, 1);
     f.slot.open("a", files(), noEnd);

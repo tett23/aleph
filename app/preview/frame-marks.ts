@@ -17,7 +17,7 @@ export const readPagesBuild = (code: number, stderr: string, stdout: string, roo
   if (code === 0) return { overflows, error: null };
   const errors = r.items.filter((d) => d.severity === "error")
     .map((d) => (d.span ? `${d.span.file}:${d.span.line}:${d.span.column}: ` : "") + (d.code && d.code !== "undefined" ? `error[${d.code}]: ` : "") + d.message);
-  return { overflows: [], error: errors.join("\n") || (r.raw ?? "") || stdout.trim() || "golem build に失敗しました" };
+  return { overflows: [], error: errors.join("\n") || (r.raw ?? "") || stdout.trim() || "error[A03198]: Golem が理由を出さずに終わったため、ページを組めませんでした。シートを保存して、組みなおしてください" };
 };
 
 /** The marks of the pages under each root, for the frames made later (docs/adr/0351). */

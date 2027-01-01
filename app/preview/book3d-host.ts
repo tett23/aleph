@@ -63,7 +63,7 @@ export async function prepareBook3d(pane: HTMLElement, req: Book3dRequest) {
           const coverDoc = openBookPreviewPdf(wasm, bytes, dpi);
           if (!coverDoc.pages[0]) {
             coverDoc.close();
-            throw new Error("展開表紙 PDF にページがありません。");
+            throw new Error("error[A03045]: 選んだ表紙 PDF にページがないため、表紙を付けられません。「表紙 PDF を選ぶ…」で、ページのある PDF を選んでください");
           }
           return { page: coverDoc.pages[0], close: coverDoc.close };
         },

@@ -101,7 +101,7 @@ pub fn unsupported(feature: &str) -> io::Error {
     io::Error::new(
         io::ErrorKind::Unsupported,
         format!(
-            "Windows の Aleph では、まだ{feature}を使えません。macOS の Aleph で行ってください"
+            "error[A03166]: Windows の Aleph では、まだ{feature}を使えません。macOS の Aleph で行ってください"
         ),
     )
 }

@@ -151,7 +151,7 @@ test("ADR 0367 I1: a version 1 file has no materials, and an unlisted plate is a
 });
 
 test("ADR 0367 I6: a plates.json that cannot be read gives its reason", () => {
-  assert.equal(errorOf(JSON.stringify({ version: 3 })), "plates.json の version 3 を、この Aleph は読めません。Aleph を新しくしてください");
+  assert.equal(errorOf(JSON.stringify({ version: 3 })), "error[A03071]: plates.json の version 3 を、この Aleph は読めません。Aleph を新しくしてください");
   const file = (version: unknown, plates: unknown) => JSON.stringify({ version, pdfSha256: SHA, plates });
   for (const bad of [
     "null", "1", file(0, []), file(2.5, []), file(3.5, []), file("2", []), file(2, {}), file(1, [null]), file(2, ["x"]), file(2, [[]]),

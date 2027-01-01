@@ -70,8 +70,8 @@ export const pageLocator = (project: string, dpi: number, trimmed: boolean, comp
   return map && run ? locationOf(map, run, dpi, trimmed) : null;
 };
 
-const NO_MAP = "このページには原稿との対応表がありません。対応表を出せる Golem で組みなおしてください";
-const CHANGED = "原稿が組んだときから変わっています。組みなおしてから移動してください";
+const NO_MAP = "このページには原稿との対応表がありません。対応表を出せる Golem で組みなおしてください"; // ADR 0189: not an error text
+const CHANGED = "原稿が組んだときから変わっています。組みなおしてから移動してください"; // ADR 0189: not an error text
 
 const sameText = async (map: LayoutIndex, file: string, text: string) =>
   manuscriptSha256(map, file) === await sha256Hex(new TextEncoder().encode(text));

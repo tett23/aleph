@@ -129,7 +129,7 @@ export const parsePositiveInput = (text: string, label: string): { value: number
   if (!trimmed) return { value: undefined };
   const n = Number(trimmed);
   if (!Number.isFinite(n) || n <= 0) {
-    return { error: `${label}は 0 より大きい有限の数で入力してください` };
+    return { error: `error[A03076]: ${label}が正の数ではありません。0 より大きい有限の数を入力してください` };
   }
   return { value: n };
 };
@@ -146,7 +146,7 @@ export const parsePaperXyz = (
   try {
     return { xyz: validatePaperColorXyz([x, y, z]) };
   } catch {
-    return { error: "紙白 XYZ (D50) は X・Y・Z すべてに 0 より大きい有限の数を入力してください" };
+    return { error: "error[A03079]: 紙白 XYZ (D50) に、正の数でない値があります。X・Y・Z すべてに 0 より大きい有限の数を入力してください" };
   }
 };
 
@@ -210,13 +210,13 @@ export const validatePaperForm = (
   if (reamAny) {
     const kg = parsePositiveInput(form.reamKg, "連量 (kg)");
     if ("error" in kg) return { error: kg.error };
-    if (kg.value === undefined) return { error: "連量 (kg) を入力してください" };
+    if (kg.value === undefined) return { error: "error[A03080]: 連量 (kg) が空です。連量 (kg) を入力してください" };
     const w = parsePositiveInput(form.reamWidthMm, "原紙幅 (mm)");
     if ("error" in w) return { error: w.error };
-    if (w.value === undefined) return { error: "原紙幅 (mm) を入力してください" };
+    if (w.value === undefined) return { error: "error[A03081]: 原紙幅 (mm) が空です。原紙幅 (mm) を入力してください" };
     const h = parsePositiveInput(form.reamHeightMm, "原紙高さ (mm)");
     if ("error" in h) return { error: h.error };
-    if (h.value === undefined) return { error: "原紙高さ (mm) を入力してください" };
+    if (h.value === undefined) return { error: "error[A03082]: 原紙高さ (mm) が空です。原紙高さ (mm) を入力してください" };
     reamWeight = { kilograms: kg.value, widthMm: w.value, heightMm: h.value };
   }
 

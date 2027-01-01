@@ -339,7 +339,7 @@ const contentWidth = (pane: HTMLElement): number => {
 /** Draws the folds and the trim over the pages in the pane (docs/adr/0356); null takes them off. */
 export const foldPages = (pane: HTMLElement, shown: FoldsShown | null) => views.get(pane)?.folds(shown);
 
-export const PAGE_FAILED = "このページを読み込めませんでした";
+export const PAGE_FAILED = "error[A03054]: このページの画像を読み込めませんでした。シートを保存して組みなおすか、PDF を開きなおしてください";
 
 /**
  * Pages drawn by shem, read as they come into view (docs/adr/0187). The pages near the view have a frame of the

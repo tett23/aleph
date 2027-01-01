@@ -91,7 +91,7 @@ if (typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope ===
   const scope = globalThis as unknown as WorkerScope;
   const handle = createProofHandler();
   let queue: Promise<void> = Promise.resolve();
-  scope.onmessageerror = () => scope.postMessage({ type: "stopped", reason: "Worker への依頼を読み取れませんでした" }, []);
+  scope.onmessageerror = () => scope.postMessage({ type: "stopped", reason: "error[A03181]: 分版の処理への依頼を読み取れませんでした" }, []);
   scope.onmessage = (e) => {
     queue = queue.then(async () => {
       const out = await handle(e.data).catch((err): FromWorker => ({ type: "stopped", reason: messageOf(err) }));

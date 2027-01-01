@@ -5,8 +5,8 @@ import type { PreviewMode, State } from "../store.ts";
 /** What the preview tab shows: the text, the pages, a figure, or a line saying why there is nothing. */
 export type PreviewShows = "plain" | "pages" | "figure" | "none" | "empty";
 
-export const NO_PREVIEW = "このシートにはプレビューがありません";
-export const PICK_SHEET = "シートを選ぶと、ここにプレビューが出ます";
+export const NO_PREVIEW = "このシートにはプレビューがありません"; // ADR 0189: not an error text
+export const PICK_SHEET = "シートを選ぶと、ここにプレビューが出ます"; // ADR 0189: not an error text
 
 /** I9: decided by the followed sheet's kind and previewMode alone. */
 export const previewShows = (doc: { kind: string } | null, mode: PreviewMode): PreviewShows => {

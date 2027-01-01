@@ -17,7 +17,7 @@ const watchers = new Set<{ project: string; apply: (c: Composition) => void }>()
 const read = async (ctx: Ctx, project: string): Promise<Composition> => {
   const out = await api.tool("golem", project, ["kinsoku", project]).catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
   const r = parseKinsoku(out);
-  if ("error" in r && out.code === 1) ctx.notify({ message: withCause("禁則とぶら下げの設定を読めませんでした。プロジェクトの style.toml の禁則とぶら下げの設定を確かめてください", r.error), level: "error", key: `kinsoku:${project}` });
+  if ("error" in r && out.code === 1) ctx.notify({ message: withCause("error[A03041]: 禁則とぶら下げの設定を読めませんでした。プロジェクトの style.toml の禁則とぶら下げの設定を確かめてください", r.error), level: "error", key: `kinsoku:${project}` });
   const c = resolveComposition(last.get(project), r);
   last.set(project, c);
   return c;

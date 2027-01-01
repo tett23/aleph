@@ -47,7 +47,10 @@ const ITSELF: &[u16] = (&[0u16] as &[u16]).split_at(0).0;
 fn unusable(name: &OsStr) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        format!("{} は Windows で使えない名前です", name.display()),
+        format!(
+            "error[A03168]: {} は Windows で使えない名前です",
+            name.display()
+        ),
     )
 }
 
@@ -213,7 +216,12 @@ fn wide_at(bytes: &[u8], at: usize, length: usize) -> Option<Vec<u16>> {
 /// What the link says, like readlink(2): a relative target as it is, an absolute one as a path
 /// that other programs take. Fails for a reparse point that is no link.
 pub fn read_link(dir: &File, entry: &OsStr) -> Result<OsString> {
-    let not_a_link = || io::Error::new(io::ErrorKind::InvalidInput, "リンクではありません");
+    let not_a_link = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "error[A03169]: リンクではありません",
+        )
+    };
     let file = open(dir, &component(entry)?, FILE_READ_ATTRIBUTES, FILE_OPEN, 0)?;
     if kind(&file)? != EntryKind::Link {
         return Err(not_a_link());

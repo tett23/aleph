@@ -55,7 +55,7 @@ export const requestSheet = async (ask: {
   for (let sent = 1; ; sent++) {
     const answer = await ask.request(approved);
     if (answer.kind === "built") return answer;
-    if (sent === MAX_REQUESTS) throw new Error("許可したフォントの許可を、Golem がくりかえし求めました。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください");
+    if (sent === MAX_REQUESTS) throw new Error("error[A03023]: 許可したフォントの許可を、Golem がくりかえし求めました。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください");
     approved = await ask.approve(answer.fonts);
   }
 };
@@ -239,7 +239,7 @@ export const pageKind = (input: ScopeInput): PageKind =>
   input.composeMode === "final" && scopeSwitch(input).shown === "sheet" ? "sheet" : input.composeMode;
 
 /** The title of what needs the whole book, while the sheet is shown. */
-export const NEEDS_WHOLE = "「全体」に切り替えると使えます";
+export const NEEDS_WHOLE = "「全体」に切り替えると使えます"; // ADR 0189: not an error text
 
 export const pageScopeSwitchHtml = ({ shown, refused }: ScopeSwitch): string => {
   const button = (scope: PageScope, label: string, more = "") =>

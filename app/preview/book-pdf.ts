@@ -28,7 +28,7 @@ function decoded(wasm: BookPdfExports, ptr: number, len: number): string {
 function failure(wasm: BookPdfExports): Error {
   return new Error(
     decoded(wasm, wasm.shem_error_ptr(), wasm.shem_error_len()) ||
-      "製本プレビュー用の PDF 読み込みに失敗しました。",
+      "error[A03053]: 製本 3D の PDF を読めませんでした。PDF を作りなおしてから、もう一度「製本 3D」を押してください",
   );
 }
 
@@ -55,7 +55,7 @@ export function openBookPreviewPdf(
   let closed = false;
 
   function image(page: number, stock?: PaperStock): HTMLCanvasElement {
-    if (closed) throw new Error("プレビュー用の PDF はすでに閉じられています。");
+    if (closed) throw new Error("error[A03046]: 製本 3D の PDF をすでに閉じたため、ページを描けません。もう一度「製本 3D」を押してください");
     if (proof) {
       const proofCanvas = document.createElement("canvas");
       const proofGl = proofCanvas.getContext("webgl2", {

@@ -6,7 +6,7 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { api } from "../api.ts";
 import { rememberShown } from "../docs.ts";
 import { mountSelectMenus, selectMenuHtml, type SelectTriggerElement } from "../ui/select-menu.ts";
-import { bookChange, bookClick, bookControls, bookView, newBookSettings, type BookSettings } from "./book.ts";
+import { bookChange, bookClick, bookControls, bookView, newBookSettings, TRIM_FAILED, type BookSettings } from "./book.ts";
 import { prepareBook3d } from "./book3d-host.ts";
 import { mountEpubReader } from "./epub.ts";
 import { drawingRevision } from "../appearance.ts";
@@ -241,7 +241,8 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[], queued = fa
       if (!current()) return [];
       const manifest = await api.readText(`${project}/manifest.toml`);
       const o = await golem(ctx, project, ["build", "--target", "html"]);
-      if (o.code !== 0) throw new Error(out(o) || "golem build に失敗しました");
+      if (o.code !== 0 && out(o)) throw new Error(out(o));
+      if (o.code !== 0) throw new Error("error[A03179]: Golem が理由を出さずに終わったため、本文を組めませんでした。シートを保存して、組みなおしてください");
       const chapters = new Set((await api.manifestSettings(manifest)).chapters.map((path) => `${project}/${path}`));
       // Golem builds the index and the chapters into the same freshly generated site.
       const extension = await api.exists(`${project}/build/html/index.html`) ? "html" : "xhtml";
@@ -314,10 +315,11 @@ const drawFor = async (ctx: Ctx, project: string, view: PagesView, data: Omit<Pa
   const draw = (box: Box) => rasterizePdf(project, data.pdf, dpi, { ...place, slot }, box, viewer, run.tool);
   const { media, trimmed } = await drawBoxes(run, async () => {
     const drawnMedia = kept?.images ?? await draw("media");
-    if (!drawnMedia.ok) throw new Error(drawnMedia.log || "ページ画像がありません");
+    if (!drawnMedia.ok && drawnMedia.log) throw new Error(drawnMedia.log);
+    if (!drawnMedia.ok) throw new Error("error[A03180]: ページの画像がないため、ページを表示できません。シートを保存して、組みなおしてください");
     return drawnMedia;
   }, view.trim || data.trimmed ? () => draw("trim") : null, (): Rasterized => ({
-    pdf: data.pdf, dpi, pngs: [], sizes: null, ok: false, log: "仕上がり表示を取得できませんでした",
+    pdf: data.pdf, dpi, pngs: [], sizes: null, ok: false, log: TRIM_FAILED,
   }));
   const matching = trimmed && trimmed.pngs.length !== media.pngs.length ? { ...trimmed, ok: false, pngs: [], sizes: null } : trimmed;
   const drawn = { ...data, ...media, trimmed: matching };
@@ -636,7 +638,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
         if (sheet) {
           if (!metadata.paths.includes(sheet.path)) {
             if (settings.chaptersProblem) throw new Error(settings.chaptersProblem);
-            throw new Error("この原稿は本の並びにないので、シートを組めません。ツリーでこの原稿を右クリックして「chapters に追加」を選ぶか、プレビューの「全体」に切り替えてください");
+            throw new Error("error[A03017]: この原稿は本の並びにないので、シートを組めません。ツリーでこの原稿を右クリックして「chapters に追加」を選ぶか、プレビューの「全体」に切り替えてください");
           }
           // the manifest may give a PDF of its own that is chosen, which is built whole
           if (kindOf(ctx, project) !== "sheet") throw REPLACED;
@@ -655,13 +657,13 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
           overflows = built.overflows;
           if (!current()) return;
           const [afterManifest, afterStyle] = await readSettings();
-          if (afterManifest !== manifest || afterStyle !== style) throw new Error("組版中にマニフェストかスタイルが変わりました");
+          if (afterManifest !== manifest || afterStyle !== style) throw new Error("error[A03088]: 組版中にマニフェストかスタイルが変わりました");
           const outDir = pdfOutputDir(project, pdfTarget, composeMode);
           pdf = (await outputPdfs(api, outDir)).book;
           if (!pdf) {
-            if (composeMode === "galley") throw new Error("build/galley に PDF がありません");
-            if (pdfTarget === "pdf") throw new Error("build/pdf に PDF がありません");
-            throw new Error(`build/pdf-outputs/${pdfTarget.slice(4)} に PDF がまだ生成されていません`);
+            if (composeMode === "galley") throw new Error("error[A03090]: build/galley に PDF がありません");
+            if (pdfTarget === "pdf") throw new Error("error[A03089]: build/pdf に PDF がありません");
+            throw new Error(`error[A03091]: build/pdf-outputs/${pdfTarget.slice(4)} に PDF がまだ生成されていません`);
           }
         }
         // the layout map of the same build, when this Golem writes one (docs/adr/0238, docs/adr/0242)
@@ -799,8 +801,8 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
     updates: previewPane(body, (error, empty) => {
       tab.error = reasonOf(error);
       const say = (cause: string) => tab.ofSheet
-        ? withCause("シートのページを組めませんでした。シートの問題を直すと、組みなおします", cause)
-        : withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", cause);
+        ? withCause("error[A03016]: シートのページを組めませんでした。シートの問題を直すと、組みなおします", cause)
+        : withCause("error[A03015]: プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", cause);
       const actions = reviewFontsActions(ctx, tab.error);
       if (empty) {
         tab.wait.has(null);
@@ -1193,7 +1195,7 @@ const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
     const place = waitNotice(key);
     const wait = place.begin("queue", "none");
     const failed = (detail: string) =>
-      ctx.notify({ message: withCause("ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください", detail), level: "error", actions: reviewFontsActions(ctx, detail), key });
+      ctx.notify({ message: withCause("error[A03024]: ゲラ PDF を書き出せませんでした。シートの問題を直してから、もう一度書き出してください", detail), level: "error", actions: reviewFontsActions(ctx, detail), key });
     try {
       const result = await withBuildDir(project, () => {
         wait.stage("galleyPdf");
@@ -1298,7 +1300,7 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
     "refresh-cw",
     14,
   )}</span><span class="iconbtn" data-win="pages" title="別のウィンドウに出す">${icon("external-link", 14)}</span></div><div class="phead-row phead-secondary">${projectSelect}${bookControls(
-    tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? "仕上がり表示を取得できませんでした" + (view.status ? "。 " + view.status : "") : "",
+    tab.book, binding, view.trim && data?.trimmed && !data.trimmed.ok ? TRIM_FAILED + (view.status ? "。 " + view.status : "") : "",
     { allow3d: true, refused3d: alone ? NEEDS_WHOLE : null },
   )}<span class="sp"></span>${outputSelect}${view.book3d ? "" : zoomControls(zoom)}${modeActions}</div>`;
   mountSelectMenus(head);
@@ -1564,7 +1566,7 @@ export const openWindow = async (ctx: Ctx, view: "plain" | "pages", project: str
     width: 620,
     height: 820,
   });
-  w.once("tauri://error", (e) => ctx.notify({ message: withCause(`${basename(project)} のプレビューのウィンドウを開けませんでした。もう一度開いてください`, e.payload), level: "error", sticky: true }));
+  w.once("tauri://error", (e) => ctx.notify({ message: withCause(`error[A03025]: ${basename(project)} のプレビューのウィンドウを開けませんでした。もう一度開いてください`, e.payload), level: "error", sticky: true }));
 };
 
 // ---- PDF and images in place of the editor ----

@@ -143,7 +143,7 @@ export function layoutBookPreview(input: BookLayoutInput) {
   frames.forEach((frame, index) => {
     if (!same(frame.widthMm, widthMm) || !same(frame.heightMm, heightMm)) {
       throw new RangeError(
-        `本文ページ ${input.pages[index].page} の仕上がり寸法が異なるため、単一寸法の本として配置できません。`,
+        `error[A03201]: 本文ページ ${input.pages[index].page} の仕上がり寸法がほかのページと異なるため、製本 3D で見られません。「単ページ」に切り替えるか、ページの寸法をそろえて PDF を作りなおしてください`,
       );
     }
   });

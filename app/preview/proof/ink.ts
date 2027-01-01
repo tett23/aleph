@@ -11,11 +11,11 @@ export const parseLimit = (text: string): { limit: Rational | null } | { error: 
   const t = text.trim();
   if (t === "") return { limit: null };
   const m = /^(\d{1,3})(?:\.(\d{1,4}))?$/.exec(t);
-  if (!m) return { error: "総インキ量の上限は 0 から 400 までの数で書いてください（例：300、287.5）" };
+  if (!m) return { error: "error[A03074]: 総インキ量の上限を読めません。0 から 400 までの数で書いてください（例：300、287.5）" };
   const decimals = m[2] ?? "";
   const den = 10 ** decimals.length;
   const num = Number(m[1]) * den + Number(decimals || "0");
-  if (num > 400 * den) return { error: "総インキ量の上限は 400 % までです。400 以下の数を書いてください" };
+  if (num > 400 * den) return { error: "error[A03075]: 総インキ量の上限が 400 % を超えています。400 以下の数を書いてください" };
   return { limit: { num, den } };
 };
 

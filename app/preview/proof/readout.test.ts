@@ -282,7 +282,7 @@ test("ADR 0367 I4: material changes no line of the densities", () => {
 });
 
 test("ADR 0367 I6: a plates.json of version 3 leaves the plates as spots with the reason at the end", () => {
-  assert.deepEqual(textOf(finished(3, ["foil"])).slice(1), ["特色 P foil：100%", "plates.json の version 3 を、この Aleph は読めません。Aleph を新しくしてください"]);
+  assert.deepEqual(textOf(finished(3, ["foil"])).slice(1), ["特色 P foil：100%", "error[A03071]: plates.json の version 3 を、この Aleph は読めません。Aleph を新しくしてください"]);
 });
 
 // ADR 0323: what the pointer shows while a page is being separated

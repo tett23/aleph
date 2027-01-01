@@ -22,7 +22,7 @@ test("ADR 0189 I1: the library import toast says what to do next before the file
 });
 
 test("ADR 0189 I1: the library import toast heading is among the texts the check compares", () => {
-  const texts = screenTexts("app/library-view-model.ts", read("app/library-view-model.ts"));
+  const texts = screenTexts("app/library-view-model.ts", read("app/library-view-model.ts")).map(({ text }) => text);
   assert.equal(texts.filter((t) => t.startsWith(HEADING)).length, 1, texts.join("\n"));
 });
 

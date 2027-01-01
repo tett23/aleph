@@ -98,10 +98,13 @@ fn children(dir: &Path) -> Result<Vec<DirectoryEntry>> {
         } else {
             // A special filesystem entry is not a source file, but cannot be
             // represented in the move contract's directory inventory.
-            return Err(at(&path, "通常のファイルまたはフォルダではありません"));
+            return Err(at(
+                &path,
+                "error[A03107]: 通常のファイルまたはフォルダではありません",
+            ));
         };
         path.to_str()
-            .ok_or_else(|| at(&path, "UTF-8 のパスではありません"))?;
+            .ok_or_else(|| at(&path, "error[A03108]: UTF-8 のパスではありません"))?;
         entries.push(DirectoryEntry {
             path,
             kind: kind.into(),
@@ -113,7 +116,7 @@ fn children(dir: &Path) -> Result<Vec<DirectoryEntry>> {
 
 /// A rename without the plan that updates every reference in the workspace (docs/adr/0265).
 pub fn rename_without_plan() -> String {
-    crate::messages::internal("ファイルの名前を、参照を更新する計画なしに変えようとしました。改名には、ワークスペース内のすべての参照を更新できる計画が必要です")
+    crate::messages::internal("error[A03043]: ファイルの名前を、参照を更新する計画なしに変えようとしました。改名には、ワークスペース内のすべての参照を更新できる計画が必要です")
 }
 
 /// Enumerates actual projects, those inside a project included but not the copies in a
@@ -172,15 +175,15 @@ fn inside(root: &Path, path: &Path, missing: bool) -> Result<()> {
     let mut parts = rest.components().peekable();
     while let Some(part) = parts.next() {
         let Component::Normal(name) = part else {
-            return Err(at(path, "不正な相対パスです"));
+            return Err(at(path, "error[A03109]: 不正な相対パスです"));
         };
         cursor.push(name);
         match fs::symlink_metadata(&cursor) {
             Ok(m) if m.file_type().is_symlink() => {
-                return Err(at(&cursor, "シンボリックリンクは使えません"))
+                return Err(at(&cursor, "error[A03110]: シンボリックリンクは使えません"))
             }
             Ok(m) if parts.peek().is_some() && !m.is_dir() => {
-                return Err(at(&cursor, "親フォルダではありません"))
+                return Err(at(&cursor, "error[A03111]: 親フォルダではありません"))
             }
             Ok(_) => {}
             Err(e) if missing && e.kind() == io::ErrorKind::NotFound => {}
@@ -193,7 +196,7 @@ fn inside(root: &Path, path: &Path, missing: bool) -> Result<()> {
 fn read_optional(path: &Path) -> Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => fs::read_to_string(path).map(Some).map_err(|e| at(path, e)),
-        Ok(_) => Err(at(path, "通常のファイルではありません")),
+        Ok(_) => Err(at(path, "error[A03112]: 通常のファイルではありません")),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(at(path, e)),
     }
@@ -221,19 +224,22 @@ fn validate(plan: &Plan, registered: &[PathBuf]) -> Result<()> {
     } = plan;
     let to_parent = to
         .parent()
-        .ok_or_else(|| at(to, "親フォルダがありません"))?;
+        .ok_or_else(|| at(to, "error[A03113]: 親フォルダがありません"))?;
     if !registered.contains(workspace)
         || registered.iter().any(|r| r.starts_with(from))
         || owner(from, registered) != Some(workspace)
         || owner(to_parent, registered) != Some(workspace)
     {
-        return Err(at(from, "同じ登録済みワークスペース内で移動してください"));
+        return Err(at(
+            from,
+            "error[A03114]: 同じ登録済みワークスペース内で移動してください",
+        ));
     }
     if !fs::symlink_metadata(workspace)
         .map_err(|e| at(workspace, e))?
         .is_dir()
     {
-        return Err(at(workspace, "通常のフォルダではありません"));
+        return Err(at(workspace, "error[A03115]: 通常のフォルダではありません"));
     }
     if plan.rename {
         if from == workspace
@@ -241,22 +247,28 @@ fn validate(plan: &Plan, registered: &[PathBuf]) -> Result<()> {
             || to.file_name().is_none()
             || from.file_name() == to.file_name()
         {
-            return Err(at(to, "同じフォルダの中で別の名前を付けてください"));
+            return Err(at(
+                to,
+                "error[A03119]: 同じフォルダの中で別の名前を付けてください",
+            ));
         }
     } else if from == workspace
         || from.file_name() != to.file_name()
         || from.parent() == Some(to_parent)
         || to.starts_with(from)
     {
-        return Err(at(to, "同名の項目を別の親フォルダに移動してください"));
+        return Err(at(
+            to,
+            "error[A03116]: 同名の項目を別の親フォルダに移動してください",
+        ));
     }
     inside(workspace, from, false)?;
     inside(workspace, to_parent, false)?;
     if !to_parent.is_dir() {
-        return Err(at(to_parent, "親フォルダではありません"));
+        return Err(at(to_parent, "error[A03111]: 親フォルダではありません"));
     }
     match fs::symlink_metadata(to) {
-        Ok(_) => return Err(at(to, "同じ名前の項目があります")),
+        Ok(_) => return Err(at(to, "error[A03117]: 同じ名前の項目があります")),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(at(to, e)),
     }
@@ -270,18 +282,21 @@ fn validate(plan: &Plan, registered: &[PathBuf]) -> Result<()> {
             })
     };
     if setting(from) {
-        return Err(at(from, "プロジェクト直下の設定ファイルは移動できません"));
+        return Err(at(
+            from,
+            "error[A03118]: プロジェクト直下の設定ファイルは移動できません",
+        ));
     }
     if plan.rename && setting(to) {
         return Err(at(
             to,
-            "プロジェクト直下の設定ファイルの名前には変えられません",
+            "error[A03120]: プロジェクト直下の設定ファイルの名前には変えられません",
         ));
     }
     if owner(to_parent, &projects).is_some() && projects.iter().any(|p| p.starts_with(from)) {
         return Err(at(
             to,
-            "プロジェクトを含む項目は、ほかのプロジェクトの中へ移動できません",
+            "error[A03123]: プロジェクトを含む項目は、ほかのプロジェクトの中へ移動できません",
         ));
     }
     Ok(())
@@ -303,7 +318,10 @@ pub fn moved(path: &Path, from: &Path, to: &Path) -> PathBuf {
 fn relocate(from: &Path, to: &Path) -> Result<()> {
     platform::rename_new(from, to).map_err(|e| {
         if e.kind() == io::ErrorKind::CrossesDevices {
-            at(to, "異なるファイルシステムへは移動できません")
+            at(
+                to,
+                "error[A03124]: 異なるファイルシステムへは移動できません",
+            )
         } else {
             at(to, e)
         }
@@ -342,14 +360,20 @@ fn temporary(path: &Path, content: &str, permissions: Option<fs::Permissions>) -
 
 fn cleanup(path: &Path, expected: Option<&str>) -> Result<()> {
     if read_optional(path)?.as_deref() != expected {
-        return Err(at(path, "編集後に変更されたため保持しました"));
+        return Err(at(
+            path,
+            "error[A03125]: 編集後に変更されたため保持しました",
+        ));
     }
     let serial = SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let held = path.with_file_name(format!(".aleph-move-{}-{serial}", std::process::id()));
     relocate(path, &held)?;
     let result = (|| {
         if read_optional(&held)?.as_deref() != expected {
-            return Err(at(path, "編集後に変更されたため保持しました"));
+            return Err(at(
+                path,
+                "error[A03125]: 編集後に変更されたため保持しました",
+            ));
         }
         fs::remove_file(&held).map_err(|e| at(path, e))
     })();
@@ -357,7 +381,7 @@ fn cleanup(path: &Path, expected: Option<&str>) -> Result<()> {
         return match relocate(&held, path) {
             Ok(()) => Err(error),
             Err(restore) => Err(format!(
-                "{error}\n{restore}\n{} に保持しました",
+                "error[A03126]: {error}\n{restore}\n{} に保持しました",
                 held.display()
             )),
         };
@@ -422,7 +446,7 @@ fn write_with(
     published: &mut Option<FileId>,
 ) -> Result<()> {
     if read_optional(path)?.as_deref() != before {
-        return Err(at(path, "計画取得後に本文が変わりました"));
+        return Err(at(path, "error[A03127]: 計画取得後に本文が変わりました"));
     }
     let permissions = if before.is_some() {
         Some(fs::metadata(path).map_err(|e| at(path, e))?.permissions())
@@ -475,16 +499,16 @@ fn write_with(
                 format!(
                     "{}\n{}",
                     at(path, e),
-                    at(&temp, "元の内容をここに保持しました")
+                    at(&temp, "error[A03128]: 元の内容をここに保持しました")
                 )
             })?;
             cleanup(&temp, Some(after))?;
-            return Err(at(path, "計画の適用中に本文が変わりました"));
+            return Err(at(path, "error[A03129]: 計画の適用中に本文が変わりました"));
         }
         return Err(format!(
             "{}\n{}",
-            at(path, "編集後に変更されたため保持しました"),
-            at(&temp, "元の内容をここに保持しました")
+            at(path, "error[A03125]: 編集後に変更されたため保持しました"),
+            at(&temp, "error[A03128]: 元の内容をここに保持しました")
         ));
     }
     *published = Some(id);
@@ -545,7 +569,10 @@ fn check_after_relocation(plan: &Plan, item: &Item, dirs: &[PathBuf]) -> Result<
             .find(|w| w.path == doc.path)
             .map_or(Some(doc.text.as_str()), |w| w.after.as_deref());
         if inspect_text(&plan.workspace, &path)?.as_deref() != expected {
-            return Err(at(&path, "移動処理中に検査対象の本文が変わりました"));
+            return Err(at(
+                &path,
+                "error[A03130]: 移動処理中に検査対象の本文が変わりました",
+            ));
         }
     }
     for dir in &plan.directories {
@@ -582,12 +609,12 @@ fn check_after_relocation(plan: &Plan, item: &Item, dirs: &[PathBuf]) -> Result<
         if children(&path)? != expected {
             return Err(at(
                 &path,
-                "移動処理中に検査対象のフォルダの項目が変わりました",
+                "error[A03131]: 移動処理中に検査対象のフォルダの項目が変わりました",
             ));
         }
     }
     if !item.is_at(&plan.to) {
-        return Err(at(&plan.to, "移動した項目を確認できません"));
+        return Err(at(&plan.to, "error[A03132]: 移動した項目を確認できません"));
     }
     Ok(())
 }
@@ -601,7 +628,7 @@ fn stages(
     validate(plan, registered)?;
     for d in &plan.documents {
         if inspect_text(&plan.workspace, &d.path)?.as_deref() != Some(d.text.as_str()) {
-            return Err(at(&d.path, "計画取得後に本文が変わりました"));
+            return Err(at(&d.path, "error[A03127]: 計画取得後に本文が変わりました"));
         }
     }
     for d in &plan.directories {
@@ -609,16 +636,25 @@ fn stages(
         let mut expected = d.entries.clone();
         expected.sort();
         if children(&d.path)? != expected {
-            return Err(at(&d.path, "計画取得後にフォルダの項目が変わりました"));
+            return Err(at(
+                &d.path,
+                "error[A03133]: 計画取得後にフォルダの項目が変わりました",
+            ));
         }
     }
     let mut paths = HashSet::new();
     for edit in &plan.writes {
         if !paths.insert(&edit.path) {
-            return Err(at(&edit.path, "同じファイルを二重に編集できません"));
+            return Err(at(
+                &edit.path,
+                "error[A03134]: 同じファイルを二重に編集できません",
+            ));
         }
         if inspect_text(&plan.workspace, &edit.path)? != edit.before {
-            return Err(at(&edit.path, "計画取得後に本文が変わりました"));
+            return Err(at(
+                &edit.path,
+                "error[A03127]: 計画取得後に本文が変わりました",
+            ));
         }
     }
     let mut item = Item::at(&plan.from).map_err(|e| at(&plan.from, e))?;
@@ -652,7 +688,7 @@ fn stages(
             let path = moved(&edit.path, &plan.from, &plan.to);
             before_write(&path)?;
             if !item.is_at(&plan.to) {
-                return Err(at(&plan.to, "移動した項目を確認できません"));
+                return Err(at(&plan.to, "error[A03132]: 移動した項目を確認できません"));
             }
             inside(&plan.workspace, &path, true)?;
             if edit.before.is_none() {
@@ -686,7 +722,10 @@ fn stages(
     let mut remaining_writes = Vec::new();
     for (path, edit) in applied.into_iter().rev() {
         if path.starts_with(&plan.to) && !item.is_at(&plan.to) {
-            errors.push(at(&path, "移動した項目を確認できないため戻せません"));
+            errors.push(at(
+                &path,
+                "error[A03135]: 移動した項目を確認できないため戻せません",
+            ));
             remaining_writes.push(edit.path.clone());
             continue;
         }
@@ -723,7 +762,7 @@ fn stages(
     let moved = item.is_at(&plan.to);
     if !moved && !item.is_at(&plan.from) {
         errors.push(format!(
-            "移動した項目の所在を確認できません：{} / {}",
+            "error[A03136]: 移動した項目の所在を確認できません：{} / {}",
             plan.from.display(),
             plan.to.display()
         ));
@@ -756,24 +795,33 @@ fn write_stages(
     {
         return Err(at(
             &plan.workspace,
-            "登録済みのワークスペースではありません",
+            "error[A03137]: 登録済みのワークスペースではありません",
         ));
     }
     for d in &plan.documents {
         if inspect_text(&plan.workspace, &d.path)?.as_deref() != Some(d.text.as_str()) {
-            return Err(at(&d.path, "計画取得後に本文が変わりました"));
+            return Err(at(&d.path, "error[A03127]: 計画取得後に本文が変わりました"));
         }
     }
     let mut paths = HashSet::new();
     for edit in &plan.writes {
         if !paths.insert(&edit.path) {
-            return Err(at(&edit.path, "同じファイルを二重に編集できません"));
+            return Err(at(
+                &edit.path,
+                "error[A03134]: 同じファイルを二重に編集できません",
+            ));
         }
         if owner(&edit.path, registered) != Some(plan.workspace.as_path()) {
-            return Err(at(&edit.path, "ワークスペースの外は編集できません"));
+            return Err(at(
+                &edit.path,
+                "error[A03138]: ワークスペースの外は編集できません",
+            ));
         }
         if inspect_text(&plan.workspace, &edit.path)? != edit.before {
-            return Err(at(&edit.path, "計画取得後に本文が変わりました"));
+            return Err(at(
+                &edit.path,
+                "error[A03127]: 計画取得後に本文が変わりました",
+            ));
         }
     }
     let journal = records
@@ -857,7 +905,7 @@ fn write_stages(
 /// (docs/adr/0339 I6).
 fn hold(records: Option<&Path>, workspace: &Path) -> Result<Active> {
     let root = workspace.canonicalize().map_err(|e| at(workspace, e))?;
-    let busy = at(&root, "ワークスペースで移動を実行中です");
+    let busy = at(&root, "error[A03139]: ワークスペースで移動を実行中です");
     let inserted = ACTIVE
         .get_or_init(Mutex::default)
         .lock()

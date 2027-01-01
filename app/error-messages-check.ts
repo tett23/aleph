@@ -1,8 +1,18 @@
-// The check of ADR 0189 I1: the texts that reach the screen, in the code of each reviewed kind,
-// against the list in docs/specifications.md, "エラーと警告の文".
+// The check of ADR 0189 I1 and ADR 0376: the texts that reach the screen, in the code of each
+// reviewed kind, against the list in docs/specifications.md, "エラーと警告の文", and their codes.
 import { INTERNAL_REPORT } from "./messages.ts";
 
-export type Kind = { name: string; files: string[]; texts: string[] };
+/** A row of a kind's tables; `code` is null in a kind without codes. */
+export type Listed = { code: string | null; text: string };
+/** A text of the code without the head `error[A03017]: `; the severity `<>` is worked out when it runs. */
+export type Coded = { severity: "error" | "warning" | "<>" | null; code: string | null; text: string };
+export type Kind = {
+  name: string;
+  files: string[];
+  texts: Listed[];
+  /** The kind's two digits, the number the next new text takes, and the codes no text has any more; null without codes. */
+  codes: { kind: string; next: number; retired: string[] } | null;
+};
 
 const JAPANESE = /[ぁ-んァ-ン一-龥]/;
 /** The mark both a code's insertion (`{}`, `{name}`, `${…}`) and a list's `<名前>` become. */
@@ -15,7 +25,15 @@ export const normalizeListed = (text: string) => text.replace(/(?<!<)<[^<>]+>(?!
 export const normalizeCode = (text: string, lang: "rust" | "ts") =>
   lang === "ts" ? text.replace(/\$\{[^}]*\}/g, SLOT) : text.replace(/\{[^{}]*\}/g, SLOT);
 
-/** The kinds of the specification's section: a `###` heading, its files, its table of texts. */
+/** The line of a kind with codes, before its tables (ADR 0376). */
+const CODES = /^コードの種類：(\d{2})。次の番号：(\d+)。廃止したコード：(.+)$/m;
+
+const parseCodes = (part: string): Kind["codes"] => {
+  const m = CODES.exec(part);
+  return m && { kind: m[1], next: Number(m[2]), retired: m[3] === "なし" ? [] : m[3].split("、") };
+};
+
+/** The kinds of the specification's section: a `###` heading, its files, its tables of texts, its codes. */
 export const parseKinds = (spec: string): Kind[] => {
   const start = spec.indexOf("\n## エラーと警告の文\n");
   if (start < 0) return [];
@@ -25,8 +43,13 @@ export const parseKinds = (spec: string): Kind[] => {
   return section.split(/\n### /).slice(1).map((part) => {
     const [heading, ...lines] = part.split("\n");
     const files = [...(lines.find((l) => l.startsWith("対象のファイル："))?.matchAll(/`([^`]+)`/g) ?? [])].map((m) => m[1]);
-    const texts = lines.filter((l) => l.startsWith("| `")).map((l) => /^\| `([^`]+)`/.exec(l)![1]);
-    return { name: heading.trim(), files, texts };
+    const codes = parseCodes(part);
+    const row = codes ? /^\| ([^|`]*) \| `([^`]+)`/ : /^\| ()`([^`]+)`/;
+    const texts = lines.flatMap((l) => {
+      const m = row.exec(l);
+      return m ? [{ code: m[1].trim() || null, text: m[2] }] : [];
+    });
+    return { name: heading.trim(), files, texts, codes };
   });
 };
 
@@ -56,7 +79,7 @@ const withoutTests = (source: string): string => {
   return at < 0 ? source : source.slice(0, at) + withoutTests(source.slice(itemEnd(source, at + "#[cfg(test)]".length)));
 };
 
-/** The comment that marks a Rust literal as not an error text (a prompt, a heading, a note). */
+/** The comment that marks a literal as not an error text (a prompt, a heading, a note, a state). */
 export const NOT_AN_ERROR = "// ADR 0189: not an error text";
 
 /** Whether the literal at `at` is marked: its line has the mark, or the line before it is the mark alone. */
@@ -74,6 +97,14 @@ const shown = (before: string, text: string) =>
   /(?:with_cause|withCause)\(\s*(?:&?format!\(\s*)?$/.test(before) ? `${text}（${SLOT}）` :
   text;
 
+/** A shown text, apart from the head that gives its severity and its code (ADR 0376). */
+const coded = (text: string): Coded => {
+  const head = /^(error|warning|<>)\[(A\d{5})\]: /.exec(text);
+  return head
+    ? { severity: head[1] as Coded["severity"], code: head[2], text: text.slice(head[0].length) }
+    : { severity: null, code: null, text };
+};
+
 /** The text of the object literal whose `message:` spans `at` to `end`: from its `{` to the next `}` after the text. */
 const objectAround = (source: string, at: number, end: number) => {
   const open = source.lastIndexOf("{", at);
@@ -87,23 +118,92 @@ const objectAround = (source: string, at: number, end: number) => {
  */
 const notInfo = (object: string) => /\blevel\b(?!\s*:\s*["'`]info)/.test(object) || /\bkind\b/.test(object);
 
+/** What stands before a literal that reaches the screen as an error or a warning. */
+const SAYS = String.raw`message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*`;
+/** More of it in app/preview (ADR 0376): a text used when there is no other, a result's `error:` and `log:`, a failure, an issue of the head, a constant. */
+const PREVIEW_SAYS = String.raw`(?:\|\||\?\?)\s*|\b(?:error|log):\s*|\bnew RangeError\(\s*|\b(?:fail|failed)\(\s*|OnFailure\([^"()]*|\b(?:issue|\w+Issue)\s*=\s*|\bconst [A-Z][A-Z0-9_]*\s*=\s*`;
+/** A file whose literals are all texts of errors, save the marked ones. */
+const TEXT_FILES = ["app/preview/proof/messages.ts"];
+
+const before = (path: string) =>
+  TEXT_FILES.includes(path) ? "" : path.startsWith("app/preview/") ? `${SAYS}|${PREVIEW_SAYS}` : SAYS;
+
 /**
  * The texts of a file that reach the screen, normalized.
  * Rust: every Japanese string literal outside the tests that is not marked with `NOT_AN_ERROR`. TypeScript: the Japanese literals
  * given to `notifyError`, to a `notify` of a text that is not given the level info, to `new Error`, to the helpers of app/messages.ts,
- * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification.
+ * as a refusal's `reason:`, or as the `message:` of an object that is not an info notification, and in app/preview those of
+ * `PREVIEW_SAYS` and `TEXT_FILES`; one marked with `NOT_AN_ERROR` is left out.
  */
-export const screenTexts = (path: string, source: string): string[] => {
+export const screenTexts = (path: string, source: string): Coded[] => {
   if (path.endsWith(".rs")) {
     const code = withoutTests(source);
     return [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
       .filter((m) => JAPANESE.test(m[1]) && !marked(code, m.index))
-      .map((m) => shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")));
+      .map((m) => shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")))
+      .map(coded);
   }
-  return [...source.matchAll(/(message:\s*|reason:\s*|(?:internalError|withCause|notifyError|\.notify|new Error)\(\s*)(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)]
+  return [...source.matchAll(new RegExp(String.raw`(${before(path)})(?:"((?:[^"\\]|\\.)*)"|\`((?:[^\`\\]|\\.)*)\`)`, "g"))]
     .map((m) => ({ before: m[1], text: m[2] ?? m[3], at: m.index, end: m.index + m[0].length }))
+    .filter(({ before, at }) => !marked(source, at + before.length))
     .filter(({ before, end }) => !/notify\($/.test(before.trimEnd()) || !/^\s*,\s*["']info["']/.test(source.slice(end)))
     .filter(({ text }) => JAPANESE.test(text))
     .filter(({ before, at, end }) => !before.startsWith("message:") || notInfo(objectAround(source, at, end)))
-    .map(({ before, text }) => shown(before, normalizeCode(text, "ts")));
+    .map(({ before, text }) => coded(shown(before, normalizeCode(text, "ts"))));
+};
+
+/** Where the braces around `at` open (`step` -1) or close (`step` 1); those of the text between are in pairs. */
+const brace = (source: string, at: number, step: 1 | -1) => {
+  const [out, into] = step < 0 ? ["{", "}"] : ["}", "{"];
+  let depth = 0;
+  for (let i = at; i >= 0 && i < source.length; i += step) {
+    if (source[i] === into) depth++;
+    else if (source[i] === out && --depth < 0) return i;
+  }
+  return step < 0 ? 0 : source.length;
+};
+
+/** Objects of a TypeScript file whose `message:` has a code of another severity than their literal `level:` (ADR 0376 I4). */
+export const wrongLevels = (source: string): string[] =>
+  [...source.matchAll(/\bmessage:\s*(?:(?:withCause|internalError)\(\s*)?(?:"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)/g)].flatMap((m) => {
+    const { severity, text } = coded(normalizeCode(m[1] ?? m[2], "ts"));
+    if (severity === null) return [];
+    const end = m.index + m[0].length;
+    // the object's own properties, without the texts and the objects in them
+    let own = source.slice(brace(source, m.index, -1) + 1, m.index) + source.slice(end, brace(source, end, 1));
+    while (/\{[^{}]*\}/.test(own)) own = own.replace(/\{[^{}]*\}/g, "");
+    const level = /\blevel:\s*["'`](\w+)["'`]/.exec(own)?.[1];
+    return level === undefined || level === severity ? [] : [`level ${level}, severity ${severity}: ${text}`];
+  });
+
+/** How the texts of a kind's files and their codes differ from its list (ADR 0189 I1, ADR 0376 I1). */
+export const listProblems = (kind: Kind, inCode: readonly Coded[]): string[] => {
+  const key = ({ code, text }: Listed) => `${code ?? "no code"}: ${text}`;
+  const list = new Set(kind.texts.map(({ code, text }) => key({ code, text: normalizeListed(text) })));
+  const code = new Set(inCode.map(key));
+  return [
+    ...[...code].filter((t) => !list.has(t)).map((t) => `in the code, not in the list: ${t}`),
+    ...[...list].filter((t) => !code.has(t)).map((t) => `in the list, not in the code: ${t}`),
+    ...(kind.codes ? inCode.filter((t) => t.code === null).map((t) => `without a code: ${t.text}`) : []),
+  ];
+};
+
+/** The codes that are not `A`, their kind's two digits and three digits, or that two rows of the lists have (ADR 0376 I2). */
+export const codeProblems = (kinds: readonly Kind[]): string[] => {
+  const all = kinds.flatMap(({ codes, texts }) => codes ? texts.map(({ code }) => ({ kind: codes.kind, code: code ?? "" })) : []);
+  return [
+    ...all.filter(({ kind, code }) => !/^A\d{5}$/.test(code) || code.slice(1, 3) !== kind).map(({ kind, code }) => `not a code of the kind ${kind}: ${code}`),
+    ...all.filter(({ code }, i) => all.findIndex((other) => other.code === code) !== i).map(({ code }) => `two texts have ${code}`),
+  ];
+};
+
+/** The numbers below the next one that are not exactly once in the list or among the retired ones, and those not below it (ADR 0376 I3). */
+export const numberProblems = ({ codes, texts }: Kind): string[] => {
+  if (!codes) return [];
+  const used = [...texts.flatMap(({ code }) => code ?? []), ...codes.retired];
+  const below = Array.from({ length: codes.next - 1 }, (_, i) => `A${codes.kind}${String(i + 1).padStart(3, "0")}`);
+  return [
+    ...below.map((code) => [code, used.filter((u) => u === code).length] as const).filter(([, n]) => n !== 1).map(([code, n]) => `${code} is there ${n} times`),
+    ...used.filter((code) => !below.includes(code)).map((code) => `${code} is not below the next number`),
+  ];
 };

@@ -67,7 +67,7 @@ const ROLES_V2: readonly string[] = [...ROLES_V1, ...(["deboss", "cut", "crease"
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isMaterial = (v: unknown): v is string | null => v === null || (typeof v === "string" && v !== "");
 
-const MALFORMED = "plates.json の形が違います。Golem で PDF を組みなおしてください";
+const MALFORMED = "error[A03069]: plates.json の形が違います。Golem で PDF を組みなおしてください";
 const unknownRole = (text: string) => `plates.json の用途「${text}」を、この Aleph は知りません。Aleph を新しくしてください`;
 
 /**
@@ -79,15 +79,15 @@ export const platesJson = (text: string, pdfSha256: string): { roles: Map<string
   try {
     v = JSON.parse(text);
   } catch {
-    return { error: "plates.json を読めませんでした。Golem で PDF を組みなおしてください" };
+    return { error: "error[A03068]: plates.json を読めませんでした。Golem で PDF を組みなおしてください" };
   }
   if (!isRecord(v)) return { error: MALFORMED };
   const { version } = v;
   if (Number.isInteger(version) && (version as number) >= 3) {
-    return { error: `plates.json の version ${version} を、この Aleph は読めません。Aleph を新しくしてください` };
+    return { error: `error[A03071]: plates.json の version ${version} を、この Aleph は読めません。Aleph を新しくしてください` };
   }
   if ((version !== 1 && version !== 2) || !Array.isArray(v.plates)) return { error: MALFORMED };
-  if (v.pdfSha256 !== pdfSha256) return { error: "plates.json は別の PDF のものです。Golem で PDF を組みなおしてください" };
+  if (v.pdfSha256 !== pdfSha256) return { error: "error[A03070]: plates.json は別の PDF のものです。Golem で PDF を組みなおしてください" };
   const known = version === 1 ? ROLES_V1 : ROLES_V2;
   const roles = new Map<string, PlateUse>();
   const unknown = new Set<string>();

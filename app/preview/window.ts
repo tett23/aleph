@@ -7,7 +7,7 @@ import { reasonOf, withCause } from "../messages.ts";
 import { applyTheme, mountAppearance } from "../theme.ts";
 import { setUiState, windowUiState } from "../uistate.ts";
 import { mountSelectMenus } from "../ui/select-menu.ts";
-import { bookChange, bookClick, bookControls, bookView, newBookSettings } from "./book.ts";
+import { bookChange, bookClick, bookControls, bookView, newBookSettings, TRIM_FAILED } from "./book.ts";
 import { prepareBook3d } from "./book3d-host.ts";
 import { autoDpi, detailDpi, type DpiInput } from "./pages.ts";
 import { pageFit, watchFit } from "./page-fit.ts";
@@ -44,7 +44,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     const binding = received?.data.binding ?? got?.binding ?? null;
     const mode = bookView(book, binding);
     const trimFailed = mode.trim && got?.trimmed && !got.trimmed.ok;
-    const bookIssue = trimFailed ? "仕上がり表示を取得できませんでした" + (mode.status ? "。 " + mode.status : "") : "";
+    const bookIssue = trimFailed ? TRIM_FAILED + (mode.status ? "。 " + mode.status : "") : "";
     head.innerHTML = `<span>${view === "pages" ? "ページ" : "本文"}</span><small data-preview-status></small><span class="sp"></span>${view === "pages" ? bookControls(book, binding, bookIssue, { allow3d: true }) + (mode.book3d ? "" : zoomControls(zoom)) : previewCopyButton}`;
     mountSelectMenus(head);
     const status = head.querySelector<HTMLElement>("[data-preview-status]")!;
@@ -103,7 +103,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     error = reasonOf(failure);
     busy = false;
     if (empty) {
-      renderFailure(body, withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", ""), error);
+      renderFailure(body, withCause("error[A03015]: プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", ""), error);
       wait.has(null);
     }
     drawHead();
@@ -299,7 +299,10 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     if (problem !== undefined || !pages) {
       received = null;
       requested = "";
-      return request(target, ++localGeneration, { of, typeset: "" }, brought, async () => { throw new Error(problem ?? "ページ画像がありません"); });
+      return request(target, ++localGeneration, { of, typeset: "" }, brought, async () => {
+        if (problem !== undefined) throw new Error(problem);
+        throw new Error("error[A03180]: ページの画像がないため、ページを表示できません。シートを保存して、組みなおしてください");
+      });
     }
     received = { data: pages, target, generation };
     own = !!viewer;

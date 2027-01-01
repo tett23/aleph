@@ -40,9 +40,9 @@ export const moveTreeItem = (ctx: Ctx, from: string, dir: string, refreshTree: F
   relocateTreeItem(ctx, from, refreshTree, {
     rename: false,
     target: (workspace, workspaces, projects) => treeDrop(from, dir, workspace, workspaces, projects),
-    busy: (workspace) => ({ message: `${workspace} でほかの移動を実行しているため、移せません。終わってから、もう一度ドラッグしてください`, level: "warning" }),
-    unsupported: () => new Error("Golem LSP が移動計画の契約版 1 に対応していません"),
-    failed: (cause) => withCause("移動を完了できませんでした。理由を確かめてから、もう一度ドラッグしてください", cause),
+    busy: (workspace) => ({ message: `warning[A03030]: ${workspace} でほかの移動を実行しているため、移せません。終わってから、もう一度ドラッグしてください`, level: "warning" }),
+    unsupported: () => new Error("error[A03094]: Golem LSP が移動計画の契約版 1 に対応していません"),
+    failed: (cause) => withCause("error[A03031]: 移動を完了できませんでした。理由を確かめてから、もう一度ドラッグしてください", cause),
     done: (to) => `${to} に移動しました`,
   });
 
@@ -57,10 +57,10 @@ export const renameTreeItemOnDisk = (ctx: Ctx, from: string, to: string, refresh
     target: (_workspace, workspaces, projects) =>
       canRenameTreeItem(from, workspaces, projects) && to !== from && dirname(to) === dirname(from)
         ? { kind: "move", to }
-        : { kind: "invalid", reason: `${basename(from)} の名前は変えられません` },
-    busy: (workspace) => ({ message: `${workspace} でほかの移動か改名を実行しているため、名前を変えられません。終わってから、もう一度「名前を変える」を選んでください`, level: "warning" }),
-    unsupported: () => new Error("Golem LSP が、ワークスペース内のすべての参照を調べる改名計画（契約版 2）に対応していません。対応する Golem に替えてから、もう一度「名前を変える」を選んでください"),
-    failed: (cause) => withCause(`${basename(from)} の名前を変えられませんでした。理由を確かめてから、もう一度「名前を変える」を選んでください`, cause),
+        : { kind: "invalid", reason: `warning[A03096]: ${basename(from)} の名前は変えられません` },
+    busy: (workspace) => ({ message: `warning[A03032]: ${workspace} でほかの移動か改名を実行しているため、名前を変えられません。終わってから、もう一度「名前を変える」を選んでください`, level: "warning" }),
+    unsupported: () => new Error("error[A03095]: Golem LSP が、ワークスペース内のすべての参照を調べる改名計画（契約版 2）に対応していません。対応する Golem に替えてから、もう一度「名前を変える」を選んでください"),
+    failed: (cause) => withCause(`error[A03033]: ${basename(from)} の名前を変えられませんでした。理由を確かめてから、もう一度「名前を変える」を選んでください`, cause),
     done: (to) => `${basename(to)} に名前を変えました`,
   });
 
@@ -82,17 +82,17 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
       if (!(await client.ready) || !client.supportsFileMove()) throw way.unsupported();
       // An operation that a terminated process left unfinished goes back before this one is planned (docs/adr/0265 I2).
       if (await api.treeMoveRecover(workspace))
-        ctx.notify({ message: "前回中断した移動か改名を、記録から元に戻しました", level: "warning", sticky: true });
+        ctx.notify({ message: "warning[A03034]: 前回中断した移動か改名を、記録から元に戻しました", level: "warning", sticky: true });
       const tree = await api.treeMoveInventory(workspace);
       const current = way.target(workspace, editingWorkspaces(ctx.store.get()), tree.projects);
       if (current.kind !== "move") {
         if (current.kind === "invalid") throw new Error(current.reason);
         return false;
       }
-      if (await api.exists(to)) throw new Error(`同じ名前の項目があります：${to}`);
+      if (await api.exists(to)) throw new Error(`error[A03092]: 同じ名前の項目があります：${to}`);
       const save = allDocs(ctx.store.get()).filter((d) => withinMove(d.path, from));
       if (save.some((d) => ctx.editors.get(d.path)?.composing()))
-        throw new Error("日本語の変換を確定してから移動してください");
+        throw new Error("error[A03093]: 日本語の変換を確定してから移動してください");
       const dirty = (d: Doc) => (ctx.editors.get(d.path)?.text() ?? d.text) !== d.saved;
       const changed = save.filter(dirty).map((d) => d.path);
       if (changed.length) {
@@ -105,7 +105,7 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
         const updated = allDocs(ctx.store.get()).filter((d) => withinMove(d.path, from) && dirty(d));
         if (updated.length) {
           if (updated.some((d) => ctx.editors.get(d.path)?.composing()))
-            throw new Error("日本語の変換を確定してから移動してください");
+            throw new Error("error[A03093]: 日本語の変換を確定してから移動してください");
           const written = await ctx.save(updated.map((d) => d.path), { explicit: true });
           if (updated.some((d) => !written.has(d.path))) return false;
         }
@@ -121,7 +121,7 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
         // a plan of an older contract is not taken for one of every reference (docs/adr/0265 I1)
         if (way.rename && response.version !== 2) throw way.unsupported();
         const edits = allowedEdits(workspace, response);
-        if (!sameInventory(inventory, response.snapshot)) throw new Error("Golem LSP の検査対象が一致しません");
+        if (!sameInventory(inventory, response.snapshot)) throw new Error("error[A03097]: Golem LSP の検査対象が一致しません");
         const disk: TreeMoveDiskPlan = { workspace, from, to, rename: way.rename, documents: [], directories: [], writes: [] };
         const latest = () => liveDocuments(ctx, workspace);
         const stable = () => {
@@ -155,7 +155,7 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
         for (const edit of edits) {
           const old = live.get(edit.path);
           if (old && old.doc.saved !== edit.before) {
-            if (edit.path.endsWith("/manifest.toml")) throw new Error(`章登録を更新する前に保存してください：${edit.path}`);
+            if (edit.path.endsWith("/manifest.toml")) throw new Error(`error[A03098]: 章登録を更新する前に保存してください：${edit.path}`);
           } else disk.writes.push({ path: edit.path, before: edit.before, after: edit.after });
         }
         const roots = moveMetadataRoots(workspace, from, to, oldProjects);
@@ -182,7 +182,7 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
 
           if (ctx.store.get().workspace !== workspace) return false;
           if (!stable() || !sameInventory(inventory, await collectInventory(workspace, await api.treeMoveInventory(workspace))) || !stable()) continue;
-          if ([...live.values()].some(({ editor }) => editor?.composing())) throw new Error("日本語の変換を確定してから移動してください");
+          if ([...live.values()].some(({ editor }) => editor?.composing())) throw new Error("error[A03093]: 日本語の変換を確定してから移動してください");
 
           const locked = new Set([...edits, ...disk.writes].map((edit) => edit.path));
           ctx.moveLocked = (path) => withinMove(path, from) || withinMove(path, to) || locked.has(path);
@@ -192,7 +192,7 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
               read: async (path) => ctx.editors.get(path)?.text() ?? allDocs(ctx.store.get()).find((d) => d.path === path)?.text ?? "",
               write: async (path, text, edit) => {
                 const editor = ctx.editors.get(path);
-                if (!editor || editor.composing()) throw new Error(`開いている参照元を編集できません：${path}`);
+                if (!editor || editor.composing()) throw new Error(`error[A03099]: 開いている参照元を編集できません：${path}`);
                 if (text === edit.after) editor.apply(edit.changes, "move-links");
                 else editor.apply([{ from: 0, to: edit.after.length, insert: text }], "move-links");
               },
@@ -260,7 +260,7 @@ const relocateTreeItem = async (ctx: Ctx, from: string, refreshTree: Follow, way
           unfreeze();
         }
       }
-      throw new Error("検査対象の変更が続いたため移動できませんでした");
+      throw new Error("error[A03100]: 検査対象の変更が続いたため移動できませんでした");
     } finally {
       await client.stop();
     }

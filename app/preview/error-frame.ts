@@ -23,7 +23,7 @@ export const mountIsolatedError = (
   actions?: readonly Action[],
 ): (() => void) => {
   const frame = document.createElement("iframe");
-  if (!frame.sandbox?.supports("allow-scripts")) throw new Error(internalError("プレビューを隔離する iframe を作れません"));
+  if (!frame.sandbox?.supports("allow-scripts")) throw new Error(internalError("error[A03042]: プレビューを隔離する iframe を作れません"));
   frame.setAttribute("sandbox", "");
   frame.setAttribute("title", "プレビューのエラー");
   frame.style.cssText = "display:block;width:100%;height:100%;min-height:320px;border:0;background:transparent;flex:1 1 auto";

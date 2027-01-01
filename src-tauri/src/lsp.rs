@@ -12,12 +12,12 @@ use crate::messages;
 
 /// A lock of the servers' table or a slot found poisoned: a panic of Aleph's own.
 fn poisoned(e: impl std::fmt::Display) -> String {
-    messages::internal_with_cause("Golem LSP の管理の表をロックできません", e)
+    messages::internal_with_cause("error[A03001]: Golem LSP の管理の表をロックできません", e)
 }
 
 /// A child that cannot be waited on or killed.
 fn unstoppable(e: impl std::fmt::Display) -> String {
-    messages::internal_with_cause("Golem LSP を止められません", e)
+    messages::internal_with_cause("error[A03002]: Golem LSP を止められません", e)
 }
 
 type Slot = Arc<Mutex<Option<Server>>>;
@@ -60,7 +60,7 @@ impl Servers {
         let cwd = cwd.canonicalize().map_err(|e| {
             messages::with_cause(
                 &format!(
-                    "{} を開けないため、Golem LSP を起動できません。プロジェクトのフォルダがあるかを確かめてください",
+                    "error[A03003]: {} を開けないため、Golem LSP を起動できません。プロジェクトのフォルダがあるかを確かめてください",
                     cwd.display()
                 ),
                 e,
@@ -83,7 +83,7 @@ impl Servers {
             let mut registry = self.0.lock().map_err(poisoned)?;
             if registry.closing || registry.by_id.contains_key(id) {
                 return Err(messages::internal(
-                    "Golem LSP の起動を、終了の処理中か同じ ID の接続があるため受け付けられません",
+                    "error[A03004]: Golem LSP の起動を、終了の処理中か同じ ID の接続があるため受け付けられません",
                 ));
             }
             registry.by_id.insert(id.to_owned(), slot.clone());
@@ -100,7 +100,7 @@ impl Servers {
                 .map_err(|e| {
                     messages::with_cause(
                         &format!(
-                            "{} を Golem LSP として起動できませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem の行の「再読み込み」を押してください",
+                            "error[A03005]: {} を Golem LSP として起動できませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem の行の「再読み込み」を押してください",
                             program.display()
                         ),
                         e,
@@ -109,7 +109,9 @@ impl Servers {
             let (Some(stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(messages::internal("Golem LSP の入出力を開けません"));
+                return Err(messages::internal(
+                    "error[A03006]: Golem LSP の入出力を開けません",
+                ));
             };
             *current = Some(Server {
                 id: id.to_owned(),
@@ -180,14 +182,18 @@ impl Servers {
                     .filter(|s| s.id == id)
                     .map(|s| s.stdin.clone())
             })
-            .ok_or_else(|| messages::internal(&format!("Golem LSP の接続がありません：{id}")))?;
+            .ok_or_else(|| {
+                messages::internal(&format!(
+                    "error[A03007]: Golem LSP の接続がありません：{id}"
+                ))
+            })?;
         let mut stdin = stdin.lock().map_err(poisoned)?;
         stdin
             .write_all(&frame(message))
             .and_then(|_| stdin.flush())
             .map_err(|e| {
                 messages::with_cause(
-                    "Golem LSP に送れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem の行の「再読み込み」を押してください",
+                    "error[A03008]: Golem LSP に送れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem の行の「再読み込み」を押してください",
                     e,
                 )
             })
@@ -537,7 +543,9 @@ mod tests {
             )
             .unwrap_err();
         assert!(
-            e.starts_with("/nonexistent/golem を Golem LSP として起動できませんでした。"),
+            e.starts_with(
+                "error[A03005]: /nonexistent/golem を Golem LSP として起動できませんでした。"
+            ),
             "{e}"
         );
         assert!(e.ends_with('）'), "{e}");
