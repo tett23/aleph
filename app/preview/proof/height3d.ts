@@ -139,7 +139,7 @@ const mulMat4 = (a: Float32Array, b: Float32Array): Float32Array => {
   return out;
 };
 
-/** Mounts an interactive WebGL2 3D height relief viewer inside `host`. */
+/** Mounts an interactive WebGL2 3D height relief viewer that takes the place of what `host` shows, until it is closed. */
 export const mountHeight3dViewer = (
   host: HTMLElement,
   widthMm: number,
@@ -148,10 +148,14 @@ export const mountHeight3dViewer = (
 ): Height3dViewer | null => {
   const canvas = document.createElement("canvas");
   canvas.className = "height3d-canvas";
+  canvas.style.display = "block";
   canvas.style.width = "100%";
   canvas.style.height = "100%";
   const gl = canvas.getContext("webgl2");
   if (!gl) return null;
+  // in the flow after the page, the viewer would be below it, out of sight
+  const covered = [...host.children].filter((el) => el instanceof HTMLElement).map((el) => ({ el, display: el.style.display }));
+  for (const { el } of covered) el.style.display = "none";
   host.append(canvas);
 
   const compile = (type: number, src: string) => {
@@ -276,6 +280,9 @@ export const mountHeight3dViewer = (
     draw();
   };
 
+  const resized = new ResizeObserver(draw);
+  resized.observe(canvas);
+
   return {
     update: (samples, widthPx, heightPx, maxUm, composite) => {
       lastData = { samples, widthPx, heightPx, maxUm };
@@ -299,6 +306,8 @@ export const mountHeight3dViewer = (
       rebuild();
     },
     close: () => {
+      resized.disconnect();
+      for (const { el, display } of covered) el.style.display = display;
       gl.deleteBuffer(posBuf);
       gl.deleteBuffer(uvBuf);
       gl.deleteBuffer(idxBuf);
