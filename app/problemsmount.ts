@@ -12,6 +12,7 @@ import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { golemResults } from "./diag/mount.ts";
 import { renderBuildLog } from "./buildlog.ts";
+import { exportStates, placeExportStates } from "./exportstatesmount.ts";
 import type { PublicationFormat } from "./preview/publication.ts";
 import { openFixedBuildPreview } from "./preview/publication-view.ts";
 import { buildLogs, buildProblems } from "./projectbuildmount.ts";
@@ -196,7 +197,7 @@ export const mountBottomPanel = (ctx: Ctx) => {
   const draw = (host: HTMLElement) => {
     el = host;
     host.hidden = !shown();
-    if (host.hidden) { cancelSingleClick?.(); return unmount(); }
+    if (host.hidden) { cancelSingleClick?.(); exportStates.show("log", null); return unmount(); }
     host.style.height = `${panelHeight(uiState().get(HEIGHT, DEFAULT_HEIGHT), column())}px`;
     const s = ctx.store.get();
     const list = allProblems(ctx);
@@ -247,6 +248,8 @@ export const mountBottomPanel = (ctx: Ctx) => {
             : `<div class="empty">${emptyText(filter)}</div>`
       }</div>`;
     }
+    if (t === "build-log" && project) placeExportStates("log", host, project);
+    else exportStates.show("log", null);
     if (t === "assistant") host.querySelector(".pbody2")!.append(assistantView(ctx));
     else if (t === "emet-repl") host.querySelector(".pbody2")!.append(emetReplView(ctx));
     else if (extra && mounted?.key !== t) mounted = { key: t, close: extra.open(host.querySelector<HTMLElement>(".pbody2")!) };

@@ -167,6 +167,7 @@ const COMMANDS: &[&str] = &[
     "build_output_preview",
     "build_page_preview",
     "page_preview_dir",
+    "export_states",
     "review_output_fonts",
     "approved_sheet_fonts",
     "approve_sheet_fonts",

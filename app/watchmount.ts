@@ -18,6 +18,7 @@ import { reloadTree } from "./ui/tree.ts";
 import { classifyChange, mergeVersion, saveCheck, type SheetVersion } from "./watch.ts";
 import { TEXT_KINDS } from "./workspace.ts";
 import { withCause } from "./messages.ts";
+import { exportStates } from "./exportstatesmount.ts";
 
 /** Sheets whose saves are stopped until the writer chooses: a conflict with the disk, or the file gone. */
 const stopped = new Map<string, "conflict" | "gone">();
@@ -241,6 +242,7 @@ export const mountWatch = (ctx: Ctx) => {
   let batches: Promise<void> = Promise.resolve();
   void listen<{ paths: string[]; git: boolean; rescan: string[]; moves?: Move[] }>("aleph:fs", (e) => {
     const { paths, git, rescan, moves = [] } = e.payload;
+    exportStates.changed([...paths, ...moves.flatMap((m) => [m.from, m.to])], rescan);
     // the batches are taken in turn, the moves before the other changes
     batches = batches.then(async () => {
       const done = await followBatch(ctx, outside, moves).catch((error) => {

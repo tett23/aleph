@@ -16,7 +16,9 @@ const TARGETS: [(&str, &str, &str); 4] = [
 ];
 const EXPORTED: [&str; 4] = ["pdf", "pdf:bunko", "html", "epub"];
 
-fn rows<'a>(targets: &'a [&str]) -> impl Iterator<Item = (&'a str, &'static str, &'static str)> {
+pub(super) fn rows<'a>(
+    targets: &'a [&str],
+) -> impl Iterator<Item = (&'a str, &'static str, &'static str)> {
     targets.iter().map(|target| {
         let row = TARGETS.iter().find(|row| row.0 == *target).unwrap();
         (*target, row.1, row.2)
@@ -24,7 +26,7 @@ fn rows<'a>(targets: &'a [&str]) -> impl Iterator<Item = (&'a str, &'static str,
 }
 
 /// The plan of `targets`, each with the font of the fixture.
-fn plan(f: &Fixture, targets: &[&str]) -> Value {
+pub(super) fn plan(f: &Fixture, targets: &[&str]) -> Value {
     let uses: Vec<_> = rows(targets)
         .map(|(target, _, use_)| (target, use_))
         .collect();
@@ -32,7 +34,7 @@ fn plan(f: &Fixture, targets: &[&str]) -> Value {
 }
 
 /// A ktav that enables each font it is asked about.
-fn enables(f: &Fixture, args: &[String]) -> Result<Value, String> {
+pub(super) fn enables(f: &Fixture, args: &[String]) -> Result<Value, String> {
     let after = |flag: &str| &args[args.iter().position(|arg| arg == flag).unwrap() + 1];
     let mut report = f.report(
         after("--format"),
@@ -66,6 +68,7 @@ fn run(f: &Fixture, args: &[String], stop: &Stop) -> Result<Option<Out>, String>
         &mut |args| enables(f, args),
         &mut |_| None,
     )
+    .map(|out| out.map(|(out, _)| out))
 }
 
 fn arguments(targets: &[&str]) -> Vec<String> {

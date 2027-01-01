@@ -1,3 +1,4 @@
+import { EXPORT_STATES_PLACE } from "./exportstates.ts";
 import type { Out } from "./api.ts";
 import { esc } from "./esc.ts";
 import type { PublicationFormat } from "./preview/publication.ts";
@@ -54,7 +55,7 @@ export const renderBuildLog = ({ args, result, outputs }: BuildLog) => {
   const status = result.state === "running" ? "実行中" : result.state === "failed" ? `起動失敗　${esc(result.reason)}` : `終了コード ${result.out.code}`;
   const output = result.state === "finished" ? `<dt>標準出力</dt><dd>${esc(result.out.stdout)}</dd><dt>標準エラー出力</dt><dd>${esc(result.out.stderr)}</dd>` : "";
   const files = outputs && outputs.length > 0
-    ? `<dt>生成ファイル</dt><dd><ul class="build-outputs">${outputs.map((f) =>
+    ? `<dt>生成ファイル</dt><dd>${EXPORT_STATES_PLACE}<ul class="build-outputs">${outputs.map((f) =>
       `<li><span>${esc(f.label)}</span> <button type="button" class="btn small" data-open-output-preview="${esc(f.path)}" data-output-format="${esc(f.format)}">プレビューで開く</button></li>`
     ).join("")}</ul></dd>`
     : "";

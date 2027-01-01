@@ -1,4 +1,5 @@
 //! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
+mod changes;
 mod page_preview;
 mod publish;
 mod reasons;
@@ -21,6 +22,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{ChildStdout, Command, Stdio};
 use std::thread::{self, JoinHandle};
 
+pub(crate) use changes::{states as export_states, Export, Recording};
 pub(crate) use page_preview::{page_preview, page_preview_dir, PagePreview};
 pub(crate) use sheet::{ApprovedFont, SheetFonts};
 
@@ -1099,6 +1101,7 @@ fn inspect<'a>(
 /// with the check for each step until they are put in place. A stop that is asked before the end of
 /// the last check is an error without a text (docs/adr/0353). A build that failed places
 /// nothing. An ordinary build and an output preview both go through here (docs/adr/0330).
+/// Gives the staging folder back with what `place` gave.
 fn checked_build<T>(
     golem: &Path,
     project: &Path,
@@ -1107,7 +1110,7 @@ fn checked_build<T>(
     missing: &mut impl FnMut(&str) -> Option<String>,
     stop: &Stop,
     place: impl FnOnce(&Staged, &mut dyn FnMut(Step) -> Result<()>) -> Result<T>,
-) -> Result<(Out, Option<T>)> {
+) -> Result<(Out, Option<(T, tempfile::TempDir)>)> {
     let root = project_root(project)?;
     let before = setting_hashes(&root)?;
     let stage = temporary()?;
@@ -1212,12 +1215,13 @@ fn checked_build<T>(
         .map(|(font, _, _, _)| format!("個別許可: {} ({})", font.label(), font.use_))
         .collect::<Vec<_>>()
         .join("\n");
-    Ok((result, Some(placed)))
+    Ok((result, Some((placed, stage))))
 }
 
 /// `cache` is the cache of the app, where Windows keeps the lock of the project (docs/adr/0336).
 /// None when the stop was asked before the outputs were being put in place (docs/adr/0353).
 /// For the writer's own build and a galley; no preview comes here (docs/adr/0377).
+/// The recording is to be written once the writer has the answer (docs/adr/0378).
 pub(crate) fn build(
     golem: &Path,
     project: &Path,
@@ -1226,15 +1230,19 @@ pub(crate) fn build(
     stop: &Stop,
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
-) -> Result<Option<Out>> {
+) -> Result<Option<(Out, Option<Recording>)>> {
+    let unrecorded = |out: Option<Out>| out.map(|out| (out, None));
     // the list of targets makes no output, so there is no font to check (docs/adr/0324)
     if crate::guard::lists_targets(args) {
-        return crate::process::run_stoppable(golem, project, args, stop);
+        return crate::process::run_stoppable(golem, project, args, stop).map(unrecorded);
     }
     let build_args = build_args(args)?;
     if build_args.requested.len() == 1 && build_args.requested.contains("text") {
-        return crate::process::run_stoppable(golem, project, args, stop);
+        // Golem writes into build/ by itself, so that nothing tells what it wrote
+        changes::forget_target(cache, project, "text");
+        return crate::process::run_stoppable(golem, project, args, stop).map(unrecorded);
     }
+    let before = changes::Before::of(project, golem);
     let built = checked_build(
         golem,
         project,
@@ -1251,13 +1259,17 @@ pub(crate) fn build(
                 &staged.dirs,
                 &staged.files,
                 check,
-            )
+            )?;
+            Ok(staged.dirs.clone())
         },
     );
     match built {
-        Ok((out, Some(()))) => Ok(Some(out)),
+        Ok((out, Some((dirs, stage)))) => {
+            let recording = before.placed(cache, args, stage, dirs);
+            Ok(Some((out, recording)))
+        }
         _ if stop.asked() => Ok(None),
-        built => built.map(|(out, _)| Some(out)),
+        built => built.map(|(out, _)| Some((out, None))),
     }
 }
 
@@ -1367,12 +1379,12 @@ fn build_in_cache(
                 .collect())
         },
     );
-    let preview = |(out, files): (Out, Option<Vec<PathBuf>>)| PreviewBuild {
+    let preview = |(out, placed): (Out, Option<(Vec<PathBuf>, tempfile::TempDir)>)| PreviewBuild {
         code: out.code,
         stdout: out.stdout,
         stderr: out.stderr,
         dir: place.join(output),
-        files: files.unwrap_or_default(),
+        files: placed.map(|(files, _)| files).unwrap_or_default(),
     };
     match built {
         Ok(placed @ (_, Some(_))) => Ok(Some(preview(placed))),
