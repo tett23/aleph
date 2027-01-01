@@ -15,6 +15,7 @@ import { editingAction, writeSelection } from "./editing-keys.ts";
 import type { SearchMarks } from "./search.ts";
 import type { DocMove, Modify } from "../../ed/vmove.ts";
 import { createSelectionMatchCache, visibleMatchRects } from "./selection-matches.ts";
+import { layerHeight, layerKept, markLayer } from "./glyph-layer.ts";
 import { createTextRuns, drawTextRun, type Glyph, type GlyphRun } from "./text-runs.ts";
 import { wrapWidth } from "../sizing.ts";
 import { DEFAULT_COMPOSITION, type Composition } from "../../composition.ts";
@@ -267,7 +268,8 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     const h = Math.round(port.height * scale);
     const theme = getComputedStyle(container);
     const glyphKey = (p: View) => JSON.stringify([state.revision, state.vertical, p.x, p.y, w, h, scale, theme.getPropertyValue("--text"), hintKey]);
-    const overlayOnly = glyphLayer?.key === glyphKey(port);
+    // a layer that lost its pixels with WebKit's GPU process is drawn again
+    const overlayOnly = glyphLayer?.key === glyphKey(port) && layerKept(glyphLayer.canvas.getContext("2d")!);
     let nextFrame = readFrame(port, overlayOnly);
     let runs: GlyphRun[] = [];
     if (!overlayOnly) {
@@ -329,8 +331,10 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
     if (!overlayOnly || !glyphLayer) {
       const layer = glyphLayer?.canvas ?? document.createElement("canvas");
       layer.width = w;
-      layer.height = h;
-      drawGlyphs(layer.getContext("2d")!, runs, port, scale);
+      layer.height = layerHeight(h);
+      const glyphs = layer.getContext("2d")!;
+      drawGlyphs(glyphs, runs, port, scale);
+      markLayer(glyphs);
       glyphLayer = { canvas: layer, key };
     }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -358,7 +362,7 @@ export function mountCanvasEditor(container: HTMLElement, core: Awaited<ReturnTy
       marks(found.matches, .28);
       if (found.current >= 0) marks([found.matches[found.current]], .55);
     }
-    ctx.drawImage(glyphLayer.canvas, 0, 0, port.width, port.height);
+    ctx.drawImage(glyphLayer.canvas, 0, 0, w, h, 0, 0, port.width, port.height);
     drawHints(port, style);
     drawInvisibles(port, style);
     const matches = findSelectionMatches(state.text, state.selection.anchor, state.selection.head);
