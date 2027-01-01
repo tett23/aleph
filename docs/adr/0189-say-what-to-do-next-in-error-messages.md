@@ -1,6 +1,6 @@
 # ADR 0189: エラーと警告の文に、何が起きたかと、次に何をすればよいかを書く
 
-Status: accepted
+Status: superseded [{"part":"実装しないこと の、エラーのコードの体系","by":["docs/adr/0376-give-aleph-errors-codes.md"]}]
 
 ## 文脈
 
