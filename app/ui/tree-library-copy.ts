@@ -18,7 +18,7 @@ type Notice = (notice: { message: string; level: "info" | "error" }) => void;
 
 export const copyTreeAsset = async (source: string, shared: string, call: Call, notice: Notice): Promise<void> => {
   if (!shared) {
-    notice({ message: "共有ライブラリが設定されていないため、コピーできません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください", level: "error" });
+    notice({ message: "error[A07163]: 共有ライブラリが設定されていないため、コピーできません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください", level: "error" });
     return;
   }
   if (!offersSharedCopy(source, false, shared)) return;
@@ -26,7 +26,7 @@ export const copyTreeAsset = async (source: string, shared: string, call: Call, 
     const plan = await call("library_plan", {source, target: shared}) as Plan;
     const changed = plan.changes.find(change => change.state === "changed");
     if (plan.overwrite || changed) {
-      notice({ message: `${basename(changed?.path ?? source)} と同名で内容が異なるアセットが共有ライブラリにあるため、コピーを中止しました。ライブラリの「コピー内容を確認…」で差を確かめてから、コピーしてください`, level: "error" });
+      notice({ message: `error[A07164]: ${basename(changed?.path ?? source)} と同名で内容が異なるアセットが共有ライブラリにあるため、コピーを中止しました。ライブラリの「コピー内容を確認…」で差を確かめてから、コピーしてください`, level: "error" });
       return;
     }
     if (plan.changes.every(change => change.state === "same")) {
@@ -36,6 +36,6 @@ export const copyTreeAsset = async (source: string, shared: string, call: Call, 
     await call("library_apply", {source, target: shared, revision: plan.revision, overwrite: false});
     notice({ message: `${basename(source)} を共有ライブラリにコピーしました`, level: "info" });
   } catch (error) {
-    notice({ message: withCause(`${basename(source)} を共有ライブラリにコピーできませんでした。括弧の中の理由を確かめてから、もう一度コピーしてください`, error), level: "error" });
+    notice({ message: withCause(`error[A07165]: ${basename(source)} を共有ライブラリにコピーできませんでした。括弧の中の理由を確かめてから、もう一度コピーしてください`, error), level: "error" });
   }
 };

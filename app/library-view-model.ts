@@ -101,9 +101,10 @@ export function libraryImportFeedback(
     imported ? `${imported} 件のフォントを取り込みました。` : "",
     ...errors,
   ].filter(Boolean).join("\n");
+  const level = imported || copied ? "warning" : "error";
   const toast: NotifyOpts | null = errors.length ? {
-    message: `取り込めなかったファイルがあります。各行の理由を確かめてから、そのファイルをもう一度取り込んでください${lines(errors)}`,
-    level: imported || copied ? "warning" : "error",
+    message: `${level}[A07151]: 取り込めなかったファイルがあります。各行の理由を確かめてから、そのファイルをもう一度取り込んでください${lines(errors)}`,
+    level,
     sticky: true,
   } : null;
   return { footer, toast };

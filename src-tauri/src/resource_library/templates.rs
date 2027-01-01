@@ -13,17 +13,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The template workspace was chosen as a workspace of its own.
 pub fn not_a_workspace() -> String {
-    "テンプレートワークスペースは、ワークスペースとして足せません。ライブラリの「プロジェクトテンプレート」で「テンプレートワークスペースを開く」を押してください".to_owned()
+    "error[A07168]: テンプレートワークスペースは、ワークスペースとして足せません。ライブラリの「プロジェクトテンプレート」で「テンプレートワークスペースを開く」を押してください".to_owned()
 }
 
 /// The library chosen has its template folder registered as an ordinary workspace.
 pub fn registered_as_workspace() -> String {
-    "選んだ共有ライブラリのテンプレートフォルダが、ワークスペースとして登録されています。設定の「ワークスペース」で、そのフォルダを「外す」で外してから、もう一度共有ライブラリを設定してください".to_owned()
+    "error[A07169]: 選んだ共有ライブラリのテンプレートフォルダが、ワークスペースとして登録されています。設定の「ワークスペース」で、そのフォルダを「外す」で外してから、もう一度共有ライブラリを設定してください".to_owned()
 }
 
 /// A project asked for at the root of the template workspace.
 pub fn project_at_root() -> String {
-    "テンプレートワークスペースの直下は Golem プロジェクトにできません。中にフォルダを作り、そのフォルダで「Golem プロジェクトに初期化」を選んでください".to_owned()
+    "error[A07170]: テンプレートワークスペースの直下は Golem プロジェクトにできません。中にフォルダを作り、そのフォルダで「Golem プロジェクトに初期化」を選んでください".to_owned()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -51,7 +51,7 @@ fn directory(path: &Path) -> bool {
 fn unread(path: &Path, error: io::Error) -> String {
     with_cause(
         &format!(
-            "{} を読めませんでした。読む権限を確かめてから、もう一度操作してください",
+            "error[A07102]: {} を読めませんでした。読む権限を確かめてから、もう一度操作してください",
             path.display()
         ),
         error,
@@ -61,7 +61,7 @@ fn unread(path: &Path, error: io::Error) -> String {
 fn unmade(path: &Path, error: io::Error) -> String {
     with_cause(
         &format!(
-            "{} を作れませんでした。書く権限と空き容量を確かめてから、もう一度操作してください",
+            "error[A07103]: {} を作れませんでした。書く権限と空き容量を確かめてから、もう一度操作してください",
             path.display()
         ),
         error,
@@ -71,7 +71,7 @@ fn unmade(path: &Path, error: io::Error) -> String {
 fn unopened(path: &Path, error: io::Error) -> String {
     with_cause(
         &format!(
-            "{} を開けませんでした。フォルダがあるかを確かめてから、もう一度操作してください",
+            "error[A07104]: {} を開けませんでした。フォルダがあるかを確かめてから、もう一度操作してください",
             path.display()
         ),
         error,
@@ -107,7 +107,7 @@ fn source_files(directory: &File, from: &Path, to: &Path, root: bool) -> Result<
             let metadata = input.metadata().map_err(|error| unread(&source, error))?;
             if !metadata.is_file() {
                 return Err(format!(
-                    "{} が通常のファイルではないため、写せません。その項目をプロジェクトの外に移してから、もう一度操作してください",
+                    "error[A07105]: {} が通常のファイルではないため、写せません。その項目をプロジェクトの外に移してから、もう一度操作してください",
                     source.display()
                 ));
             }
@@ -115,7 +115,7 @@ fn source_files(directory: &File, from: &Path, to: &Path, root: bool) -> Result<
             io::copy(&mut input, &mut output).map_err(|error| {
                 with_cause(
                     &format!(
-                        "{} を写せませんでした。空き容量を確かめてから、もう一度操作してください",
+                        "error[A07106]: {} を写せませんでした。空き容量を確かめてから、もう一度操作してください",
                         source.display()
                     ),
                     error,
@@ -126,7 +126,7 @@ fn source_files(directory: &File, from: &Path, to: &Path, root: bool) -> Result<
                 .map_err(|error| unmade(&target, error))?;
         } else {
             return Err(format!(
-                "{} はシンボリックリンクか通常でない項目のため、写せません。リンクを実体に置き換えるか移してから、もう一度操作してください",
+                "error[A07107]: {} はシンボリックリンクか通常でない項目のため、写せません。リンクを実体に置き換えるか移してから、もう一度操作してください",
                 source.display()
             ));
         }
@@ -145,7 +145,7 @@ impl Drop for Staging {
 fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> {
     let no_manifest = || {
         format!(
-            "{} に manifest.toml がないため、プロジェクトとして写せません。Golem のプロジェクトのフォルダを選んでください",
+            "error[A07108]: {} に manifest.toml がないため、プロジェクトとして写せません。Golem のプロジェクトのフォルダを選んでください",
             source.display()
         )
     };
@@ -154,7 +154,7 @@ fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> 
     }
     if !directory(parent) {
         return Err(format!(
-            "保存先のフォルダ {} がありません。フォルダがあるかを確かめてから、もう一度操作してください",
+            "error[A07109]: 保存先のフォルダ {} がありません。フォルダがあるかを確かめてから、もう一度操作してください",
             parent.display()
         ));
     }
@@ -166,7 +166,7 @@ fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> 
         .map_err(|error| unopened(parent, error))?;
     if parent_root.starts_with(&source_root) {
         return Err(format!(
-            "{} はコピー元の内側にあるため、保存できません。コピー元の外のフォルダを選んでください",
+            "error[A07110]: {} はコピー元の内側にあるため、保存できません。コピー元の外のフォルダを選んでください",
             parent.display()
         ));
     }
@@ -180,7 +180,7 @@ fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> 
     let destination = parent.join(name);
     if fs::symlink_metadata(&destination).is_ok() {
         return Err(format!(
-            "{} と同じ名前の項目があります。別の名前を入力してください",
+            "error[A07111]: {} と同じ名前の項目があります。別の名前を入力してください",
             destination.display()
         ));
     }
@@ -197,14 +197,14 @@ fn publish(source: &Path, parent: &Path, name: &str) -> Result<PathBuf, String> 
                 let stage = Staging(temporary);
                 source_files(&held, source, &stage.0, true)?;
                 crate::fsops::rename_without_replacing(&stage.0, &destination).map_err(|error| {
-                    with_cause(&format!("{} に置けませんでした。同じ名前の項目が無いかを確かめてから、もう一度操作してください", destination.display()), error)
+                    with_cause(&format!("error[A07112]: {} に置けませんでした。同じ名前の項目が無いかを確かめてから、もう一度操作してください", destination.display()), error)
                 })?;
                 return Ok(destination);
             }
         }
     }
     Err(format!(
-        "{} に作業用フォルダを作れませんでした。フォルダの中の .aleph-template- で始まる項目を消してから、もう一度操作してください",
+        "error[A07113]: {} に作業用フォルダを作れませんでした。フォルダの中の .aleph-template- で始まる項目を消してから、もう一度操作してください",
         parent.display()
     ))
 }
@@ -226,7 +226,7 @@ pub fn list(shared: &Path, errors: &mut Vec<String>) -> Vec<Template> {
     let folder = shared.join("templates");
     if fs::symlink_metadata(&folder).is_ok_and(|meta| !meta.file_type().is_dir()) {
         errors.push(format!(
-            "{} がフォルダではないため、テンプレートを一覧できません。その項目を移してから、ライブラリの「更新」を押してください",
+            "error[A07114]: {} がフォルダではないため、テンプレートを一覧できません。その項目を移してから、ライブラリの「更新」を押してください",
             folder.display()
         ));
         return vec![];
@@ -267,15 +267,15 @@ pub fn list(shared: &Path, errors: &mut Vec<String>) -> Vec<Template> {
 
 pub fn register(roots: &Roots, source: &Path, name: &str) -> Result<PathBuf, String> {
     if !name_component(name) || !project_target(roots, source) || !directory(source) {
-        return Err("テンプレートを登録できません。登録済みワークスペースのプロジェクトを選び、テンプレート名に / を含まない一つの名前を入力してください".to_owned());
+        return Err("error[A07115]: テンプレートを登録できません。登録済みワークスペースのプロジェクトを選び、テンプレート名に / を含まない一つの名前を入力してください".to_owned());
     }
     let shared = roots
         .shared
         .as_deref()
-        .ok_or("共有ライブラリが設定されていないため、テンプレートを登録できません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください")?;
+        .ok_or("error[A07116]: 共有ライブラリが設定されていないため、テンプレートを登録できません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください")?;
     if !directory(shared) {
         return Err(format!(
-            "共有ライブラリのフォルダ {} がありません。ライブラリの「フォルダを選ぶ…」で選びなおしてください",
+            "error[A07117]: 共有ライブラリのフォルダ {} がありません。ライブラリの「フォルダを選ぶ…」で選びなおしてください",
             shared.display()
         ));
     }
@@ -287,13 +287,13 @@ pub fn register(roots: &Roots, source: &Path, name: &str) -> Result<PathBuf, Str
         .map_err(|error| unopened_library(shared, error))?;
     if source_root.starts_with(shared_root.join("templates")) {
         return Err(format!(
-            "{} はテンプレートのため、テンプレートとして登録できません。テンプレートは「テンプレートワークスペースを開く」で開いて編集してください",
+            "error[A07118]: {} はテンプレートのため、テンプレートとして登録できません。テンプレートは「テンプレートワークスペースを開く」で開いて編集してください",
             source.display()
         ));
     }
     if shared_root.starts_with(source_root) {
         return Err(format!(
-            "共有ライブラリ {} がコピー元の内側にあるため、保存できません。共有ライブラリを含まないプロジェクトを選んでください",
+            "error[A07119]: 共有ライブラリ {} がコピー元の内側にあるため、保存できません。共有ライブラリを含まないプロジェクトを選んでください",
             shared.display()
         ));
     }
@@ -311,18 +311,18 @@ pub fn create(
         || !roots.workspaces.iter().any(|root| root == workspace)
         || !directory(workspace)
     {
-        return Err("プロジェクトを作成できません。登録済みワークスペースを選び、新しいフォルダ名に / を含まない一つの名前を入力してください".to_owned());
+        return Err("error[A07120]: プロジェクトを作成できません。登録済みワークスペースを選び、新しいフォルダ名に / を含まない一つの名前を入力してください".to_owned());
     }
     let shared = roots
         .shared
         .as_deref()
-        .ok_or("共有ライブラリが設定されていないため、テンプレートからプロジェクトを作成できません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください")?;
+        .ok_or("error[A07121]: 共有ライブラリが設定されていないため、テンプレートからプロジェクトを作成できません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で、共有ライブラリを決めてください")?;
     if crate::guard::matches_template_workspace(shared, workspace) {
-        return Err("テンプレートワークスペースにはプロジェクトを作成できません。作成先に通常のワークスペースを選んでください".to_owned());
+        return Err("error[A07122]: テンプレートワークスペースにはプロジェクトを作成できません。作成先に通常のワークスペースを選んでください".to_owned());
     }
     let not_template = || {
         format!(
-            "{} は共有ライブラリのテンプレートではありません。ライブラリの「更新」を押してから、テンプレートを選びなおしてください",
+            "error[A07123]: {} は共有ライブラリのテンプレートではありません。ライブラリの「更新」を押してから、テンプレートを選びなおしてください",
             source.display()
         )
     };

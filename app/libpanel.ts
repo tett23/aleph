@@ -143,14 +143,14 @@ export const fontsFor = async (
       onCopyError: (error) =>
         ctx.notify({
           message: withCause(
-            "共有ライブラリのフォントをコピーできませんでした。プロジェクトのフォルダに書く権限があるかを確かめてから、もう一度操作してください",
+            "warning[A07171]: 共有ライブラリのフォントをコピーできませんでした。プロジェクトのフォルダに書く権限があるかを確かめてから、もう一度操作してください",
             error,
           ),
           level: "warning",
         }),
       onMissing: (missing, actions) =>
         ctx.notify({
-          message: `style.toml のフォントのうち、プロジェクトにも共有ライブラリにも無いものがあります：${missing.join("、")}。ライブラリでフォントを取り込むか、style.toml のフォントを変えてください`,
+          message: `warning[A07172]: style.toml のフォントのうち、プロジェクトにも共有ライブラリにも無いものがあります：${missing.join("、")}。ライブラリでフォントを取り込むか、style.toml のフォントを変えてください`,
           level: "warning",
           sticky: true,
           actions,

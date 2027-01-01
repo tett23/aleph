@@ -265,7 +265,7 @@ export const startLibraryWindow = async (token: string) => {
     const request = ++sheetRequest;
     const timer = window.setTimeout(() => {
       sheetAnswers.delete(request);
-      reject(new Error("メインウィンドウから開いているタブを確かめられませんでした。メインウィンドウを開いてから、もう一度選んでください。"));
+      reject(new Error("error[A07153]: メインウィンドウから開いているタブを確かめられませんでした。メインウィンドウを開いてから、もう一度選んでください。"));
     }, 3000);
     sheetAnswers.set(request, (paths) => { clearTimeout(timer); resolve(paths); });
     void sendMain({ kind: "openSheets", request }).catch((error) => {

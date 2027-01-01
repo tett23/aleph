@@ -61,7 +61,7 @@ test("ADR 0172 I1: partial success keeps the footer and describes the failure in
   const result = libraryImportFeedback({ imported: 1, errors: [error] });
   assert.equal(result.footer, `1 件のフォントを取り込みました。\n${error}`);
   const [heading, ...lines] = result.toast?.message.split("\n") ?? [];
-  assert.ok(heading.startsWith("取り込めなかったファイルがあります。"), heading);
+  assert.ok(heading.startsWith("warning[A07151]: 取り込めなかったファイルがあります。"), heading);
   assert.deepEqual(lines, [error]);
   assert.deepEqual({ ...result.toast, message: "" }, { message: "", level: "warning", sticky: true });
 });
@@ -71,7 +71,7 @@ test("ADR 0172 I1: multiple failures list their original names and reasons on se
   const result = libraryImportFeedback({ imported: 0, errors });
   assert.equal(result.footer, errors.join("\n"));
   const [heading, ...lines] = result.toast?.message.split("\n") ?? [];
-  assert.ok(heading.startsWith("取り込めなかったファイルがあります。"), heading);
+  assert.ok(heading.startsWith("error[A07151]: 取り込めなかったファイルがあります。"), heading);
   assert.deepEqual(lines, errors);
   assert.deepEqual({ ...result.toast, message: "" }, { message: "", level: "error", sticky: true });
 });
