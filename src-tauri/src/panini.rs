@@ -17,7 +17,7 @@ pub const KINDS: [&str; 3] = ["gm", "md", "txt"];
 /// How long one check may take.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
 /// The text when panini is neither where the setting says nor in the places searched.
-pub const NOT_FOUND: &str = "panini が見つかりません。パスを選んでください。";
+pub const NOT_FOUND: &str = "error[A04011]: panini が見つかりません。パスを選んでください。";
 
 /// A diagnostic as the editor takes it: UTF-16 positions of the sheet.
 #[derive(Serialize, Debug, PartialEq, Eq, Clone)]
@@ -42,7 +42,9 @@ struct Line {
 /// The kind of sheet, when panini checks it (I7).
 pub fn checked_kind(kind: &str) -> Result<&'static str, String> {
     KINDS.iter().find(|k| **k == kind).copied().ok_or_else(|| {
-        messages::internal(&format!("panini で検査できない種類のシートです：{kind}"))
+        messages::internal(&format!(
+            "error[A04012]: panini で検査できない種類のシートです：{kind}"
+        ))
     })
 }
 
@@ -77,7 +79,7 @@ pub fn severity(s: &str) -> &'static str {
 /// `Ok(None)` when its range is outside the text or not on boundaries (I3).
 pub fn diag(text: &str, line: &str) -> Result<Option<Diag>, String> {
     let l: Line = serde_json::from_str(line)
-        .map_err(|e| messages::with_cause("panini の出力を読めませんでした", e))?;
+        .map_err(|e| messages::with_cause("error[A04013]: panini の出力を読めませんでした", e))?;
     let [start, end] = l.range;
     Ok(match (utf16_at(text, start), utf16_at(text, end)) {
         (Some(from), Some(to)) if start <= end => Some(Diag {
@@ -101,7 +103,7 @@ pub fn parse(text: &str, code: i32, stdout: &str, stderr: &str) -> Result<Vec<Di
         .unwrap_or("");
     if code != 0 && code != 1 {
         return Err(messages::with_cause(
-            &format!("panini が終了コード {code} で終わりました"),
+            &format!("error[A04014]: panini が終了コード {code} で終わりました"),
             first,
         ));
     }
@@ -141,7 +143,12 @@ fn fresh_dir(cache: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir.parent().unwrap_or(cache))
         .and_then(|_| std::fs::create_dir(&dir))
         .map(|_| dir)
-        .map_err(|e| messages::with_cause("panini に渡す一時フォルダを作れませんでした", e))
+        .map_err(|e| {
+            messages::with_cause(
+                "error[A04015]: panini に渡す一時フォルダを作れませんでした",
+                e,
+            )
+        })
 }
 
 fn run_in(
@@ -152,8 +159,12 @@ fn run_in(
     timeout: Duration,
 ) -> Result<Vec<Diag>, String> {
     let file = dir.join(format!("sheet.{kind}"));
-    std::fs::write(&file, text)
-        .map_err(|e| messages::with_cause("panini に渡す一時ファイルを書けませんでした", e))?;
+    std::fs::write(&file, text).map_err(|e| {
+        messages::with_cause(
+            "error[A04016]: panini に渡す一時ファイルを書けませんでした",
+            e,
+        )
+    })?;
     let ran = connectors::run_timed(program, &args(&file), dir, "", None, timeout)
         .map_err(|f| f.message)?;
     parse(text, ran.code, &ran.stdout, &ran.stderr)
@@ -308,11 +319,15 @@ fn find_node<'a>(
     })
 }
 
-const MISPLACED: &str = "panini の係り受けの位置が本文と合いません";
+const MISPLACED: &str = "error[A04017]: panini の係り受けの位置が本文と合いません";
 
 fn read_deps(json: &str) -> Result<RawDeps, String> {
-    serde_json::from_str(json)
-        .map_err(|e| messages::with_cause("panini の係り受けの出力を読めませんでした", e))
+    serde_json::from_str(json).map_err(|e| {
+        messages::with_cause(
+            "error[A04018]: panini の係り受けの出力を読めませんでした",
+            e,
+        )
+    })
 }
 
 fn placed_node(text: &str, raw: &RawNode) -> Result<Node, String> {
@@ -423,7 +438,7 @@ fn read_output<T>(
         .unwrap_or("");
     if code != 0 {
         return Err(messages::with_cause(
-            &format!("panini が終了コード {code} で終わりました"),
+            &format!("error[A04014]: panini が終了コード {code} で終わりました"),
             first,
         ));
     }
@@ -443,8 +458,12 @@ fn query_deps<T>(
     let dir = fresh_dir(cache)?;
     let outcome = (|| {
         let file = dir.join(format!("sheet.{kind}"));
-        std::fs::write(&file, text)
-            .map_err(|e| messages::with_cause("panini に渡す一時ファイルを書けませんでした", e))?;
+        std::fs::write(&file, text).map_err(|e| {
+            messages::with_cause(
+                "error[A04016]: panini に渡す一時ファイルを書けませんでした",
+                e,
+            )
+        })?;
         let ran =
             connectors::run_timed(&program, &deps_args(&file, lines), &dir, "", None, timeout)
                 .map_err(|f| f.message)?;

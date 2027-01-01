@@ -88,27 +88,40 @@ pub fn url(base: &str, m: &Model) -> String {
 /// Validates that a model filename is a single normal path component (I3).
 pub fn validate_filename(file: &str) -> Result<(), String> {
     if file.is_empty() || file.contains('/') || file.contains('\\') || file == "." || file == ".." {
-        return Err(format!("モデルのファイル名が不正です：{file}"));
+        return Err(format!(
+            "error[A06031]: モデルのファイル名が不正です：{file}"
+        ));
     }
     let mut comps = Path::new(file).components();
     match (comps.next(), comps.next()) {
         (Some(Component::Normal(_)), None) => Ok(()),
-        _ => Err(format!("モデルのファイル名が不正です：{file}")),
+        _ => Err(format!(
+            "error[A06031]: モデルのファイル名が不正です：{file}"
+        )),
     }
 }
 
 /// Validates repository, revision, filenames, and multi-shard consistency (ADR 0312 I1).
 pub fn validate_model(m: &Model) -> Result<(), String> {
     if m.repo.is_empty() || m.repo.contains("..") || m.repo.chars().any(char::is_whitespace) {
-        return Err(format!("モデルのリポジトリが不正です：{}", m.repo));
+        return Err(format!(
+            "error[A06033]: モデルのリポジトリが不正です：{}",
+            m.repo
+        ));
     }
     if m.revision.len() != 40 || !m.revision.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(format!("モデルのリビジョンが不正です：{}", m.revision));
+        return Err(format!(
+            "error[A06034]: モデルのリビジョンが不正です：{}",
+            m.revision
+        ));
     }
     validate_filename(&m.file)?;
     if let Some(files) = &m.files {
         if files.is_empty() {
-            return Err(format!("モデルのシャード一覧が空です：{}", m.id));
+            return Err(format!(
+                "error[A06108]: モデルのシャード一覧が空です：{}",
+                m.id
+            ));
         }
         let mut seen = HashSet::new();
         let mut total: u64 = 0;
@@ -116,23 +129,26 @@ pub fn validate_model(m: &Model) -> Result<(), String> {
             validate_filename(&shard.file)?;
             if !seen.insert(shard.file.as_str()) {
                 return Err(format!(
-                    "モデルのファイル名が重複しています：{}",
+                    "error[A06109]: モデルのファイル名が重複しています：{}",
                     shard.file
                 ));
             }
-            total = total
-                .checked_add(shard.size)
-                .ok_or_else(|| format!("モデルの合計サイズがオーバーフローしました：{}", m.id))?;
+            total = total.checked_add(shard.size).ok_or_else(|| {
+                format!(
+                    "error[A06110]: モデルの合計サイズがオーバーフローしました：{}",
+                    m.id
+                )
+            })?;
         }
         if files[0].file != m.file || files[0].sha256 != m.sha256 {
             return Err(format!(
-                "モデルの先頭シャードがトップレベル定義と一致しません：{}",
+                "error[A06111]: モデルの先頭シャードがトップレベル定義と一致しません：{}",
                 m.id
             ));
         }
         if total != m.size {
             return Err(format!(
-                "モデルのシャード合計サイズ（{total}）がトップレベルサイズ（{}）と一致しません：{}",
+                "error[A06112]: モデルのシャード合計サイズ（{total}）がトップレベルサイズ（{}）と一致しません：{}",
                 m.size, m.id
             ));
         }
@@ -143,7 +159,9 @@ pub fn validate_model(m: &Model) -> Result<(), String> {
 /// Builds pinned HTTPS download URLs for every shard of `m` under `base` (ADR 0312 I1).
 pub fn https_urls(base: &str, m: &Model) -> Result<Vec<String>, String> {
     if !base.starts_with("https://") {
-        return Err(format!("モデルのダウンロード元は HTTPS のみです：{base}"));
+        return Err(format!(
+            "error[A06032]: モデルのダウンロード元は HTTPS のみです：{base}"
+        ));
     }
     validate_model(m)?;
     Ok(m.shards()
@@ -155,10 +173,12 @@ pub fn https_urls(base: &str, m: &Model) -> Result<Vec<String>, String> {
 /// Builds a pinned HTTPS download URL for the first shard of `m` under `base`.
 #[cfg(test)]
 pub fn https_url(base: &str, m: &Model) -> Result<String, String> {
-    https_urls(base, m)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| format!("モデルのファイルが定義されていません：{}", m.id))
+    https_urls(base, m)?.into_iter().next().ok_or_else(|| {
+        format!(
+            "error[A06113]: モデルのファイルが定義されていません：{}",
+            m.id
+        )
+    })
 }
 
 fn format_gb(bytes: u64) -> String {
@@ -182,7 +202,7 @@ fn format_gib(bytes: u64) -> String {
 pub fn check_disk_space(free_bytes: u64, required_bytes: u64) -> Result<(), String> {
     if free_bytes < required_bytes {
         return Err(format!(
-            "空きディスク容量が不足しているためダウンロードできません（必要：{}、空き：{}）。不要なファイルを削除して空き容量を確保してから、もう一度試してください",
+            "error[A06114]: 空きディスク容量が不足しているためダウンロードできません（必要：{}、空き：{}）。不要なファイルを削除して空き容量を確保してから、もう一度試してください",
             format_gb(required_bytes),
             format_gb(free_bytes)
         ));
@@ -224,13 +244,13 @@ pub fn evaluate_requirements(
         match ram_bytes {
             Some(ram) if ram < req_ram => {
                 reasons.push(format!(
-                    "メモリ {} 以上推奨（現在 {}）",
+                    "メモリ {} 以上推奨（現在 {}）", // ADR 0376: no code
                     format_gib(req_ram),
                     format_gib(ram)
                 ));
             }
             None => {
-                reasons.push("メモリ容量を取得できませんでした".to_string());
+                reasons.push("メモリ容量を取得できませんでした".to_string()); // ADR 0376: no code
             }
             _ => {}
         }
@@ -239,13 +259,13 @@ pub fn evaluate_requirements(
         match free_disk_bytes {
             Some(free) if free < req_disk => {
                 reasons.push(format!(
-                    "空き容量 {} 以上推奨（現在 {}）",
+                    "空き容量 {} 以上推奨（現在 {}）", // ADR 0376: no code
                     format_gb(req_disk),
                     format_gb(free)
                 ));
             }
             None => {
-                reasons.push("空き容量を取得できませんでした".to_string());
+                reasons.push("空き容量を取得できませんでした".to_string()); // ADR 0376: no code
             }
             _ => {}
         }
@@ -300,25 +320,25 @@ pub fn choose<'a>(
 
 /// The reason given for a model that is not in the list.
 pub fn unknown(id: &str) -> String {
-    format!("一覧に無いモデルです：{id}")
+    format!("error[A06030]: 一覧に無いモデルです：{id}")
 }
 
 /// The reason given while another model is being downloaded.
 pub fn busy(other: &str) -> String {
-    format!("{other} をダウンロードしている途中です")
+    format!("error[A06106]: {other} をダウンロードしている途中です")
 }
 
 /// The reason given when the list names no default model.
-pub const NO_DEFAULT: &str = "モデルの一覧に既定のモデルがありません";
+pub const NO_DEFAULT: &str = "error[A06107]: モデルの一覧に既定のモデルがありません";
 
 /// The reason given when the folder of the models cannot be found.
 pub fn folder_failed(cause: impl std::fmt::Display) -> String {
-    format!("モデルのフォルダの場所を得られません：{cause}")
+    format!("error[A06117]: モデルのフォルダの場所を得られません：{cause}")
 }
 
 /// The reason given when the assistant is disabled.
 pub const DISABLED: &str =
-    "アシスタントが無効です。設定またはアシスタントタブで「アシスタントを有効にする」を押してください";
+    "error[A06035]: アシスタントが無効です。設定またはアシスタントタブで「アシスタントを有効にする」を押してください";
 
 /// Finds a model in `list` by `id` (including the default model, docs/adr/0298).
 pub fn find<'a>(list: &'a [Model], id: &str) -> Result<&'a Model, String> {
@@ -346,7 +366,7 @@ pub fn verify(path: &Path, sha256: &str) -> Result<(), String> {
             let _ = std::fs::remove_file(path);
             Err(match other {
                 Ok(h) => format!(
-                    "{} の SHA-256 が一覧の値と合わないので消しました（{h}、一覧は {sha256}）",
+                    "error[A06036]: {} の SHA-256 が一覧の値と合わないので消しました（{h}、一覧は {sha256}）",
                     path.display()
                 ),
                 Err(e) => e,
@@ -357,11 +377,12 @@ pub fn verify(path: &Path, sha256: &str) -> Result<(), String> {
 
 /// The destination path of a model inside `dir`: always its first shard (ADR 0312 I5).
 pub fn dest_of(dir: &Path, m: &Model) -> Result<PathBuf, String> {
-    let first = m
-        .shards()
-        .into_iter()
-        .next()
-        .ok_or_else(|| format!("モデルのファイルが定義されていません：{}", m.id))?;
+    let first = m.shards().into_iter().next().ok_or_else(|| {
+        format!(
+            "error[A06113]: モデルのファイルが定義されていません：{}",
+            m.id
+        )
+    })?;
     validate_filename(&first.file)?;
     Ok(dir.join(first.file))
 }
@@ -554,7 +575,7 @@ pub fn download_with_progress(
     let shards = m.shards();
     if urls.len() != shards.len() {
         return Err(format!(
-            "モデルのダウンロード URL 数（{}）がシャード数（{}）と一致しません：{}",
+            "error[A06115]: モデルのダウンロード URL 数（{}）がシャード数（{}）と一致しません：{}",
             urls.len(),
             shards.len(),
             m.id
@@ -563,7 +584,9 @@ pub fn download_with_progress(
     for u in urls {
         let allowed_scheme = u.starts_with("https://") || (cfg!(test) && u.starts_with("file://"));
         if !allowed_scheme {
-            return Err(format!("モデルのダウンロード元は HTTPS のみです：{u}"));
+            return Err(format!(
+                "error[A06032]: モデルのダウンロード元は HTTPS のみです：{u}"
+            ));
         }
     }
     if let Some(free) = free_disk_bytes {
@@ -662,7 +685,7 @@ pub fn download_with_progress(
                         }
                         cleanup_temp(&parts, &stageds);
                         let err = format!(
-                            "{} をダウンロードできませんでした（{}）",
+                            "error[A06037]: {} をダウンロードできませんでした（{}）",
                             m.name,
                             stderr_buf.trim()
                         );
@@ -708,7 +731,10 @@ pub fn download_with_progress(
                     let _ = child.kill();
                     let _ = child.wait();
                     cleanup_temp(&parts, &stageds);
-                    let err = format!("{} をダウンロードできませんでした（{e}）", m.name);
+                    let err = format!(
+                        "error[A06037]: {} をダウンロードできませんでした（{e}）",
+                        m.name
+                    );
                     on_progress(compute_progress_with_shard(
                         &m.id,
                         DownloadState::Failed,
@@ -852,7 +878,7 @@ pub fn download(curl: &Path, url: &str, dir: &Path, m: &Model) -> Result<PathBuf
     download_with_progress(curl, &[url.to_string()], dir, m, None, &cancel, |_| {})?.ok_or_else(
         || {
             format!(
-                "{} をダウンロードできませんでした（{}）",
+                "error[A06037]: {} をダウンロードできませんでした（{}）",
                 m.name, "cancelled"
             )
         },
@@ -874,7 +900,10 @@ pub fn delete(dir: &Path, list: &[Model], id: &str) -> Result<(), String> {
         }
     }
     if removed == 0 {
-        return Err(format!("{}: ファイルが見つかりませんでした", m.name));
+        return Err(format!(
+            "error[A06116]: {}: ファイルが見つかりませんでした",
+            m.name
+        ));
     }
     Ok(())
 }

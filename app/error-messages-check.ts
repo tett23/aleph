@@ -2,7 +2,7 @@
 // reviewed kind, against the list in docs/specifications.md, "エラーと警告の文", and their codes.
 import { INTERNAL_REPORT } from "./messages.ts";
 
-/** A row of a kind's tables; `code` is null in a kind without codes. */
+/** A row of a kind's tables; `code` is null in a kind without codes, and `NO_CODE` for a text that takes none. */
 export type Listed = { code: string | null; text: string };
 /** A text of the code without the head `error[A03017]: `; the severity `<>` is worked out when it runs. */
 export type Coded = { severity: "error" | "warning" | "<>" | null; code: string | null; text: string };
@@ -13,6 +13,9 @@ export type Kind = {
   /** The kind's two digits, the number the next new text takes, and the codes no text has any more; null without codes. */
   codes: { kind: string; next: number; retired: string[] } | null;
 };
+
+/** The code, in a list, of a text that is not the head of an error: a part joined after another text, or a note of a state (ADR 0376). */
+export const NO_CODE = "—";
 
 const JAPANESE = /[ぁ-んァ-ン一-龥]/;
 /** The mark both a code's insertion (`{}`, `{name}`, `${…}`) and a list's `<名前>` become. */
@@ -82,12 +85,15 @@ const withoutTests = (source: string): string => {
 /** The comment that marks a literal as not an error text (a prompt, a heading, a note, a state). */
 export const NOT_AN_ERROR = "// ADR 0189: not an error text";
 
-/** Whether the literal at `at` is marked: its line has the mark, or the line before it is the mark alone. */
-const marked = (code: string, at: number) => {
+/** The comment that marks a literal as a text of the list with `NO_CODE`. */
+export const WITHOUT_CODE = "// ADR 0376: no code";
+
+/** Whether the literal at `at` has the mark: its line has it, or the line before it is the mark alone. */
+const marked = (code: string, at: number, mark = NOT_AN_ERROR) => {
   const lineStart = code.lastIndexOf("\n", at - 1) + 1;
   const lineEnd = code.indexOf("\n", at);
   const previous = lineStart === 0 ? "" : code.slice(code.lastIndexOf("\n", lineStart - 2) + 1, lineStart - 1);
-  return code.slice(lineStart, lineEnd < 0 ? code.length : lineEnd).includes(NOT_AN_ERROR) || previous.trim() === NOT_AN_ERROR;
+  return code.slice(lineStart, lineEnd < 0 ? code.length : lineEnd).includes(mark) || previous.trim() === mark;
 };
 
 /** What a literal shows, given the helper it is passed to (src-tauri/src/messages.rs, app/messages.ts). */
@@ -97,12 +103,12 @@ const shown = (before: string, text: string) =>
   /(?:with_cause|withCause)\(\s*(?:&?format!\(\s*)?$/.test(before) ? `${text}（${SLOT}）` :
   text;
 
-/** A shown text, apart from the head that gives its severity and its code (ADR 0376). */
-const coded = (text: string): Coded => {
+/** A shown text, apart from the head that gives its severity and its code (ADR 0376); `without` is whether it is marked with `WITHOUT_CODE`. */
+const coded = (text: string, without = false): Coded => {
   const head = /^(error|warning|<>)\[(A\d{5})\]: /.exec(text);
   return head
     ? { severity: head[1] as Coded["severity"], code: head[2], text: text.slice(head[0].length) }
-    : { severity: null, code: null, text };
+    : { severity: null, code: without ? NO_CODE : null, text };
 };
 
 /** The text of the object literal whose `message:` spans `at` to `end`: from its `{` to the next `}` after the text. */
@@ -140,8 +146,7 @@ export const screenTexts = (path: string, source: string): Coded[] => {
     const code = withoutTests(source);
     return [...code.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
       .filter((m) => JAPANESE.test(m[1]) && !marked(code, m.index))
-      .map((m) => shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")))
-      .map(coded);
+      .map((m) => coded(shown(code.slice(Math.max(0, m.index - 80), m.index), normalizeCode(m[1], "rust")), marked(code, m.index, WITHOUT_CODE)));
   }
   return [...source.matchAll(new RegExp(String.raw`(${before(path)})(?:"((?:[^"\\]|\\.)*)"|\`((?:[^\`\\]|\\.)*)\`)`, "g"))]
     .map((m) => ({ before: m[1], text: m[2] ?? m[3], at: m.index, end: m.index + m[0].length }))
@@ -188,9 +193,12 @@ export const listProblems = (kind: Kind, inCode: readonly Coded[]): string[] => 
   ];
 };
 
+/** The codes of a kind's rows, save those of the texts that take none. */
+const codesOf = ({ texts }: Kind) => texts.flatMap(({ code }) => code === NO_CODE ? [] : [code ?? ""]);
+
 /** The codes that are not `A`, their kind's two digits and three digits, or that two rows of the lists have (ADR 0376 I2). */
 export const codeProblems = (kinds: readonly Kind[]): string[] => {
-  const all = kinds.flatMap(({ codes, texts }) => codes ? texts.map(({ code }) => ({ kind: codes.kind, code: code ?? "" })) : []);
+  const all = kinds.flatMap((k) => k.codes ? codesOf(k).map((code) => ({ kind: k.codes!.kind, code })) : []);
   return [
     ...all.filter(({ kind, code }) => !/^A\d{5}$/.test(code) || code.slice(1, 3) !== kind).map(({ kind, code }) => `not a code of the kind ${kind}: ${code}`),
     ...all.filter(({ code }, i) => all.findIndex((other) => other.code === code) !== i).map(({ code }) => `two texts have ${code}`),
@@ -198,9 +206,10 @@ export const codeProblems = (kinds: readonly Kind[]): string[] => {
 };
 
 /** The numbers below the next one that are not exactly once in the list or among the retired ones, and those not below it (ADR 0376 I3). */
-export const numberProblems = ({ codes, texts }: Kind): string[] => {
+export const numberProblems = (kind: Kind): string[] => {
+  const { codes } = kind;
   if (!codes) return [];
-  const used = [...texts.flatMap(({ code }) => code ?? []), ...codes.retired];
+  const used = [...codesOf(kind).filter((code) => code), ...codes.retired];
   const below = Array.from({ length: codes.next - 1 }, (_, i) => `A${codes.kind}${String(i + 1).padStart(3, "0")}`);
   return [
     ...below.map((code) => [code, used.filter((u) => u === code).length] as const).filter(([, n]) => n !== 1).map(([code, n]) => `${code} is there ${n} times`),

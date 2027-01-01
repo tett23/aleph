@@ -2300,9 +2300,12 @@ async fn drag_out(app: AppHandle, window: tauri::WebviewWindow, paths: Vec<Strin
 
 #[cfg(target_os = "macos")]
 fn native_window(window: &tauri::WebviewWindow) -> R<*mut std::ffi::c_void> {
-    window
-        .ns_window()
-        .map_err(|e| messages::internal_with_cause("ウィンドウの NSWindow を得られませんでした", e))
+    window.ns_window().map_err(|e| {
+        messages::internal_with_cause(
+            "error[A16003]: ウィンドウの NSWindow を得られませんでした",
+            e,
+        )
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -2402,11 +2405,11 @@ async fn open_url(url: String) -> R<()> {
 /// Gives `open` the URL, encoded, when it is an http(s) one (docs/adr/0341).
 fn open_web(url: &str, open: impl FnOnce(&OsStr) -> Result<(), platform::NotOpened>) -> R<()> {
     let u = nav::web_url(url).ok_or_else(|| {
-        format!("http と https のほかのリンクはブラウザで開けません：{url}。リンクの先を http か https で始まる URL にしてください")
+        format!("error[A16005]: http と https のほかのリンクはブラウザで開けません：{url}。リンクの先を http か https で始まる URL にしてください")
     })?;
     open(OsStr::new(&u)).map_err(|e| {
         messages::with_cause(
-            &format!("ブラウザで {url} を開けませんでした。もう一度リンクを押してください"),
+            &format!("error[A16006]: ブラウザで {url} を開けませんでした。もう一度リンクを押してください"),
             e,
         )
     })
@@ -2424,7 +2427,7 @@ fn open_folder(
 ) -> R<()> {
     open(folder.as_os_str()).map_err(|e| {
         messages::with_cause(
-            "プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください",
+            "error[A16007]: プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください",
             e,
         )
     })
@@ -2444,12 +2447,12 @@ fn reveal(path: &Path, show: impl FnOnce(&Path) -> Result<(), platform::NotOpene
     let shown = path.display();
     if !path.is_absolute() {
         return Err(messages::internal(&format!(
-            "絶対パスでない項目を Finder で表示しようとしました：{shown}"
+            "error[A16008]: 絶対パスでない項目を Finder で表示しようとしました：{shown}"
         )));
     }
     show(path).map_err(|e| {
         messages::with_cause(
-            &format!("{shown} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください"),
+            &format!("error[A16009]: {shown} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください"),
             e,
         )
     })
@@ -3851,15 +3854,15 @@ mod tests {
         let file = std::env::temp_dir().join("a.gm");
         assert_eq!(
             super::open_web("https://example.com/", |_| refused()).unwrap_err(),
-            "ブラウザで https://example.com/ を開けませんでした。もう一度リンクを押してください（no app）"
+            "error[A16006]: ブラウザで https://example.com/ を開けませんでした。もう一度リンクを押してください（no app）"
         );
         assert_eq!(
             super::open_folder(&file, |_| refused()).unwrap_err(),
-            "プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（no app）"
+            "error[A16007]: プラグインのフォルダを Finder で開けませんでした。もう一度「フォルダを開く」を押してください（no app）"
         );
         assert_eq!(
             super::reveal(&file, |_| not_started()).unwrap_err(),
-            format!("{} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（no open）", file.display())
+            format!("error[A16009]: {} を Finder で表示できませんでした。もう一度「Finder で表示」を選んでください（no open）", file.display())
         );
     }
 

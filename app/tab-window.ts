@@ -107,7 +107,7 @@ export const mountTabWindows = (ctx: Ctx) => {
       if (moves.abort(token) === null) return;
       end();
       await child?.destroy().catch(() => {});
-      fail(withCause("タブを別ウィンドウで開けませんでした。タブはそのまま残しています。もう一度「別ウィンドウで開く」を選んでください", describe(why)));
+      fail(withCause("error[A16004]: タブを別ウィンドウで開けませんでした。タブはそのまま残しています。もう一度「別ウィンドウで開く」を選んでください", describe(why)));
     };
     const back = (tab: TabReturn) => {
       if (moves.closed(token) === null) return;

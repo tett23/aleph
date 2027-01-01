@@ -24,10 +24,10 @@ export type ReloadDeps = {
 
 /** A reload asked for while a move runs. */
 const moving = (d: Pick<ReloadDeps, "notify">) =>
-  d.notify("ファイルの移動か参照の更新の途中のため、読み込みなおせません。移動が終わってから読み込みなおしてください", "warning");
+  d.notify("warning[A04007]: ファイルの移動か参照の更新の途中のため、読み込みなおせません。移動が終わってから読み込みなおしてください", "warning");
 /** A reload whose binary cannot be found or checked. */
 const failed = (d: Pick<ReloadDeps, "notify">, tool: ConfigurableTool, error: unknown) =>
-  d.notify(withCause(`${NAME[tool]} を読み込みなおせませんでした。設定の「Golem・shem・ktav・Sofel」で、${NAME[tool]} の場所を確かめてください`, error), "error");
+  d.notify(withCause(`error[A04008]: ${NAME[tool]} を読み込みなおせませんでした。設定の「Golem・shem・ktav・Sofel」で、${NAME[tool]} の場所を確かめてください`, error), "error");
 const NAME: Record<ConfigurableTool, string> = { golem: "Golem", shem: "shem", ktav: "ktav", sofel: "Sofel" };
 
 /** The Golem reload (I1–I4, I6, I9, I10). */

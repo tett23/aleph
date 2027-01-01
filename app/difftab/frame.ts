@@ -70,7 +70,7 @@ export const revokeDiffFrame = (body: HTMLElement) => previous.get(body)?.();
 export const mountDiffFrame = (body: HTMLElement, content: string, onRequest: (message: unknown) => void): (() => void) => {
   previous.get(body)?.();
   const frame = document.createElement("iframe");
-  if (!frame.sandbox?.supports("allow-scripts")) throw new Error(internalError("差分のタブを隔離する iframe を作れません"));
+  if (!frame.sandbox?.supports("allow-scripts")) throw new Error(internalError("error[A02064]: 差分のタブを隔離する iframe を作れません"));
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("title", "差分の内容");
   frame.style.cssText = "display:block;width:100%;height:100%;border:0;background:transparent";

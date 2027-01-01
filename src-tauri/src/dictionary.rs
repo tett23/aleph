@@ -69,7 +69,7 @@ fn field<'a>(table: &'a toml::Table, name: &str) -> Result<&'a str, String> {
         .get(name)
         .and_then(|v| v.as_str())
         .filter(|v| !v.is_empty())
-        .ok_or_else(|| format!("dictionary.toml に {name} がありません"))
+        .ok_or_else(|| format!("error[A13003]: dictionary.toml に {name} がありません"))
 }
 
 /// Whether `tag` looks like a BCP 47 language tag: subtags of letters and
@@ -88,42 +88,42 @@ pub fn is_language_tag(tag: &str) -> bool {
 pub fn read_dictionary(dir: &Path) -> Result<Dictionary, String> {
     let name = dir.display();
     let manifest = std::fs::read_to_string(dir.join("dictionary.toml"))
-        .map_err(|e| format!("{name}: dictionary.toml を読めません: {e}"))?;
+        .map_err(|e| format!("error[A13004]: {name}: dictionary.toml を読めません: {e}"))?;
     let table: toml::Table = manifest
         .parse()
-        .map_err(|e| format!("{name}: dictionary.toml を読めません: {e}"))?;
+        .map_err(|e| format!("error[A13004]: {name}: dictionary.toml を読めません: {e}"))?;
     let at = |field_name: &str| field(&table, field_name).map_err(|e| format!("{name}: {e}"));
     let language = at("language")?;
     if !is_language_tag(language) {
         return Err(format!(
-            "{name}: 言語タグ {language} は BCP 47 の形ではありません"
+            "error[A13005]: {name}: 言語タグ {language} は BCP 47 の形ではありません"
         ));
     }
     let match_rule = MatchRule::parse(at("match_rule")?).ok_or_else(|| {
         format!(
-            "{name}: 照合規則 {} を扱えません",
+            "error[A13006]: {name}: 照合規則 {} を扱えません",
             at("match_rule").unwrap_or("")
         )
     })?;
     let license_name = at("license")?;
     if license_name.contains('/') || license_name.contains("..") {
         return Err(format!(
-            "{name}: ライセンスのファイル名 {license_name} は使えません"
+            "error[A13007]: {name}: ライセンスのファイル名 {license_name} は使えません"
         ));
     }
     let license = std::fs::read_to_string(dir.join(license_name)).unwrap_or_default();
     if license.trim().is_empty() {
         return Err(format!(
-            "{name}: ライセンスの全文がないので、この辞書は使いません"
+            "error[A13008]: {name}: ライセンスの全文がないので、この辞書は使いません"
         ));
     }
     let index = dir.join("index.tsv");
     let index_hash = at("index_sha256")?.to_ascii_lowercase();
-    let actual =
-        crate::sha256::file_hex(&index).map_err(|e| format!("{name}: 索引を読めません: {e}"))?;
+    let actual = crate::sha256::file_hex(&index)
+        .map_err(|e| format!("error[A13009]: {name}: 索引を読めません: {e}"))?;
     if actual != index_hash {
         return Err(format!(
-            "{name}: 索引の SHA-256 が dictionary.toml と違います"
+            "error[A13010]: {name}: 索引の SHA-256 が dictionary.toml と違います"
         ));
     }
     Ok(Dictionary {
@@ -236,7 +236,7 @@ pub fn parse_index(text: &str, rule: MatchRule) -> Result<Index, String> {
     {
         let fields: Vec<&str> = line.split('\t').collect();
         let [lemma, pos, synset, gloss, synonyms] = fields[..] else {
-            return Err(format!("索引の {} 行目を読めません", n + 1));
+            return Err(format!("error[A13011]: 索引の {} 行目を読めません", n + 1));
         };
         keys.entry(rule.key(lemma)).or_default().push(senses.len());
         senses.push(Sense {
@@ -298,7 +298,7 @@ fn loaded(dictionary: &Dictionary) -> Result<Arc<Index>, String> {
         return Ok(index.clone());
     }
     let text = std::fs::read_to_string(&dictionary.index)
-        .map_err(|e| format!("辞書の索引を読めません: {e}"))?;
+        .map_err(|e| format!("error[A13012]: 辞書の索引を読めません: {e}"))?;
     let index = Arc::new(parse_index(&text, dictionary.match_rule)?);
     cache
         .lock()
@@ -325,7 +325,7 @@ pub fn lookup(
 ) -> Lookup {
     let Some(word) = selected_word(word) else {
         return Lookup::LoadFailed {
-            reason: "引く語がありません".to_owned(),
+            reason: "error[A13013]: 引く語がありません".to_owned(),
         };
     };
     let (registry, refused) = read_registry(root);
@@ -333,7 +333,7 @@ pub fn lookup(
         let reason = refused
             .first()
             .cloned()
-            .unwrap_or_else(|| "同梱辞書が見つかりません".to_owned());
+            .unwrap_or_else(|| "error[A13014]: 同梱辞書が見つかりません".to_owned());
         return Lookup::LoadFailed { reason };
     }
     match resolve(&registry, manual, selection, document) {
@@ -418,20 +418,20 @@ pub trait Outside {
     fn show_definition(&mut self, word: &str, utf16_len: usize, at: Point) -> Result<(), String>;
 }
 
-pub const NO_MONOKAKIDO: &str = "辞書 by 物書堂が見つからないので渡せません";
+pub const NO_MONOKAKIDO: &str = "error[A13015]: 辞書 by 物書堂が見つからないので渡せません";
 
 /// Why the dictionary of the OS cannot be called off macOS.
 #[cfg(not(target_os = "macos"))]
-pub const NO_SYSTEM: &str = "この OS では標準の辞書を呼べません";
+pub const NO_SYSTEM: &str = "error[A13016]: この OS では標準の辞書を呼べません";
 
 /// 辞書 by 物書堂 did not say in time whether it started.
 pub fn launch_unknown() -> String {
-    "辞書 by 物書堂が起動したかを確かめられませんでした".to_owned()
+    "error[A13020]: 辞書 by 物書堂が起動したかを確かめられませんでした".to_owned()
 }
 
 /// 辞書 by 物書堂 could not be started; `cause` is what macOS said.
 pub fn launch_failed(cause: impl std::fmt::Display) -> String {
-    crate::messages::with_cause("辞書 by 物書堂を起動できませんでした", cause)
+    crate::messages::with_cause("error[A13021]: 辞書 by 物書堂を起動できませんでした", cause)
 }
 
 pub fn availability(outside: &impl Outside, external: External) -> Availability {
@@ -456,7 +456,7 @@ pub fn open_external(
     word: &str,
     at: Point,
 ) -> Result<(), String> {
-    let word = selected_word(word).ok_or_else(|| "引く語がありません".to_owned())?;
+    let word = selected_word(word).ok_or_else(|| "error[A13013]: 引く語がありません".to_owned())?;
     match external {
         External::Monokakido => {
             let app = outside
@@ -506,7 +506,7 @@ pub mod mac {
 
         fn open_with(&mut self, app: &str, url: &str) -> Result<(), String> {
             let target = NSURL::URLWithString(&NSString::from_str(url))
-                .ok_or_else(|| "辞書 by 物書堂の URL を作れません".to_owned())?;
+                .ok_or_else(|| "error[A13019]: 辞書 by 物書堂の URL を作れません".to_owned())?;
             let app = NSURL::fileURLWithPath(&NSString::from_str(app));
             let (tx, rx) = mpsc::channel();
             self.launched = Some(rx);
@@ -531,7 +531,7 @@ pub mod mac {
         fn system_unavailable(&self) -> Option<String> {
             self.ns_window
                 .is_null()
-                .then(|| "辞書を表示するウィンドウがありません".to_owned())
+                .then(|| "error[A13017]: 辞書を表示するウィンドウがありません".to_owned())
         }
 
         fn show_definition(
@@ -542,9 +542,9 @@ pub mod mac {
         ) -> Result<(), String> {
             // SAFETY: Tauri's ns_window is the window's NSWindow, alive while the window is
             let window: &NSWindow = unsafe { &*(self.ns_window as *const NSWindow) };
-            let view: Retained<NSView> = window
-                .contentView()
-                .ok_or_else(|| "辞書を表示するウィンドウに中身がありません".to_owned())?;
+            let view: Retained<NSView> = window.contentView().ok_or_else(|| {
+                "error[A13018]: 辞書を表示するウィンドウに中身がありません".to_owned()
+            })?;
             let height = view.bounds().size.height;
             // the webview fills the content view; its y runs down, the view's up unless flipped
             let origin = NSPoint::new(

@@ -246,7 +246,7 @@ export const ensureDownloadListener = () => {
       notifyDownloadListeners();
     } else if (p.state === "failed") {
       activeProgress = null;
-      const msg = withCause("モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「再試行」を押してください", p.error ?? "");
+      const msg = withCause("error[A06007]: モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「再試行」を押してください", p.error ?? "");
       downloadError = { message: msg, modelId: p.id };
       lastError = msg;
       notifyDownloadListeners();
@@ -269,7 +269,7 @@ export const startModelDownload = async (id: string) => {
     }
   } catch (e) {
     if (!downloadError.message) {
-      const msg = withCause("モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「再試行」を押してください", e);
+      const msg = withCause("error[A06007]: モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「再試行」を押してください", e);
       downloadError = { message: msg, modelId: id };
       lastError = msg;
     }
@@ -309,7 +309,7 @@ const revoke = async (button: HTMLElement, id: ConnectorId) => {
   try {
     await api.assistantRevoke(id);
   } catch (e) {
-    lastError = withCause("承認を取り消せませんでした。もう一度「承認を取り消す」を押してください", e);
+    lastError = withCause("error[A06004]: 承認を取り消せませんでした。もう一度「承認を取り消す」を押してください", e);
     reuse = true;
     return true;
   }
@@ -335,7 +335,7 @@ export const mountAssistantSettings = (ctx: Ctx) => {
         const [snapshot, connectorList, status] = await Promise.all([api.assistantModels(), readConnectors(), api.assistantLocalContext().catch(() => null)]);
         return modelsHtml(snapshot.models, lastError, connectorList, ctx.config.assistantContextLimit, status, ctx.config.assistantEnabled, activeProgress, snapshot);
       } catch (e) {
-        return `<p class="ng">${esc(withCause("アシスタントの設定を読めませんでした。設定を閉じて、開きなおしてください", e))}</p>`;
+        return `<p class="ng">${esc(withCause("error[A06005]: アシスタントの設定を読めませんでした。設定を閉じて、開きなおしてください", e))}</p>`;
       }
     })(),
     mount: (el) => {
@@ -370,8 +370,8 @@ export const mountAssistantSettings = (ctx: Ctx) => {
         }
       } catch (e) {
         lastError = download
-          ? withCause("モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「ダウンロード」を押してください", e)
-          : withCause("モデルを消せませんでした。もう一度「消す」を押してください", e);
+          ? withCause("error[A06006]: モデルをダウンロードできませんでした。ネットワークと空き容量を確かめてから、もう一度「ダウンロード」を押してください", e)
+          : withCause("error[A06008]: モデルを消せませんでした。もう一度「消す」を押してください", e);
       }
       return true;
     },
@@ -387,7 +387,7 @@ export const mountAssistantSettings = (ctx: Ctx) => {
       try {
         await api.assistantChooseModel(el.value);
       } catch (e) {
-        lastError = withCause("使うモデルを変えられませんでした。もう一度「使うモデル」で選んでください", e);
+        lastError = withCause("error[A06009]: 使うモデルを変えられませんでした。もう一度「使うモデル」で選んでください", e);
       }
       return true;
     },

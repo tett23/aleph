@@ -207,10 +207,10 @@ const answerForManuscript = async (ctx: Ctx, entry: Entry, doc: Doc) => {
     const chapterNames = (await api.manifestSettings(await read(`${project}/manifest.toml`))).chapters;
     paths = [...new Set(chapterNames.map((name) => {
       const path = within(project, project, name);
-      if (!path) throw new Error(`プロジェクト内の章を指定してください。 ${name}`);
+      if (!path) throw new Error(`error[A06012]: プロジェクト内の章を指定してください。 ${name}`);
       return path;
     }))];
-    if (!paths.length) throw new Error("マニフェストに章がありません");
+    if (!paths.length) throw new Error("error[A06013]: マニフェストに章がありません");
   }
   const fileToPath = new Map(paths.map((path) => [doc.project ? rel(doc.project, path) : entry.file, path]));
   const unavailable: string[] = [];
@@ -291,7 +291,7 @@ const send = async (ctx: Ctx) => {
     e.state = "answered";
   } catch (err) {
     e.state = "failed";
-    e.error = withCause("アシスタントから答えを得られませんでした。括弧の中の理由を確かめ、頼みかコネクタを変えてから、もう一度「送る」を押してください", err);
+    e.error = withCause("error[A06001]: アシスタントから答えを得られませんでした。括弧の中の理由を確かめ、頼みかコネクタを変えてから、もう一度「送る」を押してください", err);
   }
   drawHistory();
   // the approval of Claude Code or Codex may have changed
@@ -310,7 +310,7 @@ const apply = async (ctx: Ctx, e: Entry) => {
   const editor = () => ctx.editors.get(e.path);
   if (e.requireVersion && !editor()) {
     try { await ctx.open([e.path]); }
-    catch (error) { e.note = withCause("このシートを開けませんでした。ツリーからシートを開いてから、もう一度「適用」を押してください", error); return drawHistory(); }
+    catch (error) { e.note = withCause("error[A06002]: このシートを開けませんでした。ツリーからシートを開いてから、もう一度「適用」を押してください", error); return drawHistory(); }
   }
   if (!doc() || !editor()) {
     e.note = "このシートは開いていません。開いてから「適用」を押してください。";
@@ -333,7 +333,7 @@ const apply = async (ctx: Ctx, e: Entry) => {
     edits,
   ).catch((err) => ({ kind: "unapplicable" as const, reason: String(err) }));
   e.state = r.kind === "applied" ? "applied" : "answered";
-  e.note = r.kind === "unapplicable" ? withCause("この案を当てられません。もう一度頼んで、新しい案を出してください", r.reason) : "";
+  e.note = r.kind === "unapplicable" ? withCause("error[A06003]: この案を当てられません。もう一度頼んで、新しい案を出してください", r.reason) : "";
   drawHistory();
 };
 

@@ -85,7 +85,7 @@ export function createGlyphScreen(initial: BrowserState, axes: InspectAxis[], re
     const id = source.glyphs[glyph]!.id;
     const at = await read(values, glyphsToRead(source, id));
     if (!at.glyphs.some(item => item.id === id)) {
-      throw new Error(`ktav の結果にグリフ ${id} がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください`);
+      throw new Error(`error[A07046]: ktav の結果にグリフ ${id} がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください`);
     }
     return at;
   }

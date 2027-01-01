@@ -412,7 +412,7 @@ fn adr0189_i2_a_plugin_file_that_cannot_be_read_puts_the_os_text_after_alephs() 
     let dir = tempfile::tempdir().unwrap();
     let error = plugin_source(dir.path(), "missing.js").unwrap_err();
     assert!(
-        error.starts_with("プラグイン missing.js のファイルを読めませんでした。設定の「Aleph プラグイン」で「読みなおす」を押してください（"),
+        error.starts_with("error[A08020]: プラグイン missing.js のファイルを読めませんでした。設定の「Aleph プラグイン」で「読みなおす」を押してください（"),
         "{error}"
     );
     assert!(error.ends_with('）'), "{error}");
@@ -432,7 +432,7 @@ fn adr0189_i3_a_malformed_extension_in_a_setting_asks_for_a_report() {
     let error = extension_setting("gm").unwrap_err();
     assert!(error.contains(INTERNAL_REPORT), "{error}");
     assert!(
-        error.starts_with("拡張子の形が正しくありません：「gm」。"),
+        error.starts_with("error[A08025]: 拡張子の形が正しくありません：「gm」。"),
         "{error}"
     );
     assert_eq!(extension_setting(".GM").unwrap(), ".gm");
@@ -442,7 +442,7 @@ fn adr0189_i3_a_malformed_extension_in_a_setting_asks_for_a_report() {
 fn adr0189_i1_i2_a_plugin_not_installed_and_a_folder_not_made_say_what_to_do() {
     assert_eq!(
         crate::plugin_approval::not_installed("a.js"),
-        "a.js は入っていないプラグインです。ライブラリを開きなおして、プラグインの一覧を確かめてください"
+        "error[A08029]: a.js は入っていないプラグインです。ライブラリを開きなおして、プラグインの一覧を確かめてください"
     );
     assert!(crate::plugin_approval::folder_failed("denied").ends_with("（denied）"));
 }

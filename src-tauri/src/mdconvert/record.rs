@@ -67,18 +67,20 @@ impl ImportRecord {
         }
         match serde_json::from_str::<Version>(text) {
             Ok(Version { version }) if version > u64::from(VERSION) => return Read::Newer(version),
-            Err(e) => return Read::Broken(format!("取り込みの記録を読めません（{e}）")),
+            Err(e) => {
+                return Read::Broken(format!("error[A14024]: 取り込みの記録を読めません（{e}）"))
+            }
             Ok(_) => {}
         }
         match serde_json::from_str::<Self>(text) {
             Ok(r) if r.version != VERSION => {
-                Read::Broken("取り込みの記録の版が正しくありません".into())
+                Read::Broken("error[A14025]: 取り込みの記録の版が正しくありません".into())
             }
             Ok(r) if r.sha256 != digest(r.version, &r.source, r.dialect, &r.markdown) => {
-                Read::Broken("取り込みの記録の中身が、書いたときと違います".into())
+                Read::Broken("error[A14026]: 取り込みの記録の中身が、書いたときと違います".into())
             }
             Ok(r) => Read::Good(r),
-            Err(e) => Read::Broken(format!("取り込みの記録を読めません（{e}）")),
+            Err(e) => Read::Broken(format!("error[A14024]: 取り込みの記録を読めません（{e}）")),
         }
     }
 }
@@ -123,7 +125,7 @@ fn record_path(root: &Path, manuscript: &Path) -> Result<PathBuf> {
         .filter(|key| !key.starts_with("../"))
         .ok_or_else(|| {
             format!(
-                "取り込みの記録の場所を決められません：{}",
+                "error[A14030]: 取り込みの記録の場所を決められません：{}",
                 manuscript.display()
             )
         })?;
@@ -166,8 +168,12 @@ impl Slot {
         if let Some(Read::Newer(version)) = self.read() {
             return Err(newer(version));
         }
-        let source = relative(&self.root, source)
-            .ok_or_else(|| format!("取り込みの記録に書けない場所です：{}", source.display()))?;
+        let source = relative(&self.root, source).ok_or_else(|| {
+            format!(
+                "error[A14031]: 取り込みの記録に書けない場所です：{}",
+                source.display()
+            )
+        })?;
         let record = DiskWrite {
             path: self.path.clone(),
             before: self.text.clone(),
@@ -201,7 +207,7 @@ fn attributes(workspace: &Path, root: &Path) -> Result<Option<DiskWrite>> {
 }
 
 pub fn newer(version: u64) -> String {
-    format!("取り込みの記録が、新しい Aleph の形（版 {version}）で書かれています。新しい Aleph で開いてください")
+    format!("error[A14023]: 取り込みの記録が、新しい Aleph の形（版 {version}）で書かれています。新しい Aleph で開いてください")
 }
 
 /// A record on disk, and the manuscript it is of.

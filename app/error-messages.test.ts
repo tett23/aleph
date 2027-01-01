@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { codeProblems, listProblems, NOT_AN_ERROR, normalizeCode, normalizeListed, numberProblems, parseKinds, screenTexts, wrongLevels } from "./error-messages-check.ts";
+import { codeProblems, listProblems, NO_CODE, NOT_AN_ERROR, normalizeCode, normalizeListed, numberProblems, parseKinds, screenTexts, WITHOUT_CODE, wrongLevels } from "./error-messages-check.ts";
 import { INTERNAL_REPORT } from "./messages.ts";
 import { runProvider } from "./dictionary.ts";
 
@@ -214,7 +214,7 @@ test("ADR 0189 I1, I2: a dictionary that cannot be called says to look the word 
     show: () => {},
     say: (message) => { said.push(message); },
   });
-  assert.deepEqual(said, ["辞書を引けませんでした。もう一度「辞書を引く」から選んでください（辞書 by 物書堂を起動できませんでした）"]);
+  assert.deepEqual(said, ["error[A13002]: 辞書を引けませんでした。もう一度「辞書を引く」から選んでください（辞書 by 物書堂を起動できませんでした）"]);
   assert.ok(listed("辞書").includes("辞書を引けませんでした。もう一度「辞書を引く」から選んでください（<>）"));
 });
 
@@ -224,8 +224,11 @@ test("ADR 0189 I1: settings that cannot be saved say where to make room", () => 
   assert.match(saved[0], /~\/Library\/Application Support/);
 });
 
-const CODED = ["Golem と LSP", "PDF と EPUB の表示"];
-const NUMBERS: Record<string, string> = { "Golem と LSP": "03", "PDF と EPUB の表示": "11" };
+/** The numbers ADR 0376 gives the kinds; each has the line `コードの種類：NN` in the list. */
+const NUMBERS: Record<string, string> = {
+  "ファイル": "01", "Git": "02", "Golem と LSP": "03", "道具の実行ファイル": "04", "範囲の制限": "05", "アシスタント": "06", "ライブラリ": "07", "プラグイン": "08", "フォント": "09",
+  "書き出し": "10", "PDF と EPUB の表示": "11", "合成フォントと見本": "12", "辞書": "13", "Markdown から gm への変換": "14", "見た目の回帰": "15", "ウィンドウ": "16", "設定": "17", "Aleph の不具合": "18",
+};
 /** A specification with one kind, 「試験」, of one file `x.ts`. */
 const sample = (rows: string[], codes?: string) => parseKinds(["", "## エラーと警告の文", "", "### 試験", "", "対象のファイル：`x.ts`", "", ...(codes ? [codes, ""] : []), "| コード | 文 | 出すとき |", "| --- | --- | --- |", ...rows, ""].join("\n"))[0];
 const problems = (kind: ReturnType<typeof sample>, source: string) => listProblems(kind, screenTexts("x.ts", source));
@@ -233,15 +236,15 @@ const NEXT_2 = "コードの種類：03。次の番号：2。廃止したコー�
 const NEXT_3 = "コードの種類：03。次の番号：3。廃止したコード：なし";
 const A = "| A03001 | `<名前> を読めません` | a |";
 
-test("ADR 0376 I1: the texts and the codes of a kind with codes are those of its list", () => {
-  assert.deepEqual(kinds.filter((k) => k.codes).map((k) => k.name), CODED);
-  for (const kind of kinds.filter((k) => k.codes)) {
-    assert.equal(kind.codes?.kind, NUMBERS[kind.name]);
+test("ADR 0376 I1: every kind has codes, and its texts and codes are those of its list", () => {
+  for (const kind of kinds) {
+    assert.ok(kind.codes, `${kind.name}: no codes`);
+    assert.equal(kind.codes.kind, NUMBERS[kind.name], kind.name);
     assert.deepEqual(listProblems(kind, kind.files.flatMap((f) => screenTexts(f, read(f)))), []);
   }
 });
 
-test("ADR 0376 I1: a text without a code passes in a kind without codes, and a code there does not (A4)", () => {
+test("ADR 0376 I1: a text without a code passes in a kind without codes, and a code there does not", () => {
   const kind = sample(["| `<名前> を読めません` | a |"]);
   assert.equal(kind.codes, null);
   assert.deepEqual(problems(kind, "throw new Error(`${p} を読めません`)"), []);
@@ -257,6 +260,17 @@ test("ADR 0376 I1: a text without a code, or with another code than the list's, 
   assert.notDeepEqual(problems(kind, "throw new Error(`error[A0301]: ${p} を読めません`)"), []);
   // a row of the list without its code does not let a text without one pass
   assert.notDeepEqual(problems(sample(["|  | `読めません` | a |"], NEXT_2), 'throw new Error("読めません")'), []);
+});
+
+test("ADR 0376 I1: a text that is no head of an error has no code, in the list and by its mark in the code", () => {
+  const kind = sample([A, `| ${NO_CODE} | \`別の書体に替えてください\` | b |`], NEXT_2);
+  const said = 'format!("error[A03001]: {p} を読めません")';
+  const inRust = (source: string) => listProblems(kind, screenTexts("x.rs", source));
+  assert.deepEqual(inRust(`${said};\n"別の書体に替えてください"; ${WITHOUT_CODE}`), []);
+  assert.deepEqual(inRust(`${said};\n${WITHOUT_CODE}\n"別の書体に替えてください";`), []);
+  assert.notDeepEqual(inRust(`${said};\n"別の書体に替えてください";`), []);
+  assert.notDeepEqual(inRust(`${said};\n"error[A03002]: 別の書体に替えてください"; ${WITHOUT_CODE}`), []);
+  assert.deepEqual([...codeProblems([kind]), ...numberProblems(kind)], []);
 });
 
 test("ADR 0376 I1: the severity and the code are read before the text, also through a helper and in Rust", () => {
@@ -312,9 +326,4 @@ test("ADR 0376 A3: in app/preview, a text used when there is no other, a result'
 
 test("ADR 0376 I1: no text has two heads", () => {
   for (const { text } of kinds.flatMap((k) => k.files).flatMap((f) => screenTexts(f, read(f)))) assert.doesNotMatch(text, /^(?:error|warning|<>)\[/);
-});
-
-test("ADR 0376 A4: no text of a kind without codes has a code", () => {
-  for (const kind of kinds.filter((k) => !k.codes))
-    for (const f of kind.files) assert.deepEqual(screenTexts(f, read(f)).filter(({ code, text }) => code !== null || /\[A\d+\]/.test(text)), [], `${kind.name}: ${f}`);
 });

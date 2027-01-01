@@ -58,7 +58,7 @@ fn subtables(b: &[u8], cmap: usize) -> Vec<(u32, u32, usize, u32)> {
 }
 
 pub(crate) fn parse(data: Vec<u8>) -> Result<Cmap, String> {
-    let cmap = cmap_offset(&data).ok_or("フォントに cmap がありません")?;
+    let cmap = cmap_offset(&data).ok_or("error[A09101]: フォントに cmap がありません")?;
     let tables = subtables(&data, cmap);
     let unicode = |platform: u32, encoding: u32| {
         platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10))
@@ -74,7 +74,7 @@ pub(crate) fn parse(data: Vec<u8>) -> Result<Cmap, String> {
         .find(|&&(p, e, _, f)| p == 0 && e == 5 && f == 14)
         .map(|&(_, _, offset, _)| offset);
     if chars.is_none() {
-        return Err("フォントの cmap に Unicode の表がありません".to_owned());
+        return Err("error[A09102]: フォントの cmap に Unicode の表がありません".to_owned());
     }
     Ok(Cmap {
         data,

@@ -84,7 +84,7 @@ export const mountSheetWindows = (ctx: Ctx) => {
       host.abort(token);
       unlisten(token);
       destroy(token);
-      ctx.notify({ level: "error", sticky: true, message: withCause("タブを別ウィンドウで開けませんでした。タブはそのまま残しています。もう一度「別ウィンドウで開く」を選んでください", describe(why)) });
+      ctx.notify({ level: "error", sticky: true, message: withCause("error[A16004]: タブを別ウィンドウで開けませんでした。タブはそのまま残しています。もう一度「別ウィンドウで開く」を選んでください", describe(why)) });
     };
     host.begin(token, id);
     try {

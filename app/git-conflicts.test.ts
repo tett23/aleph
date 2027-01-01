@@ -15,7 +15,7 @@ const chapter = marks("chapters/01.gm", [12, 18], [30, 34]);
 
 test("ADR 0366 A1: the notice names the first place, and counts the others", () => {
   assert.deepEqual(marksNotice([cover, chapter, marks("chapters/02.gm", [1, 5])]), {
-    message: "Git の競合の跡が残っているため、コミットしませんでした。chapters/01.gm の 12 行目から 18 行目（ほか 2 か所）です。残す文だけにして、<<<<<<< から >>>>>>> までの印の行を消してから、もう一度コミットしてください。",
+    message: "error[A02023]: Git の競合の跡が残っているため、コミットしませんでした。chapters/01.gm の 12 行目から 18 行目（ほか 2 か所）です。残す文だけにして、<<<<<<< から >>>>>>> までの印の行を消してから、もう一度コミットしてください。",
     level: "error", path: "chapters/01.gm", line: 12,
   });
   assert.match(marksNotice([marks("a.gm", [1, 5])])!.message, /a\.gm の 1 行目から 5 行目です。/);

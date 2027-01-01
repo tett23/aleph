@@ -453,7 +453,10 @@ fn adr0189_i2_a_workspace_the_inventory_cannot_read_puts_the_os_text_after_aleph
     assert_eq!(catalog.errors.len(), 1, "{:?}", catalog.errors);
     let error = &catalog.errors[0];
     assert!(
-        error.starts_with(&format!("{} を読めませんでした。", missing.display())),
+        error.starts_with(&format!(
+            "error[A07071]: {} を読めませんでした。",
+            missing.display()
+        )),
         "{error}"
     );
     assert!(
@@ -466,7 +469,7 @@ fn adr0189_i2_a_workspace_the_inventory_cannot_read_puts_the_os_text_after_aleph
 fn adr0189_i1_a_shared_library_not_set_says_which_buttons_set_it() {
     assert_eq!(
         not_set(),
-        "共有ライブラリのフォルダが設定されていません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で設定してから、もう一度操作してください"
+        "error[A07166]: 共有ライブラリのフォルダが設定されていません。ライブラリの「フォルダを選ぶ…」か「フォルダを作る…」で設定してから、もう一度操作してください"
     );
     assert!(make_failed(Path::new("/l"), "denied").ends_with("（denied）"));
 }

@@ -88,5 +88,5 @@ export const pasteAndTell = async (tell: PasteTell, kind: string, line: number, 
   insert: (placed: Placed) => boolean | Promise<boolean>): Promise<void> => {
   const { refs, inserted } = await pasteAtLine(kind, line, write, insert);
   if (inserted) return tell.toast(kind === "gm" ? "images/ に保存し、@figure を差し込みました" : "画像を差し込みました");
-  tell.notify({ message: `貼り付けた画像を保存しましたが、シートに参照を差し込めませんでした。シートを開き、次の画像への参照を書いてください：${refs.join("、")}`, level: "error", sticky: true });
+  tell.notify({ message: `error[A01069]: 貼り付けた画像を保存しましたが、シートに参照を差し込めませんでした。シートを開き、次の画像への参照を書いてください：${refs.join("、")}`, level: "error", sticky: true });
 };

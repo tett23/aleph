@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 /// A workspace the settings do not register.
 pub fn not_registered(path: &Path) -> String {
     format!(
-        "{} は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください",
+        "error[A05020]: {} は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください",
         path.display()
     )
 }
@@ -163,7 +163,7 @@ impl Reach {
     pub fn check(&self, p: &Path, access: Access) -> Result<(), String> {
         let refuse = || {
             Err(format!(
-                "Aleph の扱う範囲の外です：{}。設定の「ワークスペース」で、このパスを含むフォルダを足してください",
+                "error[A05001]: Aleph の扱う範囲の外です：{}。設定の「ワークスペース」で、このパスを含むフォルダを足してください",
                 p.display()
             ))
         };
@@ -198,7 +198,7 @@ impl Reach {
                 .any(|root| into_git_dir(p, &r, root))
         {
             return Err(format!(
-                "Git の管理ディレクトリ (.git) の中には書けません：{}",
+                "error[A05002]: Git の管理ディレクトリ (.git) の中には書けません：{}",
                 p.display()
             ));
         }
@@ -242,11 +242,11 @@ fn explain_args(rest: &[String]) -> Result<(), String> {
     match rest {
         [code] if golem_code(code) || plugin_code(code) || emet_code(code) => Ok(()),
         [code] => Err(format!(
-            "診断のコード {code} は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください"
+            "error[A05013]: 診断のコード {code} は golem explain に渡せない形のため、説明を出せません。Golem のマニュアルで、このコードを探してください"
         )),
-        [] => Err(messages::internal("golem explain に診断のコードがありません")),
+        [] => Err(messages::internal("error[A05014]: golem explain に診断のコードがありません")),
         _ => Err(messages::internal(
-            "golem explain に渡せる診断のコードは一つだけです",
+            "error[A05015]: golem explain に渡せる診断のコードは一つだけです",
         )),
     }
 }
@@ -452,12 +452,12 @@ fn positionals<'a>(
         [a, tail @ ..] if a.starts_with('-') => {
             let Some(&(name, t)) = options.iter().find(|(n, _)| n == a) else {
                 return Err(messages::internal(&format!(
-                    "{what} の引数 {a} は Aleph から使えません"
+                    "error[A05005]: {what} の引数 {a} は Aleph から使えません"
                 )));
             };
             if !matches!(t, Takes::RuleName) && seen.contains(&name) {
                 return Err(messages::internal(&format!(
-                    "{what} の引数 {a} が二度あります"
+                    "error[A05006]: {what} の引数 {a} が二度あります"
                 )));
             }
             let tail = match (t, tail) {
@@ -469,12 +469,12 @@ fn positionals<'a>(
                 (_, [v, after @ ..]) if takes(t, v) => after,
                 (_, [v, ..]) => {
                     return Err(messages::internal(&format!(
-                        "{what} の {a} に {v} は渡せません"
+                        "error[A05007]: {what} の {a} に {v} は渡せません"
                     )))
                 }
                 (_, []) => {
                     return Err(messages::internal(&format!(
-                        "{what} の {a} に値がありません"
+                        "error[A05008]: {what} の {a} に値がありません"
                     )))
                 }
             };
@@ -518,13 +518,13 @@ fn positional(
     match kind {
         Positional::NewName if folder_name(a) => reach.check(&cwd.join(a), Access::Write),
         Positional::NewName if cfg!(windows) => Err(format!(
-            "プロジェクトの名前 {a} は使えません。「/」「\\」「:」を含まず、「.」か空白で終わらない一つのフォルダ名にしてください"
+            "error[A05012]: プロジェクトの名前 {a} は使えません。「/」「\\」「:」を含まず、「.」か空白で終わらない一つのフォルダ名にしてください"
         )),
         Positional::NewName => Err(format!(
-            "プロジェクトの名前 {a} は使えません。「/」を含まない一つのフォルダ名にしてください"
+            "error[A05011]: プロジェクトの名前 {a} は使えません。「/」を含まない一つのフォルダ名にしてください"
         )),
         Positional::Path(_) if a.is_empty() => {
-            Err(messages::internal(&format!("{what} に空の引数があります")))
+            Err(messages::internal(&format!("error[A05010]: {what} に空の引数があります")))
         }
         Positional::Path(access) => reach.check(&at(a), access),
     }
@@ -541,7 +541,7 @@ fn migrate_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String
     let found = positionals(what, OPTIONS, rest, &[], &mut opt_paths)?;
     if rest.iter().any(|a| a == "--list") && (rest.len() > 1 || !found.is_empty()) {
         return Err(messages::internal(&format!(
-            "{what} の --list は単独で指定してください"
+            "error[A05021]: {what} の --list は単独で指定してください"
         )));
     }
     let access = if rest.iter().any(|a| a == "--check") {
@@ -559,7 +559,7 @@ fn aleph_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> 
     let program = "golem aleph";
     let Some((sub, tail)) = rest.split_first() else {
         return Err(messages::internal(&format!(
-            "{program} のサブコマンドがありません"
+            "error[A05004]: {program} のサブコマンドがありません"
         )));
     };
     match sub.as_str() {
@@ -570,7 +570,7 @@ fn aleph_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> 
             let found = positionals(what, OPTIONS, tail, &[], &mut opt_paths)?;
             if found.len() > 1 {
                 return Err(messages::internal(&format!(
-                    "{what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
+                    "error[A05009]: {what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
                     1,
                     found.len()
                 )));
@@ -580,7 +580,7 @@ fn aleph_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> 
                 .try_for_each(|a| positional(what, Positional::Path(Access::Read), a, cwd, reach))
         }
         _ => Err(messages::internal(&format!(
-            "{program} の {sub} は Aleph から使えません"
+            "error[A05003]: {program} の {sub} は Aleph から使えません"
         ))),
     }
 }
@@ -608,7 +608,7 @@ fn import_args(rest: &[String]) -> Result<(), String> {
         let what = "golem import";
         let joined = rest.join(" ");
         Err(messages::internal(&format!(
-            "{what} の引数 {joined} は Aleph から使えません"
+            "error[A05005]: {what} の引数 {joined} は Aleph から使えません"
         )))
     }
 }
@@ -627,7 +627,7 @@ pub fn allowed_input(args: &[String], cwd: &Path, reach: &Reach) -> Result<(), S
         .find(|option| !args.iter().any(|a| a == option));
     match missing {
         Some(option) if args.first().is_some_and(|sub| sub == "build") => Err(messages::internal(
-            &format!("標準入力を渡す golem build に {option} がありません"),
+            &format!("error[A05022]: 標準入力を渡す golem build に {option} がありません"),
         )),
         _ => Ok(()),
     }
@@ -639,7 +639,7 @@ pub fn allowed_input(args: &[String], cwd: &Path, reach: &Reach) -> Result<(), S
 pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> {
     let Some((sub, rest)) = args.split_first() else {
         return Err(messages::internal(&format!(
-            "{program} のサブコマンドがありません"
+            "error[A05004]: {program} のサブコマンドがありません"
         )));
     };
     if program == "golem" && lists_targets(args) {
@@ -660,7 +660,7 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
     let what = format!("{program} {sub}");
     let Some((options, kinds)) = shape(program, sub) else {
         return Err(messages::internal(&format!(
-            "{program} の {sub} は Aleph から使えません"
+            "error[A05003]: {program} の {sub} は Aleph から使えません"
         )));
     };
     let mut opt_paths = Vec::new();
@@ -672,19 +672,19 @@ pub fn allowed(program: &str, args: &[String], cwd: &Path, reach: &Reach) -> Res
             (true, false) | (false, true) => {}
             (true, true) => {
                 return Err(messages::internal(
-                    "golem cover に --plan と --output は同時に渡せません",
+                    "error[A05023]: golem cover に --plan と --output は同時に渡せません",
                 ))
             }
             (false, false) => {
                 return Err(messages::internal(
-                    "golem cover には --plan か --output のどちらかが必要です",
+                    "error[A05024]: golem cover には --plan か --output のどちらかが必要です",
                 ))
             }
         }
     }
     if found.len() != kinds.len() {
         return Err(messages::internal(&format!(
-            "{what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
+            "error[A05009]: {what} に渡せる位置引数は {} 個です（渡されたのは {} 個）",
             kinds.len(),
             found.len()
         )));
@@ -788,7 +788,7 @@ pub fn revoked(current: &Value, id: &str) -> Result<Value, String> {
     match id {
         "claude" | "codex" | "gemini" | "grok" => Ok(revoke(current, id)),
         _ => Err(messages::internal(&format!(
-            "承認を取り消せないコネクタです：{id}"
+            "error[A05016]: 承認を取り消せないコネクタです：{id}"
         ))),
     }
 }
@@ -904,7 +904,7 @@ pub fn plugin_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
         Ok(dir.join(name))
     } else {
         Err(format!(
-            "プラグインの名前として使えません：{name}。プラグインのファイルの名前を、.js で終わり、. で始まらず、フォルダの区切りと .. を含まないものにしてください"
+            "error[A05017]: プラグインの名前として使えません：{name}。プラグインのファイルの名前を、.js で終わり、. で始まらず、フォルダの区切りと .. を含まないものにしてください"
         ))
     }
 }
@@ -929,7 +929,7 @@ pub fn install_plugin(src: &Path, dir: &Path, overwrite: bool) -> Result<Install
     }
     let failed = |e: std::io::Error| {
         messages::with_cause(
-            "プラグインをプラグインのフォルダにコピーできませんでした。フォルダの権限と空き容量を確かめてから、もう一度追加してください",
+            "error[A05018]: プラグインをプラグインのフォルダにコピーできませんでした。フォルダの権限と空き容量を確かめてから、もう一度追加してください",
             e,
         )
     };
@@ -942,7 +942,7 @@ pub fn install_plugin(src: &Path, dir: &Path, overwrite: bool) -> Result<Install
 pub fn remove_plugin(dir: &Path, name: &str) -> Result<(), String> {
     std::fs::remove_file(plugin_file(dir, name)?).map_err(|e| {
         messages::with_cause(
-            "プラグインをプラグインのフォルダから外せませんでした。「フォルダを開く」でフォルダを開き、ファイルの権限を確かめてください",
+            "error[A05019]: プラグインをプラグインのフォルダから外せませんでした。「フォルダを開く」でフォルダを開き、ファイルの権限を確かめてください",
             e,
         )
     })
@@ -957,7 +957,7 @@ mod tests {
     fn adr0189_i1_a_workspace_not_registered_says_how_to_add_it() {
         assert_eq!(
             not_registered(Path::new("/w")),
-            "/w は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください"
+            "error[A05020]: /w は登録済みのワークスペースではありません。ワークスペースバーの「ワークスペースを足す…」で足してから、もう一度操作してください"
         );
     }
     use serde_json::json;
@@ -2318,7 +2318,7 @@ mod tests {
         assert_eq!(
             error,
             format!(
-                "Aleph の扱う範囲の外です：{}。設定の「ワークスペース」で、このパスを含むフォルダを足してください",
+                "error[A05001]: Aleph の扱う範囲の外です：{}。設定の「ワークスペース」で、このパスを含むフォルダを足してください",
                 outside.display()
             )
         );
@@ -2357,8 +2357,9 @@ mod tests {
     }
 
     fn refused_as_git(r: &Reach, p: &Path) -> bool {
-        r.check(p, Access::Write)
-            .is_err_and(|e| e.starts_with("Git の管理ディレクトリ (.git) の中には書けません："))
+        r.check(p, Access::Write).is_err_and(|e| {
+            e.starts_with("error[A05002]: Git の管理ディレクトリ (.git) の中には書けません：")
+        })
     }
 
     #[test]
@@ -2394,14 +2395,14 @@ mod tests {
         assert!(r.check(&d.join("ws/.gitx/x"), Access::Write).is_ok());
         let outside = r.check(&d.join("out/x/y"), Access::Write).unwrap_err();
         assert!(
-            outside.starts_with("Aleph の扱う範囲の外です："),
+            outside.starts_with("error[A05001]: Aleph の扱う範囲の外です："),
             "{outside}"
         );
         let outside_git = r
             .check(&d.join("out/.git/config"), Access::Write)
             .unwrap_err();
         assert!(
-            outside_git.starts_with("Aleph の扱う範囲の外です："),
+            outside_git.starts_with("error[A05001]: Aleph の扱う範囲の外です："),
             "{outside_git}"
         );
         assert!(r

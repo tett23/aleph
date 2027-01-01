@@ -56,5 +56,5 @@ export const pasteImage = (ctx: Ctx, e: ClipboardEvent, path: string, kind: stri
       await reloadTree(ctx);
       ctx.refresh(["sidebar"]);
     })
-    .catch((err) => ctx.notify({ message: withCause("貼り付けた画像をファイルに書けませんでした。書く権限と空き容量を確かめてから、もう一度貼り付けてください", err), level: "error", sticky: true }));
+    .catch((err) => ctx.notify({ message: withCause("error[A01068]: 貼り付けた画像をファイルに書けませんでした。書く権限と空き容量を確かめてから、もう一度貼り付けてください", err), level: "error", sticky: true }));
 };

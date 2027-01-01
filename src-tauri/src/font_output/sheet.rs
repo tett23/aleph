@@ -132,7 +132,7 @@ impl SheetFonts {
             inputs,
         };
         if !found.current(&root) {
-            return Err("フォントを確かめているあいだに、フォントか許諾のファイルが変更されました。もう一度組みなおしてください".into());
+            return Err("error[A09046]: フォントを確かめているあいだに、フォントか許諾のファイルが変更されました。もう一度組みなおしてください".into());
         }
         let all = Approvals {
             fonts: kept.fonts.into_iter().chain(found.fonts).collect(),

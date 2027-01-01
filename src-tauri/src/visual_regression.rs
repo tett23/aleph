@@ -17,12 +17,15 @@ type Key = (String, u32);
 
 /// 「見た目の回帰」 asked for by a window other than the main one.
 pub fn main_only() -> String {
-    "見た目の回帰は、メインのウィンドウでだけ開けます。メインのウィンドウのコマンドパレットで、もう一度「見た目の回帰」を選んでください".to_owned()
+    "error[A15002]: 見た目の回帰は、メインのウィンドウでだけ開けます。メインのウィンドウのコマンドパレットで、もう一度「見た目の回帰」を選んでください".to_owned()
 }
 
 /// The folder of a comparison could not be made in the cache.
 pub fn workspace_failed(cause: impl std::fmt::Display) -> String {
-    messages::with_cause("比べる画像を置く一時のフォルダを作れませんでした", cause)
+    messages::with_cause(
+        "error[A15003]: 比べる画像を置く一時のフォルダを作れませんでした",
+        cause,
+    )
 }
 type BoxPixels = [u32; 4];
 const DISPLAY_DPI: u32 = 150;
@@ -55,7 +58,7 @@ impl Sessions {
     pub fn install(&self, id: u64, dir: TempDir) -> Result<()> {
         let mut open = self.open.lock().map_err(messages::locked)?;
         if self.next.load(Ordering::SeqCst) != id {
-            return Err("新しい比較が始まりました".into());
+            return Err("error[A15004]: 新しい比較が始まりました".into());
         }
         *open = Some((id, dir));
         Ok(())
@@ -130,28 +133,30 @@ pub struct Comparison {
 
 fn name(path: &Path) -> Result<&OsStr> {
     path.file_name()
-        .ok_or_else(|| "ファイル名を取得できません".into())
+        .ok_or_else(|| "error[A15005]: ファイル名を取得できません".into())
 }
 
 fn regular_file(dir: &File, name: &OsStr) -> io::Result<File> {
     if relative::entry_kind(dir, name)? != EntryKind::File {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "通常ファイルを選んでください",
+            "error[A15006]: 通常ファイルを選んでください",
         ));
     }
     let file = relative::open_entry(dir, name)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "通常ファイルを選んでください",
+            "error[A15006]: 通常ファイルを選んでください",
         ));
     }
     Ok(file)
 }
 
 fn selected_file(path: &Path) -> Result<File> {
-    let parent = path.parent().ok_or("親フォルダがありません")?;
+    let parent = path
+        .parent()
+        .ok_or("error[A15007]: 親フォルダがありません")?;
     let held = relative::directory(parent).map_err(|e| e.to_string())?;
     regular_file(&held, name(path)?).map_err(|e| e.to_string())
 }
@@ -341,7 +346,7 @@ pub fn import(root: &Path, cache: &Path) -> Result<Comparison> {
         .cloned()
         .collect();
     if keys.is_empty() && report.is_empty() {
-        return Err("visual-diff の画像または summary.md が見つかりません".into());
+        return Err("error[A15008]: visual-diff の画像または summary.md が見つかりません".into());
     }
     let pages = keys
         .into_iter()
@@ -386,7 +391,7 @@ fn run(tool: &Path, cache: &Path, args: &[String]) -> Result<String> {
         return Ok(out.stdout);
     }
     Err(messages::with_cause(
-        "shem で描画または比較ができませんでした。PDF と shem の版を確かめてください",
+        "error[A15009]: shem で描画または比較ができませんでした。PDF と shem の版を確かめてください",
         out.stderr.trim(),
     ))
 }
@@ -394,8 +399,10 @@ fn run(tool: &Path, cache: &Path, args: &[String]) -> Result<String> {
 /// shem diff directory mode reports each addition, removal and changed pair.
 fn parse_diff(code: i32, stdout: &str) -> Result<BTreeMap<u32, (Verdict, Option<BoxPixels>)>> {
     let mut pages = BTreeMap::new();
-    let invalid =
-        || "shem の差分結果を読み取れません。同じ版で PDF を再描画してください".to_owned();
+    let invalid = || {
+        "error[A15010]: shem の差分結果を読み取れません。同じ版で PDF を再描画してください"
+            .to_owned()
+    };
     for line in stdout
         .lines()
         .map(str::trim)
@@ -524,7 +531,9 @@ pub fn compare(tool: &Path, cache: &Path, before: &Path, after: &Path) -> Result
         .trim()
         .strip_prefix("shem ")
         .filter(|version| !version.is_empty())
-        .ok_or("shem の版がわかりません。設定で shem の実行ファイルを確かめてください")?;
+        .ok_or(
+            "error[A15011]: shem の版がわかりません。設定で shem の実行ファイルを確かめてください",
+        )?;
     let (mut a, before_hash) = render_pdf(tool, cache, before, "before")?;
     let (mut b, after_hash) = render_pdf(tool, cache, after, "after")?;
     let output = process::run(
@@ -539,13 +548,15 @@ pub fn compare(tool: &Path, cache: &Path, before: &Path, after: &Path) -> Result
     )?;
     if output.code != 0 && output.code != 1 {
         return Err(messages::with_cause(
-            "shem で画像を比較できませんでした。PDF と shem の版を確かめてください",
+            "error[A15012]: shem で画像を比較できませんでした。PDF と shem の版を確かめてください",
             output.stderr.trim(),
         ));
     }
     let mut reported = parse_diff(output.code, &output.stdout)?;
     if tool_hash != sha256::file_hex(tool).map_err(|e| e.to_string())? {
-        return Err("比較中に shem が変わりました。同じ版でもう一度描画してください".into());
+        return Err(
+            "error[A15013]: 比較中に shem が変わりました。同じ版でもう一度描画してください".into(),
+        );
     }
     let mut diffs = if cache.join("diff-render").is_dir() {
         rendered(cache, "diff-render", "diff")?
@@ -560,7 +571,7 @@ pub fn compare(tool: &Path, cache: &Path, before: &Path, after: &Path) -> Result
     let last = a_last.max(b_last);
     if reported.keys().any(|page| *page > last) {
         return Err(
-            "shem の差分結果と描画したページが一致しません。PDF を再描画してください".into(),
+            "error[A15014]: shem の差分結果と描画したページが一致しません。PDF を再描画してください".into(),
         );
     }
     let pages = (1..=last)

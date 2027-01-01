@@ -39,7 +39,7 @@ export const marksNotice = (unsettled: readonly GitUnsettled[]): MarksNotice | n
   const [{ path, place }] = places;
   const more = places.length > 1 ? `（ほか ${places.length - 1} か所）` : "";
   return {
-    message: `Git の競合の跡が残っているため、コミットしませんでした。${path} の ${place.start} 行目から ${place.end} 行目${more}です。残す文だけにして、<<<<<<< から >>>>>>> までの印の行を消してから、もう一度コミットしてください。`,
+    message: `error[A02023]: Git の競合の跡が残っているため、コミットしませんでした。${path} の ${place.start} 行目から ${place.end} 行目${more}です。残す文だけにして、<<<<<<< から >>>>>>> までの印の行を消してから、もう一度コミットしてください。`,
     level: "error", path, line: place.start,
   };
 };

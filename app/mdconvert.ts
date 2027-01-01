@@ -228,7 +228,7 @@ const withoutBase = async (ctx: Ctx, asks: Asks, source: Source, destination: st
 
 /** Saves the unsaved changes of the manuscript, which the import goes into; false when they stay unsaved. */
 const saveManuscript = async (ctx: Ctx, path: string): Promise<boolean> => {
-  if (ctx.editors.get(path)?.composing()) throw new Error("日本語の変換を確定してからやりなおしてください");
+  if (ctx.editors.get(path)?.composing()) throw new Error("error[A14018]: 日本語の変換を確定してからやりなおしてください");
   if (!hasUnsaved(ctx, path)) return true;
   const written = await ctx.save([path], { explicit: true });
   return written.has(path);
@@ -253,7 +253,7 @@ const importAgain = async (ctx: Ctx, asks: Asks, source: Source, destination: st
   const choice = await asks.settle(preview, asks.ask);
   if (!choice) return;
   if (hasUnsaved(ctx, destination))
-    throw new Error(`選んでいるあいだに ${basename(destination)} が直されました。もう一度「原稿に変換」から確認してください`);
+    throw new Error(`error[A14019]: 選んでいるあいだに ${basename(destination)} が直されました。もう一度「原稿に変換」から確認してください`);
   const outcome = await api.saveReimport(
     source.path, source.project, destination, format, preview.revision, choice.picks, choice.registerChapter, source.text(),
   );
@@ -331,7 +331,7 @@ export const convertToGm = async (ctx: Ctx, sourcePath?: string, hooks: ConvertH
     if (!path.toLowerCase().endsWith(".md")) return await convertWhole(ctx, asks, source);
     await follow(ctx, asks, source, await api.locateImport(path, source.project));
   } catch (error) {
-    ctx.notify({ message: withCause("原稿に変換できませんでした。括弧の中の理由を確かめてから、もう一度「原稿に変換」を選んでください", error), level: "error", sticky: true });
+    ctx.notify({ message: withCause("error[A14001]: 原稿に変換できませんでした。括弧の中の理由を確かめてから、もう一度「原稿に変換」を選んでください", error), level: "error", sticky: true });
   }
 };
 

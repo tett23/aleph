@@ -34,16 +34,16 @@ pub(crate) enum Source {
 
 /// The text of a shared library folder that cannot be opened (also resource_library/templates.rs).
 pub(crate) fn unopened_library(root: &Path, error: impl std::fmt::Display) -> String {
-    with_cause(&format!("共有ライブラリのフォルダ {} を開けませんでした。フォルダがあるかを確かめるか、ライブラリの「フォルダを選ぶ…」で選びなおしてください", root.display()), error)
+    with_cause(&format!("error[A07001]: 共有ライブラリのフォルダ {} を開けませんでした。フォルダがあるかを確かめるか、ライブラリの「フォルダを選ぶ…」で選びなおしてください", root.display()), error)
 }
 
 /// The text of a folder that cannot be made in the shared library (also resource_library/templates.rs).
 pub(crate) fn unmade_in_library(path: &Path, error: impl std::fmt::Display) -> String {
-    with_cause(&format!("共有ライブラリに {} を作れませんでした。共有ライブラリのフォルダに書く権限があるかを確かめてから、もう一度操作してください", path.display()), error)
+    with_cause(&format!("error[A07002]: 共有ライブラリに {} を作れませんでした。共有ライブラリのフォルダに書く権限があるかを確かめてから、もう一度操作してください", path.display()), error)
 }
 
 fn unreadable_state(path: &Path, error: impl std::fmt::Display) -> String {
-    with_cause(&format!("ktav の管理先 {} を読めませんでした。読む権限があるかを確かめてから、もう一度操作してください", path.display()), error)
+    with_cause(&format!("error[A07003]: ktav の管理先 {} を読めませんでした。読む権限があるかを確かめてから、もう一度操作してください", path.display()), error)
 }
 
 fn child_dir(root: &Path, name: &str, mode: u32) -> Result<PathBuf> {
@@ -76,7 +76,7 @@ pub(crate) fn state_root(shared: &Path) -> Result<PathBuf> {
                 pending.push(entry.path());
             } else if !kind.is_file() {
                 return Err(format!(
-                    "ktav の管理先の {} は、通常のファイルでもフォルダでもありません。その項目を共有ライブラリの外に移してから、もう一度操作してください",
+                    "error[A07004]: ktav の管理先の {} は、通常のファイルでもフォルダでもありません。その項目を共有ライブラリの外に移してから、もう一度操作してください",
                     entry.path().display()
                 ));
             }
@@ -90,7 +90,7 @@ pub(crate) fn path_text(path: &Path) -> Result<String> {
         .map(str::to_owned)
         .ok_or_else(|| {
             format!(
-                "{} は UTF-8 でない文字を含むため、ktav に渡せません。ファイルかフォルダの名前を変えてから、もう一度操作してください",
+                "error[A07013]: {} は UTF-8 でない文字を含むため、ktav に渡せません。ファイルかフォルダの名前を変えてから、もう一度操作してください",
                 path.display()
             )
         })
@@ -180,7 +180,7 @@ fn default_catalog_dir() -> Option<PathBuf> {
 pub(crate) fn validate_custom_catalog_dir(path: &Path) -> Result<String> {
     if !path.is_absolute() {
         return Err(format!(
-            "ktav のカタログフォルダ {} が絶対パスではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
+            "error[A07005]: ktav のカタログフォルダ {} が絶対パスではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
             path.display()
         ));
     }
@@ -188,12 +188,12 @@ pub(crate) fn validate_custom_catalog_dir(path: &Path) -> Result<String> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() => Ok(text),
         Ok(_) => Err(format!(
-            "ktav のカタログフォルダ {} が通常のフォルダではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
+            "error[A07006]: ktav のカタログフォルダ {} が通常のフォルダではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
             path.display()
         )),
         Err(err) => Err(with_cause(
             &format!(
-                "ktav のカタログフォルダ {} を開けませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
+                "error[A07007]: ktav のカタログフォルダ {} を開けませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」から選びなおすか「デフォルトに戻す」を押してください",
                 path.display()
             ),
             err,
@@ -219,11 +219,11 @@ fn resolve_catalog_with_default(
         return Ok(KtavCatalog::Custom { path });
     }
     let resolved = default_dir().ok_or_else(|| {
-        "ktav の既定のカタログフォルダを決められませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」からフォルダを選んでください".to_owned()
+        "error[A07008]: ktav の既定のカタログフォルダを決められませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」からフォルダを選んでください".to_owned()
     })?;
     if !resolved.is_absolute() {
         return Err(format!(
-            "ktav の既定のカタログフォルダ {} が絶対パスではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」からフォルダを選んでください",
+            "error[A07009]: ktav の既定のカタログフォルダ {} が絶対パスではありません。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で、「選ぶ」からフォルダを選んでください",
             resolved.display()
         ));
     }
@@ -231,13 +231,13 @@ fn resolve_catalog_with_default(
     match fs::symlink_metadata(&resolved) {
         Ok(metadata) if metadata.is_dir() => Ok(KtavCatalog::Default { resolved }),
         Ok(_) => Err(format!(
-            "ktav の既定のカタログフォルダ {} が通常のフォルダではありません。その項目を移すか、設定の「共有ライブラリ」の「ktav のカタログフォルダ」で「選ぶ」から別のフォルダを選んでください",
+            "error[A07010]: ktav の既定のカタログフォルダ {} が通常のフォルダではありません。その項目を移すか、設定の「共有ライブラリ」の「ktav のカタログフォルダ」で「選ぶ」から別のフォルダを選んでください",
             resolved.display()
         )),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(KtavCatalog::Default { resolved }),
         Err(err) => Err(with_cause(
             &format!(
-                "ktav の既定のカタログフォルダ {} を開けませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で「選ぶ」から別のフォルダを選ぶか、権限を確かめてください",
+                "error[A07011]: ktav の既定のカタログフォルダ {} を開けませんでした。設定の「共有ライブラリ」の「ktav のカタログフォルダ」で「選ぶ」から別のフォルダを選ぶか、権限を確かめてください",
                 resolved.display()
             ),
             err,
@@ -376,7 +376,7 @@ impl SearchWait {
                 Err(TryLockError::Poisoned(_)) => return locked(self.access),
                 Err(TryLockError::WouldBlock) if late => {
                     return Err(format!(
-                        "ほかのフォントの操作が終わらないため、検索が {} 秒で終わりませんでした。その操作が終わってから、もう一度検索してください",
+                        "error[A07015]: ほかのフォントの操作が終わらないため、検索が {} 秒で終わりませんでした。その操作が終わってから、もう一度検索してください",
                         self.limit.as_secs_f32()
                     ));
                 }
@@ -416,7 +416,7 @@ impl SearchWait {
             None => {
                 self.log("ktav stopped at the limit");
                 Err(Failure::Late(format!(
-                    "検索が {} 秒で終わりませんでした。もう一度検索してください",
+                    "error[A07014]: 検索が {} 秒で終わりませんでした。もう一度検索してください",
                     self.limit.as_secs_f32()
                 )))
             }
@@ -521,7 +521,7 @@ pub(crate) fn reads_terms(ktav: &Path, cwd: &Path) -> bool {
     answer
 }
 
-pub(crate) const CATALOG_DIR_UNSUPPORTED: &str = "設定した ktav は --catalog-dir に対応していません。設定の「Golem・shem・ktav・Sofel」で、新しい版の ktav を選んでください";
+pub(crate) const CATALOG_DIR_UNSUPPORTED: &str = "error[A07012]: 設定した ktav は --catalog-dir に対応していません。設定の「Golem・shem・ktav・Sofel」で、新しい版の ktav を選んでください";
 
 fn unsupported_catalog_dir_line(message: &str) -> Option<&str> {
     message.lines().find(|line| {
@@ -565,8 +565,8 @@ impl Failure {
                     return with_cause(CATALOG_DIR_UNSUPPORTED, line.trim());
                 }
                 match cause.is_empty() {
-                    false => with_cause("ktav が操作を終えられませんでした。括弧の中の ktav の理由を確かめてから、もう一度操作してください", cause),
-                    true => format!("ktav が終了コード {code} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください"),
+                    false => with_cause("error[A07016]: ktav が操作を終えられませんでした。括弧の中の ktav の理由を確かめてから、もう一度操作してください", cause),
+                    true => format!("error[A07017]: ktav が終了コード {code} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください"),
                 }
             }
             Failure::Aleph(text) | Failure::Late(text) => text,
@@ -598,7 +598,7 @@ fn value_of(out: &crate::process::Out) -> std::result::Result<Value, Failure> {
     }
     serde_json::from_str(&out.stdout).map_err(|err| {
         Failure::Aleph(with_cause(
-            "ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+            "error[A07018]: ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
             err,
         ))
     })
@@ -642,7 +642,7 @@ pub(crate) fn search_within(
         .run(shared, ktav, catalog, &args)
         .map_err(Failure::text)?
     else {
-        return Err("ktav の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+        return Err("error[A07019]: ktav の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     };
     // The installed state needs the system fonts even when the scope leaves them out (ADR 0167).
     let system = match source {
@@ -895,7 +895,7 @@ fn valid_digest(digest: &str) -> bool {
 fn catalog_digest(id: &str) -> Result<&str> {
     id.strip_prefix("catalog:")
         .filter(|digest| valid_digest(digest))
-        .ok_or_else(|| "カタログのフォントではないため、この操作はできません。「カタログ」の一覧からフォントを選んでください".to_owned())
+        .ok_or_else(|| "error[A07020]: カタログのフォントではないため、この操作はできません。「カタログ」の一覧からフォントを選んでください".to_owned())
 }
 
 pub(crate) fn is_catalog_package(path: &Path) -> bool {
@@ -923,21 +923,21 @@ fn start_stage(root: &Path) -> Result<Stage> {
         match fs::create_dir(&path) {
             Ok(()) => return Ok(Stage(path)),
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(with_cause(&format!("{} に一時フォルダを作れませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください", root.display()), err)),
+            Err(err) => return Err(with_cause(&format!("error[A07021]: {} に一時フォルダを作れませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください", root.display()), err)),
         }
     }
     Err(format!(
-        "{} に一時フォルダを作れませんでした。フォルダの中の .aleph-ktav-stage- で始まる項目を消してから、もう一度操作してください",
+        "error[A07022]: {} に一時フォルダを作れませんでした。フォルダの中の .aleph-ktav-stage- で始まる項目を消してから、もう一度操作してください",
         root.display()
     ))
 }
 
 fn install_result(result: &mut Value, stage: &Path, package: &Path) -> Result<()> {
     fn publish_path(value: &mut Value, stage: &Path, package: &Path) -> Result<()> {
-        let path = Path::new(value.as_str().ok_or("ktav の結果の出力パスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?);
+        let path = Path::new(value.as_str().ok_or("error[A07023]: ktav の結果の出力パスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?);
         let outside = || {
             format!(
-                "ktav の出力 {} が、指定した一時フォルダの直下にありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                "error[A07024]: ktav の出力 {} が、指定した一時フォルダの直下にありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
                 path.display()
             )
         };
@@ -951,7 +951,7 @@ fn install_result(result: &mut Value, stage: &Path, package: &Path) -> Result<()
         }
         if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
             return Err(format!(
-                "ktav の出力 {} が通常のファイルではありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                "error[A07025]: ktav の出力 {} が通常のファイルではありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
                 path.display()
             ));
         }
@@ -962,14 +962,14 @@ fn install_result(result: &mut Value, stage: &Path, package: &Path) -> Result<()
     publish_path(&mut result["font"], stage, package)?;
     let documents = result["documents"]
         .as_array()
-        .ok_or("ktav の結果のライセンス文書の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+        .ok_or("error[A07026]: ktav の結果のライセンス文書の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     if documents.is_empty() {
-        return Err("ktav の結果にライセンス文書がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
+        return Err("error[A07027]: ktav の結果にライセンス文書がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
     for key in ["documents", "saved", "reused"] {
         for path in result[key]
             .as_array_mut()
-            .ok_or("ktav の結果の出力の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?
+            .ok_or("error[A07028]: ktav の結果の出力の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?
         {
             publish_path(path, stage, package)?;
         }
@@ -997,7 +997,7 @@ fn copy_edition(
         ],
     )?;
     if result.get("font_id").and_then(Value::as_str) != Some(id) {
-        return Err("ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
+        return Err("error[A07029]: ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
     Ok(result)
 }
@@ -1008,7 +1008,7 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, catalog: &KtavCatalog, id: &str) 
     let package = fonts.join(format!("ktav-{digest}"));
     if fs::symlink_metadata(&package).is_ok() {
         return Err(format!(
-            "この版はすでに共有ライブラリの {} にあります。「共有アセット」の一覧から使ってください",
+            "error[A07030]: この版はすでに共有ライブラリの {} にあります。「共有アセット」の一覧から使ってください",
             package.display()
         ));
     }
@@ -1016,7 +1016,7 @@ pub(crate) fn copy(shared: &Path, ktav: &Path, catalog: &KtavCatalog, id: &str) 
     let mut result = copy_edition(shared, ktav, catalog, id, &temporary.0)?;
     install_result(&mut result, &temporary.0, &package)?;
     crate::fsops::rename_without_replacing(&temporary.0, &package).map_err(|err| {
-        with_cause(&format!("版を {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度「共有アセットに追加」を押してください", package.display()), err)
+        with_cause(&format!("error[A07031]: 版を {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度「共有アセットに追加」を押してください", package.display()), err)
     })?;
     Ok(result)
 }
@@ -1030,7 +1030,7 @@ pub(crate) fn copy_searched(
     id: &str,
 ) -> Result<Value> {
     if !(id.starts_with("system-") || id.starts_with("system:") || id.starts_with("local-")) {
-        return Err("システムフォントまたは手元のフォントではないため、この操作では追加できません。カタログから選ぶか、フォントファイルをドロップして取り込んでください".to_owned());
+        return Err("error[A07065]: システムフォントまたは手元のフォントではないため、この操作では追加できません。カタログから選ぶか、フォントファイルをドロップして取り込んでください".to_owned());
     }
     let entry = run(
         shared,
@@ -1039,35 +1039,35 @@ pub(crate) fn copy_searched(
         &["show".into(), "--".into(), id.into()],
     )?;
     if entry.get("id").and_then(Value::as_str) != Some(id) {
-        return Err("ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
+        return Err("error[A07029]: ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
     match entry["origin"].as_str() {
         Some("system" | "local") => {}
         Some("import") => {
-            return Err("このフォントはすでに共有アセットに取り込み済みです。「共有アセット」の一覧から使ってください".to_owned());
+            return Err("error[A07066]: このフォントはすでに共有アセットに取り込み済みです。「共有アセット」の一覧から使ってください".to_owned());
         }
         _ => {
-            return Err("システムフォントまたは手元のフォントではないため、この操作では追加できません。カタログから選ぶか、フォントファイルをドロップして取り込んでください".to_owned());
+            return Err("error[A07065]: システムフォントまたは手元のフォントではないため、この操作では追加できません。カタログから選ぶか、フォントファイルをドロップして取り込んでください".to_owned());
         }
     }
     if entry["available"].as_bool() == Some(false) {
-        return Err("フォントのファイルを読めないため、共有アセットに追加できません。フォントファイルがあるかを確かめてから、もう一度操作してください".to_owned());
+        return Err("error[A07067]: フォントのファイルを読めないため、共有アセットに追加できません。フォントファイルがあるかを確かめてから、もう一度操作してください".to_owned());
     }
     let raw_path = entry["path"]
         .as_str()
         .filter(|path| !path.is_empty())
-        .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+        .ok_or("error[A07035]: ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     let path = Path::new(raw_path);
     if !path.is_absolute() || !fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err(format!(
-            "フォントファイル {} が見つからないか、通常のファイルではないため、共有アセットに追加できません。フォントファイルがあるかを確かめてから、もう一度操作してください",
+            "error[A07068]: フォントファイル {} が見つからないか、通常のファイルではないため、共有アセットに追加できません。フォントファイルがあるかを確かめてから、もう一度操作してください",
             path.display()
         ));
     }
     let resolved = path.canonicalize().map_err(|err| {
         with_cause(
             &format!(
-                "フォントファイル {} を読めませんでした。ファイルがあるかを確かめてから、もう一度操作してください",
+                "error[A07069]: フォントファイル {} を読めませんでした。ファイルがあるかを確かめてから、もう一度操作してください",
                 path.display()
             ),
             err,
@@ -1081,7 +1081,7 @@ pub(crate) fn copy_searched(
         .get("path")
         .and_then(Value::as_str)
         .filter(|path| !path.is_empty())
-        .ok_or("ktav の取り込み結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+        .ok_or("error[A07070]: ktav の取り込み結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     Ok(json!({ "font": font_path }))
 }
 
@@ -1100,12 +1100,12 @@ fn specimen_root(shared: &Path, id: &str) -> Result<PathBuf> {
 
 fn specimen_face(entry: &Value, id: &str) -> Result<u32> {
     if entry.get("id").and_then(Value::as_str) != Some(id) {
-        return Err("ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
+        return Err("error[A07029]: ktav の結果が、選んだ版と違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned());
     }
     entry["face"]
         .as_u64()
         .and_then(|face| u32::try_from(face).ok())
-        .ok_or_else(|| "ktav の結果のフェイス番号を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned())
+        .ok_or_else(|| "error[A07032]: ktav の結果のフェイス番号を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned())
 }
 
 fn imported_specimen(
@@ -1118,7 +1118,7 @@ fn imported_specimen(
         .split_once(':')
         .filter(|(package, _)| package.strip_prefix("import-").is_some_and(valid_digest))
         .and_then(|(package, face)| face.parse::<u32>().ok().map(|face| (package, face)))
-        .ok_or_else(|| internal("取り込み済みフォントの ID の形が違います"))?;
+        .ok_or_else(|| internal("error[A07033]: 取り込み済みフォントの ID の形が違います"))?;
     let entry = run(
         shared,
         ktav,
@@ -1127,7 +1127,7 @@ fn imported_specimen(
     )?;
     let face = specimen_face(&entry, id)?;
     if entry["origin"].as_str() != Some("import") || face != expected_face {
-        return Err("ktav の結果が、選んだ取り込み済みフォントと違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+        return Err("error[A07034]: ktav の結果が、選んだ取り込み済みフォントと違います。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
     }
     let shared = shared
         .canonicalize()
@@ -1136,7 +1136,7 @@ fn imported_specimen(
     let path = Path::new(
         entry["path"]
             .as_str()
-            .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?,
+            .ok_or("error[A07035]: ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?,
     );
     let file = path
         .strip_prefix(shared.join(&font_dir))
@@ -1150,19 +1150,19 @@ fn imported_specimen(
         })
         .ok_or_else(|| {
             format!(
-                "ktav の結果のフォント {} が、取り込み済みフォントの保存先にありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                "error[A07036]: ktav の結果のフォント {} が、取り込み済みフォントの保存先にありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
                 path.display()
             )
         })?;
     let unreadable = |err: io::Error| {
-        with_cause(&format!("取り込み済みフォント {} を読めませんでした。ライブラリの「取り込み」で、フォントを取り込みなおしてください", path.display()), err)
+        with_cause(&format!("error[A07037]: 取り込み済みフォント {} を読めませんでした。ライブラリの「取り込み」で、フォントを取り込みなおしてください", path.display()), err)
     };
     let anchor = relative::directory(&shared).map_err(|err| unopened_library(&shared, err))?;
     let dir = relative::parent(&anchor, &font_dir.join(file)).map_err(unreadable)?;
     let kind = relative::entry_kind(&dir, file).map_err(unreadable)?;
     if kind != EntryKind::File {
         return Err(format!(
-            "取り込み済みフォント {} が通常のファイルではありません。ライブラリの「取り込み」で、フォントを取り込みなおしてください",
+            "error[A07038]: 取り込み済みフォント {} が通常のファイルではありません。ライブラリの「取り込み」で、フォントを取り込みなおしてください",
             path.display()
         ));
     }
@@ -1254,7 +1254,7 @@ fn remember_specimen(found: &Specimen) -> Result<()> {
 
 fn missing_specimen(path: &str) -> String {
     format!(
-        "見本のファイル {path} がありません。フォントを選びなおして、見本を開きなおしてください"
+        "error[A07039]: 見本のファイル {path} がありません。フォントを選びなおして、見本を開きなおしてください"
     )
 }
 
@@ -1272,7 +1272,7 @@ fn first_face(result: Value) -> Result<Value> {
         .and_then(|faces| faces.first())
     {
         Some(face) if face.is_object() => Ok(face.clone()),
-        _ => Err("ktav の結果にフェイスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned()),
+        _ => Err("error[A07040]: ktav の結果にフェイスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".to_owned()),
     }
 }
 
@@ -1288,7 +1288,7 @@ pub(crate) fn inspect(
 ) -> Result<Value> {
     if !remembered_specimen(path, face) {
         return Err(internal(
-            "見本として開いていないファイルの機能を読もうとしました",
+            "error[A07041]: 見本として開いていないファイルの機能を読もうとしました",
         ));
     }
     if !regular_file(Path::new(path)) {
@@ -1307,11 +1307,11 @@ pub(crate) fn inspect(
 
 /// The text for a configured ktav that has no `font batch` (ktav ADR 0061), such as the
 /// bundled 1.0.0-rc7 (ADR 0269).
-pub(crate) const BATCH_UNSUPPORTED: &str = "設定の ktav はフォントの一括編集（font batch）を持たないため、字形を開けず、別名でも保存できません。設定の「Golem・shem・ktav・Sofel」で、font batch を持つ ktav を選んでから、もう一度操作してください";
+pub(crate) const BATCH_UNSUPPORTED: &str = "error[A07042]: 設定の ktav はフォントの一括編集（font batch）を持たないため、字形を開けず、別名でも保存できません。設定の「Golem・shem・ktav・Sofel」で、font batch を持つ ktav を選んでから、もう一度操作してください";
 
 /// The text for a configured ktav that has `font batch` but reads neither a few glyphs nor
 /// axis values (before ktav ADR 0091).
-pub(crate) const GLYPHS_UNSUPPORTED: &str = "設定の ktav は軸の値での字形の読み取り（--glyphs と --variations）を持たないため、字形を読めませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください";
+pub(crate) const GLYPHS_UNSUPPORTED: &str = "error[A07043]: 設定の ktav は軸の値での字形の読み取り（--glyphs と --variations）を持たないため、字形を読めませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください";
 
 static BATCH_FILE: AtomicU64 = AtomicU64::new(0);
 
@@ -1348,7 +1348,7 @@ fn batch_failure(failure: Failure, edits: Option<&str>) -> String {
         .and_then(|(number, _)| number.parse::<u64>().ok());
     match (operation, edits) {
         (Some(number), Some(_)) => with_cause(
-            &format!("ktav が変更列の操作 {number} を拒んだため、別名で保存しませんでした。試し組みで操作 {number} を直してから、もう一度保存してください"),
+            &format!("error[A07047]: ktav が変更列の操作 {number} を拒んだため、別名で保存しませんでした。試し組みで操作 {number} を直してから、もう一度保存してください"),
             match path {
                 Some(path) => format!("{path}: {message}"),
                 None => message,
@@ -1390,7 +1390,9 @@ pub(crate) fn inspect_batch(
 /// No values means the defaults, and then `--variations` is left out.
 fn glyph_options(glyphs: &[u32], values: &BTreeMap<String, f64>) -> Result<Vec<String>> {
     if glyphs.is_empty() || glyphs.iter().any(|glyph| *glyph > u32::from(u16::MAX)) {
-        return Err(internal("フォントに無いグリフ ID の字形を読もうとしました"));
+        return Err(internal(
+            "error[A07044]: フォントに無いグリフ ID の字形を読もうとしました",
+        ));
     }
     // ktav splits the list at commas and spaces, and a tag from its value at `=`.
     let tag = |tag: &str| {
@@ -1404,7 +1406,7 @@ fn glyph_options(glyphs: &[u32], values: &BTreeMap<String, f64>) -> Result<Vec<S
         .any(|(name, value)| !tag(name) || !value.is_finite())
     {
         return Err(internal(
-            "可変軸の値として読めない値で字形を読もうとしました",
+            "error[A07045]: 可変軸の値として読めない値で字形を読もうとしました",
         ));
     }
     let list = |items: Vec<String>| items.join(",");
@@ -1471,11 +1473,11 @@ pub(crate) fn apply_batch(
 ) -> Result<Value> {
     if !supported_batch(batch) {
         return Err(internal(
-            "版 1 または版 2 の形式でない変更列を保存しようとしました",
+            "error[A07048]: 版 1 または版 2 の形式でない変更列を保存しようとしました",
         ));
     }
     if !to.is_absolute() {
-        return Err(internal("保存先に相対パスを渡しました"));
+        return Err(internal("error[A07049]: 保存先に相対パスを渡しました"));
     }
     let to = path_text(to)?;
     let file = std::env::temp_dir().join(format!(
@@ -1490,7 +1492,7 @@ pub(crate) fn apply_batch(
         .open(&file)
         .and_then(|mut out| io::Write::write_all(&mut out, batch.to_string().as_bytes()))
         .map_err(|err| {
-            with_cause(&format!("変更列を一時ファイル {edits} に書けませんでした。一時フォルダに書く権限と空きがあるかを確かめてから、もう一度保存してください"), err)
+            with_cause(&format!("error[A07050]: 変更列を一時ファイル {edits} に書けませんでした。一時フォルダに書く権限と空きがあるかを確かめてから、もう一度保存してください"), err)
         })?;
     let result = run_state(
         shared,
@@ -1511,7 +1513,7 @@ pub(crate) fn apply_batch(
     let saved = result.map_err(|failure| batch_failure(failure, Some(&edits)))?;
     match (saved["font"].is_string(), saved["record"].is_string()) {
         (true, true) => Ok(saved),
-        _ => Err("ktav の保存の結果にフォントか記録のパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into()),
+        _ => Err("error[A07051]: ktav の保存の結果にフォントか記録のパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into()),
     }
 }
 
@@ -1553,11 +1555,11 @@ fn catalog_specimen(
     let sha256 = edition["sha256"]
         .as_str()
         .filter(|sha| !sha.is_empty())
-        .ok_or("ktav の結果にフォントの SHA-256 がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+        .ok_or("error[A07052]: ktav の結果にフォントの SHA-256 がありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     let leaf = edition["path"]
         .as_str()
         .and_then(|path| Path::new(path).file_name())
-        .ok_or("ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+        .ok_or("error[A07035]: ktav の結果にフォントのパスがありません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     let cached = [
         Path::new("fonts").join(format!("ktav-{digest}")),
         Path::new(".ktav/specimens").join(digest),
@@ -1572,13 +1574,13 @@ fn catalog_specimen(
     let target = specimen_root(shared, id)?;
     let root = target
         .parent()
-        .ok_or_else(|| internal("見本の保存先に親のフォルダがありません"))?
+        .ok_or_else(|| internal("error[A07053]: 見本の保存先に親のフォルダがありません"))?
         .to_owned();
     let stage = start_stage(&root)?;
     let mut result = copy_edition(shared, ktav, catalog, id, &stage.0)?;
     install_result(&mut result, &stage.0, &target)?;
     if verified_file(shared, &relative_to(shared, &stage.0.join(leaf))?, sha256).is_none() {
-        return Err("ktav が取り出したフォントの中身が、ktav の記録と違います。「キャッシュを削除」を押してから、もう一度見本を開いてください".to_owned());
+        return Err("error[A07054]: ktav が取り出したフォントの中身が、ktav の記録と違います。「キャッシュを削除」を押してから、もう一度見本を開いてください".to_owned());
     }
     let epochs = locked(&CACHE_EPOCH)?;
     if epochs.get(shared).copied().unwrap_or(0) != epoch {
@@ -1587,17 +1589,17 @@ fn catalog_specimen(
         let _ = fs::remove_dir(&target);
         // The extraction ktav made for this request belongs to the cleared cache too.
         run(shared, ktav, catalog, &["cache".into(), "clear".into()])?;
-        return Err("見本を取り出しているあいだに、見本のキャッシュが削除されました。もう一度見本を開いてください".to_owned());
+        return Err("error[A07055]: 見本を取り出しているあいだに、見本のキャッシュが削除されました。もう一度見本を開いてください".to_owned());
     }
     let unplaced = |err: io::Error| {
-        with_cause(&format!("見本を {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度見本を開いてください", target.display()), err)
+        with_cause(&format!("error[A07056]: 見本を {} に置けませんでした。共有ライブラリのフォルダに書く権限を確かめてから、もう一度見本を開いてください", target.display()), err)
     };
     fs::remove_dir_all(&target).map_err(unplaced)?;
     fs::rename(&stage.0, &target).map_err(unplaced)?;
     drop(epochs);
     let path = result["font"]
         .as_str()
-        .ok_or("ktav の結果のフォントの出力パスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?
+        .ok_or("error[A07057]: ktav の結果のフォントの出力パスを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?
         .to_owned();
     Ok(Specimen { path, face })
 }
@@ -1607,7 +1609,7 @@ fn relative_to(shared: &Path, path: &Path) -> Result<PathBuf> {
         .map(Path::to_path_buf)
         .map_err(|_| {
             internal(&format!(
-                "一時フォルダ {} が共有ライブラリの外にあります",
+                "error[A07058]: 一時フォルダ {} が共有ライブラリの外にあります",
                 path.display()
             ))
         })
@@ -1669,7 +1671,7 @@ pub(crate) fn clear_specimen_cache(
         *epochs.entry(shared.to_path_buf()).or_default() += 1;
         let specimens = shared.join(".ktav/specimens");
         let unreadable = |err: io::Error| {
-            with_cause(&format!("見本のキャッシュ {} を読めませんでした。読む権限を確かめてから、もう一度「キャッシュを削除」を押してください", specimens.display()), err)
+            with_cause(&format!("error[A07059]: 見本のキャッシュ {} を読めませんでした。読む権限を確かめてから、もう一度「キャッシュを削除」を押してください", specimens.display()), err)
         };
         match fs::symlink_metadata(&specimens) {
             Ok(metadata) if metadata.is_dir() => {
@@ -1680,13 +1682,13 @@ pub(crate) fn clear_specimen_cache(
                         _ => fs::remove_file(&path),
                     };
                     removed.map_err(|err| {
-                        with_cause(&format!("見本のキャッシュの {} を消せませんでした。書く権限を確かめてから、もう一度「キャッシュを削除」を押してください", path.display()), err)
+                        with_cause(&format!("error[A07060]: 見本のキャッシュの {} を消せませんでした。書く権限を確かめてから、もう一度「キャッシュを削除」を押してください", path.display()), err)
                     })?;
                 }
             }
             Ok(_) => {
                 return Err(format!(
-                    "見本のキャッシュ {} がフォルダではありません。その項目を共有ライブラリの外に移してから、もう一度「キャッシュを削除」を押してください",
+                    "error[A07061]: 見本のキャッシュ {} がフォルダではありません。その項目を共有ライブラリの外に移してから、もう一度「キャッシュを削除」を押してください",
                     specimens.display()
                 ))
             }
@@ -1709,19 +1711,19 @@ pub(crate) fn approved_font_drop(path: &Path, dropped: &[PathBuf]) -> Result<Pat
         || !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file())
     {
         return Err(format!(
-            "{} はフォントファイルではないため、取り込めません。拡張子が ttf、otf、ttc、otc の通常のファイルをドロップしてください",
+            "error[A07062]: {} はフォントファイルではないため、取り込めません。拡張子が ttf、otf、ttc、otc の通常のファイルをドロップしてください",
             path.display()
         ));
     }
     let resolved = path.canonicalize().map_err(|err| {
-        with_cause(&format!("{} を読めませんでした。ファイルがあるかを確かめてから、もう一度ドロップしてください", path.display()), err)
+        with_cause(&format!("error[A07063]: {} を読めませんでした。ファイルがあるかを確かめてから、もう一度ドロップしてください", path.display()), err)
     })?;
     if !dropped
         .iter()
         .any(|allowed| allowed.canonicalize().is_ok_and(|path| path == resolved))
     {
         return Err(format!(
-            "{} は Finder からドロップしたファイルではないため、取り込めません。Finder からファイルをもう一度ドロップしてください",
+            "error[A07064]: {} は Finder からドロップしたファイルではないため、取り込めません。Finder からファイルをもう一度ドロップしてください",
             path.display()
         ));
     }
@@ -1751,7 +1753,7 @@ fn read_font_memos(path: &Path) -> Result<BTreeMap<String, String>> {
         Ok(raw) => serde_json::from_str(&raw).map_err(|err| {
             with_cause(
                 &format!(
-                    "フォントメモ {} の形式が正しくありません。ファイルを確認してください",
+                    "error[A07176]: フォントメモ {} の形式が正しくありません。ファイルを確認してください",
                     path.display()
                 ),
                 err,
@@ -1760,7 +1762,7 @@ fn read_font_memos(path: &Path) -> Result<BTreeMap<String, String>> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(err) => Err(with_cause(
             &format!(
-                "フォントメモ {} を読めませんでした。読む権限があるかを確かめてから、もう一度操作してください",
+                "error[A07177]: フォントメモ {} を読めませんでした。読む権限があるかを確かめてから、もう一度操作してください",
                 path.display()
             ),
             err,
@@ -1779,7 +1781,7 @@ pub(crate) fn font_memo(shared: &Path, id: &str) -> Result<String> {
 /// Saves or deletes a memo for a font ID in `ktav/font-memos.json` atomically (ADR 0305).
 pub(crate) fn save_font_memo(shared: &Path, id: &str, memo: &str) -> Result<()> {
     if id.is_empty() {
-        return Err("フォント ID が空のため、メモを保存できません".to_owned());
+        return Err("error[A07178]: フォント ID が空のため、メモを保存できません".to_owned());
     }
     let _access = locked(&MEMO_ACCESS)?;
     let dir = child_dir(shared, "ktav", 0o777)?;
@@ -1790,8 +1792,11 @@ pub(crate) fn save_font_memo(shared: &Path, id: &str, memo: &str) -> Result<()> 
     } else {
         memos.insert(id.to_owned(), memo.to_owned());
     }
-    let content = serde_json::to_string_pretty(&memos)
-        .map_err(|err| internal(&format!("フォントメモを JSON にできませんでした: {err}")))?;
+    let content = serde_json::to_string_pretty(&memos).map_err(|err| {
+        internal(&format!(
+            "error[A07179]: フォントメモを JSON にできませんでした: {err}"
+        ))
+    })?;
     let temp = dir.join(format!(
         ".font-memos-{}-{}",
         std::process::id(),
@@ -1800,7 +1805,7 @@ pub(crate) fn save_font_memo(shared: &Path, id: &str, memo: &str) -> Result<()> 
     let unwritten = |err: io::Error| {
         with_cause(
             &format!(
-                "フォントメモ {} を保存できませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください",
+                "error[A07180]: フォントメモ {} を保存できませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください",
                 path.display()
             ),
             err,
@@ -1935,7 +1940,7 @@ mod tests {
         let error = system_search(&sandbox, &ktav, &wait).unwrap_err();
         let took = started.elapsed();
         assert!(
-            error.starts_with("検索が 3 秒で終わりませんでした"),
+            error.starts_with("error[A07014]: 検索が 3 秒で終わりませんでした"),
             "{error}"
         );
         assert!(took >= limit && took < Duration::from_secs(300), "{took:?}");
@@ -1963,7 +1968,7 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            error.starts_with("検索が 3 秒で終わりませんでした"),
+            error.starts_with("error[A07014]: 検索が 3 秒で終わりませんでした"),
             "{error}"
         );
     }
@@ -3016,7 +3021,7 @@ esac
         );
         let error = run_for_output(None, &json, &catalog, &sandbox, &[]).unwrap_err();
         assert!(
-            error.starts_with("ktav が操作を終えられませんでした。"),
+            error.starts_with("error[A07016]: ktav が操作を終えられませんでした。"),
             "{error}"
         );
         assert!(
@@ -3092,7 +3097,7 @@ esac
         let error = fonts_root(&file).unwrap_err();
         assert!(
             error.starts_with(&format!(
-                "共有ライブラリのフォルダ {} を開けませんでした。",
+                "error[A07001]: 共有ライブラリのフォルダ {} を開けませんでした。",
                 file.display()
             )),
             "{error}"

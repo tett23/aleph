@@ -85,6 +85,7 @@ test("ADR 0078 I5, I6: a refused folder alone is an error that stays", () => {
   const r = dropResult("b", [out("a", "フォルダを、そのフォルダ自身かその中には落とせません")]);
   assert.equal(r.level, "error");
   assert.equal(r.sticky, true);
+  assert.match(r.message, /^error\[A01061\]: /);
   assert.doesNotMatch(r.message, /コピーしました/);
 });
 
@@ -92,6 +93,7 @@ test("ADR 0078 I2, I6: some failed is a warning that stays and lists both", () =
   const r = dropResult("novel", [out("ok.md"), out("ng.md", "Permission denied")]);
   assert.equal(r.level, "warning");
   assert.equal(r.sticky, true);
+  assert.match(r.message, /^warning\[A01061\]: /);
   assert.match(r.message, /ok\.md/);
   assert.match(r.message, /ng\.md.*Permission denied/);
 });

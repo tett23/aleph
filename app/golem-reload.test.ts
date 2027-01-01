@@ -138,5 +138,5 @@ test("ADR 0189 I2: a failed reload says what to check and keeps the reason after
     notify: (message, level) => void notices.push({ message, level }),
   });
   assert.equal(notices.length, 1);
-  assert.match(notices[0].message, /^shem を読み込みなおせませんでした。.*（shem が見つかりません）$/);
+  assert.match(notices[0].message, /^error\[A04008\]: shem を読み込みなおせませんでした。.*（shem が見つかりません）$/);
 });

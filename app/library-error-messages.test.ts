@@ -11,13 +11,14 @@ import { copyTreeAsset } from "./ui/tree-library-copy.ts";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (p: string) => readFileSync(root + p, "utf8");
 const HEADING = "取り込めなかったファイルがあります。";
+const CODE = "error[A07151]: ";
 
 test("ADR 0189 I1: the library import toast says what to do next before the files it lists", () => {
   const lines = ["a.ttf：読めません", "b.zip：壊れています"];
   const message = libraryImportFeedback({ imported: 0, errors: lines }).toast?.message ?? "";
   const [first, ...rest] = message.split("\n");
-  assert.ok(first.startsWith(HEADING), first);
-  assert.match(first.slice(HEADING.length), /ください$/);
+  assert.ok(first.startsWith(CODE + HEADING), first);
+  assert.match(first.slice((CODE + HEADING).length), /ください$/);
   assert.deepEqual(rest, lines);
 });
 
@@ -43,5 +44,5 @@ test("ADR 0189 I2: a copy from the file tree that fails puts the lower text afte
   const fail = async () => { throw new Error("boom"); };
   await copyTreeAsset("/w/book/a.emet", "/shared", fail, (n) => notices.push(n));
   assert.equal(notices[0].level, "error");
-  assert.match(notices[0].message, /^a\.emet を共有ライブラリにコピーできませんでした。.+ください（boom）$/);
+  assert.match(notices[0].message, /^error\[A07165\]: a\.emet を共有ライブラリにコピーできませんでした。.+ください（boom）$/);
 });

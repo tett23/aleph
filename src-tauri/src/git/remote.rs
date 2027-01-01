@@ -14,9 +14,9 @@ use serde::Deserialize;
 use std::cell::Cell;
 
 const REJECTED: &str =
-    "リモートが push を拒否しました。リモートの側のブランチの保護と、push の権限を確かめてください";
+    "error[A02046]: リモートが push を拒否しました。リモートの側のブランチの保護と、push の権限を確かめてください";
 const BRANCH_CHANGED: &str =
-    "pull の間に Git のブランチが変わったため、取り込みを止めました。もう一度 pull してください";
+    "error[A02059]: pull の間に Git のブランチが変わったため、取り込みを止めました。もう一度 pull してください";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,7 +34,7 @@ enum Protocol {
 
 fn protocol(url: &str) -> Result<Protocol> {
     let invalid = || {
-        Error::invalid("リモートの URL が HTTPS か SSH の URL ではないため、接続できません。リモートの URL を、HTTPS か SSH の URL にしてください")
+        Error::invalid("error[A02036]: リモートの URL が HTTPS か SSH の URL ではないため、接続できません。リモートの URL を、HTTPS か SSH の URL にしてください")
     };
     if let Some(https) = url.strip_prefix("https://") {
         let authority = https.split('/').next().unwrap_or_default();
@@ -125,23 +125,23 @@ impl Exchange {
     ) -> Result<()> {
         match result {
             Err(error) if error.code() == ErrorCode::Certificate => Err(Error::new(ErrorKind::Certificate, match protocol {
-                Protocol::Https => "HTTPS の証明書を検証できないため、接続できません。リモートの URL と、接続先の証明書を確かめてください",
-                Protocol::Ssh => "SSH のホスト鍵を検証できないため、接続できません。接続先の鍵を確かめ、既知ホストの設定 (~/.ssh/known_hosts) に登録してください",
+                Protocol::Https => "error[A02038]: HTTPS の証明書を検証できないため、接続できません。リモートの URL と、接続先の証明書を確かめてください",
+                Protocol::Ssh => "error[A02039]: SSH のホスト鍵を検証できないため、接続できません。接続先の鍵を確かめ、既知ホストの設定 (~/.ssh/known_hosts) に登録してください",
             })),
             Err(_) if self.rejected.get() => Err(Error::invalid(REJECTED)),
             Err(_) if protocol == Protocol::Https && self.requested_secret.get() && !self.used_secret.get() => {
-                let mut error = Error::new(ErrorKind::AuthRequired, "接続先が HTTPS の認証を求めています。ユーザー名とパスワードまたはトークンを入力してください");
+                let mut error = Error::new(ErrorKind::AuthRequired, "error[A02040]: 接続先が HTTPS の認証を求めています。ユーザー名とパスワードまたはトークンを入力してください");
                 error.auth_target = Some(target.into());
                 Err(error)
             }
-            Err(error) if error.code() == ErrorCode::NotFastForward => Err(Error::invalid("リモートの履歴が先に進んでいるため push できません。先に pull して取り込んでから push してください")),
+            Err(error) if error.code() == ErrorCode::NotFastForward => Err(Error::invalid("error[A02047]: リモートの履歴が先に進んでいるため push できません。先に pull して取り込んでから push してください")),
             Err(error) if error.code() == ErrorCode::Auth || self.ssh_agent_used.get() && error.class() == git2::ErrorClass::Ssh => {
                 Err(Error::new(ErrorKind::Authentication, match protocol {
-                    Protocol::Https => "HTTPS の認証に失敗しました。ユーザー名とパスワードまたはトークンを確かめて、もう一度操作してください",
-                    Protocol::Ssh => "SSH エージェントで認証できません。ssh-add で鍵をエージェントに登録し、その鍵がリモートに登録されているか確かめてください",
+                    Protocol::Https => "error[A02041]: HTTPS の認証に失敗しました。ユーザー名とパスワードまたはトークンを確かめて、もう一度操作してください",
+                    Protocol::Ssh => "error[A02042]: SSH エージェントで認証できません。ssh-add で鍵をエージェントに登録し、その鍵がリモートに登録されているか確かめてください",
                 }))
             }
-            Err(error) => Err(Error::new(ErrorKind::Read, messages::with_cause("Git のリモート操作に失敗しました。ネットワークとリモートの URL を確かめてから、もう一度操作してください", error.message()))),
+            Err(error) => Err(Error::new(ErrorKind::Read, messages::with_cause("error[A02045]: Git のリモート操作に失敗しました。ネットワークとリモートの URL を確かめてから、もう一度操作してください", error.message()))),
             Ok(()) if self.rejected.get() => Err(Error::invalid(REJECTED)),
             Ok(()) => Ok(()),
         }
@@ -154,12 +154,12 @@ fn current_branch(repo: &Repository) -> Result<String> {
         .symbolic_target()?
         .filter(|name| name.starts_with("refs/heads/"));
     name.map(str::to_owned)
-        .ok_or_else(|| Error::invalid("今の HEAD がブランチを指していないため、push と pull ができません。ブランチに切り替えてから操作してください"))
+        .ok_or_else(|| Error::invalid("error[A02048]: 今の HEAD がブランチを指していないため、push と pull ができません。ブランチに切り替えてから操作してください"))
 }
 
 fn tracking<'a>(repo: &'a Repository, branch: &str) -> Result<(Remote<'a>, String)> {
     let fail = || {
-        Error::invalid("今のブランチに追跡先が無いため、push と pull ができません。git branch --set-upstream-to などで、追跡先のリモートとブランチを設定してください")
+        Error::invalid("error[A02049]: 今のブランチに追跡先が無いため、push と pull ができません。git branch --set-upstream-to などで、追跡先のリモートとブランチを設定してください")
     };
     let name = repo.branch_upstream_remote(branch).map_err(|_| fail())?;
     let target = repo.branch_upstream_merge(branch).map_err(|_| fail())?;
@@ -194,14 +194,14 @@ fn push_target<'a>(repo: &'a Repository, branch: &str) -> Result<(Remote<'a>, St
         .filter(|spec| spec.direction() == Direction::Push && spec.src_matches(branch));
     let target = if let Some(spec) = selected.next() {
         if selected.next().is_some() {
-            return Err(Error::invalid("今のブランチの push 先が複数あるため、push できません。リモートの push の refspec を一つにしてください"));
+            return Err(Error::invalid("error[A02050]: 今のブランチの push 先が複数あるため、push できません。リモートの push の refspec を一つにしてください"));
         }
         let target = spec.transform(branch)?;
         target
             .as_str()
             .ok()
             .filter(|name| name.starts_with("refs/heads/"))
-            .ok_or_else(|| Error::invalid("push 先がブランチではないため、push できません。リモートの push の refspec が refs/heads/ のブランチを指すようにしてください"))?
+            .ok_or_else(|| Error::invalid("error[A02051]: push 先がブランチではないため、push できません。リモートの push の refspec が refs/heads/ のブランチを指すようにしてください"))?
             .to_owned()
     } else {
         upstream
@@ -216,7 +216,7 @@ fn scoped_remote<'a>(repo: &'a Repository, url: &str) -> Result<Remote<'a>> {
     protocol(url)?;
     repo.remote_anonymous(url).map_err(|_| {
         Error::invalid(
-            "リモートの URL を読めないため、接続できません。リモートの URL を確かめてください",
+            "error[A02037]: リモートの URL を読めないため、接続できません。リモートの URL を確かめてください",
         )
     })
 }
@@ -234,7 +234,7 @@ fn auth_target(
     if credentials.is_some_and(|credentials| credentials.target != target) {
         return Err(Error::new(
             ErrorKind::TargetChanged,
-            "認証の間に Git の接続先が変わったため、操作を止めました。もう一度操作してください",
+            "error[A02044]: 認証の間に Git の接続先が変わったため、操作を止めました。もう一度操作してください",
         ));
     }
     Ok(target)
@@ -262,11 +262,11 @@ fn clean(repo: &Repository) -> Result<()> {
     if repo.state() != RepositoryState::Clean || repo.index()?.has_conflicts() {
         return Err(Error::new(
             ErrorKind::Conflict,
-            "Git の競合か統合の途中のため、pull できません。競合を解消し、Git のパネルの「コミット」でコミットしてから pull してください",
+            "error[A02056]: Git の競合か統合の途中のため、pull できません。競合を解消し、Git のパネルの「コミット」でコミットしてから pull してください",
         ));
     }
     if !status_entries(repo, true)?.is_empty() {
-        return Err(Error::new(ErrorKind::Dirty, "作業ツリーかステージにローカルの変更があるため、pull できません。変更をコミットしてから pull してください"));
+        return Err(Error::new(ErrorKind::Dirty, "error[A02057]: 作業ツリーかステージにローカルの変更があるため、pull できません。変更をコミットしてから pull してください"));
     }
     Ok(())
 }
@@ -280,7 +280,7 @@ pub fn pull(repo: &Repository, credentials: Option<&Credentials>) -> Result<()> 
         .as_str()
         .ok()
         .filter(|name| name.starts_with("refs/remotes/"))
-        .ok_or_else(|| Error::invalid("今のブランチの追跡先がリモートのブランチではないため、pull できません。追跡先にリモートのブランチを設定してください"))?;
+        .ok_or_else(|| Error::invalid("error[A02052]: 今のブランチの追跡先がリモートのブランチではないため、pull できません。追跡先にリモートのブランチを設定してください"))?;
     let mut remote = scoped_remote(repo, configured.url()?)?;
     let protocol = protocol(remote.url()?)?;
     let refspec = format!("+{source}:{tracking}");
@@ -336,7 +336,7 @@ fn checkout_error(error: git2::Error) -> Error {
     ) {
         Error::new(
             ErrorKind::Dirty,
-            "取り込みで上書きされるローカルの変更があるため、pull を止めました。変更をコミットしてから pull してください",
+            "error[A02058]: 取り込みで上書きされるローカルの変更があるため、pull を止めました。変更をコミットしてから pull してください",
         )
     } else {
         error.into()
@@ -372,12 +372,12 @@ fn integrate(repo: &Repository, branch: &str, incoming: &AnnotatedCommit<'_>) ->
     }
     if !analysis.is_normal() {
         return Err(Error::invalid(
-            "今のブランチに追跡先を取り込めない状態のため、pull できません。ターミナルで git status を実行して、リポジトリの状態を確かめてください",
+            "error[A02060]: 今のブランチに追跡先を取り込めない状態のため、pull できません。ターミナルで git status を実行して、リポジトリの状態を確かめてください",
         ));
     }
     let signature = identity::signature(repo, &repo.config()?)?;
     let ours = current.ok_or_else(|| {
-        Error::invalid("今のブランチにコミットが無いため、追跡先を取り込めません。一度コミットしてから pull してください")
+        Error::invalid("error[A02061]: 今のブランチにコミットが無いため、追跡先を取り込めません。一度コミットしてから pull してください")
     })?;
     let base = repo.merge_base(ours.id(), their.id())?;
     let base = repo.find_commit(base)?.tree()?;
@@ -395,7 +395,7 @@ fn integrate(repo: &Repository, branch: &str, incoming: &AnnotatedCommit<'_>) ->
         conflicts::keep_ours_whole(repo)?;
         return Err(Error::new(
             ErrorKind::Conflict,
-            "pull で Git の競合が起きました。競合を解消してから、Git のパネルの「コミット」でコミットしてください",
+            "error[A02062]: pull で Git の競合が起きました。競合を解消してから、Git のパネルの「コミット」でコミットしてください",
         ));
     }
     let tree = repo.find_tree(index.write_tree()?)?;
@@ -525,7 +525,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error.message,
-            "リモートの履歴が先に進んでいるため push できません。先に pull して取り込んでから push してください"
+            "error[A02047]: リモートの履歴が先に進んでいるため push できません。先に pull して取り込んでから push してください"
         );
     }
 
@@ -540,7 +540,7 @@ mod tests {
             .unwrap_err();
         let (aleph, cause) = error.message.split_once('（').unwrap();
         assert!(
-            aleph.starts_with("Git のリモート操作に失敗しました。"),
+            aleph.starts_with("error[A02045]: Git のリモート操作に失敗しました。"),
             "{}",
             error.message
         );

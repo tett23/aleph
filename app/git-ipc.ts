@@ -78,4 +78,4 @@ export type GitFailure = { kind: string; message: string; repository?: string; i
 export const gitFailure = (failure: unknown): GitFailure =>
   failure !== null && typeof failure === "object" && "kind" in failure && "message" in failure
     ? failure as GitFailure
-    : { kind: "read", message: withCause("Git の操作に失敗しました。Git のパネルの「読みなおす」を押してから、もう一度操作してください", failure) };
+    : { kind: "read", message: withCause("error[A02001]: Git の操作に失敗しました。Git のパネルの「読みなおす」を押してから、もう一度操作してください", failure) };

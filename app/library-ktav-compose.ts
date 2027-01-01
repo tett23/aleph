@@ -83,12 +83,12 @@ export function parseAxesInput(raw: string): Record<string, number> | undefined 
     if (!entry) continue;
     const eq = entry.indexOf("=");
     if (eq <= 0 || eq === entry.length - 1) {
-      throw new Error(`可変軸の指定「${entry}」は「軸タグ=数値」（例：wght=600）の形式で入力してください。`);
+      throw new Error(`error[A07173]: 可変軸の指定「${entry}」は「軸タグ=数値」（例：wght=600）の形式で入力してください。`);
     }
     const tag = entry.slice(0, eq).trim();
     const value = Number(entry.slice(eq + 1).trim());
     if (!tag || /[\u0000-\u001f\u007f-\u009f]/.test(tag) || !Number.isFinite(value)) {
-      throw new Error(`可変軸の指定「${entry}」の軸タグまたは数値が正しくありません。`);
+      throw new Error(`error[A07174]: 可変軸の指定「${entry}」の軸タグまたは数値が正しくありません。`);
     }
     axes[tag] = value;
   }
@@ -96,13 +96,13 @@ export function parseAxesInput(raw: string): Record<string, number> | undefined 
 }
 
 const adjustment = (selected: AdjustmentSelection, name: string, centerAllowed: boolean): Adjustment => {
-  if (!selected.font) throw new Error(`${name}のフォントが選ばれていません。${name}のフォントを選んでください。`);
+  if (!selected.font) throw new Error(`error[A07154]: ${name}のフォントが選ばれていません。${name}のフォントを選んでください。`);
   if (![selected.size, selected.baseline, selected.verticalScale, selected.horizontalScale].every(Number.isFinite)
       || selected.size <= 0 || selected.verticalScale <= 0 || selected.horizontalScale <= 0) {
-    throw new Error(`${name}のサイズか比率が正の数値ではありません。${name}のサイズと比率には正の数値を入力してください。`);
+    throw new Error(`error[A07155]: ${name}のサイズか比率が正の数値ではありません。${name}のサイズと比率には正の数値を入力してください。`);
   }
   if (selected.scaleFromCenter && (!centerAllowed || selected.baseline !== 0)) {
-    throw new Error(`${name}は「中央を基準に伸縮」を使えません。中央を基準に伸縮できるのは、かなと特例文字でベースラインが 0 のときだけです。ベースラインを 0 にするか、「中央を基準に伸縮」を外してください。`);
+    throw new Error(`error[A07156]: ${name}は「中央を基準に伸縮」を使えません。中央を基準に伸縮できるのは、かなと特例文字でベースラインが 0 のときだけです。ベースラインを 0 にするか、「中央を基準に伸縮」を外してください。`);
   }
   let axes: Record<string, number> | undefined;
   if (selected.axes) {
@@ -112,7 +112,7 @@ const adjustment = (selected: AdjustmentSelection, name: string, centerAllowed: 
       for (const [tag, value] of entries) {
         const cleanTag = tag.trim();
         if (!cleanTag || /[\u0000-\u001f\u007f-\u009f]/.test(cleanTag) || !Number.isFinite(value)) {
-          throw new Error(`${name}の可変軸「${tag}」の指定が正しくありません。`);
+          throw new Error(`error[A07175]: ${name}の可変軸「${tag}」の指定が正しくありません。`);
         }
         axes[cleanTag] = value;
       }
@@ -130,14 +130,14 @@ export function buildRecipe(
   family: string, selected: RoleSelections, special: AdjustmentSelection[], emoji?: AdjustmentSelection,
 ): Recipe {
   const name = family.trim();
-  if (!name || /[\u0000-\u001f\u007f-\u009f]/.test(name)) throw new Error("ファミリー名が空か、制御文字を含んでいます。制御文字を含まないファミリー名を入力してください。");
+  if (!name || /[\u0000-\u001f\u007f-\u009f]/.test(name)) throw new Error("error[A07157]: ファミリー名が空か、制御文字を含んでいます。制御文字を含まないファミリー名を入力してください。");
   const entries = Object.fromEntries(roles.map(([role, label]) =>
     [role, adjustment(selected[role], label, role === "kana")])) as Pick<Recipe, Role>;
   return {
     family: name, ...entries,
     ...(emoji?.font ? { emoji: adjustment(emoji, "絵文字", false) } : {}),
     special: special.map((entry, index) => {
-      if (!entry.characters) throw new Error(`特例文字 ${index + 1} の文字が空です。特例文字 ${index + 1} の文字を入力してください。`);
+      if (!entry.characters) throw new Error(`error[A07158]: 特例文字 ${index + 1} の文字が空です。特例文字 ${index + 1} の文字を入力してください。`);
       return { characters: entry.characters, ...adjustment(entry, `特例文字 ${index + 1}`, true) };
     }),
   };
@@ -305,7 +305,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
       if (mounted && root.contains(row) && requests.get(row) === token) {
         delete row.dataset.loadedKey;
         message.dataset.state = "error";
-        message.textContent = withCause("書体を検索できませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", errorText(error));
+        message.textContent = withCause("error[A07159]: 書体を検索できませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", errorText(error));
       }
     });
   }
@@ -392,7 +392,7 @@ export function mountKtavCompose(root: HTMLElement, options: {
       }).catch(error => {
         if (mounted) {
           status.dataset.state = "error";
-          status.textContent = withCause("合成フォントを作成できませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", errorText(error));
+          status.textContent = withCause("error[A07160]: 合成フォントを作成できませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください", errorText(error));
         }
       }).finally(() => { if (mounted) { busy = false; submit.disabled = false; } });
     } catch (error) {

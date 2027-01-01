@@ -186,7 +186,7 @@ fn text_of(e: std::io::Error, other: impl FnOnce(std::io::Error) -> String) -> S
 pub fn read_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
     move |e| {
         text_of(e, |e| {
-            messages::with_cause(&format!("{path} を読めませんでした。ファイルがあるかと、読む権限があるかを確かめてください"), e)
+            messages::with_cause(&format!("error[A01001]: {path} を読めませんでした。ファイルがあるかと、読む権限があるかを確かめてください"), e)
         })
     }
 }
@@ -194,7 +194,7 @@ pub fn read_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
 pub fn write_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
     move |e| {
         text_of(e, |e| {
-            messages::with_cause(&format!("{path} に書けませんでした。書く権限と空き容量を確かめてから、もう一度保存してください"), e)
+            messages::with_cause(&format!("error[A01003]: {path} に書けませんでした。書く権限と空き容量を確かめてから、もう一度保存してください"), e)
         })
     }
 }
@@ -204,7 +204,7 @@ pub fn make_dir_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_
         text_of(e, |e| {
             messages::with_cause(
                 &format!(
-                    "{path} のフォルダを作れませんでした。書く権限と空き容量を確かめてください"
+                    "error[A01004]: {path} のフォルダを作れませんでした。書く権限と空き容量を確かめてください"
                 ),
                 e,
             )
@@ -215,7 +215,7 @@ pub fn make_dir_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_
 pub fn create_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
     move |e| {
         text_of(e, |e| {
-            messages::with_cause(&format!("{path} を作れませんでした。同じ名前の項目が無いかと、書く権限を確かめてください"), e)
+            messages::with_cause(&format!("error[A01005]: {path} を作れませんでした。同じ名前の項目が無いかと、書く権限を確かめてください"), e)
         })
     }
 }
@@ -232,7 +232,7 @@ pub fn rename_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
 pub fn move_failed<'a>(from: &'a str, to: &'a str) -> impl FnOnce(std::io::Error) -> String + 'a {
     move |e| {
         text_of(e, |e| {
-            messages::with_cause(&format!("{from} を {to} に移せませんでした。書く権限と空き容量を確かめてから、もう一度操作してください"), e)
+            messages::with_cause(&format!("error[A01006]: {from} を {to} に移せませんでした。書く権限と空き容量を確かめてから、もう一度操作してください"), e)
         })
     }
 }
@@ -242,7 +242,7 @@ pub fn remove_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
         text_of(e, |e| {
             messages::with_cause(
                 &format!(
-                    "{path} を消せませんでした。書く権限を確かめてから、もう一度操作してください"
+                    "error[A01007]: {path} を消せませんでした。書く権限を確かめてから、もう一度操作してください"
                 ),
                 e,
             )
@@ -253,20 +253,20 @@ pub fn remove_failed(path: &str) -> impl FnOnce(std::io::Error) -> String + '_ {
 pub fn copy_failed<'a>(from: &'a str, to: &'a str) -> impl FnOnce(std::io::Error) -> String + 'a {
     move |e| {
         text_of(e, |e| {
-            messages::with_cause(&format!("{from} を {to} にコピーできませんでした。書く権限と空き容量を確かめてから、もう一度コピーしてください"), e)
+            messages::with_cause(&format!("error[A01008]: {from} を {to} にコピーできませんでした。書く権限と空き容量を確かめてから、もう一度コピーしてください"), e)
         })
     }
 }
 
 /// The trash's folder (docs/adr/0033) could not be made.
 pub fn trash_failed(e: impl std::fmt::Display) -> String {
-    messages::with_cause("ゴミ箱のフォルダを用意できませんでした。空き容量と、~/Library/Application Support に書けるかを確かめてください", e)
+    messages::with_cause("error[A01009]: ゴミ箱のフォルダを用意できませんでした。空き容量と、~/Library/Application Support に書けるかを確かめてください", e)
 }
 
 /// A temporary folder in the app's cache could not be made.
 pub fn temp_failed(e: impl std::fmt::Display) -> String {
     messages::with_cause(
-        "一時のフォルダを作れませんでした。空き容量を確かめてください",
+        "error[A01010]: 一時のフォルダを作れませんでした。空き容量を確かめてください",
         e,
     )
 }
@@ -274,13 +274,13 @@ pub fn temp_failed(e: impl std::fmt::Display) -> String {
 /// A temporary folder's name from the screen that is not one plain name.
 pub fn temp_name_refused(name: &str) -> String {
     messages::internal(&format!(
-        "一時のフォルダの名前として使えない名前です：{name}"
+        "error[A01011]: 一時のフォルダの名前として使えない名前です：{name}"
     ))
 }
 
 /// A write of bytes whose request has no path or no bytes.
 pub fn bytes_request_broken() -> String {
-    messages::internal("画像の書き込みの要求に、書く先のパスか中身がありません")
+    messages::internal("error[A01012]: 画像の書き込みの要求に、書く先のパスか中身がありません")
 }
 
 /// Refuses to write where a symbolic link is (docs/adr/0045).
@@ -289,7 +289,7 @@ pub fn not_link(path: &Path) -> std::io::Result<()> {
         Ok(m) if m.file_type().is_symlink() => Err(own(
             ErrorKind::Other,
             format!(
-                "{} はシンボリックリンクのため書きません。リンク先のファイルを開いて編集してください",
+                "error[A01013]: {} はシンボリックリンクのため書きません。リンク先のファイルを開いて編集してください",
                 path.display()
             ),
         )),
@@ -355,13 +355,13 @@ pub fn create_entry(path: &Path, dir: bool) -> std::io::Result<()> {
     if name.is_empty() || name == "." || name == ".." || name.contains('\\') {
         return Err(own(
             ErrorKind::InvalidInput,
-            "名前が一つの名前ではないため、項目を作れません。ほかの名前を入れてください".into(),
+            "error[A01014]: 名前が一つの名前ではないため、項目を作れません。ほかの名前を入れてください".into(),
         ));
     }
     let parent = path.parent().ok_or_else(|| {
         own(
             ErrorKind::InvalidInput,
-            messages::internal("作る項目に親フォルダがありません"),
+            messages::internal("error[A01015]: 作る項目に親フォルダがありません"),
         )
     })?;
     not_link(parent)?;
@@ -520,7 +520,7 @@ mod tests {
         let e = std::fs::read(&missing).unwrap_err();
         let shown = read_failed(&missing.to_string_lossy())(e);
         let head = format!(
-            "{} を読めませんでした。ファイルがあるかと、読む権限があるかを確かめてください（",
+            "error[A01001]: {} を読めませんでした。ファイルがあるかと、読む権限があるかを確かめてください（",
             missing.display()
         );
         assert!(shown.starts_with(&head), "{shown}");
@@ -547,7 +547,7 @@ mod tests {
         let e = create_entry(Path::new("/w/.."), false).unwrap_err();
         assert_eq!(
             create_failed("/w/..")(e),
-            "名前が一つの名前ではないため、項目を作れません。ほかの名前を入れてください"
+            "error[A01014]: 名前が一つの名前ではないため、項目を作れません。ほかの名前を入れてください"
         );
     }
 

@@ -257,7 +257,7 @@ test("ADR 0189 I2: a plugin that fails to load gets Aleph's text first and its o
   const host = createHost(() => {}, (error) => errors.push(error), spawn, allow);
   await host.load([src("throws.js")], []);
   assert.equal(errors.length, 1);
-  assert.ok(errors[0].startsWith("プラグイン throws.js を読み込めませんでした。"), errors[0]);
+  assert.ok(errors[0].startsWith("error[A08001]: プラグイン throws.js を読み込めませんでした。"), errors[0]);
   assert.match(errors[0], /（[^（]*壊れています[^）]*）$/);
   host.close();
 });

@@ -136,7 +136,7 @@ const loader = treeLoader<Structure>({
   reloaded: async () => {
     for (const f of treeReloaded) await f(loaderCtx!);
   },
-  failed: (error) => notifyError(withCause("ツリーの読み込みの後の処理に失敗しました。ツリーの「読みなおす」を選んでください", error)),
+  failed: (error) => notifyError(withCause("error[A01048]: ツリーの読み込みの後の処理に失敗しました。ツリーの「読みなおす」を選んでください", error)),
   forget: () => {
     baseEntries = [];
     entries = [];
@@ -208,7 +208,7 @@ const zipFolder = async (ctx: Ctx, dir: string) => {
     await reloadTree(ctx);
     ctx.refresh(["sidebar"]);
   } catch (error) {
-    notifyError(withCause(`${basename(dir)} を zip に書き出せませんでした。保存先の空き容量と書く権限を確かめてから、もう一度「zip で書き出す…」を選んでください`, error));
+    notifyError(withCause(`error[A01039]: ${basename(dir)} を zip に書き出せませんでした。保存先の空き容量と書く権限を確かめてから、もう一度「zip で書き出す…」を選んでください`, error));
   }
 };
 
@@ -219,7 +219,7 @@ const copyFiles = async (ctx: Ctx, pressed: string) => {
     clip.copied();
     ctx.toast(paths.length === 1 ? `${basename(paths[0])} をコピーしました` : `${paths.length} 件をコピーしました`);
   } catch (error) {
-    notifyError(withCause("ファイルをクリップボードにコピーできませんでした。もう一度「コピー」を選んでください", error));
+    notifyError(withCause("error[A01040]: ファイルをクリップボードにコピーできませんでした。もう一度「コピー」を選んでください", error));
   }
 };
 
@@ -326,13 +326,13 @@ export const createAt = async (ctx: Ctx, parent: string, dir: boolean) => {
     ctx.refresh(["sidebar"]);
     if (!dir) await ctx.open([path]);
   } catch (error) {
-    notifyError(withCause(`${basename(path)} を作れませんでした。理由を確かめてから、もう一度「${dir ? "フォルダを追加" : "シートを追加"}」を選んでください`, error));
+    notifyError(withCause(`error[A01041]: ${basename(path)} を作れませんでした。理由を確かめてから、もう一度「${dir ? "フォルダを追加" : "シートを追加"}」を選んでください`, error));
   }
 };
 
 /** Adds a folder the writer picks in a native dialog that Rust opens (docs/adr/0050). */
 export const addWorkspace = async (ctx: Ctx) => {
-  const written = await api.addWorkspace().catch(error => { notifyError(withCause("ワークスペースを足せませんでした。フォルダを読む権限を確かめてから、もう一度フォルダを選んでください", error)); return null; });
+  const written = await api.addWorkspace().catch(error => { notifyError(withCause("error[A01042]: ワークスペースを足せませんでした。フォルダを読む権限を確かめてから、もう一度フォルダを選んでください", error)); return null; });
   if (!written) return;
   const before = ctx.config.workspaces;
   adopt(ctx.config, written);
@@ -361,13 +361,13 @@ const prepareProjectFonts = async (ctx: Ctx, project: string) => {
   try {
     for (const prepare of ctx.onNewProject) await prepare(project, ctx);
   } catch (error) {
-    ctx.notify({ message: withCause(`${basename(project)} のフォントを用意できませんでした。「ライブラリ」でフォントがあるかを確かめてください`, error), level: "warning" });
+    ctx.notify({ message: withCause(`warning[A01043]: ${basename(project)} のフォントを用意できませんでした。「ライブラリ」でフォントがあるかを確かめてください`, error), level: "warning" });
   }
 };
 
 const initializeProject = async (ctx: Ctx, root: string) => {
   if (ctx.projects.includes(root))
-    return void ctx.notify({ message: `${root} はすでに Golem プロジェクトのため、初期化しません。ツリーでそのまま開いてください`, level: "warning" });
+    return void ctx.notify({ message: `warning[A01044]: ${root} はすでに Golem プロジェクトのため、初期化しません。ツリーでそのまま開いてください`, level: "warning" });
   if (initializing.has(root))
     return void ctx.notify({ message: `${root} を初期化しています` });
   initializing.set(root, "placing");
@@ -375,7 +375,7 @@ const initializeProject = async (ctx: Ctx, root: string) => {
     try {
       await api.initializeWorkspaceProject(root);
     } catch (error) {
-      ctx.notify({ message: withCause(`${root} を Golem プロジェクトに初期化できませんでした。フォルダの書く権限を確かめてから、もう一度「Golem プロジェクトに初期化」を選んでください`, error), level: "error", sticky: true });
+      ctx.notify({ message: withCause(`error[A01045]: ${root} を Golem プロジェクトに初期化できませんでした。フォルダの書く権限を確かめてから、もう一度「Golem プロジェクトに初期化」を選んでください`, error), level: "error", sticky: true });
       return;
     }
     initializing.set(root, "refreshing");
@@ -383,14 +383,14 @@ const initializeProject = async (ctx: Ctx, root: string) => {
     await prepareProjectFonts(ctx, root);
     try {
       await reloadTree(ctx);
-      if (!ctx.projects.includes(root)) throw new Error(internalError("初期化したプロジェクトがツリーにありません"));
+      if (!ctx.projects.includes(root)) throw new Error(internalError("error[A01046]: 初期化したプロジェクトがツリーにありません"));
       forgetGrid(root);
       forgetManifest(root);
       const [grid] = await Promise.all([gridOf(root), loadManifest(root)]);
       ctx.store.dispatch({ type: "projectInitialized", root, grid });
       ctx.refresh(["sidebar", "rightSidebar", "status", "previewTab"]);
     } catch (error) {
-      ctx.notify({ message: withCause(`${root} は初期化しましたが、読みなおせませんでした。ツリーの「読みなおす」を押してください`, error), level: "error", sticky: true });
+      ctx.notify({ message: withCause(`error[A01047]: ${root} は初期化しましたが、読みなおせませんでした。ツリーの「読みなおす」を押してください`, error), level: "error", sticky: true });
       return;
     }
     ctx.notify({ message: `Golem プロジェクトに初期化しました：${root}` });
@@ -414,7 +414,7 @@ const newProjectIn = async (ctx: Ctx, dir: string) => {
   // a name like an option is not passed to golem (docs/adr/0048)
   if (name.startsWith("-")) return toast("「-」で始まる名前のプロジェクトは作れません");
   const failed = (cause: unknown) => void ctx.notify({
-    message: withCause(`golem new でプロジェクト ${name} を作れませんでした。golem の出力を確かめてから、もう一度作ってください`, cause),
+    message: withCause(`error[A01049]: golem new でプロジェクト ${name} を作れませんでした。golem の出力を確かめてから、もう一度作ってください`, cause),
     level: "error",
     sticky: true,
   });
@@ -464,7 +464,7 @@ const toggleFlatProjects = (ctx: Ctx) => {
   if (!ws) return;
   ctx.config.flatProjects = setFlatProjects(ctx.config.flatProjects, ws, !isFlatProjects(ctx.config, ws));
   ctx.refresh(["sidebar"]);
-  return queueConfigSave(ctx, (error) => { notifyError(withCause("ファイルツリーの表示設定を保存できませんでした。もう一度切り替えてください", error)); });
+  return queueConfigSave(ctx, (error) => { notifyError(withCause("error[A01053]: ファイルツリーの表示設定を保存できませんでした。もう一度切り替えてください", error)); });
 };
 
 /** The tree's actions (the buttons above it), also run as commands (docs/adr/0023). */
@@ -533,7 +533,7 @@ const updateChapter = async (ctx: Ctx, path: string, project: string, mode: "add
       ctx.store.dispatch({ type: "saved", path: manifestPath, text: updated });
     }
   } catch (error) {
-    notifyError(withCause("manifest.toml の章の一覧を更新できませんでした。manifest.toml を開いて、章の一覧を確かめてください", error));
+    notifyError(withCause("error[A01050]: manifest.toml の章の一覧を更新できませんでした。manifest.toml を開いて、章の一覧を確かめてください", error));
   }
 };
 
@@ -552,7 +552,7 @@ const exportSelected = async (ctx: Ctx, paths: string[]) => {
     }));
     if (await api.exportChapters(parts)) ctx.toast(`${paths.length} 件の原稿を書き出しました`);
   } catch (error) {
-    notifyError(withCause("選択した原稿を書き出せませんでした。保存先の書く権限と空き容量を確かめてから、もう一度「選択した原稿を書き出す」を選んでください", error));
+    notifyError(withCause("error[A01051]: 選択した原稿を書き出せませんでした。保存先の書く権限と空き容量を確かめてから、もう一度「選択した原稿を書き出す」を選んでください", error));
   }
 };
 
@@ -561,7 +561,7 @@ export const openListedFile = async (ctx: Ctx, path: string, newTab: boolean) =>
   try {
     await ctx.open([path], undefined, { newTab });
   } catch (error) {
-    notifyError(withCause(`${basename(path)} を開けませんでした。ファイルの内容と読み取り権限を確かめてください`, error));
+    notifyError(withCause(`error[A01002]: ${basename(path)} を開けませんでした。ファイルの内容と読み取り権限を確かめてください`, error));
   }
 };
 
@@ -766,7 +766,7 @@ export const mountTree = (ctx: Ctx) => {
       ? [{ id: `folder:${direction}`, label: direction === "up" ? "一つ上へ" : "一つ下へ", run: () => {
           ctx.config.projectOrder = moveProject(ws, entries, new Set(ctx.projects), ctx.config.projectOrder, path, direction);
           ctx.refresh(["sidebar"]);
-          void queueConfigSave(ctx, (error) => { notifyError(withCause("プロジェクトの並び順を保存できませんでした。もう一度並べ替えてください", error)); });
+          void queueConfigSave(ctx, (error) => { notifyError(withCause("error[A01052]: プロジェクトの並び順を保存できませんでした。もう一度並べ替えてください", error)); });
         } }]
       : []);
   });

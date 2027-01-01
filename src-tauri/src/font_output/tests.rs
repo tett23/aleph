@@ -1026,7 +1026,7 @@ fn adr0189_i2_a_project_that_cannot_be_opened_puts_the_os_text_after_alephs() {
     .err()
     .unwrap();
     assert!(
-        error.starts_with("プロジェクト /nonexistent/project を開けませんでした。"),
+        error.starts_with("error[A09005]: プロジェクト /nonexistent/project を開けませんでした。"),
         "{error}"
     );
     assert!(error.ends_with('）'), "{error}");
@@ -1176,17 +1176,32 @@ fn refused(message: &str) -> crate::process::Out {
 #[test]
 fn a_font_that_forbids_embedding_gives_its_reason_and_the_next_step() {
     for (bits, why) in [
-        ("0x0002", "この出力への埋め込みか同梱を禁じています"),
-        ("0x0100", "使う文字だけの埋め込みを禁じています"),
-        ("0x0200", "輪郭の埋め込みを禁じています"),
-        ("0x0102", "この出力への埋め込みか同梱を禁じています"),
-        ("0x0108", "使う文字だけの埋め込みを禁じています"),
+        (
+            "0x0002",
+            "error[A09021]: フォントの設定が、この出力への埋め込みか同梱を禁じています",
+        ),
+        (
+            "0x0100",
+            "error[A09022]: フォントの設定が、使う文字だけの埋め込みを禁じています",
+        ),
+        (
+            "0x0200",
+            "error[A09023]: フォントの設定が、輪郭の埋め込みを禁じています",
+        ),
+        (
+            "0x0102",
+            "error[A09021]: フォントの設定が、この出力への埋め込みか同梱を禁じています",
+        ),
+        (
+            "0x0108",
+            "error[A09022]: フォントの設定が、使う文字だけの埋め込みを禁じています",
+        ),
     ] {
         let out = refused(&format!(
             "ライセンスが埋め込みを禁じているフォントです（fsType {bits}）: fonts/A: b.otf"
         ));
         let expected = format!(
-            "フォント「fonts/A: b.otf」: フォントの設定が、{why}。別の書体に替えるか、この出力に使える版を配布元に求めてください（G08004: fsType {bits}）"
+            "error[A09039]: フォント「fonts/A: b.otf」: {why}。別の書体に替えるか、この出力に使える版を配布元に求めてください（G08004: fsType {bits}）"
         );
         assert_eq!(super::missing_plan(&out), expected);
         let shown: Vec<serde_json::Value> =

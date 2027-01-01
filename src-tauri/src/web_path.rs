@@ -34,14 +34,14 @@ pub fn chosen_root(folder: &Path) -> Result<String, String> {
 
 fn refused(path: &Path) -> String {
     format!(
-        "{} は、Aleph で扱えない形のパスです。末尾が「.」か空白の名前と、CON などの Windows が予約した名前を変えるか、別の場所を選んでから、もう一度操作してください",
+        "error[A05025]: {} は、Aleph で扱えない形のパスです。末尾が「.」か空白の名前と、CON などの Windows が予約した名前を変えるか、別の場所を選んでから、もう一度操作してください",
         path.display()
     )
 }
 
 fn drive_root(folder: &Path) -> String {
     format!(
-        "{} はドライブの直下のため、ワークスペースと共有ライブラリにできません。ドライブの中のフォルダを選んでください",
+        "error[A05026]: {} はドライブの直下のため、ワークスペースと共有ライブラリにできません。ドライブの中のフォルダを選んでください",
         folder.display()
     )
 }

@@ -39,13 +39,13 @@ export const parseAnswer = (raw: string): { ok: true; answer: Answer } | { ok: f
   try {
     v = JSON.parse(raw);
   } catch {
-    return { ok: false, reason: "答えが JSON ではありません" };
+    return { ok: false, reason: "error[A06014]: 答えが JSON ではありません" };
   }
   const o = v as { explanation?: unknown; edits?: unknown };
   if (typeof v !== "object" || v === null || Array.isArray(v) || typeof o.explanation !== "string" || !Array.isArray(o.edits))
-    return { ok: false, reason: "答えが explanation と edits を持つ形ではありません" };
+    return { ok: false, reason: "error[A06015]: 答えが explanation と edits を持つ形ではありません" };
   const bad = o.edits.findIndex((e) => typeof e !== "object" || e === null || typeof (e as Edit).find !== "string" || typeof (e as Edit).replace !== "string");
-  if (bad >= 0) return { ok: false, reason: `${bad + 1} 番目の案の形が正しくありません` };
+  if (bad >= 0) return { ok: false, reason: `error[A06016]: ${bad + 1} 番目の案の形が正しくありません` };
   return { ok: true, answer: { explanation: o.explanation, edits: (o.edits as Edit[]).map((e) => ({ find: e.find, replace: e.replace })) } };
 };
 

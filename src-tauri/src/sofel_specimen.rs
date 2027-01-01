@@ -60,14 +60,22 @@ fn given(value: &Option<String>) -> Option<&str> {
 fn shaping_args(shaping: &Shaping) -> Result<Vec<String>, String> {
     let features = match given(&shaping.features) {
         Some(value) if value.split(',').all(valid_feature) => vec![format!("--features={value}")],
-        Some(_) => return Err(internal("Sofel に渡す OpenType の機能の指定の形が違います")),
+        Some(_) => {
+            return Err(internal(
+                "error[A12049]: Sofel に渡す OpenType の機能の指定の形が違います",
+            ))
+        }
         None => Vec::new(),
     };
     let variations = match given(&shaping.variations) {
         Some(value) if value.split(',').all(valid_variation) => {
             vec!["--variations".to_owned(), value.to_owned()]
         }
-        Some(_) => return Err(internal("Sofel に渡す可変軸の指定の形が違います")),
+        Some(_) => {
+            return Err(internal(
+                "error[A12050]: Sofel に渡す可変軸の指定の形が違います",
+            ))
+        }
         None => Vec::new(),
     };
     Ok([features, variations].concat())
@@ -85,19 +93,19 @@ fn check_font(path: &Path) -> Result<(), String> {
         })
     {
         return Err(format!(
-            "{} は Sofel で見本を描けるフォントファイルではありません。拡張子が ttf、otf、ttc、otc、woff、woff2 のフォントを選んでください",
+            "error[A12051]: {} は Sofel で見本を描けるフォントファイルではありません。拡張子が ttf、otf、ttc、otc、woff、woff2 のフォントを選んでください",
             path.display()
         ));
     }
     if !path
         .metadata()
         .map_err(|error| {
-            with_cause(&format!("フォント {} を読めませんでした。ファイルがあるかを確かめてから、フォントを選びなおしてください", path.display()), error)
+            with_cause(&format!("error[A12052]: フォント {} を読めませんでした。ファイルがあるかを確かめてから、フォントを選びなおしてください", path.display()), error)
         })?
         .is_file()
     {
         return Err(format!(
-            "フォント {} が通常のファイルではありません。フォントを選びなおしてください",
+            "error[A12053]: フォント {} が通常のファイルではありません。フォントを選びなおしてください",
             path.display()
         ));
     }
@@ -111,15 +119,15 @@ fn render_lines(
 ) -> Result<Vec<Option<String>>, String> {
     if text.len() > MAX_TEXT_BYTES || text.split('\n').count() > MAX_LINES {
         return Err(format!(
-            "見本文字列が長すぎるため、見本を描けません。見本文字列を UTF-8 で {MAX_TEXT_BYTES} バイト、{MAX_LINES} 行までに縮めてください"
+            "error[A12054]: 見本文字列が長すぎるため、見本を描けません。見本文字列を UTF-8 で {MAX_TEXT_BYTES} バイト、{MAX_LINES} 行までに縮めてください"
         ));
     }
     if text.contains('\0') {
-        return Err("見本文字列がヌル文字を含むため、見本を描けません。見本文字列からヌル文字を消してください".to_owned());
+        return Err("error[A12055]: 見本文字列がヌル文字を含むため、見本を描けません。見本文字列からヌル文字を消してください".to_owned());
     }
     if !(1..=MAX_PPEM).contains(&ppem) {
         return Err(internal(&format!(
-            "見本の文字サイズ {ppem} ppem が 1〜{MAX_PPEM} ppem の外です"
+            "error[A12056]: 見本の文字サイズ {ppem} ppem が 1〜{MAX_PPEM} ppem の外です"
         )));
     }
 
@@ -132,15 +140,16 @@ fn render_lines(
                 return Ok(None);
             }
             // The line's number goes before the text of why it was not drawn.
+            // ADR 0376: no code
             let image = run(line).map_err(|error| format!("見本の {} 行目：{error}", index + 1))?;
             total += image.len();
             if total > MAX_TOTAL_IMAGE_BYTES {
                 return Err(format!(
-                    "Sofel が描いた見本全体の画像が {MAX_TOTAL_IMAGE_BYTES} バイトを超えました。見本文字列の行を減らしてください"
+                    "error[A12057]: Sofel が描いた見本全体の画像が {MAX_TOTAL_IMAGE_BYTES} バイトを超えました。見本文字列の行を減らしてください"
                 ));
             }
             if !valid_pgm(&image) {
-                return Err("Sofel が描いた見本を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel を新しい版にしてください".to_owned());
+                return Err("error[A12059]: Sofel が描いた見本を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel を新しい版にしてください".to_owned());
             }
             Ok(Some(base64(&image)))
         })
@@ -171,7 +180,7 @@ fn render_line(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| {
-            with_cause(&format!("Sofel {} を起動できませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel のバイナリを選びなおしてください", sofel.display()), error)
+            with_cause(&format!("error[A12060]: Sofel {} を起動できませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel のバイナリを選びなおしてください", sofel.display()), error)
         })?;
 
     let mut stdout = child.stdout.take().expect("piped stdout");
@@ -191,7 +200,7 @@ fn render_line(
         }
         let unread = |error: std::io::Error| {
             with_cause(
-                "Sofel の出力を読めませんでした。フォントを選びなおしてください",
+                "error[A12061]: Sofel の出力を読めませんでした。フォントを選びなおしてください",
                 error,
             )
         };
@@ -200,7 +209,7 @@ fn render_line(
         read.map_err(unread)?;
         if image.len() > MAX_LINE_IMAGE_BYTES {
             return Err(format!(
-                "Sofel が描いた見本の 1 行の画像が {MAX_LINE_IMAGE_BYTES} バイトを超えました。見本文字列の行を短くしてください"
+                "error[A12058]: Sofel が描いた見本の 1 行の画像が {MAX_LINE_IMAGE_BYTES} バイトを超えました。見本文字列の行を短くしてください"
             ));
         }
         if !status.success() {
@@ -209,11 +218,11 @@ fn render_line(
             // Sofel's own text is the lower layer's: it follows Aleph's in parentheses (ADR 0189 I2).
             return if message.is_empty() {
                 Err(format!(
-                    "Sofel が {status} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel を新しい版にしてください"
+                    "error[A12063]: Sofel が {status} で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、Sofel を新しい版にしてください"
                 ))
             } else {
                 Err(with_cause(
-                    "Sofel が見本を描けませんでした。括弧の中の Sofel の理由を確かめてから、フォントか見本文字列を変えてください",
+                    "error[A12062]: Sofel が見本を描けませんでした。括弧の中の Sofel の理由を確かめてから、フォントか見本文字列を変えてください",
                     message,
                 ))
             };
@@ -400,7 +409,7 @@ mod tests {
         let sofel = failing_sofel(&root, "bad font", 1);
         let error = render_line(&sofel, &font, "office", 48, 0, &[]).unwrap_err();
         assert!(
-            error.starts_with("Sofel が見本を描けませんでした。"),
+            error.starts_with("error[A12062]: Sofel が見本を描けませんでした。"),
             "{error}"
         );
         assert!(error.ends_with("ください（bad font）"), "{error}");

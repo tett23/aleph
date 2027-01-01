@@ -91,7 +91,7 @@ fn server_args_for(
     let sock = socket.to_string_lossy();
     if !sock.ends_with(".sock") || socket.file_name().is_none() {
         return Err(crate::messages::internal(&format!(
-            "llama-server のソケットのパスが .sock で終わりません：{sock}"
+            "error[A06010]: llama-server のソケットのパスが .sock で終わりません：{sock}"
         )));
     }
     let model = model.to_string_lossy();
@@ -166,7 +166,7 @@ fn error_of(v: &serde_json::Value) -> Option<String> {
 /// The content of the first choice of a chat completion.
 fn answer_with_limit(body: &str, limit: u32) -> Result<String, String> {
     let v: serde_json::Value = serde_json::from_str(body)
-        .map_err(|e| format!("llama-server の答えが JSON ではありません：{e}"))?;
+        .map_err(|e| format!("error[A06038]: llama-server の答えが JSON ではありません：{e}"))?;
     if let Some(e) = error_of(&v) {
         return Err(format!("llama-server：{e}"));
     }
@@ -176,10 +176,10 @@ fn answer_with_limit(body: &str, limit: u32) -> Result<String, String> {
         choice["finish_reason"].as_str(),
     ) {
         (Some(_), Some("length")) => Err(format!(
-            "答えが {limit} トークンで切れました (finish_reason: length)"
+            "error[A06039]: 答えが {limit} トークンで切れました (finish_reason: length)"
         )),
         (Some(c), _) => Ok(c.to_string()),
-        (None, _) => Err("llama-server の答えに content がありません".into()),
+        (None, _) => Err("error[A06040]: llama-server の答えに content がありません".into()),
     }
 }
 
@@ -206,7 +206,7 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// The data of a chunked body.
 fn dechunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
-    let bad = || "HTTP の chunked の本文が壊れています".to_string();
+    let bad = || "error[A06041]: HTTP の chunked の本文が壊れています".to_string();
     let mut out = Vec::new();
     loop {
         let eol = find(rest, b"\r\n").ok_or_else(bad)?;
@@ -227,7 +227,7 @@ fn dechunk(mut rest: &[u8]) -> Result<Vec<u8>, String> {
 
 /// The status and the body of an HTTP/1.1 response read to its end.
 pub fn parse_response(raw: &[u8]) -> Result<(u16, String), String> {
-    let bad = || "HTTP の答えとして読めません".to_string();
+    let bad = || "error[A06042]: HTTP の答えとして読めません".to_string();
     let end = find(raw, b"\r\n\r\n").ok_or_else(bad)?;
     let head = std::str::from_utf8(&raw[..end]).map_err(|_| bad())?;
     let rest = &raw[end + 4..];
@@ -253,7 +253,9 @@ pub fn parse_response(raw: &[u8]) -> Result<(u16, String), String> {
     } else if let Some(n) = header("content-length") {
         let n: usize = n.parse().map_err(|_| bad())?;
         if rest.len() < n {
-            return Err("HTTP の答えが Content-Length より短いところで切れました".into());
+            return Err(
+                "error[A06043]: HTTP の答えが Content-Length より短いところで切れました".into(),
+            );
         }
         rest[..n].to_vec()
     } else {
@@ -297,7 +299,7 @@ fn ok_body((status, body): (u16, String)) -> Result<String, String> {
     } else {
         let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
         Err(format!(
-            "llama-server が {status} を返しました：{}",
+            "error[A06044]: llama-server が {status} を返しました：{}",
             error_of(&v).unwrap_or(body)
         ))
     }
@@ -342,7 +344,7 @@ fn token_ids(socket: &Path, content: &str, special: bool) -> Result<Vec<u32>, St
     }
     serde_json::from_str::<Tokens>(&b)
         .map(|result| result.tokens)
-        .map_err(|e| format!("llama-server の /tokenize の答えが不正です：{e}"))
+        .map_err(|e| format!("error[A06045]: llama-server の /tokenize の答えが不正です：{e}"))
 }
 
 /// The tokens of each text, as the material counts them (docs/adr/0081).
@@ -371,7 +373,7 @@ fn template_tokens(socket: &Path, messages: &[Message]) -> Result<Vec<u32>, Stri
     let v: serde_json::Value = serde_json::from_str(&b).map_err(|e| e.to_string())?;
     let prompt = v["prompt"]
         .as_str()
-        .ok_or("llama-server の /apply-template の答えに prompt がありません")?;
+        .ok_or("error[A06046]: llama-server の /apply-template の答えに prompt がありません")?;
     token_ids(socket, prompt, true)
 }
 
@@ -435,13 +437,13 @@ fn start(bin: &Path, model: &Path, tmp: &Path, context: u32) -> Result<Running, 
     crate::platform::assistant_supported().map_err(|e| e.to_string())?;
     if !bin.is_file() {
         return Err(format!(
-            "llama-server が同梱されていません（{}）",
+            "error[A06047]: llama-server が同梱されていません（{}）",
             bin.display()
         ));
     }
     if !model.is_file() {
         return Err(format!(
-            "モデルのファイルがありません（{}）",
+            "error[A06048]: モデルのファイルがありません（{}）",
             model.display()
         ));
     }
@@ -469,7 +471,10 @@ fn start(bin: &Path, model: &Path, tmp: &Path, context: u32) -> Result<Running, 
     let deadline = Instant::now() + START_TIMEOUT;
     loop {
         if let Ok(Some(status)) = r.child.try_wait() {
-            let why = format!("llama-server が終わりました（{status}）：{}", tail(&log));
+            let why = format!(
+                "error[A06049]: llama-server が終わりました（{status}）：{}",
+                tail(&log)
+            );
             halt(r);
             return Err(why);
         }
@@ -478,7 +483,7 @@ fn start(bin: &Path, model: &Path, tmp: &Path, context: u32) -> Result<Running, 
         }
         if Instant::now() > deadline {
             let why = format!(
-                "llama-server が {} 秒で用意できませんでした：{}",
+                "error[A06050]: llama-server が {} 秒で用意できませんでした：{}",
                 START_TIMEOUT.as_secs(),
                 tail(&log)
             );
@@ -531,14 +536,14 @@ impl Local {
             });
             if !usable {
                 if s.busy > 0 && s.running.is_some() {
-                    return Err("ほかのモデルで答えている途中です".into());
+                    return Err("error[A06051]: ほかのモデルで答えている途中です".into());
                 }
                 if let Some(r) = s.running.take() {
                     halt(r);
                 }
                 s.running = Some(start(bin, model, tmp, context).map_err(|error| {
                     if context > CONTEXT_CHOICES[0] {
-                        format!("長いコンテキストで起動できません（{context} トークン）：{error}")
+                        format!("error[A06052]: 長いコンテキストで起動できません（{context} トークン）：{error}")
                     } else {
                         error
                     }
@@ -587,7 +592,9 @@ impl Local {
             })?;
         let cap = cap.min(trained);
         let context = select_context(input, cap).ok_or_else(|| {
-            format!("コンテキスト上限を超えました（入力 {input}、上限 {cap} トークン）")
+            format!(
+                "error[A06054]: コンテキスト上限を超えました（入力 {input}、上限 {cap} トークン）"
+            )
         })?;
         self.with_context(bin, model, tmp, context, |socket| {
             let limit = reply_limit(context);
@@ -595,7 +602,7 @@ impl Local {
             let fixed = template_count(socket, messages)?;
             if fixed > budget {
                 return Err(format!(
-                    "コンテキスト上限を超えました（入力 {fixed}、上限 {context} トークン）"
+                    "error[A06054]: コンテキスト上限を超えました（入力 {fixed}、上限 {context} トークン）"
                 ));
             }
             let mut left = budget - fixed;
@@ -621,7 +628,7 @@ impl Local {
                     return ask_with_limit(socket, &fitted, limit, manuscript);
                 }
                 if chosen.pop().is_none() {
-                    return Err("コンテキスト上限を超えました".into());
+                    return Err("error[A06053]: コンテキスト上限を超えました".into());
                 }
             }
         })

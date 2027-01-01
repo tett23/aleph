@@ -18,6 +18,6 @@ export const nestedRepositoryNotice = (skipped: readonly string[], automatic: bo
   return {
     level: "warning" as const,
     silent: automatic,
-    message: `${subject}は中に別の Git のリポジトリがあるので、コミットに含めませんでした。含めるには、そのフォルダの .git を外すか、サブモジュールとして登録してください。`,
+    message: `warning[A02063]: ${subject}は中に別の Git のリポジトリがあるので、コミットに含めませんでした。含めるには、そのフォルダの .git を外すか、サブモジュールとして登録してください。`,
   };
 };
