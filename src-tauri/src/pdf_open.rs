@@ -10,7 +10,7 @@ use std::path::Path;
 pub fn check(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         Err(internal(&format!(
-            "絶対パスでない PDF を開こうとしました：{}",
+            "error[A11002]: 絶対パスでない PDF を開こうとしました：{}",
             path.display()
         )))
     } else if !path
@@ -18,12 +18,12 @@ pub fn check(path: &Path) -> Result<(), String> {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
     {
         Err(internal(&format!(
-            "拡張子が pdf でないファイルを PDF として開こうとしました：{}",
+            "error[A11003]: 拡張子が pdf でないファイルを PDF として開こうとしました：{}",
             path.display()
         )))
     } else if !path.is_file() {
         Err(format!(
-            "{} が無いか通常のファイルでないため、既定の PDF アプリで開けません。ファイルツリーで PDF を選びなおしてから、もう一度「既定の PDF アプリで開く」を押してください",
+            "error[A11001]: {} が無いか通常のファイルでないため、既定の PDF アプリで開けません。ファイルツリーで PDF を選びなおしてから、もう一度「既定の PDF アプリで開く」を押してください",
             path.display()
         ))
     } else {
@@ -35,7 +35,7 @@ pub fn check(path: &Path) -> Result<(), String> {
 pub fn refused(path: &Path, output: &str) -> String {
     with_cause(
         &format!(
-            "既定の PDF アプリで {} を開けませんでした。Finder でこの PDF を開けるかを確かめてください",
+            "error[A11004]: 既定の PDF アプリで {} を開けませんでした。Finder でこの PDF を開けるかを確かめてください",
             path.display()
         ),
         output,
@@ -54,7 +54,7 @@ fn open_with(
     check(path)?;
     open(path.as_os_str()).map_err(|e| match e {
         NotOpened::NotStarted(e) => with_cause(
-            "PDF を開く /usr/bin/open を起動できませんでした。もう一度「既定の PDF アプリで開く」を押してください",
+            "error[A11005]: PDF を開く /usr/bin/open を起動できませんでした。もう一度「既定の PDF アプリで開く」を押してください",
             e,
         ),
         NotOpened::Refused(reason) => refused(path, &reason),
@@ -81,7 +81,7 @@ mod tests {
         assert_eq!(
             check(&path).unwrap_err(),
             format!(
-                "{} が無いか通常のファイルでないため、既定の PDF アプリで開けません。ファイルツリーで PDF を選びなおしてから、もう一度「既定の PDF アプリで開く」を押してください",
+                "error[A11001]: {} が無いか通常のファイルでないため、既定の PDF アプリで開けません。ファイルツリーで PDF を選びなおしてから、もう一度「既定の PDF アプリで開く」を押してください",
                 path.display()
             )
         );
@@ -131,7 +131,7 @@ mod tests {
     fn adr0189_i1_i2_a_refused_open_puts_what_open_printed_after_it() {
         assert_eq!(
             refused(Path::new("/book/a.pdf"), "LSOpenURLsWithRole() failed\n"),
-            "既定の PDF アプリで /book/a.pdf を開けませんでした。Finder でこの PDF を開けるかを確かめてください（LSOpenURLsWithRole() failed）"
+            "error[A11004]: 既定の PDF アプリで /book/a.pdf を開けませんでした。Finder でこの PDF を開けるかを確かめてください（LSOpenURLsWithRole() failed）"
         );
     }
 }

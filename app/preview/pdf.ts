@@ -54,7 +54,7 @@ export const rasterizePdf = async (cwd: string, pdf: string, dpi: number, place?
   const o = await run("shem", cwd, renderArgs(pdf, dir, dpi, box, stage.firstPages));
   const pngs = o.code === 0 ? (await api.listDir(dir)).filter((p) => p.endsWith(".png")).sort() : [];
   const sizes = pngs.length ? await readSizes(pngs) : null;
-  return { pdf, pngs, dpi, sizes, dir, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "shem render に失敗しました" };
+  return { pdf, pngs, dpi, sizes, dir, ok: o.code === 0 && pngs.length > 0, log: o.code === 0 ? "" : out(o) || "error[A11025]: shem が理由を出さずに終わったため、PDF を描けませんでした。設定の「Golem・shem・ktav・Sofel」で、shem の行の「再読み込み」を押してください" };
 };
 
 const viewers = new WeakMap<
@@ -390,7 +390,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
           if (textMode) { textNeedsRead = false; readText(); }
         }
         if (box === "media") {
-          if (painted) { issue = "PDF の描画に失敗しました"; heading(); }
+          if (painted) { issue = "error[A11026]: PDF を描きなおせなかったため、前に描いたページを出しています。ファイルツリーでもう一度開くか、「既定の PDF アプリで開く」を押してください"; heading(); }
           else fallback();
         }
         else {
@@ -521,7 +521,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
             return;
           }
           if (!img) {
-            coverIssue = "shem cover-preview の出力画像を読み取れませんでした";
+            coverIssue = "error[A11027]: 表紙とカバーの仕上がりの画像を読めませんでした。PDF を開きなおしてください";
             paintedKey = undefined;
             head.innerHTML = coverControls(coverSettings, finishing, coverIssue, false);
             hint(coverIssue, true);
