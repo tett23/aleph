@@ -194,7 +194,7 @@ input[type="checkbox"], input[type="radio"] {
 }
 input[type="checkbox"] { border-radius: 4px; }
 input[type="radio"] { border-radius: 50%; }
-input[type="checkbox"]:hover:not(:disabled), input[type="radio"]:hover:not(:disabled) { border-color: var(--text-2); background: var(--bg-2); }
+input[type="checkbox"]:hover:not(:disabled, :checked), input[type="radio"]:hover:not(:disabled, :checked) { border-color: var(--text-2); background: var(--bg-2); }
 input[type="checkbox"]:checked, input[type="radio"]:checked { background: var(--accent); border-color: var(--accent); }
 input[type="checkbox"]:checked::before {
   content: "";

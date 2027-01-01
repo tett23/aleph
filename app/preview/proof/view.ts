@@ -118,8 +118,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
   const close = () => {
     if (closed) return;
     closed = true;
-    height3d?.close();
-    height3d = null;
+    closeHeight3d();
     clearInterval(clock);
     gpu?.approx?.close();
     controller?.close();
@@ -192,6 +191,35 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
   const readout = () => {
     if (pointed === null || !manifest || !planes.length) return "版の上を指すと、その画素の濃度が出ます";
     return readoutLines(planes, manifest.plates.map((_, i) => role(i)), manifest.plates.map((p) => p.label), pointed).join("\n");
+  };
+
+  /** The composite of the plates shown now, on the relief. */
+  const updateHeight3d = () => {
+    const relief = manifest?.plates.findIndex((_, i) => role(i) === "height") ?? -1;
+    const maxUm = maxUmOf(relief);
+    if (!height3d || !manifest || relief < 0 || !maxUm) return;
+    height3d.update(planes[relief], manifest.width, manifest.height, maxUm, exact.hidden ? glCanvas : exact);
+  };
+
+  const closeHeight3d = () => {
+    height3dOpen = false;
+    height3d?.close();
+    height3d = null;
+    height3dReadout = "";
+  };
+
+  /** The caller renders after it, which gives the viewer its relief. */
+  const openHeight3d = () => {
+    const stage = root.querySelector<HTMLElement>(".proof-stage");
+    if (!stage || !manifest) return;
+    const mm = (px: number) => (px / manifest!.dpi) * 25.4;
+    height3dOpen = true;
+    height3d = mountHeight3dViewer(stage, mm(manifest.width), mm(manifest.height), (info) => {
+      height3dReadout = info ? `高さ: ${info.heightUm.toFixed(1)} µm（強調 ${info.exaggeration}x）` : "";
+      const el = root.querySelector<HTMLElement>("[data-height3d-readout]");
+      if (el) el.textContent = height3dReadout;
+    });
+    height3d?.setExaggeration(height3dExaggeration);
   };
 
   const render = () => {
@@ -299,6 +327,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     }
     drawExact();
     drawOverlay();
+    updateHeight3d();
   };
 
   const approximate = (proof: Proof): boolean => {
@@ -319,6 +348,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
 
   /** Takes a newly separated page in the place of the one before. */
   const take = (next: SeparatedPage) => {
+    closeHeight3d(); // its relief and size are those of the page before
     separated = next;
     manifest = next.manifest;
     planes = next.planes;
@@ -441,30 +471,8 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
       return;
     }
     if (act === "height3d" && manifest) {
-      height3dOpen = !height3dOpen;
-      if (!height3dOpen) {
-        height3d?.close();
-        height3d = null;
-        height3dReadout = "";
-      } else {
-        const reliefIdx = manifest.plates.findIndex((_, i) => role(i) === "height");
-        const reliefSamples = reliefIdx >= 0 ? planes[reliefIdx] : null;
-        const reliefMaxUm = maxUmOf(reliefIdx);
-        if (reliefSamples && reliefMaxUm) {
-          const widthMm = (manifest.width / manifest.dpi) * 25.4;
-          const heightMm = (manifest.height / manifest.dpi) * 25.4;
-          const stageEl = root.querySelector<HTMLElement>(".proof-stage");
-          if (stageEl) {
-            height3d = mountHeight3dViewer(stageEl, widthMm, heightMm, (info) => {
-              height3dReadout = info ? `高さ: ${info.heightUm.toFixed(1)} µm（強調 ${info.exaggeration}x）` : "";
-              const el = root.querySelector<HTMLElement>("[data-height3d-readout]");
-              if (el) el.textContent = height3dReadout;
-            });
-            height3d?.setExaggeration(height3dExaggeration);
-            height3d?.update(reliefSamples, manifest.width, manifest.height, reliefMaxUm, exact);
-          }
-        }
-      }
+      if (height3dOpen) closeHeight3d();
+      else openHeight3d();
       render();
       return;
     }
