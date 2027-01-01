@@ -224,7 +224,7 @@ test("ADR 0189 I1: settings that cannot be saved say where to make room", () => 
   assert.match(saved[0], /~\/Library\/Application Support/);
 });
 
-/** The numbers ADR 0376 gives the kinds; the kinds with codes are those with the line `コードの種類：NN` in the list. */
+/** The numbers ADR 0376 gives the kinds; each has the line `コードの種類：NN` in the list. */
 const NUMBERS: Record<string, string> = {
   "ファイル": "01", "Git": "02", "Golem と LSP": "03", "道具の実行ファイル": "04", "範囲の制限": "05", "アシスタント": "06", "ライブラリ": "07", "プラグイン": "08", "フォント": "09",
   "書き出し": "10", "PDF と EPUB の表示": "11", "合成フォントと見本": "12", "辞書": "13", "Markdown から gm への変換": "14", "見た目の回帰": "15", "ウィンドウ": "16", "設定": "17", "Aleph の不具合": "18",
@@ -236,16 +236,15 @@ const NEXT_2 = "コードの種類：03。次の番号：2。廃止したコー�
 const NEXT_3 = "コードの種類：03。次の番号：3。廃止したコード：なし";
 const A = "| A03001 | `<名前> を読めません` | a |";
 
-test("ADR 0376 I1: the texts and the codes of a kind with codes are those of its list", () => {
-  const withCodes = kinds.filter((k) => k.codes);
-  assert.ok(withCodes.length > 0);
-  for (const kind of withCodes) {
-    assert.equal(kind.codes?.kind, NUMBERS[kind.name], kind.name);
+test("ADR 0376 I1: every kind has codes, and its texts and codes are those of its list", () => {
+  for (const kind of kinds) {
+    assert.ok(kind.codes, `${kind.name}: no codes`);
+    assert.equal(kind.codes.kind, NUMBERS[kind.name], kind.name);
     assert.deepEqual(listProblems(kind, kind.files.flatMap((f) => screenTexts(f, read(f)))), []);
   }
 });
 
-test("ADR 0376 I1: a text without a code passes in a kind without codes, and a code there does not (A4)", () => {
+test("ADR 0376 I1: a text without a code passes in a kind without codes, and a code there does not", () => {
   const kind = sample(["| `<名前> を読めません` | a |"]);
   assert.equal(kind.codes, null);
   assert.deepEqual(problems(kind, "throw new Error(`${p} を読めません`)"), []);
@@ -327,9 +326,4 @@ test("ADR 0376 A3: in app/preview, a text used when there is no other, a result'
 
 test("ADR 0376 I1: no text has two heads", () => {
   for (const { text } of kinds.flatMap((k) => k.files).flatMap((f) => screenTexts(f, read(f)))) assert.doesNotMatch(text, /^(?:error|warning|<>)\[/);
-});
-
-test("ADR 0376 A4: no text of a kind without codes has a code", () => {
-  for (const kind of kinds.filter((k) => !k.codes))
-    for (const f of kind.files) assert.deepEqual(screenTexts(f, read(f)).filter(({ code, text }) => code !== null || /\[A\d+\]/.test(text)), [], `${kind.name}: ${f}`);
 });
