@@ -1861,6 +1861,19 @@ mod tests {
         Box::leak(Box::new(Mutex::new(())))
     }
 
+    /// `super::search` with `own_access`: on a slow machine, the ktav runs of the other tests hold
+    /// `STATE_ACCESS` in turn for longer than the limit.
+    fn search(
+        shared: &Path,
+        ktav: &Path,
+        catalog: &KtavCatalog,
+        query: String,
+        source: Source,
+    ) -> Result<Value> {
+        let wait = SearchWait::within_limit(|_| ()).with_access(own_access());
+        search_within(shared, ktav, catalog, query, source, &wait)
+    }
+
     /// Holds `STATE_ACCESS` in another thread until the sender is used or dropped.
     fn hold_state() -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
         let (release, released) = std::sync::mpsc::channel::<()>();
