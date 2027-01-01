@@ -121,6 +121,13 @@ export const renderHint = (pane: HTMLElement, text: string, error = false) => {
   el.innerHTML = error ? `<pre class="error">${esc(text)}</pre>` : `<div class="hint">${esc(text)}</div>`;
 };
 
+/** A failure in place of the pages: what happened and what to do next, then the reason (docs/adr/0189). */
+export const renderFailure = (pane: HTMLElement, what: string, reason: string) => {
+  const el = surface(pane);
+  el.className = "pview";
+  el.innerHTML = `<div class="preview-failure"><strong>${esc(what)}</strong><p>${esc(reason)}</p></div>`;
+};
+
 // Prepare images in the actual nodes that will be inserted. All tasks settle
 // before revoking their URLs, including when one of several images fails.
 const prepare = async (pane: HTMLElement, draw: (staging: HTMLElement) => void | Promise<void>, fromRight = false) => {

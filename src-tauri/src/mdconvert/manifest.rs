@@ -2,6 +2,7 @@
 //! edits keep unrelated entries, comments and indentation.
 use super::ChapterMode;
 use crate::mdgm::Separator;
+use crate::project_settings::tables;
 use regex::Regex;
 use std::sync::LazyLock;
 
@@ -361,11 +362,40 @@ fn remove_match(src: &str, items: &[Item], file: &str, multiline: bool) -> Optio
     )
 }
 
+/// `update` for a manifest whose chapters are `[[chapters]]` tables.
+fn update_tables(
+    source: &str,
+    blocks: Vec<tables::Block>,
+    file: &str,
+    mode: ChapterMode,
+) -> (String, bool) {
+    let named = |b: &&tables::Block| b.file.as_deref() == Some(file);
+    if !blocks.iter().any(|b| named(&b)) {
+        return (tables::append(source, &blocks, file), true);
+    }
+    if matches!(mode, ChapterMode::Add) {
+        return (source.to_owned(), true);
+    }
+    let text = blocks
+        .iter()
+        .filter(named)
+        .rev()
+        .fold(source.to_owned(), |mut text, b| {
+            text.replace_range(b.start..b.end, "");
+            text
+        });
+    (text, false)
+}
+
 pub(super) fn update(
     source: &str,
     file: &str,
     mode: ChapterMode,
 ) -> Result<(String, bool), String> {
+    let blocks = tables::blocks(source);
+    if !blocks.is_empty() {
+        return Ok(update_tables(source, blocks, file, mode));
+    }
     let array = chapters(source)?;
     if !array
         .as_ref()

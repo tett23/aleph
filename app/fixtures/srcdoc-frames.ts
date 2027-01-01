@@ -55,7 +55,7 @@ const main = async () => {
 
   await run("ADR 0208 I10: golem's error frame loads", async () => {
     const pane = document.querySelector<HTMLElement>("#error")!;
-    const close = mountIsolatedError(pane, "golem の誤り");
+    const close = mountIsolatedError(pane, "組めませんでした", "golem の誤り");
     const frame = pane.querySelector("iframe")!;
     await within(5000, "error frame", loaded(frame));
     close();
@@ -73,14 +73,14 @@ const main = async () => {
     const twins = document.querySelector<HTMLElement>("#twins")!;
     const error = document.createElement("iframe");
     error.setAttribute("sandbox", "allow-same-origin");
-    error.srcdoc = errorFrameHtml("golem の誤り");
+    error.srcdoc = errorFrameHtml("組めませんでした", "golem の誤り");
     const diff = document.createElement("iframe");
     diff.setAttribute("sandbox", "allow-scripts allow-same-origin");
     diff.srcdoc = diffFrameHtml(`<div class="dline">差分</div>`);
     const done = Promise.all([loaded(error), loaded(diff)]);
     twins.append(error, diff);
     await within(5000, "twin frames", done);
-    check(error.contentDocument?.querySelector("pre")?.textContent === "golem の誤り", "the error text is drawn");
+    check(error.contentDocument?.querySelector("p")?.textContent === "golem の誤り", "the error text is drawn");
     check(diff.contentDocument?.querySelector(".dline")?.textContent === "差分", "the diff is drawn");
     // The diff's script runs: given the port, it forwards a key.
     const channel = new MessageChannel();

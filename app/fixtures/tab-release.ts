@@ -45,7 +45,7 @@ document.querySelector<HTMLElement>("#panes")!.addEventListener("click", (e) => 
 });
 
 // the preview's error and the diff, each in its isolated frame
-mountIsolatedError(document.querySelector<HTMLElement>("#error")!, "組版に失敗しました。\n2 行目の見出しが閉じていません。\n詳しくはログを見てください。");
+mountIsolatedError(document.querySelector<HTMLElement>("#error")!, "組版に失敗しました", "2 行目の見出しが閉じていません。\n詳しくはログを見てください。");
 const diffBody = document.querySelector<HTMLElement>(".dbody")!;
 const tabview = document.querySelector<HTMLElement>(".tabview")!;
 const DIFF = `<div class="dfile"><div class="dfhead"><span class="dname link" data-open="chapter-one.gm">chapter-one-long-name.gm</span></div><pre>+ 追加した行\n- 消した行</pre></div>`;

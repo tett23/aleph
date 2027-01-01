@@ -2,6 +2,7 @@
 // pointer over a page image asks the Worker to separate that page and shows the inks of the
 // pixel under it. Turning the button off stops the Worker and drops what was kept.
 import { api } from "../../api.ts";
+import { reasonOf } from "../../messages.ts";
 import type { LayoutIndex } from "../layout-map.ts";
 import { sha256 } from "./controller.ts";
 import {
@@ -131,7 +132,7 @@ export const createInkReadout = (): InkReadout => {
         wasmSent ||= !!wasm;
       }
     } catch (err) {
-      if (loaded === revision) failure = String(err);
+      if (loaded === revision) failure = reasonOf(err);
     }
     update();
   };

@@ -968,6 +968,9 @@ table.grid tr.dragged td { opacity: 0.45; }
 .phead [data-preview-status] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; flex: 0 1 auto; }
 .phead .copy-text, .phead [data-act="proof"], .phead [data-act="ink"], .pwin .phead > span:first-child { white-space: nowrap; flex: none; }
 .pview .hint { color: var(--faint); font: 12px var(--ui); padding: 24px; text-align: center; }
+.pview .preview-failure { padding: 16px; font: 12.5px/1.7 var(--ui); color: var(--text); user-select: text; -webkit-user-select: text; }
+.pview .preview-failure strong { color: var(--del); font-weight: 600; }
+.pview .preview-failure p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .pview pre.error { color: var(--del); font: 12px/1.6 var(--mono); white-space: pre-wrap; padding: 16px; margin: 0; user-select: text; -webkit-user-select: text; }
 .plain.evaluated .number { margin-right: 0.3em; }
 .plain.evaluated img { max-width: 100%; }

@@ -1,5 +1,6 @@
 // The Worker of the ink readout (docs/adr/0323): shem.wasm separates one page at a time here,
 // because a separation blocks the thread that calls it. The planes' buffers are transferred.
+import { reasonOf } from "../../messages.ts";
 import { PROOF_NOT_WASM, READOUT_NO_PDF, readoutIntentFailed } from "./messages.ts";
 import { createShemBackend, instantiateProof, type Backend } from "./wasm.ts";
 
@@ -67,7 +68,7 @@ if (typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope ===
   let queue: Promise<void> = Promise.resolve();
   scope.onmessage = (e) => {
     queue = queue.then(async () => {
-      const out = await handle(e.data).catch((err): FromWorker => ({ type: "error", message: String(err) }));
+      const out = await handle(e.data).catch((err): FromWorker => ({ type: "error", message: reasonOf(err) }));
       if (out) scope.postMessage(out, transferOf(out));
     });
   };

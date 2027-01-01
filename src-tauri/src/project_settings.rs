@@ -11,6 +11,8 @@ use crate::mdgm::Separator;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+pub(crate) mod tables;
+
 /// A chapter taken out of `chapters`: its place (`[k]`, or `[k, j]` in the nested array at `k`) and its text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RemovedChapter {
@@ -48,6 +50,9 @@ pub struct Settings {
     pub fallback: Separator,
     #[serde(rename = "pdfOutputs")]
     pub pdf_outputs: Vec<String>,
+    /// Why some or all of the chapters could not be read, for the screen to say.
+    #[serde(rename = "chaptersProblem")]
+    pub chapters_problem: Option<String>,
 }
 
 // ---- JavaScript's whitespace and line ends ----
@@ -243,10 +248,90 @@ fn inner_tokens(src: &str, span: &Span) -> Vec<Tok> {
     lex(&src[..span.close], span.open + 1)
 }
 
-/// The chapter files in order. A nested array gives each of its files; an inline table its `file`.
+/// An item of `chapters` that names its file, and the separator it gives.
+struct Entry {
+    file: String,
+    separator: Option<Separator>,
+}
+
+/// The entries of a value of `chapters` in order, with those of the nested arrays.
+fn entries(value: &toml::Value) -> Vec<Entry> {
+    match value {
+        toml::Value::String(file) => vec![Entry {
+            file: file.clone(),
+            separator: None,
+        }],
+        toml::Value::Array(items) => items.iter().flat_map(entries).collect(),
+        toml::Value::Table(table) => table
+            .get("file")
+            .and_then(toml::Value::as_str)
+            .map(|file| Entry {
+                file: file.to_owned(),
+                separator: sep(table
+                    .get("paragraph-separator")
+                    .and_then(toml::Value::as_str)),
+            })
+            .into_iter()
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// The entries of a manifest that reads as TOML, in every form Golem takes; `None` when it does not read.
+fn parsed_entries(src: &str) -> Option<Vec<Entry>> {
+    let table = toml::from_str::<toml::Table>(src).ok()?;
+    Some(
+        table
+            .get("chapters")
+            .filter(|value| value.is_array())
+            .map(entries)
+            .unwrap_or_default(),
+    )
+}
+
+fn readable(value: &toml::Value) -> bool {
+    match value {
+        toml::Value::String(_) => true,
+        toml::Value::Array(items) => items.iter().all(readable),
+        toml::Value::Table(table) => table.get("file").is_some_and(toml::Value::is_str),
+        _ => false,
+    }
+}
+
+/// Why chapters are missing from what `chapters` gives, or `None` when every one was read.
+pub fn chapters_problem(src: &str) -> Option<String> {
+    let problem = match toml::from_str::<toml::Table>(src) {
+        Err(_) => "manifest.toml を TOML として読めないので、章の並びが分かりません。manifest.toml を開いて直してください",
+        Ok(table) => match table.get("chapters") {
+            None => "manifest.toml に chapters がないので、章の並びが分かりません。manifest.toml を開いて直してください",
+            Some(value) if !value.is_array() => {
+                "manifest.toml の chapters が配列でないので、章の並びが分かりません。manifest.toml を開いて直してください"
+            }
+            Some(value) if !readable(value) => {
+                "manifest.toml の chapters に、読めない項目があります。manifest.toml を開いて直してください"
+            }
+            Some(_) => return None,
+        },
+    };
+    Some(problem.to_owned())
+}
+
+/// The chapter files in order. A nested array gives each of its files; a table its `file`.
+/// A manifest that does not read as TOML (one being written) gives the files that can be found in it.
 pub fn chapters(src: &str) -> Vec<String> {
+    match parsed_entries(src) {
+        Some(entries) => entries.into_iter().map(|e| e.file).collect(),
+        None => found_chapters(src),
+    }
+}
+
+/// The chapter files found in the text of a manifest that does not read as TOML.
+fn found_chapters(src: &str) -> Vec<String> {
     let Some(span) = chapters_span(src) else {
-        return vec![];
+        return tables::blocks(src)
+            .into_iter()
+            .filter_map(|b| b.file)
+            .collect();
     };
     let toks = inner_tokens(src, &span);
     let mut in_table = 0i64;
@@ -276,6 +361,12 @@ pub fn chapters(src: &str) -> Vec<String> {
 
 /// The separator that a file's item in `chapters` names, if any (the first inline table with its `file`).
 pub fn chapter_separator(src: &str, rel: &str) -> Option<Separator> {
+    if let Some(entries) = parsed_entries(src) {
+        return entries
+            .iter()
+            .filter(|e| e.file == rel)
+            .find_map(|e| e.separator);
+    }
     let span = chapters_span(src)?;
     let toks = inner_tokens(src, &span);
     let mut table: Option<HashMap<&str, &str>> = None;
@@ -349,6 +440,7 @@ pub fn settings(src: &str) -> Settings {
         separators,
         fallback: source_separator(src).unwrap_or(Separator::BlankLine),
         pdf_outputs: pdf_outputs(src),
+        chapters_problem: chapters_problem(src),
     }
 }
 
@@ -545,9 +637,72 @@ pub fn remove_chapters(src: &str, rels: &[String]) -> Removal {
         });
         src = cut(&src, &items, k, multiline(&src, span.open, span.close));
     }
+    while let Some((k, block)) = tables::blocks(&src)
+        .into_iter()
+        .enumerate()
+        .rfind(|(_, b)| b.file.as_ref().is_some_and(|f| rels.contains(f)))
+    {
+        removed.push(RemovedChapter {
+            index: vec![k],
+            text: src[block.start..block.end].into(),
+        });
+        src.replace_range(block.start..block.end, "");
+    }
     let key = |r: &RemovedChapter| (r.index[0] as i64, r.index.get(1).map_or(-1, |&j| j as i64));
     removed.sort_by_key(key);
     Removal { src, removed }
+}
+
+/// The chapters of a text that was taken out of a manifest, as TOML values.
+fn values_of(manifest: &str) -> Vec<toml::Value> {
+    match toml::from_str::<toml::Table>(manifest)
+        .ok()
+        .and_then(|mut t| t.remove("chapters"))
+    {
+        Some(toml::Value::Array(items)) => items,
+        _ => vec![],
+    }
+}
+
+/// A taken-out `[[chapters]]` block as an item of an array, for a manifest rewritten since.
+fn as_item(block: &str) -> String {
+    values_of(block)
+        .first()
+        .map_or_else(|| block.to_owned(), toml::Value::to_string)
+}
+
+/// A key as TOML writes it: bare when it can be.
+fn key_text(key: &str) -> String {
+    let bare = !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    if bare {
+        key.to_owned()
+    } else {
+        toml::Value::String(key.to_owned()).to_string()
+    }
+}
+
+/// A taken-out item of an array as `[[chapters]]` blocks, for a manifest rewritten since.
+fn as_table(item: &str) -> String {
+    fn block(value: &toml::Value) -> String {
+        match value {
+            toml::Value::Array(items) => items.iter().map(block).collect(),
+            toml::Value::Table(table) => {
+                let lines: String = table
+                    .iter()
+                    .map(|(k, v)| format!("{} = {v}\n", key_text(k)))
+                    .collect();
+                format!("[[chapters]]\n{lines}\n")
+            }
+            file => format!("[[chapters]]\nfile = {file}\n\n"),
+        }
+    }
+    values_of(&format!("chapters = [{item}]"))
+        .iter()
+        .map(block)
+        .collect()
 }
 
 /// The manifest with removed chapters put back at their places, under their moved paths when given.
@@ -557,6 +712,13 @@ pub fn restore_chapters(src: &str, removed: &[RemovedChapter], moved: Option<&Re
             r.text
                 .replace(&format!("\"{}", m.from), &format!("\"{}", m.to))
         });
+        let blocks = tables::blocks(&src);
+        let of_table = !tables::blocks(&text).is_empty();
+        if !blocks.is_empty() || of_table && chapters_span(&src).is_none() {
+            let text = if of_table { text } else { as_table(&text) };
+            return tables::insert(&src, &blocks, r.index[0], &text);
+        }
+        let text = if of_table { as_item(&text) } else { text };
         let Some(span) = chapters_span(&src) else {
             return format!("chapters = [{text}]\n{src}");
         };
@@ -612,5 +774,7 @@ pub async fn restore_manifest_chapters(
     restore_chapters(&manifest, &removed, moved.as_ref())
 }
 
+#[cfg(test)]
+mod table_tests;
 #[cfg(test)]
 mod tests;

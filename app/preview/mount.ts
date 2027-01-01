@@ -86,7 +86,7 @@ import { mountIsolatedError } from "./error-frame.ts";
 import { closeEveryTable, closeLayout, createSourceMapBuild, keepLayout, keptMap, layoutOf, readLayout, setLayout, type PageLayout } from "./page-link.ts";
 import { bindPageClicks, dropPageJump, mountPageJumps, pageLocator, pagesPlaced, setShownPages } from "./page-jump-mount.ts";
 import { mountPageBreaks } from "../editor/page-breaks-mount.ts";
-import { withCause } from "../messages.ts";
+import { reasonOf, withCause } from "../messages.ts";
 import { frameMarks, type GenerationOverflow } from "../frame-overflow.ts";
 import { hasFolds, type FoldsShown } from "./folds.ts";
 import { applyFrameMarks, frameFocus, readPagesBuild } from "./frame-marks.ts";
@@ -254,7 +254,7 @@ const buildHtml = async (ctx: Ctx, project: string, paths: string[], queued = fa
     });
     if (current()) for (const [path, content] of result) html.set(path, content);
   } catch (e) {
-    if (current()) b.error = String(e);
+    if (current()) b.error = reasonOf(e);
   }
   b.busy = false;
   if (b.queued) {
@@ -634,7 +634,10 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
         trimSize = metadata.trim;
         typeset = generation;
         if (sheet) {
-          if (!metadata.paths.includes(sheet.path)) throw new Error("この原稿は本の並びにないので、シートを組めません");
+          if (!metadata.paths.includes(sheet.path)) {
+            if (settings.chaptersProblem) throw new Error(settings.chaptersProblem);
+            throw new Error("この原稿は本の並びにないので、シートを組めません。ツリーでこの原稿を右クリックして「chapters に追加」を選ぶか、プレビューの「全体」に切り替えてください");
+          }
           // the manifest may give a PDF of its own that is chosen, which is built whole
           if (kindOf(ctx, project) !== "sheet") throw REPLACED;
           const built = await composeSheet(ctx, project, sheet.path, prior?.pages.pdf, run.ask);
@@ -687,7 +690,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
     if (sheet && kindOf(ctx, project) !== "sheet") sheetAsked.delete(project);
     else if (e !== REPLACED) {
       if (sheet && current()) numbering.failed(project);
-      notify({ error: String(e) });
+      notify({ error: reasonOf(e) });
     }
   } finally {
     // a build that failed or was replaced leaves no table open (docs/adr/0352 I5)
@@ -794,15 +797,18 @@ const tabPreview = (head: HTMLElement, body: HTMLElement, ctx: Ctx): TabPreview 
       () => fitTab(ctx, body, tab),
       () => { if (tab.pagesOf) comparePages(ctx, tab.pagesOf); }),
     updates: previewPane(body, (error, empty) => {
-      tab.error = String(error);
+      tab.error = reasonOf(error);
+      const say = (cause: string) => tab.ofSheet
+        ? withCause("シートのページを組めませんでした。シートの問題を直すと、組みなおします", cause)
+        : withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", cause);
       const actions = reviewFontsActions(ctx, tab.error);
       if (empty) {
         tab.wait.has(null);
         tab.errorFrame?.();
-        tab.errorFrame = mountIsolatedError(body, tab.error, actions);
+        tab.errorFrame = mountIsolatedError(body, say(""), tab.error, actions);
       }
-      if (tab.ofSheet) tab.failure = ctx.notify({ message: withCause("シートのページを組めませんでした。シートの問題を直すと、組みなおします", tab.error), level: "error", actions, key: "sheet-pages" });
-      else ctx.notify({ message: withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", tab.error), level: "error", actions });
+      if (tab.ofSheet) tab.failure = ctx.notify({ message: say(tab.error), level: "error", actions, key: "sheet-pages" });
+      else ctx.notify({ message: say(tab.error), level: "error", actions });
       const status = head.querySelector<HTMLElement>("[data-preview-status]");
       if (status) {
         status.textContent = "更新できませんでした";
@@ -1196,7 +1202,7 @@ const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
       if (result.code !== 0) failed(out(result));
       else ctx.notify({ message: "ゲラ PDF を書き出しました", key });
     } catch (error) {
-      failed(String(error));
+      failed(reasonOf(error));
     } finally {
       place.close();
     }
@@ -1539,7 +1545,7 @@ const sendPlain = async (ctx: Ctx, force = false) => {
     try {
       notice.markdownHtml = await markdownPreviewHtml(markdown.text, markdown.path);
     } catch (error) {
-      notice.error = String(error);
+      notice.error = reasonOf(error);
     }
     if (generation !== plainGeneration) return;
   }
@@ -1568,7 +1574,7 @@ const pdfView = (el: HTMLElement, doc: Doc, ctx: Ctx): Editor => {
   const pane = document.createElement("div");
   pane.className = "pbody file-preview";
   el.append(pane);
-  const draw = () => drawPdf(pane, doc.path, doc.project ?? dirname(doc.path), ctx.config.dpi, (error) => ctx.notify({ level: "error", message: String(error) }));
+  const draw = () => drawPdf(pane, doc.path, doc.project ?? dirname(doc.path), ctx.config.dpi, (error) => ctx.notify({ level: "error", message: reasonOf(error) }));
   draw();
   // drawn again when the file changes outside (docs/adr/0063)
   return stubEditor(() => { closePdf(pane); pane.remove(); }, undefined, draw);
