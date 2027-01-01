@@ -1,6 +1,6 @@
 # ADR 0376: Aleph のエラーと警告の文に、A と 5 桁のコードを付ける
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
