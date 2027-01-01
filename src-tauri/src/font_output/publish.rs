@@ -132,8 +132,20 @@ pub(super) fn output_dir(target: &str) -> PathBuf {
     }
 }
 
-/// The output folders one build replaces, from `build/`. A galley, which Golem
-/// plans as a PDF, replaces its own folder alone.
+/// The folder in `build/` of the lists that are not beside their outputs. It is no target.
+pub(super) const FONT_BOMS: &str = "font-bom";
+
+/// The folder of the list of a target's fonts, from `build/`. That of HTML is not in the site, which
+/// is put on a server as it is (docs/adr/0375).
+pub(super) fn font_bom_dir(target: &str) -> PathBuf {
+    match target {
+        "html" => Path::new(FONT_BOMS).join(target),
+        _ => output_dir(target),
+    }
+}
+
+/// The output folders one build replaces, from `build/`, with those of the lists of their fonts. A
+/// galley, which Golem plans as a PDF, replaces its own folder alone.
 pub(super) fn output_dirs(targets: &BTreeSet<String>, galley: bool) -> BTreeSet<PathBuf> {
     if galley {
         targets
@@ -142,7 +154,10 @@ pub(super) fn output_dirs(targets: &BTreeSet<String>, galley: bool) -> BTreeSet<
             .into_iter()
             .collect()
     } else {
-        targets.iter().map(|target| output_dir(target)).collect()
+        targets
+            .iter()
+            .flat_map(|target| [output_dir(target), font_bom_dir(target)])
+            .collect()
     }
 }
 

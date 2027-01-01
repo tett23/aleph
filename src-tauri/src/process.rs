@@ -26,6 +26,16 @@ pub fn run(program: &Path, cwd: &Path, args: &[String]) -> Result<Out, String> {
 /// Runs a program with a text on its standard input (docs/adr/0254: golem's `--snapshot-stdin`).
 /// The text is written from another thread, so a long input and a long output never wait on each other.
 pub fn run_input(program: &Path, cwd: &Path, args: &[String], input: &str) -> Result<Out, String> {
+    run_input_bytes(program, cwd, args, input).map(text_of)
+}
+
+/// `run_input` with the bytes of the outputs as they are (docs/adr/0375).
+pub fn run_input_bytes(
+    program: &Path,
+    cwd: &Path,
+    args: &[String],
+    input: &str,
+) -> Result<std::process::Output, String> {
     use std::io::Write;
     use std::process::Stdio;
     let mut child = Command::new(program)
@@ -49,11 +59,7 @@ pub fn run_input(program: &Path, cwd: &Path, args: &[String], input: &str) -> Re
     if let Some(w) = writer {
         let _ = w.join();
     }
-    Ok(Out {
-        code: o.status.code().unwrap_or(-1),
-        stdout: String::from_utf8_lossy(&o.stdout).into(),
-        stderr: String::from_utf8_lossy(&o.stderr).into(),
-    })
+    Ok(o)
 }
 
 /// Runs a program like `run`, until `deadline` (docs/adr/0327). None when it had not ended by then: the
@@ -267,11 +273,15 @@ pub fn not_started(program: &Path, cause: impl std::fmt::Display) -> String {
 
 fn output(command: &mut Command, program: &Path) -> Result<Out, String> {
     let o = command.output().map_err(|e| not_started(program, e))?;
-    Ok(Out {
+    Ok(text_of(o))
+}
+
+pub(crate) fn text_of(o: std::process::Output) -> Out {
+    Out {
         code: o.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&o.stdout).into(),
         stderr: String::from_utf8_lossy(&o.stderr).into(),
-    })
+    }
 }
 
 /// A tool found neither where the settings say nor in the places searched (docs/adr/0189).

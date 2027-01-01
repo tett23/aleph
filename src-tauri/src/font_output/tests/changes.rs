@@ -1,20 +1,28 @@
 //! What changed since an export (docs/adr/0378).
-use super::super::{export_states, Recording};
-use super::page_previews::{enables, plan, rows};
+use super::super::{export_states, FontBoms, Recording};
+use super::font_bom::{self, answer, boms, enables, list, notice, output};
 use super::*;
 use crate::platform::testkit::{set_modified, symlink};
 use serde_json::{json, Value};
 
+fn plan(f: &Fixture, targets: &[&str]) -> Value {
+    font_bom::plan(f, targets, true)
+}
+
 impl Fixture {
     /// Exports `targets` and gives what is left to record.
     fn exporting(&self, args: &[&str]) -> Option<Recording> {
+        self.exporting_with(args, FontBoms::Skip)
+    }
+
+    fn exporting_with(&self, args: &[&str], boms: FontBoms) -> Option<Recording> {
         let args: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
         let license = &mut |args: &[String]| enables(self, args);
         super::super::build(
             &self.golem,
             &self.root,
             &self.cache(),
-            &args,
+            (&args, boms),
             &Stop::NEVER,
             license,
             &mut |_| None,
@@ -25,7 +33,7 @@ impl Fixture {
     }
 
     fn export_writing(&self, targets: &[&str], text: &str, mutate: &str) -> Option<Recording> {
-        let outputs: Vec<_> = rows(targets).map(|(_, output, _)| output).collect();
+        let outputs: Vec<_> = targets.iter().map(|target| output(target)).collect();
         self.set_golem_writing(&plan(self, targets), &outputs, text, mutate);
         let mut args = vec!["build", "--profile", "prod", "--marks", "japanese"];
         args.extend(targets.iter().flat_map(|target| ["--target", target]));
@@ -36,6 +44,23 @@ impl Fixture {
         self.export_writing(targets, "new output", "")
             .expect("the outputs were replaced")
             .write();
+    }
+
+    /// Exports `targets` with the lists of their fonts, as the writer's own build does.
+    fn export_with_lists(&self, targets: &[&str]) {
+        let plan = plan(self, targets);
+        let outputs: Vec<_> = targets.iter().map(|target| output(target)).collect();
+        let done = notice(&outputs, Some(&boms(&plan, targets)));
+        self.set_golem_done(&plan, (&outputs, "new output"), &done, "");
+        let mut args = vec!["build"];
+        args.extend(targets.iter().flat_map(|target| ["--target", target]));
+        let ktav = &mut |_: &[String], input: &str| Ok(answer(input));
+        self.exporting_with(&args, FontBoms::Write(ktav))
+            .expect("the outputs were replaced")
+            .write();
+        for target in targets {
+            assert!(self.root.join(list(target)).is_file(), "{target}");
+        }
     }
 
     fn states(&self, unsaved: &[&str]) -> Value {
@@ -445,4 +470,43 @@ fn adr0378_i3_a_failed_export_keeps_the_record_of_the_outputs_it_left() {
     let args = ["build", "--target", "pdf"];
     assert!(f.exporting(&args).is_none());
     assert_eq!(f.said(&[]), [pdf(json!({ "kind": "golem-replaced" }))]);
+}
+
+#[test]
+fn adr0378_i1_i6_the_list_of_the_fonts_is_a_part_of_its_output() {
+    let targets = ["epub", "html", "pdf", "pdf:bunko"];
+    let same = targets.map(|target| (target.to_owned(), same()));
+    for replaced in targets {
+        for mutate in [
+            |path: &Path| fs::write(path, "another list"),
+            |path: &Path| fs::remove_file(path),
+        ] {
+            let f = Fixture::new();
+            f.export_with_lists(&targets);
+            assert_eq!(f.said(&[]), same);
+            mutate(&f.root.join(list(replaced))).unwrap();
+            let mut expected = same.clone();
+            let row = expected.iter_mut().find(|row| row.0 == replaced).unwrap();
+            row.1 = json!({ "kind": "outputs-changed" });
+            assert_eq!(f.said(&[]), expected, "{replaced}");
+        }
+    }
+}
+
+#[test]
+fn adr0378_i1_i6_the_list_of_html_has_no_row_without_html() {
+    let f = Fixture::new();
+    f.export_with_lists(&["html", "epub"]);
+    fs::remove_dir_all(f.root.join("build/html")).unwrap();
+    assert_eq!(f.said(&[]), [("epub".to_owned(), same())]);
+    // html without bundled fonts leaves no list, and one that comes later is not of that export
+    f.export(&["html"]);
+    assert_eq!(f.said(&[])[1], ("html".to_owned(), same()));
+    f.write(list("html"), "a list");
+    assert_eq!(f.said(&[])[1].1, json!({ "kind": "outputs-changed" }));
+    // where the list would be cannot be looked into
+    fs::remove_dir_all(f.root.join("build/font-bom")).unwrap();
+    f.write("build/font-bom/html", "a file");
+    let unread = files("unreadable", &["build/font-bom/html"]);
+    assert_eq!(f.said(&[])[1].1, unread);
 }

@@ -385,7 +385,7 @@ export const api = {
   webviewHeartbeat: () => invoke<void>("webview_heartbeat"),
   // the programs come from the settings Rust keeps (docs/adr/0042)
   tool: (name: Tool, cwd: string, args: string[]) => invoke<Out>("tool", { name, cwd, args }),
-  /** The golem build that the writer asks for, into build/; `tool` builds only a galley and the list of the targets (docs/adr/0377). */
+  /** The writer's own golem build, whose outputs get the lists of their fonts; `tool` builds only a galley and the list of the targets (docs/adr/0375, docs/adr/0377). */
   exportBuild: (cwd: string, args: string[]) => invoke<Out>("tool", { name: "golem", cwd, args, export: true }),
   /** A number for one run that can be stopped; `page` names this load of the webview (docs/adr/0353). */
   newStop: (page: string) => invoke<number>("new_stop", { page }),

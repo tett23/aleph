@@ -1,8 +1,10 @@
 //! Fixed ktav operations for the shared library (ADR 0154).
 use crate::messages::{internal, with_cause};
 use crate::platform::EntryKind;
+use crate::process::{run_input_bytes, text_of};
 use crate::project_init::relative;
 use crate::resource_library::locked;
+use crate::stops::Stop;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -431,19 +433,15 @@ impl Drop for SearchWait {
     }
 }
 
-fn project_value(
-    ktav: &Path,
-    catalog: &KtavCatalog,
-    project: &Path,
-    args: &[String],
-) -> std::result::Result<Value, Failure> {
+/// The arguments of a ktav run without a shared library.
+fn project_command(catalog: &KtavCatalog, args: &[String]) -> Result<Vec<String>> {
     let mut command = vec![
         "--catalog-dir".into(),
-        path_text(catalog.path()).map_err(Failure::Aleph)?,
+        path_text(catalog.path())?,
         "--json".into(),
     ];
     command.extend_from_slice(args);
-    run_value(ktav, project, &command)
+    Ok(command)
 }
 
 pub(crate) fn run_for_output(
@@ -465,9 +463,47 @@ fn output_value(
 ) -> std::result::Result<Value, Failure> {
     match shared {
         Some(shared) => run_state(shared, ktav, catalog, args),
-        None => project_value(ktav, catalog, project, args),
+        None => {
+            let command = project_command(catalog, args).map_err(Failure::Aleph)?;
+            run_value(ktav, project, &command)
+        }
     }
 }
+
+/// Has ktav write the list of the fonts of one output (docs/adr/0375), with the library and the
+/// catalog of [`run_for_output`], and gives the bytes of the list. `input` goes to its standard
+/// input. `stop` is looked for before the second ktav, which tells why the first one failed.
+pub(crate) fn font_bom(
+    shared: Option<&Path>,
+    ktav: &Path,
+    catalog: &KtavCatalog,
+    project: &Path,
+    args: &[String],
+    input: &str,
+    stop: &Stop,
+) -> Result<Vec<u8>> {
+    let out = match shared {
+        Some(shared) => {
+            let _access = locked(&STATE_ACCESS)?;
+            let command = state_command(shared, catalog, args)?;
+            run_input_bytes(ktav, shared, &command, input)?
+        }
+        None => run_input_bytes(ktav, project, &project_command(catalog, args)?, input)?,
+    };
+    if out.status.success() {
+        serde_json::from_slice::<serde::de::IgnoredAny>(&out.stdout)
+            .map_err(|err| unread(err).text())?;
+        return Ok(out.stdout);
+    }
+    stop.unless_asked()?;
+    let help = ["license", "bom", "--help"].map(str::to_owned);
+    if crate::process::run(ktav, project, &help)?.code != 0 {
+        return Err(FONT_BOM_UNSUPPORTED.into());
+    }
+    Err(refused(&text_of(out)).text())
+}
+
+const FONT_BOM_UNSUPPORTED: &str = "error[A07194]: この ktav はフォントの一覧に対応していません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください";
 
 /// A failed ktav call, with ktav's own code when it refused.
 pub(crate) struct Refusal {
@@ -580,28 +616,35 @@ fn run_value(ktav: &Path, cwd: &Path, args: &[String]) -> std::result::Result<Va
 
 fn value_of(out: &crate::process::Out) -> std::result::Result<Value, Failure> {
     if out.code != 0 {
-        let raw = out.stderr.trim();
-        let details = serde_json::from_str::<Value>(raw).ok();
-        let text = |key: &str| {
-            details
-                .as_ref()
-                .and_then(|value| value.get(key))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        };
-        return Err(Failure::Refused {
-            code: out.code,
-            reason: text("code"),
-            message: text("message").unwrap_or_else(|| raw.to_owned()),
-            path: text("path"),
-        });
+        return Err(refused(out));
     }
-    serde_json::from_str(&out.stdout).map_err(|err| {
-        Failure::Aleph(with_cause(
-            "error[A07018]: ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
-            err,
-        ))
-    })
+    serde_json::from_str(&out.stdout).map_err(unread)
+}
+
+/// The refusal in the outputs of a ktav that ended with a nonzero code.
+fn refused(out: &crate::process::Out) -> Failure {
+    let raw = out.stderr.trim();
+    let details = serde_json::from_str::<Value>(raw).ok();
+    let text = |key: &str| {
+        details
+            .as_ref()
+            .and_then(|value| value.get(key))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    Failure::Refused {
+        code: out.code,
+        reason: text("code"),
+        message: text("message").unwrap_or_else(|| raw.to_owned()),
+        path: text("path"),
+    }
+}
+
+fn unread(err: serde_json::Error) -> Failure {
+    Failure::Aleph(with_cause(
+        "error[A07018]: ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+        err,
+    ))
 }
 
 pub(crate) fn search(
@@ -3031,6 +3074,86 @@ esac
         let plain = failing_ktav(&sandbox, "broken state", 2);
         let error = run_for_output(None, &plain, &catalog, &sandbox, &[]).unwrap_err();
         assert!(error.ends_with("ください（broken state）"), "{error}");
+    }
+
+    #[test]
+    fn adr0375_i1_i7_the_list_is_asked_for_like_a_check_and_comes_back_as_it_is() {
+        let sandbox = testdir::fresh("adr0375-list");
+        let catalog = test_catalog(&sandbox);
+        let (shared, project) = (sandbox.join("shared"), sandbox.join("project"));
+        fs::create_dir_all(&shared).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        let (log, given) = (sandbox.join("log"), sandbox.join("given"));
+        let ktav = testkit::fake_tool(
+            &sandbox,
+            "ktav",
+            &format!(
+                "printf '%s\n' \"$*\" > {}\ncat > {}\nprintf ' {{\"b\": 1,\\r\\n\"a\": \"あ\"}}\\n\\n'\n",
+                testkit::quoted(&log),
+                testkit::quoted(&given)
+            ),
+        );
+        let args = ["license", "bom", "--require-approved"].map(str::to_owned);
+        let input = format!("{{\"名前\":\"{}\"}}", "字".repeat(100_000));
+        for shared in [None, Some(shared.as_path())] {
+            let list = font_bom(
+                shared,
+                &ktav,
+                &catalog,
+                &project,
+                &args,
+                &input,
+                &Stop::NEVER,
+            )
+            .unwrap();
+            assert_eq!(list, " {\"b\": 1,\r\n\"a\": \"あ\"}\n\n".as_bytes());
+            assert_eq!(fs::read_to_string(&given).unwrap(), input);
+            let asked = fs::read_to_string(&log).unwrap();
+            run_for_output(shared, &ktav, &catalog, &project, &args).unwrap();
+            assert_eq!(asked, fs::read_to_string(&log).unwrap());
+            assert_eq!(asked.contains("--state-dir"), shared.is_some());
+        }
+    }
+
+    #[test]
+    fn adr0375_i3_a_failed_list_asks_ktav_whether_it_knows_them_unless_stopped() {
+        let sandbox = testdir::fresh("adr0375-failed-list");
+        let catalog = test_catalog(&sandbox);
+        let log = sandbox.join("log");
+        let args = ["license", "bom"].map(str::to_owned);
+        for (help, stopped) in [(0, false), (2, false), (0, true)] {
+            let _ = fs::remove_file(&log);
+            let ktav = testkit::fake_tool(
+                &sandbox,
+                "ktav",
+                &format!(
+                    "printf '%s\n' \"$*\" >> {}\ncase \"$*\" in *--help*) exit {help} ;; esac\nprintf '%s' '{{\"message\":\"no list\"}}' >&2\nexit 1\n",
+                    testkit::quoted(&log)
+                ),
+            );
+            let stops = crate::stops::Stops::default();
+            let number = stops.new_stop("page".into());
+            let error = stops.run(number, |stop| {
+                if stopped {
+                    stops.stop(number);
+                }
+                let list = font_bom(None, &ktav, &catalog, &sandbox, &args, "{}", stop);
+                Ok(Some(list.unwrap_err()))
+            });
+            let error = error.unwrap().unwrap();
+            let runs = fs::read_to_string(&log).unwrap();
+            let runs = runs.lines().collect::<Vec<_>>();
+            if stopped {
+                assert_eq!((error.as_str(), runs.len()), ("", 1));
+                continue;
+            }
+            assert_eq!(runs[1..], ["license bom --help"]);
+            if help == 0 {
+                assert!(error.ends_with("（no list）"), "{error}");
+            } else {
+                assert_eq!(error, FONT_BOM_UNSUPPORTED);
+            }
+        }
     }
 
     #[test]

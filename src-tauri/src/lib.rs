@@ -3975,8 +3975,8 @@ fn resolve_tool_path(app: &AppHandle, name: &str) -> R<PathBuf> {
 }
 
 /// Runs golem or shem with its arguments, in `cwd` (a project's root); off the main thread (docs/adr/0062).
-/// `export` marks the build that the writer asks for; without it only a galley and the list of the
-/// targets are built (docs/adr/0377).
+/// `export` marks the writer's own build, whose outputs get the lists of their fonts (docs/adr/0375);
+/// without it only a galley and the list of the targets are built (docs/adr/0377).
 #[tauri::command]
 async fn tool(
     app: AppHandle,
@@ -3986,8 +3986,9 @@ async fn tool(
     export: Option<bool>,
 ) -> R<process::Out> {
     blocking(move || {
-        guard::allowed_tool(&name, &args, export.unwrap_or(false))?;
-        let out = tool_now(&app, name, cwd, args, &stops::Stop::NEVER)?;
+        let export = export.unwrap_or(false);
+        guard::allowed_tool(&name, &args, export)?;
+        let out = tool_now(&app, name, cwd, args, export, &stops::Stop::NEVER)?;
         Ok(out.expect("nothing can stop this run"))
     })
     .await
@@ -4012,7 +4013,7 @@ async fn tool_stoppable(
     blocking(move || {
         app.state::<stops::Stops>().run(stop, |stop| {
             guard::allowed_stoppable(&name, &args)?;
-            tool_now(&app, name, cwd, args, stop)
+            tool_now(&app, name, cwd, args, false, stop)
         })
     })
     .await
@@ -4052,6 +4053,7 @@ fn tool_now(
     name: String,
     cwd: String,
     args: Vec<String>,
+    export: bool,
     stop: &stops::Stop,
 ) -> R<Option<process::Out>> {
     // every argument, and the paths in them, against the reach (docs/adr/0203)
@@ -4062,11 +4064,19 @@ fn tool_now(
     let program = tool_path(app, &name)?;
     if name == "golem" && args.first().is_some_and(|arg| arg == "build") {
         reach.check(project, WR)?;
+        let mut bom = |ktav_args: &[String], input: &str| {
+            output_font_bom(app, project, ktav_args, input, stop)
+        };
+        let boms = if export {
+            font_output::FontBoms::Write(&mut bom)
+        } else {
+            font_output::FontBoms::Skip
+        };
         return font_output::build(
             &program,
             project,
             &lock_cache(app)?,
-            &args,
+            (&args, boms),
             stop,
             &mut |ktav_args| output_font_ktav(app, project, ktav_args),
             &mut |id| missing_output_font(app, project, id),
@@ -4223,6 +4233,21 @@ fn output_font_ktav(app: &AppHandle, project: &Path, args: &[String]) -> R<serde
     let catalog = ktav_library::resolve_catalog(&config)?;
     let shared = shared_for_output(&config, &reach(app)?)?;
     ktav_library::run_for_output(shared, &ktav, &catalog, project, args)
+}
+
+/// [`output_font_ktav`] for the list of an output's fonts (docs/adr/0375).
+fn output_font_bom(
+    app: &AppHandle,
+    project: &Path,
+    args: &[String],
+    input: &str,
+    stop: &stops::Stop,
+) -> R<Vec<u8>> {
+    let ktav = resolve_tool_path(app, "ktav")?;
+    let config = kept_config(app);
+    let catalog = ktav_library::resolve_catalog(&config)?;
+    let shared = shared_for_output(&config, &reach(app)?)?;
+    ktav_library::font_bom(shared, &ktav, &catalog, project, args, input, stop)
 }
 
 /// The shared library that takes part in checking the output's fonts (docs/adr/0329).
