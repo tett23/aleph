@@ -166,7 +166,7 @@ test("ADR 0358 I2, I4: a late old page is discarded and a limited page offers th
     const body = opened.pane.children.find(({ className }) => className === "pdf-text-view")!.children[1];
     assert.deepEqual(called, [1, 2]);
     assert.deepEqual(stopped, [7]);
-    assert.match(body.children[0].textContent, /このページの本文を読み取れません。出力の上限を超えました/);
+    assert.match(body.children[0].textContent, /^error\[A11028\]: このページの本文を読み取れません。.*（出力の上限を超えました）$/);
     assert.equal(body.children[1].textContent, "既定の PDF アプリで開く");
   } finally { finish({ text: "old page" }); opened.close(); }
 });

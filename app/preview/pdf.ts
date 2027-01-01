@@ -21,6 +21,7 @@ import { autoDpi, drawnInches, pagesFolder, renderArgs, type DpiInput, type Page
 import type { PageRun } from "./page-runs.ts";
 import { previewWait, subject } from "./preview-wait.ts";
 import { waitClock, type WaitStage } from "../waiting.ts";
+import { withCause } from "../messages.ts";
 import { emptyPane, fitPages, layoutBookPages, pageAnchor, preparePages, renderHint, renderPageImages, scrollToPage, shownRange, type PageImage } from "./render.ts";
 
 /** The pages of a PDF as PNG files drawn by shem. */
@@ -40,6 +41,9 @@ const readSizes = async (pngs: string[]): Promise<PixelSize[] | null> => {
   const known = sizes.flatMap((size) => (size ? [{ width: size[0], height: size[1] }] : []));
   return known.length === pngs.length ? known : null;
 };
+
+/** What the pane says for a PDF that shem cannot draw. */
+const NOT_DRAWABLE = "error[A11029]: shem で描けない PDF です。「既定の PDF アプリで開く」を押してください";
 
 /**
  * shem draws a PDF at `dpi` into a temporary folder: one for the PDF and dpi, the project's place for the pages, or
@@ -198,7 +202,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
       } else {
         const message = document.createElement("p");
         const detail = result?.reason === "empty" ? "テキストがありません" : result?.reason === "limit" ? "出力の上限を超えました" : "抽出に失敗しました";
-        message.textContent = `このページの本文を読み取れません。${detail}`;
+        message.textContent = withCause("error[A11028]: このページの本文を読み取れません。ほかのページを選ぶか、「既定の PDF アプリで開く」を押してください", detail);
         liveStatus.textContent = message.textContent;
         const button = document.createElement("button");
         button.type = "button";
@@ -259,7 +263,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     const wantedBox = (): Box => (bookView(settings, null).trim ? "trim" : "media");
     const fallback = () => {
       if (painted) return;
-      hint("shem で描けない PDF です。");
+      hint(NOT_DRAWABLE);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "btn";
