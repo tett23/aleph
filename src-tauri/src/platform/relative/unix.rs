@@ -65,7 +65,8 @@ extern "C" {
 }
 
 fn name(path: &OsStr) -> Result<CString> {
-    CString::new(path.as_bytes()).map_err(|_| io::Error::other("パスに NUL があります"))
+    CString::new(path.as_bytes())
+        .map_err(|_| io::Error::other("error[A03132]: パスに NUL があります"))
 }
 
 fn open(fd: c_int, path: &OsStr, flags: c_int, mode: u32) -> Result<File> {
@@ -131,7 +132,9 @@ pub fn read_link(dir: &File, entry: &OsStr) -> Result<OsString> {
         return Err(io::Error::last_os_error());
     }
     if count as usize == target.len() {
-        return Err(io::Error::other("リンク先のパスが長すぎます"));
+        return Err(io::Error::other(
+            "error[A03133]: リンク先のパスが長すぎます",
+        ));
     }
     target.truncate(count as usize);
     Ok(OsString::from_vec(target))
@@ -191,7 +194,9 @@ pub fn parent(anchor: &File, path: &Path) -> Result<File> {
         .components()
         .try_fold(anchor.try_clone()?, |dir, part| match part {
             Component::Normal(name) => open_dir(&dir, name),
-            _ => Err(io::Error::other("生成先の相対パスが不正です")),
+            _ => Err(io::Error::other(
+                "error[A03127]: 生成先の相対パスが不正です",
+            )),
         })
 }
 

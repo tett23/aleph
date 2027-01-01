@@ -10,10 +10,10 @@ export const canEnableHeight3d = (
   maxUm: number | null | undefined,
 ): { enabled: boolean; reason: string | null } => {
   if (!samples || samples.length === 0) {
-    return { enabled: false, reason: "HeightMap（高さ版）がないため 3D 表示できません" };
+    return { enabled: false, reason: "error[A03047]: 高さ版がないため、「高さを 3D で見る」を使えません。style.toml の [[plate]] に role が height の版を足すと、使えます" };
   }
   if (typeof maxUm !== "number" || !Number.isFinite(maxUm) || maxUm <= 0) {
-    return { enabled: false, reason: "最大高さ（maxUm）が未設定のため 3D 表示できません" };
+    return { enabled: false, reason: "error[A03048]: 高さ版に最大の高さがないため、「高さを 3D で見る」を使えません。style.toml の [[plate]] で、高さ版の maxUm に最大の高さを書いてください" };
   }
   return { enabled: true, reason: null };
 };

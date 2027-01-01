@@ -1,17 +1,19 @@
 // ADR 0189 I1: the texts that reach the screen, in each reviewed kind, are those of the list in
 // docs/specifications.md, "エラーと警告の文", after both sides' insertions become one mark.
+// ADR 0376: the codes at their heads are those of the list too.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { normalizeCode, normalizeListed, parseKinds, screenTexts } from "./error-messages-check.ts";
+import { codeProblems, listProblems, normalizeCode, normalizeListed, numberProblems, parseKinds, screenTexts, wrongLevels } from "./error-messages-check.ts";
 import { INTERNAL_REPORT } from "./messages.ts";
 import { runProvider } from "./dictionary.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (p: string) => readFileSync(root + p, "utf8");
 const kinds = parseKinds(read("docs/specifications.md"));
-const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(normalizeListed) ?? [];
+const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map(({ text }) => normalizeListed(text)) ?? [];
+const texts = (path: string, source: string) => screenTexts(path, source).map(({ text }) => text);
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
   assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本", "辞書", "Markdown から gm への変換", "見た目の回帰", "ウィンドウ", "設定", "Aleph の不具合"]);
@@ -27,10 +29,7 @@ for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行フ�
     assert.ok(kind, `${name}: not in the specification`);
     // a file in two kinds would have to hold the texts of both
     for (const other of kinds) if (other !== kind) assert.deepEqual(kind.files.filter((f) => other.files.includes(f)), [], `${name} and ${other.name} share files`);
-    const list = new Set(listed(name));
-    const inCode = new Set(kind.files.flatMap((f) => screenTexts(f, read(f))));
-    assert.deepEqual([...inCode].filter((t) => !list.has(t)), [], `${name}: texts in the code, not in the list`);
-    assert.deepEqual([...list].filter((t) => !inCode.has(t)), [], `${name}: texts in the list, not in the code`);
+    assert.deepEqual(listProblems(kind, kind.files.flatMap((f) => screenTexts(f, read(f)))), []);
   });
 
 test("ADR 0189 I1: a push refused by a remote ahead says to pull first", () => {
@@ -40,7 +39,7 @@ test("ADR 0189 I1: a push refused by a remote ahead says to pull first", () => {
 test("ADR 0189 I1: a path outside Aleph's reach matches the listed text", () => {
   const outside = listed("範囲の制限").find((t) => t.startsWith("Aleph の扱う範囲の外です：<>。"));
   assert.ok(outside);
-  assert.ok(screenTexts("src-tauri/src/guard.rs", read("src-tauri/src/guard.rs")).includes(outside));
+  assert.ok(texts("src-tauri/src/guard.rs", read("src-tauri/src/guard.rs")).includes(outside));
 });
 
 test("ADR 0189 I1: insertions of the code and names of the list become one mark", () => {
@@ -52,9 +51,9 @@ test("ADR 0189 I1: insertions of the code and names of the list become one mark"
 
 test("ADR 0189 I1: a literal given to a helper is checked as the text it shows", () => {
   const rust = 'fn f() { Err(messages::internal("壊れました")); Err(messages::with_cause("読めません。確かめてください", e)); }\n#[cfg(test)]\nmod tests { const X: &str = "テスト"; }';
-  assert.deepEqual(screenTexts("x.rs", rust), [`壊れました。${INTERNAL_REPORT}`, "読めません。確かめてください（<>）"]);
+  assert.deepEqual(texts("x.rs", rust), [`壊れました。${INTERNAL_REPORT}`, "読めません。確かめてください（<>）"]);
   const ts = 'throw { kind: "read", message: "読めません。確かめてください" }; ctx.toast("完了しました"); withCause(`止まりました。${x}してください`, e);';
-  assert.deepEqual(screenTexts("x.ts", ts), ["読めません。確かめてください", "止まりました。<>してください（<>）"]);
+  assert.deepEqual(texts("x.ts", ts), ["読めません。確かめてください", "止まりました。<>してください（<>）"]);
 });
 
 test("ADR 0189 I1: a notification's message counts when it is an error or a warning, not an info", () => {
@@ -65,12 +64,12 @@ test("ADR 0189 I1: a notification's message counts when it is an error or a warn
     'ctx.notify({ message: "読み込みました", level: "info" });',
     'return { message: `${t} にコピーできませんでした。もう一度コピーしてください`, level, sticky: true };',
   ].join("\n");
-  assert.deepEqual(screenTexts("x.ts", ts), ["書けませんでした。確かめてください", "<> がありません。閉じてください", "<> にコピーできませんでした。もう一度コピーしてください"]);
+  assert.deepEqual(texts("x.ts", ts), ["書けませんでした。確かめてください", "<> がありません。閉じてください", "<> にコピーできませんでした。もう一度コピーしてください"]);
 });
 
 test("ADR 0189 I1: the texts given to notifyError and to a notify of a text count", () => {
   const ts = 'notifyError("書けませんでした。確かめてください"); d.notify(`${p} が見つかりません。確かめてください`); ctx.toast("コピーしました");';
-  assert.deepEqual(screenTexts("x.ts", ts), ["書けませんでした。確かめてください", "<> が見つかりません。確かめてください"]);
+  assert.deepEqual(texts("x.ts", ts), ["書けませんでした。確かめてください", "<> が見つかりません。確かめてください"]);
 });
 
 test("ADR 0189 I1: a Rust test item is left out, and the code after it still counts", () => {
@@ -83,7 +82,7 @@ test("ADR 0189 I1: a Rust test item is left out, and the code after it still cou
     "#[cfg(test)]",
     'mod tests { const X: &str = "テスト"; }',
   ].join("\n");
-  assert.deepEqual(screenTexts("x.rs", rust), ["読めません。確かめてください", "書けません。確かめてください"]);
+  assert.deepEqual(texts("x.rs", rust), ["読めません。確かめてください", "書けません。確かめてください"]);
 });
 
 test("ADR 0189 I1: a drop that copies nothing says to try the copy again", () => {
@@ -94,7 +93,7 @@ test("ADR 0189 I1: a drop that copies nothing says to try the copy again", () =>
 
 test("ADR 0189 I1: the texts of thrown errors and of refusal reasons count", () => {
   const ts = 'throw new Error(`${p} が変わりました`); return { kind: "invalid", reason: "移せません。ほかのフォルダに落としてください" }; new Error("plain");';
-  assert.deepEqual(screenTexts("x.ts", ts), ["<> が変わりました", "移せません。ほかのフォルダに落としてください"]);
+  assert.deepEqual(texts("x.ts", ts), ["<> が変わりました", "移せません。ほかのフォルダに落としてください"]);
 });
 
 test("ADR 0189 I1, I2: a failed golem fmt says what to do and puts golem's output after it", () => {
@@ -105,7 +104,7 @@ test("ADR 0189 I1, I2: a failed golem fmt says what to do and puts golem's outpu
 
 test("ADR 0189 I1: a notify of a text given the level info does not count", () => {
   const ts = 'd.notify(`${name} を読み込みなおしました`, "info"); d.notify("読み込みなおせません。待ってください", "warning");';
-  assert.deepEqual(screenTexts("x.ts", ts), ["読み込みなおせません。待ってください"]);
+  assert.deepEqual(texts("x.ts", ts), ["読み込みなおせません。待ってください"]);
 });
 
 test("ADR 0189 I1: a tool that is not found says where to choose it", () => {
@@ -120,7 +119,7 @@ test("ADR 0189 I1: a Rust raw string does not end a test item early", () => {
     'mod tests { const A: &str = r#"{"a":"}"}"#; const B: &str = "テスト"; }',
     'fn b() -> R<()> { Err("書けません。確かめてください".into()) }',
   ].join("\n");
-  assert.deepEqual(screenTexts("x.rs", rust), ["書けません。確かめてください"]);
+  assert.deepEqual(texts("x.rs", rust), ["書けません。確かめてください"]);
 });
 
 test("ADR 0189 I1: a Rust literal marked as not an error text does not count", () => {
@@ -130,7 +129,7 @@ test("ADR 0189 I1: a Rust literal marked as not an error text does not count", (
     'let heading = "# 見出し"; // ADR 0189: not an error text',
     'Err("読めません。確かめてください".into())',
   ].join("\n");
-  assert.deepEqual(screenTexts("x.rs", rust), ["読めません。確かめてください"]);
+  assert.deepEqual(texts("x.rs", rust), ["読めません。確かめてください"]);
 });
 
 test("ADR 0189 I1, I2: a failed request to the assistant says to send it again and puts the reason after it", () => {
@@ -223,4 +222,85 @@ test("ADR 0189 I1: settings that cannot be saved say where to make room", () => 
   const saved = listed("設定").filter((t) => t.startsWith("設定を保存できませんでした。"));
   assert.equal(saved.length, 1);
   assert.match(saved[0], /~\/Library\/Application Support/);
+});
+
+const CODED = ["Golem と LSP"];
+const NUMBERS: Record<string, string> = { "Golem と LSP": "03" };
+/** A specification with one kind, 「試験」, of one file `x.ts`. */
+const sample = (rows: string[], codes?: string) => parseKinds(["", "## エラーと警告の文", "", "### 試験", "", "対象のファイル：`x.ts`", "", ...(codes ? [codes, ""] : []), "| コード | 文 | 出すとき |", "| --- | --- | --- |", ...rows, ""].join("\n"))[0];
+const problems = (kind: ReturnType<typeof sample>, source: string) => listProblems(kind, screenTexts("x.ts", source));
+const NEXT_2 = "コードの種類：03。次の番号：2。廃止したコード：なし";
+const NEXT_3 = "コードの種類：03。次の番号：3。廃止したコード：なし";
+const A = "| A03001 | `<名前> を読めません` | a |";
+
+test("ADR 0376 I1: the texts and the codes of a kind with codes are those of its list", () => {
+  assert.deepEqual(kinds.filter((k) => k.codes).map((k) => k.name), CODED);
+  for (const kind of kinds.filter((k) => k.codes)) {
+    assert.equal(kind.codes?.kind, NUMBERS[kind.name]);
+    assert.deepEqual(listProblems(kind, kind.files.flatMap((f) => screenTexts(f, read(f)))), []);
+  }
+});
+
+test("ADR 0376 I1: a text without a code passes in a kind without codes, and a code there does not (A4)", () => {
+  const kind = sample(["| `<名前> を読めません` | a |"]);
+  assert.equal(kind.codes, null);
+  assert.deepEqual(problems(kind, "throw new Error(`${p} を読めません`)"), []);
+  assert.notDeepEqual(problems(kind, "throw new Error(`error[A03001]: ${p} を読めません`)"), []);
+});
+
+test("ADR 0376 I1: a text without a code, or with another code than the list's, fails in a kind with codes", () => {
+  const kind = sample([A], NEXT_2);
+  assert.deepEqual(kind.codes, { kind: "03", next: 2, retired: [] });
+  assert.deepEqual(problems(kind, "throw new Error(`error[A03001]: ${p} を読めません`)"), []);
+  assert.notDeepEqual(problems(kind, "throw new Error(`${p} を読めません`)"), []);
+  assert.notDeepEqual(problems(kind, "throw new Error(`error[A03002]: ${p} を読めません`)"), []);
+  assert.notDeepEqual(problems(kind, "throw new Error(`error[A0301]: ${p} を読めません`)"), []);
+  // a row of the list without its code does not let a text without one pass
+  assert.notDeepEqual(problems(sample(["|  | `読めません` | a |"], NEXT_2), 'throw new Error("読めません")'), []);
+});
+
+test("ADR 0376 I1: the severity and the code are read before the text, also through a helper and in Rust", () => {
+  assert.deepEqual(screenTexts("x.ts", "withCause(`${level}[A01023]: ${p} を読めません`, e)"), [{ severity: "<>", code: "A01023", text: "<> を読めません（<>）" }]);
+  assert.deepEqual(screenTexts("x.rs", 'internal("error[A03006]: 開けません")'), [{ severity: "error", code: "A03006", text: `開けません。${INTERNAL_REPORT}` }]);
+  assert.deepEqual(screenTexts("x.ts", 'new Error("読めません")'), [{ severity: null, code: null, text: "読めません" }]);
+});
+
+test("ADR 0376 I2: every code is A, its kind's two digits and three digits, and no two texts share one", () => {
+  assert.deepEqual(codeProblems(kinds), []);
+  assert.deepEqual(codeProblems([sample([A, "| A03002 | `書けません` | b |"], NEXT_3)]), []);
+  assert.notDeepEqual(codeProblems([sample([A, "| A03001 | `書けません` | b |"], NEXT_2)]), []);
+  assert.notDeepEqual(codeProblems([sample(["| A04001 | `書けません` | b |"], NEXT_2)]), []);
+  assert.notDeepEqual(codeProblems([sample(["| G03001 | `書けません` | b |"], NEXT_2)]), []);
+});
+
+test("ADR 0376 I3: each number below the next one is in the list or retired, once", () => {
+  for (const kind of kinds) assert.deepEqual(numberProblems(kind), [], kind.name);
+  assert.deepEqual(numberProblems(sample([A], "コードの種類：03。次の番号：4。廃止したコード：A03002、A03003")), []);
+  // a row was taken out, and its code was not retired
+  assert.notDeepEqual(numberProblems(sample([A], NEXT_3)), []);
+  // a retired code was given to a new text
+  assert.notDeepEqual(numberProblems(sample([A], "コードの種類：03。次の番号：2。廃止したコード：A03001")), []);
+  // the next number was not raised
+  assert.notDeepEqual(numberProblems(sample([A, "| A03002 | `書けません` | b |"], NEXT_2)), []);
+});
+
+test("ADR 0376 I4: a notification's severity is that of its text", () => {
+  const files = kinds.flatMap((k) => k.files).filter((f) => f.endsWith(".ts"));
+  assert.deepEqual(files.flatMap((f) => wrongLevels(read(f)).map((p) => `${f}: ${p}`)), []);
+  assert.deepEqual(wrongLevels('notify({ message: "warning[A03001]: 読めません", level: "warning" }); notify({ message: "error[A03001]: 読めません", level });'), []);
+  assert.equal(wrongLevels('notify({ message: "error[A03001]: 読めません", level: "warning" })').length, 1);
+  assert.equal(wrongLevels('notify({ level: "error", message: withCause("warning[A03001]: 読めません", why(e)) })').length, 1);
+  assert.equal(wrongLevels('notify({ message: `error[A03001]: ${p} を読めません`, actions: [{ label: "x", run: () => { f(); } }], level: "info" })').length, 1);
+});
+
+test("ADR 0376 A3: every file of app/preview with an error text is in a kind", () => {
+  const files = readdirSync(`${root}app/preview`, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => `app/preview/${f}`);
+  assert.ok(files.length > 50);
+  const owned = new Set(kinds.flatMap((k) => k.files));
+  assert.deepEqual(files.filter((f) => screenTexts(f, read(f)).length > 0 && !owned.has(f)), []);
+});
+
+test("ADR 0376 A4: no text of a kind without codes has a code", () => {
+  for (const kind of kinds.filter((k) => !k.codes))
+    for (const f of kind.files) assert.deepEqual(screenTexts(f, read(f)).filter(({ code, text }) => code !== null || /\[A\d+\]/.test(text)), [], `${kind.name}: ${f}`);
 });

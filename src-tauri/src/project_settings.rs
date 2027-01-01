@@ -301,14 +301,14 @@ fn readable(value: &toml::Value) -> bool {
 /// Why chapters are missing from what `chapters` gives, or `None` when every one was read.
 pub fn chapters_problem(src: &str) -> Option<String> {
     let problem = match toml::from_str::<toml::Table>(src) {
-        Err(_) => "manifest.toml を TOML として読めないので、章の並びが分かりません。manifest.toml を開いて直してください",
+        Err(_) => "error[A03018]: manifest.toml を TOML として読めないので、章の並びが分かりません。manifest.toml を開いて直してください",
         Ok(table) => match table.get("chapters") {
-            None => "manifest.toml に chapters がないので、章の並びが分かりません。manifest.toml を開いて直してください",
+            None => "error[A03019]: manifest.toml に chapters がないので、章の並びが分かりません。manifest.toml を開いて直してください",
             Some(value) if !value.is_array() => {
-                "manifest.toml の chapters が配列でないので、章の並びが分かりません。manifest.toml を開いて直してください"
+                "error[A03020]: manifest.toml の chapters が配列でないので、章の並びが分かりません。manifest.toml を開いて直してください"
             }
             Some(value) if !readable(value) => {
-                "manifest.toml の chapters に、読めない項目があります。manifest.toml を開いて直してください"
+                "error[A03021]: manifest.toml の chapters に、読めない項目があります。manifest.toml を開いて直してください"
             }
             Some(_) => return None,
         },

@@ -75,7 +75,7 @@ export const outerRecord = async (root: string, path: string, projects: string[]
 
 /** Replaces a root's metadata and writes it. */
 export const putMeta = async (root: string, m: Meta) => {
-  if (frozenMeta.has(root)) throw new Error(`ファイルの移動の途中のため、ノートを変えられません：${root}。移動が終わってから、もう一度操作してください`);
+  if (frozenMeta.has(root)) throw new Error(`error[A03139]: ファイルの移動の途中のため、ノートを変えられません：${root}。移動が終わってから、もう一度操作してください`);
   readingMeta.delete(root);
   metas.set(root, m);
   await saveMeta(root);
@@ -116,7 +116,7 @@ const flushMeta = async (roots: string[]) => {
 };
 
 export const freezeMetaForMove = async (roots: string[]) => {
-  if (roots.some((root) => frozenMeta.has(root))) throw new Error("ほかのファイルの移動の途中のため、ノートを移せません。移動が終わってから、もう一度操作してください");
+  if (roots.some((root) => frozenMeta.has(root))) throw new Error("error[A03140]: ほかのファイルの移動の途中のため、ノートを移せません。移動が終わってから、もう一度操作してください");
   roots.forEach((root) => frozenMeta.add(root));
   const done = () => { roots.forEach((root) => frozenMeta.delete(root)); };
   try { await flushMeta(roots); }

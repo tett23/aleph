@@ -318,7 +318,7 @@ const requestSheetPdf: (ctx: Ctx, ...asked: Parameters<SheetServer["request"]>) 
     const replaced = () => c !== null && clients.has(project) && clients.get(project) !== c;
     if (replaced()) continue;
     if (!c || !started || !clients.has(project)) throw new Error(NO_SERVER);
-    if (!c.supportsSheetPdf?.()) throw new Error("この Golem はシートだけの組版に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を新しくしてください");
+    if (!c.supportsSheetPdf?.()) throw new Error("error[A03022]: この Golem はシートだけの組版に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を新しくしてください");
     // the text on the screen, saved or not
     for (const [path, s] of synced) if (s.project === project) flushLatest(ctx, path);
     try {
@@ -465,7 +465,7 @@ export const format = async (ctx: Ctx, doc: Doc, duringSave = false): Promise<bo
         const saved = allDocs(ctx.store.get()).find((d) => d.path === doc.path)?.saved;
         if (saved !== undefined) ctx.store.dispatch({ type: "saved", path: doc.path, text: saved, beforeFormat: doc.saved });
       }
-      ctx.notify({ message: withCause(`${basename(doc.path)} を golem fmt で整形できませんでした。Golem の出力を確かめて直してから、もう一度保存してください`, out.stderr || out.stdout), level: "error", sticky: true });
+      ctx.notify({ message: withCause(`error[A03009]: ${basename(doc.path)} を golem fmt で整形できませんでした。Golem の出力を確かめて直してから、もう一度保存してください`, out.stderr || out.stdout), level: "error", sticky: true });
       return null;
     }
     const text = await api.readText(doc.path);
@@ -603,7 +603,7 @@ export const mountLspMetaPointer = (ctx: Ctx) => {
 };
 
 const showSymbolError = (error: unknown) =>
-  notifyError(withCause("Golem LSP の定義、参照、名前の変更を終えられませんでした。シートを保存してから、もう一度操作してください", typeof error === "object" && error && "message" in error ? String(error.message) : error));
+  notifyError(withCause("error[A03010]: Golem LSP の定義、参照、名前の変更を終えられませんでした。シートを保存してから、もう一度操作してください", typeof error === "object" && error && "message" in error ? String(error.message) : error));
 
 let renamingSymbol = false;
 const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: object, initial: string, current: () => boolean) => {
@@ -632,7 +632,7 @@ const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: o
       const path = pathOfFileUri(item.textDocument.uri);
       const before = opened.get(path);
       if (before && (before.text !== await read(path) || before.version !== (synced.get(path)?.version ?? null)))
-        throw new Error(`改名の応答を待つ間にファイルが変わりました: ${rel(project, path)}`);
+        throw new Error(`error[A03051]: 改名の応答を待つ間にファイルが変わりました: ${rel(project, path)}`);
       const snapshot = before ?? { text: await read(path), version: null };
       snapshots.set(path, snapshot);
       item.textDocument = { ...item.textDocument, version: item.textDocument.version ?? snapshot.version };
@@ -645,11 +645,11 @@ const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: o
         const editor = ctx.editors.get(path);
         if (!editor) {
           if (allDocs(ctx.store.get()).some(doc => doc.path === path))
-            throw new Error(`開いているファイルを編集できません: ${rel(project, path)}`);
+            throw new Error(`error[A03052]: 開いているファイルを編集できません: ${rel(project, path)}`);
           return api.writeText(path, text);
         }
         const changes = text === plan.after ? plan.changes : [{ from: 0, to: plan.after.length, insert: plan.before }];
-        if (editor.composing()) throw new Error(`開いているファイルを編集できません: ${rel(project, path)}`);
+        if (editor.composing()) throw new Error(`error[A03052]: 開いているファイルを編集できません: ${rel(project, path)}`);
         editor.apply(changes, "input.renameSymbol");
       },
     });
@@ -914,7 +914,7 @@ export const mountLsp = (ctx: Ctx) => {
       try {
         await client.notifyAndWait("workspace/didRenameFiles", { files });
       } catch {
-        ctx.notify({ message: "移動の後に Golem LSP との接続が切れました。再接続したときに索引を作りなおすので、参照の候補が古いときは少し待ってから操作してください", level: "warning" });
+        ctx.notify({ message: "warning[A03011]: 移動の後に Golem LSP との接続が切れました。再接続したときに索引を作りなおすので、参照の候補が古いときは少し待ってから操作してください", level: "warning" });
       }
     }));
   };

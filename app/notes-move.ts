@@ -23,7 +23,7 @@ const decode = (raw: string | null, path: string): Map<string, unknown> => {
   } catch {
     // A store that cannot be read must not be replaced by an empty one.
   }
-  throw new Error(`メタデータを読めません：${path}`);
+  throw new Error(`error[A03072]: メタデータを読めません：${path}`);
 };
 
 export const planMoveMetadata = (workspace: string, from: string, to: string, projects: string[], documents: ReadonlyMap<string, string | null>): MoveMetadata[] => {
@@ -45,7 +45,7 @@ export const planMoveMetadata = (workspace: string, from: string, to: string, pr
           // out of `root`: the sheet takes a copy of what it showed, and the record of `root` stays (docs/adr/0355)
           const copyRoot = projectOf(next, newProjects) ?? workspace;
           const target = stores.get(copyRoot);
-          if (!target) throw new Error(`メタデータを確認できません：${pathOf(copyRoot)}`);
+          if (!target) throw new Error(`error[A03073]: メタデータを確認できません：${pathOf(copyRoot)}`);
           if (target.has(rel(copyRoot, next))) continue;
           target.set(rel(copyRoot, next), meta);
           changed.add(copyRoot);
@@ -60,9 +60,9 @@ export const planMoveMetadata = (workspace: string, from: string, to: string, pr
       }
       const newRoot = projectOf(next, newProjects) ?? workspace;
       const target = stores.get(newRoot);
-      if (!target) throw new Error(`メタデータを確認できません：${pathOf(newRoot)}`);
+      if (!target) throw new Error(`error[A03073]: メタデータを確認できません：${pathOf(newRoot)}`);
       const newKey = rel(newRoot, next);
-      if (target.has(newKey)) throw new Error(`移動先にメタデータがあります：${next}`);
+      if (target.has(newKey)) throw new Error(`error[A03074]: 移動先にメタデータがあります：${next}`);
       target.set(newKey, meta);
       store.delete(key);
       changed.add(root);

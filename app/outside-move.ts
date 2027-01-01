@@ -75,7 +75,7 @@ const moveMetadata = async (ctx: Ctx, deps: OutsideDeps, workspace: string, move
     const out = await api.treeMoveWrite({ workspace, documents: [], writes: [...writes.values()] });
     if (out.error) throw new Error(out.error);
   } catch (error) {
-    ctx.notify({ level: "warning", sticky: true, message: withCause("移したシートのノートと目標を移せなかったため、一件も移していません。ノートと目標は元の場所に残っているので、シートを元の場所に戻すと使えます", why(error)) });
+    ctx.notify({ level: "warning", sticky: true, message: withCause("warning[A03035]: 移したシートのノートと目標を移せなかったため、一件も移していません。ノートと目標は元の場所に残っているので、シートを元の場所に戻すと使えます", why(error)) });
   } finally {
     unfreeze();
     roots.forEach(deps.forgetMeta);
@@ -171,7 +171,7 @@ const plan = async (ctx: Ctx, client: PlanClient, workspace: string, moves: Move
     inventoryComplete: true,
   });
   const edits = allowedEdits(workspace, response);
-  if (!sameInventory(inventory, response.snapshot)) throw new Error("Golem LSP の検査対象が一致しません");
+  if (!sameInventory(inventory, response.snapshot)) throw new Error("error[A03065]: Golem LSP の検査対象が一致しません");
   return { inventory, live, response, edits };
 };
 
@@ -193,7 +193,7 @@ const current = async (ctx: Ctx, workspace: string, p: Planned) => {
 const apply = async (ctx: Ctx, workspace: string, p: Planned): Promise<"done" | "stale"> => {
   const open = p.edits.filter((e) => p.live.has(e.path));
   const closed = p.edits.filter((e) => !p.live.has(e.path));
-  if (open.some((e) => ctx.editors.get(e.path)?.composing())) throw new Error("日本語の変換を確定してから更新してください");
+  if (open.some((e) => ctx.editors.get(e.path)?.composing())) throw new Error("error[A03070]: 日本語の変換を確定してから更新してください");
   const documents = p.response.snapshot.documents
     .map(({ uri, text }) => ({ path: movePathOf(workspace, uri), text }))
     .filter((d) => !p.live.has(d.path));
@@ -205,7 +205,7 @@ const apply = async (ctx: Ctx, workspace: string, p: Planned): Promise<"done" | 
       read: async (path) => ctx.editors.get(path)?.text() ?? "",
       write: async (path, text, edit) => {
         const editor = ctx.editors.get(path);
-        if (!editor || editor.composing()) throw new Error(`開いている参照元を編集できません：${path}`);
+        if (!editor || editor.composing()) throw new Error(`error[A03067]: 開いている参照元を編集できません：${path}`);
         if (text === edit.after) editor.apply(edit.changes, "move-links");
         else editor.apply([{ from: 0, to: edit.after.length, insert: text }], "move-links");
       },
@@ -243,7 +243,7 @@ const update = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Mov
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0 || !(await current(ctx, workspace, p))) {
         client ??= deps.client(workspace);
-        if (!(await client.ready) || !client.supportsMovedReferences()) throw new Error("Golem LSP が移動後の参照の更新に対応していません");
+        if (!(await client.ready) || !client.supportsMovedReferences()) throw new Error("error[A03071]: Golem LSP が移動後の参照の更新に対応していません");
         p = await plan(ctx, client, workspace, moves);
         if (!(await current(ctx, workspace, p))) continue;
       }
@@ -252,9 +252,9 @@ const update = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Mov
         return;
       }
     }
-    ctx.notify({ level: "warning", sticky: true, message: "参照の更新の対象が変わり続けたため、更新できませんでした。編集が落ち着いてから、移した項目を参照しているシートを開いて、参照を確かめてください" });
+    ctx.notify({ level: "warning", sticky: true, message: "warning[A03036]: 参照の更新の対象が変わり続けたため、更新できませんでした。編集が落ち着いてから、移した項目を参照しているシートを開いて、参照を確かめてください" });
   } catch (error) {
-    ctx.notify({ level: "error", sticky: true, message: withCause("参照を更新できませんでした。移した項目を参照しているシートを開いて、参照を確かめてください", why(error)) });
+    ctx.notify({ level: "error", sticky: true, message: withCause("error[A03037]: 参照を更新できませんでした。移した項目を参照しているシートを開いて、参照を確かめてください", why(error)) });
   } finally {
     await client?.stop();
     running--;
@@ -274,7 +274,7 @@ export const answered = () => answers;
 /** Plans the references of one workspace's moves at once (I10) and asks before changing them (I5). */
 export const offerReferences = async (ctx: Ctx, deps: OutsideDeps, workspace: string, moves: Move[]) => {
   if (!independent(moves)) {
-    ctx.notify({ level: "warning", message: `${moves.length} 件の移動は参照を更新できない組み合わせのため、参照を更新しません。移した項目を参照しているシートを開いて、参照を直してください` });
+    ctx.notify({ level: "warning", message: `warning[A03038]: ${moves.length} 件の移動は参照を更新できない組み合わせのため、参照を更新しません。移した項目を参照しているシートを開いて、参照を直してください` });
     return;
   }
   const client = deps.client(workspace);
@@ -284,7 +284,7 @@ export const offerReferences = async (ctx: Ctx, deps: OutsideDeps, workspace: st
       const key = JSON.stringify([workspace, ctx.config.golemPath ?? ""]);
       if (!unsupported.has(key)) {
         unsupported.add(key);
-        ctx.notify({ level: "warning", message: "Golem LSP が移動後の参照の更新に対応していないため、参照を更新しません。新しい版の Golem にすると、更新できます" });
+        ctx.notify({ level: "warning", message: "warning[A03039]: Golem LSP が移動後の参照の更新に対応していないため、参照を更新しません。新しい版の Golem にすると、更新できます" });
       }
       return;
     }
@@ -300,7 +300,7 @@ export const offerReferences = async (ctx: Ctx, deps: OutsideDeps, workspace: st
       ],
     });
   } catch (error) {
-    ctx.notify({ level: "error", sticky: true, message: withCause("移動後の参照の更新を計画できませんでした。移した項目を参照しているシートを開いて、参照を確かめてください", why(error)) });
+    ctx.notify({ level: "error", sticky: true, message: withCause("error[A03040]: 移動後の参照の更新を計画できませんでした。移した項目を参照しているシートを開いて、参照を確かめてください", why(error)) });
   } finally {
     await client.stop();
     running--;

@@ -337,7 +337,11 @@ test("ADR 0367 A3: a shem that reads only version 1 is told apart from its other
   assert.match(html, /data-cover-fallback/);
   assert.equal((await preview(sampleFinishing(), old)).result?.kind, "error", "a version 1 file is not of an old shem");
   const other = { code: 1, stdout: "", stderr: "shem: finishing.json: die.windows[0]: not closed" };
-  assert.deepEqual((await preview(sampleV2(), other)).result, { kind: "error", message: other.stderr });
+  const failed = (await preview(sampleV2(), other)).result;
+  assert.equal(failed?.kind, "error");
+  assert.ok(failed?.kind === "error" && /^error\[A03044\]: .+してください（/.test(failed.message) && failed.message.endsWith(`（${other.stderr}）`), JSON.stringify(failed));
+  const silent = (await preview(sampleV2(), { code: 1, stdout: "", stderr: "" })).result;
+  assert.match(silent?.kind === "error" ? silent.message : "", /^error\[A03044\]: .+してください$/);
 });
 
 test("ADR 0367 A4: only the PDF that die.pdf names is the PDF of the die", () => {

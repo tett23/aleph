@@ -173,7 +173,7 @@ const GOLEM_SETTING = "設定の「Golem・shem・ktav・Sofel」で、Golem を
 
 const noList = (cause: unknown, next = `${GOLEM_SETTING}新しい版にしてください`): TargetList => ({
   targets: null,
-  failure: withCause(`Golem から、出力できる形式の一覧を得られませんでした。${next}`, cause),
+  failure: withCause(`error[A03049]: Golem から、出力できる形式の一覧を得られませんでした。${next}`, cause),
 });
 
 const parseJson = (text: string): { value: unknown } | null => {
@@ -555,28 +555,28 @@ export const validateArchiveManifest = (
   entries: readonly { path: string; bytes: number }[],
 ): { ok: boolean; reason?: string } => {
   if (inputBytes > ARCHIVE_LIMITS.maxInputBytes) {
-    return { ok: false, reason: "アーカイブが上限（1 GiB）を超えています" };
+    return { ok: false, reason: "error[A03150]: 出力のファイルが上限（1 GiB）を超えているため、開けません。画像を小さくしてから、「更新」でもう一度作ってください" };
   }
   if (entries.length > ARCHIVE_LIMITS.maxEntries) {
-    return { ok: false, reason: "アーカイブ内の項目数が上限（16,384）を超えています" };
+    return { ok: false, reason: "error[A03151]: 出力のファイルの中の項目の数が上限（16,384）を超えているため、開けません。画像を減らしてから、「更新」でもう一度作ってください" };
   }
   const seen = new Set<string>();
   let total = 0;
   for (const entry of entries) {
     const norm = normalizeArchivePath(entry.path);
     if (!norm) {
-      return { ok: false, reason: `出力の範囲外を指す参照があります: ${entry.path}` };
+      return { ok: false, reason: `error[A03152]: 出力のファイルの中の ${entry.path} が出力の範囲の外を指すため、開けません。「更新」でもう一度作ってください` };
     }
     if (seen.has(norm)) {
-      return { ok: false, reason: `正規化後に重複する項目があります: ${norm}` };
+      return { ok: false, reason: `error[A03153]: 出力のファイルの中に ${norm} が二つあるため、開けません。「更新」でもう一度作ってください` };
     }
     seen.add(norm);
     if (entry.bytes > ARCHIVE_LIMITS.maxEntryBytes) {
-      return { ok: false, reason: `項目が上限（256 MiB）を超えています: ${norm}` };
+      return { ok: false, reason: `error[A03154]: 出力のファイルの中の ${norm} が上限（256 MiB）を超えているため、開けません。画像を小さくしてから、「更新」でもう一度作ってください` };
     }
     total += entry.bytes;
     if (total > ARCHIVE_LIMITS.maxTotalUncompressedBytes) {
-      return { ok: false, reason: "展開合計が上限（2 GiB）を超えています" };
+      return { ok: false, reason: "error[A03155]: 出力のファイルを展開した大きさが上限（2 GiB）を超えるため、開けません。画像を小さくしてから、「更新」でもう一度作ってください" };
     }
   }
   return { ok: true };

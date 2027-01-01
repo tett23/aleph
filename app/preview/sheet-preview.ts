@@ -55,7 +55,7 @@ export const requestSheet = async (ask: {
   for (let sent = 1; ; sent++) {
     const answer = await ask.request(approved);
     if (answer.kind === "built") return answer;
-    if (sent === MAX_REQUESTS) throw new Error("許可したフォントの許可を、Golem がくりかえし求めました。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください");
+    if (sent === MAX_REQUESTS) throw new Error("error[A03023]: 許可したフォントの許可を、Golem がくりかえし求めました。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください");
     approved = await ask.approve(answer.fonts);
   }
 };

@@ -54,7 +54,7 @@ pub fn initialize(
             output.stderr.trim()
         };
         Err(crate::messages::with_cause(
-            &format!("golem {} に失敗しました", args[0]),
+            &format!("error[A03108]: golem {} に失敗しました", args[0]),
             log,
         ))
     };
@@ -85,24 +85,30 @@ fn initialize_with(
     let name = root
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| at(root, "フォルダ名を取得できません"))?;
+        .ok_or_else(|| at(root, "error[A03109]: フォルダ名を取得できません"))?;
     if !fs::symlink_metadata(root)
         .map_err(|e| at(root, e))?
         .is_dir()
     {
-        return Err(at(root, "ルートが通常のフォルダではありません"));
+        return Err(at(
+            root,
+            "error[A03110]: ルートが通常のフォルダではありません",
+        ));
     }
     let root = fs::canonicalize(root).map_err(|e| at(root, e))?;
     let cache = fs::canonicalize(cache).map_err(|e| at(cache, e))?;
     if cache.starts_with(&root) {
-        return Err(at(&root, "ルート外の一時フォルダを用意できません"));
+        return Err(at(
+            &root,
+            "error[A03111]: ルート外の一時フォルダを用意できません",
+        ));
     }
     let mut active = ACTIVE
         .get_or_init(Mutex::default)
         .lock()
         .map_err(|e| e.to_string())?;
     if !active.insert(root.clone()) {
-        return Err(at(&root, "初期化を実行中です"));
+        return Err(at(&root, "error[A03112]: 初期化を実行中です"));
     }
     drop(active);
     let _operation = Active(root.clone());
@@ -135,7 +141,7 @@ fn check_projects(root: &Path) -> Result<()> {
             let kind = entry.file_type().map_err(|e| at(&path, e))?;
             if entry.file_name() == MANIFEST && (kind.is_file() || kind.is_symlink()) {
                 if dir == root {
-                    return Err(at(&path, "すでに Golem プロジェクトです"));
+                    return Err(at(&path, "error[A03113]: すでに Golem プロジェクトです"));
                 }
                 nested.push(path);
                 continue;
@@ -150,7 +156,7 @@ fn check_projects(root: &Path) -> Result<()> {
         Ok(())
     } else {
         Err(format!(
-            "中に Golem プロジェクトのあるフォルダは初期化できません。\n{}",
+            "error[A03114]: 中に Golem プロジェクトのあるフォルダは初期化できません。\n{}",
             nested
                 .iter()
                 .map(|p| p.display().to_string())
@@ -171,7 +177,10 @@ fn generated(stage: &Path) -> Result<Vec<Generated>> {
         .map_err(|e| at(stage, e))?
         .is_dir()
     {
-        return Err(at(stage, "生成先が通常のフォルダではありません"));
+        return Err(at(
+            stage,
+            "error[A03115]: 生成先が通常のフォルダではありません",
+        ));
     }
     let mut found = Vec::new();
     let mut dirs = vec![stage.to_owned()];
@@ -182,7 +191,10 @@ fn generated(stage: &Path) -> Result<Vec<Generated>> {
             let path = full.strip_prefix(stage).unwrap().to_owned();
             let metadata = fs::symlink_metadata(&full).map_err(|e| at(&full, e))?;
             if path.starts_with(".git") {
-                return Err(at(&full, "Git の内部ファイルを配置できません"));
+                return Err(at(
+                    &full,
+                    "error[A03116]: Git の内部ファイルを配置できません",
+                ));
             }
             let data = if metadata.is_dir() {
                 dirs.push(full);
@@ -194,7 +206,7 @@ fn generated(stage: &Path) -> Result<Vec<Generated>> {
             } else {
                 return Err(at(
                     &full,
-                    "生成された通常のファイルまたはフォルダではありません",
+                    "error[A03117]: 生成された通常のファイルまたはフォルダではありません",
                 ));
             };
             found.push(Generated {
@@ -210,7 +222,7 @@ fn generated(stage: &Path) -> Result<Vec<Generated>> {
         }) {
             return Err(at(
                 &stage.join(required),
-                "生成結果に必要なファイルがありません",
+                "error[A03118]: 生成結果に必要なファイルがありません",
             ));
         }
     }
@@ -218,7 +230,7 @@ fn generated(stage: &Path) -> Result<Vec<Generated>> {
         .iter()
         .any(|e| e.path.extension().is_some_and(|ext| ext == "gm") && e.data.is_some())
     {
-        return Err(at(stage, "生成された章がありません"));
+        return Err(at(stage, "error[A03119]: 生成された章がありません"));
     }
     found.sort_by(|a, b| {
         (a.path == Path::new(MANIFEST), &a.path).cmp(&(b.path == Path::new(MANIFEST), &b.path))
@@ -236,7 +248,7 @@ fn preflight(root: &Path, entries: &[Generated]) -> Result<()> {
     for e in entries {
         let dest = root.join(&e.path);
         if dest.ancestors().skip(1).any(|p| unsafe_dirs.contains(p)) {
-            failures.push(at(&dest, "親フォルダに衝突があります"));
+            failures.push(at(&dest, "error[A03120]: 親フォルダに衝突があります"));
             continue;
         }
         match fs::symlink_metadata(&dest) {
@@ -252,7 +264,7 @@ fn preflight(root: &Path, entries: &[Generated]) -> Result<()> {
                 if e.data.is_none() {
                     unsafe_dirs.insert(dest.clone());
                 }
-                failures.push(at(&dest, "生成先と既存の項目が衝突します"));
+                failures.push(at(&dest, "error[A03121]: 生成先と既存の項目が衝突します"));
             }
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => failures.push(at(&dest, err)),
@@ -328,7 +340,9 @@ fn observe_parent(
     let entry = &mut created[index];
     if !current_directory(&platform::stamp(parent)?, entry, true) {
         entry.externally_changed = true;
-        return Err(io::Error::other("作成後に親フォルダが変更されました"));
+        return Err(io::Error::other(
+            "error[A03122]: 作成後に親フォルダが変更されました",
+        ));
     }
     Ok(Some(index))
 }
@@ -353,7 +367,7 @@ fn rollback(mut created: Vec<Created>) -> Vec<String> {
         let observed = observe_parent(&mut created, &entry.path, parent)
             .ok()
             .flatten();
-        let changed = || io::Error::other("作成後に変更されたため保持しました");
+        let changed = || io::Error::other("error[A03123]: 作成後に変更されたため保持しました");
         let mut moved = false;
         let remove = (|| -> io::Result<()> {
             if !matches(&mut relative::open_entry(parent, name)?, &entry, true)? {
@@ -374,7 +388,7 @@ fn rollback(mut created: Vec<Created>) -> Vec<String> {
             if let Err(error) = removed {
                 relative::rename_new(parent, held, name).map_err(|restore| {
                     io::Error::other(format!(
-                        "{error}。{} に保持しました（元の名前に戻せません: {restore}）",
+                        "error[A03124]: {error}。{} に保持しました（元の名前に戻せません: {restore}）",
                         entry.path.with_file_name(held).display()
                     ))
                 })?;
@@ -414,7 +428,7 @@ fn write_file(
                 Ok(0) => {
                     return Err(io::Error::new(
                         io::ErrorKind::WriteZero,
-                        "生成内容を書き込めません",
+                        "error[A03125]: 生成内容を書き込めません",
                     ))
                 }
                 Ok(n) => offset += n,
@@ -448,7 +462,7 @@ pub fn copy_new_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
     let relative_path = to.strip_prefix(root).map_err(|e| at(to, e))?;
     let file_name = relative_path
         .file_name()
-        .ok_or_else(|| at(to, "ファイル名がありません"))?;
+        .ok_or_else(|| at(to, "error[A03126]: ファイル名がありません"))?;
     let bytes = fs::read(from).map_err(|e| at(from, e))?;
     let anchor = relative::directory(root).map_err(|e| at(root, e))?;
     let parent = relative_path
@@ -457,7 +471,7 @@ pub fn copy_new_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
         .components()
         .try_fold(anchor, |dir, part| {
             let Component::Normal(name) = part else {
-                return Err(at(to, "生成先の相対パスが不正です"));
+                return Err(at(to, "error[A03127]: 生成先の相対パスが不正です"));
             };
             match relative::new_dir(&dir, name, 0o777) {
                 Ok(()) => {}
@@ -468,7 +482,7 @@ pub fn copy_new_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
         })?;
     // Also validate the final name before passing it into directory-relative I/O.
     if file_name == MANIFEST {
-        return Err(at(to, "フォントの配置先が不正です"));
+        return Err(at(to, "error[A03128]: フォントの配置先が不正です"));
     }
     let mut created = Vec::new();
     if let Err(error) = write_file(parent, to, bytes, 0o666, &mut created) {
@@ -534,7 +548,7 @@ fn validate_placed(root: &Path, anchor: &File, created: &[Created]) -> Result<()
         .and_then(|dir| platform::file_id(&dir))
         .map_err(|e| at(root, e))?;
     if current_root != platform::file_id(anchor).map_err(|e| at(root, e))? {
-        return Err(at(root, "初期化中にルートが変わりました"));
+        return Err(at(root, "error[A03129]: 初期化中にルートが変わりました"));
     }
     for entry in created {
         let path = entry.path.strip_prefix(root).unwrap();
@@ -548,7 +562,10 @@ fn validate_placed(root: &Path, anchor: &File, created: &[Created]) -> Result<()
             })
             .map_err(|e| at(&entry.path, e))?;
         if !valid {
-            return Err(at(&entry.path, "初期化中に生成した項目が変わりました"));
+            return Err(at(
+                &entry.path,
+                "error[A03130]: 初期化中に生成した項目が変わりました",
+            ));
         }
     }
     Ok(())
@@ -604,7 +621,7 @@ fn install_generated(
             Err(error)
         } else {
             Err(format!(
-                "{error}\n元に戻せなかった項目:\n{}",
+                "error[A03131]: {error}\n元に戻せなかった項目:\n{}",
                 leftovers.join("\n")
             ))
         }

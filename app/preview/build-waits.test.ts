@@ -229,7 +229,7 @@ test("ADR 0354 I3, I5: a galley PDF whose golem cannot start says so in place of
   await wait(250);
   assert.equal(live().length, 1);
   assert.deepEqual([live()[0].level, live()[0].wait], ["error", null]);
-  assert.match(live()[0].message, /^ゲラ PDF を書き出せませんでした[\s\S]*golem がありません/);
+  assert.match(live()[0].message, /^error\[A03024\]: ゲラ PDF を書き出せませんでした[\s\S]*golem がありません/);
   clearNotices();
 });
 

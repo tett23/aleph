@@ -102,7 +102,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
     const selectable = fonts.filter((row) => row.candidates.length > 0);
     if (selectable.length === 0) {
       const missing = fonts[0];
-      throw new Error(`「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);
+      throw new Error(`error[A03014]: 「${missing.path}」（フェイス ${missing.face}）に一致する版がありません。使う版を共有ライブラリに登録してください`);
     }
     const selections: OutputFontChoice[] = [];
     const summary: string[] = [];
@@ -240,9 +240,9 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
         const actions = [{ label: "出力フォントを確認…", run: () => void reviewFonts(project) }, ...open];
         ctx.notify({ message: reason, level: "error", sticky: true, actions, key: `build:${project}` });
       }
-      else ctx.notify({ message: "ビルドできませんでした。「下部パネルを開く」でビルドログを確かめてください", level: "error", sticky: true, actions: open, key: `build:${project}` });
+      else ctx.notify({ message: "error[A03012]: ビルドできませんでした。「下部パネルを開く」でビルドログを確かめてください", level: "error", sticky: true, actions: open, key: `build:${project}` });
     }
-    else if (errors) ctx.notify({ message: `ビルドでエラーが ${errors} 件あります。「下部パネルを開く」で問題を確かめて直してください`, level: "error", sticky: true, actions: open, key: `build:${project}` });
+    else if (errors) ctx.notify({ message: `error[A03013]: ビルドでエラーが ${errors} 件あります。「下部パネルを開く」で問題を確かめて直してください`, level: "error", sticky: true, actions: open, key: `build:${project}` });
     else {
       // in place of the wait, or of the last build's failure, which no longer holds
       ctx.notify({ message: `ビルドしました（${r.seconds.toFixed(1)} 秒）`, actions: [revealBuildAction(project, reveal)], key: `build:${project}` });

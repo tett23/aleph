@@ -1,5 +1,6 @@
 // Cover and jacket finishing preview via `shem cover-preview` (docs/adr/0286), and version 2 of
 // finishing.json: the spine of the production instructions and the die (docs/adr/0367).
+import { withCause } from "../messages.ts";
 import { argPath } from "../path.ts";
 
 export type PdfRect = [number, number, number, number];
@@ -308,6 +309,6 @@ export const renderCoverPreview = async (
   }
   return {
     kind: "error",
-    message: log || "shem cover-preview に失敗しました",
+    message: withCause("error[A03044]: 表紙とカバーの仕上がりを描けませんでした。PDF と同じフォルダの finishing.json を確かめてから、PDF を開きなおしてください", log),
   };
 };

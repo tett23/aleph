@@ -513,7 +513,7 @@ export const drawPublicationOutput = async (
       const rendered = document.createElement("div");
       rendered.className = "pub-md-rendered";
       const prepared = await prepareMarkdownHtml(rendered, async () => sanitizeOutputMarkdownHtml(await markdownHtml(raw, { output: true }), place), false, file)
-        .catch((error) => void renderHint(rendered, withCause("「表示」を描けませんでした。「更新」でもう一度作ってください", error), true));
+        .catch((error) => void renderHint(rendered, withCause("error[A03050]: 「表示」を描けませんでした。「更新」でもう一度作ってください", error), true));
       if (!current()) {
         prepared?.dispose();
         return;

@@ -103,7 +103,7 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     error = reasonOf(failure);
     busy = false;
     if (empty) {
-      renderFailure(body, withCause("プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", ""), error);
+      renderFailure(body, withCause("error[A03015]: プレビューを更新できませんでした。シートの問題を直して保存すると、組みなおします", ""), error);
       wait.has(null);
     }
     drawHead();
@@ -299,7 +299,10 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
     if (problem !== undefined || !pages) {
       received = null;
       requested = "";
-      return request(target, ++localGeneration, { of, typeset: "" }, brought, async () => { throw new Error(problem ?? "ページ画像がありません"); });
+      return request(target, ++localGeneration, { of, typeset: "" }, brought, async () => {
+        if (problem !== undefined) throw new Error(problem);
+        throw new Error("error[A03148]: ページの画像がないため、ページを表示できません。シートを保存して、組みなおしてください");
+      });
     }
     received = { data: pages, target, generation };
     own = !!viewer;

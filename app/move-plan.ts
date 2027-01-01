@@ -43,7 +43,7 @@ export const liveDocuments = (ctx: Ctx, workspace: string) => new Map(allDocs(ct
 export const allowedEdits = (workspace: string, response: MoveResponse) => {
   const edits = planMoveEdits(workspace, response);
   if (edits.some((e) => e.path.endsWith("/.aleph/notes.json")))
-    throw new Error("Golem の参照編集にメタデータが含まれています");
+    throw new Error("error[A03069]: Golem の参照編集にメタデータが含まれています");
   return edits;
 };
 
