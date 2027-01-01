@@ -13,7 +13,7 @@ import { prepareApproximation, linkProgram, setDrawingSpace } from "./gpu.ts";
 import { profileName } from "./icc.ts";
 import { inkWarnings, parseLimit, warningLayer, type ShownRole } from "./ink.ts";
 import {
-  APPROXIMATE_SPOT, CONTEXT_LOST, P3_UNAVAILABLE, PAPER_COLOR_UNAVAILABLE, SAVE_UNCONFIRMED, WEBGL_UNAVAILABLE, intentFailed, profileFailed,
+  APPROXIMATE_SPOT, CONTEXT_LOST, P3_UNAVAILABLE, PAPER_COLOR_UNAVAILABLE, SAVE_UNCONFIRMED, WEBGL_UNAVAILABLE, intentFailed, profileFailed, drawFailed,
 } from "./messages.ts";
 import {
   PAPER_COLOR_SOURCE_LABEL, formatThickness, initialPaperForm, paperColorStatus, validatePaperForm,
@@ -200,7 +200,7 @@ const openProof = (host: HTMLElement, target: ProofTarget, onClose: () => void):
     const s = controller?.state();
     if (!s || !manifest) return;
     const proof = s.proof;
-    const status = s.pixels.kind === "confirmed" ? "確定" : s.pixels.kind === "failed" ? `描けませんでした（${s.pixels.message}）。設定を変えるか「通常表示に戻る」を押してください` : "概算";
+    const status = s.pixels.kind === "confirmed" ? "確定" : s.pixels.kind === "failed" ? drawFailed(s.pixels.message) : "概算";
     const intent = !profile;
     const name = intent ? "PDF の出力インテント（名前は shem から受け取りません）" : profileName(profile!) ?? "（名前のないプロファイル）"; // ADR 0189: not an error text
     const supportsPaper = separated?.supportsPaperColor ?? false;

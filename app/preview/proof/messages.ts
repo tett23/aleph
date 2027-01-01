@@ -19,6 +19,10 @@ export const readoutIntentFailed = (reason: string) =>
 
 export const READOUT_NO_PDF = "error[A03062]: インキ量を出せません。分版する PDF を開けませんでした。組みなおしてから、もう一度ページを指してください";
 
+/** shem could not draw the plates with these settings; the reason comes from shem. */
+export const drawFailed = (reason: string) =>
+  `error[A03202]: 分版を描けませんでした。設定を変えるか、「通常表示に戻る」を押してください（${reason}）`;
+
 /** The Worker of 「分版」 ended before it answered (docs/adr/0325). */
 export const proofStopped = (reason: string) =>
   `error[A03063]: 分版の処理が途中で止まったため、分版を表示できません。「通常表示に戻る」を押してから、もう一度「分版」を押してください（${reason}）`;
