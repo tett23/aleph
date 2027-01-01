@@ -36,6 +36,6 @@ pub fn exchange(a: &Path, b: &Path, step: &mut impl FnMut() -> Result<()>) -> Re
 fn left(error: &Error, aside: &Path) -> Error {
     Error::new(
         error.kind(),
-        format!("{error}\n{} が残っています", aside.display()),
+        format!("{error}\n{} が残っています", aside.display()), // ADR 0376: no code
     )
 }

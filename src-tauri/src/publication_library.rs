@@ -4,7 +4,7 @@
 //! official CI export (Golem root ADR 0677), publication profile resolution
 //! (Golem root ADR 0664), and verified atomic resource switching (ADR 0247).
 
-use crate::sha256;
+use crate::{messages, sha256};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -274,6 +274,7 @@ struct SampleSpec {
     chapter_body: &'static str,
 }
 
+// ADR 0189: no error texts of the screen in this item
 const SAMPLES: &[SampleSpec] = &[
     SampleSpec {
         id: "tategumi-bungei",
@@ -428,6 +429,7 @@ fn toml_string(value: &str) -> String {
 
 /// The files of a sample book but its font. Its preflight leaves PDF/X-4 out, because the
 /// sample has no ICC profile of a real press (docs/adr/0331).
+// ADR 0189: no error texts of the screen in this item
 fn build_sample_files(spec: &SampleSpec) -> BTreeMap<String, Vec<u8>> {
     let language = if spec.id == "paper-english-acl-ieee" {
         "en"
@@ -497,6 +499,7 @@ fn build_sample_files(spec: &SampleSpec) -> BTreeMap<String, Vec<u8>> {
     ])
 }
 
+// ADR 0189: no error texts of the screen in this item
 fn default_features(spec: &SampleSpec) -> Vec<BundleFeature> {
     vec![
         BundleFeature {
@@ -560,11 +563,18 @@ pub fn bundled_catalog() -> Vec<Bundle> {
     SAMPLES.iter().map(bundle_from_spec).collect()
 }
 
+/// A sample of the catalog that the catalog of the same build does not have.
+fn unknown_sample(bundle_id: &str) -> String {
+    messages::internal(&format!(
+        "error[A21001]: 見本「{bundle_id}」が、同梱の見本にありません"
+    ))
+}
+
 /// The bundled body font, checked against its SHA-256.
 fn read_body_font(samples_dir: &Path) -> Result<Vec<u8>, String> {
     let broken = |cause: String| {
-        crate::messages::with_cause(
-            "見本の本に使う同梱のフォントを読めませんでした。Aleph を入れ直してください",
+        messages::with_cause(
+            "error[A21002]: 見本の本に使う同梱のフォントを読めませんでした。Aleph を入れ直してください",
             cause,
         )
     };
@@ -574,7 +584,7 @@ fn read_body_font(samples_dir: &Path) -> Result<Vec<u8>, String> {
         Ok(bytes)
     } else {
         Err(broken(format!(
-            "{} の SHA-256 が一致しません",
+            "error[A21003]: {} の SHA-256 が一致しません",
             path.display()
         )))
     }
@@ -589,12 +599,13 @@ pub fn bundled_sample_files(
     let spec = SAMPLES
         .iter()
         .find(|s| s.id == bundle_id)
-        .ok_or_else(|| format!("見本「{bundle_id}」が見つかりません。"))?;
+        .ok_or_else(|| unknown_sample(bundle_id))?;
     let mut files = build_sample_files(spec);
     files.insert(BODY_FONT.into(), read_body_font(samples_dir)?);
     Ok(files)
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn bundled_recipes() -> Vec<EmetRecipe> {
     let numbers_bytes = b"fn format_kanji(n) { n }\n";
     let dates_bytes = b"fn format_wareki(y) { y }\n";
@@ -657,16 +668,21 @@ pub fn bundled_recipes() -> Vec<EmetRecipe> {
 fn safe_relative_path(rel: &str) -> Result<PathBuf, String> {
     let path = Path::new(rel);
     if path.is_absolute() || rel.is_empty() {
-        return Err(format!("不正な相対パスです: {rel}"));
+        return Err(messages::internal(&format!(
+            "error[A21004]: 見本の中のパスが正しくありません：{rel}"
+        )));
     }
     for comp in path.components() {
         if !matches!(comp, Component::Normal(_)) {
-            return Err(format!("領域外を指すパスは許可されません: {rel}"));
+            return Err(messages::internal(&format!(
+                "error[A21005]: 見本の中のパスが、見本のフォルダの外を指しています：{rel}"
+            )));
         }
     }
     Ok(path.to_path_buf())
 }
 
+// ADR 0189: no error texts of the screen in this item
 fn collect_recipe_closure<'a>(
     catalog: &'a [EmetRecipe],
     id: &str,
@@ -700,6 +716,7 @@ fn collect_recipe_closure<'a>(
     Ok(())
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn fetch_recipe<F>(
     catalog: &[EmetRecipe],
     id: &str,
@@ -744,6 +761,11 @@ where
     Ok(written)
 }
 
+/// A folder or a file of a sample that the disk did not take.
+fn not_written(cause: impl std::fmt::Display) -> String {
+    messages::with_cause("error[A21007]: 見本の本のファイルを書けませんでした。保存先に書けるかと空き容量を確かめてから、もう一度操作してください", cause)
+}
+
 fn write_verified_files(
     dest_dir: &Path,
     files: &BTreeMap<String, Vec<u8>>,
@@ -754,9 +776,9 @@ fn write_verified_files(
         let safe_rel = safe_relative_path(rel)?;
         let target = dest_dir.join(&safe_rel);
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            fs::create_dir_all(parent).map_err(not_written)?;
         }
-        fs::write(&target, bytes).map_err(|e| e.to_string())?;
+        fs::write(&target, bytes).map_err(not_written)?;
         hashes.insert(rel.clone(), sha256::hex(bytes));
         paths.push(target);
     }
@@ -799,13 +821,13 @@ pub fn open_sample_book(
     let bundle = bundled_catalog()
         .into_iter()
         .find(|b| b.id == bundle_id)
-        .ok_or_else(|| format!("見本「{bundle_id}」が見つかりません。"))?;
+        .ok_or_else(|| unknown_sample(bundle_id))?;
     let files = bundled_sample_files(bundle_id, samples_dir)?;
     let (mut paths, hashes) = write_verified_files(dest_dir, &files)?;
     let lock = build_publication_lock(&bundle, hashes);
     let lock_path = dest_dir.join("publication.lock.json");
-    let json = serde_json::to_string_pretty(&lock).map_err(|e| e.to_string())?;
-    fs::write(&lock_path, json).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(&lock).map_err(not_written)?;
+    fs::write(&lock_path, json).map_err(not_written)?;
     paths.push(lock_path);
     Ok(paths)
 }
@@ -916,6 +938,7 @@ fn layer_prefix(layer: ProfileLayer, id: &str) -> String {
     format!("{name}:{id}")
 }
 
+// ADR 0189: no error texts of the screen in this item
 fn apply_layer_field<T: PartialEq + Clone>(
     field: &mut ResolvedField<T>,
     next: Option<T>,
@@ -938,6 +961,7 @@ fn apply_layer_field<T: PartialEq + Clone>(
     Ok(())
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn resolve_profile(
     profiles: &BTreeMap<String, ProfileConfig>,
     selection: &Selection,
@@ -1093,6 +1117,7 @@ pub fn resolve_profile(
     })
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn apply_lint_profile(
     profiles: &mut BTreeMap<String, ProfileConfig>,
     layer_id: &str,
@@ -1141,6 +1166,7 @@ pub fn active_bundle(project_dir: &Path) -> Option<ActiveBundleRef> {
     serde_json::from_str(&raw).ok()
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn stage_and_switch_bundle(
     project_dir: &Path,
     bundle: &Bundle,
@@ -1215,6 +1241,7 @@ pub fn stage_and_switch_bundle(
     Ok(active_ref)
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn restore_bundle_version(
     project_dir: &Path,
     bundle_id: &str,
@@ -1256,7 +1283,7 @@ pub fn plan_ci_export(
     _selected_files: &[String],
 ) -> Result<CiExportPlan, String> {
     let img = image.ok_or_else(|| {
-        "配布目録（公式 Docker イメージ）が未設定のため CI への書き出しを止めました。組版と校正はそのまま続けられます。"
+        "error[A21008]: 配布目録（公式 Docker イメージ）が未設定のため CI への書き出しを止めました。組版と校正はそのまま続けられます。"
             .to_owned()
     })?;
     let full_image = format!("{}@{}", img.repository, img.digest);
@@ -1295,6 +1322,7 @@ pub fn plan_ci_export(
     })
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn write_ci_export(
     project_dir: &Path,
     plan: &CiExportPlan,
@@ -1350,10 +1378,12 @@ pub fn create_unique_trial_dir(bundle_id: &str) -> Result<PathBuf, String> {
 
     let safe_id = safe_relative_path(bundle_id)?;
     if safe_id.components().count() != 1 {
-        return Err(format!("不正な見本 ID です: {bundle_id}"));
+        return Err(messages::internal(&format!(
+            "error[A21006]: 見本の ID が正しくありません：{bundle_id}"
+        )));
     }
     let root = trial_root_dir();
-    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&root).map_err(not_written)?;
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -1364,22 +1394,22 @@ pub fn create_unique_trial_dir(bundle_id: &str) -> Result<PathBuf, String> {
         bundle_id,
         std::process::id()
     ));
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&dir).map_err(not_written)?;
     Ok(dir)
 }
 
 pub fn validate_trial_dir(target_dir: &Path) -> Result<PathBuf, String> {
     let root = trial_root_dir();
     let canonical_root = root.canonicalize().map_err(|_| {
-        "試行フォルダのルートが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。"
+        "error[A21009]: 試行フォルダのルートが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。"
             .to_owned()
     })?;
     let canonical_target = target_dir.canonicalize().map_err(|_| {
-        "試行フォルダが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。"
+        "error[A21010]: 試行フォルダが見つかりません。もう一度「組版と panini 校正を試す」を実行してください。"
             .to_owned()
     })?;
     if canonical_target == canonical_root || !canonical_target.starts_with(&canonical_root) {
-        return Err("許可された試行フォルダの外は検査できません。".to_owned());
+        return Err("error[A21011]: 試行フォルダの外にあるため、検査できません。もう一度「組版と panini 校正を試す」を実行してください。".to_owned());
     }
     Ok(canonical_target)
 }
@@ -1403,7 +1433,7 @@ pub fn ensure_bundled_sample(bundle_id: &str) -> Result<(), String> {
     if bundled_catalog().iter().any(|b| b.id == bundle_id) {
         Ok(())
     } else {
-        Err(format!("見本「{bundle_id}」が見つかりません。"))
+        Err(unknown_sample(bundle_id))
     }
 }
 
@@ -1417,8 +1447,11 @@ fn golem_text(out: &crate::process::Out) -> &str {
 
 pub fn format_golem_build_error(out: &crate::process::Out) -> String {
     match golem_text(out) {
-        "" => format!("golem build が終了コード {} で失敗しました。", out.code),
-        detail => format!("golem build に失敗しました: {detail}"),
+        "" => format!(
+            "error[A21012]: golem build が終了コード {} で失敗しました。",
+            out.code
+        ),
+        detail => format!("error[A21013]: golem build に失敗しました: {detail}"),
     }
 }
 
@@ -1445,7 +1478,10 @@ pub fn pdf_x_checked(project_dir: &Path) -> bool {
 /// code gave no result (docs/adr/0326).
 pub fn preflight_outcome(out: &crate::process::Out, pdf_x_checked: bool) -> Preflight {
     let message = match golem_text(out) {
-        "" => format!("golem preflight が終了コード {} で終わりました", out.code),
+        "" => format!(
+            "error[A21014]: golem preflight が終了コード {} で終わりました",
+            out.code
+        ),
         text => text.to_owned(),
     };
     match out.code {

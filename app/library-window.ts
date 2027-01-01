@@ -9,6 +9,7 @@ import type { Ctx, LibraryFontRequest } from "./ctx.ts";
 import { createFirstLibraryPrompt } from "./library-first-open.ts";
 import { createLibraryHandoff } from "./library-window-state.ts";
 import { initialLibraryViewState, mountLibraryView, type LibraryViewState } from "./library-view.ts";
+import { withCause } from "./messages.ts";
 import { findLibraryTab, workspaceSettings } from "./store.ts";
 import { applyTheme, mountAppearance } from "./theme.ts";
 import { reloadTree } from "./ui/tree.ts";
@@ -112,9 +113,9 @@ export const mountLibraryWindow = (ctx: Ctx) => {
       release();
       if (tabRoot) tabRoot.inert = false;
       await child?.destroy().catch(() => {});
-      info(`ライブラリを別ウィンドウで開けませんでした。 ${describe(error)}`);
+      info(withCause("error[A07181]: ライブラリを別ウィンドウで開けませんでした。もう一度「別ウィンドウで開く」を押してください", describe(error)));
     };
-    const timeout = window.setTimeout(() => void fail("ウィンドウからの応答がありません。"), 6000);
+    const timeout = window.setTimeout(() => void fail("error[A07182]: ウィンドウからの応答がありません。"), 6000);
     const returned = (state: LibraryViewState) => {
       if (!fromLibrary.update(token, state) || returning) return;
       returning = true;
@@ -172,7 +173,7 @@ export const mountLibraryWindow = (ctx: Ctx) => {
         if (fromLibrary.detached) {
           release();
           fromLibrary.closed(token);
-        } else void fail("ウィンドウが閉じられました。");
+        } else void fail("error[A07183]: ウィンドウが閉じられました。");
       });
     } catch (error) {
       await fail(error);

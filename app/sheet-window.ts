@@ -96,7 +96,7 @@ export const mountSheetWindows = (ctx: Ctx) => {
         width: 760,
         height: 900,
       });
-      const timer = window.setTimeout(() => void fail("ウィンドウからの応答がありません。"), 6000);
+      const timer = window.setTimeout(() => void fail("error[A16010]: ウィンドウからの応答がありません。"), 6000);
       void child.once("tauri://error", ({ payload }) => void fail(payload));
       void child.once("tauri://destroyed", () => {
         clearTimeout(timer);

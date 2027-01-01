@@ -468,7 +468,7 @@ export const drawPublicationOutput = async (
     stage("load");
     if (s.format === "Pptx") {
       const doc = await api.pptxOpen(targetPath).catch((e) => {
-        if (current()) s.state = buildPublicationStateOnFailure(s.state, s.format, reasonOf(e));
+        if (current()) s.state = buildPublicationStateOnFailure(s.state, s.format, withCause("error[A03222]: PPTX を表示できませんでした。「更新」でもう一度作ってください", e));
         return null;
       });
       if (!current()) return;

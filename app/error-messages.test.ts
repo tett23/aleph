@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { codeProblems, listProblems, NO_CODE, NOT_AN_ERROR, normalizeCode, normalizeListed, numberProblems, parseKinds, screenTexts, WITHOUT_CODE, wrongLevels } from "./error-messages-check.ts";
+import { codeProblems, listProblems, NO_CODE, NO_ERRORS, NOT_AN_ERROR, normalizeCode, normalizeListed, numberProblems, parseKinds, screenTexts, WITHOUT_CODE, wrongLevels } from "./error-messages-check.ts";
 import { INTERNAL_REPORT } from "./messages.ts";
 import { runProvider } from "./dictionary.ts";
 
@@ -16,14 +16,14 @@ const listed = (name: string) => kinds.find((k) => k.name === name)?.texts.map((
 const texts = (path: string, source: string) => screenTexts(path, source).map(({ text }) => text);
 
 test("ADR 0189 I1: the reviewed kinds are listed, each with its files and texts", () => {
-  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本", "辞書", "Markdown から gm への変換", "見た目の回帰", "ウィンドウ", "設定", "Aleph の不具合"]);
+  assert.deepEqual(kinds.map((k) => k.name), ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本", "辞書", "Markdown から gm への変換", "見た目の回帰", "ウィンドウ", "設定", "Aleph の不具合", "Emet", "出力のプレビュー", "見本の本"]);
   for (const k of kinds) {
     assert.ok(k.files.length > 0, `${k.name}: no files`);
     assert.ok(k.texts.length > 0, `${k.name}: no texts`);
   }
 });
 
-for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本", "辞書", "Markdown から gm への変換", "見た目の回帰", "ウィンドウ", "設定", "Aleph の不具合"])
+for (const name of ["ファイル", "Git", "Golem と LSP", "道具の実行ファイル", "範囲の制限", "アシスタント", "ライブラリ", "プラグイン", "フォント", "書き出し", "PDF と EPUB の表示", "合成フォントと見本", "辞書", "Markdown から gm への変換", "見た目の回帰", "ウィンドウ", "設定", "Aleph の不具合", "Emet", "出力のプレビュー", "見本の本"])
   test(`ADR 0189 I1: every text of the kind ${name} that reaches the screen is in the list, and every listed text is in the code`, () => {
     const kind = kinds.find((k) => k.name === name);
     assert.ok(kind, `${name}: not in the specification`);
@@ -228,6 +228,7 @@ test("ADR 0189 I1: settings that cannot be saved say where to make room", () => 
 const NUMBERS: Record<string, string> = {
   "ファイル": "01", "Git": "02", "Golem と LSP": "03", "道具の実行ファイル": "04", "範囲の制限": "05", "アシスタント": "06", "ライブラリ": "07", "プラグイン": "08", "フォント": "09",
   "書き出し": "10", "PDF と EPUB の表示": "11", "合成フォントと見本": "12", "辞書": "13", "Markdown から gm への変換": "14", "見た目の回帰": "15", "ウィンドウ": "16", "設定": "17", "Aleph の不具合": "18",
+  "Emet": "19", "出力のプレビュー": "20", "見本の本": "21",
 };
 /** A specification with one kind, 「試験」, of one file `x.ts`. */
 const sample = (rows: string[], codes?: string) => parseKinds(["", "## エラーと警告の文", "", "### 試験", "", "対象のファイル：`x.ts`", "", ...(codes ? [codes, ""] : []), "| コード | 文 | 出すとき |", "| --- | --- | --- |", ...rows, ""].join("\n"))[0];
@@ -307,11 +308,33 @@ test("ADR 0376 I4: a notification's severity is that of its text", () => {
   assert.equal(wrongLevels('notify({ message: `error[A03001]: ${p} を読めません`, actions: [{ label: "x", run: () => { f(); } }], level: "info" })').length, 1);
 });
 
-test("ADR 0376 A3: every file of app/preview with an error text is in a kind", () => {
-  const files = readdirSync(`${root}app/preview`, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts")).map((f) => `app/preview/${f.replaceAll("\\", "/")}`);
-  assert.ok(files.length > 50);
+/** The files of a folder whose path passes `keep`, with `/` on Windows too. */
+const filesIn = (folder: string, keep: RegExp, drop: RegExp) =>
+  readdirSync(`${root}${folder}`, { recursive: true, encoding: "utf8" }).map((f) => `${folder}/${f.replaceAll("\\", "/")}`).filter((f) => keep.test(f) && !drop.test(f));
+
+/** The files whose texts have no codes yet. */
+const LATER: string[] = [
+  "app/editor/page-breaks-mount.ts", "app/editor/page-breaks.ts", "app/editor/paged-view.ts", "app/regex/inspector-model.ts",
+];
+
+test("ADR 0376 A3: every file with an error text is in a kind", () => {
+  const files = [
+    // the pages of app/fixtures are not shown to the writer
+    ...filesIn("app", /\.ts$/, /\.test\.ts$|^app\/fixtures\//),
+    ...filesIn("src-tauri/src", /\.rs$/, /(?:^|[/_])tests?(?:\.rs$|\/)/),
+  ];
+  assert.ok(files.length > 400);
   const owned = new Set(kinds.flatMap((k) => k.files));
-  assert.deepEqual(files.filter((f) => screenTexts(f, read(f)).length > 0 && !owned.has(f)), []);
+  assert.deepEqual(files.filter((f) => screenTexts(f, read(f)).length > 0 && !owned.has(f)).sort(), LATER);
+});
+
+test("ADR 0376 A3: a Rust item without error texts is left out, and a headed text counts wherever it stands", () => {
+  const rust = `fn a() { "読めません" }\n${NO_ERRORS}\nconst B: &[S] = &[S { t: "本" }, S { t: "紙" }];\n${NO_ERRORS}\nfn c(x: [u8; 2]) { if x { "書けません" } }\nfn d() { "開けません" }`;
+  assert.deepEqual(texts("src-tauri/src/x.rs", rust), ["読めません", "開けません"]);
+  assert.deepEqual(screenTexts("app/x.ts", 'label("error[A01001]: 読めません");'), [{ severity: "error", code: "A01001", text: "読めません" }]);
+  assert.deepEqual(screenTexts("app/x.ts", `throw new Error("も残っています"); ${WITHOUT_CODE}`), [{ severity: null, code: NO_CODE, text: "も残っています" }]);
+  // the brace of an insertion is not the object's
+  assert.deepEqual(texts("app/x.ts", "notify({ level: \"warning\", key: `k:${d.path}`, message: `${path} を読めません` })"), ["<> を読めません"]);
 });
 
 test("ADR 0376 A3: in app/preview, a text used when there is no other, a result's, a failure's, an issue's and a constant count", () => {

@@ -130,7 +130,7 @@ const openMigrateDialog = (
           setProblems(ctx, project, res.diagnostics);
           ctx.statusActions.problems?.(ctx);
           ctx.notify({
-            message: "移行できない旧記法または構文エラーがあります。下部パネルの「問題」タブを確認してください。",
+            message: "error[A03215]: 移行できない旧記法または構文エラーがあります。下部パネルの「問題」タブを確認してください。",
             level: "error",
             sticky: true,
           });
@@ -173,7 +173,7 @@ export const runMigrateCommand = async (ctx: Ctx, project?: string): Promise<voi
     .catch((e) => ({ code: -1, stdout: "", stderr: String(e) }));
   if (listOut.code !== 0) {
     ctx.notify({
-      message: withCause("golem migrate --list を実行できませんでした。", listOut.stderr || listOut.stdout),
+      message: withCause("error[A03216]: 移行の規則の一覧を Golem から得られませんでした。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、もう一度「旧記法を移行…」を選んでください", listOut.stderr || listOut.stdout),
       level: "error",
       sticky: true,
     });

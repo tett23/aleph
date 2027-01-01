@@ -917,7 +917,7 @@ fn preflight_follows_the_exit_code_of_golem() {
             preflight_outcome(&out(code, ""), true),
             Preflight::Unrun {
                 message: Some(format!(
-                    "golem preflight が終了コード {code} で終わりました"
+                    "error[A21014]: golem preflight が終了コード {code} で終わりました"
                 ))
             }
         );

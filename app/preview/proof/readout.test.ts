@@ -269,7 +269,7 @@ test("ADR 0367 I2, I3: the label parts spots, finishing plates and unknown roles
       const kind = !(known as string[]).includes(role) ? "用途不明" : role === "spot" || role === "white" ? "特色" : "加工";
       assert.ok(lines.includes(`${kind} P ${role}：100%`), `${version} ${role}: ${lines.join("|")}`);
     }
-    assert.ok(lines.some((line) => line === "plates.json の用途「laser」を、この Aleph は知りません。Aleph を新しくしてください"));
+    assert.ok(lines.some((line) => line === "warning[A03225]: plates.json の用途「laser」を、この Aleph は知りません。Aleph を新しくしてください"));
   }
 });
 

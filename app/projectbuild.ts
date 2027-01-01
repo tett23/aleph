@@ -68,7 +68,7 @@ export const readBuildResult = (code: number, stderr: string, stdout: string, ro
   const r = parseDiagnostics(stderr, root);
   if (r.raw === null) return { failed: code !== 0 && !r.items.some((d) => d.severity === "error"), items: r.items };
   const text = (stderr.trim() || stdout.trim()).split("\n").slice(0, 20).join("\n");
-  return { failed: true, items: [{ code: "", severity: "error", message: text || `golem build が失敗しました（終了コード ${code}）` }] };
+  return { failed: true, items: [{ code: "", severity: "error", message: text || `error[A03218]: Golem が理由を出さずに終わったため、ビルドできませんでした（終了コード ${code}）。もう一度「ビルド」を選んでください` }] };
 };
 
 /** The status bar's item: null before the first build. `running`: a build has taken long, and the mark of its wait shows (docs/adr/0354). */

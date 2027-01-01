@@ -100,11 +100,11 @@ impl<'a> ReplRunner for GolemRunner<'a> {
             let detail = ver_out.stderr.trim();
             return Err(if detail.is_empty() {
                 format!(
-                    "golem --version が終了コード {} で失敗しました",
+                    "error[A19037]: Golem の版を確かめられないため、Emet REPL を始められませんでした（golem --version、終了コード {}）。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、「再試行」を押してください",
                     ver_out.code
                 )
             } else {
-                format!("golem --version が失敗しました: {detail}")
+                messages::with_cause("error[A19038]: golem --version が失敗したため、Emet REPL を始められませんでした。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、「再試行」を押してください", detail)
             });
         }
         let golem_version = ver_out.stdout.trim().to_string();
@@ -118,11 +118,11 @@ impl<'a> ReplRunner for GolemRunner<'a> {
             let detail = repl_out.stderr.trim();
             return Err(if detail.is_empty() {
                 format!(
-                    "GolemPrelude を読み込めませんでした（終了コード {}）",
+                    "error[A19039]: GolemPrelude を読み込めないため、Emet REPL を始められませんでした（終了コード {}）。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてから、「再試行」を押してください",
                     repl_out.code
                 )
             } else {
-                format!("GolemPrelude を読み込めませんでした: {detail}")
+                messages::with_cause("error[A19040]: GolemPrelude を読み込めないため、Emet REPL を始められませんでした。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてから、「再試行」を押してください", detail)
             });
         }
         let prelude_version = if golem_version.is_empty() {
@@ -256,6 +256,7 @@ pub fn load_history_from(path: &Path, max_entries: usize) -> Vec<String> {
     Vec::from(entries)
 }
 
+// ADR 0189: no error texts of the screen in this item
 fn count_lines(path: &Path) -> Result<usize, String> {
     let mut file =
         fs::File::open(path).map_err(|e| format!("履歴ファイルを開けませんでした: {e}"))?;
@@ -278,6 +279,7 @@ fn count_lines(path: &Path) -> Result<usize, String> {
     Ok(count)
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn append_history_to(path: &Path, input: &str, max_entries: usize) -> Result<(), String> {
     if input.trim().is_empty() || max_entries == 0 {
         return Ok(());
@@ -418,9 +420,7 @@ pub fn eval_request_with_declarations(
         Ok(m) => m,
         Err(e) => {
             return EvalOutcome {
-                response: ReplResponse::Unavailable(format!(
-                    "セッションのロックに失敗しました: {e}"
-                )),
+                response: ReplResponse::Unavailable(messages::locked(e)),
                 declarations_changed: false,
                 declarations: Vec::new(),
             };
@@ -451,7 +451,7 @@ pub fn eval_request_with_declarations(
                 ReplResponse::Continue
             } else {
                 entry.declarations.push(request.input.clone());
-                ReplResponse::Value("定義しました".to_string())
+                ReplResponse::Value("定義しました".to_string()) // ADR 0189: not an error text
             }
         } else {
             ReplResponse::Value(trimmed_out.to_string())
@@ -461,7 +461,7 @@ pub fn eval_request_with_declarations(
     } else {
         let diag = out.stderr.trim_end();
         let msg = if diag.is_empty() {
-            format!("評価に失敗しました（終了コード {}）", out.code)
+            format!("error[A19041]: Golem が理由を出さずに終わったため、評価できませんでした（終了コード {}）。入力を確かめて、もう一度入力してください", out.code)
         } else {
             diag.to_string()
         };
@@ -478,6 +478,7 @@ pub fn lsp_session_dir(cache_root: &Path) -> PathBuf {
     cache_root.join(LSP_DIR_NAME)
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn validate_session_id(session_id: &str) -> Result<&str, String> {
     if session_id.is_empty() || session_id.len() > MAX_SESSION_ID_LEN {
         return Err(messages::internal(
@@ -531,6 +532,7 @@ pub fn lsp_document_uri(dir: &Path, session_id: &str) -> Result<String, String> 
     Ok(file_uri_of(&doc_path))
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn prepare_lsp_dir(cache_root: &Path) -> Result<PathBuf, String> {
     let dir = lsp_session_dir(cache_root);
     fs::create_dir_all(&dir).map_err(|e| {

@@ -93,11 +93,12 @@ struct ActiveGuard<'a> {
 
 impl<'a> ActiveGuard<'a> {
     fn acquire(set: &'a Mutex<HashSet<PathBuf>>, key: PathBuf) -> Result<Self> {
-        let mut guard = set
-            .lock()
-            .map_err(|_| "変換中の状態の取得に失敗しました".to_string())?;
+        let mut guard = set.lock().map_err(crate::messages::locked)?;
         if !guard.insert(key.clone()) {
-            return Err(format!("同じ出力先への変換を実行中です：{}", key.display()));
+            return Err(format!(
+                "error[A19001]: 同じ出力先への変換を実行中です：{}",
+                key.display()
+            ));
         }
         Ok(Self { set, key })
     }
@@ -132,8 +133,8 @@ fn is_hex64_lower(s: &str) -> bool {
 }
 
 pub fn parse_suite_lock_emet_sha256(lock_toml: &str, target: &str) -> Result<String> {
-    let parsed: toml::Value =
-        toml::from_str(lock_toml).map_err(|e| format!("suite.lock.toml を読めません：{e}"))?;
+    let parsed: toml::Value = toml::from_str(lock_toml)
+        .map_err(|e| format!("error[A19002]: suite.lock.toml を読めません：{e}"))?;
     let sha = parsed
         .get("tools")
         .and_then(|v| v.get("emet"))
@@ -142,11 +143,13 @@ pub fn parse_suite_lock_emet_sha256(lock_toml: &str, target: &str) -> Result<Str
         .and_then(|v| v.get("sha256"))
         .and_then(|v| v.as_str())
         .ok_or_else(|| {
-            format!("suite.lock.toml に {target} 向けの emet の SHA-256 がありません")
+            format!(
+                "error[A19003]: suite.lock.toml に {target} 向けの emet の SHA-256 がありません"
+            )
         })?;
     if !is_hex64_lower(sha) {
         return Err(format!(
-            "suite.lock.toml の emet の SHA-256 が 64 桁の小文字 16 進数ではありません：{sha}"
+            "error[A19004]: suite.lock.toml の emet の SHA-256 が 64 桁の小文字 16 進数ではありません：{sha}"
         ));
     }
     Ok(sha.to_string())
@@ -154,12 +157,13 @@ pub fn parse_suite_lock_emet_sha256(lock_toml: &str, target: &str) -> Result<Str
 
 pub fn expected_emet_sha256(resources: Option<&Path>) -> Result<String> {
     let res = resources.ok_or_else(|| {
-        "同梱のリソースフォルダが見つからないため、Emet の Wasm 変換は無効です".to_string()
+        "error[A19005]: 同梱のリソースフォルダが見つからないため、Emet の Wasm 変換は無効です"
+            .to_string()
     })?;
     let lock_path = res.join("suite.lock.toml");
     let content = fs::read_to_string(&lock_path).map_err(|_| {
         format!(
-            "suite.lock.toml が見つからないため、Emet の Wasm 変換は無効です（PATH 上の emet は使いません）：{}",
+            "error[A19006]: suite.lock.toml が見つからないため、Emet の Wasm 変換は無効です（PATH 上の emet は使いません）：{}",
             lock_path.display()
         )
     })?;
@@ -172,29 +176,31 @@ pub fn verify_bundled_emet(
     expected_sha256: Option<&str>,
 ) -> Result<PathBuf> {
     let res = resources.ok_or_else(|| {
-        "同梱のリソースフォルダが見つからないため、Emet の Wasm 変換は無効です".to_string()
+        "error[A19005]: 同梱のリソースフォルダが見つからないため、Emet の Wasm 変換は無効です"
+            .to_string()
     })?;
     let bin = res.join(EMET_BIN);
     if !crate::platform::is_executable(&bin) {
         return Err(format!(
-            "同梱の emet が見つからないため、変換は無効です（PATH 上の別の版は使いません）：{}",
+            "error[A19007]: 同梱の emet が見つからないため、変換は無効です（PATH 上の別の版は使いません）：{}",
             bin.display()
         ));
     }
     let expected = expected_sha256
         .filter(|s| is_hex64_lower(s))
         .ok_or_else(|| {
-            "同梱の emet の期待 SHA-256 が固定されていないため、変換は無効です".to_string()
+            "error[A19008]: 同梱の emet の期待 SHA-256 が固定されていないため、変換は無効です"
+                .to_string()
         })?;
     let actual = sha256::file_hex(&bin).map_err(|e| {
         format!(
-            "同梱の emet のハッシュを計算できません（{}）：{e}",
+            "error[A19009]: 同梱の emet のハッシュを計算できません（{}）：{e}",
             bin.display()
         )
     })?;
     if actual != expected {
         return Err(format!(
-            "同梱の emet の SHA-256 が一致しないため、変換は無効です（期待: {expected}, 実際: {actual}）"
+            "error[A19010]: 同梱の emet の SHA-256 が一致しないため、変換は無効です（期待: {expected}, 実際: {actual}）"
         ));
     }
     Ok(bin)
@@ -208,23 +214,35 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 
 fn checked_source_path(reach: &Reach, path: &Path) -> Result<PathBuf> {
     if path.components().any(|c| c == Component::ParentDir) {
-        return Err(format!("不正なファイルのパスです：{}", path.display()));
+        return Err(format!(
+            "error[A19011]: 不正なファイルのパスです：{}",
+            path.display()
+        ));
     }
     reach.check(path, Access::Read)?;
     let resolved = guard::resolve(path)
         .filter(|p| p.to_str().is_some())
-        .ok_or_else(|| format!("ファイルのパスを確かめられません：{}", path.display()))?;
+        .ok_or_else(|| {
+            format!(
+                "error[A19012]: ファイルのパスを確かめられません：{}",
+                path.display()
+            )
+        })?;
     if !has_extension(&resolved, "emet") {
         return Err(format!(
-            ".emet ファイルではありません：{}",
+            "error[A19013]: .emet ファイルではありません：{}",
             resolved.display()
         ));
     }
-    let meta = fs::symlink_metadata(&resolved)
-        .map_err(|_| format!("対象のファイルが見つかりません：{}", resolved.display()))?;
+    let meta = fs::symlink_metadata(&resolved).map_err(|_| {
+        format!(
+            "error[A19014]: 対象のファイルが見つかりません：{}",
+            resolved.display()
+        )
+    })?;
     if !meta.is_file() {
         return Err(format!(
-            "対象のファイルが通常のファイルではありません：{}",
+            "error[A19015]: 対象のファイルが通常のファイルではありません：{}",
             resolved.display()
         ));
     }
@@ -233,7 +251,10 @@ fn checked_source_path(reach: &Reach, path: &Path) -> Result<PathBuf> {
 
 fn checked_dest_path(path: &Path) -> Result<PathBuf> {
     if path.components().any(|c| c == Component::ParentDir) {
-        return Err(format!("不正な保存先のパスです：{}", path.display()));
+        return Err(format!(
+            "error[A19016]: 不正な保存先のパスです：{}",
+            path.display()
+        ));
     }
     if !has_extension(path, "wasm") {
         return Ok(path.with_extension("wasm"));
@@ -250,7 +271,12 @@ fn workspace_of(roots: &[PathBuf], path: &Path) -> Result<PathBuf> {
         .into_iter()
         .filter(|root| path.starts_with(root))
         .max_by_key(|root| root.components().count())
-        .ok_or_else(|| format!("登録済みのワークスペースの外です：{}", path.display()))
+        .ok_or_else(|| {
+            format!(
+                "error[A19017]: 登録済みのワークスペースの外です：{}",
+                path.display()
+            )
+        })
 }
 
 fn project_of(root: &Path, path: &Path, hint: Option<&Path>) -> Option<PathBuf> {
@@ -292,16 +318,16 @@ pub fn plan_emet_wasm_with_roots(
     let project = project_of(&root, &resolved_source, project_hint);
     let source_sha256 = sha256::file_hex(&resolved_source).map_err(|e| {
         format!(
-            "対象のファイルを読めません（{}）：{e}",
+            "error[A19018]: 対象のファイルを読めません（{}）：{e}",
             resolved_source.display()
         )
     })?;
 
     let destination = match (&project, explicit_dest) {
         (Some(proj), _) => {
-            let rel = resolved_source
-                .strip_prefix(proj)
-                .map_err(|_| "プロジェクト内の相対パスを計算できません".to_string())?;
+            let rel = resolved_source.strip_prefix(proj).map_err(|_| {
+                "error[A19019]: プロジェクト内の相対パスを計算できません".to_string()
+            })?;
             let dest = proj
                 .join("build")
                 .join("wasm")
@@ -355,40 +381,43 @@ fn parse_diagnostics(stderr: &str, stdout: &str) -> Vec<EmetDiagnostic> {
 }
 
 fn validate_wasm_file(path: &Path) -> Result<String> {
-    let mut file =
-        fs::File::open(path).map_err(|e| format!("生成された一時ファイルを開けません：{e}"))?;
+    let mut file = fs::File::open(path)
+        .map_err(|e| format!("error[A19020]: 生成された一時ファイルを開けません：{e}"))?;
     let mut magic = [0u8; 8];
     file.read_exact(&mut magic)
-        .map_err(|_| "生成された Wasm ファイルが空または壊れています".to_string())?;
+        .map_err(|_| "error[A19021]: 生成された Wasm ファイルが空または壊れています".to_string())?;
     if &magic != WASM_MAGIC {
-        return Err("生成されたファイルが有効な Wasm モジュールではありません".to_string());
+        return Err(
+            "error[A19022]: 生成されたファイルが有効な Wasm モジュールではありません".to_string(),
+        );
     }
-    sha256::file_hex(path).map_err(|e| format!("生成された Wasm の SHA-256 を計算できません：{e}"))
+    sha256::file_hex(path)
+        .map_err(|e| format!("error[A19023]: 生成された Wasm の SHA-256 を計算できません：{e}"))
 }
 
 fn place_atomically(temp_path: &Path, destination: &Path) -> Result<()> {
     let parent = destination
         .parent()
-        .ok_or_else(|| "出力先の親ディレクトリがありません".to_string())?;
+        .ok_or_else(|| "error[A19024]: 出力先の親ディレクトリがありません".to_string())?;
     fs::create_dir_all(parent).map_err(|e| {
         format!(
-            "出力先のディレクトリを作れません（{}）：{e}",
+            "error[A19025]: 出力先のディレクトリを作れません（{}）：{e}",
             parent.display()
         )
     })?;
     let mut staged = NamedTempFile::new_in(parent)
-        .map_err(|e| format!("出力先に一時ファイルを作れません：{e}"))?;
-    let mut src =
-        fs::File::open(temp_path).map_err(|e| format!("一時ファイルを開けません：{e}"))?;
+        .map_err(|e| format!("error[A19026]: 出力先に一時ファイルを作れません：{e}"))?;
+    let mut src = fs::File::open(temp_path)
+        .map_err(|e| format!("error[A19027]: 一時ファイルを開けません：{e}"))?;
     std::io::copy(&mut src, &mut staged)
-        .map_err(|e| format!("出力ファイルへ書き込めません：{e}"))?;
+        .map_err(|e| format!("error[A19028]: 出力ファイルへ書き込めません：{e}"))?;
     staged
         .as_file()
         .sync_all()
-        .map_err(|e| format!("出力ファイルの同期に失敗しました：{e}"))?;
+        .map_err(|e| format!("error[A19029]: 出力ファイルの同期に失敗しました：{e}"))?;
     staged.persist(destination).map_err(|e| {
         format!(
-            "出力ファイルを配置できません（{}）：{}",
+            "error[A19030]: 出力ファイルを配置できません（{}）：{}",
             destination.display(),
             e.error
         )
@@ -411,16 +440,16 @@ pub fn run_emet_wasm_with(
     let plan = plan_emet_wasm_with_roots(roots, reach, source, project_hint, explicit_dest)?;
     if plan.revision != expected_revision {
         return Err(
-            "変換の実行前に対象のファイルが変更、移動、または削除されました。やり直してください"
+            "error[A19031]: 変換の実行前に対象のファイルが変更、移動、または削除されました。やり直してください"
                 .to_string(),
         );
     }
     let destination = plan
         .destination
-        .ok_or_else(|| "出力先が指定されていません".to_string())?;
+        .ok_or_else(|| "error[A19032]: 出力先が指定されていません".to_string())?;
     if plan.overwrite && !overwrite {
         return Err(format!(
-            "出力先に同名のファイルがすでにあります：{}",
+            "error[A19033]: 出力先に同名のファイルがすでにあります：{}",
             destination.display()
         ));
     }
@@ -431,7 +460,7 @@ pub fn run_emet_wasm_with(
         .project
         .as_deref()
         .or_else(|| plan.input.parent())
-        .ok_or_else(|| "作業ディレクトリを決められません".to_string())?;
+        .ok_or_else(|| "error[A19034]: 作業ディレクトリを決められません".to_string())?;
     let input_arg = plan
         .input
         .strip_prefix(cwd)
@@ -439,8 +468,8 @@ pub fn run_emet_wasm_with(
         .to_string_lossy()
         .into_owned();
 
-    let temp_out =
-        NamedTempFile::new().map_err(|e| format!("一時出力ファイルを作れません：{e}"))?;
+    let temp_out = NamedTempFile::new()
+        .map_err(|e| format!("error[A19035]: 一時出力ファイルを作れません：{e}"))?;
     let temp_path_str = temp_out.path().to_string_lossy().into_owned();
 
     let args = vec![
@@ -463,7 +492,7 @@ pub fn run_emet_wasm_with(
         .output()
         .map_err(|e| {
             format!(
-                "同梱の emet を起動できませんでした（{}）：{e}",
+                "error[A19036]: 同梱の emet を起動できませんでした（{}）：{e}",
                 emet_bin.display()
             )
         })?;
@@ -489,7 +518,7 @@ pub fn run_emet_wasm_with(
 
     if fs::symlink_metadata(&destination).is_ok() && !overwrite {
         return Err(format!(
-            "出力先に同名のファイルがすでにあります：{}",
+            "error[A19033]: 出力先に同名のファイルがすでにあります：{}",
             destination.display()
         ));
     }

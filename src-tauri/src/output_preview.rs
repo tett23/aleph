@@ -19,6 +19,7 @@ pub struct PdfInspection {
     pub structure_error: Option<String>,
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn inspect_pdf_bytes(bytes: &[u8]) -> PdfInspection {
     let sha = sha256::hex(bytes);
     let text = String::from_utf8_lossy(bytes);
@@ -83,6 +84,7 @@ pub fn inspect_pdf_bytes(bytes: &[u8]) -> PdfInspection {
     }
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn inspect_pdf_file(path: &Path) -> Result<PdfInspection, String> {
     let bytes = std::fs::read(path)
         .map_err(|e| format!("PDF を読めませんでした ({}): {e}", path.display()))?;
@@ -103,6 +105,7 @@ pub struct ArtifactDigest {
     pub resources: Vec<ResourceDigest>,
 }
 
+// ADR 0189: no error texts of the screen in this item
 pub fn inspect_artifact_files(
     main_path: &Path,
     resource_paths: &[String],

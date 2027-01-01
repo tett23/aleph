@@ -68,7 +68,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const isMaterial = (v: unknown): v is string | null => v === null || (typeof v === "string" && v !== "");
 
 const MALFORMED = "error[A03069]: plates.json の形が違います。Golem で PDF を組みなおしてください";
-const unknownRole = (text: string) => `plates.json の用途「${text}」を、この Aleph は知りません。Aleph を新しくしてください`;
+const unknownRole = (text: string) => `warning[A03225]: plates.json の用途「${text}」を、この Aleph は知りません。Aleph を新しくしてください`;
 
 /**
  * plates.json, of version 1 or 2 (docs/adr/0367), for the PDF of `pdfSha256`: each plate's role by its

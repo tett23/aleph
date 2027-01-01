@@ -179,7 +179,7 @@ const start = async () => {
         return result.kind === "text" ? result.text : null;
       } catch (error) {
         const reason = gitFailure(error).message;
-        notify({ level: "warning", key: `git-head:${d.path}:${reason}`, message: `${path} の比較元を読めません。 ${reason}` });
+        notify({ level: "warning", key: `git-head:${d.path}:${reason}`, message: withCause(`warning[A17007]: ${path} の比較元を Git から読めないため、変わった行を示せません。Git パネルでリポジトリの状態を確かめてください`, reason) });
         return false;
       }
     },

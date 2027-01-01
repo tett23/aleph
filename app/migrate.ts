@@ -131,7 +131,7 @@ export const checkMigration = async (
   if (out.code !== 0) {
     return {
       kind: "error",
-      diagnostics: [{ code: "", severity: "error", message: "golem migrate --check が失敗しました" }],
+      diagnostics: [{ code: "", severity: "error", message: "error[A03217]: Golem が理由を出さずに終わったため、旧記法を検査できませんでした。設定の「Golem・shem・ktav・Sofel」で Golem を確かめてから、もう一度「旧記法を移行…」を選んでください" }],
     };
   }
   return { kind: "clean" };

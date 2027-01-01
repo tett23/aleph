@@ -169,7 +169,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
     textView.className = "pdf-text-view";
     const textNote = document.createElement("p");
     textNote.className = "pdf-text-note";
-    textNote.textContent = "PDF から抽出したテキストです。読み順と図の説明は保証されません";
+    textNote.textContent = "PDF から抽出したテキストです。読み順と図の説明は保証されません"; // ADR 0189: not an error text
     const textBody = document.createElement("div");
     textBody.className = "pdf-text-body";
     textView.append(textNote, textBody);
@@ -201,7 +201,7 @@ export const drawPdf = (pane: HTMLElement, path: string, cwd: string, fixedDpi: 
         liveStatus.textContent = `ページ ${textPage} の本文を表示しました`;
       } else {
         const message = document.createElement("p");
-        const detail = result?.reason === "empty" ? "テキストがありません" : result?.reason === "limit" ? "出力の上限を超えました" : "抽出に失敗しました";
+        const detail = result?.reason === "empty" ? "error[A11031]: テキストがありません" : result?.reason === "limit" ? "error[A11032]: 出力の上限を超えました" : "error[A11030]: 抽出に失敗しました";
         message.textContent = withCause("error[A11028]: このページの本文を読み取れません。ほかのページを選ぶか、「既定の PDF アプリで開く」を押してください", detail);
         liveStatus.textContent = message.textContent;
         const button = document.createElement("button");

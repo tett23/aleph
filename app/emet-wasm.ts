@@ -118,7 +118,7 @@ export const buildEmetWasm = async (ctx: Ctx, sourcePath?: string, deps: BuildDe
     if (!destination) return false;
 
     if (inFlightDestinations.has(destination)) {
-      ctx.notify({ message: `${basename(destination)} への変換を実行中です`, level: "warning" });
+      ctx.notify({ message: `warning[A19042]: ${basename(destination)} への変換がまだ続いているため、始めませんでした。終わってから、もう一度「Wasm に変換」を選んでください`, level: "warning" });
       return false;
     }
 
@@ -153,7 +153,7 @@ export const buildEmetWasm = async (ctx: Ctx, sourcePath?: string, deps: BuildDe
         line: null,
         col: null,
         severity: "error",
-        message: outcome.rawOutput.trim() || "Wasm に変換できませんでした",
+        message: outcome.rawOutput.trim() || "error[A19043]: emet が理由を出さずに終わったため、Wasm に変換できませんでした。ファイルを確かめてから、もう一度「Wasm に変換」を選んでください",
         source: "emet",
         code: "",
       }]);
@@ -161,14 +161,14 @@ export const buildEmetWasm = async (ctx: Ctx, sourcePath?: string, deps: BuildDe
     ctx.refresh(["bottomPanel"]);
     ctx.statusActions.problems?.(ctx);
     ctx.notify({
-      message: `${basename(path)} を Wasm に変換できませんでした。「問題」タブで診断を確かめてください`,
+      message: `error[A19044]: ${basename(path)} を Wasm に変換できませんでした。「問題」タブで診断を確かめてください`,
       level: "error",
       sticky: true,
     });
     return false;
   } catch (error) {
     ctx.notify({
-      message: withCause("Emet を Wasm に変換できませんでした", error),
+      message: withCause("error[A19045]: Emet を Wasm に変換できませんでした。括弧の中の理由を確かめてから、もう一度「Wasm に変換」を選んでください", error),
       level: "error",
       sticky: true,
     });

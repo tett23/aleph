@@ -12,7 +12,7 @@ export const DEFAULT_COMPOSITION: Composition = { kinsoku: "strict", hanging: fa
 
 /** The values of `golem kinsoku`, or what went wrong (an error of style.toml, a golem without the command). */
 export const parseKinsoku = (out: Out): Read => {
-  if (out.code !== 0) return { error: out.stderr.trim() || `golem kinsoku が終了コード ${out.code} で終わりました` };
+  if (out.code !== 0) return { error: out.stderr.trim() || `error[A03220]: golem kinsoku が終了コード ${out.code} で終わりました` };
   try {
     const j = JSON.parse(out.stdout) as { schema?: unknown; composition?: { kinsoku?: unknown; hangingPunctuation?: unknown } };
     const k = j.composition?.kinsoku;
@@ -21,7 +21,7 @@ export const parseKinsoku = (out: Out): Read => {
   } catch {
     // falls through to the error below
   }
-  return { error: "golem kinsoku の出力を読めませんでした" };
+  return { error: "error[A03221]: golem kinsoku の出力を読めませんでした" };
 };
 
 /** The latest value read; on an error the last one stays, and before any the default (ADR 0090 I1). */
