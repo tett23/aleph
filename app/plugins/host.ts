@@ -64,7 +64,7 @@ export const createHost = (
     plugin.settleStart();
     for (const reply of plugin.replies.values()) {
       clearTimeout(reply.timer);
-      reply.reject(new Error("プラグインを閉じました"));
+      reply.reject(new Error("error[A08007]: プラグインを閉じました"));
     }
     plugin.replies.clear();
     for (const panel of plugin.panels.values()) panel.close();
@@ -110,7 +110,7 @@ export const createHost = (
   const register = (plugin: Plugin, value: unknown) => {
     const parsed = parseContribution(value);
     const refuse = (reason: string) =>
-      fail(withCause(`プラグイン ${plugin.name} の項目を登録できませんでした。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, reason));
+      fail(withCause(`error[A08003]: プラグイン ${plugin.name} の項目を登録できませんでした。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, reason));
     if ("error" in parsed) return refuse(parsed.error);
     const at = plugin.items.findIndex((item) => item.id === parsed.item.id);
     if (at >= 0 && plugin.items[at].kind !== parsed.item.kind) return refuse(`項目 ID「${parsed.item.id}」は別の拡張点で登録済みです`);
@@ -133,7 +133,7 @@ export const createHost = (
       const id = ++plugin.nextId;
       const timer = setTimeout(() => {
         plugin.replies.delete(id);
-        reject(new Error("プラグインが 30 秒のあいだ応答しませんでした"));
+        reject(new Error("error[A08006]: プラグインが 30 秒のあいだ応答しませんでした"));
       }, 30_000);
       plugin.replies.set(id, { resolve, reject, timer });
       frame.port.postMessage({ type, id, ...values });
@@ -150,7 +150,7 @@ export const createHost = (
     if (data.type === "toast" && typeof data.text === "string") return toast(data.text);
     if (data.type === "open-external" && typeof data.reference === "string") return openExternal(plugin, data.reference);
     if (data.type === "error" && typeof data.error === "string") {
-      return fail(withCause(`プラグイン ${plugin.name} で誤りがありました。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, data.error));
+      return fail(withCause(`error[A08004]: プラグイン ${plugin.name} で誤りがありました。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, data.error));
     }
     if (data.type === "ready" && !plugin.ready) {
       plugin.ready = true;
@@ -203,7 +203,7 @@ export const createHost = (
           let timer: ReturnType<typeof setTimeout>;
           try {
             const error = await Promise.race([ready, new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error("プラグインが 10 秒のうちに起動を終えませんでした")), 10_000);
+              timer = setTimeout(() => reject(new Error("error[A08002]: プラグインが 10 秒のうちに起動を終えませんでした")), 10_000);
             })]);
             if (loading.closed) break;
             if (error !== undefined) throw new Error(error);
@@ -215,7 +215,7 @@ export const createHost = (
           if (plugin) close(plugin);
           if (plugins !== batch) break;
           results.push({ name, state: "failed", error: message(error) });
-          fail(withCause(`プラグイン ${name} を読み込めませんでした。プラグインのファイルを直してから設定の「Aleph プラグイン」で「読みなおす」を押すか、このプラグインを無効にしてください`, error));
+          fail(withCause(`error[A08001]: プラグイン ${name} を読み込めませんでした。プラグインのファイルを直してから設定の「Aleph プラグイン」で「読みなおす」を押すか、このプラグインを無効にしてください`, error));
         }
       }
       if (plugins === batch) changed();
@@ -228,7 +228,7 @@ export const createHost = (
         try {
           await sendCurrent(plugin, current, stillCurrent, (frame) => request(plugin, frame, "command", { command: command.id, current }));
         } catch (error) {
-          if (!plugin.closed) fail(withCause(`プラグイン ${plugin.name} の「${command.label}」で誤りがありました。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, error));
+          if (!plugin.closed) fail(withCause(`error[A08005]: プラグイン ${plugin.name} の「${command.label}」で誤りがありました。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, error));
         }
       },
     }))),
@@ -287,7 +287,7 @@ export const createHost = (
         const target = reads || opens ? { ...(reads ? { path } : {}), ...(reference !== null ? { reference } : {}) } : null;
         await deliver(found.plugin, reads ? path : null, stillCurrent, { type: "contribution", id, event: { type: "menu", target } });
       } catch (error) {
-        fail(withCause(`プラグイン ${name} の「${found.item.label}」で誤りがありました。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, error));
+        fail(withCause(`error[A08005]: プラグイン ${name} の「${found.item.label}」で誤りがありました。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, error));
       }
     },
     /**
@@ -302,7 +302,7 @@ export const createHost = (
       plugin.panels.get(id)?.close();
       const refuse = (error: string) => {
         plugin.panelError = error;
-        if (!plugin.closed) fail(withCause(`プラグイン ${plugin.name} の下部パネル「${found.item.label}」を起動できませんでした。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, error));
+        if (!plugin.closed) fail(withCause(`error[A08008]: プラグイン ${plugin.name} の下部パネル「${found.item.label}」を起動できませんでした。プラグインの作者に知らせるか、設定の「Aleph プラグイン」でこのプラグインを無効にしてください`, error));
         changed();
       };
       let panel: PanelFrame;
