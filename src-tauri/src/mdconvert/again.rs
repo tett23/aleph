@@ -242,12 +242,18 @@ fn texts(
         Some(Read::Good(record)) => record,
         Some(Read::Newer(version)) => return Err(record::newer(version).into()),
         Some(Read::Broken(reason)) => return Err(Stop::NoBase(reason)),
-        None => return Err(Stop::NoBase("取り込みの記録がありません".into())),
+        None => {
+            return Err(Stop::NoBase(
+                "error[A14028]: 取り込みの記録がありません".into(),
+            ))
+        }
     };
-    let current = plan
-        .old_destination
-        .clone()
-        .ok_or_else(|| format!("{} が見つかりません", plan.destination.display()))?;
+    let current = plan.old_destination.clone().ok_or_else(|| {
+        format!(
+            "error[A14005]: {} が見つかりません",
+            plan.destination.display()
+        )
+    })?;
     let (input, source) = read_source_text(plan, live)?;
     // the new Markdown first, so that a Golem that converts nothing is not taken for a broken base
     let (author, stderr) = run_golem_import(golem, &plan.root, reach, plan.format, &input)?;
@@ -260,7 +266,7 @@ fn texts(
     )
     .map_err(|e| {
         Stop::NoBase(format!(
-            "前に取り込んだ Markdown を、もう一度変換できませんでした：{e}"
+            "error[A14027]: 前に取り込んだ Markdown を、もう一度変換できませんでした：{e}"
         ))
     })?;
     Ok(Texts {
@@ -329,18 +335,21 @@ fn save(
     let texts = texts(golem, reach, &plan, live)?;
     if texts.revision(&plan) != revision {
         return Err(
-            "Markdown、原稿、取り込みの記録、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください"
+            "error[A14020]: Markdown、原稿、取り込みの記録、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください"
                 .into(),
         );
     }
     let settled = Merged::of(&texts.base, &texts.current, &texts.author).settle(picks);
     if settled.open > 0 {
-        return Err(format!("選んでいない所が {} か所あります", settled.open));
+        return Err(format!(
+            "error[A14021]: 選んでいない所が {} か所あります",
+            settled.open
+        ));
     }
     let dialect = plan
         .format
         .dialect()
-        .ok_or("Markdown のほかは取り込みなおせません")?;
+        .ok_or("error[A14032]: Markdown のほかは取り込みなおせません")?;
     let mut writes = plan
         .slot
         .writes(&plan.root, &plan.source, dialect, texts.input)?;
@@ -391,14 +400,16 @@ fn adopt(
     records: &Path,
     live: Option<String>,
 ) -> Result<()> {
-    let current = plan
-        .old_destination
-        .clone()
-        .ok_or_else(|| format!("{} が見つかりません", plan.destination.display()))?;
+    let current = plan.old_destination.clone().ok_or_else(|| {
+        format!(
+            "error[A14005]: {} が見つかりません",
+            plan.destination.display()
+        )
+    })?;
     let dialect = plan
         .format
         .dialect()
-        .ok_or("Markdown のほかは取り込みなおせません")?;
+        .ok_or("error[A14032]: Markdown のほかは取り込みなおせません")?;
     let (input, source) = read_source_text(plan, live)?;
     // a Markdown that cannot be converted could not be the base either
     run_golem_import(golem, &plan.root, reach, plan.format, &input)?;

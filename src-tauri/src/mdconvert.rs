@@ -192,12 +192,20 @@ impl Preparation {
 
 fn checked_path(reach: &Reach, path: &Path, access: Access) -> Result<PathBuf> {
     if path.components().any(|c| c == Component::ParentDir) {
-        return Err(format!("不正なファイルのパスです：{}", path.display()));
+        return Err(format!(
+            "error[A14002]: 不正なファイルのパスです：{}",
+            path.display()
+        ));
     }
     reach.check(path, access)?;
     guard::resolve(path)
         .filter(|p| p.to_str().is_some())
-        .ok_or_else(|| format!("ファイルのパスを確かめられません：{}", path.display()))
+        .ok_or_else(|| {
+            format!(
+                "error[A14003]: ファイルのパスを確かめられません：{}",
+                path.display()
+            )
+        })
 }
 
 fn has_extension(path: &Path, extension: &str) -> bool {
@@ -212,7 +220,12 @@ fn workspace(roots: &[PathBuf], path: &Path) -> Result<PathBuf> {
         .filter(|root| path.starts_with(root))
         .max_by_key(|root| root.components().count())
         .cloned()
-        .ok_or_else(|| format!("登録済みのワークスペースの外です：{}", path.display()))
+        .ok_or_else(|| {
+            format!(
+                "error[A14004]: 登録済みのワークスペースの外です：{}",
+                path.display()
+            )
+        })
 }
 
 fn planned_manifest(
@@ -225,14 +238,19 @@ fn planned_manifest(
     reach.check(&path, Access::Read)?;
     reach.check(&path, Access::Write)?;
     let text = tree_move::inspect_text(root, &path)?
-        .ok_or_else(|| format!("{} が見つかりません", path.display()))?;
+        .ok_or_else(|| format!("error[A14005]: {} が見つかりません", path.display()))?;
     let chapter = destination
         .strip_prefix(project)
         .ok()
         // manifest.toml has `/` between names on Windows too
         .and_then(record::slashed)
         .filter(|path| !path.is_empty())
-        .ok_or_else(|| format!("プロジェクトの外です：{}", destination.display()))?;
+        .ok_or_else(|| {
+            format!(
+                "error[A14006]: プロジェクトの外です：{}",
+                destination.display()
+            )
+        })?;
     Ok(Manifest {
         path,
         text,
@@ -251,7 +269,7 @@ fn prepare(
     let ext = format.expected_extension();
     if !has_extension(source, ext) {
         return Err(format!(
-            "{} 形式は .{ext} ファイルにだけ使えます：{}",
+            "error[A14007]: {} 形式は .{ext} ファイルにだけ使えます：{}",
             format.label(),
             source.display()
         ));
@@ -259,7 +277,7 @@ fn prepare(
     let source = checked_path(reach, source, Access::Read)?;
     if !has_extension(&source, ext) || !source.is_file() {
         return Err(format!(
-            "原稿ファイルが見つかりません：{}",
+            "error[A14008]: 原稿ファイルが見つかりません：{}",
             source.display()
         ));
     }
@@ -283,7 +301,10 @@ fn prepare(
     if let Some(project) = project {
         let project = checked_path(reach, project, Access::Read)?;
         if detected.as_ref() != Some(&project) {
-            return Err(format!("プロジェクトが変わりました：{}", source.display()));
+            return Err(format!(
+                "error[A14013]: プロジェクトが変わりました：{}",
+                source.display()
+            ));
         }
     }
     let manifest = project_of(&root, &destination)
@@ -306,7 +327,7 @@ fn checked_destination(reach: &Reach, root: &Path, path: &Path) -> Result<PathBu
     let path = checked_path(reach, path, Access::Read)?;
     if !has_extension(&path, "gm") || !path.starts_with(root) {
         return Err(format!(
-            "取り込み先の原稿ではありません：{}",
+            "error[A14029]: 取り込み先の原稿ではありません：{}",
             path.display()
         ));
     }
@@ -315,7 +336,7 @@ fn checked_destination(reach: &Reach, root: &Path, path: &Path) -> Result<PathBu
 
 fn unsettled(path: &Path) -> String {
     format!(
-        "{} に、Git の競合が残っています。先に競合を直してください",
+        "error[A14022]: {} に、Git の競合が残っています。先に競合を直してください",
         path.display()
     )
 }
@@ -393,7 +414,7 @@ fn run_golem_import(
     let args = format.args();
     guard::allowed("golem", &args, cwd, reach)?;
     let out = process::run_input(golem, cwd, &args, input).map_err(|e| {
-        format!("golem import に対応した Golem を起動できませんでした。以前の変換器には切り替えません：{e}")
+        format!("error[A14010]: golem import に対応した Golem を起動できませんでした。以前の変換器には切り替えません：{e}")
     })?;
     if out.code != 0 {
         let detail = if !out.stderr.trim().is_empty() {
@@ -403,12 +424,12 @@ fn run_golem_import(
         };
         if is_missing_import_subcommand(out.code, &out.stderr) {
             return Err(format!(
-                "この Golem は golem import（{} 変換）に対応していません。新しい版に更新してください。以前の変換器には切り替えません：{detail}",
+                "error[A14011]: この Golem は golem import（{} 変換）に対応していません。新しい版に更新してください。以前の変換器には切り替えません：{detail}",
                 format.label()
             ));
         }
         return Err(format!(
-            "golem import に失敗しました（{}）：{detail}",
+            "error[A14012]: golem import に失敗しました（{}）：{detail}",
             format.label()
         ));
     }
@@ -422,8 +443,9 @@ fn read_source_text(
     match live {
         Some(text) => Ok((text, None)),
         None => {
-            let text = tree_move::inspect_text(&plan.root, &plan.source)?
-                .ok_or_else(|| format!("{} が見つかりません", plan.source.display()))?;
+            let text = tree_move::inspect_text(&plan.root, &plan.source)?.ok_or_else(|| {
+                format!("error[A14005]: {} が見つかりません", plan.source.display())
+            })?;
             let doc = Document {
                 path: plan.source.clone(),
                 text: text.clone(),
@@ -478,9 +500,8 @@ fn write(roots: &[PathBuf], records: &Path, plan: WritePlan) -> Result<()> {
                 .map(|path| path.display().to_string())
                 .collect::<Vec<_>>()
                 .join("、");
-            Err(format!(
-                "{error}\n書き戻しを確かめられませんでした：{paths}"
-            ))
+            Err(format!("{error}\n")
+                + &format!("error[A14014]: 書き戻しを確かめられませんでした：{paths}"))
         }
     }
 }
@@ -526,13 +547,13 @@ fn apply_with_golem(
     live: Option<String>,
 ) -> Result<ConversionOutcome> {
     if plan.old_destination.is_some() && !overwrite {
-        return Err("変換先を上書きするには確認が必要です".into());
+        return Err("error[A14033]: 変換先を上書きするには確認が必要です".into());
     }
     let (source_text, source_doc) = read_source_text(&plan, live)?;
     let (gm, _) = run_golem_import(golem, &plan.root, reach, plan.format, &source_text)?;
     if plan.revision(&source_text, &gm) != revision {
         return Err(
-            "変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください"
+            "error[A14015]: 変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください"
                 .into(),
         );
     }
@@ -584,7 +605,7 @@ fn canonical_workspaces(app: &AppHandle) -> Vec<PathBuf> {
 fn import_golem_bin(app: &AppHandle) -> Result<PathBuf> {
     crate::resolve_tool_path(app, "golem").map_err(|e| {
         format!(
-            "golem import に対応した Golem が見つかりません。以前の変換器には切り替えません：{e}"
+            "error[A14009]: golem import に対応した Golem が見つかりません。以前の変換器には切り替えません：{e}"
         )
     })
 }
@@ -667,12 +688,18 @@ pub async fn update_manifest_chapter(
         let roots = canonical_workspaces(&app);
         let chapter = checked_path(&reach, &chapter, Access::Read)?;
         if !has_extension(&chapter, "gm") || !chapter.is_file() {
-            return Err(format!("gm の章が見つかりません：{}", chapter.display()));
+            return Err(format!(
+                "error[A14034]: gm の章が見つかりません：{}",
+                chapter.display()
+            ));
         }
         let root = workspace(&roots, &chapter)?;
         let project = checked_path(&reach, &project, Access::Read)?;
         if project_of(&root, &chapter).as_ref() != Some(&project) {
-            return Err(format!("プロジェクトの外です：{}", chapter.display()));
+            return Err(format!(
+                "error[A14006]: プロジェクトの外です：{}",
+                chapter.display()
+            ));
         }
         let Manifest {
             path,

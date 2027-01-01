@@ -195,7 +195,7 @@ fn table_values(src: &str, tokens: &[Token]) -> (Option<String>, Option<Separato
 
 fn items(src: &str, tokens: &[Token], depth: usize) -> Result<Vec<Item>, String> {
     if depth >= 64 {
-        return Err("manifest.toml の chapters の入れ子が深すぎます".into());
+        return Err("error[A14035]: manifest.toml の chapters の入れ子が深すぎます".into());
     }
     let mut items = Vec::new();
     let mut index = 0;
@@ -211,7 +211,7 @@ fn items(src: &str, tokens: &[Token], depth: usize) -> Result<Vec<Item>, String>
             Kind::String(text) => item.file = Some(text.clone()),
             Kind::Symbol(symbol @ ('[' | '{')) => {
                 let close = closing(tokens, index)
-                    .ok_or("manifest.toml の chapters の括弧が閉じていません")?;
+                    .ok_or("error[A14036]: manifest.toml の chapters の括弧が閉じていません")?;
                 let inner = &tokens[index + 1..close];
                 if *symbol == '[' {
                     item.children = self::items(src, inner, depth + 1)?;
@@ -225,7 +225,11 @@ fn items(src: &str, tokens: &[Token], depth: usize) -> Result<Vec<Item>, String>
                 index += 1;
                 continue;
             }
-            _ => return Err("manifest.toml の chapters に扱えない項目があります".into()),
+            _ => {
+                return Err(
+                    "error[A14037]: manifest.toml の chapters に扱えない項目があります".into(),
+                )
+            }
         }
         items.push(item);
         index += 1;
@@ -251,10 +255,10 @@ fn chapters(src: &str) -> Result<Option<Chapters>, String> {
             .get(index + 2)
             .filter(|t| t.kind == Kind::Symbol('['))
         else {
-            return Err("manifest.toml の chapters は配列にしてください".into());
+            return Err("error[A14038]: manifest.toml の chapters は配列にしてください".into());
         };
         let close = closing(&tokens, index + 2)
-            .ok_or("manifest.toml の chapters の配列が閉じていません")?;
+            .ok_or("error[A14039]: manifest.toml の chapters の配列が閉じていません")?;
         return Ok(Some(Chapters {
             open: open.start,
             close: tokens[close].start,

@@ -20,14 +20,14 @@ export const hasUnsaved = (ctx: Ctx, path: string): boolean => {
 /** Puts the manuscript and its record back, unless one of them changed since. */
 const putBack = async (ctx: Ctx, { destination, workspace, undo }: ReimportOutcome) => {
   try {
-    if (hasUnsaved(ctx, destination)) throw new Error("原稿に未保存の直しがあります");
+    if (hasUnsaved(ctx, destination)) throw new Error("error[A14017]: 原稿に未保存の直しがあります");
     const out = await api.treeMoveWrite({ workspace, documents: [], writes: undo });
     if (out.error) throw new Error(out.error);
     await followOwnWrite(ctx, destination);
     await reloadTree(ctx);
     ctx.toast(`${basename(destination)} を、取り込みなおす前に戻しました`);
   } catch (error) {
-    ctx.notify({ message: withCause(`${basename(destination)} を取り込みなおす前に戻せませんでした。原稿と取り込みの記録は変えていません`, error), level: "warning", sticky: true });
+    ctx.notify({ message: withCause(`warning[A14016]: ${basename(destination)} を取り込みなおす前に戻せませんでした。原稿と取り込みの記録は変えていません`, error), level: "warning", sticky: true });
   }
 };
 
