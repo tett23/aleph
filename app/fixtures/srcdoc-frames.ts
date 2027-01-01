@@ -53,6 +53,17 @@ const main = async () => {
     plugin.close();
   });
 
+  await run("ADR 0376 I1: a plugin that exports nothing fails in its frame with a code", async () => {
+    let failed: (error: unknown) => void;
+    const reason = new Promise<unknown>((resolve) => (failed = resolve));
+    const plugin = await spawnPlugin("export const other = 1;", (message) => {
+      if ((message as { type?: string })?.type === "failed") failed((message as { error?: string }).error);
+    });
+    const said = await within(5000, "failed plugin", reason);
+    plugin.close();
+    check(said === "error[A08055]: activate を書き出していません", String(said));
+  });
+
   await run("ADR 0208 I10: golem's error frame loads", async () => {
     const pane = document.querySelector<HTMLElement>("#error")!;
     const close = mountIsolatedError(pane, "組めませんでした", "golem の誤り");

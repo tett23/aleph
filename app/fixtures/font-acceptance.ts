@@ -9,7 +9,7 @@ import { forwardFontAcceptance } from "./font-acceptance-protocol.ts";
 
 const status = document.getElementById("font-acceptance-status")!;
 const panel = document.getElementById("font-acceptance-panel")!;
-const policy = "default-src 'none'; script-src 'sha256-3Yvx9ueo3C8yA5EUidj2GheiXf9g8+nnepYelhRyvHU=' blob:; img-src blob: data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
+const policy = "default-src 'none'; script-src 'sha256-zTM6t50TqMSGc5bEr15o0/33PPVCj4nnj2NsI8DM7F8=' blob:; img-src blob: data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 
 async function start() {
   if (!import.meta.env.DEV || import.meta.env.MODE !== "font-acceptance" || getCurrentWebviewWindow().label !== "main") {
