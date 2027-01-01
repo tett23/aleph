@@ -214,7 +214,7 @@ test("ADR 0189 I1, I2: a dictionary that cannot be called says to look the word 
     show: () => {},
     say: (message) => { said.push(message); },
   });
-  assert.deepEqual(said, ["辞書を引けませんでした。もう一度「辞書を引く」から選んでください（辞書 by 物書堂を起動できませんでした）"]);
+  assert.deepEqual(said, ["error[A13002]: 辞書を引けませんでした。もう一度「辞書を引く」から選んでください（辞書 by 物書堂を起動できませんでした）"]);
   assert.ok(listed("辞書").includes("辞書を引けませんでした。もう一度「辞書を引く」から選んでください（<>）"));
 });
 

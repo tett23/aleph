@@ -120,7 +120,7 @@ test("ADR 0256 I2: a word not in the bundled dictionary is not found, which diff
   assert.equal(none.message, "日本語（ja）の同梱辞書に「猫」はありません");
   assert.match(none.source ?? "", /日本語ワードネット/);
   const failed = panelModel("猫", { kind: "loadFailed", reason: "索引の SHA-256 が dictionary.toml と違います" });
-  assert.match(failed.message ?? "", /^同梱辞書を読み込めませんでした。/);
+  assert.match(failed.message ?? "", /^error\[A13001\]: 同梱辞書を読み込めませんでした。/);
   assert.equal(failed.source, undefined);
 });
 

@@ -121,7 +121,7 @@ export const panelModel = (word: string, lookup: Lookup): Panel => {
     case "notFound":
       return { title, rows: [], message: `${languageName(lookup.dictionary.language)}の同梱辞書に「${word}」はありません`, source: source(lookup.dictionary) };
     case "loadFailed":
-      return { title, rows: [], message: withCause("同梱辞書を読み込めませんでした。Aleph を入れなおしてください", lookup.reason) };
+      return { title, rows: [], message: withCause("error[A13001]: 同梱辞書を読み込めませんでした。Aleph を入れなおしてください", lookup.reason) };
     case "ask":
       return { title, rows: [], message: "引く辞書の言語を選んでください", languages: lookup.languages };
     case "unsupported":
@@ -162,7 +162,7 @@ export const runProvider = async (provider: Provider, target: Target, calls: Cal
     await calls.open(provider, word);
     calls.say(handedOver(provider));
   } catch (error) {
-    calls.say(withCause("辞書を引けませんでした。もう一度「辞書を引く」から選んでください", error));
+    calls.say(withCause("error[A13002]: 辞書を引けませんでした。もう一度「辞書を引く」から選んでください", error));
   }
 };
 
