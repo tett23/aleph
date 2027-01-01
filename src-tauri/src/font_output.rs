@@ -320,7 +320,7 @@ struct RequiredDocument {
 fn unreadable(path: &Path, cause: impl std::fmt::Display) -> String {
     messages::with_cause(
         &format!(
-            "{} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度操作してください",
+            "error[A09001]: {} を読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度操作してください",
             path.display()
         ),
         cause,
@@ -332,7 +332,7 @@ fn project_root(project: &Path) -> Result<File> {
     relative::directory(project).map_err(|error| {
         messages::with_cause(
             &format!(
-                "プロジェクト {} を開けませんでした。フォルダがあり、読む権限があるかを確かめてから、もう一度操作してください",
+                "error[A09005]: プロジェクト {} を開けませんでした。フォルダがあり、読む権限があるかを確かめてから、もう一度操作してください",
                 project.display()
             ),
             error,
@@ -344,7 +344,7 @@ fn project_root(project: &Path) -> Result<File> {
 fn temporary() -> Result<tempfile::TempDir> {
     tempfile::tempdir().map_err(|error| {
         messages::with_cause(
-            "一時フォルダを作れませんでした。ディスクの空き容量を確かめてから、もう一度操作してください",
+            "error[A09006]: 一時フォルダを作れませんでした。ディスクの空き容量を確かめてから、もう一度操作してください",
             error,
         )
     })
@@ -353,7 +353,7 @@ fn temporary() -> Result<tempfile::TempDir> {
 /// A broken pipe or a failed wait while Golem runs.
 fn golem_output(cause: impl std::fmt::Display) -> String {
     messages::with_cause(
-        "Golem の出力を読めませんでした。もう一度操作してください",
+        "error[A09008]: Golem の出力を読めませんでした。もう一度操作してください",
         cause,
     )
 }
@@ -364,10 +364,12 @@ fn local_path(path: &Path) -> io::Result<&OsStr> {
         .components()
         .any(|part| !matches!(part, Component::Normal(_)))
     {
-        return Err(io::Error::other("プロジェクトの中の相対パスではありません"));
+        return Err(io::Error::other(
+            "error[A09002]: プロジェクトの中の相対パスではありません",
+        ));
     }
     path.file_name()
-        .ok_or_else(|| io::Error::other("ファイルの名前がありません"))
+        .ok_or_else(|| io::Error::other("error[A09003]: ファイルの名前がありません"))
 }
 
 fn regular_file(root: &File, path: &Path) -> io::Result<File> {
@@ -375,7 +377,9 @@ fn regular_file(root: &File, path: &Path) -> io::Result<File> {
     let dir = relative::parent(root, path)?;
     let entry = relative::open_entry(&dir, name)?;
     if !entry.metadata()?.is_file() {
-        return Err(io::Error::other("通常のファイルではありません"));
+        return Err(io::Error::other(
+            "error[A09004]: 通常のファイルではありません",
+        ));
     }
     Ok(entry)
 }
@@ -399,7 +403,7 @@ fn choices(root: &File) -> Result<BTreeMap<(PathBuf, u32), Choice>> {
     let broken = |cause: &dyn std::fmt::Display| {
         messages::with_cause(
             &format!(
-                "出力フォントの選択の記録 {} を読めませんでした。このファイルを消してから、「出力フォントを確認…」で版を選びなおしてください",
+                "error[A09009]: 出力フォントの選択の記録 {} を読めませんでした。このファイルを消してから、「出力フォントを確認…」で版を選びなおしてください",
                 path.display()
             ),
             cause,
@@ -419,7 +423,9 @@ fn choices(root: &File) -> Result<BTreeMap<(PathBuf, u32), Choice>> {
             .insert((choice.path.clone(), choice.face), choice)
             .is_some()
         {
-            return Err(broken(&"同じファイルとフェイスの選択が二つ以上あります"));
+            return Err(broken(
+                &"error[A09010]: 同じファイルとフェイスの選択が二つ以上あります",
+            ));
         }
     }
     Ok(result)
@@ -436,7 +442,7 @@ fn still_current(root: &File, before: &[(&str, Option<String>)], plan: &Plan) ->
     for (name, selected) in before {
         if &optional_hash(root, Path::new(name))? != selected {
             return Err(format!(
-                "フォントを確かめているあいだに {name} が変更されたため、出力を止めました。もう一度ビルドしてください"
+                "error[A09011]: フォントを確かめているあいだに {name} が変更されたため、出力を止めました。もう一度ビルドしてください"
             ));
         }
     }
@@ -448,7 +454,7 @@ fn utf8(path: &Path) -> Result<String> {
         .map(str::to_owned)
         .ok_or_else(|| {
             format!(
-                "{} は UTF-8 でない文字を含むため、ktav に渡せません。ファイルかフォルダの名前を変えてから、もう一度操作してください",
+                "error[A09012]: {} は UTF-8 でない文字を含むため、ktav に渡せません。ファイルかフォルダの名前を変えてから、もう一度操作してください",
                 path.display()
             )
         })
@@ -457,7 +463,7 @@ fn utf8(path: &Path) -> Result<String> {
 impl Font {
     fn label(&self) -> String {
         format!(
-            "{} のフォント「{}」（{}、フェイス {}）",
+            "{} のフォント「{}」（{}、フェイス {}）", // ADR 0376: no code
             self.target,
             self.path.display(),
             self.role,
@@ -470,7 +476,7 @@ impl Font {
             let digest = hash(root, path).map_err(|error| self.deny(&error))?;
             if digest != expected {
                 return Err(self.deny(&format!(
-                    "{} の SHA-256 が、確かめたときと違います。元のファイルに戻すか、「出力フォントを確認…」で版を選びなおしてください",
+                    "error[A09013]: {} の SHA-256 が、確かめたときと違います。元のファイルに戻すか、「出力フォントを確認…」で版を選びなおしてください",
                     path.display()
                 )));
             }
@@ -495,7 +501,7 @@ impl Font {
             (true, _, "pdf-whole") => Ok(("pdf", "embedded", true)),
             (_, "html", "html-bundle") => Ok(("html", "bundled", false)),
             (_, "epub", "epub-bundle") => Ok(("epub", "bundled", false)),
-            _ => Err(self.deny("Golem が知らせたフォントの用途を、Aleph が扱えません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください")),
+            _ => Err(self.deny("error[A09015]: Golem が知らせたフォントの用途を、Aleph が扱えません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください")),
         }
     }
 
@@ -529,7 +535,7 @@ impl Font {
     fn license_report(&self, result: serde_json::Value) -> Result<LicenseReport> {
         let (format, use_, _) = self.usage()?;
         let missing = || {
-            self.deny("ktav の用途ごとの許諾の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")
+            self.deny("error[A09016]: ktav の用途ごとの許諾の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")
         };
         let report: LicenseReport = serde_json::from_value(result).map_err(|_| missing())?;
         let [font] = report.fonts.as_slice() else {
@@ -557,7 +563,7 @@ impl Font {
             let digest = hash(root, &doc.path).map_err(|reason| self.deny(&reason))?;
             if digest != doc.sha256 {
                 return Err(self.deny(&format!(
-                    "{} の SHA-256 が、ktav で確かめたときと違います。元のファイルに戻してから、もう一度ビルドしてください",
+                    "error[A09014]: {} の SHA-256 が、ktav で確かめたときと違います。元のファイルに戻してから、もう一度ビルドしてください",
                     doc.path.display()
                 )));
             }
@@ -599,7 +605,7 @@ impl Font {
             });
         }
         if font.sha256 != self.sha256 {
-            return Err("ktav が確かめたフォントの SHA-256 が、出力に使うフォントと違います。「出力フォントを確認…」で版を選びなおしてください".into());
+            return Err("error[A09032]: ktav が確かめたフォントの SHA-256 が、出力に使うフォントと違います。「出力フォントを確認…」で版を選びなおしてください".into());
         }
         let grant = font.manual_permission_id.as_deref();
         let project_doc = grant.is_none()
@@ -611,12 +617,12 @@ impl Font {
                     || !font.manual_confirmation_eligible
                     || font.path.as_ref() != Some(&self.path) =>
             {
-                return Err("ktav の個別許可の結果を確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
+                return Err("error[A09033]: ktav の個別許可の結果を確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください".into());
             }
             None if id != Some(font.id.as_str()) && !project_doc => {
                 return Err(Denial {
                     kind: DenialKind::EditionMissing,
-                    text: "出力に使うフォントの版が決まっていません。「出力フォントを確認…」で版を選んでください".into(),
+                    text: "error[A09034]: 出力に使うフォントの版が決まっていません。「出力フォントを確認…」で版を選んでください".into(),
                 });
             }
             _ => (),
@@ -625,7 +631,7 @@ impl Font {
             || !matches!(report.status.as_str(), "none" | "required")
             || font.body_credit_required != Some(false)
         {
-            return Err("ktav が、要る許諾や記載の条件を確かめられませんでした。「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください".into());
+            return Err("error[A09036]: ktav が、要る許諾や記載の条件を確かめられませんでした。「出力フォントを確認…」で別の版を選ぶか、個別許可を追加してください".into());
         }
         let documents = font
             .documents
@@ -640,7 +646,7 @@ impl Font {
         }) || ((font.status == "required" || report.status == "required")
             && documents.count() == 0)
         {
-            return Err("ktav が求めるライセンス文書を、成果物に含められません。「出力フォントを確認…」で、ライセンス文書のそろった版を選んでください".into());
+            return Err("error[A09037]: ktav が求めるライセンス文書を、成果物に含められません。「出力フォントを確認…」で、ライセンス文書のそろった版を選んでください".into());
         }
         let evidence = if project_doc {
             font.evidence_documents.clone()
@@ -669,19 +675,19 @@ impl Plan {
             .any(|target| !is_valid_target(target.as_str()))
             || (!requested.is_empty() && !self.targets.is_subset(requested))
         {
-            return Err("Golem が知らせた出力の形式が、指定した形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".to_owned());
+            return Err("error[A09042]: Golem が知らせた出力の形式が、指定した形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".to_owned());
         }
         // a Golem that leaves a named PDF out of the plan writes it unchecked (docs/adr/0332)
         if let Some(missing) = requested.iter().find(|target| {
             crate::guard::is_named_pdf_target(target) && !self.targets.contains(*target)
         }) {
             return Err(format!(
-                "Golem のフォントの計画に {missing} がないため、この PDF のフォントを確かめられません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください"
+                "error[A09043]: Golem のフォントの計画に {missing} がないため、この PDF のフォントを確かめられません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください"
             ));
         }
         for font in &self.fonts {
             if !self.targets.contains(&font.target) {
-                return Err(font.deny("Golem が知らせたフォントの出力の形式が、計画の形式にありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください"));
+                return Err(font.deny("error[A09044]: Golem が知らせたフォントの出力の形式が、計画の形式にありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください"));
             }
             font.usage()?;
         }
@@ -702,8 +708,11 @@ struct BuildArgs {
 }
 
 fn build_args(args: &[String]) -> Result<BuildArgs> {
-    let invalid =
-        |flag: &str| messages::internal(&format!("Golem のビルドに使えない引数です：「{flag}」"));
+    let invalid = |flag: &str| {
+        messages::internal(&format!(
+            "error[A09045]: Golem のビルドに使えない引数です：「{flag}」"
+        ))
+    };
     let Some((command, tail)) = args.split_first() else {
         return Err(invalid(""));
     };
@@ -811,13 +820,12 @@ impl Job {
     }
 
     fn reply(&mut self, plan: &Plan, approved: bool) -> Result<()> {
-        let mut stdin =
-            self.program.child().stdin.take().ok_or_else(|| {
-                messages::internal("Golem に許諾の結果を返す入力がもうありません")
-            })?;
+        let mut stdin = self.program.child().stdin.take().ok_or_else(|| {
+            messages::internal("error[A09047]: Golem に許諾の結果を返す入力がもうありません")
+        })?;
         let refused = |error: &dyn std::fmt::Display| {
             messages::with_cause(
-                "Golem に許諾の結果を返せませんでした。もう一度操作してください",
+                "error[A09048]: Golem に許諾の結果を返せませんでした。もう一度操作してください",
                 error,
             )
         };
@@ -849,7 +857,9 @@ impl Job {
                 .take()
                 .unwrap()
                 .join()
-                .map_err(|_| messages::internal("Golem の診断を読む処理が止まりました"))?
+                .map_err(|_| {
+                    messages::internal("error[A09049]: Golem の診断を読む処理が止まりました")
+                })?
                 .map_err(golem_output)
         })?;
         let status = program.wait().map_err(golem_output)?;
@@ -879,7 +889,7 @@ impl Drop for Job {
 
 /// A Golem that does not take part in the font check.
 fn old_golem() -> String {
-    "この Golem はフォントの検査に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".to_owned()
+    "error[A09038]: この Golem はフォントの検査に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".to_owned()
 }
 
 fn parse_plan(first: &str, requested: &BTreeSet<String>) -> Result<Plan> {
@@ -910,7 +920,10 @@ fn embedding_refusal(diagnostic: &serde_json::Value) -> Option<String> {
         _ => "embedding_restricted",
     });
     Some(messages::with_cause(
-        &format!("フォント「{path}」: {}。{}", reason.why, reason.next),
+        &format!(
+            "error[A09039]: フォント「{path}」: {}。{}",
+            reason.why, reason.next
+        ),
         bits.map_or_else(
             || EMBEDDING_REFUSED.to_owned(),
             |bits| format!("{EMBEDDING_REFUSED}: fsType 0x{bits:04X}"),
@@ -969,18 +982,18 @@ fn missing_plan(out: &Out) -> String {
             });
             if stopped {
                 return messages::with_cause(
-                    "原稿か設定にエラーがあるので、出力に使うフォントを確かめられませんでした。「問題」のエラーを直してから、もう一度開いてください",
+                    "error[A09040]: 原稿か設定にエラーがあるので、出力に使うフォントを確かめられませんでした。「問題」のエラーを直してから、もう一度開いてください",
                     summary,
                 );
             }
             return messages::with_cause(
-                "Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+                "error[A09041]: Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
                 summary,
             );
         }
     }
     messages::with_cause(
-        "Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+        "error[A09041]: Golem のフォントの計画を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
         details,
     )
 }
@@ -1004,7 +1017,7 @@ pub(crate) fn missing_shared_font(
         .filter(|error| error.contains(&unknown))
         .map(|_| {
             format!(
-                "承認済みの共有フォント「{id}」が見つかりません。共有ライブラリのフォルダ {} が使えません。ライブラリの「管理」でフォルダを選びなおしてください",
+                "error[A09035]: 承認済みの共有フォント「{id}」が見つかりません。共有ライブラリのフォルダ {} が使えません。ライブラリの「管理」でフォルダを選びなおしてください",
                 shared.display()
             )
         })
@@ -1056,7 +1069,7 @@ fn inspect<'a>(
     for font in fonts {
         let chosen = approvals.get(&(font.path.clone(), font.face));
         if chosen.is_some_and(|chosen| chosen.sha256 != font.sha256) {
-            return Err(font.deny("SHA-256 が、版を選んだときと違います。元のファイルに戻すか、「出力フォントを確認…」で版を選びなおしてください"));
+            return Err(font.deny("error[A09050]: SHA-256 が、版を選んだときと違います。元のファイルに戻すか、「出力フォントを確認…」で版を選びなおしてください"));
         }
         let id = chosen.map(|chosen| chosen.id.as_str());
         let request = font.license_args(project, id)?;
@@ -1148,9 +1161,9 @@ fn checked_build<T>(
         return Ok((result, None));
     }
     let done: Completed = serde_json::from_str(&result.stdout)
-        .map_err(|_| "Golem からビルドの完了の知らせを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください")?;
+        .map_err(|_| "error[A09051]: Golem からビルドの完了の知らせを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください")?;
     if done.kind != "build-complete" || done.version != 1 || done.plan_id != plan.plan_id {
-        return Err("Golem のビルドの完了の知らせが、確かめた計画と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".into());
+        return Err("error[A09052]: Golem のビルドの完了の知らせが、確かめた計画と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください".into());
     }
 
     let galley = args.iter().any(|arg| arg == "--galley");
@@ -1163,13 +1176,13 @@ fn checked_build<T>(
     let mut recheck = || {
         still_current(&root, &before, &plan)?;
         if !plan.fonts.is_empty() && choices(&root)? != approvals {
-            return Err("ビルドのあいだに出力フォントの選択が変更されたため、出力を止めました。もう一度ビルドしてください".into());
+            return Err("error[A09053]: ビルドのあいだに出力フォントの選択が変更されたため、出力を止めました。もう一度ビルドしてください".into());
         }
         for (font, id, request, original) in &grants {
             stop.unless_asked()?;
             let report = license(request).map_err(|reason| font.deny(&reason))?;
             if font.check_license(*id, report)?.grant.as_ref() != Some(original) {
-                return Err(font.deny("ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください"));
+                return Err(font.deny("error[A09054]: ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください"));
             }
         }
         for (font, documents) in &evidence {
@@ -1177,7 +1190,7 @@ fn checked_build<T>(
         }
         if !grants.is_empty() && optional_hash(&root, Path::new(PERMISSIONS))? != permissions_before
         {
-            return Err(format!("ビルドのあいだに個別許可のファイル {PERMISSIONS} が変更されたため、出力を止めました。もう一度ビルドしてください"));
+            return Err(format!("error[A09055]: ビルドのあいだに個別許可のファイル {PERMISSIONS} が変更されたため、出力を止めました。もう一度ビルドしてください"));
         }
         Ok(())
     };
@@ -1343,7 +1356,7 @@ pub(crate) fn preview(
                 .map_err(|error| {
                     messages::with_cause(
                         &format!(
-                            "プレビューの出力を置くフォルダ {} を作れませんでした。書く権限と空き容量を確かめてから、もう一度更新してください",
+                            "error[A09007]: プレビューの出力を置くフォルダ {} を作れませんでした。書く権限と空き容量を確かめてから、もう一度更新してください",
                             place.display()
                         ),
                         error,
@@ -1528,7 +1541,7 @@ fn read_documents(
         };
         if expected.is_some_and(|expected| *expected != sha256) {
             return Err(format!(
-                "規約の文書 {} が、確かめているあいだに変わりました。「出力フォントを確認…」をもう一度開いてください",
+                "error[A09031]: 規約の文書 {} が、確かめているあいだに変わりました。「出力フォントを確認…」をもう一度開いてください",
                 path.display()
             ));
         }
@@ -1562,7 +1575,7 @@ pub(crate) fn review(
         serde_json::from_value(ktav(&permission_args("list", project)?)?)
             .map_err(|error| {
                 messages::with_cause(
-                    "ktav の個別許可の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                    "error[A09056]: ktav の個別許可の一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
                     error,
                 )
             })?;
@@ -1647,7 +1660,7 @@ pub(crate) fn review(
     }
 
     let results = ktav(&["search".into()])?;
-    let items = results.as_array().ok_or("ktav のフォントの一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
+    let items = results.as_array().ok_or("error[A09057]: ktav のフォントの一覧を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください")?;
     for value in items {
         let Ok(candidate) = serde_json::from_value::<Candidate>(value.clone()) else {
             continue;
@@ -1734,7 +1747,10 @@ fn forget_replaced(root: &File, cache: &Path, permitted: &[PermissionInput]) -> 
 
 fn save_choices(root: &File, choices: &[Choice]) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(choices).map_err(|error| {
-        messages::internal_with_cause("出力フォントの選択を JSON にできません", error)
+        messages::internal_with_cause(
+            "error[A09064]: 出力フォントの選択を JSON にできません",
+            error,
+        )
     })?;
     publish::save_choices(root, &bytes)
 }
@@ -1753,15 +1769,15 @@ fn permission_command(
             && font.use_ == input.purpose
     }) else {
         return Err(format!(
-            "{} のフォントか出力の用途が、確かめたときから変わりました。「出力フォントを確認…」からもう一度個別許可を追加してください",
+            "error[A09058]: {} のフォントか出力の用途が、確かめたときから変わりました。「出力フォントを確認…」からもう一度個別許可を追加してください",
             input.path.display()
         ));
     };
     font.verify(root)?;
     if input.basis.trim().is_empty() {
-        return Err(
-            font.deny("許可の根拠が空です。規約から根拠にする文を選ぶか、補足を書いてください")
-        );
+        return Err(font.deny(
+            "error[A09059]: 許可の根拠が空です。規約から根拠にする文を選ぶか、補足を書いてください",
+        ));
     }
     let mut command = permission_args("add", project)?;
     command.extend([
@@ -1784,7 +1800,7 @@ fn permission_command(
             .iter()
             .any(|planned| planned.path == *document)
         {
-            return Err(font.deny("選んだ添付文書が、出力の計画にありません。「出力フォントを確認…」からもう一度個別許可を追加してください"));
+            return Err(font.deny("error[A09060]: 選んだ添付文書が、出力の計画にありません。「出力フォントを確認…」からもう一度個別許可を追加してください"));
         }
         command.extend(["--document".into(), utf8(document)?]);
     }
@@ -1797,7 +1813,9 @@ pub(crate) fn revoke_permission(
     ktav: impl FnOnce(&[String]) -> Result<serde_json::Value>,
 ) -> Result<()> {
     if id.is_empty() {
-        return Err(messages::internal("取り消す個別許可の ID が空です"));
+        return Err(messages::internal(
+            "error[A09061]: 取り消す個別許可の ID が空です",
+        ));
     }
     let mut command = permission_args("revoke", project)?;
     command.push(format!("--id={id}"));
@@ -1827,7 +1845,7 @@ pub(crate) fn remember(
         let key = (choice.path.clone(), choice.face);
         let stale = || {
             format!(
-                "{} のフォントか版の候補が、確かめたときから変わりました。「出力フォントを確認…」で版を選びなおしてください",
+                "error[A09062]: {} のフォントか版の候補が、確かめたときから変わりました。「出力フォントを確認…」で版を選びなおしてください",
                 choice.path.display()
             )
         };
@@ -1838,7 +1856,7 @@ pub(crate) fn remember(
         let candidate: Candidate = serde_json::from_value(lookup(&choice.id)?).map_err(|error| {
             messages::with_cause(
                 &format!(
-                    "{} の版を ktav で確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
+                    "error[A09063]: {} の版を ktav で確かめられませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください",
                     choice.path.display()
                 ),
                 error,

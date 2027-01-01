@@ -14,7 +14,7 @@ const BUILD: &str = "build";
 /// The project folder that could not be locked: Aleph's text, then the OS's (docs/adr/0189).
 fn unlocked(cause: impl std::fmt::Display) -> String {
     messages::with_cause(
-        "プロジェクトのフォルダをロックできませんでした。もう一度操作してください",
+        "error[A09065]: プロジェクトのフォルダをロックできませんでした。もう一度操作してください",
         cause,
     )
 }
@@ -23,7 +23,7 @@ fn unlocked(cause: impl std::fmt::Display) -> String {
 fn unplaced(path: &Path, cause: impl std::fmt::Display) -> String {
     messages::with_cause(
         &format!(
-            "成果物 {} を build フォルダに置けませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
+            "error[A09067]: 成果物 {} を build フォルダに置けませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
             path.display()
         ),
         cause,
@@ -33,7 +33,7 @@ fn unplaced(path: &Path, cause: impl std::fmt::Display) -> String {
 /// The staged outputs that could not be read.
 fn unstaged(cause: impl std::fmt::Display) -> String {
     messages::with_cause(
-        "Golem の成果物を一時フォルダから読めませんでした。もう一度ビルドしてください",
+        "error[A09068]: Golem の成果物を一時フォルダから読めませんでした。もう一度ビルドしてください",
         cause,
     )
 }
@@ -41,7 +41,7 @@ fn unstaged(cause: impl std::fmt::Display) -> String {
 /// An output Golem named that does not match the checked plan.
 fn unplanned(path: &Path) -> String {
     format!(
-        "Golem の成果物 {} が、確かめた出力の形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+        "error[A09069]: Golem の成果物 {} が、確かめた出力の形式と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
         path.display()
     )
 }
@@ -53,7 +53,7 @@ pub(super) fn lock(root: &File, cache: &Path) -> Result<DirLock> {
     let lock = platform::lock_dir(root, cache).map_err(unlocked)?;
     relative::restore_dir(root, OsStr::new(BUILD)).map_err(|error| {
         messages::with_cause(
-            "前の成果物の build フォルダを元に戻せませんでした。成果物を開いているほかのアプリを閉じてから、もう一度操作してください",
+            "error[A09066]: 前の成果物の build フォルダを元に戻せませんでした。成果物を開いているほかのアプリを閉じてから、もう一度操作してください",
             error,
         )
     })?;
@@ -108,14 +108,14 @@ fn copy_entry_with(
             regular(path)?;
             let mut source = relative::open_entry(from, name).map_err(err)?;
             if !source.metadata().map_err(err)?.is_file() {
-                return Err(unplaced(path, "通常のファイルではありません"));
+                return Err(unplaced(path, "error[A09004]: 通常のファイルではありません"));
             }
             let mut target = relative::new_file(to, name, 0o644).map_err(err)?;
             std_io::copy(&mut source, &mut target).map_err(err)?;
         }
         _ => {
             return Err(format!(
-                "{} は通常のファイルでもフォルダでもないため、build フォルダに置けません。この項目を消してから、もう一度ビルドしてください",
+                "error[A09071]: {} は通常のファイルでもフォルダでもないため、build フォルダに置けません。この項目を消してから、もう一度ビルドしてください",
                 path.display()
             ))
         }
@@ -222,7 +222,7 @@ pub(super) fn outputs(
         return if expected.is_empty() {
             check(Step::Ready)
         } else {
-            Err("Golem が成果物を作りませんでした。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください".into())
+            Err("error[A09072]: Golem が成果物を作りませんでした。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください".into())
         };
     };
 
@@ -231,7 +231,7 @@ pub(super) fn outputs(
     let unscratched = |error: std_io::Error| {
         messages::with_cause(
             &format!(
-                "{} の中に一時フォルダを作れませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
+                "error[A09073]: {} の中に一時フォルダを作れませんでした。書く権限と空き容量を確かめてから、もう一度ビルドしてください",
                 project.display()
             ),
             error,
@@ -241,12 +241,14 @@ pub(super) fn outputs(
         .prefix(".aleph-output-")
         .tempdir_in(project)
         .map_err(unscratched)?;
-    let scratch_name = local_path(Path::new(scratch.path().file_name().unwrap()))
-        .map_err(|error| messages::internal_with_cause("一時フォルダの名前を扱えません", error))?;
+    let scratch_name =
+        local_path(Path::new(scratch.path().file_name().unwrap())).map_err(|error| {
+            messages::internal_with_cause("error[A09074]: 一時フォルダの名前を扱えません", error)
+        })?;
     let combined = relative::open_dir(root, scratch_name).map_err(unscratched)?;
     let unread = |error: std_io::Error| {
         messages::with_cause(
-            "前の成果物の build フォルダを読めませんでした。読む権限を確かめてから、もう一度ビルドしてください",
+            "error[A09075]: 前の成果物の build フォルダを読めませんでした。読む権限を確かめてから、もう一度ビルドしてください",
             error,
         )
     };
@@ -262,7 +264,7 @@ pub(super) fn outputs(
                 match place {
                 Place::Output => Ok(()),
                 Place::Blocking => Err(format!(
-                    "{} がフォルダでないため、その中に成果物を置けません。この項目を消すか名前を変えてから、もう一度ビルドしてください",
+                    "error[A09070]: {} がフォルダでないため、その中に成果物を置けません。この項目を消すか名前を変えてから、もう一度ビルドしてください",
                     path.display()
                 )),
                 Place::Outside => copy_entry(from, to, entry, path, |_| Ok(())),
@@ -284,7 +286,7 @@ pub(super) fn outputs(
             copy_entry(from, to, entry, path, |file| {
                 if !expected.remove(file) {
                     return Err(format!(
-                        "Golem の成果物 {} が、完了の知らせにありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
+                        "error[A09076]: Golem の成果物 {} が、完了の知らせにありません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください",
                         file.display()
                     ));
                 }
@@ -294,7 +296,7 @@ pub(super) fn outputs(
     )?;
     if let Some(missing) = expected.first() {
         return Err(format!(
-            "Golem が完了を知らせた成果物 {} が見つかりません。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください",
+            "error[A09077]: Golem が完了を知らせた成果物 {} が見つかりません。「下部パネルを開く」でビルドログを確かめてから、もう一度ビルドしてください",
             missing.display()
         ));
     }
@@ -324,7 +326,7 @@ pub(super) fn save_choices(root: &File, bytes: &[u8]) -> Result<()> {
     let unsaved = |error: std_io::Error| {
         messages::with_cause(
             &format!(
-                "出力フォントの選択を {} に書けませんでした。書く権限と空き容量を確かめてから、もう一度版を選んでください",
+                "error[A09078]: 出力フォントの選択を {} に書けませんでした。書く権限と空き容量を確かめてから、もう一度版を選んでください",
                 super::RECORD
             ),
             error,

@@ -12,7 +12,7 @@ pub struct Inventory {
 pub fn unreadable(root: &Path, cause: io::Error) -> String {
     crate::messages::with_cause(
         &format!(
-            "{} のフォントの見本の一覧を読めませんでした。プロジェクトの manifest.toml があるかを確かめてから、フォントのパネルを開きなおしてください",
+            "error[A09103]: {} のフォントの見本の一覧を読めませんでした。プロジェクトの manifest.toml があるかを確かめてから、フォントのパネルを開きなおしてください",
             root.display()
         ),
         cause,

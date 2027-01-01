@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 /// 「異体字を探す」 with a selection that is not one character.
 pub(crate) fn one_char() -> String {
-    "異体字は一字ずつ探します。本文で一字だけを選んでから、もう一度「異体字を探す」を選んでください"
+    "error[A09099]: 異体字は一字ずつ探します。本文で一字だけを選んでから、もう一度「異体字を探す」を選んでください"
         .to_owned()
 }
 
@@ -17,7 +17,7 @@ pub(crate) fn one_char() -> String {
 pub(crate) fn font_unreadable(font: &Path, cause: impl std::fmt::Display) -> String {
     crate::messages::with_cause(
         &format!(
-            "本文のフォント {} の文字の表を読めないため、異体字を探せません。プロジェクトの style.toml で本文のフォントを確かめてください",
+            "error[A09100]: 本文のフォント {} の文字の表を読めないため、異体字を探せません。プロジェクトの style.toml で本文のフォントを確かめてください",
             font.display()
         ),
         cause,
@@ -135,11 +135,11 @@ mod tests {
     fn adr0189_i1_i2_a_selection_of_more_than_one_character_says_to_select_one() {
         assert_eq!(
             one_char(),
-            "異体字は一字ずつ探します。本文で一字だけを選んでから、もう一度「異体字を探す」を選んでください"
+            "error[A09099]: 異体字は一字ずつ探します。本文で一字だけを選んでから、もう一度「異体字を探す」を選んでください"
         );
         assert_eq!(
             font_unreadable(Path::new("/p/fonts/a.otf"), "no cmap"),
-            "本文のフォント /p/fonts/a.otf の文字の表を読めないため、異体字を探せません。プロジェクトの style.toml で本文のフォントを確かめてください（no cmap）"
+            "error[A09100]: 本文のフォント /p/fonts/a.otf の文字の表を読めないため、異体字を探せません。プロジェクトの style.toml で本文のフォントを確かめてください（no cmap）"
         );
     }
 

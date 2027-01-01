@@ -16,7 +16,7 @@ const MAX_BYTES: u64 = 512 * 1024 * 1024;
 /// A file to import that could not be read: Aleph's text, then the OS's (docs/adr/0189).
 fn unreadable(cause: impl std::fmt::Display) -> String {
     messages::with_cause(
-        "ファイルを読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度取り込んでください",
+        "error[A09079]: ファイルを読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度取り込んでください",
         cause,
     )
 }
@@ -24,7 +24,7 @@ fn unreadable(cause: impl std::fmt::Display) -> String {
 /// A ZIP the reader cannot follow.
 fn broken_zip(cause: impl std::fmt::Display) -> String {
     messages::with_cause(
-        "ZIP が壊れているため、取り込めません。ZIP を作りなおすか、ダウンロードしなおしてから取り込んでください",
+        "error[A09080]: ZIP が壊れているため、取り込めません。ZIP を作りなおすか、ダウンロードしなおしてから取り込んでください",
         cause,
     )
 }
@@ -32,13 +32,13 @@ fn broken_zip(cause: impl std::fmt::Display) -> String {
 /// A file that could not be staged in a temporary folder.
 fn unstaged(cause: impl std::fmt::Display) -> String {
     messages::with_cause(
-        "フォントを一時フォルダに書き出せませんでした。ディスクの空き容量を確かめてから、もう一度取り込んでください",
+        "error[A09083]: フォントを一時フォルダに書き出せませんでした。ディスクの空き容量を確かめてから、もう一度取り込んでください",
         cause,
     )
 }
 
 fn not_a_font() -> String {
-    "フォントファイルか ZIP ではないため、取り込めません。拡張子が ttf、otf、ttc、otc、zip の通常のファイルを選んでください".into()
+    "error[A09084]: フォントファイルか ZIP ではないため、取り込めません。拡張子が ttf、otf、ttc、otc、zip の通常のファイルを選んでください".into()
 }
 
 #[derive(Default, Serialize)]
@@ -81,7 +81,7 @@ fn is_zip(path: &Path) -> bool {
 pub(crate) fn authorize(path: &Path, approved: &[PathBuf]) -> Result<PathBuf> {
     if !approved.iter().any(|approved| approved == path) {
         return Err(
-            "ドロップするか「フォントや ZIP を選ぶ…」で選んだファイルではないため、取り込めません。ファイルをもう一度ドロップしてください".into(),
+            "error[A09085]: ドロップするか「フォントや ZIP を選ぶ…」で選んだファイルではないため、取り込めません。ファイルをもう一度ドロップしてください".into(),
         );
     }
     if !path.is_absolute()
@@ -137,7 +137,7 @@ struct Prepared {
 }
 
 fn invalid_entry_name() -> String {
-    "ZIP の中に使えない名前の項目があるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
+    "error[A09086]: ZIP の中に使えない名前の項目があるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
 }
 
 fn checked_entry_name(entry: &zip::read::ZipFileEntry<'_>) -> Result<PathBuf> {
@@ -162,7 +162,7 @@ fn checked_entry_name(entry: &zip::read::ZipFileEntry<'_>) -> Result<PathBuf> {
         let kind = mode & 0o170000;
         kind != 0 && kind != allowed_kind
     }) {
-        return Err("ZIP の中に、通常のファイルでもフォルダでもない項目があるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned());
+        return Err("error[A09087]: ZIP の中に、通常のファイルでもフォルダでもない項目があるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned());
     }
     Ok(name)
 }
@@ -178,13 +178,13 @@ fn stage_entry(
     fs::create_dir(&part).map_err(unstaged)?;
     let name = name
         .file_name()
-        .ok_or_else(|| messages::internal("取り込むファイルの名前がありません"))?;
+        .ok_or_else(|| messages::internal("error[A09088]: 取り込むファイルの名前がありません"))?;
     let path = part.join(name);
     let mut output = File::create_new(&path).map_err(unstaged)?;
     let read = io::copy(&mut input.by_ref().take(remaining + 1), &mut output).map_err(unstaged)?;
     if read > remaining {
         return Err(
-            "容量が上限の 512 MB を超えるため、取り込めません。512 MB 以下のフォントファイルか ZIP を選んでください".into(),
+            "error[A09089]: 容量が上限の 512 MB を超えるため、取り込めません。512 MB 以下のフォントファイルか ZIP を選んでください".into(),
         );
     }
     Ok((path, read))
@@ -201,7 +201,9 @@ fn check_archive_entry_count(file: &mut File, size: u64, max_entries: usize) -> 
     let mut tail = vec![0; tail_size as usize];
     file.read_exact(&mut tail).map_err(unreadable)?;
     let Some(last_offset) = tail.len().checked_sub(FOOTER_SIZE) else {
-        return Err(broken_zip("中央ディレクトリの終端がありません"));
+        return Err(broken_zip(
+            "error[A09081]: 中央ディレクトリの終端がありません",
+        ));
     };
 
     // Match the ZIP reader's backward footer search, including signatures in comments.
@@ -209,10 +211,12 @@ fn check_archive_entry_count(file: &mut File, size: u64, max_entries: usize) -> 
     let footer = (search_start..=last_offset)
         .rev()
         .find(|&offset| tail[offset..].starts_with(FOOTER_SIGNATURE))
-        .ok_or_else(|| broken_zip("中央ディレクトリの終端がありません"))?;
+        .ok_or_else(|| broken_zip("error[A09081]: 中央ディレクトリの終端がありません"))?;
     let field = |offset| u16::from_le_bytes([tail[footer + offset], tail[footer + offset + 1]]);
     if tail.len() != footer + FOOTER_SIZE + usize::from(field(20)) {
-        return Err(broken_zip("中央ディレクトリの終端の長さが合いません"));
+        return Err(broken_zip(
+            "error[A09082]: 中央ディレクトリの終端の長さが合いません",
+        ));
     }
     let entries_here = field(8);
     let entries_total = field(10);
@@ -221,7 +225,7 @@ fn check_archive_entry_count(file: &mut File, size: u64, max_entries: usize) -> 
         .is_some_and(|offset| tail[offset..].starts_with(ZIP64_LOCATOR_SIGNATURE));
     if has_zip64_locator || entries_here == u16::MAX || entries_total == u16::MAX {
         return Err(
-            "ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください"
+            "error[A09090]: ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください"
                 .to_owned(),
         );
     }
@@ -232,11 +236,11 @@ fn check_archive_entry_count(file: &mut File, size: u64, max_entries: usize) -> 
 }
 
 fn too_many_entries() -> String {
-    "ZIP の項目数が上限を超えるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
+    "error[A09091]: ZIP の項目数が上限を超えるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
 }
 
 fn too_large_zip() -> String {
-    "ZIP の容量が上限の 512 MB を超えるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
+    "error[A09092]: ZIP の容量が上限の 512 MB を超えるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned()
 }
 
 fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
@@ -269,12 +273,12 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
     while let Some(entry) = entries.next() {
         let entry = entry.map_err(broken_zip)?;
         if entry.encrypted() {
-            return Err("暗号化された ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned());
+            return Err("error[A09093]: 暗号化された ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください".to_owned());
         }
         let name = checked_entry_name(&entry)?;
         if !names.insert(name.clone()) {
             return Err(format!(
-                "ZIP の中に同じ名前の項目 {} が二つ以上あるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください",
+                "error[A09094]: ZIP の中に同じ名前の項目 {} が二つ以上あるため、取り込めません。ZIP を展開して、フォントファイルを取り込んでください",
                 name.display()
             ));
         }
@@ -283,13 +287,13 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
         }
         if is_zip(&name) {
             return Err(
-                "ZIP の中の ZIP は取り込めません。外の ZIP を展開して、中の ZIP を取り込んでください".into(),
+                "error[A09095]: ZIP の中の ZIP は取り込めません。外の ZIP を展開して、中の ZIP を取り込んでください".into(),
             );
         }
 
         let declared = entry.size();
         if declared > max_bytes - declared_bytes {
-            return Err("ZIP を展開したときの容量が上限の 512 MB を超えるため、取り込めません。ZIP を展開して、要るフォントファイルだけを取り込んでください".to_owned());
+            return Err("error[A09096]: ZIP を展開したときの容量が上限の 512 MB を超えるため、取り込めません。ZIP を展開して、要るフォントファイルだけを取り込んでください".to_owned());
         }
         declared_bytes += declared;
         // Finder adds AppleDouble metadata entries alongside the actual files.
@@ -315,7 +319,7 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
         .map_err(|error| format!("{}：{error}", name.display()))?;
         if read != declared {
             return Err(format!(
-                "ZIP の中の {} の大きさが、ZIP の記録と合いません。ZIP を作りなおすか、ダウンロードしなおしてから取り込んでください",
+                "error[A09097]: ZIP の中の {} の大きさが、ZIP の記録と合いません。ZIP を作りなおすか、ダウンロードしなおしてから取り込んでください",
                 name.display()
             ));
         }
@@ -333,7 +337,7 @@ fn unpack(path: &Path, max_entries: usize, max_bytes: u64) -> Result<Prepared> {
     }
     if fonts.is_empty() {
         return Err(
-            "ZIP に取り込めるフォントがありません。拡張子が ttf、otf、ttc、otc のフォントファイルを含む ZIP を選んでください".into(),
+            "error[A09098]: ZIP に取り込めるフォントがありません。拡張子が ttf、otf、ttc、otc のフォントファイルを含む ZIP を選んでください".into(),
         );
     }
     Ok(Prepared {
@@ -475,7 +479,7 @@ mod tests {
         fs::write(&archive, bytes).unwrap();
         assert!(matches!(
             unpack(&archive, MAX_ARCHIVE_ENTRIES, MAX_BYTES),
-            Err(error) if error == "ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください"
+            Err(error) if error == "error[A09090]: ZIP64 の ZIP は取り込めません。ZIP を展開して、フォントファイルを取り込んでください"
         ));
     }
 
@@ -532,7 +536,7 @@ mod tests {
             panic!("{:?}", report.errors);
         };
         assert!(
-            error.starts_with("Missing.otf：ファイルを読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度取り込んでください（"),
+            error.starts_with("Missing.otf：error[A09079]: ファイルを読めませんでした。ファイルがあり、読む権限があるかを確かめてから、もう一度取り込んでください（"),
             "{error}"
         );
         assert!(error.ends_with('）'), "{error}");
@@ -545,7 +549,7 @@ mod tests {
             .err()
             .unwrap();
         assert!(
-            error.starts_with("ZIP に取り込めるフォントがありません。"),
+            error.starts_with("error[A09098]: ZIP に取り込めるフォントがありません。"),
             "{error}"
         );
     }
