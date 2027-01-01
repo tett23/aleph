@@ -1,8 +1,9 @@
 mod changes;
+mod font_bom;
 mod page_previews;
 
 use super::{
-    page_preview, page_preview_dir, preview, PagePreview, PreviewBuild, PreviewProfile,
+    page_preview, page_preview_dir, preview, FontBoms, PagePreview, PreviewBuild, PreviewProfile,
     PreviewTarget, Step,
 };
 use crate::platform::testkit;
@@ -17,7 +18,7 @@ const FONT_ID: &str = "catalog:body";
 const LICENSE: &str = "fonts/OFL.txt";
 const PDF: PagePreview = PagePreview::Pdf { source_map: true };
 
-/// A build that nothing can stop.
+/// A build without the lists of the fonts that nothing can stop.
 fn build(
     golem: &Path,
     project: &Path,
@@ -26,8 +27,16 @@ fn build(
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value, String>,
     missing: &mut impl FnMut(&str) -> Option<String>,
 ) -> Result<Out, String> {
-    super::build(golem, project, cache, args, &Stop::NEVER, license, missing)
-        .map(|out| out.expect("nothing stops this build").0)
+    super::build(
+        golem,
+        project,
+        cache,
+        (args, FontBoms::Skip),
+        &Stop::NEVER,
+        license,
+        missing,
+    )
+    .map(|out| out.expect("nothing stops this build").0)
 }
 
 type AtStep = Box<dyn FnMut(Option<Step>)>;
@@ -118,6 +127,17 @@ impl Fixture {
             "type": "build-complete", "version": 1, "planId": "plan-1",
             "files": outputs,
         });
+        self.set_golem_done(plan, (outputs, text), &done, mutate);
+    }
+
+    /// A Golem that writes `outputs`, each with the text `text`, and ends with the notice `done`.
+    fn set_golem_done(
+        &self,
+        plan: &serde_json::Value,
+        (outputs, text): (&[&str], &str),
+        done: &serde_json::Value,
+        mutate: &str,
+    ) {
         let write = |stage: &str| {
             outputs
                 .iter()

@@ -136,7 +136,8 @@ Tauri 2 で作り、画面を TypeScript、ファイルとプロセスを Rust �
 | [ADR 0364](adr/0364-show-metric-guides-and-handles-in-the-glyph-view.md) | 字形の画面に基準の線と枠、部品の点とハンドルを描き、可変フォントを軸の値を変えて見る（実装済み） |
 | [ADR 0371](adr/0371-keep-the-preview-head-when-only-the-pane-changes.md) | ペインを選んだだけではプレビューを描きなおさず、見出しのボタンを一度で効かせる（実装済み） |
 | [ADR 0372](adr/0372-say-when-the-numbers-of-the-open-sheet-are-provisional.md) | 「シート」の章や図などの番号が仮だと紙面の下の帯で示し、番号が決まったら一度だけ組みなおす（実装済み） |
-| [ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md) | ページと本文のプレビューをアプリのキャッシュに組み、`build/` に書き出した成果物を残す（実装済み。画面での確かめ（A1、A2）が残る） |
+| [ADR 0375](adr/0375-write-the-font-bill-of-materials-in-aleph-builds.md) | 「ビルド」で書き出した PDF、HTML、EPUB の隣に、入っているフォントと ktav が確かめた結果の一覧を置く（実装済み。対応した Golem と ktav の同梱、実物で動かすテスト（A1、A2）、画面での確かめ（A3）が残る） |
+| [ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md) | ページと本文のプレビューをアプリのキャッシュに組み、`build/` に書き出した成果物とフォントの一覧を残す（実装済み。画面での確かめ（A1、A2）が残る） |
 | [ADR 0378](adr/0378-list-what-changed-since-an-export.md) | 書き出しの後に変わったファイルを、ビルドのポップアップとビルドログに示す（実装済み。画面での確かめ（A1）が残る） |
 
 ADR にする前の、これから検討する機能は [ロードマップ](roadmap.md) に置く。
@@ -1423,9 +1424,9 @@ CI は同じ四冊を Aleph が組み込む Megillah で開き、目次、章順
 - **プレビューの置き場**：ページ（ゲラを含む）と本文のプレビューは、Rust のコマンド `build_page_preview` がアプリのキャッシュに組む。プロジェクトの `build/` は、成功、失敗、中止のどれでも変えない。[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)
   - 置き場は `page-preview/<プロジェクトの正規のパスの SHA-256>/<出力>/` で、`<出力>` は `pdf`、`pdf-outputs/<名前>`、`galley`、`html` である。その下の構成は Golem の出力と同じ `build/…` とし、出力ごとに前の結果と入れ替える。失敗したときと止めたときは、前の結果を残す。
   - 画面が渡すのは、プロジェクト、出力の種類（`html`、`galley`、`pdf`、`named-pdf` と名前）、対応表（`--source-map`）を求めるか、止めるための番号だけである。名前は `--target pdf:<名前>` と同じ検査を通す。プロジェクトは、画面から書ける範囲になければならない。このコマンドはメインのウィンドウだけに許す。
-  - フォントの検査、公開前の確かめなおし、完了の知らせとファイルの照合、置き換えは、出力形式のプレビューと同じである。
+  - フォントの検査、公開前の確かめなおし、完了の知らせとファイルの照合、置き換えは、出力形式のプレビューと同じである。フォントの一覧は書かず、`ktav license bom` も起動しない。
   - `page_preview_dir` は、置き場の出力フォルダのパスだけを返す。まだ組んでいなくても返す。
-  - ほかの経路のプレビューが `build/` に書かないように、`tool_stoppable` は `golem build` を拒む。`tool` は、画面の「ビルド」が頼んだ印（引数 `export`）の無い `golem build` を、`--galley`（「ゲラ PDF を書き出す」）と `--list-targets` のほかは拒む。
+  - ほかの経路のプレビューが `build/` に書かないように、`tool_stoppable` は `golem build` を拒む。`tool` は、「ビルド」の印 `export` の無い `golem build` を、`--galley`（「ゲラ PDF を書き出す」）と `--list-targets` のほかは拒む。
 - **本文**：`.gm` を開いたときと保存したときに `golem build --target html` を、上の「プレビューの置き場」のとおりに実行し、Golem が出力した章の HTML または XHTML の `body` の中身を出す。本文は、Golem が書く要素（見出し、段落、ルビ、強調、リスト、引用、表、図、`details` と `summary` の折りたたみなど）と属性（`class`、`id`、`lang`、`title`、`alt` など）だけで組み立て直し、ほかの要素は中の文字だけを、`script` や `iframe` などは中身ごと捨てる（[ADR 0043](adr/0043-golem-html-sanitizer.md)）。リンクは `#`、相対のパス、`http`、`https` だけを残す。画像は、置き場の `build/html` の下を指すものだけを読み、外を指すものは代替テキストを出す。組んでいるあいだは表示中の内容を保つ。プロジェクトに属さないシートや、章に登録されておらず XHTML が生成されないシートでは、記号を取り除いた本文を出す。縦と横の切り替えに従い、まとめて開いた章は並べて出す。
 - **ページ**：`golem build --target pdf --source-map` のあと `shem render --dpi N` で各ページを PNG にする。`--source-map` を「未知のオプション」として拒む Golem には、最初の一度だけ渡して断られたあと、付けずに組む（[ADR 0238](adr/0238-scroll-preview-to-the-selected-source-file.md)）。既定の単ページ表示では縦に並べる。「ページ」を選んでいて組んだ結果がなければ、すぐ組む。`.gm` を保存したあとは、設定の「保存したらページを組みなおす」（既定はオン）がオンで、そのプロジェクトに前のページの結果があるか、プレビューのタブがあってモードがページのときに組み直す。⌘S で保存内容が変わったら、保存時の整形を終えてからすぐにページを組む（[ADR 0072](adr/0072-refresh-pages-on-explicit-save.md)）。保存内容が同じなら、組版も既存の待ち時間の変更もしない。待機満了時や組版完了後に最新の保存内容がすでに表示に反映されていれば、追加の組版と描画を省く。自動保存では、そのプロジェクトのシートの最後の編集から 5 秒たつまで待ち、待っているあいだに編集があれば数え直し、重なった保存は一回の組み直しにまとめる（[ADR 0056](adr/0056-wait-before-building-pages.md)）。待っているあいだは、見出しに「入力が止まったら組みなおします」と出す。見出しのボタンと、組んだ結果がないときの最初の組み立て、解像度の変更による描き直しは待たない。見出しのボタンで組み直せる。
   - 組版か描画の途中に、同じプロジェクトと同じ種類（本組かゲラ）の新しい要求が来ると、走っている golem か shem を、起こしたプロセスも含めて止める（[ADR 0353](adr/0353-stop-a-build-that-a-newer-save-replaced.md)）。新しい要求は、止めたプロセスが終わってから、始まる時点の保存済みの中身で一度だけ組む。
@@ -2146,9 +2147,17 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 - 規約を読んで許可する操作には、`ktav license permission add` に `--reviewed-terms` のある ktav が要る。規約文を持つフォントを古い ktav が断ったときは、ktav が古いことを一覧に示す。[ADR 0365](adr/0365-permit-fonts-after-reading-their-terms.md)
 - 検査を通った成果物は、ビルドしたターゲットの出力フォルダにだけ置く。出力フォルダは、`pdf:<name>` が `build/pdf-outputs/<name>/`、ほかのターゲットが `build/<ターゲット>/`、ゲラのビルドが `build/galley/` である。出力フォルダの中身は新しいものに替え、`build/` のほかのファイルと、`build/pdf-outputs/` のほかの名前のフォルダは残す。Golem が出力フォルダの外にファイルを作ったときと、`build/pdf-outputs` がフォルダでないときは、`build/` を変えずに止める。[ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md)
 - 名前付き PDF のビルドと「出力フォントを確認…」には、フォントの計画に名前付き PDF を載せる Golem（[tett23/golem ADR 0775](https://github.com/tett23/golem/blob/main/docs/adr/0775-list-named-pdfs-in-the-font-plan.md)）が要る。求めた `pdf:<name>` が計画に無ければ、使用を許可せずに止め、Golem を対応版にするよう求める。[ADR 0332](adr/0332-publish-named-pdfs-after-their-font-check.md)
+- 「ビルド」は、PDF、HTML、EPUB の成果物ごとに、入っているフォントと ktav が確かめた結果の一覧 `fonts.cdx.json` を置く。一覧は [tett23/ktav ADR 0093](https://github.com/tett23/ktav/blob/main/docs/adr/0093-write-a-font-bill-of-materials.md) の形の CycloneDX の JSON で、使うフォントが無い PDF でも書く。[ADR 0375](adr/0375-write-the-font-bill-of-materials-in-aleph-builds.md)
+  - 置き場所は、成果物と同じ出力フォルダである。HTML の一覧だけは、`build/html/` がそのままサーバーに置かれるので、`build/font-bom/html/` に置く。フォントを同梱しない HTML と EPUB には書かない。
+  - 一覧を書くのは「ビルド」だけで、画面が `tool` の引数 `export` で Rust に伝える。ゲラと、`text` と `markdown` だけのビルドは、一覧を書かず、`build/` にある一覧を変えない。
+  - 一覧の材料は、Golem が完了の知らせの `fontBoms` で渡す（[tett23/golem ADR 0895](https://github.com/tett23/golem/blob/main/docs/adr/0895-put-the-font-bill-of-materials-beside-the-output.md)）。Rust は、ターゲット、置き場所、フォントがフォントの計画と合うことと、PDF と EPUB の SHA-256 が作業先の成果物と合うことを確かめる。`fontBoms` が無いか合わなければ、Golem を対応版にするよう求めて止める。
+  - 版を確定したフォントにはその ID を足し、フォントの照合と同じ共有ライブラリとカタログで `ktav --json license bom --project <プロジェクト> --require-approved` を一覧ごとに起動する。標準出力のバイト列を、変えずに作業先に書き、成果物と一度に `build/` に置く。
+  - 一覧を一つでも作れなければ、成果物も置かず、以前の `build/` を残す。`license bom` が失敗したときに `ktav license bom --help` も失敗すれば、ktav を新しい版にするよう求める。
+  - 前の一覧は、次の「ビルド」が同じターゲットの成果物を替えるときに、新しいものに替わるか消える。組まなかったターゲットの一覧は残る。プレビューは `build/` を変えないので、原稿を直してプレビューを組みなおしても、書き出した成果物と一覧が組のまま残る（[ADR 0377](adr/0377-keep-previews-out-of-the-build-folder.md)）。
+  - 一覧は、書き出したときの判定の記録である。その後に許可を取り消しても変えない。今の判定は「出力フォントを確認…」で見る。
 - **書き出しの後に変わったファイル**：`build/` にある成果物ごとに、書き出した後にプロジェクトのファイルが変わったかを一行で示す（[ADR 0378](adr/0378-list-what-changed-since-an-export.md)）。「ビルド」と「ゲラ PDF を書き出す」で `build/` に置くことを、書き出しと呼ぶ。
   - 行は、ポップアップの「build/ を Finder で表示」の上と、ビルドログの生成ファイルの一覧に出す。ステータスバーには出さない。どの状態でも、書き出しと Finder での表示は止めない。
-  - 行には、ターゲット、プロファイル、トンボ（付けたとき）、書き出しを始めた時刻、状態を並べる。今年でない時刻には年を付ける。`build/` にフォルダの無いターゲットは出さない。Golem のターゲットに無いフォルダ（`galley`、`cover` など）は、フォルダの名前で出す。
+  - 行には、ターゲット、プロファイル、トンボ（付けたとき）、書き出しを始めた時刻、状態を並べる。今年でない時刻には年を付ける。`build/` にフォルダの無いターゲットは出さない。Golem のターゲットに無いフォルダ（`galley`、`cover` など）は、フォルダの名前で出す。`build/font-bom/` はフォントの一覧だけを置く場所なので、行にしない。
   - 状態は、次の表の上の行から順に当てはめる。ファイルは、プロジェクトからのパスで五つまで出し、残りは「ほか n 件」とする。
 
     | 条件 | 文 |
@@ -2163,7 +2172,7 @@ macOS の開発用ランチャは、メインウィンドウを一つ開き、�
 
     成果物に読めないファイルがあるときは、二行目の代わりに「読めません」とし、`build/` からのパスを出す。
   - 比べるのは、プロジェクトの全ファイルである。`.gitignore` にはよらない。シンボリックリンクは、書かれたパスを比べ、先をたどらない。次は比べない：ルートの `build/` と `.aleph/`、名前が `.aleph-` で始まるもの、`.git`、`.golem/`（`.golem/redlines/` は比べる）、`.DS_Store`。
-  - Rust の側は、書き出しを始める前に全ファイルの属性を読み、成果物を置いた後に、別のスレッドで SHA-256 を計って記録する。書き出しは、記録を待たない。成果物の SHA-256 は、`build/` ではなく作業先から計る。前の記録は、成果物を置いた直後に消す。記録できなくても、書き出しの結果は変えない。`text` だけの書き出しは、Golem が作業先を通さずに書くので、記録しない。
+  - Rust の側は、書き出しを始める前に全ファイルの属性を読み、成果物を置いた後に、別のスレッドで SHA-256 を計って記録する。書き出しは、記録を待たない。成果物の SHA-256 は、`build/` ではなく作業先から計る。フォントの一覧（`fonts.cdx.json`）も成果物に含め、`build/font-bom/html/` にある HTML の一覧は HTML の記録に入れる。前の記録は、成果物を置いた直後に消す。記録できなくても、書き出しの結果は変えない。`text` だけの書き出しは、Golem が作業先を通さずに書くので、記録しない。
   - 記録は、アプリのキャッシュの `build-records/〈プロジェクトの正規のパスの SHA-256〉/〈ターゲット〉.json` に置く。`pdf:〈名前〉` は `pdf-outputs/〈名前〉.json` とする。版（1）、始めた時刻、プロファイル、トンボ、Golem の属性、入力（ファイルの SHA-256 と属性、リンクに書かれたパス）、成果物の SHA-256、書き出しのあいだに変わったファイルを持つ。
   - 属性は、大きさ、更新時刻、属性の変更時刻（ctime）、ファイルの番号である。プロジェクトが APFS にあれば、属性が同じファイルの中身を計りなおさない。ほかのファイルシステムと Windows では、書き出しを始める前にも SHA-256 を計り、いつも中身を計る。
   - 画面は、記録を書き終えたとき、行を出したとき、行を出したままウィンドウが前に来たときに、コマンド `export_states` で確かめる。行を出しているプロジェクトのファイルの編集、保存、ディスクでの変更を受けると、前の状態をすぐに取り下げて確かめなおす。答えが出るまでは「確かめています」と出す。行は `role="status"` の要素に置く。
@@ -3115,7 +3124,7 @@ ktav の文を Aleph の文の前に置くことも、ktav の文だけを出す
 画面の側の通知は、Rust の側の文をそのまま出す。
 ただし、ファイルツリーの「共有ライブラリにコピー」が失敗したときは、Rust の側の文を、「<ファイル名> を共有ライブラリにコピーできませんでした。…」の後に括弧で添える。
 
-コードの種類：07。次の番号：194。廃止したコード：なし
+コードの種類：07。次の番号：195。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3138,6 +3147,7 @@ ktav の文を Aleph の文の前に置くことも、ktav の文だけを出す
 | A07017 | `ktav が終了コード <番号> で止まりましたが、理由を返しませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてから、もう一度操作してください` | ktav が失敗し、理由を返さなかったとき |
 | A07018 | `ktav の結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください（<下層の文>）` | ktav の出力が JSON でないとき |
 | A07019 | `ktav の検索結果を読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください` | ktav の検索結果が配列でないとき |
+| A07194 | `この ktav はフォントの一覧に対応していません。設定の「Golem・shem・ktav・Sofel」で、ktav を新しい版にしてください` | 「ビルド」でフォントの一覧を書くときに、`ktav license bom` も、その `--help` も失敗したとき（[ADR 0375](adr/0375-write-the-font-bill-of-materials-in-aleph-builds.md)） |
 | A07020 | `カタログのフォントではないため、この操作はできません。「カタログ」の一覧からフォントを選んでください` | カタログのフォントでない ID で、共有アセットへの追加か見本の取得を求めたとき |
 | A07021 | `<パス> に一時フォルダを作れませんでした。共有ライブラリのフォルダに書く権限と空き容量を確かめてから、もう一度操作してください（<下層の文>）` | 版か見本を置く前の一時フォルダを作れないとき |
 | A07022 | `<パス> に一時フォルダを作れませんでした。フォルダの中の .aleph-ktav-stage- で始まる項目を消してから、もう一度操作してください` | 一時フォルダの名前が、32 回続けて既にあったとき |
@@ -3372,7 +3382,7 @@ Rust の側の文は、設定の「Aleph プラグイン」と、プラグイン
 
 ### フォント
 
-対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/page_preview.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_output/sheet.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`、`app/font-batch-inspect.ts`、`app/font-batch-session.ts`、`app/fontpanel.ts`
+対象のファイル：`src-tauri/src/font_output.rs`、`src-tauri/src/font_output/bom.rs`、`src-tauri/src/font_output/page_preview.rs`、`src-tauri/src/font_output/publish.rs`、`src-tauri/src/font_output/reasons.rs`、`src-tauri/src/font_output/sheet.rs`、`src-tauri/src/font_import.rs`、`src-tauri/src/variants.rs`、`src-tauri/src/cmap.rs`、`src-tauri/src/font_specimens.rs`、`app/font-batch-inspect.ts`、`app/font-batch-session.ts`、`app/fontpanel.ts`
 
 この種類は、ビルドの前にフォントの許諾と中身を確かめて成果物を build フォルダに置くこと、「出力フォントを確認…」での版の選択と個別許可、ライブラリでのフォントと ZIP の取り込みを含む（[ADR 0168](adr/0168-import-font-batches-and-zip.md)、[ADR 0178](adr/0178-check-font-licenses-and-digests-before-output.md)、[ADR 0179](adr/0179-confirm-output-permission-for-one-font-edition.md)）。
 ビルドのときの文は、ビルドの失敗の通知に「出力フォントを確認…」と「下部パネルを開く」のボタンとともに出る。「出力フォントを確認…」のときの文は、エラーの通知にそのまま出る。
@@ -3383,7 +3393,7 @@ ktav が使用を認めないときの文は、理由と次の一手を「<理�
 Golem を起動できないときは、種類「道具の実行ファイル」の「<プログラム> を動かせませんでした。…」の文を出す。
 ビルドのログに書く個別許可の行は、エラーの文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：09。次の番号：111。廃止したコード：なし
+コードの種類：09。次の番号：114。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3451,6 +3461,9 @@ Golem を起動できないときは、種類「道具の実行ファイル」�
 | A09050 | `SHA-256 が、版を選んだときと違います。元のファイルに戻すか、「出力フォントを確認…」で版を選びなおしてください` | フォントの中身が、版を選んだときから変わったとき |
 | A09051 | `Golem からビルドの完了の知らせを読み取れませんでした。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | Golem のビルドの完了の知らせの形が合わないとき |
 | A09052 | `Golem のビルドの完了の知らせが、確かめた計画と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | 完了の知らせの種類、版、計画の ID が、確かめた計画と違うとき |
+| A09111 | `この Golem はフォントの一覧に対応していません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください` | 「ビルド」した Golem の完了の知らせに `fontBoms` が無いとき（[ADR 0375](adr/0375-write-the-font-bill-of-materials-in-aleph-builds.md)） |
+| A09112 | `Golem が知らせたフォントの一覧の材料が、確かめた計画と合いません。設定の「Golem・shem・ktav・Sofel」で、Golem を対応版にしてください（<ターゲットと欄>）` | 完了の知らせの `fontBoms` が、確かめた計画か作業先の成果物と合わないとき（[ADR 0375](adr/0375-write-the-font-bill-of-materials-in-aleph-builds.md)） |
+| A09113 | `フォントの一覧 <パス> を一時フォルダに書けませんでした。ディスクの空き容量を確かめてから、もう一度ビルドしてください（<下層の文>）` | ktav が書いた一覧を、作業先に置けないとき（[ADR 0375](adr/0375-write-the-font-bill-of-materials-in-aleph-builds.md)） |
 | A09053 | `ビルドのあいだに出力フォントの選択が変更されたため、出力を止めました。もう一度ビルドしてください` | 成果物を置く前に、出力フォントの選択の記録が変わったとき |
 | A09054 | `ビルドのあいだに個別許可が変更されたため、出力を止めました。もう一度ビルドしてください` | 成果物を置く前に、ktav の個別許可の結果が変わったとき |
 | A09055 | `ビルドのあいだに個別許可のファイル <パス> が変更されたため、出力を止めました。もう一度ビルドしてください` | 成果物を置く前に、`.ktav/font-permissions.json` が変わったとき |

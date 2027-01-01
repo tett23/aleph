@@ -320,7 +320,7 @@ test("ADR 0348 I1, I4: a build that ends after another book is opened changes on
   assert.equal(book.shown(), "pdf:bunko");
 });
 
-test("ADR 0377 I1, I6: only the build that the writer asks for goes through tool, as an export", async () => {
+test("ADR 0375 I9, ADR 0377 I1: only the build that the writer asks for goes through tool, as an export", async () => {
   const book = await openBook();
   await book.rebuildPages();
   assert.deepEqual([previews().length, marks], [1, []]);

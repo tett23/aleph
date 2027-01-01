@@ -2,7 +2,7 @@
 //!
 //! An export records every file of the project that Golem may read, and [`states`] compares the
 //! record with the files of now. Whatever cannot be told is said to be unknown, never unchanged.
-use super::publish::output_dir;
+use super::publish::{font_bom_dir, output_dir, FONT_BOMS};
 use super::{preview_root, unreadable, Result};
 use crate::guard::is_named_pdf_target;
 use crate::{platform, sha256};
@@ -343,6 +343,8 @@ impl Before {
         let records = records(cache, &self.scan.root)?;
         let dirs = dirs
             .into_iter()
+            // what is in it is recorded with its output
+            .filter(|dir| !dir.starts_with(FONT_BOMS))
             .map(|dir| {
                 let number = forget(&record_path(&records, &dir));
                 (dir, number)
@@ -430,7 +432,7 @@ impl Recording {
             unsettled,
         };
         for (dir, number) in &self.dirs {
-            let Ok(outputs) = outputs(&self.stage.path().join("build").join(dir), None) else {
+            let Ok(outputs) = outputs(&self.stage.path().join("build"), dir, None) else {
                 continue;
             };
             record.outputs = outputs;
@@ -500,8 +502,10 @@ fn read_record(path: &Path) -> Option<ExportRecord> {
     (record.version == VERSION).then_some(record)
 }
 
-/// The SHA-256 of every file of an output, by its path from `dir`; or a file that cannot be read.
+/// The SHA-256 of every file of an output and of the list of its fonts, by its path from `dir`, the
+/// folder of the output in `build`; or a file that cannot be read.
 fn outputs(
+    build: &Path,
     dir: &Path,
     trusted: Option<u64>,
 ) -> std::result::Result<BTreeMap<String, String>, PathBuf> {
@@ -534,7 +538,18 @@ fn outputs(
         Ok(())
     }
     let mut files = BTreeMap::new();
-    add(dir, "", trusted, &mut files)?;
+    add(&build.join(dir), "", trusted, &mut files)?;
+    let list = build.join(font_bom_dir("html"));
+    // HTML with no fonts in it has no list
+    let absent = |found: io::Result<_>| {
+        found.is_err_and(|error: io::Error| error.kind() == io::ErrorKind::NotFound)
+    };
+    if dir == output_dir("html") && !absent(list.symlink_metadata()) {
+        let mut listed = BTreeMap::new();
+        add(&list, "", trusted, &mut listed)?;
+        let from_dir = |(path, sha256)| (format!("../{FONT_BOMS}/html/{path}"), sha256);
+        files.extend(listed.into_iter().map(from_dir));
+    }
     Ok(files)
 }
 
@@ -567,7 +582,7 @@ fn exported(build: &Path) -> Result<Vec<(PathBuf, String)>> {
                 let dir = Path::new(&folder).join(&name);
                 all.push((dir, target.unwrap_or_else(|| format!("{folder}/{name}"))));
             }
-        } else {
+        } else if folder != FONT_BOMS {
             all.push((PathBuf::from(&folder), folder));
         }
     }
@@ -605,7 +620,7 @@ pub(crate) fn states(
                 .as_ref()
                 .and_then(|records| read_record(&record_path(records, &dir)));
             let state = record.as_ref().map_or(State::NoRecord, |record| {
-                state(record, &build.join(&dir), &scan, golem, unsaved)
+                state(record, (&build, &dir), &scan, golem, unsaved)
             });
             Export {
                 target,
@@ -620,12 +635,12 @@ pub(crate) fn states(
 
 fn state(
     record: &ExportRecord,
-    output: &Path,
+    (build, dir): (&Path, &Path),
     scan: &Scan,
     golem: Option<Stamp>,
     unsaved: &[String],
 ) -> State {
-    match outputs(output, scan.trusted) {
+    match outputs(build, dir, scan.trusted) {
         Err(path) => {
             let name = path.strip_prefix(&scan.root).unwrap_or(&path);
             return State::Unreadable(Files {

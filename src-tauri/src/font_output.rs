@@ -1,4 +1,5 @@
 //! Golem's staged build handshake and ktav's output-use decisions (ADRs 0178 and 0179).
+mod bom;
 mod changes;
 mod page_preview;
 mod publish;
@@ -22,6 +23,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{ChildStdout, Command, Stdio};
 use std::thread::{self, JoinHandle};
 
+pub(crate) use bom::FontBoms;
 pub(crate) use changes::{states as export_states, Export, Recording};
 pub(crate) use page_preview::{page_preview, page_preview_dir, PagePreview};
 pub(crate) use sheet::{ApprovedFont, SheetFonts};
@@ -51,7 +53,7 @@ struct Plan {
     fonts: Vec<Font>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, PartialEq)]
 pub(crate) struct Font {
     target: String,
     role: String,
@@ -63,7 +65,7 @@ pub(crate) struct Font {
     documents: Vec<Document>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 struct Document {
     #[serde(serialize_with = "crate::web_path::one")]
     path: PathBuf,
@@ -78,6 +80,9 @@ struct Completed {
     version: u32,
     plan_id: String,
     files: Vec<PathBuf>,
+    /// What the lists of the fonts are made of (docs/adr/0375), read only by a build that writes
+    /// them; none from a Golem that does not know of them.
+    font_boms: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -498,9 +503,7 @@ impl Font {
     }
 
     fn usage(&self) -> Result<(&'static str, &'static str, bool)> {
-        let is_pdf = matches!(self.target.as_str(), "pdf" | "pdf-screen")
-            || crate::guard::is_named_pdf_target(&self.target);
-        match (is_pdf, self.target.as_str(), self.use_.as_str()) {
+        match (is_pdf(&self.target), self.target.as_str(), self.use_.as_str()) {
             (true, _, "pdf-subset") => Ok(("pdf", "embedded", false)),
             (true, _, "pdf-whole") => Ok(("pdf", "embedded", true)),
             (_, "html", "html-bundle") => Ok(("html", "bundled", false)),
@@ -664,6 +667,10 @@ impl Font {
     }
 }
 
+fn is_pdf(target: &str) -> bool {
+    matches!(target, "pdf" | "pdf-screen") || crate::guard::is_named_pdf_target(target)
+}
+
 fn is_valid_target(target: &str) -> bool {
     TARGETS.contains(&target) || crate::guard::is_named_pdf_target(target)
 }
@@ -696,6 +703,10 @@ impl Plan {
             font.usage()?;
         }
         Ok(())
+    }
+
+    fn fonts_of<'a>(&'a self, target: &'a str) -> impl Iterator<Item = &'a Font> {
+        self.fonts.iter().filter(move |font| font.target == target)
     }
 
     fn check_bytes(&self, root: &File) -> Result<()> {
@@ -1045,7 +1056,7 @@ struct Staged<'a> {
     stage: &'a Path,
     /// The output folders, from `build/` (docs/adr/0332).
     dirs: BTreeSet<PathBuf>,
-    /// The files Golem reported, from the staging folder.
+    /// The files Golem reported and the lists of their fonts, from the staging folder.
     files: Vec<PathBuf>,
 }
 
@@ -1105,7 +1116,7 @@ fn inspect<'a>(
 fn checked_build<T>(
     golem: &Path,
     project: &Path,
-    BuildArgs { requested, args }: BuildArgs,
+    (BuildArgs { requested, args }, boms): (BuildArgs, FontBoms),
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
     stop: &Stop,
@@ -1172,11 +1183,24 @@ fn checked_build<T>(
     }
 
     let galley = args.iter().any(|arg| arg == "--galley");
+    let mut files = done.files;
+    if let (FontBoms::Write(ktav), false) = (boms, galley) {
+        let given = done.font_boms;
+        files.extend(bom::write(
+            project,
+            stage.path(),
+            &plan,
+            &approvals,
+            given,
+            ktav,
+            stop,
+        )?);
+    }
     let staged = Staged {
         root: &root,
         stage: stage.path(),
         dirs: publish::output_dirs(&plan.targets, galley),
-        files: done.files,
+        files,
     };
     let mut recheck = || {
         still_current(&root, &before, &plan)?;
@@ -1220,13 +1244,14 @@ fn checked_build<T>(
 
 /// `cache` is the cache of the app, where Windows keeps the lock of the project (docs/adr/0336).
 /// None when the stop was asked before the outputs were being put in place (docs/adr/0353).
-/// For the writer's own build and a galley; no preview comes here (docs/adr/0377).
-/// The recording is to be written once the writer has the answer (docs/adr/0378).
+/// `boms` is `Write` for the writer's own build (docs/adr/0375) and `Skip` for a galley; no preview
+/// comes here (docs/adr/0377). The recording is to be written once the writer has the answer
+/// (docs/adr/0378).
 pub(crate) fn build(
     golem: &Path,
     project: &Path,
     cache: &Path,
-    args: &[String],
+    (args, boms): (&[String], FontBoms),
     stop: &Stop,
     license: &mut impl FnMut(&[String]) -> Result<serde_json::Value>,
     missing: &mut impl FnMut(&str) -> Option<String>,
@@ -1246,7 +1271,7 @@ pub(crate) fn build(
     let built = checked_build(
         golem,
         project,
-        build_args,
+        (build_args, boms),
         license,
         missing,
         stop,
@@ -1346,7 +1371,7 @@ fn build_in_cache(
     let built = checked_build(
         golem,
         project,
-        args,
+        (args, FontBoms::Skip),
         license,
         missing,
         stop,
