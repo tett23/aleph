@@ -75,6 +75,19 @@ mod tests {
     }
 
     #[test]
+    fn adr0376_i5_alephs_code_comes_first_and_the_reason_keeps_its_codes() {
+        let outer = "error[A03005]: 起動できませんでした。確かめてください";
+        assert_eq!(with_cause(outer, ""), outer);
+        assert_eq!(
+            with_cause(outer, "No such file or directory"),
+            format!("{outer}（No such file or directory）")
+        );
+        let golem = "a.gm:3:1: error[G02022]: 壊れた式\nb.gm:1:1: error[G01017]: 閉じていない";
+        assert_eq!(with_cause(outer, golem), format!("{outer}（{golem}）"));
+        assert!(internal("error[A03006]: 開けません").starts_with("error[A03006]: 開けません。"));
+    }
+
+    #[test]
     fn adr0189_i3_an_inconsistency_carries_the_url_to_report() {
         assert_eq!(
             internal("Git をロックできません"),
