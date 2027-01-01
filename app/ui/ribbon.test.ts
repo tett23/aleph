@@ -72,6 +72,7 @@ const makeCtx = async (server: ViteDevServer, files: Record<string, string>, sta
     settings: [],
     editors: new Map(),
     toast: (m: string) => void toasts.push(m),
+    notify: ({ message, level }: { message: string; level?: string }) => void toasts.push(`${level}: ${message}`),
     store: { get: () => state.s, dispatch: (a: Action) => void dispatched.push(a) },
     plotGate: createPlotGate(
       { exists: async (p: string) => p in files, readText: async (p: string) => { if (!(p in files)) throw new Error("nf"); return files[p]; } },
@@ -181,7 +182,7 @@ test("ADR 0098 I2, I3: a header-only plot is enabled and runs once per press; a 
     handlers.get("mouseup")!({ button: 0, target: plot });
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(dispatched.length, 2);
-    assert.ok(toasts.some((t) => /plot\.csv がありません/.test(t)));
+    assert.ok(toasts.some((t) => /^error: error\[A01083\]: プロットを開けませんでした。.*（このプロジェクトには plot\.csv がありません）$/.test(t)));
     renderRibbon(root, state.s, ctx);
     assert.equal(plot.disabled, true);
   });

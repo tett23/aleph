@@ -188,13 +188,13 @@ test("⌘S formats first when the setting is on, and saves either way", async ()
       formatOnSave,
       format: () => (log.push("format"), result),
       save: async () => void log.push("save"),
-      notify: (m) => void log.push(m),
+      notify: ({ message, level }) => void log.push(level ? `${level}: ${message}` : message),
     });
     return log;
   };
   assert.deepEqual(await run(true, "changed"), ["format", "整形しました", "save"]);
   assert.deepEqual(await run(true, "same"), ["format", "変更はありません", "save"]);
-  assert.deepEqual(await run(true, "error"), ["format", "JSON に誤りがあるため整形しません", "save"]);
+  assert.deepEqual(await run(true, "error"), ["format", "warning: warning[A01089]: JSON に誤りがあるため整形しません。下部パネルの「問題」で誤りを確かめて直してから、もう一度「整形」を選んでください", "save"]);
   assert.deepEqual(await run(false, "changed"), ["save"]);
 });
 

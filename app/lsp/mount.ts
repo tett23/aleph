@@ -623,7 +623,7 @@ const renameSymbol = async (ctx: Ctx, client: Client, project: string, params: o
     if (!current()) return;
 
     const items = renameEdits(project, response);
-    if (!items.length) { ctx.toast("この位置の名前は変更できません"); return; }
+    if (!items.length) { ctx.notify({ message: "warning[A03250]: この位置の名前は変更できません。キャレットを定義か参照の名前に置いてから、もう一度「名前の変更」を選んでください", level: "warning" }); return; }
     const read = async (path: string) => ctx.editors.get(path)?.text()
       ?? allDocs(ctx.store.get()).find(doc => doc.path === path)?.text
       ?? await api.readText(path);

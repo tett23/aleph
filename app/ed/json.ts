@@ -2,6 +2,7 @@
 // that reports the first error (and warnings) at UTF-16 offsets, and a
 // formatter that only rewrites the space between tokens, so numbers, strings,
 // comments, bare keys and trailing commas stay as written.
+import type { NotifyOpts } from "../notify.ts";
 import type { Diag } from "./diag.ts";
 
 export type Flavor = "json" | "jsonc" | "json5" | "jsonl";
@@ -360,6 +361,10 @@ const needBreakFromComment = (toks: Tok[], k: number) => toks[k - 1]?.t === "com
 
 // ---- ⌘S ----
 
+/** What formatting says (docs/adr/0021). */
+export const formatNotice = (r: "changed" | "same" | "error"): NotifyOpts =>
+  r === "error" ? { message: "warning[A01089]: JSON に誤りがあるため整形しません。下部パネルの「問題」で誤りを確かめて直してから、もう一度「整形」を選んでください", level: "warning" } : { message: r === "changed" ? "整形しました" : "変更はありません" };
+
 /** ⌘S: formats first when the setting is on (with the same notices as ⌥⇧F), then saves either way. */
 export const formatThenSave = async (o: {
   formatOnSave: boolean;
@@ -367,11 +372,10 @@ export const formatThenSave = async (o: {
   explicit?: boolean;
   format: () => "changed" | "same" | "error";
   save: () => Promise<unknown>;
-  notify: (message: string) => void;
+  notify: (notice: NotifyOpts) => void;
 }) => {
   if (o.formatOnSave && o.explicit !== false) {
-    const r = o.format();
-    o.notify(r === "error" ? "JSON に誤りがあるため整形しません" : r === "changed" ? "整形しました" : "変更はありません");
+    o.notify(formatNotice(o.format()));
   }
   await o.save();
 };

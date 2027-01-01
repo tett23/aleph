@@ -92,7 +92,7 @@ const follow = async (ctx: Ctx, from: string, l: Pick<Wikilink, "target" | "head
     const name = l.target.replace(/\.md$/, "");
     const path = `${from.slice(0, from.lastIndexOf("/"))}/${name}.md`;
     if (!(await confirmDialog(`${name}.md を作りますか`, "作る"))) return;
-    if (await api.exists(path)) return ctx.toast(`${basename(path)} はすでにあります`);
+    if (await api.exists(path)) return void ctx.notify({ message: `warning[A01087]: ${basename(path)} がもうあるため、作りませんでした。ツリーでそのファイルを開いてください`, level: "warning" });
     await api.writeText(path, `# ${basename(name)}\n`);
     await reloadTree(ctx);
     ctx.refresh(["sidebar"]);

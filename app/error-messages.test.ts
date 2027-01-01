@@ -314,8 +314,8 @@ const filesIn = (folder: string, keep: RegExp, drop: RegExp) =>
 
 test("ADR 0376 A3: every file with an error text is in a kind", () => {
   const files = [
-    // the pages of app/fixtures are not shown to the writer
-    ...filesIn("app", /\.ts$/, /\.test\.ts$|^app\/fixtures\//),
+    // the pages of app/fixtures and the plugins of app/plugins/fixtures are not shown to the writer
+    ...filesIn("app", /\.[jt]s$/, /\.test\.ts$|^app\/(?:plugins\/)?fixtures\//),
     ...filesIn("src-tauri/src", /\.rs$/, /(?:^|[/_])tests?(?:\.rs$|\/)/),
   ];
   assert.ok(files.length > 400);

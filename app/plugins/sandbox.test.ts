@@ -122,15 +122,46 @@ test("a panel frame whose plugin exports no panel reports why", async () => {
   run("export function activate() {}", { panel: "notes" }, [{ postMessage: (m: { type: string }) => messages.push(m) }, {}], { document: { body: {} } });
   await until(() => messages.length > 0);
   assert.equal(messages[0].type, "failed");
-  assert.match(messages[0].error ?? "", /panel/);
+  assert.equal(messages[0].error, "error[A08043]: panel を書き出していません");
+});
+
+test("ADR 0376 I1: a text of the frame starts with its code, and an error of the plugin keeps its name", async () => {
+  const failure = async (source: string) => {
+    const messages: { type: string; error?: string }[] = [];
+    run(source, {}, [{ postMessage: (m: { type: string }) => messages.push(m), start: () => {} }]);
+    await until(() => messages.length > 0);
+    return [messages[0].type, messages[0].error];
+  };
+  assert.deepEqual(await failure("export const other = 1;"), ["failed", "error[A08055]: activate を書き出していません"]);
+  assert.deepEqual(await failure("export function activate(aleph) { aleph.onSave(1); }"), ["failed", "error[A08053]: 保存通知の登録が不正です"]);
+  assert.deepEqual(await failure('export function activate() { throw new TypeError("x"); }'), ["failed", "TypeError: x"]);
+  assert.deepEqual(await failure('export function activate() { throw new Error("x"); }'), ["failed", "Error: x"]);
+});
+
+test("ADR 0376 I1: a command and a save handler that fail on a text of the frame give it without `Error: `", async () => {
+  const messages: { type: string; error?: string }[] = [];
+  const port: { postMessage: (m: { type: string }) => void; start: () => void; onmessage?: (e: { data: unknown }) => Promise<void> } = {
+    postMessage: (m) => messages.push(m), start: () => {},
+  };
+  run(`export function activate(aleph) {
+    aleph.registerCommand("x", () => aleph.openExternal(1));
+    aleph.onSave(() => aleph.registerCommand("y", () => {}));
+  }`, {}, [port]);
+  await until(() => !!port.onmessage);
+  await port.onmessage!({ data: { type: "command", id: 1, command: 1 } });
+  await port.onmessage!({ data: { type: "saved" } });
+  assert.deepEqual(messages.filter((m) => m.error).map((m) => [m.type, m.error]), [
+    ["result", "error[A08054]: 別のアプリで開く対象の参照が不正です"],
+    ["error", "error[A08048]: 起動後はコマンドを登録できません"],
+  ]);
 });
 
 test("ADR 0115 I3: the plugin frame rejects inherited Tauri IPC", () => {
-  assert.deepEqual(boot({}, true), [{ type: "failed", error: "隔離したフレームから Tauri IPC に届きます" }]);
+  assert.deepEqual(boot({}, true), [{ type: "failed", error: "error[A08044]: 隔離したフレームから Tauri IPC に届きます" }]);
 });
 
 test("ADR 0115 I3: the plugin frame rejects accessible parent DOM", () => {
-  assert.deepEqual(boot({ document: {} }), [{ type: "failed", error: "親画面の DOM に届きます" }]);
+  assert.deepEqual(boot({ document: {} }), [{ type: "failed", error: "error[A08045]: 親画面の DOM に届きます" }]);
 });
 
 test("ADR 0115 I3, ADR 0120 I2: a plugin receives only the host's message port", async (t) => {

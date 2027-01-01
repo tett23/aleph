@@ -11,7 +11,7 @@ import { decodeSpecimenLine } from "./font-specimen-canvas.ts";
 import { h } from "./icons.ts";
 import { focused } from "./store.ts";
 import { toast, type MenuItem } from "./ui/dom.ts";
-import { notifyError } from "./ui/notices.ts";
+import { notify, notifyError } from "./ui/notices.ts";
 import { candidateText, panelModel, startVariants, type Candidate, type OneCharacter, type PanelItem } from "./variants.ts";
 
 type Found = { font: string | null; candidates: Candidate[] };
@@ -90,7 +90,7 @@ export const findVariants = async (ctx: Ctx) => {
   openPanel(start.one, found, candidate => {
     // only the selected character changes (I1), while the text and the selection stay as they were
     if (!selection.replace(candidateText(start.one, candidate))) {
-      toast("本文が変わったので、異体字を差し込めませんでした");
+      void notify({ message: "error[A12069]: 本文が変わったので、異体字を差し込めませんでした。字を選びなおしてから、もう一度「異体字を探す」を選んでください", level: "error", sticky: true });
     }
   });
 };

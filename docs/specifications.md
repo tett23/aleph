@@ -307,7 +307,7 @@ macOS のウインドウの左上にある閉じる、しまう、全画面の�
 
 - 通知は、ウィンドウの右下、ステータスバーの上に、下から上へ積む。幅は 360 ピクセル（狭いウィンドウではウィンドウの幅から余白を引いた幅）とする。
 - 一つの通知は、重大さ（情報、警告、エラー）のアイコン、文（複数行でよく、選んでコピーできる）、0 個から 3 個のボタン、閉じるボタン（×）を持つ。ボタンを押すと、その操作を行い、通知を閉じる（閉じない指定のボタンもある）。
-- **時間で消える通知** は 5 秒で消える。ポインタが上にあるあいだは数えるのを止め、離れてから 5 秒を数えなおす。**消えない通知** は、× を押すか、ボタンで閉じるか、「すべて閉じる」を押すか、それを出した機能が閉じるまで残る。失敗の知らせ（Git の add とコミットと pull と push の失敗、ビルドの失敗とエラー、`golem fmt` と `golem new` の失敗、プラグインの誤り、Finder で表示できない、画像を書けない、ウィンドウを開けない、ブックマークの行き先がない、ゴミ箱から戻せない）は、エラーの消えない通知とする。ほかは、情報の時間で消える通知とする。
+- **時間で消える通知** は 5 秒で消える。ポインタが上にあるあいだは数えるのを止め、離れてから 5 秒を数えなおす。**消えない通知** は、× を押すか、ボタンで閉じるか、「すべて閉じる」を押すか、それを出した機能が閉じるまで残る。失敗の知らせ（Git の add とコミットと pull と push の失敗、ビルドの失敗とエラー、`golem fmt` と `golem new` の失敗、プラグインの誤り、Finder で表示できない、画像を書けない、ウィンドウを開けない、ブックマークの行き先がない、ゴミ箱から戻せない、プロットを開けない、異体字を差し込めない、文字スタイルを足せない）は、エラーの消えない通知とする。頼まれた操作を、ファイルや原稿の今の状態のためにしなかったこと（ゴミ箱に移せない、同じ名前がある、JSON に誤りがあって整形しないなど）は、警告の時間で消える通知とする。入力や選択を促す案内、結果、「無い」という答えは、情報の時間で消える通知とする。
 - 同じ鍵の通知を出すと、前のものを置き換える。一度に見せるのは 4 つまでとし、超えたときは古い時間で消える通知から閉じる。消えない通知は閉じず、新しい 4 つを見せ、上に「ほか n 件の通知」を出す。押すと全部を見せる。
 - 同じ通知は、一つに **重ねる**（[ADR 0224](adr/0224-dismiss-all-toasts.md)）。鍵とボタンを持たず、進み具合の通知でも画面に出さない通知でもない通知は、重大さ、消えるか、文の組を鍵（`same:` で始まる **重ねる鍵**）として持つ。同じ重ねる鍵の通知が画面にあるときだけ、それを置き換えて回数を一つ増やす。画面に無いとき（閉じたか、時間で消えたとき）は、回数 1 の新しい通知として出し、「通知」のタブにも新しい行を足す。置き換え、時間で消える通知の 5 秒の数えなおし、× で閉じたときの確認済みは、同じ鍵の通知と同じとする。回数が 2 以上の通知は、下に少しずつずらした縁を最大で二枚描き、右上に「n 件」を出す。メインのウィンドウの履歴は、ほかのウィンドウから受けた通知のうち、出どころ（ウィンドウとその読み込み）と重ねる鍵が同じものを一行にまとめ、メインのウィンドウ自身の通知とはまとめない。出した側が与える鍵は、`same:` で始めない。
 - 画面にある通知（「ほか n 件の通知」に隠れたものと進み具合の通知を含む）が二つ以上のとき、積み重ねのいちばん上の行に「すべて閉じる」を出す（[ADR 0224](adr/0224-dismiss-all-toasts.md)）。この行は「ほか n 件の通知」を「すべて閉じる」の左に並べ、積み重ねがスクロールしても上の端に残る。押すと、押したウィンドウの画面にある通知を、古いものから順に × と同じ閉じ方で閉じる。通知のボタンの操作は行わず、ほかのウィンドウの通知は閉じない。閉じた後に出た通知は、ふたたび 4 つまでを見せる。
@@ -2422,9 +2422,10 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 今までに見直した種類は、ファイル、Git、Golem と LSP、道具の実行ファイル、範囲の制限、アシスタント、ライブラリ、プラグイン、フォント、書き出し、PDF と EPUB の表示、合成フォントと見本、辞書、Markdown から gm への変換、見た目の回帰、ウィンドウ、設定、Aleph の不具合、Emet、出力のプレビュー、見本の本である。
 ライブラリ、プラグイン、フォント、書き出し、PDF と EPUB の表示、合成フォントと見本、辞書、Markdown から gm への変換、見た目の回帰、ウィンドウ、設定、Aleph の不具合、Emet、出力のプレビュー、見本の本は、ADR が挙げた六つの種類のどれの対象のファイルにも含めていなかった文を、種類を足して見直したものである。
 `src-tauri/src/lib.rs` の Tauri のコマンドの文は、それぞれの種類の対象のファイルの関数で作り、`lib.rs` に残る文は種類「ウィンドウ」で見直した。
-まだ見直していない文は、プラグインの枠の中で動く `app/plugins/frame.js` が投げる文だけである。この文にはコードが無い。
-本文の検査の指摘（行き先の無いリンクなど）、時間で消える情報の通知（`ctx.toast`）、空の一覧や使えない操作の説明などの状態の表示は、エラーの文として数えない。
-`app/fixtures/` の検証用の画面と、テストの中の文は、書き手が使う画面に届かないので、見直す範囲に含めない。
+`app/error-messages.test.ts` が `app` と `src-tauri/src` から拾う文の中に、見直していない文は無い。
+プラグインの枠の中で動く `app/plugins/frame.js` も、同じく比べる。この枠の文は、プラグインの誤りと同じ道で届くので、コードを持つ文のときだけ、`String` が付ける `Error: ` を落とす。
+本文の検査の指摘（行き先の無いリンクなど）、情報の通知（`ctx.toast`。入力や選択を促す案内、結果、「無い」という答え）、空の一覧や使えない操作の説明などの状態の表示は、エラーの文として数えない。
+`app/fixtures/` の検証用の画面、`app/plugins/fixtures/` の検証用のプラグイン、テストの中の文は、書き手が使う画面に届かないので、見直す範囲に含めない。
 次の一覧は、見直した種類の、画面に届く文である。
 実行のときに埋める部分は `<パス>` のように `<名前>` で書く。
 `app/error-messages.test.ts` は、各種類の対象のファイルの文と一覧の文を、差し込みを同じ印に置き換えてから比べ、両者が一致することを確かめる。
@@ -2439,13 +2440,13 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 
 ### ファイル
 
-対象のファイル：`src-tauri/src/fsops.rs`、`src-tauri/src/dropcopy.rs`、`src-tauri/src/zipout.rs`、`src-tauri/src/handout.rs`、`app/ui/tree.ts`、`app/tree-clip.ts`、`app/tree-paste.ts`、`app/dragout.ts`、`app/dropin.ts`、`app/pasteimage.ts`、`app/pasteimagemount.ts`、`app/trashpanel.ts`、`app/watchmount.ts`、`src-tauri/src/platform/watch/macos.rs`、`app/bookmarkpanel.ts`、`app/ui/copy-displayed-text.ts`、`app/redlinepanel.ts`、`app/searchpanel.ts`
+対象のファイル：`src-tauri/src/fsops.rs`、`src-tauri/src/dropcopy.rs`、`src-tauri/src/zipout.rs`、`src-tauri/src/handout.rs`、`app/ui/tree.ts`、`app/tree-clip.ts`、`app/tree-paste.ts`、`app/dragout.ts`、`app/dropin.ts`、`app/pasteimage.ts`、`app/pasteimagemount.ts`、`app/trashpanel.ts`、`app/watchmount.ts`、`src-tauri/src/platform/watch/macos.rs`、`app/bookmarkpanel.ts`、`app/ui/copy-displayed-text.ts`、`app/redlinepanel.ts`、`app/searchpanel.ts`、`app/palette.ts`、`app/wikilinkmount.ts`、`app/plot/view.ts`、`app/ed/json.ts`
 
 ファイルを読み書きする Tauri のコマンド（`read_text`、`write_text`、`rename_path`、`move_path`、`copy_file` など）は `src-tauri/src/lib.rs` にあり、文は `src-tauri/src/fsops.rs` の関数で作る。
 `fsops.rs` は、Aleph が自分で止めた理由（シンボリックリンク、同じ名前など）の文はそのまま出し、OS のエラーは操作ごとの文の後に括弧で添える。
 ツリーの中での移動（`tree_move.rs`、`app/tree-move.ts` など）の文は、参照の書き換えと合わせて、種類「Golem と LSP」で見直した。
 
-コードの種類：01。次の番号：83。廃止したコード：なし
+コードの種類：01。次の番号：90。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2531,6 +2532,13 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 | A01080 | `FSEvents の見張りを始められません` | 画面には出さない、FSEvents が見張りを始めなかった理由 |
 | A01081 | `赤字の案を原稿に反映できませんでした。原稿の今の文と赤字の状態を確かめてから、もう一度「反映」を押してください（<理由>）` | 赤字の案の「反映」を止めたとき。括弧には、`locked`（ほかで反映中）、`not_open`（未対応でない）、`unconfirmed`（位置が定まらない）、`text_mismatch`（原稿の文が案の前の文と違う）のどれかが入る |
 | A01082 | `検索できませんでした。正規表現の書き方を確かめてください（<理由>）` | 検索のパネルで、検索する文字を正規表現として読めないとき |
+| A01083 | `プロットを開けませんでした。プロジェクトのシートを開き、plot.csv があるかを確かめてから、もう一度「プロット」を選んでください（<理由>）` | 「プロット」を選んだ後に、`plot.csv` が無くなったか読めなくなったとき。括弧には、開けない理由が入る |
+| A01084 | `ワークスペースとプロットはゴミ箱に移せません。Finder で移すときは、ツリーの右クリックの「Finder で表示」を選んでください` | ワークスペースのフォルダ、`plot.csv`、ワークスペースの外の項目を、ゴミ箱に移そうとしたとき |
+| A01085 | `「-」で始まる名前のプロジェクトは作れません。もう一度「新しいプロジェクト」を選んで、ほかの名前にしてください` | 新しいプロジェクトの名前が `-` で始まるとき（[ADR 0048](adr/0048-paths-in-arguments-and-data-files.md)） |
+| A01086 | `<名前> がもうあるため、作りませんでした。もう一度「新しいシート」を選んで、ほかの名前にしてください` | 新しいシートか章の名前が、もうあるファイルと同じとき |
+| A01087 | `<ファイル名> がもうあるため、作りませんでした。ツリーでそのファイルを開いてください` | 行き先の無いウィキリンクからシートを作るときに、同じ名前のファイルができていたとき |
+| A01088 | `「<名前>」という列がもうあるため、足しませんでした。もう一度「列」を押して、ほかの名前にしてください` | プロットに足す列の名前が、ほかの列と重なるとき |
+| A01089 | `JSON に誤りがあるため整形しません。下部パネルの「問題」で誤りを確かめて直してから、もう一度「整形」を選んでください` | JSON のシートの整形か、整形してからの ⌘S で、文法の誤りがあるとき（[ADR 0021](adr/0021-json-files.md)） |
 
 「理由の行」の文は、ドロップと貼り付けの結果の文の中で、項目の名前の後の括弧に入る。
 
@@ -2612,12 +2620,12 @@ Rust は承認と拒否をプロセスのメモリに保持する。判断は、
 
 ### Golem と LSP
 
-対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/project_settings.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/preview/sheet-preview.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`、`app/preview/window.ts`、`app/preview/finishing.ts`、`app/preview/book-pdf.ts`、`app/preview/book3d-host.ts`、`app/preview/publication.ts`、`app/preview/publication-view.ts`、`app/preview/proof/height3d.ts`、`app/preview/proof/proof-worker.ts`、`app/preview/book.ts`、`app/preview/book-view.ts`、`app/preview/render.ts`、`app/preview/frame-marks.ts`、`app/preview/book-layout.ts`、`app/preview/proof/messages.ts`、`app/preview/proof/view.ts`、`app/preview/proof/plates.ts`、`app/preview/proof/readout.ts`、`app/preview/proof/ink.ts`、`app/preview/proof/paper.ts`、`src-tauri/src/platform/renames.rs`、`app/cover.ts`、`app/migratemount.ts`、`app/migrate.ts`、`app/projectbuild.ts`、`app/composition.ts`、`app/regex/inspector-model.ts`、`app/editor/paged-view.ts`、`app/editor/page-breaks.ts`、`app/editor/page-breaks-mount.ts`、`app/style-panel-model.ts`、`app/stylepanel.ts`、`app/problem-explain.ts`
+対象のファイル：`src-tauri/src/lsp.rs`、`src-tauri/src/tree_move.rs`、`src-tauri/src/project_init.rs`、`src-tauri/src/project_settings.rs`、`src-tauri/src/platform/mod.rs`、`src-tauri/src/platform/windows.rs`、`src-tauri/src/platform/relative/unix.rs`、`src-tauri/src/platform/relative/windows.rs`、`app/lsp/mount.ts`、`app/lsp/file-move.ts`、`app/projectbuildmount.ts`、`app/preview/mount.ts`、`app/preview/sheet-preview.ts`、`app/tree-move.ts`、`app/tree-move-flow.ts`、`src-tauri/src/tree_move/recovery.rs`、`app/move-plan.ts`、`app/outside-move.ts`、`app/notes-move.ts`、`app/attach.ts`、`app/lsp/symbol-menu-model.ts`、`app/preview/error-frame.ts`、`app/compositionmount.ts`、`app/plot/mount.ts`、`app/preview/window.ts`、`app/preview/finishing.ts`、`app/preview/book-pdf.ts`、`app/preview/book3d-host.ts`、`app/preview/publication.ts`、`app/preview/publication-view.ts`、`app/preview/proof/height3d.ts`、`app/preview/proof/proof-worker.ts`、`app/preview/book.ts`、`app/preview/book-view.ts`、`app/preview/render.ts`、`app/preview/frame-marks.ts`、`app/preview/book-layout.ts`、`app/preview/proof/messages.ts`、`app/preview/proof/view.ts`、`app/preview/proof/plates.ts`、`app/preview/proof/readout.ts`、`app/preview/proof/ink.ts`、`app/preview/proof/paper.ts`、`src-tauri/src/platform/renames.rs`、`app/cover.ts`、`app/migratemount.ts`、`app/migrate.ts`、`app/projectbuild.ts`、`app/composition.ts`、`app/regex/inspector-model.ts`、`app/editor/paged-view.ts`、`app/editor/page-breaks.ts`、`app/editor/page-breaks-mount.ts`、`app/style-panel-model.ts`、`app/stylepanel.ts`、`app/problem-explain.ts`、`app/problemsmount.ts`、`app/preview/page-jump-mount.ts`、`app/editor/format-toolbar.ts`
 
 この種類は、Golem LSP の起動と送受信、golem fmt、ビルドとプレビュー（製本 3D、分版、出力形式、表紙とカバーの仕上がりを含む）、ツリーの中での移動とほかのアプリでの移動に合わせた参照の更新、ワークスペースの根の Golem プロジェクトへの初期化を含む。
 移動と初期化の途中で止まった理由と、プレビューを組めなかった理由は、次の「理由」の表の文で、画面に届く文の括弧の中に入る。
 
-コードの種類：03。次の番号：250。廃止したコード：A03089、A03090、A03091
+コードの種類：03。次の番号：255。廃止したコード：A03089、A03090、A03091
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -2875,6 +2883,11 @@ Rust の側の理由は、`<パス>: <理由>` の形で、対象のパスの後
 | A03247 | `Golem が理由を出さずに終わったため、診断の説明を得られませんでした（golem explain、終了コード <コード>）。設定の「Golem・shem・ktav・Sofel」で Golem の版を確かめてください` | 「問題」の「説明を開く」で、`golem explain` が何も言わずに失敗したとき。標準エラー出力があれば、その文をそのまま出す |
 | A03248 | `Golem の言語サーバーが動いていません。設定の「<道具の設定の見出し>」で、Golem の行の「再読み込み」を押してください` | シートだけのプレビューを頼む言語サーバーが動いていないとき |
 | — | `<件数> 件の許可を保存しました。<残りの用途>の許可は保存していません。` | 複数の許可の保存が途中で止まったとき。後に、止まった理由の文が続く |
+| A03250 | `この位置の名前は変更できません。キャレットを定義か参照の名前に置いてから、もう一度「名前の変更」を選んでください` | 「名前の変更」で、Golem が変える所を返さなかったとき |
+| A03251 | `残りの文字が今の原稿にないため、開けません。組みなおしてから、もう一度「残りを開く」を押してください` | 「問題」の行の「残りを開く」で、診断の後に原稿が変わっていたとき |
+| A03252 | `このページには原稿との対応表がないため、移れません。対応表を出せる Golem で組みなおしてください` | 「ページへ」か「原稿へ」で、表示しているページの対応表が無いか読めないとき |
+| A03253 | `原稿が組んだときから変わっているため、移れません。組みなおしてから、もう一度移ってください` | 「ページへ」か「原稿へ」で、表示しているページを組んだ後に原稿が変わっていたとき |
+| A03254 | `style.toml に文字スタイルを足せませんでした。style.toml を読み書きできるかを確かめてから、もう一度「<項目の名前>」を選んでください（<理由>）` | 「打ち消し線のスタイルを作る」か「下線のスタイルを作る」で、`style.toml` を読むか書けなかったとき |
 
 ### 道具の実行ファイル
 
@@ -3315,7 +3328,7 @@ ktav の文を Aleph の文の前に置くことも、ktav の文だけを出す
 
 ### プラグイン
 
-対象のファイル：`src-tauri/src/plugin_approval.rs`、`app/plugins/host.ts`、`app/plugins/sandbox.ts`、`app/plugins/contributions.ts`、`app/plugins/mount.ts`
+対象のファイル：`src-tauri/src/plugin_approval.rs`、`app/plugins/host.ts`、`app/plugins/sandbox.ts`、`app/plugins/contributions.ts`、`app/plugins/mount.ts`、`app/plugins/frame.js`
 
 この種類は、Aleph プラグインを読み込んで動かすことと、プラグインの承認と、選んだファイルを別のアプリで開くことを含む（[ADR 0017](adr/0017-aleph-plugins.md)、[ADR 0115](adr/0115-isolate-tabs-and-authorize-ipc.md)、[ADR 0119](adr/0119-declarative-extension-points.md)、[ADR 0120](adr/0120-confirm-plugin-permissions.md)、[ADR 0222](adr/0222-judge-plugin-permissions-in-plugin-approval.md)）。
 プラグインのコマンド、項目、下部パネルが失敗したときは、操作ごとの文の後に、プラグインが投げた誤りの文か、項目の登録が形に合わない理由を括弧で添える。
@@ -3323,7 +3336,7 @@ Rust の側の文は、設定の「Aleph プラグイン」と、プラグイン
 プラグインのファイルの名前の文、プラグインの追加と「外す」の文は、種類「範囲の制限」で見直した。
 承認のダイアログの文、ファイルを選ぶダイアログの題と絞り込みの名前は、画面に届く文ではないので、`// ADR 0189: not an error text` の印を付けて比べる文から除く。
 
-コードの種類：08。次の番号：43。廃止したコード：なし
+コードの種類：08。次の番号：56。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3369,6 +3382,19 @@ Rust の側の文は、設定の「Aleph プラグイン」と、プラグイン
 | A08040 | `拡張点の種類が不正です` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。項目の `kind` が知らない名前のとき |
 | A08041 | `項目 ID「<項目の ID>」は別の拡張点で登録済みです` | 「プラグイン の項目を登録できませんでした」の文の括弧に入る理由。同じ ID の項目が、別の種類で登録してあるとき |
 | A08042 | `下部パネルを起動できませんでした。「読みなおす」を押しても直らなければ、プラグインの作者に知らせてください（<理由>）` | 設定の「Aleph プラグイン」の行に、下部パネルを起動できないプラグインがあるとき |
+| A08043 | `panel を書き出していません` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。下部パネルの項目を開いたが、プラグインが `panel` を書き出していないとき |
+| A08044 | `隔離したフレームから Tauri IPC に届きます` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。プラグインの枠から Tauri の IPC に届き、隔離が働いていないとき |
+| A08045 | `親画面の DOM に届きます` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。プラグインの枠から親の画面の DOM に届き、隔離が働いていないとき |
+| A08046 | `項目の登録が不正です` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`registerContribution` の項目がオブジェクトでないとき |
+| A08047 | `項目の処理が不正です` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`registerContribution` の処理が関数でないとき |
+| A08048 | `起動後はコマンドを登録できません` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`activate` が終わった後に `registerCommand` を呼んだとき |
+| A08049 | `コマンドの登録が不正です` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`registerCommand` の名前か処理の形が違うとき |
+| A08050 | `起動後はステータスを登録できません` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`activate` が終わった後に `registerStatus` を呼んだとき |
+| A08051 | `ステータスの登録が不正です` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`registerStatus` の処理が関数でないとき |
+| A08052 | `起動後は保存通知を登録できません` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`activate` が終わった後に `onSave` を呼んだとき |
+| A08053 | `保存通知の登録が不正です` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`onSave` の処理が関数でないとき |
+| A08054 | `別のアプリで開く対象の参照が不正です` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。`openExternal` の参照が文字列でないとき |
+| A08055 | `activate を書き出していません` | プラグインの誤りを伝える文の括弧か「読めません」の後に入る理由。プラグインが `activate` を書き出していないとき |
 
 ### フォント
 
@@ -3602,7 +3628,7 @@ Rust の側は、画面の側の確かめ（種類「ライブラリ」の「<�
 ktav の起動と出力の読み取りの文と、共有ライブラリのフォルダを開けないときや `fonts/composites` を作れないときの文は、種類「ライブラリ」の `src-tauri/src/ktav_library.rs` が作る。
 Sofel の場所を決められないときは、種類「道具の実行ファイル」の文を出す。読む範囲の外のフォントは、種類「範囲の制限」の文を出す。
 
-コードの種類：12。次の番号：69。廃止したコード：なし
+コードの種類：12。次の番号：70。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3675,6 +3701,7 @@ Sofel の場所を決められないときは、種類「道具の実行ファ�
 | A12066 | `見本を描く Canvas を使えませんでした。ウィンドウを開きなおしてください` | 見本を描く Canvas の 2D の描画先を得られないとき |
 | A12067 | `フォント見本を描けませんでした。括弧の中の理由を確かめて、その文の次の一手に従ってください（<文>）` | ライブラリとフォントのパネルで、フォント見本を描けないとき。括弧に、この種類の文が入る |
 | A12068 | `異体字の見本を描けなかったため、候補を画面のフォントで表示しています。括弧の中の理由を確かめて、その文の次の一手に従ってください（<文>）` | 異体字のパネルで、候補の見本を描けないとき。候補は画面のフォントの文字で出す |
+| A12069 | `本文が変わったので、異体字を差し込めませんでした。字を選びなおしてから、もう一度「異体字を探す」を選んでください` | 異体字の候補を選ぶ前に、選んでいた字か本文が変わったとき |
 
 ### 辞書
 
@@ -3821,12 +3848,12 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 
 ### 設定
 
-対象のファイル：`src-tauri/src/app_config.rs`、`app/main.ts`
+対象のファイル：`src-tauri/src/app_config.rs`、`app/main.ts`、`app/keybind.ts`
 
 この種類は、Aleph の設定を読み書きすることと、設定とキャッシュのフォルダを用意することを含む（[ADR 0042](adr/0042-ipc-trust-boundary.md)、[ADR 0050](adr/0050-paths-the-writer-chooses.md)、[ADR 0099](adr/0099-explicit-light-and-dark-appearance.md)）。
 設定とキャッシュのフォルダを用意できないときの文は、そのフォルダを使う操作の失敗として出る。
 
-コードの種類：17。次の番号：8。廃止したコード：なし
+コードの種類：17。次の番号：9。廃止したコード：なし
 
 | コード | 文 | 出すとき |
 | --- | --- | --- |
@@ -3837,6 +3864,7 @@ Rust の側の文のうち、書き手が次にできることを含むものは
 | A17005 | `画面から届いた設定を JSON として読めませんでした。Aleph の不具合です。この文を添えて https://github.com/tett23/aleph/issues に報告してください。（<下層の文>）` | 画面が保存を頼んだ設定を JSON として読めないとき |
 | A17006 | `外観を保存できませんでした。~/Library/Application Support に書けるかと空き容量を確かめてから、もう一度外観を選んでください（<下層の文>）` | 設定の「外観」で選んだ外観を保存できないとき。括弧には、ふつう「設定を保存できませんでした。…」が入る |
 | A17007 | `<パス> の比較元を Git から読めないため、変わった行を示せません。Git パネルでリポジトリの状態を確かめてください（<理由>）` | エディタの行の変更の印に使う、コミット済みの文を Git から読めないとき。警告にする |
+| A17008 | `このキーは使えません（アプリのメニューのキーです）。もう一度「＋」を押して、ほかのキーにしてください` | 「キーの割り当て」で、アプリのメニューが持つキーを割り当てようとしたとき（[ADR 0034](adr/0034-key-bindings.md)） |
 
 ### Aleph の不具合
 

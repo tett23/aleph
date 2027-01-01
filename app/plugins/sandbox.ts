@@ -3,7 +3,7 @@ import { internalError } from "../messages.ts";
 import type { PluginFrame, Spawn, SpawnPanel } from "./host.ts";
 
 // Keep this hash in sync with frame.js and both Tauri CSP entries.
-const FRAME_POLICY = "default-src 'none'; script-src 'sha256-3Yvx9ueo3C8yA5EUidj2GheiXf9g8+nnepYelhRyvHU=' blob:; connect-src 'none'; img-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const FRAME_POLICY = "default-src 'none'; script-src 'sha256-zTM6t50TqMSGc5bEr15o0/33PPVCj4nnj2NsI8DM7F8=' blob:; connect-src 'none'; img-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 /** An iframe with `sandbox="allow-scripts"` only: an opaque origin that shares no DOM with Aleph or other frames. */
 const sandboxed = () => {
