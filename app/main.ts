@@ -69,6 +69,7 @@ import { redrawsPreviewTab } from "./preview/tab.ts";
 import { mountBottomPanel } from "./problemsmount.ts";
 import { mountAssistant } from "./assistant/mount.ts";
 import { mountProjectBuild } from "./projectbuildmount.ts";
+import { mountExportStates } from "./exportstatesmount.ts";
 import { mountMigrate } from "./migratemount.ts";
 import { mountCover } from "./covermount.ts";
 import { mountMdConvert } from "./mdconvert.ts";
@@ -250,6 +251,7 @@ const start = async () => {
   mountJson(ctx);
   mountDiagnostics(ctx);
   mountRedlines(ctx); // lint and preflight sit beside the LSP in the status bar
+  mountExportStates(ctx);
   mountProjectBuild(ctx); // after lint and preflight: its status item sits right of them (docs/adr/0058)
   mountMigrate(ctx);
   mountPreview(ctx);

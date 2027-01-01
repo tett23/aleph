@@ -92,6 +92,12 @@ pub fn system_ram_bytes() -> Option<u64> {
     None
 }
 
+/// Whether the stamp of a file is another one after every change: only known of macOS.
+#[cfg(not(target_os = "macos"))]
+pub fn stamps_tell_changes(_dir: &std::path::Path) -> bool {
+    false
+}
+
 /// The refusal of a feature that Aleph on Windows does not have yet.
 #[cfg_attr(
     not(windows),

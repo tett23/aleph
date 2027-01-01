@@ -1,3 +1,4 @@
+mod changes;
 mod page_previews;
 
 use super::{
@@ -26,7 +27,7 @@ fn build(
     missing: &mut impl FnMut(&str) -> Option<String>,
 ) -> Result<Out, String> {
     super::build(golem, project, cache, args, &Stop::NEVER, license, missing)
-        .map(|out| out.expect("nothing stops this build"))
+        .map(|out| out.expect("nothing stops this build").0)
 }
 
 type AtStep = Box<dyn FnMut(Option<Step>)>;

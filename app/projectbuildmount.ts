@@ -7,6 +7,8 @@ import { withBuildDir } from "./buildlock.ts";
 import { addCommands } from "./commands.ts";
 import type { Ctx } from "./ctx.ts";
 import { esc } from "./esc.ts";
+import { EXPORT_STATES_PLACE } from "./exportstates.ts";
+import { exportStates, placeExportStates } from "./exportstatesmount.ts";
 import { canPermit, fontRows, leftOver, type FontRow } from "./fontpermission-model.ts";
 import { fontList, permissionsDialog, termsForm, type Opener } from "./fontpermission.ts";
 import { h } from "./icons.ts";
@@ -207,6 +209,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
     }));
     ctx.refresh(["status", "bottomPanel"]);
     const o = await pending;
+    exportStates.exported(project);
     const read = readBuildResult(o.code, o.stderr, o.stdout, project);
     const r: BuildResult = { ...read, items: await locateOverflows(project, read.items), seconds: (performance.now() - started) / 1000 };
     results.set(project, r);
@@ -266,6 +269,7 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
     stopPopupDismiss?.();
     stopPopupDismiss = null;
     popup?.remove();
+    exportStates.show("popup", null);
     popup = null;
   };
   const openPopup = async () => {
@@ -282,7 +286,9 @@ export const mountProjectBuild = (ctx: Ctx, clock: Clock = waitClock) => {
         <div class="row"><label>ターゲット</label>${seg("target", targets, o.target)}</div>
         <div class="row"><label>プロファイル</label>${seg("profile", PROFILES, o.profile)}</div>
         ${marksApply(o) ? `<div class="row"><label>トンボ</label>${seg("marks", MARKS, o.marks)}</div>` : ""}
+        ${EXPORT_STATES_PLACE}
         <div class="btns"><span class="btn" data-act="fonts">出力フォントを確認…</span><span class="btn" data-act="reveal">build/ を Finder で表示</span><span class="btn pri" data-act="build">ビルド（⇧⌘B）</span></div>`;
+      placeExportStates("popup", popup!, project);
     };
     popup = h(`<div class="buildpop" tabindex="-1"></div>`);
     document.body.append(popup);

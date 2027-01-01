@@ -10,6 +10,7 @@ import type { DepsFound, DepsTree } from "./panini-deps.ts";
 import type { PlotNumber, PlotTimeline, TargetRow, TimelineRow } from "./plot/data.ts";
 import type { PluginApprovalDecision, PluginApprovalPrompt } from "./plugins/approval-dialog.ts";
 import type { KtavCatalogStatus } from "./library-ktav.ts";
+import type { ExportRow } from "./exportstates.ts";
 
 export type EpubContents = { label: string; index: number | null; children: EpubContents[] };
 export type EpubSnapshot = {
@@ -395,6 +396,8 @@ export const api = {
     invoke<OutputPreviewBuild | null>("build_page_preview", { project, output, stop }),
   /** The folder in the app's cache with the last preview; there may be none yet. */
   pagePreviewDir: (project: string, output: PagePreviewOutput) => invoke<string>("page_preview_dir", { project, output }),
+  /** What changed since each output in build/ was exported; `unsaved` has the files with edits, from the project (docs/adr/0378). */
+  exportStates: (project: string, unsaved: string[]) => invoke<ExportRow[]>("export_states", { project, unsaved }),
   stopTool: (stop: number) => invoke<void>("stop_tool", { stop }),
   /** golem with a text on its standard input: the style panel's unsaved files (docs/adr/0254). */
   toolInput: (cwd: string, args: string[], input: string) => invoke<Out>("tool_input", { cwd, args, input }),

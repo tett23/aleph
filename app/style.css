@@ -1334,6 +1334,8 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .buildpop .seg { flex-wrap: wrap; max-width: 100%; }
 .buildpop .seg span { padding: 3px 10px; white-space: nowrap; cursor: default; }
 .buildpop .seg span.on { background: var(--sel); color: var(--text); }
+.export-states { white-space: pre-wrap; overflow-wrap: anywhere; }
+.buildpop .export-states { margin-top: 12px; color: var(--text-2); }
 .buildpop .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 /* the screen to settle conflicts with the disk (docs/adr/0063) */
 .dialog.merge { width: min(900px, 92vw); height: min(760px, 88vh); flex-direction: column; padding: 16px 18px; gap: 10px; }

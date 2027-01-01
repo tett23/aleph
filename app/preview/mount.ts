@@ -46,6 +46,7 @@ import { createWaiter } from "./wait.ts";
 import { loadingSince, previewWait, subject, waitedFor, type Content, type Loading, type PreviewWait } from "./preview-wait.ts";
 import { closePdf, drawPdf, rasterizePdf, type Rasterized } from "./pdf.ts";
 import { withBuildDir } from "../buildlock.ts";
+import { exportStates } from "../exportstatesmount.ts";
 import { showProof } from "./proof/view.ts";
 import { createInkReadout, type InkReadout } from "./proof/readout-view.ts";
 import {
@@ -1198,6 +1199,7 @@ const openGalleyPdfDialog = (ctx: Ctx, project: string) => {
         wait.stage("galleyPdf");
         return golem(ctx, project, args);
       });
+      exportStates.exported(project);
       if (result.code !== 0) failed(out(result));
       else ctx.notify({ message: "ゲラ PDF を書き出しました", key });
     } catch (error) {

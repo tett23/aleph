@@ -4070,7 +4070,16 @@ fn tool_now(
             stop,
             &mut |ktav_args| output_font_ktav(app, project, ktav_args),
             &mut |id| missing_output_font(app, project, id),
-        );
+        )
+        .map(|out| {
+            out.map(|(out, recording)| {
+                // the writer does not wait for it (docs/adr/0378)
+                if let Some(recording) = recording {
+                    std::thread::spawn(move || recording.write());
+                }
+                out
+            })
+        });
     }
     process::run_stoppable(&program, project, &args, stop)
 }
@@ -4141,6 +4150,26 @@ async fn page_preview_dir(
         may(&app, &project, RD)?;
         let dir = font_output::page_preview_dir(&cache_dir(&app)?, Path::new(&project), &output)?;
         web_path::shown(&dir)
+    })
+    .await
+}
+
+/// What changed since each output in the project's `build/` was exported (docs/adr/0378). `unsaved`
+/// has the files, from the project, with edits that are not on the disk.
+#[tauri::command]
+async fn export_states(
+    app: AppHandle,
+    project: String,
+    unsaved: Vec<String>,
+) -> R<Vec<font_output::Export>> {
+    blocking(move || {
+        may(&app, &project, RD)?;
+        font_output::export_states(
+            Path::new(&project),
+            &lock_cache(&app)?,
+            tool_path(&app, "golem").ok().as_deref(),
+            &unsaved,
+        )
     })
     .await
 }
@@ -5326,6 +5355,7 @@ pub fn run_app() {
             build_output_preview,
             build_page_preview,
             page_preview_dir,
+            export_states,
             review_output_fonts,
             approved_sheet_fonts,
             approve_sheet_fonts,

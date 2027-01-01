@@ -169,6 +169,7 @@ permissions = [
   "allow-build-output-preview",
   "allow-build-page-preview",
   "allow-page-preview-dir",
+  "allow-export-states",
   "allow-review-output-fonts",
   "allow-approved-sheet-fonts",
   "allow-approve-sheet-fonts",
