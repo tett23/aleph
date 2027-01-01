@@ -1,6 +1,6 @@
 # ADR 0367: `plates.json` と `finishing.json` の version 2 を読む
 
-Status: accepted-pending
+Status: accepted
 
 ## 文脈
 
