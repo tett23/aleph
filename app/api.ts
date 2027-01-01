@@ -118,7 +118,9 @@ export type Separator = "blank-line" | "line";
  * A manifest's chapter files in order, the separators their items in `chapters` name, and the
  * separator of every other file (`[source]`, else blank-line) (docs/adr/0004, docs/adr/0116).
  */
-export type ManifestSettings = { chapters: string[]; separators: { file: string; separator: Separator }[]; fallback: Separator; pdfOutputs?: string[] };
+export type ManifestSettings = { chapters: string[]; separators: { file: string; separator: Separator }[]; fallback: Separator; pdfOutputs?: string[];
+  /** Why some or all of the chapters could not be read. */
+  chaptersProblem?: string | null };
 /** A chapter taken out of `chapters` for the trash: its place (`[k]`, or `[k, j]` in a nested array) and its text (docs/adr/0033). */
 export type RemovedChapter = { index: number[]; text: string };
 

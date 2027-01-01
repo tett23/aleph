@@ -622,3 +622,35 @@ fn adr0355_i6_a_conversion_in_a_cover_uses_the_covers_manifest() {
     .is_err());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_chapter_is_added_to_and_taken_from_chapter_tables_in_their_form() {
+    let source = "[[chapters]]\nfile = \"a.gm\"\nmaster = \"body\"\n\n[metadata]\ntitle = \"x\"\n";
+    let (added, registered) = manifest::update(source, "章.gm", ChapterMode::Add).unwrap();
+    assert!(registered);
+    assert_eq!(
+        added,
+        "[[chapters]]\nfile = \"a.gm\"\nmaster = \"body\"\n\n[[chapters]]\nfile = \"章.gm\"\n\n[metadata]\ntitle = \"x\"\n"
+    );
+    assert_eq!(
+        manifest::update(&added, "章.gm", ChapterMode::Add).unwrap(),
+        (added.clone(), true)
+    );
+    assert_eq!(
+        manifest::update(&added, "章.gm", ChapterMode::Toggle).unwrap(),
+        (source.to_owned(), false)
+    );
+    // at the end of the file, with and without its last line end
+    for source in [
+        "[[chapters]]\nfile = \"a.gm\"",
+        "[[chapters]]\r\nfile = \"a.gm\"\r\n",
+    ] {
+        let (added, _) = manifest::update(source, "b.gm", ChapterMode::Add).unwrap();
+        assert!(added.starts_with(source));
+        assert_eq!(
+            crate::project_settings::chapters(&added),
+            ["a.gm", "b.gm"],
+            "{added}"
+        );
+    }
+}

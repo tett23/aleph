@@ -634,7 +634,7 @@ const runPages = async (ctx: Ctx, project: string, b: PageBuild<PageRequest>, re
         trimSize = metadata.trim;
         typeset = generation;
         if (sheet) {
-          if (!metadata.paths.includes(sheet.path)) throw new Error("この原稿は本の並びにないので、シートを組めません");
+          if (!metadata.paths.includes(sheet.path)) throw new Error(settings.chaptersProblem ?? "この原稿は本の並びにないので、シートを組めません");
           // the manifest may give a PDF of its own that is chosen, which is built whole
           if (kindOf(ctx, project) !== "sheet") throw REPLACED;
           const built = await composeSheet(ctx, project, sheet.path, prior?.pages.pdf, run.ask);

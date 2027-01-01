@@ -327,6 +327,22 @@ test("ADR 0361 I4: a manuscript out of the book's order is not asked for, and th
   assert.match(book.told.at(-1)?.message ?? "", /この原稿は本の並びにないので、シートを組めません/);
 });
 
+// a manifest whose chapters cannot be read is not taken for one without the sheet
+test("a manifest whose chapters cannot be read is told as such", async () => {
+  const book = await open();
+  const settings = views.commands.manifest_settings;
+  const chaptersProblem = "manifest.toml を TOML として読めないので、章の並びが分かりません";
+  views.commands.manifest_settings = () => ({ chapters: [], pdfOutputs: [], chaptersProblem });
+  try {
+    book.click("act", "build");
+    await settled();
+  } finally {
+    views.commands.manifest_settings = settings;
+  }
+  assert.equal(book.asks.length, 1);
+  assert.ok(book.told.at(-1)?.message.includes(chaptersProblem));
+});
+
 test("ADR 0361 I6: 「出力形式」 opened from 「シート」 builds the whole book", async () => {
   const book = await open();
   const outputs: object[] = [];
