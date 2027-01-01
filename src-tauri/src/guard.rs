@@ -618,6 +618,35 @@ pub(crate) fn lists_targets(args: &[String]) -> bool {
     args == ["build", "--list-targets", "--format", "json"]
 }
 
+/// Whether `tool` may run this: a build puts its outputs in the project's `build/`, so it is the
+/// writer's own (`export`), a galley, or the list of the targets. The previews of the pages and of
+/// the text are built by `build_page_preview` (docs/adr/0377).
+pub fn allowed_tool(program: &str, args: &[String], export: bool) -> Result<(), String> {
+    let galley = args.iter().any(|arg| arg == "--galley");
+    if !builds(program, args) || export || galley || lists_targets(args) {
+        Ok(())
+    } else {
+        Err(messages::internal(
+            "error[A05027]: 書き出しの印のない golem build は build フォルダに書けません",
+        ))
+    }
+}
+
+/// Whether `tool_stoppable` may run this: no build at all (docs/adr/0377).
+pub fn allowed_stoppable(program: &str, args: &[String]) -> Result<(), String> {
+    if builds(program, args) {
+        Err(messages::internal(
+            "error[A05028]: golem build は、途中で止める命令では動かせません",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn builds(program: &str, args: &[String]) -> bool {
+    program == "golem" && args.first().is_some_and(|sub| sub == "build")
+}
+
 /// `allowed` for Golem run with a text on its standard input. A build there does not go
 /// through the font check, so it must be the trial that writes no output (docs/adr/0333).
 pub fn allowed_input(args: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> {
@@ -1547,6 +1576,41 @@ mod tests {
         ];
         for a in refused {
             assert!(input_ok(a, &cwd, &r).is_err(), "{a:?}");
+        }
+    }
+
+    #[test]
+    fn adr0377_i6_only_an_export_a_galley_and_the_target_list_build_through_tool() {
+        let list = ["build", "--list-targets", "--format", "json"];
+        let builds: [(&[&str], bool); 9] = [
+            (&["build"], false),
+            (&["build", "--target", "html"], false),
+            (&["build", "--target", "text"], false),
+            (&["build", "--target", "pdf", "--source-map"], false),
+            (&["build", "--target", "pdf:bunko"], false),
+            (&["build", "--list-targets"], false),
+            (&["build", "--galley", "--format", "json"], true),
+            (&["build", "--galley", "--show-redlines"], true),
+            (&list, true),
+        ];
+        for (build, without_export) in builds {
+            let build = args(build);
+            assert_eq!(allowed_tool("golem", &build, true), Ok(()), "{build:?}");
+            assert_eq!(
+                allowed_tool("golem", &build, false).is_ok(),
+                without_export,
+                "{build:?}"
+            );
+            assert!(allowed_stoppable("golem", &build).is_err(), "{build:?}");
+        }
+        for (program, rest) in [
+            ("golem", ["check"]),
+            ("golem", ["fmt"]),
+            ("shem", ["render"]),
+            ("shem", ["build"]),
+        ] {
+            assert_eq!(allowed_tool(program, &args(&rest), false), Ok(()));
+            assert_eq!(allowed_stoppable(program, &args(&rest)), Ok(()));
         }
     }
 

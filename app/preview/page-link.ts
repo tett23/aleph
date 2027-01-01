@@ -1,7 +1,7 @@
 // The layout map of each project's last page build (docs/adr/0238, docs/adr/0242). Golem writes it with
 // --source-map from Golem root ADR 0663 on; an older Golem refuses the option, and Aleph then builds
 // without it, asks no more, and has no table: the jumps and the breaks do nothing.
-import { api } from "../api.ts";
+import { api, type PagePreviewOutput } from "../api.ts";
 import { parsePagesJson, type PageStartEntry } from "../editor/page-breaks.ts";
 import { dirname } from "../path.ts";
 import type { LayoutIndex } from "./layout-map.ts";
@@ -20,22 +20,22 @@ type Out = { code: number; stdout: string; stderr: string };
 const refused = (o: Out) => o.code !== 0 && (o.stderr + "\n" + o.stdout).includes("--source-map");
 
 /**
- * Runs `golem build` with --source-map unless this Golem (`key`, its path) refused it before; when it
- * refuses now, runs it again without and remembers that.
+ * Builds a PDF with its layout map unless this Golem (`key`, its path) refused --source-map before; when
+ * it refuses now, builds again without and remembers that.
  */
 export const createSourceMapBuild = () => {
   const old = new Set<string>();
-  return async (key: string, args: readonly string[], run: (args: string[]) => Promise<Out>): Promise<Out> => {
-    // `golem build --galley` always writes layout-map.json and rejects `--source-map`
-    if (args.includes("--galley")) return run([...args]);
+  return async <T extends Out>(key: string, output: PagePreviewOutput, run: (output: PagePreviewOutput) => Promise<T>): Promise<T> => {
+    // a galley always has a layout map, and its build rejects `--source-map`
+    if (!("sourceMap" in output)) return run(output);
     if (!old.has(key)) {
       // Aleph's font check may turn golem's refusal into an error that quotes it
-      const tried = await run([...args, "--source-map"]).then((out) => ({ out }), (error: unknown) => ({ error }));
+      const tried = await run({ ...output, sourceMap: true }).then((out) => ({ out }), (error: unknown) => ({ error }));
       if ("out" in tried && !refused(tried.out)) return tried.out;
       if ("error" in tried && !String(tried.error).includes("--source-map")) throw tried.error;
       old.add(key);
     }
-    return run([...args]);
+    return run({ ...output, sourceMap: false });
   };
 };
 

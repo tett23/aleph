@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createBuildLogs, revealBuildAction, renderBuildLog } from "./buildlog.ts";
+import { createBuildLogs, revealBuild, revealBuildAction, renderBuildLog } from "./buildlog.ts";
 import type { Out } from "./api.ts";
 
 test("ADR 0069 I1, I2: projects finishing in reverse order retain their actions and logs", async () => {
@@ -33,4 +33,15 @@ test("ADR 0069 I2: a launch failure retains the arguments and reason", async () 
   await logs.run("/a", ["build", "--profile", "prod"], async () => { throw new Error("no binary"); });
   const html = renderBuildLog(logs.get("/a")!);
   for (const part of ["build --profile prod", "起動失敗", "no binary"]) assert.ok(html.includes(part));
+});
+
+test("ADR 0377 I1: build/ is shown in the Finder only when something was exported", async () => {
+  const press = async (exists: () => Promise<boolean>) => {
+    const done: string[] = [];
+    await revealBuild("/p/build", { exists, reveal: (path) => { done.push(path); }, tell: (message) => { done.push(message); } });
+    return done;
+  };
+  assert.deepEqual(await press(async () => true), ["/p/build"]);
+  assert.deepEqual(await press(async () => false), ["まだ書き出していません。「ビルド」を押してください"]);
+  assert.deepEqual(await press(async () => { throw new Error("読めません"); }), ["/p/build"]);
 });

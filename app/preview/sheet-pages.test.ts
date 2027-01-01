@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test, { after, afterEach, before } from "node:test";
 import type { SheetPdfParams, SheetPdfResult, SheetSupport } from "./sheet-preview.ts";
-import { markOf, settled, startViews, wait, type FakeNode, type Views } from "./view-fixture.ts";
+import { markOf, previewDir, settled, startViews, wait, type FakeNode, type Views } from "./view-fixture.ts";
 
 let views: Views;
 let whole = 0;
@@ -16,8 +16,8 @@ before(async () => {
   w.setTimeout = (fn, ms) => real(fn, ms > 50_000 ? ms / 100 : ms);
   views.commands["plugin:window|get_all_windows"] = () => windows;
   // the text preview builds HTML with golem after a save: only the PDF of the whole is counted
-  const tool = views.commands.tool;
-  views.commands.tool = (a) => (a.name === "golem" && a.args.includes("html") ? { code: 0, stdout: "", stderr: "[]" } : tool(a));
+  const build = views.commands.build_page_preview;
+  views.commands.build_page_preview = (a) => (a.output.kind === "html" ? { code: 0, stdout: "", stderr: "[]", dir: "/t", files: [] } : build(a));
   fresh();
 });
 after(() => views.close());
@@ -95,6 +95,20 @@ const open = async ({ supported = true, scope = "sheet", held = false, first = "
     sheetPages: () => (book.pages() as FakeNode | null)?.dataset.generation?.startsWith("sheet/") ?? false,
   };
 };
+test("ADR 0377 I7: the sheet of a book that was not built whole gives no page values", async () => {
+  const { exists } = views.commands;
+  const asked: string[] = [];
+  views.commands.exists = (a) => { if (!a.path.endsWith("/page-values.json")) return true; asked.push(a.path); return false; };
+  try {
+    const book = await open();
+    assert.equal(book.asks.length, 1);
+    assert.equal("pageValues" in book.asks[0].params, false);
+    assert.deepEqual(asked, [`${previewDir(book.project, { kind: "pdf", sourceMap: true })}/page-values.json`]);
+  } finally {
+    views.commands.exists = exists;
+  }
+});
+
 /** What is remembered of the choices made, by project. */
 const scopes = (book: { kept: Map<string, unknown> }) => Object.values(book.kept.get("pageScopes") ?? {});
 const button = (head: FakeNode, attribute: string) => new RegExp(`<button[^>]*${attribute}[^>]*>`).exec(head.innerHTML)?.[0] ?? "";
@@ -105,7 +119,7 @@ test("ADR 0361 I4: the sheet is asked for into the app's folders, and its pages 
   const { params } = book.asks[0];
   assert.match(params.textDocument.uri, /\/a\.gm$/);
   assert.match(params.outputDir, /^\/t\//);
-  assert.equal(params.pageValues, `${book.project}/build/pdf/page-values.json`);
+  assert.equal(params.pageValues, `${previewDir(book.project, { kind: "pdf", sourceMap: true })}/page-values.json`);
   assert.ok(book.sheetPages());
   assert.equal(views.drawn.at(-1)?.pdf, `${params.outputDir}/sheet.pdf`);
   assert.equal(whole, 0);

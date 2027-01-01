@@ -159,9 +159,11 @@ export const startPreviewWindow = async (view: "pages" | "plain", project: strin
           const path = followedPath(target);
           if (path) return prepareMarkdownHtml(body, () => recheckedHtml(markdownHtml, workspace), target.vertical, path);
         }
+        // the images are where Rust places the text's preview, not where the other window says (docs/adr/0377)
+        const previews = await api.pagePreviewDir(target.project, { kind: "html" }).then((dir) => [dir], () => []);
         // Another window sent the HTML: checked again before it is drawn (docs/adr/0208).
         return preparePlain(body, (sections ?? []).map((s) => ({
-          path: String(s.path), title: String(s.title), html: recheckedHtml(String(s.html), workspace),
+          path: String(s.path), title: String(s.title), html: recheckedHtml(String(s.html), workspace, ...previews),
         })), target.vertical);
       });
     }));

@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
+import type { PagePreviewOutput } from "../api.ts";
 import { markRegion, quietWindow } from "../waiting-fixture.ts";
+import { previewDir } from "./view-fixture.ts";
 
-type Args = { stop: number; name: string; args: string[]; cwd: string; path: string; manifest: string };
+type Args = { stop: number; project: string; output: PagePreviewOutput; name: string; args: string[]; cwd: string; path: string; manifest: string; export?: boolean };
 type Out = { code: number; stdout: string; stderr: string };
 type Command = { id: string; run: (ctx: unknown) => unknown };
 
@@ -53,6 +55,10 @@ let server: ViteDevServer;
 const names = new Map<string, string[]>();
 /** Golem's runs, "<project> <target>", with "(preview)" for the preview's own. */
 const runs: string[] = [];
+/** What each build through `tool` tells Rust of itself: `true` for an export. */
+const marks: (boolean | undefined)[] = [];
+/** What the previews ask Rust to build. */
+const asked: PagePreviewOutput[] = [];
 /** The end of the next builds from the build settings, when a test holds them. */
 let held: Promise<Out> | null = null;
 let answer: Out = { code: 0, stdout: "", stderr: "[]" };
@@ -61,33 +67,42 @@ let answer: Out = { code: 0, stdout: "", stderr: "[]" };
 let heldPages: Map<number, (out: Out | null) => void> | null = null;
 let numbers = 0;
 const stopped: number[] = [];
+/** What the preview's builds end with, whether they write no PDF, and the folders and files read. */
+let madePages: Out = { code: 0, stdout: "", stderr: "[]" };
+let noPdf = false;
+const listed: string[] = [];
+const texts: string[] = [];
 
 const OK: Out = { code: 0, stdout: "", stderr: "[]" };
 const commands: Record<string, (a: Args) => unknown> = {
   tool: (a) => {
     if (a.name !== "golem") return OK;
     const target = a.args.includes("--target") ? a.args[a.args.indexOf("--target") + 1] : "all";
-    const own = a.args.includes("--source-map");
-    runs.push(`${a.cwd} ${target}${own ? " (preview)" : ""}`);
-    return own ? OK : held ?? answer;
+    runs.push(`${a.cwd} ${target}`);
+    marks.push(a.export);
+    return held ?? answer;
   },
   new_stop: () => ++numbers,
-  tool_stoppable: (a) => {
-    const out = commands.tool(a);
-    return heldPages && a.name === "golem" ? new Promise((end) => heldPages!.set(a.stop, end)) : out;
+  tool_stoppable: (a) => commands.tool(a),
+  build_page_preview: async ({ project, output, stop }) => {
+    asked.push(output);
+    runs.push(`${project} ${output.kind === "named-pdf" ? `pdf:${output.name}` : output.kind} (preview)`);
+    const out = await (heldPages && stop !== null ? new Promise<Out | null>((end) => heldPages!.set(stop, end)) : madePages);
+    return out && { ...out, dir: previewDir(project, output), files: [] };
   },
+  page_preview_dir: ({ project, output }) => previewDir(project, output),
   stop_tool: (a) => {
     stopped.push(a.stop);
     heldPages?.get(a.stop)?.(null);
   },
   tool_info: () => ({ version: "golem test" }),
-  read_text: (a) => (a.path.endsWith("/manifest.toml") ? a.path.replace("/manifest.toml", "") : ""),
+  read_text: (a) => texts.push(a.path) && (a.path.endsWith("/manifest.toml") ? a.path.replace("/manifest.toml", "") : ""),
   // the text of a manifest is the path of its project
   manifest_settings: (a) => ({ chapters: ["a.gm"], pdfOutputs: names.get(a.manifest) ?? [] }),
   list_tree: () => [],
   exists: () => true,
   temp_dir: () => "/t",
-  list_dir: (a) => (a.path.startsWith("/book") ? [`${a.path}/book.pdf`] : ["/t/1.png"]),
+  list_dir: (a) => { listed.push(a.path); return a.path.startsWith("/t") ? ["/t/1.png"] : noPdf ? [] : [`${a.path}/book.pdf`]; },
   png_sizes: () => [[420, 596]],
   read_bytes: () => new ArrayBuffer(4),
 };
@@ -125,13 +140,17 @@ after(() => server.close());
 
 let books = 0;
 /** The page preview of a new book with the outputs bunko and shinsho, and its build settings. */
-const openBook = async () => {
+const openBook = async (previewMode = "pages") => {
   const project = `/book${++books}`;
   names.set(project, ["bunko", "shinsho"]);
   answer = OK;
   held = null;
   heldPages = null;
   stopped.length = 0;
+  runs.length = 0;
+  marks.length = 0;
+  asked.length = 0;
+  texts.length = 0;
   const { uiState } = await server.ssrLoadModule("/app/uistate.ts");
   uiState().set("buildOptions", {});
   const { mountPreview } = await server.ssrLoadModule("/app/preview/mount.ts");
@@ -143,15 +162,16 @@ const openBook = async () => {
     const preview = { id: 2, open: [], focus: 0, plot: null, preview: true };
     return { open: [doc], focus: 0, pane: 0, followed: 1, workspace: "/", previewMode: "pages", composeMode: "final", vertical: {}, panes: [{ active: 0, tabs: [sheet] }, { active: 0, tabs: [preview] }] };
   };
-  let state = stateOf(project);
+  let state = { ...stateOf(project), previewMode };
   const head = node();
   const body = node();
   const list: Command[] = [];
+  const told: string[] = [];
   const base: Record<string | symbol, unknown> = {
     config: { dpi: 72, golemPath: "" }, view: {}, kindViews: {}, settings: [], commands: list, status: [], statusActions: {}, titles: new Map(),
     store: { get: () => state, subscribe() {}, dispatch() {} },
     toast() {},
-    notify() {},
+    notify: ({ message }: { message: string }) => { told.push(message); },
     refresh: (what: string[] = ["previewTab"]) => {
       if (what.includes("previewTab")) (base.view as { previewTab: (...a: unknown[]) => void }).previewTab(head, body, ctx);
     },
@@ -164,9 +184,11 @@ const openBook = async () => {
   mountProjectBuild(ctx);
   ctx.refresh();
   await settle();
+  const opened = { runs: [...runs], marks: [...marks] };
   runs.length = 0;
+  marks.length = 0;
   return {
-    project,
+    project, opened, told,
     /** The choice in the head. */
     shown: () => /data-preview-pdf-output[\s\S]*?<\/button>/.exec(head.innerHTML)?.[0].replace(/^[^>]*>/, "").replace(/<[^>]*>/g, "").trim() ?? null,
     listed: () => head.innerHTML,
@@ -296,6 +318,51 @@ test("ADR 0348 I1, I4: a build that ends after another book is opened changes on
   assert.deepEqual(runs, []);
   await book.open(book.project);
   assert.equal(book.shown(), "pdf:bunko");
+});
+
+test("ADR 0377 I1, I6: only the build that the writer asks for goes through tool, as an export", async () => {
+  const book = await openBook();
+  await book.rebuildPages();
+  assert.deepEqual([previews().length, marks], [1, []]);
+  for (const target of ["all", "pdf", "html", "epub"]) {
+    marks.length = 0;
+    await book.build(target);
+    assert.deepEqual([runs, marks], [[`${book.project} ${target}`], [true]]);
+  }
+  // the preview of another PDF follows its build
+  marks.length = 0;
+  asked.length = 0;
+  await book.build("pdf:bunko");
+  assert.deepEqual([previews().length, marks], [1, [true]]);
+  assert.deepEqual(asked, [{ kind: "named-pdf", name: "bunko", sourceMap: true }]);
+});
+
+test("ADR 0377 I1, I5: the preview of the text is built and read outside build/", async () => {
+  const book = await openBook("plain");
+  const dir = previewDir(book.project, { kind: "html" });
+  assert.deepEqual(book.opened, { runs: [`${book.project} html (preview)`], marks: [] });
+  assert.ok(texts.includes(`${dir}/a.html`));
+  assert.deepEqual(texts.filter((path) => path.startsWith(`${book.project}/build`)), []);
+});
+
+test("ADR 0377 I1, I5: the pages are read where Rust placed them", async () => {
+  const book = await openBook();
+  listed.length = 0;
+  await book.rebuildPages();
+  assert.ok(listed.includes(previewDir(book.project, { kind: "pdf", sourceMap: true })));
+  assert.deepEqual(listed.filter((path) => path.startsWith("/book")), []);
+});
+
+test("ADR 0377 I5: a build without a PDF says so in one sentence, without a folder", async () => {
+  const book = await openBook();
+  noPdf = true;
+  try {
+    await book.rebuildPages();
+  } finally {
+    noPdf = false;
+  }
+  assert.match(book.told.at(-1) ?? "", /Golem が本の PDF を作りませんでした。「問題」の一覧を確かめてから、組みなおしてください/);
+  assert.doesNotMatch(book.told.at(-1) ?? "", /build\//);
 });
 
 test("ADR 0353 I1, I5, I6: a request during the preview's golem stops it without an error, and builds once after it", async () => {
