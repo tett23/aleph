@@ -1,6 +1,6 @@
 # ADR 0332: 名前付き PDF を、フォントの検査を通してから、その名前のフォルダだけに置く
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"A3 の、名前付き PDF のプレビューが読む場所","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]}]
 
 ## 文脈
 

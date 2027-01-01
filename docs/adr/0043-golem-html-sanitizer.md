@@ -1,6 +1,6 @@
 # ADR 0043: Golem の HTML を許可リストで組み立て直す
 
-Status: accepted
+Status: superseded [{"part":"画像を許す範囲","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]}]
 
 ## 文脈
 

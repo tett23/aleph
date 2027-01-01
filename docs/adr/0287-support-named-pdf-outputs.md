@@ -1,6 +1,6 @@
 # ADR 0287: 名前付き PDF 出力（`--target pdf:<name>`）をビルド、プリフライト、プレビューで扱う
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"I2 と A1 の、名前付き PDF のプレビューが読む場所","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]}]
 
 ## 文脈
 

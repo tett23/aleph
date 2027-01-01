@@ -1,6 +1,6 @@
 # ADR 0348: ビルドした PDF を、ページプレビューにも出す
 
-Status: accepted
+Status: superseded [{"part":"A2 の、名前付き PDF のプレビューが読む場所","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]}]
 
 ## 文脈
 

@@ -1,6 +1,6 @@
 # ADR 0375: Aleph のビルドでも、フォントの一覧を成果物の隣に書く
 
-Status: accepted-pending
+Status: superseded-pending [{"part":"「古い一覧を残さない」のうちプレビューの部分","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]},{"part":"I9","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]}]
 
 ## 文脈
 

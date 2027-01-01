@@ -1,6 +1,6 @@
 # ADR 0330: 出力形式のプレビューは、Rust が決めた作業先でビルドする
 
-Status: accepted
+Status: superseded [{"part":"「実装しないこと」の、本文とページのプレビューの出力先を変えないこと","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"],"kind":"supplement"}]
 
 ## 文脈
 
