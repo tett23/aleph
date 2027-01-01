@@ -65,7 +65,7 @@ const openPanel = (one: OneCharacter, found: Found, pick: (candidate: Candidate)
     void drawSpecimens(found.font, model.items, cells).catch(error => {
       // the characters as text, in the screen's font, when Sofel cannot draw them
       model.items.forEach((item, i) => { if (cells[i] && !cells[i].firstChild) cells[i].textContent = item.text; });
-      notifyError(withCause("異体字の見本を描けなかったため、候補を画面のフォントで表示しています。括弧の中の理由を確かめて、その文の次の一手に従ってください", error));
+      notifyError(withCause("error[A12068]: 異体字の見本を描けなかったため、候補を画面のフォントで表示しています。括弧の中の理由を確かめて、その文の次の一手に従ってください", error));
     });
   }
 };
