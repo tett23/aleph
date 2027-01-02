@@ -1,15 +1,17 @@
 // "原稿に変換" for Markdown (.md) and TeX (.tex) sheets via `golem import` (docs/adr/0061).
 import { addCommands } from "./commands.ts";
-import { api, type ImportDiagnostic, type ImportFormat, type ImportRoute } from "./api.ts";
+import { api, type ImportDiagnostic, type ImportFormat, type ImportRoute, type StyleAddition } from "./api.ts";
 import type { Ctx } from "./ctx.ts";
 import { runDiag, showDiag } from "./diag/mount.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
-import { diagnosticsHtml, formatLabel, orphansHtml } from "./import-html.ts";
+import { diagnosticsHtml, formatLabel, orphansHtml, styleAdditionHtml } from "./import-html.ts";
 import { withCause } from "./messages.ts";
 import { basename, rel } from "./path.ts";
 import { allDocs, focused } from "./store.ts";
+import { importSheets, savingStyle, stylePath } from "./theorem-style.ts";
 import { choiceDialog, onPress } from "./ui/dom.ts";
+import { copyText } from "./ui/notices.ts";
 import { hasUnsaved, notifyReimport } from "./reimport-notice.ts";
 import { settleReimport } from "./ui/reimportdialog.ts";
 import { reloadTree, treeMenus } from "./ui/tree.ts";
@@ -32,11 +34,16 @@ export type ConversionPreview = {
   rawStderr: string;
   /** The manuscripts whose Markdown is gone (docs/adr/0368). */
   orphans?: string[];
+  /** What style.toml lacks for the theorems of a LaTeX source (docs/adr/0369). */
+  style?: StyleAddition;
+  /** The sheet of style.toml has changes that are saved with the settings. */
+  styleUnsaved?: boolean;
 };
 
 export type PreviewChoice = {
   registerChapter: boolean;
   runCheck: boolean;
+  appendStyle?: boolean;
 };
 
 export type DiffLine = {
@@ -100,10 +107,10 @@ export const buildPreviewHtml = (preview: ConversionPreview): string => {
   for (const d of preview.diagnostics) {
     if (d.isPreamble) {
       hasPreamble = true;
-      srcMarked.set(d.line, "preamble");
+      if (!d.file) srcMarked.set(d.line, "preamble");
       if (d.outputLine !== null) outMarked.set(d.outputLine, "preamble");
     } else if (d.isUnsupported) {
-      if (!srcMarked.has(d.line)) srcMarked.set(d.line, "unsupported");
+      if (!d.file && !srcMarked.has(d.line)) srcMarked.set(d.line, "unsupported");
       if (d.outputLine !== null && !outMarked.has(d.outputLine)) outMarked.set(d.outputLine, "unsupported");
     }
   }
@@ -131,6 +138,7 @@ export const buildPreviewHtml = (preview: ConversionPreview): string => {
       <section><div class="mdconv-sub">変換後（${esc(basename(preview.destination))}）</div><div class="mdconv-code">${renderMarkedLines(preview.gm, outMarked)}</div></section>
     </div>
     ${diagnosticsHtml(preview.diagnostics)}
+    ${styleAdditionHtml(preview.style ?? { status: "none" }, !!preview.styleUnsaved)}
     ${orphansHtml(preview.orphans ?? [])}
     ${diffHtml}
     <div class="mdconv-opts">${projectOpts}</div>
@@ -138,7 +146,7 @@ export const buildPreviewHtml = (preview: ConversionPreview): string => {
   </div></div>`;
 };
 
-const showPreviewDialog = (preview: ConversionPreview): Promise<PreviewChoice | null> =>
+export const showPreviewDialog = (preview: ConversionPreview): Promise<PreviewChoice | null> =>
   new Promise((resolve) => {
     const wrapper = document.createElement("template");
     wrapper.innerHTML = buildPreviewHtml(preview);
@@ -153,8 +161,14 @@ const showPreviewDialog = (preview: ConversionPreview): Promise<PreviewChoice | 
       if (t.closest("[data-ok]")) {
         const reg = Boolean(dim.querySelector<HTMLInputElement>("[data-register]")?.checked);
         const chk = Boolean(dim.querySelector<HTMLInputElement>("[data-check]")?.checked);
-        done({ registerChapter: reg, runCheck: chk });
+        const style = Boolean(dim.querySelector<HTMLInputElement>("[data-style]")?.checked);
+        return done({ registerChapter: reg, runCheck: chk, appendStyle: style });
       }
+      if (t.closest("[data-copy-style]") && preview.style?.status === "blocked") void copyText(preview.style.toml);
+    });
+    dim.addEventListener("change", (e) => {
+      const mark = (e.target as HTMLElement).closest<HTMLInputElement>("[data-style]");
+      if (mark) dim.querySelector<HTMLElement>("[data-style-off]")!.hidden = mark.checked;
     });
     document.body.append(dim);
   });
@@ -184,22 +198,35 @@ const convertWhole = async (ctx: Ctx, asks: Asks, source: Source, destination?: 
   const format = await asks.pickFormat(source.path, formatOptionsFor(source.path));
   if (!format) return;
   const live = source.text();
-  const preview = await api.previewManuscriptConversion(source.path, source.project, format, live, destination);
-  const choice = await asks.confirmPreview(preview);
+  const latex = format === "latex";
+  const sheets = latex ? importSheets(ctx, source.path, source.project) : undefined;
+  const preview = await api.previewManuscriptConversion(source.path, source.project, format, live, destination, sheets);
+  const book = source.project ?? preview.project;
+  const style = preview.style?.status === "append" && book !== null ? { path: stylePath(book), toml: preview.style.toml } : null;
+  const choice = await asks.confirmPreview({ ...preview, styleUnsaved: style !== null && sheets?.drafts[style.path] !== undefined });
   if (!choice) return;
-  const { destination: to, project, chapterRegistered } = await api.saveManuscriptConversion(
+  const appendStyle = style !== null && !!choice.appendStyle;
+  const save = () => api.saveManuscriptConversion(
     source.path,
     source.project,
     format,
     preview.revision,
     preview.overwrite,
     choice.registerChapter,
-    live,
+    latex ? source.text() : live,
     destination,
+    // the sheets as they are now: Rust stops when they are not those of the preview (docs/adr/0369)
+    sheets && importSheets(ctx, source.path, source.project, Object.keys(sheets.drafts)),
+    appendStyle,
   );
+  const { destination: to, project, chapterRegistered } = appendStyle ? await savingStyle(ctx, style.path, style.toml, save) : await save();
   await reloadTree(ctx);
   await ctx.open([to]);
-  ctx.toast(`${basename(to)} を保存しました${chapterRegistered ? "（manifest.toml の chapters に登録しました）" : ""}`);
+  const also = [...(appendStyle ? ["style.toml に定理などの設定を足しました"] : []), ...(chapterRegistered ? ["manifest.toml の chapters に登録しました"] : [])];
+  const added = also.length ? `（${also.join("、")}）` : "";
+  if (style && !appendStyle)
+    ctx.notify({ level: "warning", sticky: true, message: `warning[A14044]: ${basename(to)} を保存しました${added}。定理などの設定が足りないので、まだ組めません。もう一度「原稿に変換」を選ぶと足せます` });
+  else ctx.toast(`${basename(to)} を保存しました${added}`);
   if (choice.runCheck && project) await checkAfter(ctx, project, to);
 };
 

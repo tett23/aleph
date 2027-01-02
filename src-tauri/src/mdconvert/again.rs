@@ -256,15 +256,12 @@ fn texts(
     })?;
     let (input, source) = read_source_text(plan, live)?;
     // the new Markdown first, so that a Golem that converts nothing is not taken for a broken base
-    let (author, stderr) = run_golem_import(golem, &plan.root, reach, plan.format, &input)?;
-    let (base, _) = run_golem_import(
-        golem,
-        &plan.root,
-        reach,
-        record.dialect.format(),
-        &record.markdown,
-    )
-    .map_err(|e| {
+    let import = |format: ImportFormat, markdown: &str| {
+        let args = format.args(&plan.source, None);
+        run_golem_import(golem, &plan.root, reach, format, &args, markdown)
+    };
+    let (author, stderr) = import(plan.format, &input)?;
+    let (base, _) = import(record.dialect.format(), &record.markdown).map_err(|e| {
         Stop::NoBase(format!(
             "error[A14027]: 前に取り込んだ Markdown を、もう一度変換できませんでした：{e}"
         ))
@@ -312,7 +309,7 @@ fn preview(
         unchanged: merged.unchanged(),
         places: merged.places().to_vec(),
         settled: merged.settle(&[]),
-        diagnostics: parse_import_diagnostics(&texts.stderr, &texts.author),
+        diagnostics: parse_import_diagnostics(&texts.stderr, &texts.author, &plan.source),
         orphans: orphans(plan),
         base: texts.base,
         current: texts.current,
@@ -412,7 +409,8 @@ fn adopt(
         .ok_or("error[A14032]: Markdown のほかは取り込みなおせません")?;
     let (input, source) = read_source_text(plan, live)?;
     // a Markdown that cannot be converted could not be the base either
-    run_golem_import(golem, &plan.root, reach, plan.format, &input)?;
+    let args = plan.format.args(&plan.source, None);
+    run_golem_import(golem, &plan.root, reach, plan.format, &args, &input)?;
     let mut documents: Vec<Document> = source.into_iter().collect();
     documents.push(Document {
         path: plan.destination.clone(),

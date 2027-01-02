@@ -1372,7 +1372,23 @@ a.wikilink.missing { color: var(--faint); text-decoration-style: dotted; }
 .mdconv-unsupported, .mdconv-diff-del { background: color-mix(in srgb, var(--del) 16%, transparent); }
 .mdconv-diff-add { background: color-mix(in srgb, var(--add) 16%, transparent); }
 .mdconv-dialog > .mdconv-diags { max-height: 20%; overflow: auto; padding-left: 18px; }
+.mdconv-dialog > .mdconv-style { flex: 0 1 auto; min-height: 90px; max-height: 28%; display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 1.6; }
+.mdconv-style p { margin: 0; overflow-wrap: anywhere; }
+.mdconv-style > * { flex: none; }
+.mdconv-style > .mdconv-style-body { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.mdconv-style-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: flex-start; }
+.mdconv-style-row > details { flex: 1 1 260px; min-width: 0; }
+.mdconv-style table { border-collapse: collapse; margin: 4px 0; }
+.mdconv-style th, .mdconv-style td { text-align: left; padding: 1px 16px 1px 0; overflow-wrap: anywhere; }
+.mdconv-style th { font-weight: normal; color: var(--text-2); }
+.mdconv-style pre { margin: 4px 0 0; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mdconv-dialog > .mdconv-diff { flex: 1 1 0; }
+/* the panes keep their room beside the settings of the theorems */
+.mdconv-dialog > .mdconv-diags:has(~ .mdconv-style) { max-height: 12%; }
+@media (max-height: 720px) {
+  .mdconv-dialog > .mdconv-style { max-height: 19%; min-height: 0; }
+  .mdconv-dialog > .mdconv-diags:has(~ .mdconv-style) { max-height: 10%; }
+}
 .mdconv-opts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
 .mdconv-dialog .mbuttons { display: flex; gap: 8px; justify-content: flex-end; }
 .mdconv-dialog .mbuttons .btn { white-space: nowrap; }
