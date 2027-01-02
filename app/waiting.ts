@@ -6,7 +6,7 @@ import type { Clock } from "./notify.ts";
 /** The mark shows once a wait has taken longer than this. */
 export const WAIT_MARK_AFTER_MS = 500;
 
-export type WaitStage = "queue" | "compose" | "draw" | "load" | "build" | "galleyPdf";
+export type WaitStage = "queue" | "compose" | "draw" | "load" | "build" | "galleyPdf" | "import" | "importFree" | "importSave";
 /** What is seen meanwhile: nothing old, an older typesetting of the same target, or another target. */
 export type Behind = "none" | "older" | "other";
 
@@ -28,6 +28,9 @@ const STAGE: Record<WaitStage, string> = {
   load: "読み込んでいます…",
   build: "ビルドしています…",
   galleyPdf: "ゲラ PDF を書き出しています…",
+  import: "原稿に変換しています…",
+  importFree: "上限を外して変換しています…",
+  importSave: "保存の前に、もう一度変換して確かめています…",
 };
 const BEHIND: Record<Behind, string> = { none: "", older: "前の版です。", other: "切り替える前の表示です。" };
 

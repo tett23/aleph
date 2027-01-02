@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "vite";
+import { handClock } from "./waiting-fixture.ts";
 
 test("ADR 0065 I3: a clicked md uses its live text while another tab is active", async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false }, appType: "custom" });
@@ -17,7 +18,7 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
     let overwrite = false;
     api.previewManuscriptConversion = async (source: string, project: string | null, format: string, text: string | null) => {
       previews.push([source, project, format, text]);
-      return {
+      return { kind: "done", value: {
         source,
         destination: source.replace(/\.(md|tex)$/i, ".gm"),
         project,
@@ -29,8 +30,9 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
         gm: text ?? "# Disk",
         diagnostics: [],
         rawStderr: "",
-      };
+      } };
     };
+    api.newStop = async () => 1;
     api.saveManuscriptConversion = async (
       source: string,
       project: string | null,
@@ -41,7 +43,7 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
       text: string | null,
     ) => {
       saves.push([source, project, format, revision, ow, registerChapter, text]);
-      return { destination: source.replace(/\.(md|tex)$/i, ".gm"), project, chapterRegistered: registerChapter };
+      return { kind: "done", value: { destination: source.replace(/\.(md|tex)$/i, ".gm"), project, chapterRegistered: registerChapter } };
     };
     api.listTree = async () => [];
     api.locateImport = async () => ({ kind: "fresh" });
@@ -58,6 +60,7 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
     };
 
     await convertToGm(ctx, "/w/first.md", {
+      clock: handClock().clock,
       pickFormat: async () => "gfm",
       confirmPreview: async () => ({ registerChapter: false, runCheck: false }),
     });
@@ -66,6 +69,7 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
     assert.deepEqual(opened, [["/w/first.gm"]]);
 
     await convertToGm(ctx, "/w/third.md", {
+      clock: handClock().clock,
       pickFormat: async () => "zenn",
       confirmPreview: async () => ({ registerChapter: false, runCheck: false }),
     });
@@ -75,6 +79,7 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
     // Cancelling overwrite preview does not save or open anything
     overwrite = true;
     await convertToGm(ctx, "/w/first.md", {
+      clock: handClock().clock,
       pickFormat: async () => "gfm",
       confirmPreview: async () => null,
     });
@@ -86,6 +91,7 @@ test("ADR 0065 I3: a clicked md uses its live text while another tab is active",
     ctx.projects.push("/w/book");
     api.previewManuscriptConversion = async () => { throw new Error("golem import unavailable"); };
     await convertToGm(ctx, "/w/book/chapter.md", {
+      clock: handClock().clock,
       pickFormat: async () => "gfm",
       confirmPreview: async () => ({ registerChapter: true, runCheck: true }),
     });
@@ -137,7 +143,7 @@ test("ADR 0061 A1, I2, I3: supports all four formats, highlights unsupported and
     assert.doesNotMatch(html, /checked/);
 
     const saved: unknown[][] = [];
-    api.previewManuscriptConversion = async (source: string, project: string | null, format: string) => ({
+    api.previewManuscriptConversion = async (source: string, project: string | null, format: string) => ({ kind: "done", value: {
       source,
       destination: source.replace(/\.(md|tex)$/i, ".gm"),
       project,
@@ -149,10 +155,11 @@ test("ADR 0061 A1, I2, I3: supports all four formats, highlights unsupported and
       gm: "out",
       diagnostics: [],
       rawStderr: "",
-    });
+    } });
+    api.newStop = async () => 1;
     api.saveManuscriptConversion = async (...args: unknown[]) => {
       saved.push(args);
-      return { destination: "/w/book/fig.gm", project: "/w/book", chapterRegistered: false };
+      return { kind: "done", value: { destination: "/w/book/fig.gm", project: "/w/book", chapterRegistered: false } };
     };
     api.listTree = async () => [];
     api.locateImport = async () => ({ kind: "fresh" });
@@ -169,6 +176,7 @@ test("ADR 0061 A1, I2, I3: supports all four formats, highlights unsupported and
 
     // Cancelling format picker aborts immediately
     await convertToGm(ctx, "/w/book/fig.tex", {
+      clock: handClock().clock,
       pickFormat: async () => null,
       confirmPreview: async () => ({ registerChapter: true, runCheck: true }),
     });
@@ -176,6 +184,7 @@ test("ADR 0061 A1, I2, I3: supports all four formats, highlights unsupported and
 
     // TikZ conversion saves without registering chapter or running check
     await convertToGm(ctx, "/w/book/fig.tex", {
+      clock: handClock().clock,
       pickFormat: async () => "tikz",
       confirmPreview: async () => ({ registerChapter: false, runCheck: false }),
     });

@@ -1,11 +1,14 @@
-// The theorem settings of a LaTeX import and the sheet of style.toml, with a Rust side of its own (docs/adr/0369).
+// The theorem settings of a LaTeX import and the sheet of style.toml, with a Rust side of its own (docs/adr/0369);
+// and the waits, the stop and the limits of an import, in the real notifications with a clock moved by hand (docs/adr/0374).
 import assert from "node:assert/strict";
 import test, { after, before } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
 import type { ImportSheets, StyleAddition } from "./api.ts";
 import type { TextChange } from "./editor/types.ts";
 import type { ConversionPreview } from "./mdconvert.ts";
-import type { NotifyOpts } from "./notify.ts";
+import type { Notifications, NotifyOpts } from "./notify.ts";
+import { startViews, type Views } from "./preview/view-fixture.ts";
+import { handClock } from "./waiting-fixture.ts";
 
 let server: ViteDevServer;
 let api: typeof import("./api.ts").api;
@@ -96,6 +99,7 @@ const run = async (o: {
     save: (path) => { disk.set(path, text(path)); set(path, "saved", text(path)); },
   };
   Object.assign(api, {
+    newStop: async () => 1,
     exists: async (path: string) => disk.has(path),
     readText: async (path: string) => disk.get(path)!,
     listTree: async () => [],
@@ -105,7 +109,7 @@ const run = async (o: {
     },
     previewManuscriptConversion: async (...a: unknown[]) => {
       asked.push(a[5] as ImportSheets);
-      return preview({ style: o.style ?? append });
+      return { kind: "done", value: preview({ style: o.style ?? append }) };
     },
     saveManuscriptConversion: async (...a: unknown[]) => {
       const [sheets, appendStyle] = [a[8] as ImportSheets, a[9] as boolean];
@@ -115,7 +119,7 @@ const run = async (o: {
       o.whileSaving?.(world);
       if (o.fail) throw new Error("書けません");
       if (appendStyle) disk.set(STYLE, given + TOML);
-      return { destination: "/w/p/tex/01.gm", project: "/w/p", chapterRegistered: !!o.register, styleAppended: appendStyle };
+      return { kind: "done", value: { destination: "/w/p/tex/01.gm", project: "/w/p", chapterRegistered: !!o.register, styleAppended: appendStyle } };
     },
   });
   await mdconvert.convertToGm(ctx as never, SOURCE, {
@@ -250,4 +254,346 @@ test("only the lines of the source are marked in the preview", () => {
   assert.match(marked(null), /mdconv-unsupported/);
   assert.doesNotMatch(marked("sub.tex"), /mdconv-unsupported/);
   assert.match(marked("sub.tex"), /入力 sub\.tex 1:1/);
+});
+
+// ---- the waits, the stop and the limits (docs/adr/0374) ----
+
+const PAPER = "/w/p/main.tex";
+const SPLIT = "章ごとの分けかたを見る";
+const FREE = "上限を外して続ける";
+type Kind = "done" | "cancelled" | "limited" | "broken";
+type Sent = { stop: number; noLimits: boolean; text: string | null; format: string; destination: string | null; drafts: Record<string, string> };
+type Golem = { what: "preview" | "save"; sent: Sent; /** the answer of Rust, or its error */ end: (kind: Kind | Error) => Promise<void> };
+let views: Views;
+before(async () => { views = await startViews(); });
+after(() => views.close());
+/** Lets every promise that can go on do so. */
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((next) => setImmediate(next)); };
+
+/** main.tex in a sheet, a Rust side whose golem runs until a test ends it, and the notifications as they are. */
+const importing = async (o: { /** the files are being written: a stop comes too late */ writing?: boolean } = {}) => {
+  const [{ notifications, notify }, { convertToGm }, { initialState, reduce }] = await Promise.all(
+    ["/app/ui/notices.ts", "/app/mdconvert.ts", "/app/store.ts"].map((path) => views.load(path)),
+  );
+  const model = notifications() as Notifications;
+  for (const { id } of model.shown().notes) model.dismiss(id);
+  model.clearHistory();
+  const clock = handClock();
+  const runs: Golem[] = [];
+  const ends = new Map<number, (kind: Kind) => void>();
+  const pages: string[] = [];
+  const opened: string[] = [];
+  const answer = (what: Golem["what"]) => (sent: Sent) => new Promise((ok, no) => {
+    const value = what === "save"
+      ? { destination: "/w/p/main.gm", project: "/w/p", chapterRegistered: false, styleAppended: false }
+      : preview({ source: PAPER, destination: "/w/p/main.gm" });
+    const give = (kind: Kind | Error) => (kind instanceof Error ? no(kind.message) : ok(kind === "done" ? { kind, value } : { kind }));
+    ends.set(sent.stop, give);
+    runs.push({ what, sent: structuredClone(sent), end: async (kind) => { give(kind); await settle(); } });
+  });
+  let numbers = 0;
+  Object.assign(views.commands, {
+    new_stop: ({ page }: { page: string }) => (pages.push(page), ++numbers),
+    stop_tool: ({ stop }: { stop: number }) => { if (!o.writing) ends.get(stop)?.("cancelled"); },
+    preview_manuscript_conversion: answer("preview"),
+    save_manuscript_conversion: answer("save"),
+    open_url: ({ url }: { url: string }) => void opened.push(url),
+  });
+  let text = "\\a";
+  const sheets = [{ path: PAPER, text, saved: text }, { path: "/w/p/part.tex", text: "新", saved: "旧" }];
+  const state = sheets.reduce((s, d) => reduce(s, {
+    type: "open", newTab: true, docs: [{ ...d, kind: "tex", project: "/w/p", workspace: "/w", grid: { chars: 40, lines: 20, vertical: false } }],
+  }), initialState());
+  const asked: { title: string; message: string; options: string[] }[] = [];
+  const answers: ((choice: number | null) => void)[] = [];
+  const ctx = {
+    store: { get: () => state }, projects: ["/w/p"], editors: new Map([[PAPER, { text: () => text }]]), titles: new Map(), view: {}, refresh: () => {},
+    open: async (paths: string[]) => void opened.push(...paths),
+    toast: (message: string) => void notify({ message }), notify,
+  };
+  /** Every text that was on the screen. */
+  const said = new Set<string>();
+  const notes = () => model.shown().notes.map((n) => (said.add(n.message), n));
+  return {
+    runs, asked, opened, pages, notes,
+    type: (next: string) => { text = next; },
+    to: (ms: number) => clock.to(ms),
+    convert: async () => {
+      void convertToGm(ctx, PAPER, {
+        pickFormat: async () => "latex",
+        confirmPreview: async () => ({ registerChapter: false, runCheck: false }),
+        ask: (title: string, message: string, options: string[]) => (asked.push({ title, message, options }), new Promise((ok) => answers.push(ok))),
+        clock: clock.clock,
+      });
+      await settle();
+    },
+    /** Answers the dialog: a button by its words, or null for やめる and Esc. */
+    choose: async (label: string | null) => {
+      answers.shift()!(label === null ? null : asked.at(-1)!.options.indexOf(label));
+      await settle();
+    },
+    /** The notifications on the screen, oldest first: the words, the seconds of a wait and the buttons. */
+    seen: () => notes().map((n) => [n.message, ...(n.wait ? [n.wait.seconds] : []), ...n.actions.map((a) => a.label)]),
+    press: async (label: string) => {
+      const note = notes().find((n) => n.actions.some((a) => a.label === label))!;
+      model.press(note.id, note.actions.findIndex((a) => a.label === label));
+      await settle();
+    },
+    closeWait: () => { for (const n of notes()) if (n.wait) model.dismissByUser(n.id); },
+    said: () => [...said, ...model.history().map((n) => n.message), ...asked.flatMap((a) => [a.title, a.message, ...a.options])],
+  };
+};
+const given = (r: { runs: Golem[] }) => r.runs.map(({ what, sent }) => [what, sent.noLimits]);
+const CANCELLED = "main.tex の変換を中止しました。原稿は変えていません。";
+const SAVED = "main.gm を保存しました";
+
+test("ADR 0374 I1: an import that ends within 500 ms shows no wait, and is given no option", async () => {
+  const r = await importing();
+  await r.convert();
+  r.to(500);
+  assert.deepEqual(r.seen(), []);
+  await r.runs[0].end("done");
+  await r.runs[1].end("done");
+  assert.deepEqual(given(r), [["preview", false], ["save", false]]);
+  assert.deepEqual(r.seen(), [[SAVED]]);
+  assert.deepEqual(r.opened, ["/w/p/main.gm"]);
+});
+
+test("ADR 0374 I1, I3: each run that goes on has its words, its seconds and its stop", async () => {
+  const r = await importing();
+  await r.convert();
+  r.to(12_000);
+  assert.deepEqual(r.seen(), [["原稿に変換しています…", 12, "中止"]]);
+  await r.runs[0].end("limited");
+  assert.deepEqual(r.seen(), []);
+  await r.choose(FREE);
+  r.to(87_000);
+  assert.deepEqual(r.seen(), [["上限を外して変換しています…", 75, "中止"]]);
+  await r.runs[1].end("done");
+  r.to(90_000);
+  assert.deepEqual(r.seen(), [["保存の前に、もう一度変換して確かめています…", 3, "中止"]]);
+  await r.runs[2].end("done");
+  assert.deepEqual(r.seen(), [[SAVED]]);
+  assert.equal(new Set(r.runs.map((run) => run.sent.stop)).size, 3);
+});
+
+test("ADR 0374 I5, I6: an import over the limits asks how to go on, without the words of Golem", async () => {
+  const r = await importing();
+  await r.convert();
+  await r.runs[0].end("limited");
+  assert.deepEqual(r.asked, [{
+    title: "main.tex の変換を途中で止めました",
+    message: [
+      "変換に使う計算の量かメモリーが、上限を超えました。", "原稿は変えていません。", "",
+      "長い論文では、原稿に誤りがなくても止まることがあります。原稿のどこが原因かは分かりません。", "",
+      "上限を外して続けると、いつまでも終わらないことがあります。メモリーを 4 GB ほどまで使い、ほかのアプリが遅くなることもあります。待つあいだも原稿を書けて、いつでも中止できます。", "",
+      "章ごとに分けて取り込むと、止まらない章から先へ進めます。",
+    ].join("\n"),
+    options: [FREE, SPLIT],
+  }]);
+  assert.deepEqual(r.seen(), []);
+  await r.choose(null);
+});
+
+test("ADR 0374 I1, I2: やめる and Esc run no golem and leave no notification", async () => {
+  const r = await importing();
+  await r.convert();
+  await r.runs[0].end("limited");
+  await r.choose(null);
+  assert.equal(r.runs.length, 1);
+  assert.deepEqual(r.seen(), []);
+  await r.convert();
+  assert.deepEqual(given(r), [["preview", false], ["preview", false]]);
+  await r.runs[1].end("cancelled");
+});
+
+test("ADR 0374 I1: going on gives the option to the import and to its save, with what was read first, and not to the next", async () => {
+  const r = await importing();
+  await r.convert();
+  await r.runs[0].end("limited");
+  r.type("\\b");
+  await r.choose(FREE);
+  const { stop: first, noLimits: _with, ...before } = r.runs[0].sent;
+  const { stop: second, noLimits: _without, ...again } = r.runs[1].sent;
+  assert.notEqual(first, second);
+  assert.deepEqual(again, before);
+  assert.deepEqual([again.text, again.drafts], ["\\a", { "/w/p/part.tex": "新" }]);
+  await r.runs[1].end("done");
+  await r.runs[2].end("done");
+  await r.convert();
+  assert.deepEqual(given(r), [["preview", false], ["preview", true], ["save", true], ["preview", false]]);
+  await r.runs[3].end("cancelled");
+});
+
+test("ADR 0374 I5, I6: an import without the limits that stops too offers only the way to split", async () => {
+  for (const [kind, code] of [["limited", "G10110"], ["broken", "G10111"]] as const) {
+    const r = await importing();
+    await r.convert();
+    await r.runs[0].end("limited");
+    await r.choose(FREE);
+    await r.runs[1].end(kind);
+    assert.deepEqual(r.asked[1], {
+      title: "上限を外しても、main.tex を変換できませんでした",
+      message: [
+        "変換が、使えるメモリーの限りに達したか、変換の不具合で止まりました。どちらかは分かりません。", "原稿は変えていません。", "",
+        "章ごとに分けて取り込むと、止まらない章から先へ進めます。",
+        `分けても止まるときは、この文を添えて https://github.com/tett23/aleph/issues に報告してください。報告は公開されるので、原稿は載せないでください。（${code}）`,
+      ].join("\n"),
+      options: [SPLIT],
+    });
+    await r.choose(SPLIT);
+    assert.equal(r.seen().length, 1);
+    assert.match(String(r.seen()[0][0]), /^main\.tex を章ごとに取り込むには\n1\. /);
+    assert.equal(r.runs.length, 2);
+  }
+});
+
+test("ADR 0374 I5, I6: an import within the limits that fails Golem's own check asks for a report and keeps its buttons", async () => {
+  const r = await importing();
+  await r.convert();
+  await r.runs[0].end("broken");
+  assert.deepEqual(r.asked, []);
+  const [note] = r.notes();
+  assert.deepEqual([note.level, note.sticky], ["error", true]);
+  assert.deepEqual(r.seen(), [[
+    [
+      "error[A14046]: main.tex を変換できませんでした。原稿の誤りではなく、変換の不具合です。原稿は変えていません。",
+      "この文を添えて https://github.com/tett23/aleph/issues に報告してください。報告は公開されるので、原稿は載せないでください。",
+      "急ぐときは、章ごとに分けると、不具合に当たらない章を取り込めることがあります。（G10111）",
+    ].join("\n"),
+    "報告のページを開く", SPLIT,
+  ]]);
+  await r.press("報告のページを開く");
+  assert.deepEqual(r.opened, ["https://github.com/tett23/aleph/issues"]);
+  await r.press(SPLIT);
+  assert.equal(r.seen().length, 2);
+});
+
+// ADR 0374
+test("the way to split names the copies after the manuscript, and stays until it is closed", async () => {
+  const r = await importing();
+  await r.convert();
+  await r.runs[0].end("limited");
+  await r.choose(SPLIT);
+  const [note] = r.notes();
+  assert.equal(note.sticky, true);
+  assert.equal(note.message, [
+    "main.tex を章ごとに取り込むには",
+    "1. main.tex を、同じフォルダーに章の数だけ複製します（main-1.tex、main-2.tex など）。",
+    "2. 複製のそれぞれで、取り込む章の \\input か \\include の行だけを残し、ほかの章の行を消します。章の本文が main.tex にあるときは、その章の本文だけを残します。",
+    "3. 先頭から \\begin{document} までは、どの複製にも残します。\\newcommand などの定義が、ここにあるためです。",
+    "4. 複製を一つずつ「原稿に変換」で取り込みます。確認の画面で「保存後に manifest.toml の chapters に登録する」を選ぶと、本に入ります。",
+    "止まる章があれば、その章を節で分けます。",
+  ].join("\n"));
+  assert.equal(r.runs.length, 1);
+});
+
+test("ADR 0374 I6: another failure keeps its notification with the words of Golem", async () => {
+  const r = await importing();
+  await r.convert();
+  await r.runs[0].end(new Error("error[A14012]: golem import に失敗しました（LaTeX）：/w/p/main.tex:3:1: error[G10108]: 展開の回数の上限を超えました"));
+  assert.deepEqual(r.asked, []);
+  assert.equal(r.seen().length, 1);
+  assert.match(String(r.seen()[0][0]), /^error\[A14001\]: 原稿に変換できませんでした。.*error\[A14012\]: .*main\.tex:3:1: error\[G10108\]: 展開の回数/);
+  assert.equal(r.seen()[0].length, 1, "no button");
+});
+
+test("ADR 0374 I3, I4: a stop tells so once golem has ended, and nothing is saved", async () => {
+  for (const at of ["preview", "save"]) {
+    const r = await importing();
+    await r.convert();
+    if (at === "save") await r.runs[0].end("done");
+    r.to(2000);
+    await r.press("中止");
+    assert.deepEqual(r.seen(), [[CANCELLED]], at);
+    assert.equal(r.notes()[0].sticky, false);
+    assert.deepEqual(r.opened, []);
+  }
+});
+
+test("ADR 0374 I4: a stop of an import without the limits shows the way to split until it is closed", async () => {
+  for (const at of ["preview", "save"]) {
+    const r = await importing();
+    await r.convert();
+    await r.runs[0].end("limited");
+    await r.choose(FREE);
+    if (at === "save") await r.runs[1].end("done");
+    r.to(1000);
+    await r.press("中止");
+    assert.deepEqual(r.seen(), [[CANCELLED, SPLIT]], at);
+    assert.equal(r.notes()[0].sticky, true);
+  }
+});
+
+test("ADR 0374 I4: a stop that comes while the files are written gives the notification of the save", async () => {
+  const r = await importing({ writing: true });
+  await r.convert();
+  await r.runs[0].end("done");
+  r.to(1000);
+  await r.press("中止");
+  assert.deepEqual(r.seen(), [["保存の前に、もう一度変換して確かめています…", 1, "中止"]], "the wait goes on until the answer");
+  await r.runs[1].end("done");
+  assert.deepEqual(r.seen(), [[SAVED]]);
+});
+
+test("ADR 0374 I7: a second import starts no golem, and brings a closed wait back with its seconds", async () => {
+  const busy = "ほかの変換が終わっていません。終わるのを待つか、中止してから、もう一度「原稿に変換」を選んでください。";
+  const r = await importing();
+  const waits = () => r.seen().filter(([message]) => message !== busy);
+  await r.convert();
+  await r.convert();
+  assert.deepEqual(r.seen(), [[busy]], "no wait is shown before 500 ms");
+  r.to(3000);
+  r.closeWait();
+  r.to(5000);
+  assert.deepEqual(r.seen(), [[busy]], "a closed wait does not come back by itself");
+  await r.convert();
+  assert.equal(r.runs.length, 1);
+  assert.deepEqual(waits(), [["原稿に変換しています…", 5, "中止"]]);
+  r.to(6000);
+  assert.deepEqual(waits(), [["原稿に変換しています…", 6, "中止"]]);
+  await r.convert();
+  assert.equal(waits().length, 1, "a wait on the screen is not shown twice");
+  await r.press("中止");
+  await r.convert();
+  assert.equal(r.runs.length, 2);
+  await r.runs[1].end("cancelled");
+});
+
+test("ADR 0374 I5: no text of a limit, a check or a stop has the name of an option or the words of Golem", async () => {
+  const texts: string[] = [];
+  for (const ends of [["limited", "limited"], ["limited", "broken"], ["limited", "cancelled"], ["broken"], ["cancelled"]] as Kind[][]) {
+    const r = await importing();
+    await r.convert();
+    for (const [i, kind] of ends.entries()) {
+      r.to((i + 1) * 2000);
+      r.seen();
+      await r.runs[i].end(kind);
+      if (i === 0 && kind === "limited") await r.choose(FREE);
+    }
+    if (r.asked.length > 1) await r.choose(SPLIT);
+    else if (ends[0] === "broken") await r.press(SPLIT);
+    r.seen();
+    texts.push(...r.said());
+  }
+  assert.ok(texts.length > 10);
+  for (const text of texts) assert.doesNotMatch(text, /--[a-z]|golem|上限を超えたので/, text);
+});
+
+test("ADR 0374 I8: the load of the main window takes a number under the name of the previews and drops it", async () => {
+  const taken: string[] = [];
+  Object.assign(views.commands, {
+    new_stop: ({ page }: { page: string }) => (taken.push(`new ${page}`), 7),
+    stop_tool: ({ stop }: { stop: number }) => void taken.push(`drop ${stop}`),
+  });
+  const { mountMdConvert } = await views.load("/app/mdconvert.ts");
+  const { loadName } = await views.load("/app/load-name.ts");
+  mountMdConvert({ commands: [] });
+  await settle();
+  assert.match(loadName, /^[0-9a-f]{32}$/);
+  assert.deepEqual(taken, [`new ${loadName}`, "drop 7"]);
+  const r = await importing();
+  await r.convert();
+  assert.deepEqual(r.pages, [loadName]);
+  await r.runs[0].end("cancelled");
 });

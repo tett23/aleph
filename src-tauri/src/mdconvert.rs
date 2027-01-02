@@ -1,14 +1,15 @@
 //! Manuscript conversion via `golem import` and chapter registration (ADR 0061, ADR 0116).
 use crate::fsops::project_of;
 use crate::guard::{self, Access, Reach};
-use crate::process;
+use crate::process::{self, Out};
+use crate::stops::{Stop, Stops};
 use crate::tree_move::{self, DiskWrite, Document, WritePlan};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 pub mod again;
 mod latex;
@@ -20,6 +21,8 @@ use record::{Dialect, Slot};
 
 type Result<T> = std::result::Result<T, String>;
 const MANIFEST: &str = "manifest.toml";
+/// Takes the limits of calculation and memory off a LaTeX import (docs/adr/0374).
+const NO_LIMITS: &str = "--no-resource-limits";
 
 static DIAG_LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(.+?):(\d+):(\d+):\s*(warning|error)\[([^\]]+)\]:\s*(.*)$").unwrap()
@@ -87,6 +90,55 @@ impl ImportFormat {
             Self::Tikz => "TikZ",
         }
     }
+}
+
+/// What an import gives the screen (docs/adr/0374).
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Conversion<T> {
+    Done {
+        value: T,
+    },
+    /// The stop came before golem ended.
+    Cancelled,
+    /// G10110: over the limits of calculation or memory.
+    Limited,
+    /// G10111: the output did not pass golem's own check, or the module broke.
+    Broken,
+}
+
+/// Why an import has no result.
+#[derive(Debug, PartialEq, Eq)]
+enum Halt {
+    Cancelled,
+    Limited,
+    Broken,
+    Error(String),
+}
+
+impl From<String> for Halt {
+    fn from(error: String) -> Self {
+        Self::Error(error)
+    }
+}
+
+type Halted<T> = std::result::Result<T, Halt>;
+
+impl<T> Conversion<T> {
+    fn of(result: Halted<T>) -> Result<Self> {
+        match result {
+            Ok(value) => Ok(Self::Done { value }),
+            Err(Halt::Cancelled) => Ok(Self::Cancelled),
+            Err(Halt::Limited) => Ok(Self::Limited),
+            Err(Halt::Broken) => Ok(Self::Broken),
+            Err(Halt::Error(error)) => Err(error),
+        }
+    }
+}
+
+/// An error that comes once the stop is asked is not told: the writer gave the import up.
+fn unless_stopped<T>(stop: &Stop, result: Halted<T>) -> Halted<T> {
+    result.map_err(|halt| if stop.asked() { Halt::Cancelled } else { halt })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -164,6 +216,8 @@ struct Preparation {
     /// The record of what the destination was imported from (docs/adr/0368).
     slot: Slot,
     sheets: Sheets,
+    /// The writer chose to convert without the limits (docs/adr/0374).
+    no_limits: bool,
 }
 
 impl Preparation {
@@ -316,6 +370,7 @@ fn prepare(
         format,
         slot,
         sheets: Sheets::default(),
+        no_limits: false,
     })
 }
 
@@ -405,23 +460,43 @@ fn is_missing_import_subcommand(code: i32, stderr: &str) -> bool {
         || (code == 2 && stderr.contains("import"))
 }
 
+/// How Golem says that it stopped a conversion: the code of an error, and not the words of the manuscript,
+/// which it quotes in the lines that begin with `  | ` (docs/adr/0374).
+fn stopped_by(stderr: &str) -> Option<Halt> {
+    stderr
+        .lines()
+        .filter(|line| !line.starts_with("  | "))
+        .filter_map(|line| DIAG_LINE.captures(line))
+        .filter(|caps| &caps[4] == "error")
+        .find_map(|caps| match &caps[5] {
+            "G10110" => Some(Halt::Limited),
+            "G10111" => Some(Halt::Broken),
+            _ => None,
+        })
+}
+
 fn unsupported(label: &str, detail: &str) -> String {
     format!("error[A14011]: この Golem は golem import（{label} 変換）に対応していません。新しい版に更新してください。以前の変換器には切り替えません：{detail}")
 }
 
-/// Runs `golem import` with UTF-8 stdin/stdout. Never falls back to a legacy converter (ADR 0061).
-fn run_golem_import(
+/// Runs `golem import` with UTF-8 stdin/stdout. Never falls back to a legacy converter (ADR 0061). None when
+/// the stop was asked before it ended (docs/adr/0374).
+fn golem_import(
     golem: &Path,
     cwd: &Path,
     reach: &Reach,
-    format: ImportFormat,
     args: &[String],
     input: &str,
-) -> Result<(String, String)> {
+    stop: &Stop,
+) -> Result<Option<Out>> {
     guard::allowed("golem", args, cwd, reach)?;
-    let out = process::run_input(golem, cwd, args, input).map_err(|e| {
+    process::run_input_stoppable(golem, cwd, args, input, stop).map_err(|e| {
         format!("error[A14010]: golem import に対応した Golem を起動できませんでした。以前の変換器には切り替えません：{e}")
-    })?;
+    })
+}
+
+/// The output and the diagnostics of a `golem import` that ended well.
+fn finished(format: ImportFormat, out: Out) -> Result<(String, String)> {
     if out.code != 0 {
         let detail = if !out.stderr.trim().is_empty() {
             out.stderr.trim().to_owned()
@@ -437,6 +512,19 @@ fn run_golem_import(
         ));
     }
     Ok((out.stdout, out.stderr))
+}
+
+/// A `golem import` of Markdown for a manuscript imported again, which nothing stops.
+fn run_golem_import(
+    golem: &Path,
+    cwd: &Path,
+    reach: &Reach,
+    format: ImportFormat,
+    args: &[String],
+    input: &str,
+) -> Result<(String, String)> {
+    let out = golem_import(golem, cwd, reach, args, input, &Stop::NEVER)?;
+    finished(format, out.expect("nothing can stop this run"))
 }
 
 fn read_source_text(
@@ -482,14 +570,23 @@ fn convert(
     reach: &Reach,
     plan: &Preparation,
     source_text: &str,
-) -> Result<Converted> {
+    stop: &Stop,
+) -> Halted<Converted> {
     let given = matches!(plan.format, ImportFormat::Latex)
         .then(|| Given::of(reach, plan, source_text))
         .transpose()?;
-    let args = plan.format.args(&plan.source, plan.project.as_deref());
+    let mut args = plan.format.args(&plan.source, plan.project.as_deref());
+    args.extend(plan.no_limits.then(|| NO_LIMITS.to_owned()));
     let stdin = given.as_ref().map(Given::stdin);
     let input = stdin.as_deref().unwrap_or(source_text);
-    let (stdout, stderr) = run_golem_import(golem, &plan.root, reach, plan.format, &args, input)?;
+    let out = golem_import(golem, &plan.root, reach, &args, input, stop)?.ok_or(Halt::Cancelled)?;
+    if let Some(halt) = Some(&out)
+        .filter(|out| out.code != 0)
+        .and_then(|out| stopped_by(&out.stderr))
+    {
+        return Err(halt);
+    }
+    let (stdout, stderr) = finished(plan.format, out)?;
     let (gm, style) = match given {
         Some(_) => latex::answer(&stdout)?,
         None => (stdout, StyleAddition::None),
@@ -507,9 +604,10 @@ fn preview_with_golem(
     reach: &Reach,
     plan: Preparation,
     live: Option<String>,
-) -> Result<ConversionPreview> {
+    stop: &Stop,
+) -> Halted<ConversionPreview> {
     let (source_text, _) = read_source_text(&plan, live)?;
-    let converted = convert(golem, reach, &plan, &source_text)?;
+    let converted = convert(golem, reach, &plan, &source_text, stop)?;
     let revision = converted.revision(&plan, &source_text);
     let Converted {
         gm,
@@ -591,8 +689,18 @@ fn register(
     Ok(true)
 }
 
+/// What was converted for the preview is not what is there now.
+fn changed(format: ImportFormat) -> String {
+    match format {
+        ImportFormat::Latex => "error[A14040]: 変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
+        _ => "error[A14015]: 変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
+    }
+    .into()
+}
+
 /// Converts again, and plans the writes when the revision is still that of the preview. The settings of
-/// the theorems come before the manuscript that needs them (docs/adr/0369).
+/// the theorems come before the manuscript that needs them (docs/adr/0369). The same input stops at the same
+/// place, so a limit that the preview did not reach tells of a change (docs/adr/0374).
 fn planned(
     golem: &Path,
     reach: &Reach,
@@ -600,9 +708,14 @@ fn planned(
     revision: &str,
     register_chapter: bool,
     live: Option<String>,
-) -> Result<(WritePlan, ConversionOutcome)> {
+    stop: &Stop,
+) -> Halted<(WritePlan, ConversionOutcome)> {
     let (source_text, source_doc) = read_source_text(&plan, live)?;
-    let converted = convert(golem, reach, &plan, &source_text)?;
+    let converted =
+        convert(golem, reach, &plan, &source_text, stop).map_err(|halt| match halt {
+            Halt::Limited | Halt::Broken => Halt::Error(changed(plan.format)),
+            halt => halt,
+        })?;
     let style = match (&converted.given, &converted.style) {
         (Some(given), StyleAddition::Append { toml, .. }) if plan.sheets.append_style => {
             Some(given.append(reach, plan.sheets.style_saved.as_deref(), toml)?)
@@ -610,11 +723,7 @@ fn planned(
         _ => None,
     };
     if converted.revision(&plan, &source_text) != revision {
-        return Err(match converted.given {
-            Some(_) => "error[A14040]: 変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
-            None => "error[A14015]: 変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
-        }
-        .into());
+        return Err(Halt::Error(changed(plan.format)));
     }
     let style_appended = style.is_some();
     let mut documents: Vec<Document> = source_doc.into_iter().collect();
@@ -666,11 +775,16 @@ fn apply_with_golem(
     overwrite: bool,
     register_chapter: bool,
     live: Option<String>,
-) -> Result<ConversionOutcome> {
+    stop: &Stop,
+) -> Halted<ConversionOutcome> {
     if plan.old_destination.is_some() && !overwrite {
-        return Err("error[A14033]: 変換先を上書きするには確認が必要です".into());
+        return Err(Halt::Error(
+            "error[A14033]: 変換先を上書きするには確認が必要です".into(),
+        ));
     }
-    let (writes, outcome) = planned(golem, reach, plan, revision, register_chapter, live)?;
+    let planned = planned(golem, reach, plan, revision, register_chapter, live, stop);
+    let (writes, outcome) = unless_stopped(stop, planned)?;
+    // from here a stop comes too late: the files are written to the end
     write(roots, records, writes)?;
     Ok(outcome)
 }
@@ -690,6 +804,22 @@ fn import_golem_bin(app: &AppHandle) -> Result<PathBuf> {
     })
 }
 
+/// Does an import under its number: `Cancelled` when the stop came before it began or before golem ended
+/// (docs/adr/0374).
+async fn stoppable<T: Send + 'static>(
+    app: AppHandle,
+    number: u64,
+    work: impl FnOnce(&AppHandle, &Stop) -> Halted<T> + Send + 'static,
+) -> Result<Conversion<T>> {
+    crate::blocking(move || {
+        let done = app
+            .state::<Stops>()
+            .run(number, |stop| Conversion::of(work(&app, stop)).map(Some))?;
+        Ok(done.unwrap_or(Conversion::Cancelled))
+    })
+    .await
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn preview_manuscript_conversion(
@@ -701,11 +831,13 @@ pub async fn preview_manuscript_conversion(
     destination: Option<PathBuf>,
     drafts: BTreeMap<PathBuf, String>,
     style_saved: Option<String>,
-) -> Result<ConversionPreview> {
-    crate::blocking(move || {
-        let reach = crate::reach(&app)?;
-        let roots = canonical_workspaces(&app);
-        let golem = import_golem_bin(&app)?;
+    stop: u64,
+    no_limits: bool,
+) -> Result<Conversion<ConversionPreview>> {
+    stoppable(app, stop, move |app, stop| {
+        let reach = crate::reach(app)?;
+        let roots = canonical_workspaces(app);
+        let golem = import_golem_bin(app)?;
         let plan = prepare(
             &reach,
             &roots,
@@ -720,13 +852,15 @@ pub async fn preview_manuscript_conversion(
                 style_saved,
                 append_style: false,
             },
+            no_limits,
             ..plan
         };
-        preview_with_golem(&golem, &reach, plan, text)
+        unless_stopped(stop, preview_with_golem(&golem, &reach, plan, text, stop))
     })
     .await
 }
 
+/// Answers `Done` or `Cancelled` only.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn save_manuscript_conversion(
@@ -742,11 +876,13 @@ pub async fn save_manuscript_conversion(
     drafts: BTreeMap<PathBuf, String>,
     style_saved: Option<String>,
     append_style: bool,
-) -> Result<ConversionOutcome> {
-    crate::blocking(move || {
-        let reach = crate::reach(&app)?;
-        let roots = canonical_workspaces(&app);
-        let golem = import_golem_bin(&app)?;
+    stop: u64,
+    no_limits: bool,
+) -> Result<Conversion<ConversionOutcome>> {
+    stoppable(app, stop, move |app, stop| {
+        let reach = crate::reach(app)?;
+        let roots = canonical_workspaces(app);
+        let golem = import_golem_bin(app)?;
         let plan = prepare(
             &reach,
             &roots,
@@ -761,6 +897,7 @@ pub async fn save_manuscript_conversion(
                 style_saved,
                 append_style,
             },
+            no_limits,
             ..plan
         };
         apply_with_golem(
@@ -768,11 +905,12 @@ pub async fn save_manuscript_conversion(
             &reach,
             plan,
             &roots,
-            &crate::tree_move_records(&app)?,
+            &crate::tree_move_records(app)?,
             &revision,
             overwrite,
             register_chapter,
             text,
+            stop,
         )
     })
     .await

@@ -24,36 +24,9 @@ pub fn run(program: &Path, cwd: &Path, args: &[String]) -> Result<Out, String> {
 }
 
 /// Runs a program with a text on its standard input (docs/adr/0254: golem's `--snapshot-stdin`).
-/// The text is written from another thread, so a long input and a long output never wait on each other.
 pub fn run_input(program: &Path, cwd: &Path, args: &[String], input: &str) -> Result<Out, String> {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut child = Command::new(program)
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| not_started(program, e))?;
-    let writer = child.stdin.take().map(|mut stdin| {
-        let bytes = input.as_bytes().to_vec();
-        // a program that exits without reading all of it closes the pipe; its answer still counts
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(&bytes);
-        })
-    });
-    let o = child
-        .wait_with_output()
-        .map_err(|e| not_started(program, e))?;
-    if let Some(w) = writer {
-        let _ = w.join();
-    }
-    Ok(Out {
-        code: o.status.code().unwrap_or(-1),
-        stdout: String::from_utf8_lossy(&o.stdout).into(),
-        stderr: String::from_utf8_lossy(&o.stderr).into(),
-    })
+    let out = run_input_stoppable(program, cwd, args, input, &Stop::NEVER)?;
+    Ok(out.expect("nothing can stop this run"))
 }
 
 /// Runs a program like `run`, until `deadline` (docs/adr/0327). None when it had not ended by then: the
@@ -201,6 +174,28 @@ pub fn run_stoppable(
     args: &[String],
     stop: &Stop,
 ) -> Result<Option<Out>, String> {
+    stoppable(program, cwd, args, None, stop)
+}
+
+/// `run_stoppable` with a text for the standard input (docs/adr/0374).
+pub fn run_input_stoppable(
+    program: &Path,
+    cwd: &Path,
+    args: &[String],
+    input: &str,
+    stop: &Stop,
+) -> Result<Option<Out>, String> {
+    stoppable(program, cwd, args, Some(input), stop)
+}
+
+fn stoppable(
+    program: &Path,
+    cwd: &Path,
+    args: &[String],
+    input: Option<&str>,
+    stop: &Stop,
+) -> Result<Option<Out>, String> {
+    use std::io::Write;
     use std::process::Stdio;
     if stop.asked() {
         return Ok(None);
@@ -209,11 +204,23 @@ pub fn run_stoppable(
     command
         .args(args)
         .current_dir(cwd)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut running = Running::start(&mut command, stop).map_err(|e| not_started(program, e))?;
     let child = running.child();
+    // written from another thread, so that a long input and a long output never wait on each other. Nothing
+    // waits for the writer: a program that ends without reading all of it closes the pipe
+    if let Some((mut stdin, input)) = child.stdin.take().zip(input) {
+        let bytes = input.as_bytes().to_vec();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        });
+    }
     let pipes = [
         child.stdout.take().map(read_all),
         child.stderr.take().map(read_all),

@@ -24,6 +24,7 @@ import { previewMessage, previewShows, rebuildPagesOnSave } from "./tab.ts";
 import { golem } from "../tools.ts";
 import { waitClock, type WaitNotice, type WaitStage } from "../waiting.ts";
 import { waitNotice } from "../ui/notices.ts";
+import { loadName } from "../load-name.ts";
 import { item, toggle } from "../ui/settings.ts";
 import { IMAGE_KINDS, projectsAround } from "../workspace.ts";
 import { chooseProject, keptChoice, projectOptions, projectShown, type ProjectChoice } from "./shown-project.ts";
@@ -158,8 +159,6 @@ type PageRequest = { redraw: boolean; onlyChanged: boolean; generation: number; 
 };
 const pageBuilds = new Map<string, PageBuild<PageRequest>>();
 const pagesSlots = createPagesSlots();
-/** A name for this load of the webview: Rust stops what an earlier load left running (docs/adr/0353). */
-const loadName = Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(16).padStart(8, "0")).join("");
 const pageTools = createPageTools(api, loadName);
 let generation = 0;
 const nextGeneration = () => ++generation;

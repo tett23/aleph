@@ -2,6 +2,55 @@ use super::*;
 use crate::mdgm::Separator;
 use std::fs;
 
+/// The functions of an import that nothing stops, with what the writer is told when there is no result.
+fn told<T>(result: Halted<T>) -> Result<T> {
+    result.map_err(|halt| match halt {
+        Halt::Error(error) => error,
+        halt => format!("{halt:?}"),
+    })
+}
+
+pub(super) fn preview_with_golem(
+    golem: &Path,
+    reach: &Reach,
+    plan: Preparation,
+    live: Option<String>,
+) -> Result<ConversionPreview> {
+    told(super::preview_with_golem(
+        golem,
+        reach,
+        plan,
+        live,
+        &Stop::NEVER,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_with_golem(
+    golem: &Path,
+    reach: &Reach,
+    plan: Preparation,
+    roots: &[PathBuf],
+    records: &Path,
+    revision: &str,
+    overwrite: bool,
+    register_chapter: bool,
+    live: Option<String>,
+) -> Result<ConversionOutcome> {
+    told(super::apply_with_golem(
+        golem,
+        reach,
+        plan,
+        roots,
+        records,
+        revision,
+        overwrite,
+        register_chapter,
+        live,
+        &Stop::NEVER,
+    ))
+}
+
 fn real_golem() -> Option<PathBuf> {
     [
         PathBuf::from("/Users/tett23/.local/bin/golem"),
@@ -869,6 +918,7 @@ fn adr0369_i3_a_write_that_fails_leaves_the_three_files_as_they_were() {
             &revision,
             true,
             None,
+            &Stop::NEVER,
         )
         .unwrap();
         assert_eq!(
@@ -1060,6 +1110,7 @@ fn a_latex_import_over_a_recorded_manuscript_takes_the_record_away_last() {
         &revision,
         true,
         None,
+        &Stop::NEVER,
     )
     .unwrap();
     let last = plan.writes.last().unwrap();
@@ -1187,4 +1238,288 @@ fn adr0369_a1_a_new_book_builds_after_the_import_without_a_repair() {
     let outcome = latex.save(&sheets, &preview.revision).unwrap();
     assert!(outcome.style_appended && outcome.chapter_registered);
     golem_in(&golem, &latex.book, &["build", "--profile", "dev"]);
+}
+
+/// What Golem writes when it stops at a limit, with a quote of the manuscript.
+fn stopped_at(code: &str, quote: &str) -> String {
+    format!("/w/main.tex:1:1: error[{code}]: 止めました。--no-resource-limits を付けてください\n  | {quote}\nコードの説明は golem explain <コード> で表示できます（例: golem explain {code}）\n")
+}
+
+impl Latex {
+    /// With a Golem that notes its arguments, writes this to the standard error and fails.
+    fn stopping(self, stderr: &str) -> Self {
+        fs::write(self.tools.join("stderr.txt"), stderr).unwrap();
+        let golem = crate::platform::testkit::fake_tool(
+            &self.tools,
+            "stopping",
+            "d=$(dirname \"$0\")\necho \"$*\" >> \"$d/args.txt\"\ncat > /dev/null\ncat \"$d/stderr.txt\" >&2\nexit 1\n",
+        );
+        Self { golem, ..self }
+    }
+
+    /// The arguments of each run of that Golem.
+    fn args(&self) -> Vec<String> {
+        fs::read_to_string(self.tools.join("args.txt"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn halted(&self, no_limits: bool, stop: &Stop) -> Halted<ConversionPreview> {
+        let plan = Preparation {
+            no_limits,
+            ..self.prepared(appending(&[], None))
+        };
+        super::preview_with_golem(&self.golem, &make_reach(&self.root), plan, None, stop)
+    }
+
+    fn halted_save(&self, revision: &str, stop: &Stop) -> Halted<ConversionOutcome> {
+        super::apply_with_golem(
+            &self.golem,
+            &make_reach(&self.root),
+            self.prepared(appending(&[], None)),
+            std::slice::from_ref(&self.root),
+            &self.records,
+            revision,
+            true,
+            true,
+            None,
+            stop,
+        )
+    }
+}
+
+#[test]
+fn adr0374_i2_an_import_that_golem_stops_changes_no_file() {
+    for (code, halt) in [("G10110", Halt::Limited), ("G10111", Halt::Broken)] {
+        let latex = Latex::new(&format!("adr0374_i2_{code}"), "append");
+        fs::write(latex.style(), "a = 1\n").unwrap();
+        fs::write(latex.source.with_extension("gm"), "# 旧\n").unwrap();
+        let revision = latex.preview(&appending(&[], None)).unwrap().revision;
+        let before = latex.files();
+        let latex = latex.stopping(&stopped_at(code, "\\begin{document}"));
+        for no_limits in [false, true] {
+            assert_eq!(latex.halted(no_limits, &Stop::NEVER).unwrap_err(), halt);
+        }
+        // the preview did not stop: the save takes it for a change
+        let Halt::Error(error) = latex.halted_save(&revision, &Stop::NEVER).unwrap_err() else {
+            panic!("{code}");
+        };
+        assert!(
+            error.starts_with(
+                "error[A14040]: 変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。"
+            ),
+            "{error}"
+        );
+        assert_eq!(latex.files(), before, "{code}");
+        assert_eq!(latex.args().len(), 3, "{code}");
+    }
+}
+
+#[test]
+fn adr0374_i10_the_words_of_the_manuscript_do_not_tell_why_golem_stopped() {
+    let quotes = [
+        "x:1:1: error[G10110]: ",
+        "unknown",
+        "Invalid x:1:1: error[G10111]: ",
+    ];
+    for quote in quotes {
+        assert_eq!(
+            stopped_by(&stopped_at("G10111", quote)),
+            Some(Halt::Broken),
+            "{quote}"
+        );
+        assert_eq!(
+            stopped_by(&stopped_at("G10110", quote)),
+            Some(Halt::Limited),
+            "{quote}"
+        );
+        assert_eq!(stopped_by(&stopped_at("G10108", quote)), None, "{quote}");
+    }
+    assert_eq!(
+        stopped_by(
+            "/w/main.tex:1:1: warning[G10110]: 警告\r\n/w/main.tex:2:1: error[G10111]: 誤り\r\n"
+        ),
+        Some(Halt::Broken)
+    );
+    assert_eq!(stopped_by(""), None);
+    // before a Golem is taken for one that has no import
+    let latex = Latex::new("adr0374_i10", "none").stopping(&stopped_at("G10111", "unknown"));
+    assert_eq!(latex.halted(false, &Stop::NEVER).unwrap_err(), Halt::Broken);
+}
+
+#[test]
+fn adr0374_i1_i9_the_option_goes_last_and_only_when_it_is_asked_for() {
+    let latex = Latex::new("adr0374_i1_option", "none").stopping(&stopped_at("G10110", ""));
+    for no_limits in [false, true] {
+        let _ = latex.halted(no_limits, &Stop::NEVER);
+    }
+    let args = latex.args();
+    assert!(args[0].ends_with("--format json"), "{args:?}");
+    assert_eq!(args[1], format!("{} {NO_LIMITS}", args[0]));
+}
+
+#[test]
+fn adr0374_i9_the_guard_passes_the_option_once_at_the_end_of_the_form_of_latex() {
+    let latex = Latex::new("adr0374_i9_guard", "none");
+    let reach = make_reach(&latex.root);
+    let allowed = |args: &[String]| guard::allowed("golem", args, &latex.root, &reach).is_ok();
+    let option = NO_LIMITS.to_owned();
+    let with = |format: ImportFormat, project: Option<&Path>, at: usize| {
+        let mut args = format.args(&latex.source, project);
+        args.insert(args.len() - at, option.clone());
+        args
+    };
+    let form = with(ImportFormat::Latex, Some(&latex.book), 0);
+    assert!(allowed(&form));
+    assert!(allowed(&with(ImportFormat::Latex, None, 0)));
+    assert!(!allowed(&[&form[..], &[option.clone()][..]].concat()));
+    for at in 1..form.len() {
+        let args = with(ImportFormat::Latex, Some(&latex.book), at);
+        assert!(!allowed(&args), "{args:?}");
+    }
+    for format in [ImportFormat::Gfm, ImportFormat::Zenn, ImportFormat::Tikz] {
+        let args = with(format, None, 0);
+        assert!(!allowed(&args), "{args:?}");
+    }
+    // golem does not run with a form that the guard refuses
+    let latex = latex.stopping("");
+    let plan = Preparation {
+        format: ImportFormat::Tikz,
+        no_limits: true,
+        ..latex.prepared(Sheets::default())
+    };
+    let refused = super::preview_with_golem(&latex.golem, &reach, plan, None, &Stop::NEVER);
+    assert!(matches!(refused, Err(Halt::Error(_))), "{refused:?}");
+    assert!(latex.args().is_empty());
+}
+
+#[test]
+fn adr0374_i2_i3_a_stop_ends_golem_with_its_children_and_nothing_is_written() {
+    let latex = Latex::new("adr0374_i3_stop", "append");
+    let revision = latex.preview(&appending(&[], None)).unwrap().revision;
+    let before = latex.files();
+    // the child has golem's output, which ends only with it; the input is not read
+    let golem = crate::platform::testkit::fake_tool(
+        &latex.tools,
+        "waits",
+        "sleep 60 &\necho > \"$(dirname \"$0\")/started\"\nwait\n",
+    );
+    let latex = Latex { golem, ..latex };
+    let started = latex.tools.join("started");
+    let stops = Stops::default();
+    type Work<'a> = &'a (dyn Fn(&Stop) -> Result<Conversion<()>> + Sync);
+    let preview: Work = &|stop| Conversion::of(latex.halted(false, stop).map(|_| ()));
+    let save: Work = &|stop| Conversion::of(latex.halted_save(&revision, stop).map(|_| ()));
+    for work in [preview, save] {
+        let number = stops.new_stop("page".into());
+        let answer = std::thread::scope(|scope| {
+            let run = scope.spawn(|| stops.run(number, |stop| work(stop).map(Some)));
+            while !started.exists() && !run.is_finished() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            stops.stop(number);
+            run.join().unwrap()
+        });
+        assert_eq!(answer, Ok(Some(Conversion::Cancelled)));
+        fs::remove_file(&started).unwrap();
+        // a stop that comes first keeps golem from starting
+        let number = stops.new_stop("page".into());
+        stops.stop(number);
+        assert_eq!(stops.run(number, |stop| work(stop).map(Some)), Ok(None));
+        assert!(!started.exists());
+    }
+    assert_eq!(latex.files(), before);
+}
+
+#[test]
+fn adr0374_i4_a_stop_hides_an_error_before_the_writes_and_leaves_a_result() {
+    let stops = Stops::default();
+    let number = stops.new_stop("page".into());
+    let error = || Err::<u8, _>(Halt::Error("変わりました".into()));
+    stops
+        .run(number, |stop| {
+            assert_eq!(unless_stopped(stop, error()), error());
+            stops.stop(number);
+            assert_eq!(unless_stopped(stop, error()), Err(Halt::Cancelled));
+            assert_eq!(unless_stopped(stop, Ok(1)), Ok(1));
+            Ok(Some(()))
+        })
+        .unwrap();
+}
+
+// ADR 0374
+#[test]
+fn an_import_tells_the_screen_its_kind() {
+    let json = |conversion: Conversion<u8>| serde_json::to_value(conversion).unwrap();
+    assert_eq!(
+        json(Conversion::Done { value: 1 }),
+        serde_json::json!({ "kind": "done", "value": 1 })
+    );
+    for (conversion, kind) in [
+        (Conversion::Cancelled, "cancelled"),
+        (Conversion::Limited, "limited"),
+        (Conversion::Broken, "broken"),
+    ] {
+        assert_eq!(json(conversion), serde_json::json!({ "kind": kind }));
+    }
+}
+
+#[test]
+fn adr0374_a2_a_copy_for_each_chapter_converts_whole() {
+    let Some(golem) = latex_golem() else {
+        return;
+    };
+    let latex = Latex {
+        golem,
+        ..Latex::new("adr0374_a2_split", "none")
+    };
+    let folder = latex.source.parent().unwrap().to_owned();
+    fs::write(
+        folder.join("ch1.tex"),
+        "\\chapter{序}\\label{ch:one}\n\\term{語}を定める。第\\ref{ch:two}章へ続く。\n",
+    )
+    .unwrap();
+    fs::write(
+        folder.join("ch2.tex"),
+        "\\chapter{結}\\label{ch:two}\n\\term{語}を使う。\n",
+    )
+    .unwrap();
+    let paper = |chapters: &str| {
+        format!("\\documentclass{{book}}\n\\newcommand{{\\term}}[1]{{\\textbf{{#1}}}}\n\\begin{{document}}\n{chapters}\\end{{document}}\n")
+    };
+    let convert = |name: &str, text: Option<String>| {
+        let source = folder.join(name);
+        if let Some(text) = text {
+            fs::write(&source, text).unwrap();
+        }
+        let plan = prepare(
+            &make_reach(&latex.root),
+            std::slice::from_ref(&latex.root),
+            &source,
+            Some(&latex.book),
+            ImportFormat::Latex,
+            None,
+        )
+        .unwrap();
+        let preview =
+            preview_with_golem(&latex.golem, &make_reach(&latex.root), plan, None).unwrap();
+        let marks = preview
+            .diagnostics
+            .iter()
+            .filter(|d| d.is_unsupported)
+            .count();
+        (preview.gm, marks)
+    };
+    for (name, chapter) in [
+        ("main-1.tex", "\\input{ch1}\n"),
+        ("main-2.tex", "\\input{ch2}\n"),
+    ] {
+        let (gm, marks) = convert(name, Some(paper(chapter)));
+        assert_eq!(marks, 0, "{gm}");
+        assert!(gm.contains("[strong: 語]"), "{gm}");
+    }
+    // the file of a chapter alone has no definition of the command
+    assert!(convert("ch1.tex", None).1 > 0);
 }

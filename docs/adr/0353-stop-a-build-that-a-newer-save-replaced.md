@@ -1,6 +1,6 @@
 # ADR 0353: 新しい要求に代わられたページの組版を、途中で止める
 
-Status: superseded [{"part":"ページの Golem を `tool_stoppable` で止めること","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]},{"part":"I4 と境界の表の `build` が指す場所","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]}]
+Status: superseded [{"part":"ページの Golem を `tool_stoppable` で止めること","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]},{"part":"I4 と境界の表の `build` が指す場所","by":["docs/adr/0377-keep-previews-out-of-the-build-folder.md"]},{"part":"止められる道具と、Aleph を終えるときの停止","by":["docs/adr/0374-go-on-when-a-latex-import-stops.md"],"kind":"supplement"}]
 
 ## 文脈
 

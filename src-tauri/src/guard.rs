@@ -586,7 +586,8 @@ fn aleph_args(rest: &[String], cwd: &Path, reach: &Reach) -> Result<(), String> 
 }
 
 /// `golem import` takes stdin/stdout only with an explicit format (docs/adr/0061, docs/adr/0203). LaTeX
-/// is read from its absolute path, and its answer goes to stdout too (docs/adr/0369).
+/// is read from its absolute path, and its answer goes to stdout too (docs/adr/0369); it alone may go without
+/// its limits (docs/adr/0374).
 fn import_args(rest: &[String], reach: &Reach) -> Result<(), String> {
     let words = rest.iter().map(String::as_str).collect::<Vec<_>>();
     let latex = match words.as_slice() {
@@ -594,8 +595,12 @@ fn import_args(rest: &[String], reach: &Reach) -> Result<(), String> {
         ["latex", source, tail @ ..] => Some((*source, None, tail)),
         _ => None,
     };
-    if let Some((source, project, ["--snapshot-stdin", "--output", "-", "--format", "json"])) =
-        latex
+    if let Some((
+        source,
+        project,
+        ["--snapshot-stdin", "--output", "-", "--format", "json"]
+        | ["--snapshot-stdin", "--output", "-", "--format", "json", "--no-resource-limits"],
+    )) = latex
     {
         let source = Path::new(source);
         if source.is_absolute()

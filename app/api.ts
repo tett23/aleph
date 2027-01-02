@@ -80,6 +80,10 @@ export type StyleAddition =
 /** The unsaved texts by their paths, and the text last saved of style.toml's sheet; null when it is not open. */
 export type ImportSheets = { drafts: Record<string, string>; styleSaved: string | null };
 const NO_SHEETS: ImportSheets = { drafts: {}, styleSaved: null };
+/** The number that stops a run of golem for an import, and whether it goes without its limits (docs/adr/0374). */
+export type ImportRun = { stop: number; noLimits: boolean };
+/** `cancelled`: stopped before golem ended. `limited`: G10110, over the limits. `broken`: G10111, Golem's own check failed. */
+export type Conversion<T> = { kind: "done"; value: T } | { kind: "cancelled" | "limited" | "broken" };
 export type ImportRoute =
   | { kind: "fresh" }
   | { kind: "again"; destination: string; dialect: "gfm" | "zenn"; other: string | null }
@@ -276,8 +280,8 @@ export const api = {
   /** The manifest with removed chapters put back at their places; `moved`: every quoted path starting with `from` starts with `to`. */
   restoreManifestChapters: (manifest: string, removed: RemovedChapter[], moved?: { from: string; to: string }) =>
     invoke<string>("restore_manifest_chapters", { manifest, removed, moved: moved ?? null }),
-  previewManuscriptConversion: (source: string, project: string | null, format: ImportFormat, text: string | null, destination?: string, sheets = NO_SHEETS) =>
-    invoke<{
+  previewManuscriptConversion: (source: string, project: string | null, format: ImportFormat, text: string | null, destination: string | undefined, sheets: ImportSheets | undefined, run: ImportRun) =>
+    invoke<Conversion<{
       source: string;
       destination: string;
       project: string | null;
@@ -291,7 +295,8 @@ export const api = {
       rawStderr: string;
       orphans?: string[];
       style?: StyleAddition;
-    }>("preview_manuscript_conversion", { source, project, format, text, destination: destination ?? null, ...sheets }),
+    }>>("preview_manuscript_conversion", { source, project, format, text, destination: destination ?? null, ...(sheets ?? NO_SHEETS), ...run }),
+  /** `done` or `cancelled` alone. */
   saveManuscriptConversion: (
     source: string,
     project: string | null,
@@ -300,13 +305,14 @@ export const api = {
     overwrite: boolean,
     registerChapter: boolean,
     text: string | null,
-    destination?: string,
-    sheets = NO_SHEETS,
-    appendStyle = false,
+    destination: string | undefined,
+    sheets: ImportSheets | undefined,
+    appendStyle: boolean,
+    run: ImportRun,
   ) =>
-    invoke<{ destination: string; project: string | null; chapterRegistered: boolean; styleAppended?: boolean }>(
+    invoke<Conversion<{ destination: string; project: string | null; chapterRegistered: boolean; styleAppended?: boolean }>>(
       "save_manuscript_conversion",
-      { source, project, format, revision, overwrite, registerChapter, text, destination: destination ?? null, ...sheets, appendStyle },
+      { source, project, format, revision, overwrite, registerChapter, text, destination: destination ?? null, ...(sheets ?? NO_SHEETS), appendStyle, ...run },
     ),
   /** The manuscript a Markdown goes to and what can be done there; `destination`: the one the writer chose (docs/adr/0368). */
   locateImport: (source: string, project: string | null, destination?: string) =>

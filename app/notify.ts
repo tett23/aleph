@@ -298,6 +298,8 @@ export const createNotifications = (clock: Clock, forwarding?: Forwarding) => {
       close(n.id);
       notes = notes.filter((x) => x !== n);
     },
+    /** Whether one with this key is on the screen. */
+    showing: (key: string): boolean => notes.some((x) => x.key === key && x.live),
     /** The pointer on a timed notification stops its clock; off it, the clock starts again from the full time. */
     hover: (id: number, on: boolean) => {
       const n = notes.find((x) => x.id === id);

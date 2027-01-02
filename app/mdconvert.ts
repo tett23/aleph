@@ -5,6 +5,7 @@ import type { Ctx } from "./ctx.ts";
 import { runDiag, showDiag } from "./diag/mount.ts";
 import { esc } from "./esc.ts";
 import { icon } from "./icons.ts";
+import { converted, oneImport, sayCancelled, stopEarlierLoad, waited, type ImportAsks } from "./import-run.ts";
 import { diagnosticsHtml, formatLabel, orphansHtml, styleAdditionHtml } from "./import-html.ts";
 import { withCause } from "./messages.ts";
 import { basename, rel } from "./path.ts";
@@ -16,6 +17,7 @@ import { hasUnsaved, notifyReimport } from "./reimport-notice.ts";
 import { settleReimport } from "./ui/reimportdialog.ts";
 import { reloadTree, treeMenus } from "./ui/tree.ts";
 import { followOwnWrite } from "./watchmount.ts";
+import { waitClock } from "./waiting.ts";
 import { projectOf } from "./workspace.ts";
 
 export type { ImportDiagnostic, ImportFormat };
@@ -176,10 +178,8 @@ export const showPreviewDialog = (preview: ConversionPreview): Promise<PreviewCh
 export type ConvertHooks = {
   pickFormat?: (source: string, options: { format: ImportFormat; label: string }[]) => Promise<ImportFormat | null>;
   confirmPreview?: (preview: ConversionPreview) => Promise<PreviewChoice | null>;
-  /** Asks a question with several answers; the index chosen, or null. */
-  ask?: (title: string, message: string, options: string[]) => Promise<number | null>;
   settle?: typeof settleReimport;
-};
+} & Partial<ImportAsks>;
 
 type Asks = Required<ConvertHooks>;
 type Source = { path: string; project: string | null; text: () => string | null };
@@ -200,26 +200,35 @@ const convertWhole = async (ctx: Ctx, asks: Asks, source: Source, destination?: 
   const live = source.text();
   const latex = format === "latex";
   const sheets = latex ? importSheets(ctx, source.path, source.project) : undefined;
-  const preview = await api.previewManuscriptConversion(source.path, source.project, format, live, destination, sheets);
+  const made = await converted(ctx, asks, source.path, (run) =>
+    api.previewManuscriptConversion(source.path, source.project, format, live, destination, sheets, run));
+  if (!made) return;
+  const { value: preview, noLimits } = made;
   const book = source.project ?? preview.project;
   const style = preview.style?.status === "append" && book !== null ? { path: stylePath(book), toml: preview.style.toml } : null;
   const choice = await asks.confirmPreview({ ...preview, styleUnsaved: style !== null && sheets?.drafts[style.path] !== undefined });
   if (!choice) return;
   const appendStyle = style !== null && !!choice.appendStyle;
-  const save = () => api.saveManuscriptConversion(
-    source.path,
-    source.project,
-    format,
-    preview.revision,
-    preview.overwrite,
-    choice.registerChapter,
-    latex ? source.text() : live,
-    destination,
+  const save = () => {
     // the sheets as they are now: Rust stops when they are not those of the preview (docs/adr/0369)
-    sheets && importSheets(ctx, source.path, source.project, Object.keys(sheets.drafts)),
-    appendStyle,
-  );
-  const { destination: to, project, chapterRegistered } = appendStyle ? await savingStyle(ctx, style.path, style.toml, save) : await save();
+    const now = { text: latex ? source.text() : live, sheets: sheets && importSheets(ctx, source.path, source.project, Object.keys(sheets.drafts)) };
+    return waited(asks.clock, "importSave", (stop) => api.saveManuscriptConversion(
+      source.path,
+      source.project,
+      format,
+      preview.revision,
+      preview.overwrite,
+      choice.registerChapter,
+      now.text,
+      destination,
+      now.sheets,
+      appendStyle,
+      { stop, noLimits },
+    ));
+  };
+  const saved = appendStyle ? await savingStyle(ctx, style.path, style.toml, save) : await save();
+  if (saved.kind !== "done") return sayCancelled(ctx, source.path, noLimits);
+  const { destination: to, project, chapterRegistered } = saved.value;
   await reloadTree(ctx);
   await ctx.open([to]);
   const also = [...(appendStyle ? ["style.toml に定理などの設定を足しました"] : []), ...(chapterRegistered ? ["manifest.toml の chapters に登録しました"] : [])];
@@ -332,10 +341,8 @@ const follow = async (ctx: Ctx, asks: Asks, source: Source, route: ImportRoute, 
   }
 };
 
-export const convertToGm = async (ctx: Ctx, sourcePath?: string, hooks: ConvertHooks = {}) => {
+const convertOne = async (ctx: Ctx, path: string, hooks: ConvertHooks) => {
   try {
-    const path = sourcePath ?? focused(ctx.store.get())?.path;
-    if (!path || !isConvertiblePath(path)) return;
     const asks: Asks = {
       pickFormat: async (src, opts) => {
         const idx = await askChoice(TITLE, `${basename(src)} の入力形式を選んでください。`, opts.map((o) => o.label));
@@ -344,6 +351,7 @@ export const convertToGm = async (ctx: Ctx, sourcePath?: string, hooks: ConvertH
       confirmPreview: showPreviewDialog,
       ask: askChoice,
       settle: settleReimport,
+      clock: waitClock,
       ...hooks,
     };
     const doc = () => allDocs(ctx.store.get()).find((d) => d.path === path);
@@ -362,7 +370,14 @@ export const convertToGm = async (ctx: Ctx, sourcePath?: string, hooks: ConvertH
   }
 };
 
+/** One import at a time in the whole app (docs/adr/0374). */
+export const convertToGm = async (ctx: Ctx, sourcePath?: string, hooks: ConvertHooks = {}): Promise<void> => {
+  const path = sourcePath ?? focused(ctx.store.get())?.path;
+  if (path && isConvertiblePath(path)) await oneImport(ctx, () => convertOne(ctx, path, hooks));
+};
+
 export const mountMdConvert = (ctx: Ctx) => {
+  stopEarlierLoad();
   addCommands(ctx.commands, {
     id: "md.convertToGm",
     menu: true,

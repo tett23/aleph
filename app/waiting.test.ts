@@ -153,6 +153,8 @@ test("ADR 0354 I5: the words are those of the stage and of what is seen, for eve
   const stages: Record<WaitStage, string> = {
     queue: "ほかの組版が終わるのを待っています…", compose: "組んでいます…", draw: "ページを描いています…",
     load: "読み込んでいます…", build: "ビルドしています…", galleyPdf: "ゲラ PDF を書き出しています…",
+    // docs/adr/0374
+    import: "原稿に変換しています…", importFree: "上限を外して変換しています…", importSave: "保存の前に、もう一度変換して確かめています…",
   };
   const behinds: Record<Behind, string> = { none: "", older: "前の版です。", other: "切り替える前の表示です。" };
   for (const [stage, words] of Object.entries(stages) as [WaitStage, string][])

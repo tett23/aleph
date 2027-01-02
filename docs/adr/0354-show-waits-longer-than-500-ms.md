@@ -1,6 +1,6 @@
 # ADR 0354: ビルドとプレビューの待ちが 500 ミリ秒を超えたら、時間がかかっていることを見せる
 
-Status: accepted
+Status: superseded [{"part":"待ちの段と、待ちの通知のボタンと出しなおし","by":["docs/adr/0374-go-on-when-a-latex-import-stops.md"],"kind":"supplement"}]
 
 ## 文脈
 
