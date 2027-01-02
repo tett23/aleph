@@ -1,6 +1,6 @@
 # ADR 0325: 「分版」の計算を Worker で行い、画面のスレッドを止めない
 
-Status: accepted
+Status: superseded [{"part":"依頼の順と古い結果 (ページを変えたときに届いた結果を捨てること、分版を確定より優先すること、失敗した分版を頼み直せること、途中で打ち切らないこと)","by":["docs/adr/0379-scroll-through-the-separated-pages.md"],"kind":"replace"},{"part":"画面 (二回目からの分版の間に前のページの版を残し、操作と保存を無効にすること)","by":["docs/adr/0379-scroll-through-the-separated-pages.md"],"kind":"replace"},{"part":"I2 (画面に入る分版は最後に選んだページと印刷条件のものだけ)","by":["docs/adr/0379-scroll-through-the-separated-pages.md"],"kind":"replace"},{"part":"I3 の「今の分版」","by":["docs/adr/0379-scroll-through-the-separated-pages.md"],"kind":"replace"}]
 
 ## 文脈
 
