@@ -10,7 +10,9 @@ import { uiState } from "../uistate.ts";
 import { stripRemoteImages } from "./svgimages.ts";
 import { createPageFrames } from "./page-frames.ts";
 import { createPageLoader } from "./page-loader.ts";
-import { framedPages, pagePlaces, pagesAt, rangeIndices, type PagePlaces, type PageRange } from "./page-places.ts";
+import {
+  framedPages, middlePlace, pagePlaces, pagesAt, rangeIndices, scrollTopOf, type PagePlace, type PagePlaces, type PageRange,
+} from "./page-places.ts";
 import { bookView, gutterBand, pagePlacement, type Binding, type BookSettings } from "./book.ts";
 import { foldGuides, foldsHtml, type FoldsShown } from "./folds.ts";
 import { markPage } from "./frame-marks.ts";
@@ -297,6 +299,16 @@ export const scrollToPage = (pane: HTMLElement, index: number) => {
   const places = views.get(pane)?.places();
   if (!places || !Number.isInteger(index) || index < 0 || index >= places.rowOf.length) return;
   scrollPane(pane, { x: 0, y: places.rows[places.rowOf[index]].top });
+};
+
+/** What is in the middle of the pane, and the scroll back to it at whatever size the pages then have (docs/adr/0379). */
+export const placeInPages = (pane: HTMLElement): PagePlace | null => {
+  const places = views.get(pane)?.places();
+  return places ? middlePlace(places, pane.scrollTop, pane.clientHeight) : null;
+};
+export const scrollToPlace = (pane: HTMLElement, place: PagePlace) => {
+  const places = views.get(pane)?.places();
+  if (places?.count) scrollPane(pane, { x: pane.scrollLeft, y: scrollTopOf(places, place, pane.clientHeight) });
 };
 
 /** Apply preview-only options, retaining the page visible at the top when its slot changes. */

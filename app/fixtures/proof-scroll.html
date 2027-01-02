@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<title>ADR 0379 separated pages that scroll</title>
+<link rel="stylesheet" href="../style.css">
+<div id="host" style="position:relative;width:860px;height:560px"></div>
+<output aria-live="polite"></output>
+<script>
+  const failed = (error) => window.webkit?.messageHandlers.report.postMessage(JSON.stringify({ok: false, error}));
+  window.addEventListener("error", (event) => failed(`${event.message} at ${event.lineno}`));
+  window.addEventListener("unhandledrejection", (event) => failed(String(event.reason?.message ?? event.reason)));
+</script>
+<script type="module" src="./proof-scroll.ts"></script>
+</html>

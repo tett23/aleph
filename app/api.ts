@@ -1,5 +1,5 @@
 // Thin wrappers over the Rust commands (docs/adr/0003).
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { ApprovedFont, PlannedFont } from "./preview/sheet-preview.ts";
 import type { Outcome } from "./dropin.ts";
 import type { AssistantModelsSnapshot } from "./assistant/models.ts";
@@ -349,6 +349,10 @@ export const api = {
   layoutMapClose: (id: number | null) => invoke<void>("layout_map_close", { id }),
   /** The soft proof (docs/adr/0243): shem.wasm, a CMYK profile the writer picks (empty when stopped), saving a PNG. */
   proofWasm: () => invoke<ArrayBuffer>("proof_wasm"),
+  /** Asks the computation of 「分版」 with this key to stop (docs/adr/0379). */
+  proofStop: (key: string) => invoke<void>("proof_stop", { key }),
+  /** The URL that reads `1` once `proofStop` was called with the key. */
+  proofStopUrl: (key: string) => convertFileSrc("", "proof-stop") + key,
   proofPickProfile: () => invoke<ArrayBuffer>("proof_pick_profile"),
   proofSavePng: (bytes: Uint8Array, name: string) => invoke<string | null>("proof_save_png", bytes, { headers: { name: encodeURIComponent(name) } }),
   writeText: (path: string, content: string, createNew = false) => invoke<void>("write_text", { path, content, createNew }),

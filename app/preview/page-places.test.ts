@@ -1,7 +1,7 @@
 // Where each page is, and which pages have a frame, without the DOM (docs/adr/0351).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { framedPages, pagePlaces, pagesAt, rangeIndices, spacers, type PagePlaces, type PlacesInput } from "./page-places.ts";
+import { framedPages, middlePlace, pagePlaces, pagesAround, pagesAt, rangeIndices, scrollTopOf, spacers, type PagePlaces, type PlacesInput } from "./page-places.ts";
 import { gap, RELEASE } from "./page-loader.ts";
 import type { PageFit } from "./page-fit.ts";
 
@@ -141,4 +141,31 @@ test("ADR 0351 I6: the place of a page without a frame is the sum of the pages b
   const places = book(606, { sizes: mixed(606) });
   assert.equal(places.rows[399].top, 18 + places.frames.slice(0, 399).reduce((all, { height }) => all + height + 26, 0));
   assert.deepEqual(rangeIndices({ first: 3, last: 5 }), [3, 4, 5]);
+});
+
+test("ADR 0379 I4: the place in the middle is found again at another size, at the start, inside and at the end", () => {
+  const wide = book(40, { sizes: mixed(40) });
+  const narrow = book(40, { sizes: mixed(40), width: 660, fit: fit({ zoom: 1.5 }) });
+  for (const [page, down] of [[0, 0.5], [17, 0], [17, 0.25], [18, 0.99], [39, 0.5]] as const) {
+    const there = scrollTopOf(narrow, middlePlace(wide, scrollTopOf(wide, { page, down }, 600), 600)!, 500);
+    const back = middlePlace(narrow, there, 500)!;
+    assert.equal(back.page, page);
+    assert.ok(Math.abs(back.down - down) < 1e-6, `${page}, ${down}: ${back.down}`);
+  }
+});
+
+test("ADR 0379 I4: above the first page, between two pages and below the last, the place is in a page", () => {
+  const places = book(3);
+  assert.deepEqual(middlePlace(places, 0, 10), { page: 0, down: 0 });
+  assert.deepEqual(middlePlace(places, places.rows[1].top - 10 - 300, 600), { page: 1, down: 0 });
+  assert.deepEqual(middlePlace(places, places.total, 600), { page: 2, down: 1 });
+  assert.equal(middlePlace(places, 0, 0), null, "a hidden pane has no place");
+  assert.equal(scrollTopOf(places, { page: 0, down: 0 }, 600), 0);
+});
+
+test("ADR 0379 I1: a frame is made for the pages in view and two on each side, as far as there are", () => {
+  assert.deepEqual(pagesAround({ first: 0, last: 0 }, 2, 1), { first: 0, last: 0 });
+  assert.deepEqual(pagesAround({ first: 0, last: 1 }, 2, 606), { first: 0, last: 3 });
+  assert.deepEqual(pagesAround({ first: 300, last: 301 }, 2, 606), { first: 298, last: 303 });
+  assert.deepEqual(pagesAround({ first: 605, last: 605 }, 2, 606), { first: 603, last: 605 });
 });

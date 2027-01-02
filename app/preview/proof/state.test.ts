@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  contextLost, initialProof, receive, saveable, separationKey, setBlack, setPaper, setPaperColor, setSpace, showAll, solo, startSession, toggle,
+  ALL_PLATES, contextLost, initialProof, onlyPlate, platesShown, receive, saveable, separationKey, setBlack, setPaper, setPaperColor, setSpace, showPlates,
+  startSession, togglePlate,
 } from "./state.ts";
+import { showAll, solo, toggle } from "./fixture.ts";
 
 const key = { pdfSha256: "a".repeat(64), page: 0, dpi: 144, profileSha256: "b".repeat(64) };
 
@@ -101,4 +103,28 @@ test("ADR 0284 I1: changing paperColorXyzD50 advances generation without changin
   const cleared = setPaperColor(withColor, null);
   assert.ok(cleared.generation > withColor.generation);
   assert.equal(cleared.paperColorXyzD50, null);
+});
+
+const named = (...names: string[]) => names.map((hex) => ({ hex }));
+
+test("ADR 0379 I3: a plate alone stays alone on a page with other plates, and leaves the paper on a page without it", () => {
+  const alone = onlyPlate("s");
+  assert.deepEqual(platesShown(alone, named("c", "m", "s")), [false, false, true]);
+  assert.deepEqual(platesShown(alone, named("s", "c")), [true, false]);
+  assert.deepEqual(platesShown(alone, named("c", "m")), [false, false]);
+  assert.deepEqual(platesShown(togglePlate(alone, "c"), named("c", "m", "s")), [true, false, true]);
+  assert.deepEqual(platesShown(ALL_PLATES, named("c", "m", "s")), [true, true, true]);
+});
+
+test("ADR 0379 I3: a hidden plate is hidden by its name wherever it is, and the plates not seen before are shown", () => {
+  const hidden = togglePlate(ALL_PLATES, "s");
+  assert.deepEqual(platesShown(hidden, named("c", "s", "t")), [true, false, true]);
+  assert.deepEqual(platesShown(hidden, named("s", "u")), [false, true]);
+  assert.deepEqual(platesShown(togglePlate(hidden, "s"), named("c", "s")), [true, true]);
+});
+
+test("ADR 0379 I3: plates shown as they were keep the generation", () => {
+  const proof = initialProof(2, "");
+  assert.equal(showPlates(proof, [true, true]), proof);
+  assert.equal(showPlates(proof, [true, false]).generation, proof.generation + 1);
 });

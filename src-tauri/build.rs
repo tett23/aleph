@@ -124,6 +124,7 @@ const COMMANDS: &[&str] = &[
     "layout_map_columns",
     "layout_map_close",
     "proof_wasm",
+    "proof_stop",
     "proof_pick_profile",
     "proof_save_png",
     "epub_open",

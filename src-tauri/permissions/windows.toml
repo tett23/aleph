@@ -135,6 +135,7 @@ permissions = [
   "allow-layout-map-columns",
   "allow-layout-map-close",
   "allow-proof-wasm",
+  "allow-proof-stop",
   "allow-proof-pick-profile",
   "allow-proof-save-png",
   "allow-render-font-specimen",

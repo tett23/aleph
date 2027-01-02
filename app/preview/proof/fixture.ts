@@ -3,6 +3,14 @@
 // own tests (tett23/shem wasm/proof-fixture.ts at 3581c75), written again here because shem
 // does not publish it.
 
+import { createProofController, type ControllerOptions } from "./controller.ts";
+import { showPlates, type Proof } from "./state.ts";
+
+/** The settings of one page, with its plates shown by their places. */
+export const toggle = (p: Proof, plate: number): Proof => showPlates(p, p.visible.map((v, i) => (i === plate ? !v : v)));
+export const solo = (p: Proof, plate: number): Proof => showPlates(p, p.visible.map((_, i) => i === plate));
+export const showAll = (p: Proof): Proof => showPlates(p, p.visible.map(() => true));
+
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /** The spot names of the fixture, as the PDF writes them (`#20` is a space). */
@@ -142,3 +150,9 @@ export function inkPdf(): Uint8Array {
   parts.push(bytes(tail));
   return concat(parts);
 }
+
+/** The controller with one page in view at a time, as a reader who goes from page to page has it. */
+export const onePage = (client: Parameters<typeof createProofController>[0], o: Partial<ControllerOptions> = {}) => {
+  const c = createProofController(client, { dpi: 72, count: 1, schedule: (run) => run(), ...o });
+  return { ...c, at: (page: number) => c.show({ first: page, last: page, middle: page }) };
+};

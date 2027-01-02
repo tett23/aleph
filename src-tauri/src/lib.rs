@@ -51,6 +51,7 @@ mod pptx;
 mod process;
 mod project_init;
 mod project_settings;
+mod proof_stop;
 mod proofread_numbers;
 mod publication_library;
 mod reimport;
@@ -4459,6 +4460,12 @@ async fn proof_wasm(app: AppHandle) -> R<tauri::ipc::Response> {
     .await
 }
 
+/// Asks the computation of 「分版」 with this key to stop (docs/adr/0379).
+#[tauri::command]
+fn proof_stop(stops: tauri::State<proof_stop::Stops>, key: String) {
+    stops.ask(key);
+}
+
 /// The CMYK profile the writer picks, read and checked here; empty when the writer stopped.
 #[tauri::command]
 async fn proof_pick_profile(
@@ -5056,6 +5063,12 @@ pub fn run_app() {
         .manage(Kept::default())
         .manage(Watching::default())
         .manage(visual_regression::Sessions::default())
+        .manage(proof_stop::Stops::default())
+        .register_uri_scheme_protocol(proof_stop::SCHEME, |ctx, request| {
+            ctx.app_handle()
+                .state::<proof_stop::Stops>()
+                .answer(request.uri().path())
+        })
         .manage(llama::Local::default())
         .manage(plugin_approval::Registry::default())
         .manage(models::DownloadTracker::default())
@@ -5312,6 +5325,7 @@ pub fn run_app() {
             layout_map_columns,
             layout_map_close,
             proof_wasm,
+            proof_stop,
             proof_pick_profile,
             proof_save_png,
             epub_open,

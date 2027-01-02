@@ -5,28 +5,32 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createProofController } from "./controller.ts";
-import { SPOT_NAMES, inkPdf, proofProfile, spotsPdf } from "./fixture.ts";
+import { SPOT_NAMES, inkPdf, onePage, proofProfile, solo, spotsPdf, toggle } from "./fixture.ts";
 import { createProofSlot, filesKey, waitText, type ProofFiles, type WorkerEvents } from "./proof-client.ts";
-import { createProofHandler, transferOf, type FromWorker, type SeparatedPage, type ToWorker } from "./proof-worker.ts";
-import { initialProof, setPaper, solo, toggle, type Proof } from "./state.ts";
+import { createProofHandler, createStopReader, transferOf, type FromWorker, type SeparatedPage, type ToWorker } from "./proof-worker.ts";
+import { initialProof, setPaper, type Proof } from "./state.ts";
 import { createShemBackend, instantiateProof, type SeparateInput } from "./wasm.ts";
 
 type Sent = Exclude<ToWorker, { type: "open" }>;
 
 /** Workers that record what they are sent and answer only when the test says so. */
 const fakes = () => {
-  const workers: { sent: ToWorker[]; terminated: number; events: WorkerEvents }[] = [];
+  const workers: { sent: ToWorker[]; stops: number[]; terminated: number; events: WorkerEvents }[] = [];
   const clock = { now: 0 };
   let most = 0;
   const live = () => workers.filter((w) => w.terminated === 0).length;
   const slot = createProofSlot({
     now: () => clock.now,
     spawn: (events) => {
-      const w = { sent: [] as ToWorker[], terminated: 0, events };
+      const w = { sent: [] as ToWorker[], stops: [] as number[], terminated: 0, events };
       workers.push(w);
       most = Math.max(most, live());
-      return { post: (m) => void w.sent.push(m), terminate: () => void w.terminated++ };
+      return {
+        open: (files) => void w.sent.push({ type: "open", ...files, stop: "" }),
+        post: (m) => void w.sent.push(m),
+        stop: (id) => void w.stops.push(id),
+        terminate: () => void w.terminated++,
+      };
     },
   });
   const asked = (i = 0): Sent[] => workers[i].sent.filter((m): m is Sent => m.type !== "open");
@@ -103,72 +107,116 @@ test("ADR 0325 I2: going back to the page being separated asks for nothing new a
   assert.equal((await back)?.manifest.page, 1);
 });
 
-test("ADR 0325 I2: going back to the shown page while another is separated separates it again", async () => {
-  const f = fakes();
-  const c = createProofController(f.slot.open("a", files(), noEnd), { schedule: () => {} });
-  const first = c.open(input(0));
-  answer(f.workers[0]);
-  assert.equal((await first)?.manifest.page, 0);
-  const second = c.open(input(1));
-  const back = c.open(input(0));
-  assert.equal(c.save(), null, "nothing is saved while a page is separated");
-  answer(f.workers[0]);
-  answer(f.workers[0]);
-  assert.equal(await second, null);
-  assert.equal((await back)?.manifest.page, 0);
-  assert.deepEqual(f.pages(), [0, 1, 0]);
-  await c.open(input(0));
-  assert.deepEqual(f.pages(), [0, 1, 0], "the shown page is not separated again");
-});
-
 test("ADR 0325 I2: a separation that failed can be asked for again with the same input", async () => {
   const f = fakes();
-  const c = createProofController(f.slot.open("a", files(), noEnd), { schedule: () => {} });
-  const failed = c.open(input(0));
+  const c = onePage(f.slot.open("a", files(), noEnd));
+  c.at(0);
   f.workers[0].events.message({ type: "failed", id: f.asked()[0].id, message: "no output intent" });
-  await assert.rejects(failed, /no output intent/);
-  const again = c.open(input(0));
+  await settle();
+  assert.equal(c.failure(0), "no output intent");
+  c.at(0);
+  assert.deepEqual(f.pages(), [0], "the page alone does not ask again");
+  await c.condition(null);
   answer(f.workers[0]);
-  assert.equal((await again)?.manifest.page, 0);
+  await settle();
+  assert.equal(c.of(0)?.separated.manifest.page, 0);
   assert.deepEqual(f.pages(), [0, 0]);
 });
 
 test("ADR 0325 I2, I3: three changes during a confirmation drop its pixels and ask once, for the last generation", async () => {
   const f = fakes();
-  const c = createProofController(f.slot.open("a", files(), noEnd), { schedule: (run) => run() });
-  const opened = c.open(input(0));
+  const c = onePage(f.slot.open("a", files(), noEnd));
+  c.at(0);
   answer(f.workers[0]);
-  await opened;
   await settle();
   for (let i = 0; i < 3; i++) c.update((p) => toggle(p, 0));
   assert.equal(f.asked().length, 2, "one request waits for its answer");
   answer(f.workers[0], 1);
   await settle();
-  assert.equal(c.save(), null, "the pixels of an earlier generation are not confirmed");
+  assert.equal(c.save(0), null, "the pixels of an earlier generation are not confirmed");
   assert.equal(f.asked().length, 3);
   answer(f.workers[0], 2);
   await settle();
   assert.deepEqual(f.asked().flatMap((m) => (m.type === "confirm" ? [m.proof.generation] : [])), [1, 4]);
-  assert.deepEqual(c.save(), Uint8Array.of(2));
+  assert.deepEqual(c.save(0), Uint8Array.of(2));
 });
 
-test("ADR 0325 I3: a confirmation dropped for a separation that fails is asked for again", async () => {
+test("ADR 0379 I6: a stopped separation gives null at once, and the next request goes when the Worker has answered", async () => {
   const f = fakes();
-  const c = createProofController(f.slot.open("a", files(), noEnd), { schedule: (run) => run() });
-  const opened = c.open(input(0));
+  const c = f.slot.open("a", files(), noEnd);
+  const first = c.separate(input(0), keyOf(0));
+  c.stop();
+  c.stop();
+  assert.equal(await first, null);
+  assert.deepEqual(f.workers[0].stops, [f.asked()[0].id], "asked once");
+  const again = c.separate(input(0), keyOf(0));
+  assert.deepEqual(f.pages(), [0], "one computation at a time");
+  f.workers[0].events.message({ type: "failed", id: f.asked()[0].id, message: "stopped by the host" });
+  assert.deepEqual(f.pages(), [0, 0], "what was stopped is not taken over");
   answer(f.workers[0]);
-  await opened;
-  await settle();
-  c.update((p) => toggle(p, 0));
-  const next = c.open(input(1));
-  answer(f.workers[0], 1); // generation 1, no longer the current one
-  await settle();
-  f.workers[0].events.message({ type: "failed", id: f.asked().at(-1)!.id, message: "bad page" });
-  await assert.rejects(next, /bad page/);
-  await settle();
-  answer(f.workers[0], 2);
-  await settle();
-  assert.deepEqual(c.save(), Uint8Array.of(2));
+  assert.equal((await again)?.manifest.page, 0);
+  c.stop();
+  assert.equal(f.workers[0].stops.length, 1, "nothing runs");
+});
+
+test("ADR 0379 I6: what a closed screen left behind is stopped when the next screen wants another page", async () => {
+  const f = fakes();
+  const old = f.slot.open("a", files(), noEnd);
+  void old.separate(input(0), keyOf(0));
+  old.close();
+  assert.deepEqual(f.workers[0].stops, [], "the same page would take it over");
+  const c = f.slot.open("a", files(), noEnd);
+  const given = c.separate(input(5), keyOf(5));
+  assert.equal(f.workers[0].stops.length, 1);
+  c.stop();
+  assert.equal(await given, null);
+  const wanted = c.separate(input(9), keyOf(9));
+  answer(f.workers[0]);
+  assert.deepEqual(f.pages(), [0, 9], "a request that was stopped before it was sent is never sent");
+  answer(f.workers[0]);
+  assert.equal((await wanted)?.manifest.page, 9);
+});
+
+test("ADR 0379 I6: another PDF stops what the closed screen left behind", () => {
+  const f = fakes();
+  const old = f.slot.open("a", files(), noEnd);
+  void old.separate(input(0), keyOf(0));
+  old.close();
+  f.slot.open("b", files(), noEnd);
+  assert.equal(f.workers[0].stops.length, 1);
+  assert.equal(f.workers.length, 1, "the new Worker waits for the answer");
+});
+
+test("ADR 0379 I6: a page that was already separated when the stop arrived is dropped", async () => {
+  const f = fakes();
+  const c = f.slot.open("a", files(), noEnd);
+  const first = c.separate(input(0), keyOf(0));
+  c.stop();
+  const next = c.separate(input(5), keyOf(5));
+  answer(f.workers[0]);
+  assert.equal(await first, null);
+  answer(f.workers[0]);
+  assert.equal((await next)?.manifest.page, 5);
+});
+
+test("ADR 0379 I6: the Worker reads the URL of its own request, every 100 ms at most and for a twentieth of its time", () => {
+  let clock = 0;
+  let cost = 1;
+  let body = "0";
+  const read: string[] = [];
+  const stop = createStopReader(() => "stop/7", (url) => { read.push(url); clock += cost; return body; }, () => clock);
+  assert.equal(stop(), false);
+  assert.equal(stop(), false);
+  assert.deepEqual(read, ["stop/7"]);
+  clock += 100;
+  cost = 50;
+  assert.equal(stop(), false);
+  clock += 999;
+  assert.equal(stop(), false);
+  assert.equal(read.length, 2);
+  clock += 1;
+  body = "1";
+  assert.equal(stop(), true);
 });
 
 test("ADR 0325 I4: closing while nothing is computed ends the Worker at once, and once", async () => {
@@ -253,26 +301,23 @@ test("ADR 0325 I4: closing while waiting for the old PDF starts no Worker and le
 
 test("ADR 0325 I3, I7: a confirmation of the closed screen is not taken by the one opened after it", async () => {
   const f = fakes();
-  const first = createProofController(f.slot.open("a", files(), noEnd), { schedule: (run) => run() });
-  const client = f.slot;
-  const opened = first.open(input(0));
+  const first = onePage(f.slot.open("a", files(), noEnd));
+  first.at(0);
   answer(f.workers[0]);
-  await opened;
   await settle();
   assert.equal(f.asked().at(-1)?.type, "confirm");
   first.close();
-  const second = createProofController(client.open("a", files(), noEnd), { schedule: (run) => run() });
-  const again = second.open(input(0));
+  const second = onePage(f.slot.open("a", files(), noEnd));
+  second.at(0);
   answer(f.workers[0], 1);
   await settle();
-  assert.equal(second.state(), null);
+  assert.equal(second.of(0), null);
   answer(f.workers[0]);
-  await again;
   await settle();
-  assert.equal(second.save(), null, "generation 1 of the closed screen does not confirm this one's");
+  assert.equal(second.save(0), null, "generation 1 of the closed screen does not confirm this one's");
   answer(f.workers[0], 2);
   await settle();
-  assert.deepEqual(second.save(), Uint8Array.of(2));
+  assert.deepEqual(second.save(0), Uint8Array.of(2));
 });
 
 test("ADR 0325 I6: a Worker that stops ends the wait with the reason and the next step, on the first and a later page", async () => {
@@ -328,7 +373,7 @@ test("ADR 0325 I5: the plates, the pixels and the PNG through the Worker are the
       const out = await handle(structuredClone(msg, { transfer: transferOf(msg) }));
       return out && structuredClone(out, { transfer: transferOf(out) });
     };
-    assert.equal(await send({ type: "open", wasm: wasmBytes(), pdf: pdf() }), null);
+    assert.equal(await send({ type: "open", wasm: wasmBytes(), pdf: pdf(), stop: "" }), null);
     const s = await send({ type: "separate", id: 1, input: { page: 0, dpi: 72, profile } });
     assert.ok(s?.type === "separated", JSON.stringify(s));
     assert.equal(s.id, 1);
@@ -351,17 +396,17 @@ test("ADR 0325 I5: the plates, the pixels and the PNG through the Worker are the
 
 test("ADR 0325 I6: bytes that are not WebAssembly are unusable, and a trap stops the Worker", async () => {
   const handle = createProofHandler();
-  const out = await handle({ type: "open", wasm: Uint8Array.of(1), pdf: Uint8Array.of(1) });
+  const out = await handle({ type: "open", wasm: Uint8Array.of(1), pdf: Uint8Array.of(1), stop: "" });
   assert.equal(out?.type, "unusable");
   assert.equal(await handle({ type: "separate", id: 1, input: input(0) }), null);
   const trapping = createProofHandler(async () => ({
     backend: () => ({ separate: () => { throw new WebAssembly.RuntimeError("unreachable"); } }) as never,
   }));
-  await trapping({ type: "open", wasm: Uint8Array.of(1), pdf: Uint8Array.of(1) });
+  await trapping({ type: "open", wasm: Uint8Array.of(1), pdf: Uint8Array.of(1), stop: "" });
   assert.deepEqual(await trapping({ type: "separate", id: 1, input: input(0) }), { type: "stopped", reason: "unreachable" });
   const failing = createProofHandler(async () => ({
     backend: () => ({ separate: () => { throw new Error("no output intent"); } }) as never,
   }));
-  await failing({ type: "open", wasm: Uint8Array.of(1), pdf: Uint8Array.of(1) });
+  await failing({ type: "open", wasm: Uint8Array.of(1), pdf: Uint8Array.of(1), stop: "" });
   assert.deepEqual(await failing({ type: "separate", id: 1, input: input(0) }), { type: "failed", id: 1, message: "no output intent" });
 });

@@ -1,6 +1,6 @@
 # ADR 0243: 本組プレビューで版と印刷条件を選ぶ
 
-Status: accepted
+Status: superseded [{"part":"描画の世代 (設定の変更での分版の再利用を、画面に出す概算だけに当てはめる)","by":["docs/adr/0379-scroll-through-the-separated-pages.md"],"kind":"replace"}]
 
 ## 文脈
 
