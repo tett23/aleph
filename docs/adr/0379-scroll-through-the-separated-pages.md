@@ -1,6 +1,6 @@
 # ADR 0379: 「分版」の画面で、全ページをスクロールでめくる
 
-Status: proposed
+Status: accepted-pending
 
 ## 文脈
 
