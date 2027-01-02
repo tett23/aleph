@@ -918,6 +918,7 @@ fn adr0369_i3_a_write_that_fails_leaves_the_three_files_as_they_were() {
             &revision,
             true,
             None,
+            &Stop::NEVER,
         )
         .unwrap();
         assert_eq!(
@@ -1307,7 +1308,7 @@ fn adr0374_i2_an_import_that_golem_stops_changes_no_file() {
         };
         assert!(
             error.starts_with(
-                "変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。"
+                "error[A14040]: 変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。"
             ),
             "{error}"
         );

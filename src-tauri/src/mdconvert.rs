@@ -692,7 +692,7 @@ fn register(
 /// What was converted for the preview is not what is there now.
 fn changed(format: ImportFormat) -> String {
     match format {
-        ImportFormat::Latex => "変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
+        ImportFormat::Latex => "error[A14040]: 変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
         _ => "error[A14015]: 変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
     }
     .into()
@@ -778,7 +778,9 @@ fn apply_with_golem(
     stop: &Stop,
 ) -> Halted<ConversionOutcome> {
     if plan.old_destination.is_some() && !overwrite {
-        return Err(Halt::Error("error[A14033]: 変換先を上書きするには確認が必要です".into()));
+        return Err(Halt::Error(
+            "error[A14033]: 変換先を上書きするには確認が必要です".into(),
+        ));
     }
     let planned = planned(golem, reach, plan, revision, register_chapter, live, stop);
     let (writes, outcome) = unless_stopped(stop, planned)?;

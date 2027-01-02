@@ -457,7 +457,7 @@ test("ADR 0374 I5, I6: an import within the limits that fails Golem's own check 
   assert.deepEqual([note.level, note.sticky], ["error", true]);
   assert.deepEqual(r.seen(), [[
     [
-      "main.tex を変換できませんでした。原稿の誤りではなく、変換の不具合です。原稿は変えていません。",
+      "error[A14046]: main.tex を変換できませんでした。原稿の誤りではなく、変換の不具合です。原稿は変えていません。",
       "この文を添えて https://github.com/tett23/aleph/issues に報告してください。報告は公開されるので、原稿は載せないでください。",
       "急ぐときは、章ごとに分けると、不具合に当たらない章を取り込めることがあります。（G10111）",
     ].join("\n"),
@@ -491,10 +491,10 @@ test("the way to split names the copies after the manuscript, and stays until it
 test("ADR 0374 I6: another failure keeps its notification with the words of Golem", async () => {
   const r = await importing();
   await r.convert();
-  await r.runs[0].end(new Error("golem import に失敗しました（LaTeX）：/w/p/main.tex:3:1: error[G10108]: 展開の回数の上限を超えました"));
+  await r.runs[0].end(new Error("error[A14012]: golem import に失敗しました（LaTeX）：/w/p/main.tex:3:1: error[G10108]: 展開の回数の上限を超えました"));
   assert.deepEqual(r.asked, []);
   assert.equal(r.seen().length, 1);
-  assert.match(String(r.seen()[0][0]), /^原稿に変換できませんでした。.*main\.tex:3:1: error\[G10108\]: 展開の回数/);
+  assert.match(String(r.seen()[0][0]), /^error\[A14001\]: 原稿に変換できませんでした。.*error\[A14012\]: .*main\.tex:3:1: error\[G10108\]: 展開の回数/);
   assert.equal(r.seen()[0].length, 1, "no button");
 });
 

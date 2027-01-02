@@ -75,7 +75,7 @@ const sayBroken = (ctx: Ctx, path: string) =>
   ctx.notify({
     level: "error",
     sticky: true,
-    message: `${basename(path)} を変換できませんでした。原稿の誤りではなく、変換の不具合です。原稿は変えていません。\nこの文を添えて https://github.com/tett23/aleph/issues に報告してください。報告は公開されるので、原稿は載せないでください。\n急ぐときは、章ごとに分けると、不具合に当たらない章を取り込めることがあります。（G10111）`,
+    message: `error[A14046]: ${basename(path)} を変換できませんでした。原稿の誤りではなく、変換の不具合です。原稿は変えていません。\nこの文を添えて https://github.com/tett23/aleph/issues に報告してください。報告は公開されるので、原稿は載せないでください。\n急ぐときは、章ごとに分けると、不具合に当たらない章を取り込めることがあります。（G10111）`,
     actions: [
       { label: "報告のページを開く", keep: true, run: () => void api.openUrl(ISSUES).catch((error) => ctx.notify({ message: String(error), level: "error", sticky: true })) },
       splitAction(ctx, path),
