@@ -203,7 +203,7 @@ test("ADR 0369 I4: a cancelled import, one without the mark, and one that Golem 
     const unmarked = "appendStyle" in o;
     assert.deepEqual(
       r.notes.map(({ message, level, sticky }) => ({ message, level, sticky })),
-      unmarked ? [{ message: "01.gm を保存しました。定理などの設定が足りないので、まだ組めません。もう一度「原稿に変換」を選ぶと足せます", level: "warning", sticky: true }] : [],
+      unmarked ? [{ message: "warning[A14044]: 01.gm を保存しました。定理などの設定が足りないので、まだ組めません。もう一度「原稿に変換」を選ぶと足せます", level: "warning", sticky: true }] : [],
     );
   }
 });

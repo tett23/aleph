@@ -60,7 +60,7 @@ pub fn answer(stdout: &str) -> Result<(String, StyleAddition)> {
         .ok()
         .filter(|import| import.schema == 1)
         .map(|import| (import.gm, import.style))
-        .ok_or_else(|| unsupported("LaTeX", "知らない形の答えです"))
+        .ok_or_else(|| unsupported("LaTeX", "error[A14045]: 知らない形の答えです"))
 }
 
 /// style.toml of the book: on the disk, and as Golem is given it.
@@ -137,9 +137,9 @@ impl Given {
         let Style { path, disk, given } = self
             .style
             .as_ref()
-            .ok_or("style.toml を読めないので、定理などの設定を足せません")?;
+            .ok_or("error[A14043]: style.toml を読めないので、定理などの設定を足せません")?;
         if saved.is_some() && saved != disk.as_deref() {
-            return Err("style.toml がほかのアプリで変わっています。style.toml のシートで変更を確かめてから、もう一度「原稿に変換」を選んでください".into());
+            return Err("error[A14041]: style.toml がほかのアプリで変わっています。style.toml のシートで変更を確かめてから、もう一度「原稿に変換」を選んでください".into());
         }
         reach.check(path, Access::Write)?;
         Ok(DiskWrite {

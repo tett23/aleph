@@ -611,8 +611,8 @@ fn planned(
     };
     if converted.revision(&plan, &source_text) != revision {
         return Err(match converted.given {
-            Some(_) => "変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
-            None => "変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
+            Some(_) => "error[A14040]: 変換元の原稿、変換先、style.toml、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
+            None => "error[A14015]: 変換元の原稿、変換先、または manifest.toml が変わりました。もう一度「原稿に変換」から確認してください",
         }
         .into());
     }

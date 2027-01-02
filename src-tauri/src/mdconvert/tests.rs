@@ -901,7 +901,9 @@ fn adr0369_i3_a_style_changed_after_the_preview_stops_the_save() {
     let before = latex.files();
     let error = latex.save(&sheets, &revision).unwrap_err();
     assert!(
-        error.contains("style.toml、または manifest.toml が変わりました"),
+        error.starts_with(
+            "error[A14040]: 変換元の原稿、変換先、style.toml、または manifest.toml が変わりました"
+        ),
         "{error}"
     );
     // in the sheet
@@ -953,7 +955,7 @@ fn adr0369_i6_a_style_that_differs_from_the_saved_text_of_its_sheet_stops_every_
     let before = latex.files();
     let error = latex.save(&sheets, &revision).unwrap_err();
     assert!(
-        error.starts_with("style.toml がほかのアプリで変わっています。"),
+        error.starts_with("error[A14041]: style.toml がほかのアプリで変わっています。"),
         "{error}"
     );
     assert_eq!(latex.files(), before);

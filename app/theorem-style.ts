@@ -63,7 +63,7 @@ const takeIn = async (ctx: Ctx, path: string, given: string, toml: string): Prom
  */
 export const savingStyle = async <T>(ctx: Ctx, path: string, toml: string, save: () => Promise<T>): Promise<T> => {
   if (ctx.editors.get(path)?.composing())
-    throw new Error("style.toml のシートで日本語の変換を確定してから、もう一度「原稿に変換」を選んでください");
+    throw new Error("error[A14042]: style.toml のシートで日本語の変換を確定してから、もう一度「原稿に変換」を選んでください");
   const was = ctx.moveLocked;
   ctx.moveLocked = (p) => p === path || !!was?.(p);
   try {
