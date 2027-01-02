@@ -16,7 +16,7 @@ export type SeparatedPage = {
 
 /** An answer has the `id` of its request. `open` comes first, once, and is answered only when it fails. */
 export type ToWorker =
-  | { type: "open"; wasm: Uint8Array; pdf: Uint8Array }
+  | { type: "open"; wasm: Uint8Array; pdf: Uint8Array; /** Followed by the id of a request, the URL that reads `1` once it is asked to stop. */ stop: string }
   | { type: "separate"; id: number; input: SeparateInput }
   | { type: "confirm"; id: number; proof: Proof };
 export type FromWorker =
@@ -30,8 +30,8 @@ export type FromWorker =
   | { type: "stopped"; reason: string };
 
 type Loaded = { backend: (pdf: Uint8Array) => Backend } | { error: string };
-const load = async (wasm: Uint8Array): Promise<Loaded> => {
-  const r = await instantiateProof(wasm);
+const load = async (wasm: Uint8Array, stop: () => boolean): Promise<Loaded> => {
+  const r = await instantiateProof(wasm, stop);
   return "error" in r ? r : { backend: (pdf) => createShemBackend(r.exports, pdf) };
 };
 
@@ -50,17 +50,49 @@ const separate = (backend: Backend, input: SeparateInput): SeparatedPage => {
   };
 };
 
+/** No message reaches the Worker while shem.wasm runs, but a synchronous request does (docs/adr/0379). */
+const readNow = (url: string): string => {
+  try {
+    const request = new XMLHttpRequest();
+    request.open("GET", url, false);
+    request.send();
+    return request.responseText;
+  } catch {
+    return "";
+  }
+};
+
+/** The least time between two reads, in ms. A read that took long waits longer, for at most a twentieth of the time. */
+const READ_EVERY = 100;
+
+/** Whether the request at `url()` was asked to stop, for shem.wasm, which asks thousands of times a second. */
+export const createStopReader = (url: () => string, read: (url: string) => string = readNow, now: () => number = () => performance.now()) => {
+  let next = 0;
+  return () => {
+    const from = now();
+    if (from < next) return false;
+    const stop = read(url()) === "1";
+    const to = now();
+    next = to + Math.max(READ_EVERY, 20 * (to - from));
+    return stop;
+  };
+};
+
 /** The Worker's handling of one message, apart from the Worker so a test can call it. */
-export const createProofHandler = (loader: (wasm: Uint8Array) => Promise<Loaded> = load) => {
+export const createProofHandler = (loader: (wasm: Uint8Array, stop: () => boolean) => Promise<Loaded> = load) => {
   let backend: Backend | null = null;
+  let prefix = "";
+  let url = "";
   return async (msg: ToWorker): Promise<FromWorker | null> => {
     if (msg.type === "open") {
-      const r = await loader(msg.wasm);
+      prefix = msg.stop;
+      const r = await loader(msg.wasm, createStopReader(() => url));
       if ("error" in r) return { type: "unusable", message: r.error };
       backend = r.backend(msg.pdf);
       return null;
     }
     if (!backend) return null;
+    url = `${prefix}${msg.id}`;
     try {
       return msg.type === "separate"
         ? { type: "separated", id: msg.id, page: separate(backend, msg.input) }

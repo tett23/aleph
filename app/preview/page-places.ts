@@ -93,6 +93,28 @@ export const pagesAt = ({ rows, rowOf }: PagePlaces, scrollTop: number, height: 
   return { first: rowOf.indexOf(first), last: rowOf.lastIndexOf(beyond < 0 ? rows.length - 1 : beyond - 1) };
 };
 
+/** The pages of `range` with `by` more on each side, as far as there are. */
+export const pagesAround = ({ first, last }: PageRange, by: number, count: number): PageRange =>
+  ({ first: Math.max(0, first - by), last: Math.min(count - 1, last + by) });
+
+/** A place in the pages that holds at any size: a 0-based page, and how far down it, from 0 to 1. */
+export type PagePlace = { page: number; down: number };
+
+/** What is in the middle of the view; between two pages, the start of the one below. Null for a pane without a height. */
+export const middlePlace = (places: PagePlaces, scrollTop: number, height: number): PagePlace | null => {
+  const middle = scrollTop + height / 2;
+  const at = height > 0 ? pagesAt(places, middle, 1) : null;
+  if (!at) return null;
+  const { top, height: tall } = places.rows[places.rowOf[at.first]];
+  return { page: at.first, down: tall > 0 ? Math.min(1, Math.max(0, (middle - top) / tall)) : 0 };
+};
+
+/** The scroll position that has `place` in the middle of the view; the ends of the pages are the pane's to keep. */
+export const scrollTopOf = (places: PagePlaces, { page, down }: PagePlace, height: number): number => {
+  const { top, height: tall } = places.rows[places.rowOf[Math.min(places.count - 1, Math.max(0, page))]];
+  return Math.max(0, top + tall * down - height / 2);
+};
+
 /** The pages with a frame: those that may hold an image (docs/adr/0187), widened to whole rows. */
 export const framedPages = ({ rowOf, count }: PagePlaces, { first, last }: PageRange): PageRange => ({
   first: rowOf.indexOf(rowOf[Math.max(0, first - RELEASE)]),

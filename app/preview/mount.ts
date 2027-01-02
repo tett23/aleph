@@ -62,6 +62,8 @@ import {
   layoutBookPages,
   loadZoom,
   onWheelZoom,
+  placeInPages,
+  scrollToPlace,
   plainHtml,
   renderHint,
   renderImage,
@@ -1341,7 +1343,12 @@ const drawPages = (head: HTMLElement, body: HTMLElement, ctx: Ctx, doc: Doc, s: 
       return ctx.refresh(["previewTab"]);
     }
     // the proof separates the built PDF itself, at the pages' dpi (docs/adr/0243)
-    if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) return showProof(body.closest<HTMLElement>(".preview-tab") ?? body.parentElement, { pdf: data.pdf, dpi: detailOf(ctx, data), pages: data.pngs.length });
+    if (composeMode === "final" && t.closest("[data-act=proof]") && data?.ok && body.parentElement) {
+      return showProof(body.closest<HTMLElement>(".preview-tab") ?? body.parentElement, {
+        pdf: data.pdf, dpi: detailOf(ctx, data), images: data.pngs, sizes: data.sizes,
+        paper: { width: data.inches, height: data.height }, place: placeInPages(body) ?? { page: 0, down: 0 }, zoom,
+      }, (place) => { tab.updates.moved(); scrollToPlace(body, place); });
+    }
     if (t.closest("[data-win]")) void openWindow(ctx, "pages", project);
   };
   const detach = onWheelZoom(body, () => zoom, (z) => setZoom(ctx, project, z));

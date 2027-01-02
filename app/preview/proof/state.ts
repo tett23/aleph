@@ -49,9 +49,17 @@ export const initialProof = (plates: number, profileSha256: string): Proof => ({
 
 const next = (p: Proof, change: Partial<Proof>): Proof => ({ ...p, ...change, generation: p.generation + 1 });
 
-export const toggle = (p: Proof, plate: number): Proof => next(p, { visible: p.visible.map((v, i) => (i === plate ? !v : v)) });
-export const solo = (p: Proof, plate: number): Proof => next(p, { visible: p.visible.map((_, i) => i === plate) });
-export const showAll = (p: Proof): Proof => next(p, { visible: p.visible.map(() => true) });
+/** Which plates show, by their names and not their places, so that it holds on every page: those named alone, or all but those named. */
+export type PlateChoice = { only: boolean; names: ReadonlySet<string> };
+export const ALL_PLATES: PlateChoice = { only: false, names: new Set() };
+export const onlyPlate = (hex: string): PlateChoice => ({ only: true, names: new Set([hex]) });
+export const togglePlate = ({ only, names }: PlateChoice, hex: string): PlateChoice =>
+  ({ only, names: new Set(names.has(hex) ? [...names].filter((name) => name !== hex) : [...names, hex]) });
+export const platesShown = ({ only, names }: PlateChoice, plates: readonly { hex: string }[]): boolean[] =>
+  plates.map(({ hex }) => names.has(hex) === only);
+
+export const showPlates = (p: Proof, visible: boolean[]): Proof =>
+  p.visible.length === visible.length && p.visible.every((v, i) => v === visible[i]) ? p : next(p, { visible });
 export const setSpace = (p: Proof, space: DisplaySpace): Proof => (p.space === space ? p : next(p, { space }));
 
 /** Paper white fixes black ink on; turning it off brings back the choice made before. */

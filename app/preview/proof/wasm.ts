@@ -54,10 +54,15 @@ export const missingProofExports = (exports: WebAssembly.Exports): string[] => [
   ...PROOF_EXPORTS.filter((name) => typeof exports[name] !== "function"),
 ];
 
-export const instantiateProof = async (bytes: Uint8Array): Promise<{ exports: ProofExports } | { error: string }> => {
+/** What shem.wasm imports (tett23/shem ADR 0152); the releases before it import nothing. */
+const imports = (stop: () => boolean) => ({ shem: { stop: () => (stop() ? 1 : 0) } });
+const NEVER = () => false;
+
+/** `stop` is asked while a page is computed: true ends it, and the call fails. */
+export const instantiateProof = async (bytes: Uint8Array, stop: () => boolean = NEVER): Promise<{ exports: ProofExports } | { error: string }> => {
   let exports: WebAssembly.Exports;
   try {
-    exports = (await WebAssembly.instantiate(bytes.slice(), {})).instance.exports;
+    exports = (await WebAssembly.instantiate(bytes.slice(), imports(stop))).instance.exports;
   } catch {
     return { error: PROOF_NOT_WASM };
   }
@@ -100,7 +105,7 @@ export const missingBookPdfExports = (exports: WebAssembly.Exports): string[] =>
 export const instantiateBookPdf = async (bytes: Uint8Array): Promise<{ exports: BookPdfExports } | { error: string }> => {
   let exports: WebAssembly.Exports;
   try {
-    exports = (await WebAssembly.instantiate(bytes.slice(), {})).instance.exports;
+    exports = (await WebAssembly.instantiate(bytes.slice(), imports(NEVER))).instance.exports;
   } catch {
     return { error: BOOK_3D_NOT_WASM };
   }

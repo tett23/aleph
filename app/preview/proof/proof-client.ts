@@ -1,7 +1,8 @@
 // The screen's side of 「分版」's Worker (docs/adr/0325): one request at a time, only the newest
-// of those that wait, and one Worker in a webview. A computation that runs cannot be stopped
-// (Worker.terminate() leaves the Wasm running), so a Worker whose screen closed is kept until
-// it answers, and is taken over when the same PDF is opened again. Nothing here touches the DOM.
+// of those that wait, and one Worker in a webview. Worker.terminate() leaves the Wasm running, so
+// a computation that nobody waits for is asked to stop (docs/adr/0379), and a Worker whose screen
+// closed is kept until it answers: it is taken over when the same PDF is opened again. A shem.wasm
+// that does not ask goes on to its end. Nothing here touches the DOM.
 import { proofStopped } from "./messages.ts";
 import type { FromWorker, SeparatedPage, ToWorker } from "./proof-worker.ts";
 import type { Proof } from "./state.ts";
@@ -13,7 +14,14 @@ export type WorkerEvents = {
   /** The Worker could not be loaded, threw, or sent what could not be read. */
   fail(reason: string): void;
 };
-export type WorkerPort = { post(msg: ToWorker): void; terminate(): void };
+export type WorkerPort = {
+  /** The first message: the bytes move to the Worker. */
+  open(files: ProofFiles): void;
+  post(msg: Exclude<ToWorker, { type: "open" }>): void;
+  /** Asks the request `id` to stop; the Worker answers it all the same. */
+  stop(id: number): void;
+  terminate(): void;
+};
 
 /** What the screen waits for, and since when (the clock of the slot). */
 export type Status = { kind: "idle" } | { kind: "separating" | "waiting"; since: number };
@@ -23,6 +31,8 @@ export type ProofClient = {
   /** `key` is the same exactly when the page, the dpi and the print condition are. */
   separate(input: SeparateInput, key: string): Promise<SeparatedPage | null>;
   confirm(proof: Proof): Promise<ConfirmedFrame | null>;
+  /** Stops the computation that runs: its promise gives null at once. */
+  stop(): void;
   status(): Status;
   close(): void;
 };
@@ -31,7 +41,7 @@ type Settle<T> = { done: (value: T | null) => void; failed: (e: Error) => void }
 type Separation = { kind: "separate"; key: string; input: SeparateInput; since: number; settle: Settle<SeparatedPage> };
 type Confirmation = { kind: "confirm"; proof: Proof; settle: Settle<ConfirmedFrame> };
 type Screen = { separation: Separation | null; confirmation: Confirmation | null; onEnd: (text: string) => void };
-type Lane = { key: string; port: WorkerPort; running: { id: number; ask: Separation | Confirmation } | null; screen: Screen | null };
+type Lane = { key: string; port: WorkerPort; running: { id: number; ask: Separation | Confirmation; halted: boolean } | null; screen: Screen | null };
 type Waiting = { key: string; files: ProofFiles; screen: Screen; since: number };
 
 const NOBODY = { done: () => {}, failed: () => {} };
@@ -68,7 +78,7 @@ export const createProofSlot = (o: { spawn(events: WorkerEvents): WorkerPort; no
       }),
     };
     lane = mine;
-    mine.port.post({ type: "open", ...files });
+    mine.port.open(files);
   };
 
   /** Sends the next request of the screen when none waits for its answer; a separation goes first. */
@@ -79,7 +89,7 @@ export const createProofSlot = (o: { spawn(events: WorkerEvents): WorkerPort; no
     if (!ask) return;
     if (ask.kind === "separate") screen.separation = null;
     else screen.confirmation = null;
-    lane.running = { id: ++lastId, ask };
+    lane.running = { id: ++lastId, ask, halted: false };
     lane.port.post(ask.kind === "separate" ? { type: "separate", id: lastId, input: ask.input } : { type: "confirm", id: lastId, proof: ask.proof });
   };
 
@@ -136,6 +146,14 @@ export const createProofSlot = (o: { spawn(events: WorkerEvents): WorkerPort; no
     settle.done(null);
   };
 
+  /** Nor is the computation wanted: a screen that only closed may take it over. */
+  const halt = (l: Lane) => {
+    if (!l.running || l.running.halted) return;
+    l.running.halted = true;
+    l.port.stop(l.running.id);
+    abandon(l);
+  };
+
   return {
     /** Opens a screen. The bytes of `files` move to the Worker, unless the Worker left behind has the same. */
     open(key: string, files: ProofFiles, onEnd: (text: string) => void): ProofClient {
@@ -152,7 +170,10 @@ export const createProofSlot = (o: { spawn(events: WorkerEvents): WorkerPort; no
         else release();
       };
       if (lane && lane.key === key && !lane.screen) lane.screen = screen;
-      else if (lane) waiting = { key, files, screen, since: o.now() };
+      else if (lane) {
+        waiting = { key, files, screen, since: o.now() };
+        if (!lane.screen) halt(lane);
+      }
       else start(key, files, screen);
 
       return {
@@ -162,9 +183,12 @@ export const createProofSlot = (o: { spawn(events: WorkerEvents): WorkerPort; no
           drop(screen);
           const settle = { done, failed };
           const running = l?.running?.ask;
+          // what a closed screen left behind is of use for the same page only
+          if (l && running?.settle === NOBODY && (running.kind === "confirm" || running.key !== k)) halt(l);
           if (l && running?.kind === "separate") {
             abandon(l);
-            if (running.key === k) {
+            // the same page again takes the answer over, unless it was asked to stop
+            if (running.key === k && !l.running?.halted) {
               running.settle = settle;
               return;
             }
@@ -174,11 +198,17 @@ export const createProofSlot = (o: { spawn(events: WorkerEvents): WorkerPort; no
         }),
         confirm: (proof) => new Promise((done, failed) => {
           const l = owned();
-          if (!l || screen.separation || l.running?.ask.kind === "separate") return done(null);
+          if (!l || screen.separation || (l.running?.ask.kind === "separate" && !l.running.halted)) return done(null);
           dropConfirmation(screen);
           screen.confirmation = { kind: "confirm", proof, settle: { done, failed } };
           pump();
         }),
+        /** Gives up what was asked for, whether the Worker has it yet or not. */
+        stop: () => {
+          drop(screen);
+          const l = owned();
+          if (l) halt(l);
+        },
         status: () => {
           const w = queued();
           if (w) return { kind: "waiting", since: w.since };
