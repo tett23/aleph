@@ -201,6 +201,8 @@ fn is_signature_only(input: &str) -> bool {
     !has_equation_line(input) && input.lines().any(is_signature_line)
 }
 
+/// Whether every diagnostic says that the input ended too early. Golem wrote E01100 and
+/// E01101 for that before it took the parser of Emet, which writes `emet/E01009`.
 fn is_continue(input: &str, stderr: &str) -> bool {
     let lines: Vec<&str> = stderr
         .lines()
@@ -218,7 +220,7 @@ fn is_continue(input: &str, stderr: &str) -> bool {
     let len_full = input.len();
     let len_trimmed = input.trim_end_matches('\n').len();
     let at_end = parsed.iter().all(|(code, start, end)| {
-        (*code == "E01100" || *code == "E01101")
+        matches!(*code, "E01100" | "E01101" | "emet/E01009")
             && start == end
             && (*start == len_full || *start == len_trimmed)
     });
@@ -911,6 +913,37 @@ mod tests {
     fn adr0341_i6_golem_runs_in_the_temporary_folder_of_the_system() {
         let runner = GolemRunner::new(Path::new("golem"));
         assert_eq!(runner.cwd, std::env::temp_dir());
+    }
+
+    #[test]
+    fn adr0068_i4_reads_the_end_of_input_codes_of_the_emet_parser() {
+        // stderr of `golem repl emet` at golem f3db21c3
+        let diag = |at: usize| {
+            format!(
+                "emet/E01009 [{at},{at}): syntax error\nemet/E01009 [{at},{at}): unexpected trailing tokens on declaration line\n"
+            )
+        };
+        for input in ["1 +", "1 +\n", "1 +\n  2 *", "f ::", "[1, 2", "f (1 + 2"] {
+            let at = input.trim_end_matches('\n').len();
+            assert!(is_continue(input, &diag(at)), "{input:?}");
+        }
+        assert!(is_continue("(1 +", &diag(4).repeat(2)));
+
+        // An error before the end of the input is not unfinished input.
+        assert!(!is_continue("1 + )", &diag(4)));
+        assert!(!is_continue("$", &diag(0)));
+        // Nor is an error at the end that follows another one.
+        assert!(!is_continue(
+            "1 + あ",
+            &format!("emet/E01009 [4,4): unexpected character `あ`\n{}", diag(7))
+        ));
+        assert!(!is_continue(
+            "\"abc",
+            &format!(
+                "emet/E01002 [0,0): unterminated string literal before end of line\n{}",
+                diag(4)
+            )
+        ));
     }
 
     #[test]
